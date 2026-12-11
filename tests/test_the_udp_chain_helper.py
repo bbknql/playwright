@@ -14,6 +14,7 @@ import time
 import pytest
 
 import _turn_chain as c
+from _waits import wait_until
 from _doh_servers import DOH_BOOTSTRAP, DOH_HOST, DOH_PATH, DOH_PORT, QTYPE_A, QTYPE_AAAA, encode_query
 
 pytestmark = pytest.mark.unit
@@ -172,6 +173,8 @@ def test_the_gateway_resolves_nothing_a_name_on_the_relay_a_query_to_port_53_and
         assert code == 4
         u.close()
         t.close()
+        # What the gateway recorded is written by its own threads: wait for it as a condition; the pause after it is the window in which a TURN or DoH server would hear something.
+        assert wait_until(lambda: len(chain.datagram_log) >= 2 and chain.refused, 30, lambda: time.sleep(0.01)), (chain.datagram_log, chain.refused)
         time.sleep(0.1)
         assert chain.turn.seen == [] and chain.doh.queries == []
         assert [(h, p, a) for h, p, a, _t in chain.datagram_log] == [(c.TURN_NAME, c.TURN_PORT, 3), ("192.0.2.53", 53, 1)]

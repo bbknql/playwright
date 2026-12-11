@@ -78,7 +78,9 @@ time.sleep(1.5)
         child = _child(code)
         try:
             assert child.stdout.readline().strip() == "up"
-            time.sleep(0.8)
+            # Samples taken while both connections are open, counted as a condition with a deadline, not a fixed time of a machine of any speed.
+            base = watcher.samples
+            assert ds.wait_until(lambda: watcher.samples > base + 10, 30), watcher.samples
         finally:
             child.kill()
             child.wait()

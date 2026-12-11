@@ -305,14 +305,17 @@ def test_networkidle_reaches_the_client_as_a_load_state(page):
     """
     import time
 
-    from invisible_core.juggler.lifecycle import IDLE_QUIET
+    from _waits import wait_until
+
+    def added():
+        return [m["params"] for m in list(page.messages)
+                if m["guid"] == page.frame.guid and m["method"] == "loadstate"]
 
     page._hear_lifecycle()
     page.lifecycle._on_event("Page.eventFired", {"frameId": "main", "name": "load"})
-    time.sleep(IDLE_QUIET * 3)
-    added = [m["params"] for m in page.messages
-             if m["guid"] == page.frame.guid and m["method"] == "loadstate"]
-    assert {"add": "networkidle"} in added, added
+    # The quiet period of the lifecycle ends on its own timer: wait for the event with a deadline, not for a fixed multiple of the period.
+    wait_until(lambda: {"add": "networkidle"} in added(), 30, lambda: time.sleep(0.01))
+    assert {"add": "networkidle"} in added(), added()
 
 
 def _events(page, method):

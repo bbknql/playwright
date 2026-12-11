@@ -23,6 +23,7 @@ import websockets  # noqa: F401 - the dev extra installs it: a missing one is a 
 
 from websockets.asyncio.client import connect  # noqa: E402
 
+from _waits import wait_until  # noqa: E402
 from invisible_playwright._juggler import memprobe, remote  # noqa: E402
 from invisible_playwright._juggler.dispatcher import Dispatcher  # noqa: E402
 from invisible_playwright._juggler.server import LocalUtilsDispatcher  # noqa: E402
@@ -157,7 +158,13 @@ def test_the_probe_writes_a_line_with_the_expected_keys_and_one_per_context_clos
     endpoint.start()
     try:
         exchange(endpoint)
-        time.sleep(0.3)
+
+        def ticks_written():
+            lines = log.read_text().splitlines() if log.exists() else []
+            return sum(1 for line in lines if line.endswith("}") and json.loads(line)["event"] == "tick")
+
+        # The probe ticks on its own thread: two ticks are a condition to wait for with a deadline, not what a fixed pause happens to let through.
+        assert wait_until(lambda: ticks_written() >= 2, 30, lambda: time.sleep(0.01)), ticks_written()
     finally:
         endpoint.close()
     rows = [json.loads(line) for line in log.read_text().splitlines()]

@@ -12,6 +12,10 @@ Two lists in ``tests/gates/e2e_clock_exceptions.json``, each item named by ``(fi
 * ``debt``: every other occurrence, the dangerous ones not yet corrected. It is MADE from the sources (``python scripts/e2e_clock_exceptions.py --write``), never edited, so
   that a branch that corrects tests only has to run it when it merges. It may not grow: the occurrences it names must all be in the ``debt`` of main.
 
+The rule ``sleep`` reads the unit tests too: a fixed pause that decides a verdict there (``time.sleep(0.2)`` and then a read of what a thread should have done) is as red on a loaded
+machine as in an e2e test, so it is corrected to wait on its event with a deadline (``tests/_waits.py``), or reviewed into ``entries`` when it decides none (the window in which
+something must NOT happen, the slowness a test gives its own fake on purpose, the teardown of an instrument). The other rules stay the e2e tests' own.
+
 A stale item of either list (it matches no occurrence any more) is red: the list shortens with the code. Known-bad inputs: a fake file with every violation is red, a wait on a
 condition with a deadline is green, a list that names an occurrence the sources no longer have is red, a debt that holds an occurrence main does not is red.
 """
@@ -322,9 +326,14 @@ def test_a_wait_without_a_deadline_or_a_condition_is_not_a_polling_step():
     assert rules_of(fake("def test_wait_for_the_title(page):\n    page.wait_for_timeout(500)\n")) == ["sleep"], "a test is not a wait helper because of its name"
 
 
-def test_a_unit_test_and_a_fake_clock_are_not_read():
-    assert rules_of("import pytest\nimport time\n\n" "@pytest.mark.unit\ndef test_x():\n    time.sleep(0.1)\n", "test_unit_fake.py") == []
-    assert rules_of("import time\n\ndef test_x():\n    time.sleep(0.1)\n", "test_no_marker.py") == [], "a file with no e2e marker is not an e2e file"
+def test_a_unit_test_is_read_for_its_fixed_pauses_only_and_a_fake_clock_is_not_read():
+    assert rules_of("import pytest\nimport time\n\n" "@pytest.mark.unit\ndef test_x():\n    time.sleep(0.1)\n", "test_unit_fake.py") == ["sleep"], "a fixed pause of a unit test is read"
+    assert rules_of("import time\n\ndef test_x():\n    time.sleep(0.1)\n", "test_no_marker.py") == ["sleep"], "a file with no e2e marker is read for the rule sleep"
+    assert rules_of("import asyncio\n\nasync def test_x():\n    await asyncio.sleep(0.1)\n", "test_no_marker.py") == ["sleep"]
+    unit_with_the_other_rules = (
+        "import os, socket\n\ndef test_x(took, pids):\n    os.environ['A'] = '1'\n    s = socket.socket(); s.bind(('127.0.0.1', 8080))\n"
+        "    assert took < 3\n    assert len(pids) == 2\n    coherent(rtt_ms=250)\n    page.click('#go', timeout=5000)\n")
+    assert rules_of(unit_with_the_other_rules, "test_no_marker.py") == [], "the other rules are the e2e tests' only: a unit test runs with fakes"
     source = fake("class Clock:\n    def sleep(self, seconds):\n        self.now += seconds\n\ndef test_x():\n    clock = Clock()\n    assert clock\n")
     assert rules_of(source) == [], "a definition of sleep is not a call"
     assert rules_of("import time\n\ndef pause():\n    time.sleep(0.1)\n\ndef helper():\n    time.sleep(0.1)\n", "_helper.py") == ["sleep"], "a helper is always read"
@@ -365,6 +374,23 @@ def test_a_file_with_every_violation_is_red_and_one_that_waits_on_conditions_is_
         "        page.wait_for_timeout(50)\n"
         "    assert took <= control * 3\n")
     assert clocks.analyze(good, "test_fake_e2e.py") == []
+
+
+def test_a_fixed_pause_of_a_unit_test_that_decides_the_verdict_is_red_and_a_wait_on_the_condition_is_green():
+    bad = (
+        "import time\nimport pytest\n\npytestmark = pytest.mark.unit\n\n"
+        "def test_x(page):\n    page.start()\n    time.sleep(0.2)\n    assert page.ready\n")
+    assert rules_of(bad, "test_fake_unit.py") == ["sleep"]
+    found = clocks.analyze(bad, "test_fake_unit.py")[0]
+    assert (found.file, found.scope, found.rule, found.nth) == ("test_fake_unit.py", "test_x", "sleep", 1)
+    good = (
+        "import time\nimport pytest\n\nfrom _waits import wait_until\n\npytestmark = pytest.mark.unit\n\n"
+        "def test_x(page):\n    page.start()\n    assert wait_until(lambda: page.ready, 30, lambda: time.sleep(0.01))\n"
+        "    deadline = time.monotonic() + 30\n    while not page.done and time.monotonic() < deadline:\n        time.sleep(0.01)\n"
+        "    assert page.done\n")
+    assert clocks.analyze(good, "test_fake_unit.py") == []
+    unit_in_an_e2e_file = "import pytest\nimport time\n\npytestmark = pytest.mark.e2e\n\n@pytest.mark.unit\ndef test_x(page):\n    time.sleep(0.2)\n    assert page.ready\n"
+    assert rules_of(unit_in_an_e2e_file) == ["sleep"], "a unit test in the file of an e2e test is read for sleep too"
 
 
 def test_a_conftest_without_the_declared_exit_is_refused():

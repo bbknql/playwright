@@ -8,7 +8,8 @@ dangerous and not yet corrected are the ``debt`` of that file, which a script re
 
 THE RULES (a stable name each; ``CLASS`` is the letter of the audit of the e2e tests that the rule belongs to):
 
-* ``sleep`` (A): ``time.sleep``, ``asyncio.sleep`` (not ``sleep(0)``), ``.wait_for_timeout(``. A fixed pause and then a read judges the speed of the machine.
+* ``sleep`` (A): ``time.sleep``, ``asyncio.sleep`` (not ``sleep(0)``), ``.wait_for_timeout(``. A fixed pause and then a read judges the speed of the machine. This is the one rule that reads the
+  unit tests too (a test with no ``e2e`` marker, and a file with none): a fixed pause that decides a verdict is as red on a loaded runner in a unit run as in an e2e one.
 * ``js-timer`` (A): ``setTimeout(`` / ``setInterval(`` in a string of the test (a page of the test): when the verdict depends on when it fires, it judges the machine.
 * ``bound`` (B): ``assert <something that is a duration> < <an absolute limit>`` (``<=`` too): an upper bound on a time. An absolute limit is a number, a name in capitals,
   a variable NAMED a limit (``limit_s``, ``max_ms``), or anything an absolute slack is added to (``rtt_ms + 250``, ``control + 0.5``). A bound against a value measured in the
@@ -35,7 +36,7 @@ THE RULES (a stable name each; ``CLASS`` is the letter of the audit of the e2e t
 WHAT IS ACCEPTED WITHOUT A LIST, because it is recognised by its shape: a pause that is the step of a poll with a deadline (a ``while``/``for`` that compares with a clock
 or a deadline and ends with a ``return``, ``break`` or ``raise``); the body of ``pump``/``pause``/``wait_*``/``*_until``/``poll*``, a function handed by name to ``wait_until``/``watch``/``awatch``, and a lambda passed as the ``pump`` of
 those; a ``sleep`` in a method of a ``*Handler``/``*Server`` class (a test server that is slow on purpose); a ``sleep(0)``; a test that
-carries no ``e2e`` marker (it runs in the unit run, with fakes).
+carries no ``e2e`` marker, for every rule but ``sleep`` (it runs in the unit run, with fakes: a fixed pause in it is still a verdict that depends on the machine, so ``sleep`` reads the unit tests too, and the other rules do not).
 
 An occurrence is named by ``(file, scope, rule, nth)``: the file, the qualified name of the function or class that holds it (a module-level constant: ``<module>.NAME``), the rule,
 and its position among the occurrences of that rule in that scope. No line number, so moving code does not break the list.
@@ -299,7 +300,7 @@ class _Reader(ast.NodeVisitor):
         return "<module>." + self.assign if self.assign else "<module>"
 
     def add(self, rule: str, node: ast.AST, text: str = "", line: Optional[int] = None) -> None:
-        if self.exempt:
+        if self.exempt and rule != "sleep":                     # a unit test is read for its fixed pauses only
             return
         self.found.append((self.scope, rule, line or getattr(node, "lineno", 0), text))
 
@@ -713,13 +714,15 @@ def _lab_delays(tree: ast.Module) -> List[Tuple[str, int, str]]:
 
 
 def analyze(source: str, file: str, *, force: bool = False) -> List[Violation]:
-    """The occurrences of ``source`` (the content of ``tests/<file>``). A test file with no ``e2e`` marker is not read, unless ``force`` (the helpers always are)."""
+    """The occurrences of ``source`` (the content of ``tests/<file>``). A test file with no ``e2e`` marker is read for the rule ``sleep`` only (a fixed pause of a unit test), unless ``force`` (the helpers always are, for every rule)."""
     tree = ast.parse(source)
     e2e = _is_e2e_file(tree) or not file.startswith("test_") or force
-    if not e2e or file in SELF:
+    if file in SELF:
         return []
     reader = _Reader(file, tree, e2e)
-    if file.startswith("test_"):
+    if not e2e:
+        reader.found = [item for item in reader.found if item[1] == "sleep"]
+    elif file.startswith("test_"):
         reader.found.extend((scope, "lab-delay", line, text) for scope, line, text in _lab_delays(tree))
     reader.found.sort(key=lambda item: item[2])
     counts: Dict[Tuple[str, str], int] = {}
