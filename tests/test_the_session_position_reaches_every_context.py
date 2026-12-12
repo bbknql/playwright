@@ -31,7 +31,7 @@ EXIT = (45.0, 9.0)
 
 def _geo_of(seed):
     p = declared_position(seed, *EXIT)
-    return SessionGeo("Europe/Rome", an_exit(v4="203.0.113.7"), p.latitude, p.longitude,
+    return SessionGeo("Europe/Rome", an_exit(), p.latitude, p.longitude,
                       decide_session_locale("it-IT"), p.accuracy)
 
 
@@ -84,7 +84,7 @@ def test_the_context_defaults_carry_the_declared_position(cls):
 @pytest.mark.unit
 @pytest.mark.parametrize("cls", [InvisiblePlaywright, AsyncInvisiblePlaywright])
 def test_when_the_coordinates_are_unavailable_the_defaults_carry_nothing(cls):
-    no_point = SessionGeo("Europe/Rome", an_exit(v4="203.0.113.7"), locale=decide_session_locale("it-IT"))
+    no_point = SessionGeo("Europe/Rome", an_exit(), locale=decide_session_locale("it-IT"))
     session = _past_geo(cls, geo=no_point)
     assert "geolocation" not in session._default_context_kwargs()
 

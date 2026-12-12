@@ -15,7 +15,7 @@ import ipaddress
 import pytest
 
 import _turn_chain as chain_mod
-from _socks_servers import EXIT, MEASURE_NUMBER, STUN_NUMBER, STUN_PORT, coherent, mismatched, silent_udp, tcp_only
+from _socks_servers import EXIT, MEASURE_NUMBER, SECOND_EXIT, STUN_NUMBER, STUN_PORT, coherent, mismatched, silent_udp, tcp_only
 from _udp_line import declared_udp, egress_by_proxy, measure_servers
 from invisible_core import _geo, _udp_exit
 
@@ -85,7 +85,7 @@ def test_the_chain_answers_the_core_measurement_coherent():
 
 def test_each_proxy_has_the_tcp_exit_of_its_own_gateway():
     url = _geo._NAME_ECHOES["v4"][0]
-    with coherent(exit_ip="203.0.113.7") as first, coherent(exit_ip="198.51.100.77") as second:
+    with coherent(exit_ip=EXIT) as first, coherent(exit_ip=SECOND_EXIT) as second:
         echo = egress_by_proxy(first, second)
 
         def proxies(proxy, **credentials):
@@ -95,10 +95,10 @@ def test_each_proxy_has_the_tcp_exit_of_its_own_gateway():
                 server = "%s://%s:%s@%s" % (scheme, credentials["username"], credentials["password"], rest)
             return {"http": server, "https": server}
 
-        assert echo(url, proxies(first.proxy)).text == "203.0.113.7"
-        assert echo(url, proxies(second.proxy, username="x", password="y")).text == "198.51.100.77"
-        assert echo(url, proxies(first.proxy), timeout=3).text == "203.0.113.7"
-        assert echo(_geo._LITERAL_ECHOES["v4"][0], proxies(first.proxy)).text == "fl=1\nip=203.0.113.7\nts=0\n"
+        assert echo(url, proxies(first.proxy)).text == EXIT
+        assert echo(url, proxies(second.proxy, username="x", password="y")).text == SECOND_EXIT
+        assert echo(url, proxies(first.proxy), timeout=3).text == EXIT
+        assert echo(_geo._LITERAL_ECHOES["v4"][0], proxies(first.proxy)).text == "fl=1\nip=%s\nts=0\n" % EXIT
         with pytest.raises(ConnectionError):
             echo(_geo._NAME_ECHOES["v6"][0], proxies(first.proxy))      # the gateway has no IPv6 exit
         with pytest.raises(AssertionError):
@@ -109,7 +109,7 @@ def test_each_proxy_has_the_tcp_exit_of_its_own_gateway():
 
 
 def test_what_the_launch_declared_is_what_the_core_rendered_and_an_absent_declaration_is_not_unmeasured(monkeypatch):
-    with silent_udp() as mute, coherent(exit_ip="198.51.100.77") as good:
+    with silent_udp() as mute, coherent(exit_ip=SECOND_EXIT) as good:
         monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(mute, good))
         with pytest.raises(AssertionError):
             declared_udp(mute.proxy)          # nothing declared yet

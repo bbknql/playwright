@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from _servers import LocalServer
+from _socks_servers import EXIT
 from _socks_servers import declared_exit6_of, declared_exit_of
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -132,7 +133,7 @@ class DeclaredExit:
         return self.original(url, proxies, *args, **kwargs)
 
 
-def an_exit(*, verdict: Optional[str] = None, v4: Optional[str] = "203.0.113.7", v6: Optional[str] = None) -> Any:
+def an_exit(*, verdict: Optional[str] = None, v4: Optional[str] = EXIT, v6: Optional[str] = None) -> Any:
     """An ``invisible_core.Exit`` by hand, as the measurement would have made it, for a test that is not about the measurement: ``v4`` and ``v6``
     are the exits (addresses of the documentation ranges), the address a site sees is ``v6`` or else ``v4`` (the order Firefox connects in), and
     ``verdict`` (``coherent``, ``no``, ``unmeasured`` or ``None``: the road has no relay) is the UDP verdict the probe of the relay makes it."""

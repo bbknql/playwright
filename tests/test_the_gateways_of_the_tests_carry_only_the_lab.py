@@ -206,7 +206,7 @@ def test_a_gateway_with_credentials_refuses_the_same_way():
 
 def test_a_gateway_that_leaves_from_its_exit_refuses_a_public_connect_too():
     """``Gateway(tcp_from_exit=True)``: the connection of the gateway would leave from ``exit_host``; to a public address it is never made."""
-    with servers.Gateway(udp="refuse", tcp_exit="203.0.113.7", udp_exit="203.0.113.7", exit_host="127.0.0.2", tcp_from_exit=True) as gateway:
+    with servers.Gateway(udp="refuse", tcp_exit=servers.EXIT, udp_exit=servers.EXIT, exit_host="127.0.0.2", tcp_from_exit=True) as gateway:
         opened = []
         gateway._open_upstream = lambda target: opened.append(target) or pytest.fail("the gateway opened a connection to %s" % (target,))
         s, code = _connect(gateway.port, PUBLIC_V4, 443, V4)
@@ -214,7 +214,7 @@ def test_a_gateway_that_leaves_from_its_exit_refuses_a_public_connect_too():
         assert code == 2 and opened == [] and gateway.guard.refused("tcp") == [(PUBLIC_V4, 443)]
     echo = _Echo()
     try:
-        with servers.Gateway(udp="refuse", tcp_exit="203.0.113.7", udp_exit="203.0.113.7", exit_host="127.0.0.2", tcp_from_exit=True) as gateway:
+        with servers.Gateway(udp="refuse", tcp_exit=servers.EXIT, udp_exit=servers.EXIT, exit_host="127.0.0.2", tcp_from_exit=True) as gateway:
             _the_echo_is_carried(gateway.port, echo.port)
             assert gateway.guard.records == []
     finally:
