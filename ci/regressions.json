@@ -207,5 +207,60 @@
   "fix": "oss-invisible/playwright@e66f5a3e9572145fdded3d0c2d881f9768824fed",
   "pr": "oss-invisible/playwright#662",
   "added": "2026-12-11"
+ },
+ {
+  "test": "tests/test_ci_lab_geoip.py::test_the_exit_of_the_fake_proxy_is_in_the_database_with_a_country_a_zone_and_a_position[exit]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the core of the 74 looks the exit of a context proxy up in the lab GeoIP database and refuses one that is absent, and the exits of the fake proxies of the tests sat in reserved ranges that the database leaves absent: the exit of the session (203.0.113.7) left wrapper.e2e.context.egress red on 14 tests (\"egress IP 203.0.113.7 not present in the geoip database\", run 48882421045, job 150370460995); the exit is now 192.0.2.7 (EXIT), a /32 record of the database",
+  "fix": "oss-invisible/playwright@73adf837dd475bcdccc5d890396bb928308fbed7",
+  "pr": "oss-invisible/playwright#668",
+  "added": "2026-12-12"
+ },
+ {
+  "test": "tests/test_ci_lab_geoip.py::test_the_exit_of_the_fake_proxy_is_in_the_database_with_a_country_a_zone_and_a_position[second_exit]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the core of the 74 looks the exit of a context proxy up in the lab GeoIP database and refuses one that is absent, and the exits of the fake proxies of the tests sat in reserved ranges that the database leaves absent: the exit of the second fake proxy (198.51.100.77) left tests/test_webrtc_realness.py::test_two_contexts_with_two_proxies_each_gets_the_srflx_of_its_own and ::test_the_turn_over_tcp_of_a_context_goes_through_the_proxy_of_that_context red (\"new_context(proxy=...) cannot be applied: egress IP 198.51.100.77 not present in the geoip database\", run 48882421045, job 150370461547 line 2121 and job 150370460879 line 1465); the exit is now 192.0.2.8 (SECOND_EXIT), a /32 record of the database in another country than EXIT",
+  "fix": "oss-invisible/playwright@fc94c32b40e0dd4248c190af54bd4e69e6ecb501",
+  "pr": "oss-invisible/playwright#668",
+  "added": "2026-12-12"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_under_the_seal_of_the_candidate_74_the_cells_that_ask_it_launch_with_the_stun_of_the_lab_and_an_entry_until_engine_74_does_not_apply",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the dual-stack lab read the engine under test from the core's CONTRACT_N, which the core sets to 0 for a candidate seal (seal.py:225-237), so under the candidate 74 no cell launched with the lab's STUN (udp_stun) and every entry until_engine 74 was judged as still open (run 48882421045); it now reads the number from the tag of the active seal, firefox-N or firefox-N-candidate, and any other tag is an error that names it",
+  "fix": "oss-invisible/playwright@6bfbeccf6efcbcf9081abd9a7f1297e2108a499a",
+  "pr": "oss-invisible/playwright#670",
+  "added": "2026-12-12"
+ },
+ {
+  "test": "tests/test_dualstack_services.py::test_the_dns_leaves_no_thread_alive_the_moment_stop_returns",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab DNS server returned from stop() with its UDP and TCP loops and the thread of an open connection still alive: on Linux close() does not wake a thread blocked in recvfrom or accept (N7c, run 48882421045); stop() now shuts each socket down, then joins the loops and the connection threads, and names any thread that does not end",
+  "fix": "oss-invisible/playwright@90937ca07db6966935b8b269d6dd5c61064c41cc",
+  "pr": "oss-invisible/playwright#670",
+  "added": "2026-12-12"
+ },
+ {
+  "test": "tests/test_a_stop_during_a_start_stops_the_engine_screencast.py::test_a_stop_during_a_start_stops_the_screencast_the_engine_started",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "op_screencast_stop read the screencast id before op_screencast_start had stored it and returned without Page.stopScreencast, so the engine kept capturing and the next start() raised \"already running\"; the stop now waits, on a condition of the screencast lock notified from both exits of the start, for a start in progress, and a stop from the reader thread leaves a flag that makes the start stop the engine itself",
+  "fix": "oss-invisible/playwright@9ba6bec369857e43e263d6c7b6639e8b9f6040de",
+  "pr": "oss-invisible/playwright#669",
+  "added": "2026-12-12"
  }
 ]

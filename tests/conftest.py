@@ -1,7 +1,6 @@
 import http.server
 import os
 import random
-import re
 import sys
 import tempfile
 import threading
@@ -176,10 +175,11 @@ def _offline_session_geo(request, monkeypatch):
         from invisible_core import decide_session_locale
         from invisible_core._geo import SessionGeo
         from invisible_core._exit import Exit
+        from _socks_servers import EXIT
     except Exception:  # the package is absent: the tests that need it say so
         return
-    # An exit with an IPv4 address of the documentation range and no IPv6: the exit of the lab, as a measurement would have made it.
-    geo = SessionGeo("America/New_York", Exit("203.0.113.7", "203.0.113.7", None, None, None),
+    # An exit with an IPv4 address of the documentation range (EXIT of tests/_socks_servers.py, a record of the lab database) and no IPv6: the exit of the lab, as a measurement would have made it.
+    geo = SessionGeo("America/New_York", Exit(EXIT, EXIT, None, None, None),
                      locale=decide_session_locale("en-US"))
     monkeypatch.setattr(_session, "session_geo", lambda *_a, **_k: geo)
 
@@ -448,13 +448,7 @@ def firefox_binary():
 #
 # No new pytest marker: the marker vocabulary is shared with invisible_core
 # and a marker only here would make the two drift.
-_ENGINE_TAG = re.compile(r"^firefox-(\d+)(?:-candidate)?$")
-
-
-def _engine_number(tag):
-    """N of `firefox-N` or `firefox-N-candidate`, or None."""
-    m = _ENGINE_TAG.match(tag or "")
-    return int(m.group(1)) if m else None
+from _engine_tag import _ENGINE_TAG, engine_number_of_tag as _engine_number  # noqa: E402,F401  (the one parser: tests/_engine_tag.py)
 
 
 def _skip_unless_engine_at_least(minimum, tag):

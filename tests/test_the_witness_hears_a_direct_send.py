@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from _socks_servers import Gateway
+from _socks_servers import EXIT, Gateway
 from _witness import Witness
 
 pytestmark = pytest.mark.unit
@@ -57,7 +57,7 @@ def test_the_witness_writes_down_the_source_of_a_connection_and_separates_the_ex
 
 def test_a_gateway_whose_tcp_leaves_from_its_exit_is_told_apart_from_a_client_that_connects_direct():
     with Witness("127.0.0.1") as w:
-        gateway = Gateway(udp="refuse", tcp_exit="203.0.113.7", udp_exit="203.0.113.7", exit_host="127.0.0.2", tcp_from_exit=True)
+        gateway = Gateway(udp="refuse", tcp_exit=EXIT, udp_exit=EXIT, exit_host="127.0.0.2", tcp_from_exit=True)
         try:
             c = socket.create_connection(("127.0.0.1", gateway.port), timeout=3)
             c.sendall(b"\x05\x01\x00")
