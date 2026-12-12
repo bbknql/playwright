@@ -44,6 +44,7 @@ from invisible_playwright._pw._impl._browser_context import (
     BrowserContext, page_number_for_call,
 )
 from _browser_census import closes_with_the_test
+from _waits import awatch
 
 
 # -- the client: the number is reserved at the call --------------------------
@@ -86,7 +87,8 @@ def test_browser_new_page_numbers_by_call_when_the_engine_answers_backwards():
         both = asyncio.gather(browser.new_page(), browser.new_page())
         await asyncio.sleep(0)
         gates[1].set()
-        await asyncio.sleep(0.01)
+        # The second call is in the engine before the first one is let go: an event with a deadline, not a pause that a stalled machine can outlast.
+        await awatch(lambda: list(reached), bool, 30, lambda: asyncio.sleep(0))
         gates[0].set()
         return await both
 
@@ -167,7 +169,8 @@ def test_the_wrapper_reserves_before_the_egress_check_it_waits_for(route):
         if burst["armed"]:
             burst["checks"] += 1
             if burst["checks"] == 1:
-                await asyncio.sleep(0.05)
+                # The first check lasts until the second call has reached the implementation: the second call's passage is what it is slow against.
+                await awatch(lambda: list(browser.taken), bool, 30, lambda: asyncio.sleep(0))
 
     ip._assert_uscita_invariata = check
     browser = _Impl()

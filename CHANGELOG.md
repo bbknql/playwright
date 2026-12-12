@@ -16,6 +16,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 - `udp_stun_servers` accepts IPv6 servers in the form `"[ipv6]:port"`, and the list keeps the brackets.
+- The frame that arrives with the reply to `page.screencast.start()` is now handed up and acknowledged before a
+  `page.screencast.stop()` on another thread can return. Before, a stop that landed between the two let that one frame and
+  its acknowledgement go out after `stop()` had returned. The effect was small: the bundled client clears `on_frame` before
+  it sends the stop, so the frame never reached the callback, and the engine ignores the acknowledgement of a screencast
+  that is no longer running.
 
 ## [0.63.1] - 2026-12-10
 

@@ -17,6 +17,7 @@ import time
 import pytest
 
 import _udp_line as line
+import _waits
 from _h3_server import PAGE, H3Server
 
 pytestmark = pytest.mark.unit
@@ -390,7 +391,7 @@ def test_a_relay_that_leaves_from_the_address_of_the_host_reaches_a_server_on_it
             direct.close()
             # the browser's own QUIC to a public address is recorded as carried and goes nowhere: the lab stays closed
             client.sendto(_wrapped("203.0.113.9", 443, b"background"), relay)
-            time.sleep(0.3)
+            _waits.wait_until(lambda: ("203.0.113.9", 443) in {(h, p) for h, p, _d in list(gateway.datagrams)}, 30, lambda: time.sleep(0.01))
             assert ("203.0.113.9", 443) in {(h, p) for h, p, _d in gateway.datagrams}
             assert gateway.send_errors == [], gateway.send_errors
         finally:
