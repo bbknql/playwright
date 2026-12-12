@@ -650,8 +650,7 @@ def test_every_thread_and_socket_of_the_services_is_closed_after_stop(tmp_path):
     finally:
         idle.close()
     assert survivors == [], "threads that outlived the close: %s" % survivors
-    pump = lambda: time.sleep(0.05)      # noqa: E731 - the step of the wait below, which has its deadline
-    assert wait_until(lambda: not [t for t in threading.enumerate() if t.ident not in before], DEAD_MAN, pump), \
+    assert wait_until(lambda: not [t for t in threading.enumerate() if t.ident not in before], DEAD_MAN, lambda: time.sleep(0.05)), \
         "threads of the services still alive after stop: %s" % [t.name for t in threading.enumerate() if t.ident not in before]
     for service in ("site", "hint", "doh", "echo"):
         with pytest.raises(OSError):
@@ -864,7 +863,6 @@ def _connection_records(running: Running, since: int, port: int) -> List[Dict[st
 def test_a_connection_to_pre_test_with_no_request_is_in_the_record_with_its_order(running):
     port = running.ports["site"]
     before = len(running.records())
-    pump = lambda: time.sleep(0.05)      # noqa: E731 - the step of the wait below, which has its deadline
 
     def handshaken() -> bool:
         return any(r.get("event") == "handshake" and r["host"] == services.PRE_HOST for r in new_records(running, before))
@@ -872,7 +870,7 @@ def test_a_connection_to_pre_test_with_no_request_is_in_the_record_with_its_orde
     with socket.create_connection((LOOP6, port), timeout=DEAD_MAN) as raw:
         with _context(running.bundle).wrap_socket(raw, server_hostname=services.PRE_HOST):
             # The client holds the connection and says nothing until the server has recorded the handshake (a client that closes at once can abort it, which is not what is measured here).
-            assert wait_until(handshaken, DEAD_MAN, pump), "no handshake for %s in the record: %s" % (services.PRE_HOST, new_records(running, before))
+            assert wait_until(handshaken, DEAD_MAN, lambda: time.sleep(0.05)), "no handshake for %s in the record: %s" % (services.PRE_HOST, new_records(running, before))
     mine = _connection_records(running, before, port)
     assert [r["event"] for r in mine] == ["accept", "handshake"], "a connection that sends no request is an accept and a handshake and no request: %s" % mine
     accept, handshake = mine
@@ -886,8 +884,7 @@ def test_a_bare_tcp_connection_is_recorded_when_it_is_accepted(running):
     before = len(running.records())
     bare = socket.create_connection((LOOP4, port), timeout=DEAD_MAN)      # as a browser's speculative one: connected, and not a byte
     try:
-        pump = lambda: time.sleep(0.05)      # noqa: E731 - the step of the wait below, which has its deadline
-        assert wait_until(lambda: any(r.get("event") == "accept" for r in new_records(running, before)), DEAD_MAN, pump), \
+        assert wait_until(lambda: any(r.get("event") == "accept" for r in new_records(running, before)), DEAD_MAN, lambda: time.sleep(0.05)), \
             "a connection that sends nothing must be recorded when accepted: %s" % new_records(running, before)
     finally:
         bare.close()
