@@ -22,11 +22,15 @@ The iframe also draws in a Worker of its own: the same read, from the other proc
 What each test says:
 
 1. the three reads are present, non-empty, and equal to each other (an absence is not an agreement: two empty answers prove nothing);
-2. that one value is the renderer the installed core declares for the seed (``translate_profile_to_prefs`` of ``generate_profile(seed=1234)``,
-   what the launch writes), and not the host's: the test holds no renderer string, so it is the same test with the core as published and with the
-   core that moves the renderer of the AMD integrated slot to another bucket. The comparison is exact: each of the four reads must be the very
-   string the core declares, character for character (no prefix, no stripped Direct3D suffix, no normalisation). A rewrite of the name by the
-   engine would be a second truth in the browser, and it must turn this test red;
+2. that one value is the renderer the installed core declares for the seed, and not the host's. The page does not read the raw pref the launch
+   writes (``zoom.stealth.webgl.renderer``, the Direct3D form ending in ``, D3D11)``): the engine passes it through ``SanitizeRenderer``, as
+   Firefox does for every renderer it hands a page, so the page reads the sanitized name, ``... ps_5_0), or similar``. The core computes that
+   name as the ``renderer_out`` of the pool entry of the seed's slot (``webgl_gpu_pool.json``). The test holds no renderer string: it reads that
+   ``renderer_out`` from the core's pool at the slot ``select_persona`` gives the seed, so it is the same test with the core as published and
+   with a core that moves the AMD integrated slot to another bucket. The comparison is exact: each of the four reads must be the very string
+   the core declares as ``renderer_out``, character for character (no prefix, no stripped suffix, no normalisation). Another rewrite of the
+   name by the engine would be a second truth in the browser, and it must turn this test red. The check that the launch writes the persona's
+   own pref stays, in the slot test below;
 3. seed 1234 falls in slot 3 of the core's GPU pool, the AMD integrated device (a pool entry that names its own device): the test reads the pool
    and says so if the seeds or the pool move, because the comparison above is about that slot;
 4. the iframe ran in a process of its own.
@@ -118,15 +122,26 @@ def _frame_page() -> bytes:
 
 
 def _declared_by_the_core() -> dict:
-    """What the installed core declares for ``SEED``: the renderer the launch writes, the slot of its pool, and the pool entry."""
+    """What the installed core declares for ``SEED``: the pref the launch writes (``renderer``), the name the page reads (``renderer_out``,
+    the pool entry's own field, ``None`` when the entry has none), the slot of its pool, and the pool entry."""
+    import json
+
     from invisible_core import generate_profile, translate_profile_to_prefs
+    from invisible_core import _webgl_personas
     from invisible_core._webgl_personas import _gpu_pool, select_persona
 
     prefs = translate_profile_to_prefs(generate_profile(seed=SEED), timezone="America/New_York")
     persona = select_persona(SEED)
     pool = _gpu_pool()
-    return {"renderer": prefs["zoom.stealth.webgl.renderer"], "persona": persona, "pool": pool,
-            "slot": pool.index(persona)}
+    slot = pool.index(persona)
+    # ``_gpu_pool`` keeps the entries of the file in order and drops ``renderer_out`` (it keeps a 48-character ``key`` of it), so the slot
+    # indexes the file's own entry; the pref it declares must be the persona's, or the two lists are not the same list.
+    raw = json.loads(_webgl_personas._POOL_PATH.read_text(encoding="utf-8"))["win"][slot]
+    assert raw["prefs"]["zoom.stealth.webgl.renderer"] == persona["renderer"], (
+        "slot %d of the core's pool file declares %r, the persona _gpu_pool gives for it declares %r" % (
+            slot, raw["prefs"]["zoom.stealth.webgl.renderer"], persona["renderer"]))
+    return {"renderer": prefs["zoom.stealth.webgl.renderer"], "renderer_out": raw.get("renderer_out"), "persona": persona,
+            "pool": pool, "slot": slot}
 
 
 @pytest.fixture(scope="module")
@@ -190,9 +205,15 @@ def test_the_page_a_worker_and_a_frame_of_another_site_read_one_renderer(run):
 
 def test_that_one_renderer_is_the_one_the_core_declares(run):
     found = _the_four_reads(run)
-    declared = _declared_by_the_core()["renderer"]
+    core = _declared_by_the_core()
+    declared = core["renderer_out"]
+    assert isinstance(declared, str) and declared, (
+        "the core's pool entry of slot %d (seed %d, pref %r) has no renderer_out, the name the page reads (what SanitizeRenderer gives for "
+        "the pref); the four reads: %r" % (core["slot"], SEED, core["renderer"], found))
     wrong = {way: value for way, value in found.items() if value != declared}
-    assert not wrong, "the core declares %r for seed %d, and these ways read something else: %r (the four reads: %r)" % (declared, SEED, wrong, found)
+    assert not wrong, (
+        "the core declares renderer_out %r (pref %r) for seed %d, and these ways read something else: %r (the four reads: %r)"
+        % (declared, core["renderer"], SEED, wrong, found))
 
 
 def test_the_iframe_of_the_other_site_runs_in_a_process_of_its_own(run):
