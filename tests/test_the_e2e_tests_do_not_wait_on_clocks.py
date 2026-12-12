@@ -408,7 +408,10 @@ def test_a_fixed_pause_of_a_unit_test_that_decides_the_verdict_is_red_and_a_wait
         "    deadline = time.monotonic() + 30\n    while not page.done and time.monotonic() < deadline:\n        time.sleep(0.01)\n"
         "    assert page.done\n")
     assert clocks.analyze(good, "test_fake_unit.py") == []
-    unit_in_an_e2e_file = "import pytest\nimport time\n\npytestmark = pytest.mark.e2e\n\n@pytest.mark.unit\ndef test_x(page):\n    time.sleep(0.2)\n    assert page.ready\n"
+    unit_in_an_e2e_file = (
+        "import pytest\nimport time\n\npytestmark = pytest.mark.e2e\n\n"
+        "@pytest.mark.unit\ndef test_x(page):\n    time.sleep(0.2)\n    assert page.ready\n"
+    )
     assert rules_of(unit_in_an_e2e_file) == ["sleep"], "a unit test in the file of an e2e test is read for sleep too"
 
 
