@@ -63,14 +63,27 @@ class Reply:
         pass
 
 
-def question_of(url: str) -> "Tuple[Optional[str], bool]":
-    """``(question, by_literal)`` of an echo URL of the core (``v4`` or ``v6``), or ``(None, False)`` for any other URL."""
+def echo_tables() -> "Tuple[Dict[str, Tuple[str, ...]], Dict[str, Tuple[str, ...]]]":
+    """``(by_name, by_literal)``: the echoes the INSTALLED core asks, each ``{question: urls}`` with the question ``v4`` or ``v6``. The one place the tables
+    of the core are read, so that a helper the lab runs against the published core (``scripts/ci_ab_network.py``, ``launch``) reads names that core has.
+
+    The core 74 has both tables (``_geo._NAME_ECHOES``, by name for a direct session, and ``_geo._LITERAL_ECHOES``, by address behind a proxy). The core
+    73.87.0 has neither: it asks only by name, the IPv4 echoes in ``_geo._IP_ECHO_ENDPOINTS`` and the IPv6 ones in ``_geo._IPV6_ECHO_ENDPOINTS``, and reads
+    the text of the answer as an address; so its tables are those two, as ``v4`` and ``v6``, and it has no by-literal echo."""
     from invisible_core import _geo
 
-    for question, urls in _geo._NAME_ECHOES.items():
+    if hasattr(_geo, "_NAME_ECHOES"):
+        return _geo._NAME_ECHOES, getattr(_geo, "_LITERAL_ECHOES", {})
+    return {"v4": tuple(_geo._IP_ECHO_ENDPOINTS), "v6": tuple(_geo._IPV6_ECHO_ENDPOINTS)}, {}
+
+
+def question_of(url: str) -> "Tuple[Optional[str], bool]":
+    """``(question, by_literal)`` of an echo URL of the core (``v4`` or ``v6``), or ``(None, False)`` for any other URL."""
+    by_name, by_literal = echo_tables()
+    for question, urls in by_name.items():
         if url in urls:
             return question, False
-    for question, urls in _geo._LITERAL_ECHOES.items():
+    for question, urls in by_literal.items():
         if url in urls:
             return question, True
     return None, False
@@ -119,9 +132,7 @@ class DeclaredExit:
 
     def __call__(self, url: str, proxies: Optional[Dict[str, Any]] = None, *args: Any, **kwargs: Any) -> Any:
         if not proxies:
-            from invisible_core import _geo
-
-            if url == _geo._NAME_ECHOES["v4"][0]:
+            if url == echo_tables()[0]["v4"][0]:
                 self.direct_questions += 1
             return answer(url, self.ip)
         server = proxies.get("https") or proxies.get("http")
