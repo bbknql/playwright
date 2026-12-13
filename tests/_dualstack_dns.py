@@ -209,6 +209,8 @@ class ZoneServer:
         while not self._closing.is_set():
             try:
                 packet, peer = sock.recvfrom(4096)
+            except ConnectionResetError:      # Windows: the ICMP "port unreachable" of an answer to a client that had left, raised by the next read; the loop goes on
+                continue
             except OSError:
                 return
             if self._closing.is_set() or peer is None:      # ``shutdown`` woke the read with nothing in it
