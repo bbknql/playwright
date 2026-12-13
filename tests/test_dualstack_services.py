@@ -359,6 +359,33 @@ def test_the_dns_leaves_no_thread_alive_the_moment_stop_returns():
     assert alive == [], "threads of the DNS still alive the moment stop returned: %s" % alive
 
 
+def test_the_dns_keeps_answering_over_udp_after_a_client_that_left_before_the_answer():
+    """On Windows the ICMP "port unreachable" of an answer sent to a client that had closed its socket made the next ``recvfrom`` raise, and the loop of UDP ended: the DNS answered nothing over UDP
+    again (run 49061443448, windows.3: the DNS did not answer the proxies or the retail any more)."""
+    server = dns.ZoneServer([LOOP4], 0, services.build_zone(), None, "unit")
+    server.start()
+    try:
+        address = (LOOP4, server.ports[(LOOP4, "udp")])
+        query = encode_query(lab.NAMES["dual"], QTYPE_A)
+
+        def ask() -> int:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+                client.settimeout(DEAD_MAN)
+                client.sendto(query, address)
+                return read_message(client.recvfrom(4096)[0])[0]
+
+        assert ask() == 0, "the first question must be answered"
+        gone = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        gone.sendto(query, address)
+        gone.close()      # the answer goes to a port nobody listens on any more
+        assert ask() == 0, "a question asked after a client left before its answer must be answered"
+        assert ask() == 0, "and the next one too"
+        alive = [t.name for t in server._threads if t.is_alive()]
+        assert len(alive) == 2, "the loops of UDP and TCP must both be alive: %s" % alive
+    finally:
+        server.stop()
+
+
 def _read_stream(stream: socket.socket, size: int) -> bytes:
     data = b""
     while len(data) < size:
