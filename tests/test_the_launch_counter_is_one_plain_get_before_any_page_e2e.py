@@ -7,9 +7,12 @@ and it is part of the product, so a hook that is lost passes every test that nev
 is the test that starts the browser and counts what leaves.
 
 How it observes a request to a host of the internet without a network. The browser is given an HTTP proxy of the test (the road of the browser's own
-requests: the counter is made by the parent, in no page). The proxy answers the `CONNECT` to the counter's host and terminates TLS with a leaf of a
-lab CA that the profile trusts (the CA is added to the profile with the engine's own xpcshell, `_lab_pki.add_ca_to_profile`), so it reads the GET itself:
-its method, its headers, its order. Every other request through the proxy is refused and recorded. Nothing leaves the machine. The address is read from the
+requests: the counter is made by the parent, in no page). Behind a proxy the browser resolves every name over DoH THROUGH the proxy (the provider of the core,
+found with no DNS) and the `CONNECT` of a tunnel names the ADDRESS the DoH answered: so the proxy behaves like a real one on that road. It carries the `CONNECT` to
+the DoH to a `FakeDoh` whose zone maps the counter's host to an address of the documentation range (RFC 5737), and it answers the `CONNECT` to the counter's host,
+by name or by that address, and terminates TLS with a leaf of a lab CA that the profile trusts (the CA is added to the profile with the engine's own xpcshell,
+`_lab_pki.add_ca_to_profile`), so it reads the GET itself: its method, its headers, its order. Every other request through the proxy is refused and recorded.
+Nothing leaves the machine. The address is read from the
 module the binary runs (`resource:///modules/StealthLaunchCounter.sys.mjs`, in the `browser/omni.ja` next to the executable): in core 68.80.0
 the core declares no counter address (no pref, no `USAGE_PING_URL`), the engine carries one constant, the same in every binary, and the test follows
 that constant in the binary under test, it does not copy it.
@@ -37,6 +40,9 @@ from urllib.parse import urlsplit
 import pytest
 
 from invisible_core.jar import open_jar
+from invisible_core.prefs import _BASELINE
+
+from _doh_servers import FakeDoh
 
 from _lab_egress import LAB_EGRESS_IP
 from _lab_pki import LabCa, add_ca_to_profile
@@ -45,6 +51,12 @@ from _socks_servers import declare_exit, forget_exit
 from _waits import wait_until
 
 pytestmark = pytest.mark.e2e
+
+#: Where the zone of the lab's DoH leads the counter's host: an address of TEST-NET-3 (RFC 5737), which nothing routes.
+COUNTER_ADDRESS = "203.0.113.20"
+#: The provider of DoH the core declares (`network.trr.uri`, found with no DNS at `network.trr.bootstrapAddr`): read from the core, not copied.
+DOH_NAME = urlsplit(_BASELINE["network.trr.uri"]).hostname
+DOH_ADDRESS = _BASELINE["network.trr.bootstrapAddr"]
 
 PAGE = b"<!doctype html><html><head><meta charset=utf-8><title>counter</title></head><body><p>page</p></body></html>"
 
@@ -64,8 +76,12 @@ class Order:
 class CounterProxy:
     """An HTTP proxy on 127.0.0.1 that stands in for the counter's host: it terminates TLS for it and records the requests it reads there."""
 
-    def __init__(self, host, port, leaf, key, order):
+    def __init__(self, host, port, leaf, key, order, doh):
         self.host, self.port, self.order = host, port, order
+        self.doh = doh
+        #: The targets a CONNECT may name for the counter's TLS: its host name, and the address the DoH of the lab gives for it.
+        self.counter_targets = {"%s:%d" % (host, port), "%s:%d" % (COUNTER_ADDRESS, port)}
+        self.doh_targets = {"%s:443" % DOH_ADDRESS, "%s:443" % DOH_NAME}
         self.gets = []          # every request read inside TLS for the counter's host, in order
         self.other = []         # every CONNECT or request for anything else: refused
         self.handshakes = []
@@ -122,9 +138,12 @@ class CounterProxy:
             if head is None:
                 return
             method, target, _headers = self._parse(head)
-            if method == "CONNECT" and target == "%s:%d" % (self.host, self.port):
+            if method == "CONNECT" and target in self.counter_targets:
                 conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                 self._serve_tls(conn)
+            elif method == "CONNECT" and target in self.doh_targets:
+                conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                self.doh.serve(conn, "proxy")
             else:
                 with self._lock:
                     self.other.append("%s %s" % (method, target))
@@ -219,7 +238,10 @@ def test_the_browser_sends_one_plain_get_to_the_counter_before_any_page(firefox_
     profile = tmp_path / "profile"
     for line in add_ca_to_profile(firefox_binary, profile, ca.ca_b64, tmp_path / "xpcshell"):
         print("LAB-CA %s" % line)
-    proxy = CounterProxy(counter.hostname, port, leaf, key, order)
+    doh = FakeDoh({counter.hostname: COUNTER_ADDRESS})
+    doh_leaf, doh_key = ca.leaf("doh", [DOH_NAME], [DOH_ADDRESS], None)
+    doh.use_certificate(doh_leaf, doh_key)
+    proxy = CounterProxy(counter.hostname, port, leaf, key, order, doh)
     pages = PageServer(order)
     stop = threading.Event()
     declare_exit(proxy.server, LAB_EGRESS_IP)      # the proxy says where it leaves from: no request of the exit goes to the internet
@@ -243,6 +265,7 @@ def test_the_browser_sends_one_plain_get_to_the_counter_before_any_page(firefox_
     finally:
         forget_exit(proxy.server)
         proxy.close()
+        doh.close()
         pages.close()
 
     assert both, "the request of the page to the counter's address never reached the proxy: the sink would be blind to a second request. %s" % (detail,)

@@ -262,5 +262,49 @@
   "fix": "oss-invisible/playwright@9ba6bec369857e43e263d6c7b6639e8b9f6040de",
   "pr": "oss-invisible/playwright#669",
   "added": "2026-12-12"
+ },
+ {
+  "test": "tests/test_the_lab_egress_answers_the_echoes_of_the_published_core.py::test_the_exit_of_the_gateway_answers_every_echo_asked_through_its_proxy",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab egress helpers read _geo._NAME_ECHOES and _geo._LITERAL_ECHOES, which only the core 74 has, so on the published side of the A/B network launch (core 73.87.0) every echo ended in AttributeError and the launch was told it could not discover the egress IP through the proxy (run 48991925386); echo_tables() now gives the tables of the installed core",
+  "fix": "oss-invisible/playwright@c868dec21342faacbbfddd0d8bf08c433644d5e2",
+  "pr": "oss-invisible/playwright#677",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_under_the_seal_of_the_candidate_74_every_cell_on_linux_launches_with_the_stun_of_the_lab_and_over_ipv4_alone_under_the_seal_of_73",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Linux the dual-stack lab gave its STUN (udp_stun) to the e1 cells only, so in every other cell the core measured the UDP of the exit against the public default STUN, which the lab does not reach, and the cell read otherwise than retail (run 48991925386); every Linux cell now launches ours with the lab's STUN, over IPv4 and IPv6 from the engine 74 and over IPv4 alone before",
+  "fix": "oss-invisible/playwright@94212b5111ae936b820c3310ef3a4223b41d6b88",
+  "pr": "oss-invisible/playwright#676",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_a_dualstack_run_that_hangs_is_a_record_with_its_stderr_in_the_report.py::test_a_run_that_hangs_is_a_record_that_names_it_and_its_stderr_is_in_the_report_folder",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a dual-stack run that hung was given 1500 s, more than the 15 minutes of the job of its leg, and kept its stderr in the work folder of the lab, which no artifact uploads, so the job was cancelled without naming the run (leg windows.2 of run 48991925386); a run now ends at 600 s as a record that names it, and its stderr and record are written in the report folder the workflows upload with if: always()",
+  "fix": "oss-invisible/playwright@007fd7acf4aaf30eb22e04809319280c0a61c70a",
+  "pr": "oss-invisible/playwright#674",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_the_remote_server_serves_the_protocol.py::test_a_null_in_a_reply_never_reaches_the_client",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the remote server sent object keys whose value was None as JSON null (the __create__ of a frame carried \"parentFrame\": null), and a stock Node client validates an optional channel by skipping an ABSENT key and refusing a null, so with launch_server every newPage of a stock client failed (#666); RemoteClient.post_message now leaves out every object key whose value is None, as the driver's own server does with undefined",
+  "fix": "oss-invisible/playwright@0d302e437f700c9e490b07650ab18c1c8933c31b",
+  "pr": "oss-invisible/playwright#667",
+  "added": "2026-12-13"
  }
 ]

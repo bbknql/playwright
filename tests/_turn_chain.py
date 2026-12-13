@@ -244,23 +244,28 @@ class Chain(DohGateway):
     * a CONNECT to the DoH (``162.159.61.4:443`` or ``mozilla.cloudflare-dns.com:443``) is handed to :attr:`doh`, whose zone
       is the TURN name and the page name; a CONNECT to a loopback ADDRESS (the page, once its name is resolved) is relayed;
       a CONNECT that carries any other name or address is refused and listed in :attr:`refused`;
-    * a datagram to ``TURN_IP:3478`` (address type 1) goes to the TURN server, which hears it from ``EXIT_HOST``; a STUN
-      binding request to anyone else is answered with the exit; everything else is dropped. A datagram that carries a NAME
+    * a datagram to ``TURN_IP:3478`` (address type 1) goes to the TURN server, which hears it from ``exit_ip`` (``EXIT_HOST``
+      unless given); a STUN binding request to anyone else is answered with the declared exit (``declared_exit``, the exit when not given); everything else is dropped. A datagram that carries a NAME
       (address type 3) or goes to port 53 is dropped and recorded: those are roads the product must not use.
     """
 
     #: What the product asks "what is my address" of: answered with the exit.
     whoami_names = ("api.ipify.org", "ifconfig.me", "icanhazip.com")
 
-    def __init__(self, *, rtt_ms: int = 130, relay_host: Optional[str] = None, exit_host: str = EXIT_HOST) -> None:
+    def __init__(self, *, rtt_ms: int = 130, relay_host: Optional[str] = None, exit_host: str = EXIT_HOST,
+                 declared_exit: Optional[str] = None) -> None:
         # The address of this host first: on a host with no default route the test skips, with no server started yet.
         relay_host = relay_host or this_host_address()
-        #: Where the gateway's datagrams and connections leave from: what the TURN server hears and what the page must read as its srflx.
+        #: Where the gateway's datagrams and connections physically leave from: what the TURN server hears and what the page must read as its srflx.
         self.exit_ip = exit_host
+        #: The exit the gateway DECLARES (what the core's probes of the TCP exit and of the UDP exit are told, and the mapped address of
+        #: the STUN binding the gateway answers): ``exit_host`` unless given. The core refuses a loopback exit (127/8 is not routable), so a lab
+        #: whose datagrams leave from a loopback address declares a documentation one (``LAB_EXIT``) and keeps ``exit_ip`` physical.
+        self.declared_exit = declared_exit or exit_host
         self.turn = TurnServer()
         self.doh = FakeDoh({TURN_NAME: TURN_IP, PAGE_NAME: "127.0.0.1"})
         self.page = Page(self)
-        super().__init__("chain", self.doh, udp="relay", tcp_exit=exit_host, udp_exit=exit_host,
+        super().__init__("chain", self.doh, udp="relay", tcp_exit=self.declared_exit, udp_exit=self.declared_exit,
                          relay_host=relay_host, rtt_ms=rtt_ms,
                          exit_host=exit_host, tcp_data_delay=True)
 
@@ -281,8 +286,8 @@ class Chain(DohGateway):
             return self.turn.address, (host, dport)      # the TURN server answers as from the address it was asked at
         if (atyp == 1 and dport != 53 and len(payload) >= 20 and payload[:2] == b"\x00\x01"
                 and struct.unpack("!I", payload[4:8])[0] == MAGIC):
-            # a STUN binding request to anyone else: answered by the gateway, with the exit as the mapped address
-            answer(host, dport, _message(0x0101, payload[8:20], _attr(0x0020, _xor_addr(self.exit_ip, out_port))))
+            # a STUN binding request to anyone else: answered by the gateway, with the declared exit as the mapped address
+            answer(host, dport, _message(0x0101, payload[8:20], _attr(0x0020, _xor_addr(self.declared_exit, out_port))))
         return None                                      # a name, port 53, anything else: dropped (and in datagram_log)
 
     # --- what a failed test says ----------------------------------------------

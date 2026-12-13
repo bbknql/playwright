@@ -50,8 +50,8 @@ MATRIX_SCRIPT = HERE / "_dualstack_matrix.py"
 PROXIES_SCRIPT = HERE / "_dualstack_proxies.py"
 SERVICES_SCRIPT = HERE / "_dualstack_services.py"
 BINARY_VARIABLE = "INVPW_BINARY_PATH"
-#: The end of a hang of one cell (a deadline, never an expectation: a healthy cell ends far before it) and the step of the look at the browser's environment.
-CASE_DEADLINE_S = 1500.0
+#: The end of a hang of one cell (a deadline, never an expectation: a healthy cell ends far before it; below the 15 minutes of the job of a leg, so a run that hangs is cut here and named, not cancelled with its job) and the step of the look at the browser's environment.
+CASE_DEADLINE_S = 600.0
 WATCH_STEP_S = 0.05
 LINUX, WINDOWS = "linux", "windows"
 
@@ -255,7 +255,10 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     written during it. Never raises: a run that produced nothing is a record that says so."""
     folder = world.work / "runs"
     folder.mkdir(parents=True, exist_ok=True)
-    case_file, out_file, stderr_file = folder / (run_id + ".case.json"), folder / (run_id + ".out.json"), folder / (run_id + ".stderr.txt")
+    given = os.environ.get(matrix.REPORT_VARIABLE)
+    kept = Path(given) / "runs" if given else folder      # the report folder is uploaded with `if: always()`: the stderr and the record of each run are kept even when the job is cancelled
+    kept.mkdir(parents=True, exist_ok=True)
+    case_file, out_file, stderr_file = folder / (run_id + ".case.json"), kept / (run_id + ".out.json"), kept / (run_id + ".stderr.txt")
     case_file.write_text(json.dumps(case, indent=2, sort_keys=True), encoding="utf-8")
     out_file.unlink(missing_ok=True)
     marks = world.marks()
@@ -335,13 +338,13 @@ def run_matrix(world: World, part: Tuple[int, int]) -> Measured:
     ours: Dict[str, matrix.RunData] = {}
     for cell in selected:
         roads = ([cell.road] if cell.road is not None else []) + [c.road for c in cell.contexts]
-        case = matrix.build_case(cell, world.ports, str(world.ca_bundle), str(world.geoip), str(world.services_log))
+        case = matrix.build_case(cell, world.ports, str(world.ca_bundle), str(world.geoip), str(world.services_log), platform=world.platform)
         ours[cell.id] = execute(world, _run_name("ours-" + cell.id), cell.executor, cell.side, case, _net(world, cell.net), roads, watch=True)
     diagnoses: Dict[str, Tuple[matrix.RunData, matrix.RunData]] = {}
     for diagnosis in matrix.PROXY_DIAGNOSES if plan.diagnostics else ():      # made once, by the part of the division that has them
         theirs = execute(world, _run_name("retail-" + diagnosis.id), matrix.EXECUTOR_CELLS, "retail", matrix.build_reference_case(diagnosis.reference, world.ports, str(world.ca_bundle)),
                          _net(world, diagnosis.net), [diagnosis.road], watch=False)
-        mine = execute(world, _run_name("ours-" + diagnosis.id), matrix.EXECUTOR_CELLS, "ours", matrix.build_case(diagnosis.cell, world.ports, str(world.ca_bundle), str(world.geoip)),
+        mine = execute(world, _run_name("ours-" + diagnosis.id), matrix.EXECUTOR_CELLS, "ours", matrix.build_case(diagnosis.cell, world.ports, str(world.ca_bundle), str(world.geoip), platform=world.platform),
                        _net(world, diagnosis.net), [diagnosis.road], watch=False)
         diagnoses[diagnosis.id] = (mine, theirs)
     return Measured(selected, perimeters, references, wanted, ours, world, diagnoses)

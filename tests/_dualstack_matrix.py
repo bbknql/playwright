@@ -182,7 +182,7 @@ class Cell:
     sync: bool = False
     #: The product promises to refuse this launch (direct, on an exit with no IPv4): the cell asserts the refusal, nothing is compared.
     refusal: bool = False
-    #: ours is launched with ``udp_stun_servers`` naming the lab's STUN over IPv4 and over IPv6 (an e1 cell), so that the engine observes the IPv6 of the exit; the retail browser is given nothing.
+    #: On Windows, ours is launched with ``udp_stun_servers`` naming the lab's STUN over IPv4 and over IPv6 (an e1 cell), so that the engine observes the IPv6 of the exit; the retail browser is given nothing. On Linux every cell is (``build_case``).
     exit_stun: bool = False
 
     @property
@@ -302,8 +302,8 @@ def road_expects_v6(r: Road, family: Reference) -> bool:
 
 #: The first engine whose declaration is ``v4=<address>;v6=<0|1>`` and no more: the engine 74 refuses a third field, the engine 73 reads ``p6`` beside them.
 ENGINE_WITHOUT_P6 = 74
-#: The first engine whose core takes an IPv6 STUN server (``[ip]:port``) in ``udp_stun_servers`` and writes it to ``stealthfox.network.exit_stun_servers``: the cells that ask it launch ours with the lab's STUN over
-#: IPv4 and over IPv6 from this engine on, and as before (no ``udp_stun_servers``) before it, where the core refuses an IPv6 literal.
+#: The first engine whose core takes an IPv6 STUN server (``[ip]:port``) in ``udp_stun_servers`` and writes it to ``stealthfox.network.exit_stun_servers``: ours is launched with the lab's STUN over IPv4 and
+#: over IPv6 from this engine on, and over IPv4 alone before it, where the core refuses an IPv6 literal (on Linux every cell; on Windows the cells that ask it, and from this engine on only, see ``build_case``).
 ENGINE_WITH_STUN6 = 74
 #: The first engine whose HTTP/2 CONNECT names an origin the browser does not replace with an address it resolved as Mozilla's expression does (engine source commit 0510a2bbec, netwerk/protocol/http/StealthConnectTarget.cpp,
 #: ``StealthConnectAuthorityOf``: the origin is returned unchanged; Firefox 159 netwerk/protocol/http/Http2StreamTunnel.cpp:309-312 builds ``GetOrigin() + ":" + port``, so an IPv6 literal is written without brackets, the
@@ -717,8 +717,8 @@ def _body(name: str, workload: str, ports: Ports, udp: Optional[Reference]) -> D
     return case
 
 
-def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_log: Optional[str] = None, engine: Optional[int] = None) -> Dict[str, Any]:
-    """The case file of ours for ``cell``: the workload, whether UDP reaches the site (``quic_road`` of its UDP reference) and with it the extra visits (``extra_visits``), the road, the contexts, the prefs (the DoH provider of the lab where a proxy is used), the declaration, the authority of the lab and its GeoIP database."""
+def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_log: Optional[str] = None, engine: Optional[int] = None, platform: Optional[str] = None) -> Dict[str, Any]:
+    """The case file of ours for ``cell`` on ``platform`` (``linux`` or ``windows``; the system this process runs on when None, ``system_name``): the workload, the lab's STUN servers (``udp_stun``, where the core measures the UDP of the exit: on Linux in every cell, on Windows in the cells that ask it), whether UDP reaches the site (``quic_road`` of its UDP reference) and with it the extra visits (``extra_visits``), the road, the contexts, the prefs (the DoH provider of the lab where a proxy is used), the declaration, the authority of the lab and its GeoIP database."""
     case = _body(cell.id, cell.workload, ports, cell.udp_reference)
     case["quic_road"] = quic_road(cell.udp_reference)
     case["road"] = _road_json(cell.road, ports)
@@ -728,7 +728,12 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
         case["prefs"] = dict(cell.prefs)
     if cell.declaration is not None:
         case["declaration"] = cell.declaration
-    if cell.exit_stun and (engine_number() if engine is None else engine) >= ENGINE_WITH_STUN6:
+    number = engine_number() if engine is None else engine
+    # TODO(74, second candidate): every cell on Windows too, once the dual-stack leg windows.2 names its hung run (e1-permission with udp_stun, CAND1 run 48991925386: the leg was cancelled at 15 minutes, the main
+    # thread in ``execute`` from 5:00 to 12:30); until then the Windows cells keep the STUN they had: only the cells that ask it (``exit_stun``, the e1 cells), and only from the engine that takes it.
+    if (system_name() if platform is None else platform) == "linux":
+        case["udp_stun"] = cells.exit_stun_servers(ports.stun, ipv6=number >= ENGINE_WITH_STUN6)
+    elif cell.exit_stun and number >= ENGINE_WITH_STUN6:
         case["udp_stun"] = cells.exit_stun_servers(ports.stun)
     case.update({"ca_bundle": ca_bundle, "geoip_mmdb": geoip_mmdb, "seed": SEED})
     if site_log is not None:
