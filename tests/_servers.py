@@ -9,6 +9,20 @@ waits behind it and `shutdown()` waits for it. That is a candidate for
 it was in 35 servers of 18 files, each its own copy. A thread per connection,
 and daemon threads, so neither a request nor the shutdown can be held.
 
+⛔ A LISTEN QUEUE OF 128, BECAUSE A FULL QUEUE COSTS A PAGE 250 OR 500 MS.
+The `socketserver` default is 5. A page that opens many connections together
+fills that queue when the thread that does `accept` is slow: the test of the
+bodies of the responses loads 100 scripts over HTTP/1.0, 6 at a time, a new
+connection per script, and this server, in the process of the test, shares
+the GIL with the server of the wrapper. A connect that finds the queue full
+is retried by Windows after 250 ms and then after 500 ms, and the page reads
+it in `connectStart`/`connectEnd` of the resource timing and in
+`loadEventStart`. Measured on Windows with the binary of a candidate: with 5,
+a connect of 250/500 ms in 4 runs of 5 of our browser and in 1 of 5 of retail
+Firefox; with 128, 0 of 10. With the server in a process of its own, already 0
+even with 5. 128 is the queue the sites of `tests/fakeweb` already have
+(`sites.py`, `journey_site.py`).
+
 Same interface as the classes it replaces (`serve_forever`, `shutdown`,
 `server_address`, the `with` block), so a test changes only its constructor.
 Not `http.server.ThreadingHTTPServer`: its `server_bind` asks `getfqdn` for
@@ -24,6 +38,9 @@ class LocalServer(socketserver.ThreadingTCPServer):
     # What `http.server.HTTPServer` sets, for the tests that bind a port they
     # picked rather than 0.
     allow_reuse_address = True
+    # The listen backlog: `socketserver` asks for 5, and a full queue costs a
+    # page a connect of 250 or 500 ms (see the docstring of the module).
+    request_queue_size = 128
 
     def server_bind(self):
         """`server_name` and `server_port`, which `http.server.HTTPServer`

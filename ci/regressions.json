@@ -295,5 +295,16 @@
   "fix": "oss-invisible/playwright@0d302e437f700c9e490b07650ab18c1c8933c31b",
   "pr": "oss-invisible/playwright#667",
   "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_the_lab_server_queues_every_connection_a_page_opens.py::test_the_lab_server_listens_with_a_queue_of_at_least_128",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "LocalServer, the one server class the tests serve their pages from (tests/_servers.py), listened with the queue of 5 of socketserver, so a page that opens many connections together (the bodies twin: 100 scripts over HTTP/1.0, 6 at a time) filled it whenever the accept thread, which shares the GIL with the wrapper's in-process server, was slow; Windows tried the connect again after 250 or 500 ms, the page read it in connectStart/connectEnd and loadEventStart, and the SMALL page of the twin took about 480 ms more in some runs, on ours and on retail alike; LocalServer now asks for a queue of 128",
+  "fix": "oss-invisible/playwright@7694945503da0265442bb35c5fcc4f1d875b2e43",
+  "pr": "oss-invisible/playwright#682",
+  "added": "2026-12-13"
  }
 ]
