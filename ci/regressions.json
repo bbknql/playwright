@@ -339,5 +339,49 @@
   "fix": "oss-invisible/playwright@6fa9c6ea4779db661148c7c81727ec3d130573aa",
   "pr": "oss-invisible/playwright#684",
   "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_a_frame_of_another_site_answers_after_its_top_page_held_its_thread_e2e.py::test_a_frame_of_another_site_answers_after_its_top_page_held_its_thread",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a top page that kept its main thread busy right after it inserted an iframe of another site announced the iframe's about:blank late, after the process that holds the frame's real document had announced its own, and the engine's Juggler mux let that late announcement end the worlds of the process that holds the frame: frame.evaluate in the frame never returned, or failed with \"Execution context was destroyed\"",
+  "fix": "oss-invisible/firefox_antidetect_patch@c7c1884bae2ddb131e491a7d5ee73f5406e45e8e",
+  "pr": "oss-invisible/firefox_antidetect_patch#119",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "through a proxy the engine did not make the connection of a page's <link rel=preconnect> to an https site (the code of Firefox drops a preconnect when a proxy is in use), where retail run directly at the exit makes it before any request and the request that follows uses it: a site read the missing connection; the preconnect cells of the matrix compare the connections, their family and their reuse with retail",
+  "fix": "oss-invisible/firefox_antidetect_patch@c7c1884bae2ddb131e491a7d5ee73f5406e45e8e",
+  "pr": "oss-invisible/firefox_antidetect_patch#119",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_context_a_loads_the_site_over_ipv4_with_the_order_of_the_families_of_a_direct_ipv4_user_and_no_leak",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the order check of the dual-stack matrix compared the address types ours asked of the SOCKS5 proxy with a fixed sequence (an IPv6 attempt refused, then IPv4) that describes retail behind a proxy, so context-a, whose exit has only IPv4, was red for asking IPv4 alone (candidate run 49106034642, linux.3), as a direct user at that exit does; the check now takes its expectation from the retail run of the reference",
+  "fix": "oss-invisible/playwright@2d80e6283212e447149995343aa84a71bcd104fb",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_control_of_retail_behind_a_socks_proxy_that_resolves_the_names_is_sound_on_windows_with_no_gathering",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of the dual-stack matrix asked every retail run for a complete ICE gathering, and on Windows retail starts none through a SOCKS proxy that resolves the names (the connection has the remote address 0.0.0.0, so the lookup of the default address fails): proxy-socks4-v6 was red for a broken control in every Windows run (candidate run 49106034642, windows.2); on that road the control now asks for the state new with no candidate",
+  "fix": "oss-invisible/playwright@16ed6a023618826c858e9281a27f6b342293c528",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
  }
 ]

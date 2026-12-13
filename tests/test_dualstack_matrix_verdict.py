@@ -2040,6 +2040,13 @@ def test_retail_on_windows_through_a_socks_proxy_that_resolves_the_names_starts_
         assert found and all(p.startswith("the retail run %s: " % ref.id) for p in found), (what, found)
 
 
+def test_the_control_of_retail_behind_a_socks_proxy_that_resolves_the_names_is_sound_on_windows_with_no_gathering(monkeypatch):
+    """The record of candidate run 49106034642 (windows.2), judged on Windows with the arguments the control always had: the old control said its four WebRTC columns were not measured."""
+    monkeypatch.setattr(m, "system_name", lambda: "windows")
+    ref = m.cell_by_id("proxy-socks4-v6").ref_family
+    assert m.control_problems({ref.id: socks_control(WINDOWS_SOCKS4_RTC, WINDOWS_SOCKS4_ERROR)}, [ref]) == []
+
+
 def test_only_the_webrtc_of_a_run_on_windows_whose_socks_proxy_resolves_the_names_is_read_that_way():
     through = lambda kind, **more: m.Reference("clipx", "standard", road=m.road(kind, "v6") if kind else None, **more)      # noqa: E731
     problems = lambda ref, data, system: m.control_problems({ref.id: data}, [ref], system=system)      # noqa: E731
