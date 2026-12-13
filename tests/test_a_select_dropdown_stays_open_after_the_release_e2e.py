@@ -30,6 +30,7 @@ import time
 from typing import Any, Dict, Iterator, List, Tuple
 
 import pytest
+from _evidence_on_failure import FailureEvidence
 from _fission_frames import Sites
 from _retail_reference import PlaywrightDriver
 from _stock_twin import MARIONETTE_ARGS, Chrome
@@ -45,6 +46,14 @@ WATCH_S = 1.0
 #: What each page (the top document and the frame) records on its ``<select>``: the events of the release, as the page sees them, in the order they came, with whether they are trusted.
 RECORD = """<script>window.__log = [];
 for (const type of ['mouseup', 'click']) document.getElementById('s').addEventListener(type, e => window.__log.push([type, e.isTrusted]));</script>"""
+
+
+@contextlib.contextmanager
+def _evidence(label: str) -> Iterator[FailureEvidence]:
+    """What a failing test leaves for a reader (the engine's Juggler trace and the client's Juggler wire; nothing when it passes). Armed before the browser is launched, and it changes no wait or assertion."""
+    with FailureEvidence("a-select-dropdown-stays-open-after-the-release-" + label) as evidence:
+        evidence.arm()
+        yield evidence
 
 
 def _centre(name: str) -> Tuple[float, float]:
@@ -101,21 +110,23 @@ def _flow(firefox_binary: str, monkeypatch, name: str, hide_between: bool) -> Di
 
 @pytest.mark.parametrize("name", sorted(SELECTS))
 def test_a_dropdown_opened_by_a_press_stays_open_after_the_release(firefox_binary, monkeypatch, name):
-    seen = _flow(firefox_binary, monkeypatch, name, hide_between=False)
-    assert seen["after_press"] == "open", "the press on the select of the %s document did not open the dropdown: %r" % (name, seen)
-    assert seen["after_release"] == ["open"], (
-        "the dropdown of the %s document did not stay open after the button went up (every look over %s s must read open, in the order seen): %r" % (name, WATCH_S, seen))
-    assert seen["after_close"] == "closed", "the popup did not close when chrome hid it: %r" % seen
-    assert seen["page_events_arrived"] and seen["page_events"] == [("mouseup", True), ("click", True)], (
-        "the page of the %s document did not see a trusted mouseup and click on the select after the release (waited %s s for both): %r" % (name, DEADLINE_S, seen))
+    with _evidence("stays-open"):
+        seen = _flow(firefox_binary, monkeypatch, name, hide_between=False)
+        assert seen["after_press"] == "open", "the press on the select of the %s document did not open the dropdown: %r" % (name, seen)
+        assert seen["after_release"] == ["open"], (
+            "the dropdown of the %s document did not stay open after the button went up (every look over %s s must read open, in the order seen): %r" % (name, WATCH_S, seen))
+        assert seen["after_close"] == "closed", "the popup did not close when chrome hid it: %r" % seen
+        assert seen["page_events_arrived"] and seen["page_events"] == [("mouseup", True), ("click", True)], (
+            "the page of the %s document did not see a trusted mouseup and click on the select after the release (waited %s s for both): %r" % (name, DEADLINE_S, seen))
 
 
 @pytest.mark.parametrize("name", sorted(SELECTS))
 def test_a_popup_hidden_between_the_press_and_the_release_reads_closed_after_it(firefox_binary, monkeypatch, name):
     """The negative control: the reader sees a closed popup, so the first test's ``open`` is not what the reader says whatever happens."""
-    seen = _flow(firefox_binary, monkeypatch, name, hide_between=True)
-    assert seen["after_press"] == "open" and seen["after_hide"] == "closed", "the control did not reach its starting state (open, then hidden): %r" % seen
-    assert seen["after_release"] == ["closed"], "a popup that chrome hid reads %r after the release, not closed: %r" % (seen["after_release"], seen)
+    with _evidence("hidden-popup"):
+        seen = _flow(firefox_binary, monkeypatch, name, hide_between=True)
+        assert seen["after_press"] == "open" and seen["after_hide"] == "closed", "the control did not reach its starting state (open, then hidden): %r" % seen
+        assert seen["after_release"] == ["closed"], "a popup that chrome hid reads %r after the release, not closed: %r" % (seen["after_release"], seen)
 
 
 #: The chrome context menu of a page (the browser chrome's own element).
@@ -133,25 +144,26 @@ LAST_MOVE = (500, 450)
 
 
 def test_a_context_menu_closes_on_the_next_press_and_no_input_call_hangs(firefox_binary, monkeypatch):
-    calls: List[Tuple[str, float]] = []
+    with _evidence("context-menu"):
+        calls: List[Tuple[str, float]] = []
 
-    def timed(label: str, call, *args, **kwargs):
-        """One input call: it must return (a hang or the client's ack timeout raises or stalls here); how long it took goes in the message of a failure, never in a bound."""
-        began = time.monotonic()
-        try:
-            return call(*args, **kwargs)
-        finally:
-            calls.append((label, round(time.monotonic() - began, 3)))
+        def timed(label: str, call, *args, **kwargs):
+            """One input call: it must return (a hang or the client's ack timeout raises or stalls here); how long it took goes in the message of a failure, never in a bound."""
+            began = time.monotonic()
+            try:
+                return call(*args, **kwargs)
+            finally:
+                calls.append((label, round(time.monotonic() - began, 3)))
 
-    with _page(firefox_binary, monkeypatch) as (page, chrome, _driver, _):
-        menu = lambda: chrome.script(CONTEXT_MENU_STATE_JS)["state"]  # noqa: E731
-        timed("right click", page.mouse.click, *MENU_AT, button="right")
-        opened = wait_for(page, lambda: menu() == "open", DEADLINE_S)
-        assert opened, "the right click on the page did not open the chrome context menu (state %r); calls (s): %r" % (menu(), calls)
-        for i, point in enumerate(MOVES):
-            timed("move %d" % i, page.mouse.move, *point)
-        timed("left click", page.mouse.click, *CLICK_AT)
-        closed = wait_for(page, lambda: menu() == "closed", DEADLINE_S)
-        timed("move after", page.mouse.move, *LAST_MOVE)
-        assert closed, "the context menu was still %r after the press of a click elsewhere on the page; calls (s): %r" % (menu(), calls)
-        assert [label for label, _ in calls] == ["right click", "move 0", "move 1", "move 2", "left click", "move after"], "an input call did not return: %r" % calls
+        with _page(firefox_binary, monkeypatch) as (page, chrome, _driver, _):
+            menu = lambda: chrome.script(CONTEXT_MENU_STATE_JS)["state"]  # noqa: E731
+            timed("right click", page.mouse.click, *MENU_AT, button="right")
+            opened = wait_for(page, lambda: menu() == "open", DEADLINE_S)
+            assert opened, "the right click on the page did not open the chrome context menu (state %r); calls (s): %r" % (menu(), calls)
+            for i, point in enumerate(MOVES):
+                timed("move %d" % i, page.mouse.move, *point)
+            timed("left click", page.mouse.click, *CLICK_AT)
+            closed = wait_for(page, lambda: menu() == "closed", DEADLINE_S)
+            timed("move after", page.mouse.move, *LAST_MOVE)
+            assert closed, "the context menu was still %r after the press of a click elsewhere on the page; calls (s): %r" % (menu(), calls)
+            assert [label for label, _ in calls] == ["right click", "move 0", "move 1", "move 2", "left click", "move after"], "an input call did not return: %r" % calls
