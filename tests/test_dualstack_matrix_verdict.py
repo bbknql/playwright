@@ -559,13 +559,19 @@ def test_the_doh_is_asked_for_a_always_and_for_aaaa_if_and_only_if_v6_is_declare
     assert m.check_doh(asked("A"), None).unmeasured
 
 
-def test_the_proxy_refuses_the_v6_literal_first_and_grants_the_v4_literal_after():
+def test_the_families_ours_tried_against_the_site_are_those_the_retail_run_of_the_reference_tried():
     site = SITE_PORT
     log = lambda *pairs: [{"command": "CONNECT", "port": site, "atyp": a, "outcome": o} for a, o in pairs]      # noqa: E731
-    assert m.check_order(log((4, "family_not_allowed"), (1, "ok")), site) is None
-    assert m.check_order(log((1, "ok"), (4, "family_not_allowed")), site).signature.startswith("order.atyp ours=1:ok,4:family_not_allowed")
-    assert m.check_order(log((1, "ok")), site).signature.endswith("expected=4:family_not_allowed,1:ok")
-    assert m.check_order([], site).unmeasured
+    accepted = lambda *families, port=site: [{"service": "site", "event": "accept", "port": port, "family": f} for f in families]      # noqa: E731
+    assert m.check_order(log((1, "ok")), site, accepted(4)) is None
+    assert m.check_order(log((4, "family_not_allowed"), (1, "ok")), site, accepted(4, 4)).signature == "order.atyp ours=6,4 retail=4"
+    assert m.check_order(log((1, "ok"), (4, "family_not_allowed")), site, accepted(4)).signature == "order.atyp ours=4,6 retail=4"
+    assert m.check_order(log((4, "family_not_allowed"), (1, "ok")), site, accepted(6, 4)) is None, "retail that tried IPv6 first and then IPv4 is the same order"
+    assert m.check_order(log((1, "ok")), site, accepted(6, 4)).signature == "order.atyp ours=4 retail=6,4"
+    assert m.check_order(log((1, "ok"), (3, "ok")), site, accepted(4)) is None, "a name (ATYP 3) is no family"
+    assert m.check_order([], site, accepted(4)).unmeasured and m.check_order(log((1, "ok")), site, []).unmeasured
+    assert m.check_order(log((1, "ok")), site, accepted(4, port=site + 1)).unmeasured, "an accept on another port is not the site's"
+    assert m.check_order(log((1, "ok")), site, [{"service": "hint", "event": "accept", "port": site, "family": 4}]).unmeasured, "only the site's own accepts count"
 
 
 def test_a_connection_from_the_exit_of_the_home_over_either_family_is_a_leak():
@@ -936,17 +942,28 @@ def test_the_context_b_stays_on_ipv4_while_retail_reads_ipv6():
     assert fixed.differences == []
 
 
-def test_the_context_a_loads_the_site_over_ipv4_with_the_refusal_before_the_grant_and_no_leak():
+def test_the_context_a_loads_the_site_over_ipv4_with_the_order_of_the_families_of_a_direct_ipv4_user_and_no_leak():
+    """The reference of ``context-a`` is ``cli4/dual-only`` run directly (a user at an exit with only IPv4); in the plan of the lab ``cli4`` has no IPv6 leg (``CLIENTS``), so the retail run of the
+    reference tried one family: 4. Ours through the SOCKS5 proxy of the context: ATYP 1 only is the same sequence; ATYP 4 refused and then ATYP 1 is an IPv6 attempt that left the host (``ours=6,4 retail=4``)."""
     cell = m.cell_by_id("context-a")
+    assert cell.ref_family == m.Reference("cli4", "dual-only") and cell.ref_family.road is None and lab.client("cli4").families == (4,)
     ours = record([visit("dual", 4, context="socks5v4"), visit("dual", 4, context="httpv4")])
-    proxy = [{"command": "CONNECT", "port": SITE_PORT, "atyp": 4, "outcome": "family_not_allowed"}, {"command": "CONNECT", "port": SITE_PORT, "atyp": 1, "outcome": "ok"}]
-    refs = {"cli4/dual-only": run(record([visit("dual", 4)]))}
-    assert m.judge_cell(cell, run(ours, declared(1), proxy_log=proxy, site_log=[{"service": "site", "client": "unknown"}]), refs, fake_ports(), lambda a: None).differences == []
-    reversed_log = m.judge_cell(cell, run(ours, declared(1), proxy_log=list(reversed(proxy))), refs, fake_ports(), lambda a: None).differences
+    connect = lambda atyp, outcome: {"command": "CONNECT", "port": SITE_PORT, "atyp": atyp, "outcome": outcome}      # noqa: E731
+    granted_only, refused_then_granted = [connect(1, "ok")], [connect(4, "family_not_allowed"), connect(1, "ok")]
+    retail_site = [{"service": "site", "event": "accept", "port": SITE_PORT, "family": 4, "client": "cli4"}]
+    refs = {"cli4/dual-only": run(record([visit("dual", 4)]), site_log=retail_site)}
+    quiet = [{"service": "site", "client": "unknown"}]
+    assert m.judge_cell(cell, run(ours, declared(1), proxy_log=granted_only, site_log=quiet), refs, fake_ports(), lambda a: None).differences == []
+    v6_first = m.judge_cell(cell, run(ours, declared(1), proxy_log=refused_then_granted, site_log=quiet), refs, fake_ports(), lambda a: None).differences
+    assert [d.signature for d in v6_first] == ["order.atyp ours=6,4 retail=4"]
+    reversed_log = m.judge_cell(cell, run(ours, declared(1), proxy_log=list(reversed(refused_then_granted))), refs, fake_ports(), lambda a: None).differences
     assert [d.column for d in reversed_log] == ["order.atyp"]
-    leaked = m.judge_cell(cell, run(ours, declared(1), proxy_log=proxy, site_log=[{"service": "site", "client": "cli46", "family": 6}]), refs, fake_ports(), lambda a: None).differences
+    no_reference_accept = {"cli4/dual-only": run(record([visit("dual", 4)]))}
+    unmeasured = m.judge_cell(cell, run(ours, declared(1), proxy_log=granted_only, site_log=quiet), no_reference_accept, fake_ports(), lambda a: None).differences
+    assert [(d.column, d.unmeasured) for d in unmeasured] == [("order.atyp", True)]
+    leaked = m.judge_cell(cell, run(ours, declared(1), proxy_log=granted_only, site_log=[{"service": "site", "client": "cli46", "family": 6}]), refs, fake_ports(), lambda a: None).differences
     assert [d.signature for d in leaked] == ["leak.site ours=1 expected=0"]
-    v6 = m.judge_cell(cell, run(record([visit("dual", 6, context="socks5v4"), visit("dual", 4, context="httpv4")]), declared(1), proxy_log=proxy), refs, fake_ports(), lambda a: None).differences
+    v6 = m.judge_cell(cell, run(record([visit("dual", 6, context="socks5v4"), visit("dual", 4, context="httpv4")]), declared(1), proxy_log=granted_only), refs, fake_ports(), lambda a: None).differences
     assert [d.signature for d in v6] == ["ctx:socks5v4/tcp.dual ours=ok/6/h2 retail=ok/4/h2"]
 
 

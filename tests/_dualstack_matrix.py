@@ -1100,20 +1100,23 @@ def check_doh(doh_log: Sequence[Dict[str, Any]], declared: Optional[int]) -> Opt
     return None if asked == want else Difference("doh.types", "doh.types ours=%s expected=%s" % ("+".join(asked) or "none", "+".join(want)))
 
 
-def check_order(proxy_log: Sequence[Dict[str, Any]], site_port: int) -> Optional[Difference]:
-    """The SOCKS5 proxy saw the request with ATYP 4 refused first and the one with ATYP 1 granted afterwards (the order of the records, never a time)."""
-    connects = [(r.get("atyp"), r.get("outcome")) for r in proxy_log if r.get("command") == "CONNECT" and r.get("port") == site_port and r.get("atyp") is not None]
-    want = "4:%s,1:%s" % (proxies.FAMILY_NOT_ALLOWED, proxies.OK)
+def check_order(ours_proxy_log: Sequence[Dict[str, Any]], site_port: int, retail_site_log: Sequence[Dict[str, Any]]) -> Optional[Difference]:
+    """The families ours tried against the site, in the order they first appeared, are those the retail run of the reference tried. Ours: the families of the CONNECT records of the SOCKS5 proxy to the port of the site
+    (ATYP 4 is family 6, ATYP 1 is family 4), whatever the outcome: a refused CONNECT left the host all the same. Retail: the families of the ``accept`` records of the site on its port in the record of the site of the
+    reference run. The reference of ``context-a`` is ``cli4`` run directly (a user at an exit with only IPv4); the plan of the lab gives ``cli4`` no IPv6 leg (``CLIENTS`` in ``_dualstack_lab.py``), so no IPv6
+    attempt leaves the host there and the retail sequence is ``4``. Both empty is not an agreement: it is not measured."""
+    family_of_atyp = {proxies.ATYP_V4: 4, proxies.ATYP_V6: 6}
 
-    def first(pair: Tuple[Any, Any]) -> int:
-        return connects.index(pair) if pair in connects else -1
+    def first_seen(families: Sequence[Any]) -> List[Any]:
+        return list(dict.fromkeys(f for f in families if f in (4, 6)))
 
-    refused, granted = first((proxies.ATYP_V6, proxies.FAMILY_NOT_ALLOWED)), first((proxies.ATYP_V4, proxies.OK))
-    if refused >= 0 and granted > refused:
+    ours = first_seen([family_of_atyp.get(r.get("atyp")) for r in ours_proxy_log if r.get("command") == "CONNECT" and r.get("port") == site_port])
+    retail = first_seen([r.get("family") for r in retail_site_log if r.get("service") == "site" and r.get("event") == "accept" and r.get("port") == site_port])
+    if not ours or not retail:
+        return _unmeasured("order.atyp", ",".join(map(str, retail)) or "the families the retail run tried")
+    if ours == retail:
         return None
-    if not connects:
-        return _unmeasured("order.atyp", want)
-    return Difference("order.atyp", "order.atyp ours=%s expected=%s" % (",".join("%s:%s" % pair for pair in connects[:4]), want))
+    return Difference("order.atyp", "order.atyp ours=%s retail=%s" % (",".join(map(str, ours)), ",".join(map(str, retail))))
 
 
 def check_leak(site_log: Sequence[Dict[str, Any]], home: str) -> Optional[Difference]:
@@ -1446,7 +1449,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
         elif check == "zone" and family_run is not None and cell.ref_family is not None:
             found = list(check_zone(ours.record, family_run.record, cell.ref_family.net, zone_of))
         elif check == "order":
-            found = [check_order(ours.proxy_log, ports.site)]
+            found = [check_order(ours.proxy_log, ports.site, family_run.site_log)] if family_run is not None else [_unmeasured("order.atyp", "the site record of the retail run of the families")]
         elif check == "leak":
             found = [check_leak(ours.site_log, cell.net)]
         elif check == "preconnect" and family_run is not None:
