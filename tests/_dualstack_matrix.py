@@ -1455,11 +1455,20 @@ def pre_dns_types(run: "RunData") -> str:
     return "+".join(types) or UNMEASURED
 
 
-def pre_https_question(cell: "Cell", run: "RunData", ours: bool) -> str:
-    """Whether the browser asked for the HTTPS record of ``pre.test`` (``yes``, ``no``), read from the log of the resolver of that side as every ``https_rr.<dest>`` is (``resolver_log``); unmeasured when the name
-    is nowhere in that log."""
-    mine = [r for r in resolver_log(cell, run, ours) if r.get("name") == services.PRE_HOST]
-    return "yes" if any(r.get("type") == "HTTPS" for r in mine) else "no" if any(r.get("type") in ADDRESS_TYPES for r in mine) else UNMEASURED
+def https_question_names(host: str, port: int) -> Tuple[str, str]:
+    """The two names a browser may ask the HTTPS record of ``host`` for: ``host`` itself (the question of the default port) and ``_<port>._https.<host>`` (RFC 9460 section 9.1: the question of any other port). The port
+    is that of the site of the run, never a number written here."""
+    return host, "_%d._https.%s" % (port, host)
+
+
+def pre_https_question(cell: "Cell", run: "RunData", ours: bool, port: int) -> str:
+    """Whether the browser asked for the HTTPS record of ``pre.test`` served at ``port`` (``yes``, ``no``), read from the log of the resolver of that side as every ``https_rr.<dest>`` is (``resolver_log``): an HTTPS
+    question for either form of the name (``https_question_names``) is a yes; a question for the addresses of ``pre.test`` and none for the HTTPS record is a no; unmeasured when the name is nowhere in that log."""
+    log = resolver_log(cell, run, ours)
+    asked = https_question_names(services.PRE_HOST, port)
+    if any(r.get("name") in asked and r.get("type") == "HTTPS" for r in log):
+        return "yes"
+    return "no" if any(r.get("name") == services.PRE_HOST and r.get("type") in ADDRESS_TYPES for r in log) else UNMEASURED
 
 
 def _count(found: Optional[Sequence[Any]]) -> str:
@@ -1506,7 +1515,8 @@ def check_preconnect_readings(cell: "Cell", ours: RunData, retail: RunData, port
                else Difference("preconnect.openings", "preconnect.openings ours=%s expected=%s" % (opened, expected)))
     out.append(_same_as_retail("preconnect.dns", pre_dns_types(ours), pre_dns_types(retail)))
     if RESOLVER not in skip:
-        out.append(_same_as_retail(PRE_HTTPS_COLUMN, pre_https_question(cell, ours, True), pre_https_question(cell, retail, False)))
+        port = ports.plain if plain else ports.site      # the port the page asks pre.test at: the plain site's, or the site's
+        out.append(_same_as_retail(PRE_HTTPS_COLUMN, pre_https_question(cell, ours, True, port), pre_https_question(cell, retail, False, port)))
     return [d for d in out if d is not None]
 
 

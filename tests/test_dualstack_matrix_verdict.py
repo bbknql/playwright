@@ -1487,13 +1487,13 @@ def pre_dns(*types: str) -> List[Dict[str, Any]]:
     return [{"name": PRE, "type": kind} for kind in types]
 
 
-def retail_preconnect(plain: bool = False, ahead: int = 1, late: int = 0, dns: Sequence[str] = ("A", "AAAA", "HTTPS"), **log: Any) -> m.RunData:
-    """The retail run directly in the home: its connections come from the home, no proxy stands between."""
-    return m.RunData(record(), site_log=pre_site_log(plain, HOME_SOURCE, ahead, late, **log), dns_log=pre_dns(*dns))
+def retail_preconnect(plain: bool = False, ahead: int = 1, late: int = 0, dns: Sequence[str] = ("A", "AAAA", "HTTPS"), questions: Optional[List[Dict[str, Any]]] = None, **log: Any) -> m.RunData:
+    """The retail run directly in the home: its connections come from the home, no proxy stands between. ``questions`` is the whole log of the lab's DNS when a test writes it (``real_questions``)."""
+    return m.RunData(record(), site_log=pre_site_log(plain, HOME_SOURCE, ahead, late, **log), dns_log=pre_dns(*dns) if questions is None else questions)
 
 
 def ours_preconnect(cell_id: str, ahead: int = 1, late: int = 0, dns: Sequence[str] = ("A", "AAAA", "HTTPS"), source: Optional[str] = None, openings: Optional[int] = None,
-                    absolute_late: bool = False, **log: Any) -> m.RunData:
+                    absolute_late: bool = False, questions: Optional[List[Dict[str, Any]]] = None, **log: Any) -> m.RunData:
     """Our run through the proxy of the cell: the connections come from the exit of the proxy, the proxy carried the page and each connection of ``pre.test`` (``openings`` of them when the test says so, a
     request in absolute form for the late ones when ``absolute_late``), and the questions went to the resolver of its road (``resolver_log``: the DoH behind a SOCKS proxy, the lab's DNS behind the others)."""
     cell = m.cell_by_id(cell_id)
@@ -1503,7 +1503,7 @@ def ours_preconnect(cell_id: str, ahead: int = 1, late: int = 0, dns: Sequence[s
     carried = ahead + late if openings is None else openings
     proxy_log = [http_connect("lit4", SITE_PORT)] + [http_connect("lit4", port) for _ in range(carried - (late if absolute_late else 0))]
     proxy_log += [http_connect("name", port, "absolute", "GET") for _ in range(late if absolute_late else 0)]
-    return m.RunData(record(), site_log=pre_site_log(plain, exit_source, ahead, late, **log), proxy_log=proxy_log, **{"doh_log" if cell.road.kind in ("socks4", "socks5") else "dns_log": pre_dns(*dns)})
+    return m.RunData(record(), site_log=pre_site_log(plain, exit_source, ahead, late, **log), proxy_log=proxy_log, **{"doh_log" if cell.road.kind in ("socks4", "socks5") else "dns_log": pre_dns(*dns) if questions is None else questions})
 
 
 def judged(cell_id: str, ours: m.RunData, retail: m.RunData, skip: Sequence[str] = ()) -> List[str]:
@@ -1573,6 +1573,49 @@ def test_each_reading_of_the_preconnect_is_the_same_as_retail_or_a_difference_th
         # a connection that came from the machine of the browser, not from the exit of the proxy
         assert judged(cell_id, ours_preconnect(cell_id, source=lab.client("clipx").seen[0]), retail_preconnect(plain)) == ["preconnect.peer ours=host expected=exit"], cell_id
         assert judged(cell_id, ours_preconnect(cell_id, source=lab.client("clipx").seen[0]), retail_preconnect(plain), skip=(m.PEER,)) == [], "a system that cannot read the peer does not judge it"
+
+
+def real_questions(port: int, asked_for: Sequence[str] = ("_%d._https.pre.test",), addresses: Sequence[str] = ("A", "AAAA")) -> List[Dict[str, Any]]:
+    """The questions of a run of the preconnect as the lab's DNS recorded them (run 49135577921, part 1, retail ``cli4/preconnect``): the addresses of ``pre.test``, the HTTPS record of the names of the pages by
+    ``_<port>._https.<name>`` where the browser is at a port that is not the default one, and the questions of the browser's own services. ``asked_for``: the names (``%d`` is ``port``) whose HTTPS record
+    was asked beside the one of ``dual.test``."""
+    rows = [{"name": "dual.test", "type": kind} for kind in addresses] + [{"name": PRE, "type": kind} for kind in addresses]
+    rows += [{"name": "_%d._https.dual.test" % port, "type": "HTTPS"}] + [{"name": name % port if "%d" in name else name, "type": "HTTPS"} for name in asked_for]
+    return rows + [{"name": "cloudflare-dns.com", "type": "HTTPS"}, {"name": "example.org", "type": "A"}, {"name": "example.org", "type": "AAAA"}, {"name": "firefox-portal-detection.com", "type": "A"}]
+
+
+def test_the_question_for_the_https_record_of_pre_test_is_read_at_the_name_with_the_port_of_the_site():
+    """A browser at a port other than 443 asks the HTTPS record of ``_<port>._https.pre.test`` (RFC 9460), not of ``pre.test``: run 49135577921 read ``no`` where retail had asked it. The port is the one of the
+    site of the run (the site's for https, the plain site's for http), which is not the same number in the two kinds of cell."""
+    for cell_id in PRECONNECT_CELLS:
+        plain = cell_id.endswith("-plain")
+        if m.RESOLVER in m.unjudged_slots(m.cell_by_id(cell_id)):
+            continue
+        port = PLAIN_PORT if plain else SITE_PORT
+        asks, silent = real_questions(port), real_questions(port, asked_for=())
+        assert judged(cell_id, ours_preconnect(cell_id, questions=silent), retail_preconnect(plain, questions=asks)) == ["https_rr.pre ours=no retail=yes"], cell_id
+        assert judged(cell_id, ours_preconnect(cell_id, questions=asks), retail_preconnect(plain, questions=silent)) == ["https_rr.pre ours=yes retail=no"], cell_id
+        assert judged(cell_id, ours_preconnect(cell_id, questions=asks), retail_preconnect(plain, questions=asks)) == [], cell_id
+        assert judged(cell_id, ours_preconnect(cell_id, questions=silent), retail_preconnect(plain, questions=silent)) == [], cell_id
+
+
+def test_both_forms_of_the_name_are_the_question_and_the_name_of_another_port_is_not():
+    cell_id = "preconnect-socks5-proxy"
+    other = SITE_PORT + 1
+    bare, qualified = real_questions(SITE_PORT, asked_for=("pre.test",)), real_questions(SITE_PORT)
+    assert judged(cell_id, ours_preconnect(cell_id, questions=bare), retail_preconnect(questions=qualified)) == [], "the question at the name itself is a question, as the qualified one is"
+    elsewhere = real_questions(other)
+    assert judged(cell_id, ours_preconnect(cell_id, questions=elsewhere), retail_preconnect(questions=qualified)) == ["https_rr.pre ours=no retail=yes"], "the question of another port is not the question of this site"
+    assert judged(cell_id, ours_preconnect(cell_id, questions=real_questions(PLAIN_PORT)), retail_preconnect(questions=qualified)) == ["https_rr.pre ours=no retail=yes"], "an https cell is asked at the port of the site, not of the plain site"
+    no_pre = [row for row in qualified if row["name"] != PRE]
+    assert judged(cell_id, ours_preconnect(cell_id, questions=[row for row in no_pre if row["type"] == "HTTPS" and "pre.test" not in row["name"]]), retail_preconnect(questions=qualified)) == [
+        "preconnect.dns ours=unmeasured expected=A+AAAA", "https_rr.pre ours=unmeasured expected=yes"], "a log with no question about pre.test says nothing: not an agreement"
+
+
+def test_the_destination_that_has_an_https_record_is_asked_at_the_name_itself_because_it_is_served_at_port_443():
+    """``https_rr.<dest>`` reads the name of the destination: the only one with an HTTPS record in the zone is the hint site, at the default port, so that question has no port in its name."""
+    assert m.HTTPS_DESTINATIONS == (cells.HINT_DESTINATION,)
+    assert services.default_plan().hint_port == services.HTTPS_PORT == 443
 
 
 def test_a_preconnect_reading_that_the_record_cannot_give_is_not_measured_and_never_an_agreement():
