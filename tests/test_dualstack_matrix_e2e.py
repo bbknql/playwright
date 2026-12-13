@@ -183,7 +183,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
         proxy_ports.update({key: (item["host"], int(item["port"])) for key, item in _read_ports(listed)["ports"].items()})
     geoip = work / "geoip-aio-all.mmdb"
     geoip.write_bytes(_lab_egress.lab_database_bytes())
-    ports = matrix.Ports(site=int(published["site"]), hint=int(published["hint"]), stun=int(published["stun"]), echo=lab.read_echo_port(work / "echo-port.json"), proxies=proxy_ports, plain=int(published["plain"]))
+    ports = matrix.Ports(site=int(published["site"]), hint=int(published["hint"]), stun=int(published["stun"]), echo=lab.read_echo_port(work / "echo-port.json"), proxies=proxy_ports, plain=int(published["plain"]), plain_page=int(published["plain-page"]))
     return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic)
 
 
@@ -296,7 +296,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     proxy_records: List[Dict[str, Any]] = []
     for path in world.proxy_logs:
         proxy_records += [r for r in world.since(marks, path) if r.get("proxy") in names]
-    return matrix.RunData(record=record, declared=value, site_log=[r for r in site if r.get("service") in ("site", "hint", "plain")], echo_log=[r for r in site if r.get("service") == "echo"],
+    return matrix.RunData(record=record, declared=value, site_log=[r for r in site if r.get("service") in ("site", "hint", "plain", "plain-page")], echo_log=[r for r in site if r.get("service") == "echo"],
                           doh_log=[r for r in site if r.get("service") == "doh"], stun_log=[r for r in site if r.get("service") == "stun"], dns_log=world.since(marks, world.dns_log) if world.dns_log is not None else [],
                           proxy_log=proxy_records, extra=dict(record.get("extra") or {}))
 

@@ -13,8 +13,8 @@ What is held:
 * the servers of the core's UDP measurement are read from the core, held and served (a literal at its port, a name by its line in the table of facts), with a core of the test;
 * with ``--declared-exits`` the echoes and the STUN answer the exit declared for the family of the client, and without it the address the request came from;
 * the record of the sites holds the host and the whole query of each request, every connection accepted (a bare TCP one, and a TLS one for ``pre.test`` that sends no request) with the address it came from
-  and the order of the events (``seq``); ``/preconnect`` answers a page that only names ``pre.test`` in a preconnect link, ``/preconnect-plain`` one that names it over ``http`` at the port of the plain site,
-  which answers ``/family`` over plain HTTP/1.1 and records its accepts and requests as ``service`` ``plain``;
+  and the order of the events (``seq``); ``/preconnect`` answers a page that only names ``pre.test`` in a preconnect link, and ``/preconnect-plain`` of the plain site ``plain-page`` one that names it over ``http`` at
+  the port of the plain site ``plain``: both answer ``/family`` over plain HTTP/1.1 and record their accepts and requests with their own name as ``service``;
 * the DNS imports nothing of the services and reads the complete zone from a JSON file;
 * the zone answers the names of Firefox's connectivity service as the internet does (example.org A and AAAA, cloudflare-dns.com A, AAAA and a valid HTTPS record, firefox-portal-detection.com A and AAAA at the
   portal server, ipv4only.arpa the two A records of RFC 7050 and no AAAA), and the portal server answers ``/success.txt`` with 200 and ``success\\n``, ``/generate_204`` with 204 and anything else with 404;
@@ -726,7 +726,7 @@ def test_the_serve_command_prints_its_ports_and_closes_on_the_signal(tmp_path):
     try:
         assert lab.wait_for_line(process, lab.READY_LINE, DEAD_MAN * 3), "the command did not print %s (exit %r): %s" % (lab.READY_LINE, process.poll(), errors.read_text(encoding="utf-8")[-800:])
         ports = json.loads(ports_file.read_text(encoding="utf-8"))
-        assert sorted(ports) == ["doh", "echo", "hint", "plain", "portal", "site", "stun"] and all(p > 0 for p in ports.values()), "the ports file must name each service with its real port: %s" % ports
+        assert sorted(ports) == ["doh", "echo", "hint", "plain", "plain-page", "portal", "site", "stun"] and all(p > 0 for p in ports.values()), "the ports file must name each service with its real port: %s" % ports
         bundle = out / services.CA_BUNDLE_NAME
         assert bundle.is_file(), "the bundle of the CA must exist when READY is printed: %s" % list(out.glob("*"))
         assert json.loads(h1_get(LOOP6, ports["site"], bundle, "/family")[2]) == {"family": 6, "protocol": "h1"}
@@ -1011,14 +1011,19 @@ def test_a_connection_to_the_plain_site_that_sends_no_request_is_an_accept_and_n
 
 
 def test_the_preconnect_page_of_the_plain_site_names_pre_test_over_http_at_the_port_of_the_plain_site(running):
-    port, plain = running.ports["site"], running.ports["plain"]
+    """The page is one of ``http``: from a page of ``https`` the request the preconnect is made for would be mixed content, refused."""
+    port, plain = running.ports["plain-page"], running.ports["plain"]
+    assert len({port, plain, running.ports["site"]}) == 3, "the page is not served by the origin it names"
     before = len(running.records())
-    status, headers, body = h2_request(LOOP4, port, running.bundle, "GET", services.PRECONNECT_PLAIN_PATH, server_name=lab.NAMES["dual"])
+    status, headers, body = _plain_get(LOOP4, port, services.PRECONNECT_PLAIN_PATH + "?v=1", lab.NAMES["dual"])
     page = body.decode("utf-8")
     assert status == 200 and headers["content-type"].startswith("text/html"), (status, headers)
     assert '<link rel="preconnect" href="http://%s:%d">' % (services.PRE_HOST, plain) in page and page.count(services.PRE_HOST) == 1, page
     assert not any(word in page for word in ("src=", "<script", "<img", "<iframe", "url(", "fetch(")), "the page must make no request towards pre.test: %s" % page
-    assert [r["path"] for r in requests_since(running, before)] == [services.PRECONNECT_PLAIN_PATH]
+    seen = new_records(running, before)
+    assert [(r["service"], r["event"], r.get("path")) for r in seen] == [("plain-page", "accept", None), ("plain-page", "request", services.PRECONNECT_PLAIN_PATH)], seen
+    assert _plain_get(LOOP4, plain, services.PRECONNECT_PLAIN_PATH)[0] == 404 and h2_request(LOOP4, running.ports["site"], running.bundle, "GET", services.PRECONNECT_PLAIN_PATH, server_name=lab.NAMES["dual"])[0] == 404
+    assert json.loads(_plain_get(LOOP4, port, "/family?v=99", lab.NAMES["dual"])[2]) == {"family": 4, "protocol": "h1"}, "the fence is asked of the page's own origin"
 
 
 def test_an_accept_of_the_site_carries_the_address_the_connection_came_from(running):

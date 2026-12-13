@@ -39,7 +39,7 @@ from _engine_tag import engine_number_of_tag
 pytestmark = pytest.mark.unit
 
 HERE = Path(__file__).resolve().parent
-SITE_PORT, HINT_PORT, STUN_PORT, ECHO_PORT, PLAIN_PORT = 40001, 443, 40002, 40003, 40004
+SITE_PORT, HINT_PORT, STUN_PORT, ECHO_PORT, PLAIN_PORT, PLAIN_PAGE_PORT = 40001, 443, 40002, 40003, 40004, 40005
 FAKE_HOST = lab.PROXY_LAN4
 IDS = [c.id for c in m.cells_catalogue()]
 
@@ -57,7 +57,7 @@ def sealed_to(monkeypatch, number: int) -> None:
 
 
 def fake_ports() -> m.Ports:
-    return m.Ports(SITE_PORT, HINT_PORT, STUN_PORT, ECHO_PORT, {r.name: (FAKE_HOST, 41000 + n) for n, r in enumerate(m.all_roads())}, PLAIN_PORT)
+    return m.Ports(SITE_PORT, HINT_PORT, STUN_PORT, ECHO_PORT, {r.name: (FAKE_HOST, 41000 + n) for n, r in enumerate(m.all_roads())}, PLAIN_PORT, PLAIN_PAGE_PORT)
 
 
 def visit(dest: str, family: Any = 4, protocol: str = "h2", n: int = 1, outcome: str = "ok", context: str = cells.DEFAULT_CONTEXT) -> Dict[str, Any]:
@@ -1490,7 +1490,7 @@ def retail_preconnect(plain: bool = False, ahead: int = 1, late: int = 0, dns: S
 def ours_preconnect(cell_id: str, ahead: int = 1, late: int = 0, dns: Sequence[str] = ("A", "AAAA", "HTTPS"), source: Optional[str] = None, openings: Optional[int] = None,
                     absolute_late: bool = False, **log: Any) -> m.RunData:
     """Our run through the proxy of the cell: the connections come from the exit of the proxy, the proxy carried the page and each connection of ``pre.test`` (``openings`` of them when the test says so, a
-    request in absolute form for the late ones when ``absolute_late``), and the questions went to the lab's DNS."""
+    request in absolute form for the late ones when ``absolute_late``), and the questions went to the resolver of its road (``resolver_log``: the DoH behind a SOCKS proxy, the lab's DNS behind the others)."""
     cell = m.cell_by_id(cell_id)
     plain = m.plain_scheme(cell.workload)
     exit_source = m.exit_sources(cell.road)[0] if source is None else source
@@ -1498,7 +1498,7 @@ def ours_preconnect(cell_id: str, ahead: int = 1, late: int = 0, dns: Sequence[s
     carried = ahead + late if openings is None else openings
     proxy_log = [http_connect("lit4", SITE_PORT)] + [http_connect("lit4", port) for _ in range(carried - (late if absolute_late else 0))]
     proxy_log += [http_connect("name", port, "absolute", "GET") for _ in range(late if absolute_late else 0)]
-    return m.RunData(record(), site_log=pre_site_log(plain, exit_source, ahead, late, **log), proxy_log=proxy_log, dns_log=pre_dns(*dns))
+    return m.RunData(record(), site_log=pre_site_log(plain, exit_source, ahead, late, **log), proxy_log=proxy_log, **{"doh_log" if cell.road.kind in ("socks4", "socks5") else "dns_log": pre_dns(*dns)})
 
 
 def judged(cell_id: str, ours: m.RunData, retail: m.RunData, skip: Sequence[str] = ()) -> List[str]:
@@ -1540,6 +1540,7 @@ def test_the_preconnect_cells_are_one_for_each_proxy_and_scheme_each_against_ret
         assert m.reads_of(cell.workload) == [] and m.plain_scheme(cell.workload) is plain
         case = m.build_case(cell, fake_ports(), "ca.pem", "g.mmdb")
         assert (case.get("plain_port") == PLAIN_PORT) is plain and ("plain_port" in cells.parse_case(case, "ours")) is plain and case["site_port"] == SITE_PORT
+        assert (case.get("plain_page_port") == PLAIN_PAGE_PORT) is plain and ("plain_page_port" in cells.parse_case(case, "ours")) is plain, "the page that names http://pre.test is one of http, at a port of its own"
         assert m.build_reference_case(cell.ref_family, fake_ports(), "t.pem").get("plain_port") == (PLAIN_PORT if plain else None)
     assert [c.id for c in m.cells_catalogue() if "connect-target" in c.checks] == ["preconnect-http-proxy"]
     problems, _unused = m.uncovered_reference_deviations([m.cell_by_id(c) for c in PRECONNECT_CELLS])
@@ -1558,9 +1559,12 @@ def test_each_reading_of_the_preconnect_is_the_same_as_retail_or_a_difference_th
         # a connection that the proxy opened and the site never accepted, or the other way: one CONNECT more or less than retail's connections
         assert judged(cell_id, ours_preconnect(cell_id, openings=2), retail_preconnect(plain)) == ["preconnect.openings ours=2 expected=1"], cell_id
         assert judged(cell_id, ours_preconnect(cell_id, openings=0), retail_preconnect(plain)) == ["preconnect.openings ours=0 expected=1"], cell_id
-        # the questions asked about pre.test are not retail's
-        assert judged(cell_id, ours_preconnect(cell_id, dns=("A", "AAAA")), retail_preconnect(plain)) == ["preconnect.dns ours=A+AAAA retail=A+AAAA+HTTPS"], cell_id
-        assert judged(cell_id, ours_preconnect(cell_id, dns=()), retail_preconnect(plain)) == ["preconnect.dns ours=unmeasured expected=A+AAAA+HTTPS"], "no question in the log is not an agreement"
+        # the questions asked about pre.test are not retail's: the addresses, and the HTTPS record where the browser is the one that asks (behind an HTTP or an HTTPS proxy the column is judged for no destination)
+        asks = m.RESOLVER not in m.unjudged_slots(m.cell_by_id(cell_id))
+        assert judged(cell_id, ours_preconnect(cell_id, dns=("A", "HTTPS")), retail_preconnect(plain)) == ["preconnect.dns ours=A retail=A+AAAA"], cell_id
+        assert judged(cell_id, ours_preconnect(cell_id, dns=("A", "AAAA")), retail_preconnect(plain)) == (["https_rr.pre ours=no retail=yes"] if asks else []), cell_id
+        assert judged(cell_id, ours_preconnect(cell_id), retail_preconnect(plain, dns=("A", "AAAA"))) == (["https_rr.pre ours=yes retail=no"] if asks else []), cell_id
+        assert judged(cell_id, ours_preconnect(cell_id, dns=()), retail_preconnect(plain)) == ["preconnect.dns ours=unmeasured expected=A+AAAA"] + (["https_rr.pre ours=unmeasured expected=yes"] if asks else []), "no question in the log is not an agreement"
         # a connection that came from the machine of the browser, not from the exit of the proxy
         assert judged(cell_id, ours_preconnect(cell_id, source=lab.client("clipx").seen[0]), retail_preconnect(plain)) == ["preconnect.peer ours=host expected=exit"], cell_id
         assert judged(cell_id, ours_preconnect(cell_id, source=lab.client("clipx").seen[0]), retail_preconnect(plain), skip=(m.PEER,)) == [], "a system that cannot read the peer does not judge it"
@@ -1577,6 +1581,41 @@ def test_a_preconnect_reading_that_the_record_cannot_give_is_not_measured_and_ne
     cell = m.cell_by_id(PRECONNECT_CELLS[0])
     unmeasured = [d for d in m.judge_cell(cell, ours_preconnect(cell.id, fence=False, real=False), {cell.ref_family.id: retail_preconnect()}, fake_ports(), lambda a: None).differences if d.column.startswith("preconnect.")]
     assert unmeasured and all(d.unmeasured for d in unmeasured if "ours=unmeasured" in d.signature), "what ours did not measure cannot be declared"
+
+
+@pytest.mark.parametrize("plain", [False, True], ids=["https", "http"])
+def test_the_real_request_of_the_preconnect_cell_is_a_subresource_of_the_document_that_names_it_and_the_fence_waits_for_the_preconnect(plain, tmp_path, monkeypatch):
+    """A navigation of the tab to ``pre.test`` is of another top-level site, so Firefox gives it a connection of its own and the reuse is never read: the document that has the link stays, and asks for the fence and
+    for ``pre.test`` itself. The fence is asked for after the connection of the preconnect is in the record, never ahead of it."""
+    log, seen = tmp_path / "site.jsonl", []
+
+    def wrote(r: Dict[str, Any]) -> None:
+        with open(log, "a", encoding="utf-8") as out:
+            out.write(json.dumps(r) + "\n")
+
+    log.write_text("", encoding="utf-8")
+    wrote(_accept(1, "a", PLAIN_PORT, "plain") if plain else _handshake(1, PRE))      # of another run of the lab: it is not this preconnect
+
+    class Tab(cells.Tab):
+        def goto(self, url: str) -> None:
+            seen.append("goto " + url)
+
+        def pause(self) -> None:      # the connection of the preconnect arrives after the load
+            seen.append("wait")
+            wrote(_accept(2, "a", PLAIN_PORT, "plain") if plain else _handshake(2, PRE))
+
+        def page_eval(self, code: str) -> Any:
+            url = re.search(r'fetch\("([^"]+)"', code).group(1)
+            seen.append("fetch %s%s" % (url, " with credentials" if "credentials: 'include'" in code else ""))
+            wrote({"event": "request", "query": "?" + url.split("?")[1]})
+            return True
+
+    monkeypatch.setattr(m, "_launch", lambda side, case, record, stack: type("Opened", (), {"default": Tab()})())
+    cell = m.cell_by_id("preconnect-socks5-proxy-plain" if plain else "preconnect-socks5-proxy")
+    record_of_run = m.run_preconnect("ours", m.build_case(cell, fake_ports(), "ca.pem", "g.mmdb"), log)
+    page, pre = ("http://dual.test:%d" % PLAIN_PAGE_PORT, "http://pre.test:%d" % PLAIN_PORT) if plain else ("https://dual.test:%d" % SITE_PORT, "https://pre.test:%d" % SITE_PORT)
+    assert seen == ["goto %s/preconnect%s?v=1" % (page, "-plain" if plain else ""), "wait", "fetch %s/family?v=%d" % (page, m.FENCE_VISIT), "fetch %s/family?v=%d with credentials" % (pre, m.REAL_VISIT)], seen
+    assert record_of_run["errors"] == [], record_of_run["errors"]
 
 
 def test_the_connections_of_pre_test_over_https_are_the_accepts_whose_handshake_names_it_and_over_http_those_of_the_plain_site():

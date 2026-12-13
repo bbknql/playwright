@@ -19,8 +19,9 @@ exit of the core.
   service carries ``seq``, the number of the event in the order the log was written (no check reads a time). ``GET /preconnect`` answers a page whose only content is
   ``<link rel="preconnect" href="https://pre.test:<port>">``, and ``pre.test`` is a name of the site (A and AAAA) that nothing else names. The same site is also served on the port 443 (the
   ``hint`` site): the HTTPS record of ``h3hint.test`` carries no port, and a record with no port means 443.
-* THE PLAIN SITE (:class:`PlainSiteServer`): plain HTTP/1.1 at the addresses of the site and a port of its own (``"plain"`` in the ports), the origin ``pre.test`` has over ``http``: ``GET /preconnect-plain`` of the site answers
-  the page whose preconnect link names ``http://pre.test:<plain port>``, and the plain site answers ``GET /family`` like the site. It records, in the same log, ``accept`` and ``request`` with ``service`` ``plain``.
+* THE TWO PLAIN SITES (:class:`PlainSiteServer`): plain HTTP/1.1 at the addresses of the site, each at a port of its own. ``"plain"`` in the ports is the origin ``pre.test`` has over ``http``; ``"plain-page"`` is where the page
+  that names it is served: its ``GET /preconnect-plain`` answers the page whose preconnect link names ``http://pre.test:<plain port>`` (a page of ``http``, because a page of ``https`` may not ask ``http`` for anything). Both answer
+  ``GET /family`` like the site and record, in the same log, ``accept`` and ``request`` with ``service`` ``plain`` or ``plain-page``.
 * THE DoH (:class:`LabDoh`): RFC 8484 over h2 (POST and GET) with a certificate for the name of the provider the tests declare (``_doh_servers.DOH_PROVIDER_PREFS``) and its address of
   bootstrap; it answers from the zone of the lab (A, AAAA, HTTPS) and records the name, the type and the family of the client of each query.
 * THE STUN (:class:`StunServer`): Binding requests (RFC 5389) over UDP on IPv4 and IPv6, ``XOR-MAPPED-ADDRESS`` = the address the request really came from; the record holds the family, ``via`` (``name``, ``lit4`` or ``lit6``: the ICE server of the page the socket stands for; ``stun.test`` has addresses of its own,
@@ -40,7 +41,7 @@ destination itself as its source and the echoes and the STUN would answer their 
 exit of that family (the STUN keeps the real port); without it (Linux, where the namespaces are real) they answer the source address the request really came from. The records hold the family either way.
 
 The port numbers are the system's (port 0, the same number on every address of a service, TCP and UDP together) and are published in ``--ports-file`` (``{"site": N, "hint": 443, "doh": 443,
-"echo": 443, "portal": 80, "plain": N, "stun": N, "stun_core_0": P, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
+"echo": 443, "portal": 80, "plain": N, "plain-page": N, "stun": N, "stun_core_0": P, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
 CTRL_BREAK close everything; the exit code is 1 if a thread outlived the close. ``zone --out FILE`` writes the complete zone (the names of the lab and of the services) as JSON, the file the DNS
 server of ``ds-srv`` is given with ``--zone``: this module imports ``_dualstack_dns``, never the other way round.
 
@@ -130,7 +131,7 @@ LEAVES = "leaves"
 TRACE_PATH = "/cdn-cgi/trace"
 FAMILY_PATH = "/family"
 PRECONNECT_PATH = "/preconnect"
-#: The page of the plain-HTTP preconnect: the same page, whose link names ``pre.test`` over ``http`` at the port of the plain site (``PlainSiteServer``) instead of over ``https`` at the port of the site.
+#: The page of the plain-HTTP preconnect, served over ``http`` by the plain site ``plain-page``: the same page, whose link names ``pre.test`` over ``http`` at the port of the plain site ``plain`` (``PlainSiteServer``).
 PRECONNECT_PLAIN_PATH = "/preconnect-plain"
 
 #: Which record types each host the core asks has in the real DNS, as families (4 = A, 6 = AAAA). A FACT OF THE WORLD, one line per host, never a guess: the zone of the lab copies it so that a
@@ -264,8 +265,9 @@ class Plan:
     #: The addresses and the port of the portal server (the connectivity check of Firefox); no address, no portal.
     portal: Tuple[str, ...] = ()
     portal_port: int = 0
-    #: The port of the plain site (``PlainSiteServer``) at the addresses of ``site``: 0 the system's pick, None no plain site.
+    #: The ports of the two plain sites (``PlainSiteServer``) at the addresses of ``site``, the origin of ``pre.test`` and the one of the page: 0 the system's pick, None no plain sites.
     plain_port: Optional[int] = None
+    plain_page_port: int = 0
 
 
 def default_plan(core: Any = None) -> Plan:
@@ -667,10 +669,8 @@ class SiteServer:
     """HTTPS (TCP: h2 or h1.1 by ALPN) and HTTP/3 (UDP: QUIC) at one port number on every address of the site. ``name`` is what its records say (``site`` or ``hint``)."""
 
     def __init__(self, name: str, sockets: Dict[Tuple[str, str], socket.socket], certificate: Path, key: Path, record: Callable[[Dict[str, Any]], None],
-                 failed: Callable[[str, BaseException], None], quic_idle_timeout: Optional[float] = None, plain_port: Optional[int] = None) -> None:
+                 failed: Callable[[str, BaseException], None], quic_idle_timeout: Optional[float] = None) -> None:
         self.name, self._record, self._failed = name, record, failed
-        #: The port of the plain site (``PlainSiteServer``), which the page of ``PRECONNECT_PLAIN_PATH`` names; None: this site serves no such page.
-        self._plain_port = plain_port
         self._tcp_sockets = [s for (_a, kind), s in sockets.items() if kind == "tcp"]
         self._udp_sockets = [s for (_a, kind), s in sockets.items() if kind == "udp"]
         self.port: int = self._tcp_sockets[0].getsockname()[1]
@@ -692,9 +692,6 @@ class SiteServer:
                       "port": self.port, "client": lab.client_of_source(peer)})
         if path == PRECONNECT_PATH:
             body = ('<!doctype html><meta charset="utf-8"><title>preconnect</title><link rel="preconnect" href="https://%s:%d"><p>preconnect</p>' % (PRE_HOST, self.port)).encode("utf-8")
-            return 200, body, [("content-type", "text/html; charset=utf-8"), ("content-length", str(len(body))), ("alt-svc", self.alt_svc), ("cache-control", "no-store")]
-        if path == PRECONNECT_PLAIN_PATH and self._plain_port is not None:
-            body = ('<!doctype html><meta charset="utf-8"><title>preconnect</title><link rel="preconnect" href="http://%s:%d"><p>preconnect</p>' % (PRE_HOST, self._plain_port)).encode("utf-8")
             return 200, body, [("content-type", "text/html; charset=utf-8"), ("content-length", str(len(body))), ("alt-svc", self.alt_svc), ("cache-control", "no-store")]
         if path != FAMILY_PATH:
             return 404, b"", [("content-length", "0")]
@@ -1091,15 +1088,14 @@ class PortalServer:
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the plain site
 
 class PlainSiteServer:
-    """Plain HTTP/1.1, no TLS, at the addresses of the site and at a port of its own: the origin ``pre.test`` has over ``http`` (the page of ``PRECONNECT_PLAIN_PATH`` names it in a preconnect link). ``GET /family``
-    answers what the site answers (``{"family": 4 | 6, "protocol": "h1"}``, text/plain); any other path is a 404. The record, in the same log as the site's, holds for each TCP connection accepted, before anything is
-    read from it, an ``accept`` (``service`` ``plain``, ``transport``, ``family``, ``conn``, ``port``, ``client`` and ``source``, as the site's own) and for each request a ``request`` (the same fields, and ``host``,
-    ``path`` and the whole ``query``): a connection the browser opens ahead of a request is in the record with no request after it. The port serves no other name, so every ``accept`` of it is a connection to ``pre.test``."""
+    """Plain HTTP/1.1, no TLS, at the addresses of the site and at a port of its own. ``name`` is what its records say: ``plain``, the origin ``pre.test`` has over ``http``, or ``plain-page``, which is given the port of
+    the other (``pre_port``) and serves at ``PRECONNECT_PLAIN_PATH`` the page that names it in a preconnect link. ``GET /family`` answers what the site answers (``{"family": 4 | 6, "protocol": "h1"}``, text/plain); any
+    other path is a 404. The record, in the same log as the site's, holds for each TCP connection accepted, before anything is
+    read from it, an ``accept`` (``service`` its name, ``transport``, ``family``, ``conn``, ``port``, ``client`` and ``source``, as the site's own) and for each request a ``request`` (the same fields, and ``host``,
+    ``path`` and the whole ``query``): a connection the browser opens ahead of a request is in the record with no request after it. The port of ``plain`` serves no other name, so every ``accept`` of it is a connection to ``pre.test``."""
 
-    name = "plain"
-
-    def __init__(self, sockets: Dict[Tuple[str, str], socket.socket], record: Callable[[Dict[str, Any]], None], failed: Callable[[str, BaseException], None]) -> None:
-        self._record = record
+    def __init__(self, name: str, sockets: Dict[Tuple[str, str], socket.socket], record: Callable[[Dict[str, Any]], None], failed: Callable[[str, BaseException], None], pre_port: Optional[int] = None) -> None:
+        self.name, self._record, self._pre_port = name, record, pre_port
         listeners = [s for (_a, kind), s in sockets.items() if kind == "tcp"]
         self.port: int = listeners[0].getsockname()[1]
         self._connections = itertools.count(1)
@@ -1121,6 +1117,10 @@ class PlainSiteServer:
         family = family_of(source)
         self._record({"service": self.name, "event": "request", "transport": "tcp", "family": family, "alpn": "http/1.1", "host": headers.get("host", ""), "path": path, "query": mark + query,
                       "conn": conn, "port": self.port, "client": lab.client_of_source(source), "source": source})
+        if path == PRECONNECT_PLAIN_PATH and self._pre_port is not None:
+            page = ('<!doctype html><meta charset="utf-8"><title>preconnect</title><link rel="preconnect" href="http://%s:%d"><p>preconnect</p>' % (PRE_HOST, self._pre_port)).encode("utf-8")
+            connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" % len(page) + page)
+            return
         if path != FAMILY_PATH:
             connection.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             return
@@ -1238,15 +1238,17 @@ class Services:
             site_cert = self.authority.issue("site", site_names, plan.site)
             doh_cert = self.authority.issue("doh", [DOH_HOST], plan.doh)
             echo_cert = self.authority.issue("echo", sorted(named), plan.echo)
-            plain_port: Optional[int] = None
             if plan.plain_port is not None:
-                plain = PlainSiteServer(self._open(plan.site, ("tcp",), plan.plain_port), self._record, self._failed)
+                plain = PlainSiteServer("plain", self._open(plan.site, ("tcp",), plan.plain_port), self._record, self._failed)
                 self._parts.append(plain)
-                self.ports["plain"] = plain_port = plain.port
+                self.ports["plain"] = plain.port
+                page = PlainSiteServer("plain-page", self._open(plan.site, ("tcp",), plan.plain_page_port), self._record, self._failed, plain.port)
+                self._parts.append(page)
+                self.ports["plain-page"] = page.port
             for name, port in (("site", plan.site_port), ("hint", plan.hint_port)):
                 if port is None:
                     continue
-                site = SiteServer(name, self._open(plan.site, ("tcp", "udp"), port), *site_cert, self._record, self._failed, self._idle, plain_port)
+                site = SiteServer(name, self._open(plan.site, ("tcp", "udp"), port), *site_cert, self._record, self._failed, self._idle)
                 self.sites[name] = site
                 self._parts.append(site)
                 self.ports[name] = site.port
