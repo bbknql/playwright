@@ -511,6 +511,18 @@
       "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
       "why": "Behind an HTTPS proxy the session has no UDP road (an HTTPS proxy carries no datagram), so by design E1 of the 74 the engine declares no IPv6 host: ours has no IPv6 host candidate, where the retail browser of the lab, through the same proxy, gathers its host candidates from the interfaces of the lab machine, which has IPv6, and shows two more (UDP and TCP, mDNS). A difference by design, not a defect: it is measured by this cell, proxy-https-v6first of tests/_dualstack_matrix.py, against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
       "closes": "74: E1, differenza voluta (nessuna strada UDP, nessun host IPv6)"
+    },
+    {
+      "cell": "proxy-socks5-none-v6first",
+      "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
+      "why": "Behind a SOCKS5 proxy whose relay carries no UDP the session has no UDP road, so by design E1 of the 74 the engine has no IPv6 host: the IPv6 host address of a PeerConnection is only the address a STUN binding observed on its exit, and a road without UDP observes nothing. The proxy without the coherent UDP flag is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Ours has no IPv6 host candidate, where retail run directly in the dual-stack home shows two more (UDP and TCP, mDNS). A difference by design, not a defect, the same as behind an HTTP or an HTTPS proxy: it is measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "74: E1, differenza voluta (nessuna strada UDP, nessun host IPv6)"
+    },
+    {
+      "cell": "proxy-socks5-none-v4first",
+      "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
+      "why": "Behind a SOCKS5 proxy whose relay carries no UDP the session has no UDP road, so by design E1 of the 74 the engine has no IPv6 host: the IPv6 host address of a PeerConnection is only the address a STUN binding observed on its exit, and a road without UDP observes nothing. The proxy without the coherent UDP flag is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Ours has no IPv6 host candidate, where retail run directly in the dual-stack home shows two more (UDP and TCP, mDNS). A difference by design, not a defect, the same as behind an HTTP or an HTTPS proxy: it is measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "74: E1, differenza voluta (nessuna strada UDP, nessun host IPv6)"
     }
   ]
 }
