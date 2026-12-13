@@ -220,6 +220,17 @@
   "added": "2026-12-12"
  },
  {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_under_the_seal_of_the_candidate_74_every_cell_on_linux_launches_with_the_stun_of_the_lab_and_over_ipv4_alone_under_the_seal_of_73",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Linux the dual-stack lab gave its STUN (udp_stun) to the e1 cells only, so in every other cell the core measured the UDP of the exit against the public default STUN, which the lab does not reach, and the cell read otherwise than retail (run 48991925386); every Linux cell now launches ours with the lab's STUN, over IPv4 and IPv6 from the engine 74 and over IPv4 alone before",
+  "fix": "oss-invisible/playwright@94212b5111ae936b820c3310ef3a4223b41d6b88",
+  "pr": "oss-invisible/playwright#676",
+  "added": "2026-12-13"
+ },
+ {
   "test": "tests/test_dualstack_services.py::test_the_dns_leaves_no_thread_alive_the_moment_stop_returns",
   "os": [
    "linux",
