@@ -383,5 +383,16 @@
   "fix": "oss-invisible/playwright@16ed6a023618826c858e9281a27f6b342293c528",
   "pr": "oss-invisible/playwright#685",
   "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_the_json_files_are_in_english.py::test_every_why_and_closes_of_the_gates_is_in_english",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the language gate reads no JSON file, so the why and the closes of the gates' files were published in Italian in a repository that is English-only; the test reads every JSON file git tracks with the words of the gate, and each why and closes one by one",
+  "fix": "oss-invisible/playwright@21991bcbb861e491aa0d50e74bd47cce7b0ec5c8",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
  }
 ]
