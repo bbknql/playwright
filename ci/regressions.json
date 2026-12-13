@@ -328,5 +328,159 @@
   "fix": "oss-invisible/playwright@7694945503da0265442bb35c5fcc4f1d875b2e43",
   "pr": "oss-invisible/playwright#682",
   "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_perimeter_of_windows_for_some_cells",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "The cell e1-permission ran on Windows, where the lab is one adapter that holds every address of the lab (sites, DNS, services, the legs of the home, the router's exit) beside the runner's own: a retail Firefox that the page lets gather listed each of them as a host candidate (run 49061443448, windows.2: 11 IPv4 and 7 IPv6 of the lab besides the runner's), so the host candidates could not be compared with the home of the cell and the cell was red for the lab, not for the product; the cell now has a Windows key that keeps it off Windows, and its host candidates are compared on Linux",
+  "fix": "oss-invisible/playwright@6fa9c6ea4779db661148c7c81727ec3d130573aa",
+  "pr": "oss-invisible/playwright#684",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_a_frame_of_another_site_answers_after_its_top_page_held_its_thread_e2e.py::test_a_frame_of_another_site_answers_after_its_top_page_held_its_thread",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a top page that kept its main thread busy right after it inserted an iframe of another site announced the iframe's about:blank late, after the process that holds the frame's real document had announced its own, and the engine's Juggler mux let that late announcement end the worlds of the process that holds the frame: frame.evaluate in the frame never returned, or failed with \"Execution context was destroyed\"",
+  "fix": "oss-invisible/firefox_antidetect_patch@c7c1884bae2ddb131e491a7d5ee73f5406e45e8e",
+  "pr": "oss-invisible/firefox_antidetect_patch#119",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "through a proxy the engine did not make the connection of a page's <link rel=preconnect> to an https site (the code of Firefox drops a preconnect when a proxy is in use), where retail run directly at the exit makes it before any request and the request that follows uses it: a site read the missing connection; the preconnect cells of the matrix compare the connections, their family and their reuse with retail; the same connection was still missing behind a proxy with a private address (red: run 49135577921, job 151174729410)",
+  "fix": "oss-invisible/firefox_antidetect_patch@5c5c47afa8faf59ce13476ed53dd3fc79af2e191",
+  "pr": "oss-invisible/firefox_antidetect_patch#119",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_context_a_loads_the_site_over_ipv4_with_the_order_of_the_families_of_a_direct_ipv4_user_and_no_leak",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the order check of the dual-stack matrix compared the address types ours asked of the SOCKS5 proxy with a fixed sequence (an IPv6 attempt refused, then IPv4) that describes retail behind a proxy, so context-a, whose exit has only IPv4, was red for asking IPv4 alone (candidate run 49106034642, linux.3), as a direct user at that exit does; the check now takes its expectation from the retail run of the reference",
+  "fix": "oss-invisible/playwright@2d80e6283212e447149995343aa84a71bcd104fb",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_control_of_retail_behind_a_socks_proxy_that_resolves_the_names_is_sound_on_windows_with_no_gathering",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of the dual-stack matrix asked every retail run for a complete ICE gathering, and on Windows retail starts none through a SOCKS proxy that resolves the names (the connection has the remote address 0.0.0.0, so the lookup of the default address fails): proxy-socks4-v6 was red for a broken control in every Windows run (candidate run 49106034642, windows.2); on that road the control now asks for the state new with no candidate",
+  "fix": "oss-invisible/playwright@16ed6a023618826c858e9281a27f6b342293c528",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_the_json_files_are_in_english.py::test_every_why_and_closes_of_the_gates_is_in_english",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the language gate reads no JSON file, so the why and the closes of the gates' files were published in Italian in a repository that is English-only; the test reads every JSON file git tracks with the words of the gate, and each why and closes one by one",
+  "fix": "oss-invisible/playwright@21991bcbb861e491aa0d50e74bd47cce7b0ec5c8",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_a_goto_is_red_when_nothing_moves_not_when_it_is_slow.py::test_a_navigation_that_takes_many_times_the_limit_but_keeps_moving_is_green",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the networkidle goto of the routed-page e2e tests had a total limit of 30 s, which cannot tell a page that is stuck from a page that is slow but goes on: a runner five times slower answered the routed requests one after the other, every request ended regularly, and the test was red at 30 s; the goto keeps its networkidle wait with the total limit off and is red only when for 30 s no request of the page starts, is answered, ends or fails and the networkidle has not come, with each request still in flight named in the message",
+  "fix": "oss-invisible/playwright@78c5297da964f1e0fcb845147dca07c8f53ff31d",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_a_dualstack_run_that_hangs_is_a_record_with_its_stderr_in_the_report.py::test_a_run_that_is_cut_leaves_its_record_its_servers_and_its_phase_as_files_and_the_error_names_the_phase",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a dual-stack run cut at its deadline made a failed record kept only in memory, and when the job was cancelled later (run 49135577921, leg windows.2) the record, the proxies' log and the sites' log of the run were lost and nothing said where the run was; the record of a run that wrote none is now written to its file as soon as it is born, a run that failed or was cut leaves the slices of the servers' records beside it, and the executor writes one line to a phase file before each phase, which the error of a cut run names",
+  "fix": "oss-invisible/playwright@811a6d9b8ffa6d36f59de1913a477fd2fc8bb19c",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_the_lab_proxy_relays_one_way_while_the_other_waits.py::test_half_a_client_record_on_the_wire_does_not_stop_the_bytes_of_the_site",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the relay of the lab's fake proxies called recv on a blocking TLS socket after a select, so a client record that was not complete (or one that carries no data, such as a key update or a session ticket) blocked it and the other direction stopped too: the bytes of the site did not reach the client, and a blocking send towards a peer that does not read stopped the direction that could have gone on; the HTTP/2 connection of the https proxy read its TLS socket the same way and one incomplete record stopped every stream; the relay and the h2 connection now use non-blocking sockets, an outbox of bounded size for each direction (and for the bytes towards the site of each tunnel, acknowledged to the client only when the site has taken them), and one select on what each direction needs",
+  "fix": "oss-invisible/playwright@b2fab4250a0f9365f00b2ccfb5d87bb0d1eca85e",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_fakeweb_p4_report.py::test_the_real_lost_networkidle_event_is_green_and_its_line_is_printed",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on a step declared idle, the stock client sometimes does not report networkidle although no request is open and nothing has happened for seconds (run 49135577921, step 13 of walk 1: 217 events, no request open, 9.7 s of silence before the limit), and the fake web journey turned red twice, as a broken control and as a difference \"ours idle, stock busy\", for a fault of the control; the judge (profile_p4.judge, called by run_fakeweb.py and by fakeweb_p4_report.py, so both give one verdict) now compares our browser with the state pages.json declares in every round, and counts a round as `stock lost its networkidle event` (printed, counted, not red) only when the step is declared idle, no request of the stock client is open at the limit, no client event happened in the last seconds the stock client itself waits for networkidle (read from its driver, never chosen), and every other round of stock on the step, at least one, idled; two such rounds on a step, a run of one round, a missing or damaged record, or an unknown wait stay red",
+  "fix": "oss-invisible/playwright@bdac6858e0113889bdc9367433137bc0c8138aca",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_question_for_the_https_record_of_pre_test_is_read_at_the_name_with_the_port_of_the_site",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column https_rr.pre read the question for the HTTPS record of pre.test at the name pre.test only, but a browser at a port other than 443 asks it at _<port>._https.pre.test (RFC 9460), so a browser that had asked it was read as not having asked it, in ours and in retail alike; the column now reads either form of the name, at the port of the site of the run (the site's for https, the plain site's for http)",
+  "fix": "oss-invisible/playwright@0ad69773de0d5f7cd48de85f00e4656425db9f61",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py::test_no_part_of_the_linux_division_takes_more_than_the_mean_plus_the_longest_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the division of the dual-stack matrix in parts weighed a run by its visits, but a run through a proxy whose exit has only IPv6 takes minutes while a run with as many visits elsewhere takes seconds, so on Linux the longest part took 798 s by the seconds measured in a round and the shortest 128 s; the Linux division now weighs each run by the seconds measured for it (tests/gates/dualstack_run_seconds.json, a run with no measure by the seconds of the longest measured run) and the longest part takes about half as long; Windows is still divided by visits",
+  "fix": "oss-invisible/playwright@6412a3ff597ea3d8548b9340c9147dc661355f31",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_socks_cell_expects_a_and_aaaa_of_each_name_whatever_the_exit_declares",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the dual-stack matrix expected, behind a SOCKS proxy whose exit has only IPv4, that the browser asks A alone for the names of the page (doh.types ours=A+AAAA expected=A) and that the retail of Linux decides the types of preconnect.dns, but Windows retail with only IPv4 asks A and AAAA for each name that has an A record (run 49156100056; the DoH of Firefox skips the AAAA only with network.dns.disableIPv6, netwerk/dns/TRRQuery.cpp:129), so the cells were declared against a difference that retail does not have and the one that ours has (the lookup limited to IPv4 by StealthLookupFamily when the exit has no IPv6) was hidden; the expectation is now A+AAAA, judged name by name for the names that have an A record, whatever the exit declares, a Windows retail that asks only A is a broken control, and the lookup limited to IPv4 is declared until the engine 75 in the cells of an exit with only IPv4 where the browser resolves",
+  "fix": "oss-invisible/playwright@02df7fa3d28b78b5b6fdfce8bbceca0df4ef7d29",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_cell_that_asks_about_the_families_is_green_when_only_the_first_attempt_the_attempted_families_and_the_winner_differ",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell e4-sym judged the family that won the first visit to the hint site (tcp.h3hint and h3.sync.h3hint), but with Happy Eyeballs that is a race that retail itself wins with IPv4 in some runs and with IPv6 in others (run 49135577921, Windows: retail won with IPv4 and ours with IPv6), and the family attempted first is a race too (run 49163102015, retail 159, 15 runs per system: on Windows the first attempt was IPv4 in 5 of 15, on Linux IPv6 in 15 of 15; the HTTP/3 visits were IPv6 in 30 of 30), so the cell was red against a retail that differs from itself; it now judges the family of the HTTP/3 visits only, and the winner, the family attempted first and the families attempted (read from the order of the server's record: the QUIC server now records an attempt when it begins, as it records a TCP accept) are in the report with no verdict",
+  "fix": "oss-invisible/playwright@85bacf4dee8403e3cad52b2fa6e329f102f9e5ac",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
  }
 ]

@@ -12,8 +12,9 @@ What is held:
 * the families of the echo hosts are the facts of the table, a host the core names and the table lacks stops the services before anything is bound, and no address is written as text;
 * the servers of the core's UDP measurement are read from the core, held and served (a literal at its port, a name by its line in the table of facts), with a core of the test;
 * with ``--declared-exits`` the echoes and the STUN answer the exit declared for the family of the client, and without it the address the request came from;
-* the record of the sites holds the host and the whole query of each request, every connection accepted (a bare TCP one, and a TLS one for ``pre.test`` that sends no request) and the order of the
-  events (``seq``); ``/preconnect`` answers a page that only names ``pre.test`` in a preconnect link;
+* the record of the sites holds the host and the whole query of each request, every connection accepted (a bare TCP one, and a TLS one for ``pre.test`` that sends no request) with the address it came from
+  and the order of the events (``seq``); ``/preconnect`` answers a page that only names ``pre.test`` in a preconnect link, and ``/preconnect-plain`` of the plain site ``plain-page`` one that names it over ``http`` at
+  the port of the plain site ``plain``: both answer ``/family`` over plain HTTP/1.1 and record their accepts and requests with their own name as ``service``;
 * the DNS imports nothing of the services and reads the complete zone from a JSON file;
 * the zone answers the names of Firefox's connectivity service as the internet does (example.org A and AAAA, cloudflare-dns.com A, AAAA and a valid HTTPS record, firefox-portal-detection.com A and AAAA at the
   portal server, ipv4only.arpa the two A records of RFC 7050 and no AAAA), and the portal server answers ``/success.txt`` with 200 and ``success\\n``, ``/generate_204`` with 204 and anything else with 404;
@@ -725,7 +726,7 @@ def test_the_serve_command_prints_its_ports_and_closes_on_the_signal(tmp_path):
     try:
         assert lab.wait_for_line(process, lab.READY_LINE, DEAD_MAN * 3), "the command did not print %s (exit %r): %s" % (lab.READY_LINE, process.poll(), errors.read_text(encoding="utf-8")[-800:])
         ports = json.loads(ports_file.read_text(encoding="utf-8"))
-        assert sorted(ports) == ["doh", "echo", "hint", "portal", "site", "stun"] and all(p > 0 for p in ports.values()), "the ports file must name each service with its real port: %s" % ports
+        assert sorted(ports) == ["doh", "echo", "hint", "plain", "plain-page", "portal", "site", "stun"] and all(p > 0 for p in ports.values()), "the ports file must name each service with its real port: %s" % ports
         bundle = out / services.CA_BUNDLE_NAME
         assert bundle.is_file(), "the bundle of the CA must exist when READY is printed: %s" % list(out.glob("*"))
         assert json.loads(h1_get(LOOP6, ports["site"], bundle, "/family")[2]) == {"family": 6, "protocol": "h1"}
@@ -962,6 +963,103 @@ def test_a_quic_connection_is_recorded_when_its_handshake_completes_before_its_r
     assert (ahead["host"], ahead["family"], ahead["port"], ahead["alpn"]) == (services.PRE_HOST, 4, port, "h3"), "the handshake of a QUIC connection with no request must be recorded with the SNI: %s" % quic
     assert (second["host"], second["family"]) == (lab.NAMES["dual"], 6) and (requests[0]["path"], requests[0]["query"]) == ("/family", "?v=3")
     assert ahead["seq"] < second["seq"] < requests[0]["seq"], "the handshake is recorded before the request of its connection: %s" % quic
+
+
+async def _quic_that_never_completes(host: str, port: int, server_name: str) -> None:
+    """A QUIC connection whose handshake fails (the client does not trust the certificate of the site, so it abandons the handshake): the server sees the first datagram and the handshake never completes."""
+    from aioquic.asyncio import connect
+    from aioquic.h3.connection import H3_ALPN
+    from aioquic.quic.configuration import QuicConfiguration
+
+    configuration = QuicConfiguration(is_client=True, alpn_protocols=H3_ALPN, server_name=server_name, idle_timeout=2.0)
+    try:
+        async with connect(host, port, configuration=configuration, wait_connected=True):
+            pass
+    except Exception:      # noqa: BLE001 - the handshake is meant to fail
+        pass
+
+
+@pytest.mark.parametrize("address, family", [(LOOP4, 4), (LOOP6, 6)])
+def test_a_quic_attempt_is_recorded_when_it_begins_even_if_its_handshake_never_completes(running, address, family):
+    port = running.ports["site"]
+    before = len(running.records())
+    asyncio.run(_quic_that_never_completes(address, port, lab.NAMES["dual"]))
+    quic = [r for r in new_records(running, before) if r["service"] == "site" and r["transport"] == "quic"]
+    assert [r["event"] for r in quic] == ["attempt"], "a handshake that does not complete leaves its attempt and no handshake record: %s" % quic
+    assert (quic[0]["family"], quic[0]["port"]) == (family, port) and quic[0]["host"] in ("", lab.NAMES["dual"]), "the name is the SNI when the first datagram holds the whole hello, empty when it does not: %s" % quic
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the plain site
+
+def _plain_get(address: str, port: int, target: str, host: str = services.PRE_HOST) -> Tuple[int, Dict[str, str], bytes]:
+    connection = http.client.HTTPConnection(address, port, timeout=DEAD_MAN)
+    try:
+        connection.request("GET", target, headers={"Host": "%s:%d" % (host, port)})
+        response = connection.getresponse()
+        return response.status, {k.lower(): v for k, v in response.getheaders()}, response.read()
+    finally:
+        connection.close()
+
+
+def _plain_records(running: Running, before: int) -> List[Dict[str, Any]]:
+    return [r for r in new_records(running, before) if r["service"] == "plain"]
+
+
+@pytest.mark.parametrize("address", [LOOP4, LOOP6])
+def test_the_plain_site_answers_the_family_over_http_and_records_the_accept_and_the_request(running, address):
+    port = running.ports["plain"]
+    assert port not in (running.ports["site"], running.ports["hint"]), "the plain site has a port of its own"
+    before = len(running.records())
+    status, headers, body = _plain_get(address, port, "/family?v=98")
+    assert (status, json.loads(body)) == (200, {"family": FAMILY_OF[address], "protocol": "h1"}) and headers["content-type"].startswith("text/plain") and headers["access-control-allow-origin"] == "*", (status, headers, body)
+    assert _plain_get(address, port, "/other")[0] == 404
+    seen = [{k: v for k, v in r.items() if k not in ("seq", "ns", "conn")} for r in _plain_records(running, before)]
+    own = {"service": "plain", "transport": "tcp", "family": FAMILY_OF[address], "port": port, "client": lab.client_of_source(address), "source": address}
+    host = "%s:%d" % (services.PRE_HOST, port)
+    assert seen == [{**own, "event": "accept"}, {**own, "event": "request", "alpn": "http/1.1", "host": host, "path": "/family", "query": "?v=98"},
+                    {**own, "event": "accept"}, {**own, "event": "request", "alpn": "http/1.1", "host": host, "path": "/other", "query": ""}], seen
+
+
+def test_a_connection_to_the_plain_site_that_sends_no_request_is_an_accept_and_nothing_else(running):
+    port = running.ports["plain"]
+    before = len(running.records())
+    bare = socket.create_connection((LOOP4, port), timeout=DEAD_MAN)      # as a browser's speculative one: connected, and not a byte
+    try:
+        assert wait_until(lambda: any(r.get("event") == "accept" for r in _plain_records(running, before)), DEAD_MAN, lambda: time.sleep(0.05)), \
+            "a connection that sends nothing must be recorded when accepted: %s" % new_records(running, before)
+    finally:
+        bare.close()
+    mine = _plain_records(running, before)
+    assert [(r["event"], r["family"], r["source"]) for r in mine] == [("accept", 4, LOOP4)], "accepted, no request: %s" % mine
+    assert not [r for r in new_records(running, before) if r["service"] in ("site", "hint", "echo", "doh")], "no other service records it"
+
+
+def test_the_preconnect_page_of_the_plain_site_names_pre_test_over_http_at_the_port_of_the_plain_site(running):
+    """The page is one of ``http``: from a page of ``https`` the request the preconnect is made for would be mixed content, refused."""
+    port, plain = running.ports["plain-page"], running.ports["plain"]
+    assert len({port, plain, running.ports["site"]}) == 3, "the page is not served by the origin it names"
+    before = len(running.records())
+    status, headers, body = _plain_get(LOOP4, port, services.PRECONNECT_PLAIN_PATH + "?v=1", lab.NAMES["dual"])
+    page = body.decode("utf-8")
+    assert status == 200 and headers["content-type"].startswith("text/html"), (status, headers)
+    assert '<link rel="preconnect" href="http://%s:%d">' % (services.PRE_HOST, plain) in page and page.count(services.PRE_HOST) == 1, page
+    assert not any(word in page for word in ("src=", "<script", "<img", "<iframe", "url(", "fetch(")), "the page must make no request towards pre.test: %s" % page
+    seen = new_records(running, before)
+    assert [(r["service"], r["event"], r.get("path")) for r in seen] == [("plain-page", "accept", None), ("plain-page", "request", services.PRECONNECT_PLAIN_PATH)], seen
+    assert _plain_get(LOOP4, plain, services.PRECONNECT_PLAIN_PATH)[0] == 404 and h2_request(LOOP4, running.ports["site"], running.bundle, "GET", services.PRECONNECT_PLAIN_PATH, server_name=lab.NAMES["dual"])[0] == 404
+    assert json.loads(_plain_get(LOOP4, port, "/family?v=99", lab.NAMES["dual"])[2]) == {"family": 4, "protocol": "h1"}, "the fence is asked of the page's own origin"
+
+
+def test_an_accept_of_the_site_carries_the_address_the_connection_came_from(running):
+    port = running.ports["site"]
+    before = len(running.records())
+    bare = socket.create_connection((LOOP6, port), timeout=DEAD_MAN)
+    try:
+        assert wait_until(lambda: any(r.get("event") == "accept" for r in new_records(running, before)), DEAD_MAN, lambda: time.sleep(0.05))
+    finally:
+        bare.close()
+    accept = [r for r in _connection_records(running, before, port) if r["event"] == "accept"][0]
+    assert (accept["family"], accept["source"], accept["client"]) == (6, LOOP6, lab.client_of_source(LOOP6)), accept
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the connectivity service of Firefox

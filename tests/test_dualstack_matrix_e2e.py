@@ -37,6 +37,7 @@ import _dualstack_lab as lab
 import _dualstack_matrix as matrix
 import _dualstack_mozlog as mozlog
 import _dualstack_services as services
+import _dualstack_phases as phases
 import _lab_egress
 import _retail_reference as retail
 from _waits import wait_until
@@ -183,7 +184,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
         proxy_ports.update({key: (item["host"], int(item["port"])) for key, item in _read_ports(listed)["ports"].items()})
     geoip = work / "geoip-aio-all.mmdb"
     geoip.write_bytes(_lab_egress.lab_database_bytes())
-    ports = matrix.Ports(site=int(published["site"]), hint=int(published["hint"]), stun=int(published["stun"]), echo=lab.read_echo_port(work / "echo-port.json"), proxies=proxy_ports)
+    ports = matrix.Ports(site=int(published["site"]), hint=int(published["hint"]), stun=int(published["stun"]), echo=lab.read_echo_port(work / "echo-port.json"), proxies=proxy_ports, plain=int(published["plain"]), plain_page=int(published["plain-page"]))
     return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic)
 
 
@@ -233,6 +234,10 @@ class DeclarationWatch:
         return self.value
 
 
+#: The most records of one server's log kept in the file of a run that failed or was cut (the last ones: a log that long is read where it is, in the logs of the lab).
+SERVERS_ROWS_KEPT = 2000
+
+
 def _failed_record(side: str, name: str, why: str) -> Dict[str, Any]:
     record = cells.new_record(side, name)
     record["launch"] = {"ok": False, "error": {"class": "CellDidNotRun", "message": why}}
@@ -259,8 +264,11 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     kept = Path(given) / "runs" if given else folder      # the report folder is uploaded with `if: always()`: the stderr and the record of each run are kept even when the job is cancelled
     kept.mkdir(parents=True, exist_ok=True)
     case_file, out_file, stderr_file = folder / (run_id + ".case.json"), kept / (run_id + ".out.json"), kept / (run_id + ".stderr.txt")
+    phase_file, servers_file = phases.phase_path(out_file), kept / (run_id + ".servers.json")      # next to the record: the executor derives the same path from its --out
     case_file.write_text(json.dumps(case, indent=2, sort_keys=True), encoding="utf-8")
     out_file.unlink(missing_ok=True)
+    phase_file.unlink(missing_ok=True)
+    servers_file.unlink(missing_ok=True)
     marks = world.marks()
     env = {k: v for k, v in os.environ.items() if k != cells.core_environment.WEBRTC_NETWORK}
     log_folder = world.work / "mozlog"
@@ -286,19 +294,33 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
                 value = watcher.stop()
     if mozlog.selected(run_id):
         world.mozlogs[run_id] = mozlog.compress(run_id, log_folder)
-    if out_file.is_file():
+    wrote = out_file.is_file()
+    if wrote:
         record = json.loads(out_file.read_text(encoding="utf-8"))
     else:
         tail = stderr_file.read_text(encoding="utf-8", errors="replace")[-600:]
-        record = _failed_record(side, run_id, why or "the run %s exited %s and wrote no record: %s" % (run_id, process.returncode, tail))
+        where = phases.last(phase_file)
+        record = _failed_record(side, run_id, (why or "the run %s exited %s and wrote no record: %s" % (run_id, process.returncode, tail)) + "; the last phase it wrote: %s" % (where or "none"))
+        out_file.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")      # kept at once: the job may be cancelled after this, and the record of a run that wrote none would be lost
     names = {r.name for r in roads}
     site = world.since(marks, world.services_log)
     proxy_records: List[Dict[str, Any]] = []
     for path in world.proxy_logs:
         proxy_records += [r for r in world.since(marks, path) if r.get("proxy") in names]
-    return matrix.RunData(record=record, declared=value, site_log=[r for r in site if r.get("service") in ("site", "hint")], echo_log=[r for r in site if r.get("service") == "echo"],
+    data = matrix.RunData(record=record, declared=value, site_log=[r for r in site if r.get("service") in ("site", "hint", "plain", "plain-page")], echo_log=[r for r in site if r.get("service") == "echo"],
                           doh_log=[r for r in site if r.get("service") == "doh"], stun_log=[r for r in site if r.get("service") == "stun"], dns_log=world.since(marks, world.dns_log) if world.dns_log is not None else [],
                           proxy_log=proxy_records, extra=dict(record.get("extra") or {}))
+    if why or not wrote or process.returncode or not (record.get("launch") or {}).get("ok") or record.get("errors"):
+        _keep_servers(servers_file, data)      # a run that failed or was cut: the slices of the servers' records are kept with its record, in the folder the workflows upload
+    return data
+
+
+def _keep_servers(path: Path, data: matrix.RunData) -> None:
+    """What the servers recorded during a run: the site, the echo, the DoH, the STUN, the DNS of the lab and the proxies of its roads, at most ``SERVERS_ROWS_KEPT`` records of each (the last ones)."""
+    slices = {"site": data.site_log, "echo": data.echo_log, "doh": data.doh_log, "stun": data.stun_log, "dns": data.dns_log, "proxy": data.proxy_log}
+    kept = {name: rows[-SERVERS_ROWS_KEPT:] for name, rows in slices.items()}
+    dropped = {name: len(rows) - len(kept[name]) for name, rows in slices.items() if len(rows) > len(kept[name])}
+    path.write_text(json.dumps({"servers": kept, "earlier_records_dropped": dropped}, indent=2, sort_keys=True, default=list) + "\n", encoding="utf-8")
 
 
 def _run_name(text: str) -> str:
@@ -378,7 +400,7 @@ def judge_all(measured: Measured) -> Outcome:
     results = [matrix.judge_cell(cell, measured.ours[cell.id], measured.references, world.ports, zone_of, measured.perimeters[cell.id].skip_slots) for cell in measured.selected]
     judged = [d for d in matrix.PROXY_DIAGNOSES if d.id in measured.diagnoses]      # the part that has the diagnoses judges ours there; retail's run is only reported
     results += [matrix.judge_diagnosis(d, measured.diagnoses[d.id][0], world.ports) for d in judged]
-    controls = matrix.control_problems(measured.references, measured.reference_list)
+    controls = matrix.control_problems(measured.references, measured.reference_list, system=world.platform)
     raw = matrix.read_known()
     status, main = matrix.main_known()
     file_problems = matrix.known_problems(raw, matrix.judged_ids(), main, status)
@@ -404,7 +426,7 @@ def write_records(measured: Measured, folder: Path) -> None:
 def write_diagnostic_logs(world: World, folder: Path, stem: str) -> Dict[str, Any]:
     """The Firefox logs of the selected runs (``mozlog``), the raw log of the DNS trap and the record of each process of the fake proxies (``proxy_logs``: one JSON line per request, with its ``target_kind``,
     ``target``, ``family`` and ``outcome``, so who resolved a name is read there), copied to ``<stem>.mozlog/`` of the report folder (so into the artifact of the part); what the report says of them: the
-    modules, the runs selected, and for each run that ran its files (or ``no file``), where the trap's and each proxy's log is. Diagnosis only: a run with no file does not turn anything red."""
+    modules of each run selected, the runs selected, and for each run that ran its files (or ``no file``), where the trap's and each proxy's log is. Diagnosis only: a run with no file does not turn anything red."""
     target = folder / (stem + ".mozlog")
     target.mkdir(parents=True, exist_ok=True)
     ran: Dict[str, Any] = {}
@@ -427,7 +449,7 @@ def write_diagnostic_logs(world: World, folder: Path, stem: str) -> Dict[str, An
             with open(path, "rb") as source, gzip.open(target / name, "wb") as sink:
                 shutil.copyfileobj(source, sink)
             proxy_logs[key] = stem + ".mozlog/" + name
-    return {"modules": mozlog.MOZ_LOG, "selected": sorted(mozlog.SELECTED_RUNS), "ran": ran, "dns_trap_log": trap, "proxy_logs": proxy_logs}
+    return {"modules": dict(sorted(mozlog.RUN_MODULES.items())), "selected": sorted(mozlog.SELECTED_RUNS), "ran": ran, "dns_trap_log": trap, "proxy_logs": proxy_logs}
 
 
 def write_report(outcome: Outcome, part: Tuple[int, int]) -> Path:

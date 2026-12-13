@@ -865,6 +865,11 @@ WINDOWS_WHY_OS: Dict[str, Tuple[str, str]] = {
     "browser with a proxy and no direct road": (
         "The browser shares the one adapter with the sites, so it has a direct road to everything the adapter holds; there is no namespace whose routes lead only to the proxies.",
         "A leak past the proxy cannot be measured by a missing road on Windows; the Linux leg (ds-clipx) measures it."),
+    # TODO(75): an isolated Windows lab (a machine or a network of its own) where the client holds only its own addresses.
+    "a machine whose host addresses are only its own": (
+        "The one adapter of the Windows lab holds every address of the lab (the sites, the DNS, the services, the legs of the home and the exit of its router, ``windows_addresses``) and the runner keeps its own: a retail Firefox "
+        "that the page lets gather lists every address of the machine as a host candidate (run 49061443448: 11 IPv4 and 7 IPv6 of the lab, besides the runner's), so there is no \"home\" of the cell to compare them with.",
+        "The host candidates that a page reads once it has the permission are compared on Linux only (e1-permission)."),
 }
 
 

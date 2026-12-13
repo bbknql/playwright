@@ -163,3 +163,11 @@ def test_a_page_that_never_loads_ends_in_an_error_that_names_the_wait_and_the_pa
     assert first.startswith("navigation to load did not finish in 3 s (hang guard) on A/slowload?"), first
     assert second.startswith("last request the site saw: GET A/"), second
     assert "Timeout" not in message
+
+
+def test_how_long_the_stock_client_waits_for_networkidle_is_read_from_its_driver():
+    """The judge of the journey (profile_p4.judge) reads, from the installed stock client, how long it waits with no request open before it
+    reports `networkidle`: with no number the lost-event exception is off. This job installs the stock client, so the number must be read."""
+    _stock_client()
+    quiet = profile_p4.read_stock_idle_quiet_s()
+    assert quiet is not None and quiet > 0, "the wait of the stock client could not be read from its driver"

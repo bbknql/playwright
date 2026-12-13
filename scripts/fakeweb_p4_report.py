@@ -5,8 +5,12 @@
     python scripts/fakeweb_p4_report.py trace FILE     # a --trace walk of stock and of ours: request types the client reported, keepalive counts
 
 journey: exit 0 when ours equals stock on every step of every walk whose control is sound; 1 when it differs on a step of a
-sound walk; 2 when a control is broken (stock is not as pages.json declares), 3 for both. A walk with a broken control is not
-judged: its differences are listed, but only the broken control is the verdict there.
+sound walk, or when our browser is not in the state pages.json declares on a step (in every walk); 2 when a control is broken
+(stock is not as pages.json declares), 3 for both. A walk with a broken control is not judged against stock: its differences are
+listed, but only the broken control is the verdict there. One exception, decided by `profile_p4.judge` from the evidence of the
+round (the same function run_fakeweb.py calls): a step declared idle on which stock was busy with no request open and no client
+event for as long as the stock client itself waits for networkidle, while stock has other rounds on the step and all of them idled, is a round
+in which "stock lost its networkidle event": counted, printed, not red.
 trace: with a traced stock walk, ours must do what stock does: exit 0 when, for each kind, ours reported the same set of resource
 types as stock and left no more server hits unreported; 1 otherwise; 2 when stock reported no sendBeacon (a broken control, not a
 difference of ours). Without a traced stock walk (--no-stock): exit 0 when every sendBeacon request the client reported has the
@@ -19,8 +23,12 @@ from __future__ import annotations
 import collections
 import json
 import sys
+import pathlib
 import traceback
 from urllib.parse import parse_qs, urlsplit
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tests"))
+from fakeweb import profile_p4  # noqa: E402
 
 
 def _mark(rec):
@@ -29,14 +37,28 @@ def _mark(rec):
     return "%s / %s" % ("ok" if rec.get("ok") else "FAIL", "idle" if rec.get("idle") else "busy")
 
 
+def _verdict_rows(report):
+    """The rows of the verdict. A report that carries `not_idle_steps` (what run_fakeweb.py writes) is judged again here by
+    `profile_p4.judge`, the function the runner called; an older report has its rows as the runner wrote them."""
+    if "not_idle_steps" in report:
+        return profile_p4.judge(report["candidate"], report["stock"], report["not_idle_steps"], report.get("evidence"),
+                                report.get("stock_idle_quiet_s"))
+    return {"fails": report["fails"], "broken_control": report["broken_control"],
+            "ours_off_declared": report.get("ours_off_declared", []), "stock_lost_idle": report.get("stock_lost_idle", [])}
+
+
 def journey(report):
     """Returns (markdown, exit code)."""
     cand, stock = report["candidate"], report["stock"]
+    rows = _verdict_rows(report)
+    fails, broken, off, lost = rows["fails"], rows["broken_control"], rows["ours_off_declared"], rows["stock_lost_idle"]
     stock_by = {(s["round"], s["n"]): s for s in stock}
     differs = collections.defaultdict(list)
-    for r, n, field, want, got in report["fails"]:
+    for r, n, field, want, got in fails:
         differs[(r, n)].append((field, want, got))
-    broken_rounds = sorted({r for r, _n, _f, _e in report["broken_control"]})
+    off_by = {(r, n) for r, n, _d, _g in off}
+    lost_by = {(row["round"], row["n"]) for row in lost}
+    broken_rounds = sorted({r for r, _n, _f, _e in broken})
     rounds = sorted({c["round"] for c in cand})
     out = ["## Fake web, profile P4: %d walk(s), stock first, ours second" % len(rounds), ""]
     for r in rounds:
@@ -46,24 +68,37 @@ def journey(report):
         for c in (c for c in cand if c["round"] == r):
             d = differs.get((r, c["n"]), [])
             verdict = "different (%s)" % ", ".join(f for f, _w, _g in d) if d else "equal"
+            if (r, c["n"]) in lost_by:
+                verdict += ", stock lost its networkidle event"
+            if (r, c["n"]) in off_by:
+                verdict += ", ours not as declared"
             out.append("| %d | %s | %s | %s | %s |" % (c["n"], c["name"], _mark(stock_by.get((r, c["n"]))), _mark(c), verdict))
         out.append("")
     out += ["### FAIL lines", ""]
-    if report["fails"]:
+    if fails or off:
         out.append("```")
-        out += ["FAIL  round %d step %d %s: stock=%r candidate=%r" % tuple(f) for f in report["fails"]]
+        out += ["FAIL  round %d step %d %s: stock=%r candidate=%r" % tuple(f) for f in fails]
+        out += ["FAIL  round %d step %d idle: declared=%r ours=%r" % tuple(o) for o in off]
         out.append("```")
     else:
         out.append("none")
     out += ["", "### Control", ""]
-    if report["broken_control"]:
+    if broken:
         out.append("**BROKEN CONTROL**: stock Firefox is not as `tests/fakeweb/pages.json` declares.")
         out.append("```")
-        out += ["BROKEN CONTROL  stock step %d round %d (%s): %s" % (n, r, f, e) for r, n, f, e in report["broken_control"]]
+        out += ["BROKEN CONTROL  stock step %d round %d (%s): %s" % (n, r, f, e) for r, n, f, e in broken]
         out.append("```")
     else:
-        out.append("sound: stock Firefox did what pages.json declares on every step of every walk.")
-    code = (1 if any(r not in broken_rounds for r, _n in differs) else 0) | (2 if broken_rounds else 0)
+        out.append("sound: stock Firefox did what pages.json declares on every step of every walk"
+                   + (", except the rounds below." if lost else "."))
+    out += ["", "### Stock lost its networkidle event: %d round(s)" % len(lost), ""]
+    if lost:
+        out.append("A step declared idle, stock busy with no request open and no client event for as long as the client waits, "
+                   "and at least one other round of stock on the step, all of them idle. Not a difference of ours: ours is judged against the declared state.")
+        out += ["```"] + [profile_p4.lost_line(row) for row in lost] + ["```"]
+    else:
+        out.append("none")
+    code = (1 if (off or any(r not in broken_rounds for r, _n in differs)) else 0) | (2 if broken_rounds else 0)
     out += ["", "**Verdict: %s**" % {0: "green, ours equals stock on every step", 1: "RED, ours differs from stock",
                                      2: "RED, broken control (not a difference of ours)",
                                      3: "RED, ours differs from stock and a control is broken"}[code], ""]

@@ -7,6 +7,9 @@ navigation committed, `load` came, and `networkidle` never did (timeout at 30 s 
 firefox-62 alike), while a stock Firefox and Chromium reached it on the same addresses.
 
 Red until the server, the Juggler or the core's lifecycle ends every request a routed page opens.
+
+Every goto here is `_goto_progress.goto_networkidle` (`agoto_networkidle`): the client's own `goto(wait_until="networkidle")` with its total limit off, and red when for 30 s no request of the page starts, is
+answered, ends or fails and the networkidle has not come, with the requests still in flight named in the message. A total limit of 30 s was red on a runner five times slower with every request ending regularly.
 """
 from __future__ import annotations
 
@@ -16,6 +19,7 @@ from http.server import BaseHTTPRequestHandler
 
 import pytest
 
+from _goto_progress import agoto_networkidle, goto_networkidle
 from _servers import LocalServer
 
 # Bound to the engine that carries the UDP line: red on firefox-61/62 (the engine fix is in the 63): skips on the published engine; runs on the candidate.
@@ -171,8 +175,8 @@ def test_networkidle_arrives_on_a_routed_page_through_a_served_browser(firefox_b
             page = ctx.new_page()
             for attempt in range(3):     # fresh pages, the way a client fetches one address after another
                 try:
-                    # the timeout of the goto is the detector of a networkidle that never comes
-                    page.goto(site + "?kind=%s&n=%d" % (kind, attempt), wait_until="networkidle", timeout=30000)
+                    # red when 30 s pass with no request of the page starting, being answered, ending or failing and no networkidle: a block, not a slow runner
+                    goto_networkidle(page, site + "?kind=%s&n=%d" % (kind, attempt))
                 except Exception as e:
                     pytest.fail("networkidle did not come on attempt %d (answers to a closed request: %s): %s" % (
                         attempt, ANSWER_ERRORS[:3], e))
@@ -215,7 +219,7 @@ def test_networkidle_arrives_when_the_client_answers_all_requests_concurrently_a
             await ctx.route("**/*", route)
             page = await ctx.new_page()
             for attempt in range(3):
-                await page.goto(site + "?kind=%s&n=%d" % (kind, attempt), wait_until="networkidle", timeout=30000)
+                await agoto_networkidle(page, site + "?kind=%s&n=%d" % (kind, attempt))
             await ctx.close()
             await browser.close()
 
@@ -243,7 +247,7 @@ def test_one_page_reused_for_many_addresses_reaches_networkidle_every_time(firef
             page = ctx.new_page()
             kinds = ["cancel_fetch", "cancel_img", "cancel_iframe", "beacon", "cancel_navigation", "oop_iframe"] * 2
             for n, kind in enumerate(kinds):
-                page.goto(site + "?kind=%s&n=%d" % (kind, n), wait_until="networkidle", timeout=30000)
+                goto_networkidle(page, site + "?kind=%s&n=%d" % (kind, n))
             ctx.close()
             browser.close()
     finally:
@@ -277,7 +281,7 @@ def test_a_plain_route_handler_is_not_poisoned_by_a_request_the_page_cancelled(f
             ctx.route("**/*", plain)
             page = ctx.new_page()
             for attempt in range(3):
-                page.goto(site + "?kind=%s&n=%d" % (kind, attempt), wait_until="networkidle", timeout=30000)
+                goto_networkidle(page, site + "?kind=%s&n=%d" % (kind, attempt))
             ctx.close()
             browser.close()
     finally:

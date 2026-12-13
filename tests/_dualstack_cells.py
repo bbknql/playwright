@@ -46,6 +46,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from unittest import mock
 
 import _dualstack_lab as lab
+import _dualstack_phases as phases
 import _dualstack_services as services
 import _retail_reference as retail
 from _stock_twin import MARIONETTE_ARGS, OwnDisplay
@@ -110,7 +111,7 @@ RETAIL_RESTORED_PREFS = {"network.captive-portal-service.enabled": True, "networ
 #: The environment variables of the core's process that a case puts in (names from the core, ``REQUESTS_CA_BUNDLE`` is the one of ``requests``).
 CA_BUNDLE_VARIABLE = "REQUESTS_CA_BUNDLE"
 
-CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log")
+CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log")
 WEBRTC_KEYS = ("permission", "stun", "stun_port")
 CONTEXT_KEYS = ("name", "road", "destinations")
 ROAD_KEYS = ("kind", "host", "port", "user", "password")
@@ -218,6 +219,9 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
         out["site_port"] = _number("site_port", case.get("site_port"))
     if HINT_DESTINATION in used:
         out["hint_port"] = _number("hint_port", case.get("hint_port"))
+    for key in ("plain_port", "plain_page_port"):      # the preconnect cell over plain http: the ports of the lab's plain sites, where ``pre.test`` and the page that names it are served
+        if key in case:
+            out[key] = _number(key, case[key])
     if "h3_visits" in case:
         out["h3_visits"] = _number("h3_visits", case["h3_visits"], 0)
     if "quic_road" in case:
@@ -651,6 +655,7 @@ def settle(tab: Tab) -> None:
 
 def read_visit(tab: Tab, context: str, dest: str, n: int, url: str, errors: List[str]) -> Dict[str, Any]:
     """One visit: the navigation, and then either the code of the error page or what the document says."""
+    phases.phase("visit %s/%s/%d" % (context, dest, n))
     problem = tab.goto(url)
     code = error_code(tab.current_url()) or error_code(problem)
     if code is not None:
@@ -943,6 +948,7 @@ def safe_eval(tab: Tab, code: str) -> Tuple[Any, Optional[str]]:
 
 
 def measure_session(tab: Tab, record: Dict[str, Any]) -> None:
+    phases.phase("session")
     value, problem = safe_eval(tab, SESSION_JS)
     if problem is not None or not isinstance(value, dict):
         record["session"] = {"timezone": UNMEASURED, "language": UNMEASURED, "languages": UNMEASURED}
@@ -951,8 +957,14 @@ def measure_session(tab: Tab, record: Dict[str, Any]) -> None:
     record["session"] = {"timezone": value.get("timezone") or UNMEASURED, "language": value.get("language") or UNMEASURED, "languages": value.get("languages") or UNMEASURED}
 
 
+def not_complete_error(gathering: str) -> str:
+    """The error of a gathering that was read and had not completed at the deadline, with its last state."""
+    return "webrtc: the gathering did not reach 'complete' before the deadline (last state: %s)" % gathering
+
+
 def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any]) -> None:
     """WebRTC on the document of the first destination the default context reached (the visit 0 of it)."""
+    phases.phase("webrtc")
     wanted = case["webrtc"]
     result = record["webrtc"] = webrtc_unmeasured(wanted["permission"])
     reached = [row["dest"] for row in record["visits"] if row["context"] == DEFAULT_CONTEXT and row["outcome"] == OUTCOME_OK]
@@ -981,7 +993,7 @@ def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any]) -> No
         return
     result.update(webrtc_result(state, wanted["permission"], record["errors"]))
     if not finished:
-        record["errors"].append("webrtc: the gathering did not reach 'complete' before the deadline (last state: %s)" % result["gathering"])
+        record["errors"].append(not_complete_error(result["gathering"]))
 
 
 def measure_tabs(opened: "Opened", case: Dict[str, Any], record: Dict[str, Any]) -> None:
@@ -1094,14 +1106,19 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
     if case["ca_bundle"]:
         record["tls"] = {"retail": TLS_RETAIL_CA, "ours": TLS_OURS_CA}.get(side, record["tls"])
     with contextlib.ExitStack() as stack:
-        stack.enter_context(mock.patch.dict(os.environ, cell_environment(case, side), clear=True))
+        stack.callback(phases.phase, "closed")      # the first callback registered is the last to run: after the browser and everything it opened are closed
         try:
-            opened = OPENERS[side](stack, case)
-        except Exception as failure:      # noqa: BLE001  a refusal of the core, a missing binary, a road the side cannot be given: the cell says so and measures nothing
-            record["launch"] = {"ok": False, "error": error_of(failure)}
-            return
-        record["launch"] = {"ok": True, "error": None}
-        measure_tabs(opened, case, record)
+            stack.enter_context(mock.patch.dict(os.environ, cell_environment(case, side), clear=True))
+            phases.phase("launching")
+            try:
+                opened = OPENERS[side](stack, case)
+            except Exception as failure:      # noqa: BLE001  a refusal of the core, a missing binary, a road the side cannot be given: the cell says so and measures nothing
+                record["launch"] = {"ok": False, "error": error_of(failure)}
+                return
+            record["launch"] = {"ok": True, "error": None}
+            measure_tabs(opened, case, record)
+        finally:
+            phases.phase("closing")
 
 
 def write_record(path: Path, record: Dict[str, Any]) -> None:
@@ -1118,6 +1135,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     run.add_argument("--case", type=Path, required=True)
     run.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+    phases.start(args.out)      # the phase file is derived from --out: a case has no key for it (parse_case refuses an unknown one)
     raw = json.loads(args.case.read_text(encoding="utf-8"))
     record = new_record(args.side, str(raw.get("name")) if isinstance(raw, dict) else "unreadable")
     try:

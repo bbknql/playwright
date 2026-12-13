@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import fakeweb_p4_report as report  # noqa: E402
+import run_fakeweb as runner  # noqa: E402
 
 
 def _walk(rounds=2, steps=3):
@@ -662,3 +664,303 @@ def test_both_legs_of_the_journey_keep_the_same_input_log_and_the_environment_is
     with profile_p4._input_log(None, "stock") as folder:
         assert folder is None and os.environ["MOZ_LOG"] == "before"
     assert "--moz-log-dir fakeweb-p4-moz-log" in WORKFLOW and "fakeweb-p4-moz-log/" in WORKFLOW
+
+
+# A stock client that loses its networkidle event ------------------------------------------------------------------------------------
+# The case is the report of run 49135577921, reduced to what the judge reads (tests/fakeweb/p4_stock_lost_networkidle.json): step 13 of
+# walk 1, declared idle: stock busy at the limit with 217 client events, no request open, 9.7 s with no event; the other two rounds of
+# stock idle on it. Each case below changes that data and runs the two programs on it: run_fakeweb.run_p4 (with the browsers replaced by
+# the recorded steps and events) and then fakeweb_p4_report.py on the file it wrote.
+
+LOST = Path(__file__).resolve().parent / "fakeweb" / "p4_stock_lost_networkidle.json"
+LOST_LINE = ("stock lost its networkidle event: step 13 round 1, 217 events, 0 open requests, 9.7 s of silence "
+             "(the client waits 0.5 s); not a difference of ours")
+
+
+def _data():
+    return json.loads(LOST.read_text(encoding="utf-8"))
+
+
+def _by(data, side, round_no, n):
+    return next(r for r in data[side] if (r["round"], r["n"]) == (round_no, n))
+
+
+def _evidence(data, round_no=1, n=13):
+    return next(e for e in data["evidence"]["stock"] if (e["round"], e["n"]) == (round_no, n))
+
+
+def _run_both(data, tmp_path, monkeypatch, capsys):
+    """The runner's `run_p4` on the recorded data, then the report reader on the JSON it wrote. Returns (runner code, runner output,
+    reader code, reader text, report); the two must agree on red and green and on the line of a lost event."""
+    logs = {"stock": ([], []), "candidate": ([], [])}
+    for side, entries in data.get("evidence", {}).items():
+        for e in entries:
+            logs[side][1].append(dict(e["step"], round=e["round"], n=e["n"]))
+            logs[side][0].extend(e["client"])
+
+    def fake_run(side):
+        def run(sync_playwright, *args, client_log=None, step_log=None, **kw):
+            client_log.extend(logs[side][0])
+            step_log.extend(logs[side][1])
+            return [dict(r) for r in data[side]]
+        return run
+
+    stop = lambda: None  # noqa: E731
+    stop.state = types.SimpleNamespace(records=[])
+    profile_p4 = runner.profile_p4
+    monkeypatch.setattr(profile_p4, "run_on_stock", fake_run("stock"))
+    monkeypatch.setattr(profile_p4, "run_on_candidate", fake_run("candidate"))
+    monkeypatch.setattr(profile_p4, "read_stock_idle_quiet_s", lambda *a: data["stock_idle_quiet_s"], raising=False)
+    monkeypatch.setattr(runner.journey_site, "start", lambda *a: ("A", "O", stop))
+    out_file = tmp_path / "fakeweb-p4.json"
+    args = types.SimpleNamespace(repetitions=data["rounds"], idle_timeout_ms=None, trace=False, no_stock=False, binary="x",
+                                 moz_log_dir=None, out=str(out_file))
+    code = runner.run_p4(args, None, data["not_idle_steps"])
+    out = capsys.readouterr().out
+    written = json.loads(out_file.read_text(encoding="utf-8"))
+    rcode = report.main(["journey", str(out_file)])
+    text = capsys.readouterr().out
+    assert (code != 0) == (rcode != 0), "the programs disagree: runner %d, reader %d\n%s\n%s" % (code, rcode, out, text)
+    lines = lambda blob: [l for l in blob.splitlines() if l.startswith("stock lost its networkidle event: step")]  # noqa: E731
+    assert lines(out) == lines(text)
+    return code, out, rcode, text, written
+
+
+def test_the_real_lost_networkidle_event_is_green_and_its_line_is_printed(tmp_path, monkeypatch, capsys):
+    code, out, rcode, text, written = _run_both(_data(), tmp_path, monkeypatch, capsys)
+    assert (code, rcode) == (0, 0), out + text
+    assert LOST_LINE in out.splitlines() and LOST_LINE in text.splitlines()
+    assert written["stock_lost_idle_count"] == 1 and written["stock_lost_idle"][0]["n"] == 13
+    assert "### Stock lost its networkidle event: 1 round(s)" in text and "Verdict: green" in text
+    assert "BROKEN CONTROL" not in out and "FAIL" not in text.replace("### FAIL lines", "")
+
+
+def test_a_request_still_open_at_the_limit_is_red(tmp_path, monkeypatch, capsys):
+    data = _data()
+    _evidence(data)["step"]["in_flight_at_idle_end"] = [{"step": 13, "m": 680.0, "type": "fetch", "method": "GET", "url": "http://127.0.0.1/hold", "frame": None, "age_s": 9.0}]
+    code, out, rcode, text, written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert rcode == 2 and code != 0, out + text
+    assert "stock lost its networkidle event: step" not in out + text
+
+
+def test_a_request_the_stock_client_lists_as_open_in_the_step_record_is_red(tmp_path, monkeypatch, capsys):
+    data = _data()
+    _by(data, "stock", 1, 13)["open_at_idle_end"] = ["fetch 127.0.0.1/hold"]
+    code, out, rcode, text, _written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert rcode == 2 and code != 0, out + text
+
+
+def test_two_rounds_of_three_on_the_same_step_are_red(tmp_path, monkeypatch, capsys):
+    data = _data()
+    again = json.loads(json.dumps(_evidence(data)))
+    again["round"] = 2
+    again["step"] = {k: (v + 1000.0 if k.startswith("m_") else v) for k, v in again["step"].items()}
+    for e in again["client"]:
+        e["m"] += 1000.0
+    data["evidence"]["stock"].append(again)
+    _by(data, "stock", 2, 13)["idle"] = False
+    code, out, rcode, text, written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert rcode == 2 and code != 0, out + text
+    assert "BROKEN CONTROL  stock step 13 round 1 (idle)" in text and "BROKEN CONTROL  stock step 13 round 2 (idle)" in text
+    assert "stock lost its networkidle event: step" not in out + text
+
+
+def test_our_browser_busy_on_a_step_declared_idle_is_red_even_when_stock_is_busy_too(tmp_path, monkeypatch, capsys):
+    data = _data()
+    _by(data, "candidate", 1, 13)["idle"] = False       # stock lost its event and ours is busy: they are equal, and ours is not as declared
+    code, out, rcode, text, _written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert rcode == 1 and code == 1, out + text
+    assert "FAIL  round 1 step 13 idle: declared=True ours=False" in out and "FAIL  round 1 step 13 idle: declared=True ours=False" in text
+    assert LOST_LINE in text
+
+
+def test_our_browser_busy_in_a_round_whose_control_is_broken_is_both_red_codes(tmp_path, monkeypatch, capsys):
+    data = _data()
+    _by(data, "candidate", 1, 13)["idle"] = False
+    _by(data, "stock", 1, 4)["idle"] = False      # a broken control on another step of the same round, with no evidence
+    code, out, rcode, text, _written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert rcode == 3, out + text
+
+
+def test_our_browser_idle_on_a_step_declared_not_idle_is_red_even_when_stock_is_idle_too(tmp_path, monkeypatch, capsys):
+    data = _data()
+    _by(data, "candidate", 2, 7)["idle"] = True        # step 7 is declared not idle; stock idles there too (a broken control), and so does ours
+    _by(data, "stock", 2, 7)["idle"] = True
+    code, out, rcode, text, _written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert rcode == 3 and code == 1, out + text
+    assert "FAIL  round 2 step 7 idle: declared=False ours=True" in text and "BROKEN CONTROL  stock step 7 round 2 (idle)" in text
+
+
+def test_a_client_event_inside_the_quiet_time_before_the_limit_is_red(tmp_path, monkeypatch, capsys):
+    data = _data()
+    ev = _evidence(data)
+    ev["client"].append({"ev": "requestfinished", "m": round(ev["step"]["m_idle_end"] - 0.3, 6)})
+    code, out, rcode, text, written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert rcode == 2 and code != 0, out + text
+    assert "stock lost its networkidle event: step" not in out + text
+
+
+def test_a_client_event_just_before_the_quiet_time_is_still_a_lost_event(tmp_path, monkeypatch, capsys):
+    data = _data()
+    ev = _evidence(data)
+    ev["client"].append({"ev": "requestfinished", "m": round(ev["step"]["m_idle_end"] - 0.6, 6)})
+    code, out, rcode, text, written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert (code, rcode) == (0, 0), out + text
+    assert "218 events, 0 open requests, 0.6 s of silence" in out
+
+
+def _no_evidence(data):
+    del data["evidence"]
+
+
+def _no_round(data):
+    data["evidence"]["stock"] = [e for e in data["evidence"]["stock"] if e["round"] != 1]
+
+
+def _only_candidate(data):
+    data["evidence"] = {"candidate": data["evidence"]["stock"]}
+
+
+def _no_events(data):
+    _evidence(data)["client"] = []
+
+
+def _truncated(data):
+    del _evidence(data)["step"]["in_flight_at_idle_end"]
+
+
+def _no_limit(data):
+    _evidence(data)["step"]["m_idle_end"] = None
+
+
+def _no_step_start(data):
+    del _evidence(data)["step"]["m_step_start"]
+
+
+def _no_open_record(data):
+    del _by(data, "stock", 1, 13)["open_at_idle_end"]
+
+
+def _unknown_wait(data):
+    data["stock_idle_quiet_s"] = None
+
+
+@pytest.mark.parametrize("break_it", [_no_evidence, _no_round, _only_candidate, _no_events, _truncated, _no_limit, _no_step_start,
+                                      _no_open_record, _unknown_wait])
+def test_without_the_evidence_the_exception_does_not_hold_and_the_round_is_a_broken_control(break_it, tmp_path, monkeypatch, capsys):
+    data = _data()
+    break_it(data)
+    code, out, rcode, text, written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert rcode == 2 and code != 0, out + text
+    assert "BROKEN CONTROL  stock step 13 round 1 (idle): idle=False, declared idle" in text
+    assert "stock lost its networkidle event: step" not in out + text
+
+
+@pytest.mark.parametrize("break_it, why", [(_no_evidence, "no evidence for the round"), (_no_events, "no client events recorded"),
+                                           (_truncated, "the evidence is not whole"), (_unknown_wait, "how long the client waits for networkidle is not known")])
+def test_a_broken_control_that_is_not_a_lost_event_says_why(break_it, why, tmp_path, monkeypatch, capsys):
+    data = _data()
+    break_it(data)
+    _code, _out, _rcode, text, _written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert "declared idle (not a lost networkidle event: %s)" % why in text
+
+
+@pytest.mark.parametrize("damage", ["an event without a clock", "a limit that is not a number", "events that are not a list", "a step that is not a record"])
+def test_a_written_report_whose_evidence_is_damaged_is_red_in_the_reader(damage, tmp_path, monkeypatch, capsys):
+    """The runner never writes such a record, but the reader judges the file again and a damaged one is no proof."""
+    _run_both(_data(), tmp_path, monkeypatch, capsys)
+    path = tmp_path / "fakeweb-p4.json"
+    written = json.loads(path.read_text(encoding="utf-8"))
+    ev = written["evidence"]["stock"][0]
+    if damage == "an event without a clock":
+        del ev["client"][100]["m"]
+    elif damage == "a limit that is not a number":
+        ev["step"]["m_idle_end"] = "689.4"
+    elif damage == "events that are not a list":
+        ev["client"] = {"217": "events"}
+    else:
+        ev["step"] = None
+    path.write_text(json.dumps(written), encoding="utf-8")
+    assert report.main(["journey", str(path)]) == 2
+    out = capsys.readouterr().out
+    assert "BROKEN CONTROL  stock step 13 round 1 (idle)" in out and "stock lost its networkidle event: step" not in out
+
+
+def test_a_run_of_one_round_cannot_use_the_exception(tmp_path, monkeypatch, capsys):
+    data = _data()
+    data["rounds"] = 1
+    for side in ("candidate", "stock"):
+        data[side] = [r for r in data[side] if r["round"] == 1]
+    code, out, rcode, text, _written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert rcode == 2 and code != 0, out + text
+    assert "stock lost its networkidle event: step" not in out + text
+    assert "(not a lost networkidle event: stock has no other round on this step to show that it idles)" in text
+
+
+def test_a_step_declared_not_idle_where_stock_is_idle_stays_a_broken_control(tmp_path, monkeypatch, capsys):
+    data = _data()
+    _by(data, "stock", 2, 7)["idle"] = True
+    code, out, rcode, text, written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert rcode == 2 and "BROKEN CONTROL  stock step 7 round 2 (idle): idle=True, declared not idle" in text, out + text
+    assert "stock lost its networkidle event: step 7" not in out + text
+
+
+def test_another_field_that_differs_in_the_round_of_a_lost_event_stays_a_difference(tmp_path, monkeypatch, capsys):
+    data = _data()
+    _by(data, "candidate", 1, 13)["title"] = "another title"
+    code, out, rcode, text, _written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert rcode == 1 and code == 1, out + text
+    assert "FAIL  round 1 step 13 title: stock='Article 27: Compass news' candidate='another title'" in text
+    assert "different (title), stock lost its networkidle event" in text and "FAIL  round 1 step 13 idle" not in text
+
+
+def test_the_difference_ours_idle_stock_busy_is_dropped_only_in_the_round_of_a_lost_event(tmp_path, monkeypatch, capsys):
+    data = _data()
+    _by(data, "stock", 3, 5)["idle"] = False      # round 3, step 5: stock busy with no evidence at all, ours idle
+    code, out, rcode, text, written = _run_both(data, tmp_path, monkeypatch, capsys)
+    assert rcode == 2 and "FAIL  round 1 step 13 idle" not in text, out + text
+    assert "FAIL  round 3 step 5 idle: stock=False candidate=True" in text and written["stock_lost_idle_count"] == 1
+
+
+def test_the_two_programs_judge_with_one_function():
+    assert getattr(report, "profile_p4", None) is not None
+    assert report.profile_p4.judge is runner.profile_p4.judge
+
+
+# How long the client waits is read from its driver, not chosen ------------------------------------------------------------------------
+
+#: The method of the frame that starts the wait (playwright 1.61.0, playwright/driver/package/lib/coreBundle.js lines 23632 to 23640).
+DRIVER_SNIPPET = """      _startNetworkIdleTimer() {
+        assert(!this._networkIdleTimer);
+        if (this._firedLifecycleEvents.has("networkidle") || this._detachedScope.isClosed())
+          return;
+        this._networkIdleTimer = setTimeout(() => {
+          this._firedNetworkIdleSelf = true;
+          this._page.mainFrame()._recalculateNetworkIdle();
+        }, %s);
+      }
+      _stopNetworkIdleTimer() {
+"""
+
+
+def _driver(tmp_path, snippet):
+    lib = tmp_path / "driver" / "package" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "coreBundle.js").write_text("frame._startNetworkIdleTimer();\n" + snippet, encoding="utf-8")
+    return tmp_path / "driver"
+
+
+def test_how_long_the_client_waits_is_read_from_its_driver(tmp_path):
+    profile_p4 = runner.profile_p4
+    assert hasattr(profile_p4, "read_stock_idle_quiet_s")
+    assert profile_p4.read_stock_idle_quiet_s(_driver(tmp_path, DRIVER_SNIPPET % "500")) == 0.5
+    other = tmp_path / "other"
+    other.mkdir()
+    assert profile_p4.read_stock_idle_quiet_s(_driver(other, DRIVER_SNIPPET % "750")) == 0.75
+
+
+def test_a_driver_without_the_timer_gives_no_number_and_the_exception_stays_off(tmp_path):
+    profile_p4 = runner.profile_p4
+    assert hasattr(profile_p4, "read_stock_idle_quiet_s")
+    assert profile_p4.read_stock_idle_quiet_s(_driver(tmp_path, "nothing here\n")) is None
+    assert profile_p4.read_stock_idle_quiet_s(tmp_path / "no-such-folder") is None
