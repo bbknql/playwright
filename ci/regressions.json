@@ -251,5 +251,16 @@
   "fix": "oss-invisible/playwright@9ba6bec369857e43e263d6c7b6639e8b9f6040de",
   "pr": "oss-invisible/playwright#669",
   "added": "2026-12-12"
+ },
+ {
+  "test": "tests/test_the_remote_server_serves_the_protocol.py::test_a_null_in_a_reply_never_reaches_the_client",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the remote server sent object keys whose value was None as JSON null (the __create__ of a frame carried \"parentFrame\": null), and a stock Node client validates an optional channel by skipping an ABSENT key and refusing a null, so with launch_server every newPage of a stock client failed (#666); RemoteClient.post_message now leaves out every object key whose value is None, as the driver's own server does with undefined",
+  "fix": "oss-invisible/playwright@0d302e437f700c9e490b07650ab18c1c8933c31b",
+  "pr": "oss-invisible/playwright#667",
+  "added": "2026-12-13"
  }
 ]
