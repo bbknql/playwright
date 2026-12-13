@@ -57,9 +57,10 @@ import struct
 import sys
 import threading
 from base64 import b64encode
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -421,40 +422,132 @@ def _abort(sock: socket.socket) -> None:
         pass
 
 
+#: Bytes a direction of a relay may owe its sink before its source is no longer read: a peer that does not read stops its own direction and no other.
+RELAY_BOUND = 262144
+RELAY_CHUNK = 65536
+
+
+def _recv(sock: socket.socket, size: int) -> Tuple[Optional[bytes], str]:
+    """``(data, "")``; ``(b"", "")`` at the end of the source (an error of the read is the end too); ``(None, "r")`` or ``(None, "w")`` when the read would block until the socket is readable or
+    writable (a TLS read may want a write). The socket is not blocking."""
+    try:
+        return sock.recv(size), ""
+    except ssl.SSLWantReadError:
+        return None, "r"
+    except ssl.SSLWantWriteError:
+        return None, "w"
+    except BlockingIOError:
+        return None, "r"
+    except OSError:
+        return b"", ""
+
+
+class _Outbox:
+    """The bytes owed to one non-blocking socket, and the one send that must be tried again as it was (a TLS send that wanted to read or to write is retried with the same bytes)."""
+
+    def __init__(self, sock: socket.socket) -> None:
+        self.sock = sock
+        self.buffer = bytearray()
+        self.attempt: Optional[bytes] = None
+        #: What the socket must be before the next send can go on: ``w`` writable (a plain socket, a TLS write) or ``r`` readable (a TLS write that wants to read).
+        self.wants = "w"
+
+    def __len__(self) -> int:
+        return len(self.buffer)
+
+    def put(self, data: bytes) -> None:
+        self.buffer += data
+
+    def pump(self) -> None:
+        """Send what the socket takes now; an error of the send is raised (the connection is over)."""
+        while self.buffer:
+            if self.attempt is None:
+                self.attempt = bytes(self.buffer[:RELAY_CHUNK])
+            try:
+                sent = self.sock.send(self.attempt)
+            except ssl.SSLWantReadError:
+                self.wants = "r"
+                return
+            except (ssl.SSLWantWriteError, BlockingIOError):
+                self.wants = "w"
+                return
+            self.wants = "w"
+            del self.buffer[:sent]
+            self.attempt = None
+
+
+class _Pipe:
+    """One direction of a relay: what ``source`` says is read into the outbox of ``sink`` while that holds less than ``RELAY_BOUND`` bytes."""
+
+    def __init__(self, source: socket.socket, sink: socket.socket) -> None:
+        self.source, self.sink = source, sink
+        self.out = _Outbox(sink)
+        self.open = True
+        self.done = False
+        self.read_wants = "r"
+
+    def reading(self) -> bool:
+        return self.open and len(self.out) < RELAY_BOUND
+
+    def pump_in(self) -> None:
+        if not self.reading():
+            return
+        data, wants = _recv(self.source, RELAY_CHUNK)
+        if data is None:
+            self.read_wants = wants
+            return
+        self.read_wants = "r"
+        if not data:
+            self.open = False
+            return
+        while isinstance(self.source, ssl.SSLSocket) and self.source.pending():
+            more, _ = _recv(self.source, self.source.pending())
+            if not more:
+                break
+            data += more
+        self.out.put(data)
+
+
 def relay(a: socket.socket, b: socket.socket, stop: socket.socket) -> None:
     """Carry bytes both ways between two connected sockets until both ends are done, or ``stop`` (the read end of a pair whose write end is closed to stop) is readable. An end that
-    closes first is passed on as a half-close (a TLS end as the end of the relay: closing the sending side of a TLS socket would drop the TLS state)."""
-    other = {a: b, b: a}
-    live = {a, b}
-    while live:
-        buffered = [s for s in live if isinstance(s, ssl.SSLSocket) and s.pending()]
-        if buffered:
-            ready = buffered
-        else:
-            ready, _, _ = select.select(list(live) + [stop], [], [])
-            if stop in ready:
-                return
-        for source in ready:
+    closes first is passed on as a half-close once the bytes owed to the other end are sent (a TLS end as the end of the relay: closing the sending side of a TLS socket would drop the TLS state).
+
+    Both sockets are not blocking and each direction has its own outbox, bounded (``RELAY_BOUND``): a client record that is not complete, a record that carries no data, a peer that does not read,
+    each stops its own direction and never the other. The wait is one ``select`` on what each direction needs (readable or writable: a TLS read may want a write, a TLS write may want a read)."""
+    a.setblocking(False)
+    b.setblocking(False)
+    pipes = (_Pipe(a, b), _Pipe(b, a))
+    while True:
+        for pipe in pipes:
+            pipe.pump_in()
             try:
-                data = source.recv(65536)
-                while isinstance(source, ssl.SSLSocket) and source.pending():
-                    data += source.recv(source.pending())
+                pipe.out.pump()
             except OSError:
-                data = b""
-            sink = other[source]
-            if not data:
-                live.discard(source)
-                if isinstance(sink, ssl.SSLSocket):
+                return
+            if not pipe.open and not pipe.out and not pipe.done:
+                pipe.done = True
+                if isinstance(pipe.sink, ssl.SSLSocket):
                     return
                 try:
-                    sink.shutdown(socket.SHUT_WR)
+                    pipe.sink.shutdown(socket.SHUT_WR)
                 except OSError:
                     pass
-                continue
-            try:
-                sink.sendall(data)
-            except OSError:
-                return
+        if all(pipe.done for pipe in pipes):
+            return
+        readers: List[socket.socket] = [stop]
+        writers: List[socket.socket] = []
+        buffered = False
+        for pipe in pipes:
+            if pipe.reading():
+                buffered = buffered or (isinstance(pipe.source, ssl.SSLSocket) and bool(pipe.source.pending()))
+                (writers if pipe.read_wants == "w" else readers).append(pipe.source)
+            if pipe.out:
+                (readers if pipe.out.wants == "r" else writers).append(pipe.sink)
+        if buffered:
+            continue
+        ready, _, _ = select.select(readers, writers, [])
+        if stop in ready:
+            return
 
 
 @dataclass
@@ -469,12 +562,27 @@ class Dial:
 
 
 class _Tunnel:
-    """One CONNECT stream of an HTTP/2 connection: the socket to the site, and which of the two directions is still open."""
+    """One CONNECT stream of an HTTP/2 connection: the socket to the site (not blocking), the bytes of the client the socket has not taken yet (``to_site``), the flow control the client is owed for them
+    (``acks``: where in the bytes handed to ``to_site`` each data frame ends, and its flow-controlled length: it is acknowledged when the socket has taken them), and which of the two directions is still open."""
 
     def __init__(self, upstream: socket.socket) -> None:
+        upstream.setblocking(False)
         self.upstream = upstream
         self.up_open = True
         self.client_open = True
+        self.write_closed = False
+        self.to_site = _Outbox(upstream)
+        self.queued = 0
+        self.acks: Deque[Tuple[int, int]] = deque()
+
+
+class _H2Link:
+    """The TLS socket of an HTTP/2 connection (not blocking): its outbox, and what its next read must wait for."""
+
+    def __init__(self, tls: socket.socket) -> None:
+        self.tls = tls
+        self.out = _Outbox(tls)
+        self.read_wants = "r"
 
 
 class _Association:
@@ -760,10 +868,12 @@ class Proxy:
 
     # ---- HTTP/2: CONNECT in a stream (RFC 9113 section 8.5) ------------------------------------------------------------------------------------------
     @staticmethod
-    def _h2_flush(conn: Any, tls: socket.socket) -> None:
+    def _h2_flush(conn: Any, link: _H2Link) -> None:
+        """What the connection has to say goes to the outbox of the TLS socket, and what the socket takes now is sent; an error of the send is raised."""
         out = conn.data_to_send()
         if out:
-            tls.sendall(out)
+            link.out.put(out)
+        link.out.pump()
 
     @staticmethod
     def _h2_window(conn: Any, stream_id: int) -> int:
@@ -772,46 +882,63 @@ class Proxy:
         except h2_exceptions.ProtocolError:
             return 0
 
+    @staticmethod
+    def _h2_ack(conn: Any, stream_id: int, length: int) -> None:
+        try:
+            conn.acknowledge_received_data(length, stream_id)
+        except h2_exceptions.ProtocolError:
+            pass       # a stream that is already closed: the window of the connection is given back all the same
+
     def _serve_h2(self, tls: socket.socket) -> None:
-        """One thread per h2 connection: the TLS socket and the socket to the site of each tunnel stream, until the client ends the connection or the proxy stops."""
-        tls.settimeout(None)
+        """One thread per h2 connection: the TLS socket and the socket to the site of each tunnel stream, until the client ends the connection or the proxy stops. Every socket is not blocking and has
+        its outbox: an incomplete record of the client, a site that does not read, a client that does not read each stop the one direction that cannot move, and no other stream."""
+        tls.setblocking(False)
+        link = _H2Link(tls)
         conn = h2_connection.H2Connection(config=h2_config.H2Configuration(client_side=False, header_encoding=None))
         conn.initiate_connection()
-        self._h2_flush(conn, tls)
         tunnels: Dict[int, _Tunnel] = {}
         try:
             while True:
-                reading = {t.upstream: sid for sid, t in tunnels.items() if t.up_open and self._h2_window(conn, sid) > 0}
-                if isinstance(tls, ssl.SSLSocket) and tls.pending():
-                    ready = [tls]
-                else:
-                    ready, _, _ = select.select([tls, self._stop_r] + list(reading), [], [])
-                    if self._stop_r in ready:
-                        return
-                if tls in ready and self._h2_receive(conn, tls, tunnels):
+                if self._h2_receive(conn, link, tunnels):
+                    return
+                self._h2_hand_over(conn, tunnels)
+                self._h2_flush(conn, link)
+                readers: List[socket.socket] = [self._stop_r]
+                writers: List[socket.socket] = []
+                (writers if link.read_wants == "w" else readers).append(tls)
+                if link.out:
+                    (readers if link.out.wants == "r" else writers).append(tls)
+                reading = {t.upstream: sid for sid, t in tunnels.items() if t.up_open and self._h2_window(conn, sid) > 0} if len(link.out) < RELAY_BOUND else {}
+                readers += list(reading)
+                writers += [t.upstream for t in tunnels.values() if t.to_site]
+                ready, _, _ = select.select(readers, writers, [])
+                if self._stop_r in ready:
                     return
                 for upstream in [u for u in ready if u in reading]:
                     if reading[upstream] in tunnels:
                         self._h2_from_site(conn, tunnels, reading[upstream])
-                self._h2_flush(conn, tls)
         finally:
             for tunnel in tunnels.values():
                 tunnel.upstream.close()
 
-    def _h2_receive(self, conn: Any, tls: socket.socket, tunnels: Dict[int, _Tunnel]) -> bool:
-        """Read and handle what the client sent; True when the connection is over."""
-        try:
-            data = tls.recv(65536)
-            while isinstance(tls, ssl.SSLSocket) and tls.pending():
-                data += tls.recv(tls.pending())
-        except OSError:
-            return True
+    def _h2_receive(self, conn: Any, link: _H2Link, tunnels: Dict[int, _Tunnel]) -> bool:
+        """Read and handle what the client sent, if it sent something complete; True when the connection is over."""
+        data, wants = _recv(link.tls, 65536)
+        if data is None:
+            link.read_wants = wants
+            return False
+        link.read_wants = "r"
         if not data:
             return True
+        while isinstance(link.tls, ssl.SSLSocket) and link.tls.pending():
+            more, _ = _recv(link.tls, link.tls.pending())
+            if not more:
+                break
+            data += more
         try:
             events = conn.receive_data(data)
         except h2_exceptions.ProtocolError:
-            self._h2_flush(conn, tls)
+            self._h2_flush(conn, link)
             return True
         over = False
         for event in events:
@@ -823,27 +950,43 @@ class Proxy:
                 elif isinstance(event, h2_events.StreamEnded):
                     tunnel = tunnels.get(event.stream_id)
                     if tunnel is not None:
-                        tunnel.client_open = False
-                        try:
-                            tunnel.upstream.shutdown(socket.SHUT_WR)
-                        except OSError:
-                            pass
-                        if not tunnel.up_open:
-                            self._h2_drop(conn, tunnels, event.stream_id, reset=False)
+                        tunnel.client_open = False       # the end is passed to the site by ``_h2_hand_over`` when the bytes before it are sent
                 elif isinstance(event, h2_events.StreamReset):
                     self._h2_drop(conn, tunnels, event.stream_id, reset=False)
                 elif isinstance(event, h2_events.ConnectionTerminated):
                     over = True
             except h2_exceptions.ProtocolError:
                 pass       # a stream that is already closed: nothing left to answer
-        self._h2_flush(conn, tls)
+        self._h2_flush(conn, link)
         return over
 
-    @staticmethod
-    def _h2_drop(conn: Any, tunnels: Dict[int, _Tunnel], stream_id: int, reset: bool) -> None:
+    def _h2_hand_over(self, conn: Any, tunnels: Dict[int, _Tunnel]) -> None:
+        """Give each site the bytes its tunnel owes it, as far as the socket takes them; acknowledge to the client the data the site has taken (and no earlier: the buffer of a tunnel is bounded by its
+        window); pass on the end of the client once its bytes are sent."""
+        for stream_id, tunnel in list(tunnels.items()):
+            try:
+                tunnel.to_site.pump()
+            except OSError:
+                self._h2_drop(conn, tunnels, stream_id, reset=True)
+                continue
+            taken = tunnel.queued - len(tunnel.to_site)
+            while tunnel.acks and tunnel.acks[0][0] <= taken:
+                self._h2_ack(conn, stream_id, tunnel.acks.popleft()[1])
+            if not tunnel.client_open and not tunnel.to_site and not tunnel.write_closed:
+                tunnel.write_closed = True
+                try:
+                    tunnel.upstream.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+                if not tunnel.up_open:
+                    self._h2_drop(conn, tunnels, stream_id, reset=False)
+
+    def _h2_drop(self, conn: Any, tunnels: Dict[int, _Tunnel], stream_id: int, reset: bool) -> None:
         tunnel = tunnels.pop(stream_id, None)
         if tunnel is not None:
             tunnel.upstream.close()
+            while tunnel.acks:       # the data the site never took is given back to the window of the connection
+                self._h2_ack(conn, stream_id, tunnel.acks.popleft()[1])
         if reset:
             try:
                 conn.reset_stream(stream_id)
@@ -852,17 +995,19 @@ class Proxy:
 
     def _h2_from_client(self, conn: Any, tunnels: Dict[int, _Tunnel], event: Any) -> None:
         tunnel = tunnels.get(event.stream_id)
-        if tunnel is not None:
-            try:
-                tunnel.upstream.sendall(event.data)
-            except OSError:
-                self._h2_drop(conn, tunnels, event.stream_id, reset=True)
-        conn.acknowledge_received_data(event.flow_controlled_length, event.stream_id)
+        if tunnel is None:
+            self._h2_ack(conn, event.stream_id, event.flow_controlled_length)
+            return
+        tunnel.to_site.put(event.data)
+        tunnel.queued += len(event.data)
+        tunnel.acks.append((tunnel.queued, event.flow_controlled_length))
 
     def _h2_from_site(self, conn: Any, tunnels: Dict[int, _Tunnel], stream_id: int) -> None:
         tunnel = tunnels[stream_id]
         try:
             data = tunnel.upstream.recv(max(1, min(65536, self._h2_window(conn, stream_id), conn.max_outbound_frame_size)))
+        except BlockingIOError:
+            return
         except OSError:
             data = b""
         try:
@@ -874,7 +1019,7 @@ class Proxy:
         except h2_exceptions.ProtocolError:
             self._h2_drop(conn, tunnels, stream_id, reset=False)
             return
-        if not tunnel.client_open:
+        if not tunnel.client_open and not tunnel.to_site:
             self._h2_drop(conn, tunnels, stream_id, reset=False)
 
     def _h2_request(self, conn: Any, tunnels: Dict[int, _Tunnel], event: Any) -> None:
