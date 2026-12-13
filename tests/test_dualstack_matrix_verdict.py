@@ -1632,6 +1632,28 @@ def test_the_retail_run_of_the_preconnect_is_a_broken_control_when_its_own_preco
         assert any("no question about pre.test" in p for p in control(m.RunData(trusted, site_log=pre_site_log(plain, HOME_SOURCE), dns_log=[])))
 
 
+def test_the_class_b_of_the_75_behind_an_http_or_an_https_proxy_the_plain_preconnect_is_one_difference_the_file_declares():
+    """Behind an HTTP or an HTTPS proxy a plain ``http`` preconnect would go to the proxy and the site would see nothing: ours makes no connection ahead of the fence, retail makes one. The real request opens its own
+    connection (an absolute-form request at the proxy for the HTTP one) and everything else reads as retail's: the one difference is the number of connections accepted before the fence."""
+    entries = {(e["cell"], e["signature"]): e for e in m.read_known()["differences"]}
+    for cell_id in CLASS_B:
+        signatures = judged(cell_id, ours_preconnect(cell_id, ahead=0, late=1, absolute_late=cell_id.startswith("preconnect-http-proxy")), retail_preconnect(True))
+        assert signatures == ["preconnect.accepts ours=0 retail=1"], (cell_id, signatures)
+        declared = entries[(cell_id, signatures[0])]
+        assert declared["closes"] == "75: preconnect in chiaro dietro un proxy HTTP/HTTPS (classe b)" and "until_engine" not in declared and "os" not in declared
+        assert "plain" in declared["why"] and "proxy" in declared["why"] and "test_every_cell_reads_what_retail_reads_or_its_difference_is_declared" in declared["why"]
+    assert {c for c, _s in entries if c in PRECONNECT_CELLS} == {"preconnect-http-proxy", *CLASS_B}, "no other preconnect cell has a declared difference"
+    verdict = m.judge([result(cell_id, "preconnect.accepts ours=0 retail=1") for cell_id in CLASS_B], m.read_known()["differences"], {}, list(CLASS_B), engine=74, system="linux")
+    assert verdict.red == [], verdict.red
+    assert m.judge([result(cell_id) for cell_id in CLASS_B], m.read_known()["differences"], {}, list(CLASS_B), engine=74, system="linux").red, "a declared difference that is not seen is red"
+
+
+def test_the_plain_http_difference_of_e2_is_the_one_of_75_that_the_fix_of_the_engine_does_not_close():
+    entries = {(e["cell"], e["signature"]): e for e in m.read_known()["differences"]}
+    e2 = entries[("e2-plain-http", "tcp.dual ours=ok/4/h1 retail=ok/6/h1")]
+    assert e2["closes"] == "75: http in chiaro dietro un proxy HTTP/HTTPS (classe b)" and "until_engine" not in e2
+
+
 def test_the_case_of_the_preconnect_and_of_the_diagnosis_are_ones_the_executor_reads():
     cell = m.cell_by_id("preconnect-http-proxy")
     parsed = cells.parse_case(m.build_case(cell, fake_ports(), "ca.pem", "g.mmdb"), "ours")

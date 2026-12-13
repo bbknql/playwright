@@ -88,7 +88,7 @@
       "cell": "e2-plain-http",
       "signature": "tcp.dual ours=ok/4/h1 retail=ok/6/h1",
       "why": "A plain http request through an HTTP proxy carries the name to the proxy, which chooses the family (IPv4 first here); the other channels of the browser are resolved by the browser itself.",
-      "closes": "74: E2"
+      "closes": "75: http in chiaro dietro un proxy HTTP/HTTPS (classe b)"
     },
     {
       "cell": "e4-v6off",
@@ -131,6 +131,18 @@
       "why": "Behind an HTTP proxy the engine 73 opens no connection ahead of a request: the preconnect of the page leaves no handshake at the site, where retail makes one.",
       "closes": "74: E2",
       "until_engine": 74
+    },
+    {
+      "cell": "preconnect-http-proxy-plain",
+      "signature": "preconnect.accepts ours=0 retail=1",
+      "why": "Behind an HTTP proxy a plain http preconnect would be a connection to the proxy itself and the site would see nothing of it, so the engine makes no speculative connection for it: ours accepts no connection of pre.test before the fence, where retail run directly accepts one. The real request then opens its own connection through the proxy. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
+      "closes": "75: preconnect in chiaro dietro un proxy HTTP/HTTPS (classe b)"
+    },
+    {
+      "cell": "preconnect-https-proxy-plain",
+      "signature": "preconnect.accepts ours=0 retail=1",
+      "why": "Behind an HTTPS proxy a plain http preconnect would be a connection to the proxy itself and the site would see nothing of it, so the engine makes no speculative connection for it: ours accepts no connection of pre.test before the fence, where retail run directly accepts one. The real request then opens its own connection through the proxy. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
+      "closes": "75: preconnect in chiaro dietro un proxy HTTP/HTTPS (classe b)"
     },
     {
       "cell": "proxy-socks5-both-v4",
