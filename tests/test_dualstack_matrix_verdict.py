@@ -1339,8 +1339,9 @@ def test_the_file_check_accepts_until_engine_and_an_entry_without_it_and_the_fil
                       ("preconnect-http-proxy", "connect.target"),
                       ("proxy-http-v4first", "tcp.h3hint"), ("proxy-https-v4first", "tcp.h3hint")}
     for e in m.read_known()["differences"]:
-        assert ("until_engine" in e) == ((e["cell"], e["signature"].split(" ", 1)[0]) in marked), e
+        assert (e.get("until_engine") == 74) == ((e["cell"], e["signature"].split(" ", 1)[0]) in marked), e
         assert "until_engine" not in e or e["closes"].startswith("%d: " % e["until_engine"]), e
+    assert {e["until_engine"] for e in m.read_known()["differences"] if e["cell"] in PRE_PROXY_CELLS and e["signature"].startswith("preconnect.")} == {75}
 
 
 def test_another_difference_in_a_cell_that_has_a_declared_one_is_red_and_the_declared_one_is_not():
@@ -1729,7 +1730,7 @@ def test_the_class_b_of_the_75_behind_an_http_or_an_https_proxy_the_plain_precon
         declared = entries[(cell_id, signatures[0])]
         assert declared["closes"] == "75: plain http preconnect behind an HTTP or an HTTPS proxy (class b)" and "until_engine" not in declared and "os" not in declared
         assert "plain" in declared["why"] and "proxy" in declared["why"] and "test_every_cell_reads_what_retail_reads_or_its_difference_is_declared" in declared["why"]
-    assert {(c, s) for c, s in entries if c in PRECONNECT_CELLS and c not in ("preconnect-http-proxy", *CLASS_B)} == {
+    assert {(c, s) for c, s in entries if c in PRECONNECT_CELLS and c not in ("preconnect-http-proxy", "preconnect-https-proxy", *CLASS_B)} == {
         ("preconnect-socks4-proxy", "https_rr.pre ours=no retail=yes"), ("preconnect-socks5-proxy", "https_rr.pre ours=yes retail=no")}, "of the others only the question for the HTTPS record, as for h3hint on the same roads"
     for pre, same in (("preconnect-socks4-proxy", "proxy-socks4-v4first"), ("preconnect-socks5-proxy", "proxy-socks5-both-v4first")):
         assert m.cell_by_id(pre).road == m.cell_by_id(same).road
@@ -1746,11 +1747,61 @@ def test_the_plain_http_difference_of_e2_is_the_one_of_75_that_the_fix_of_the_en
     assert e2["closes"] == "75: plain http behind an HTTP or an HTTPS proxy (class b)" and "until_engine" not in e2
 
 
-def test_the_difference_of_the_preconnect_that_the_fix_of_the_engine_closes_is_not_declared_any_more():
-    """Decisione del pm 13/12: the fix E2 of the engine opens the connection ahead of a request through the proxy, so ``preconnect.pre ours=none retail=handshake`` is gone from the file."""
-    entries = {(e["cell"], e["signature"]) for e in m.read_known()["differences"]}
-    assert ("preconnect-http-proxy", "preconnect.pre ours=none retail=handshake") not in entries
+PRE_PROXY_CELLS = ("preconnect-http-proxy", "preconnect-https-proxy")
+PRE_PROXY_SIGNATURES = ("preconnect.pre ours=none retail=handshake", "preconnect.accepts ours=0 retail=1")
+
+
+def test_the_connection_ahead_of_the_request_behind_an_http_or_an_https_proxy_is_declared_until_the_75_and_the_target_of_the_connect_stays():
+    """Behind an HTTP or an HTTPS proxy Firefox makes no CONNECT for a speculative connection that would use one (DnsAndConnectSocket.cpp:690-697), so ours makes no connection ahead of the request and retail makes one:
+    the 75 closes it, and from the engine 75 on the entries declare nothing."""
+    known = m.read_known()["differences"]
+    entries = {(e["cell"], e["signature"]): e for e in known}
+    for cell_id in PRE_PROXY_CELLS:
+        for signature in PRE_PROXY_SIGNATURES:
+            declared = entries[(cell_id, signature)]
+            assert declared["until_engine"] == 75 and declared["closes"].startswith("75: ") and "os" not in declared, declared
+            assert "DnsAndConnectSocket.cpp:690-697" in declared["why"] and "test_every_cell_reads_what_retail_reads_or_its_difference_is_declared" in declared["why"], declared
+    why = entries[("preconnect-https-proxy", PRE_PROXY_SIGNATURES[0])]["why"]
+    assert "read from the source, first measured by this cell in the candidate of the 74" in why and "Measured against retail" not in why, "the HTTPS cell says it is read from the source and first measured by itself"
     assert ("preconnect-http-proxy", "connect.target ours=name expected=literal") in entries, "the target of the CONNECT stays declared for the engines before the 74"
+    others = {(c, s) for c, s in entries if s.startswith(("preconnect.pre ", "preconnect.accepts ")) and c not in PRE_PROXY_CELLS}
+    assert {c for c, _s in others} == {"preconnect-http-proxy-plain", "preconnect-https-proxy-plain"}, "nothing is declared for SOCKS5, SOCKS4 or a direct cell"
+
+
+
+@pytest.mark.parametrize("cell_id", PRE_PROXY_CELLS)
+def test_the_preconnect_behind_a_proxy_that_makes_no_connection_ahead_is_declared_and_red_when_it_changes_moves_or_goes(cell_id):
+    known = m.read_known()["differences"]
+    once = m.judge([m.judge_cell(m.cell_by_id(cell_id), ours_preconnect(cell_id, ahead=0, late=1), {m.cell_by_id(cell_id).ref_family.id: retail_preconnect()}, fake_ports(), lambda a: None)], known, {}, [cell_id], engine=74, system="linux")
+    assert [(r["column"], r["status"]) for r in once.rows if r["column"].startswith("preconnect.")] == [("preconnect.pre", "declared"), ("preconnect.accepts", "declared")], once.rows
+    assert once.red == [], "the two exact signatures are declared: %s" % once.red
+    # a) the difference goes: ours reads what retail reads, and the entries are red as no longer seen
+    gone = m.judge([result(cell_id)], known, {}, [cell_id], engine=74, system="linux")
+    assert len(gone.red) == 2 and all("no longer seen" in line for line in gone.red), gone.red
+    # b) it changes value
+    changed = m.judge([result(cell_id, PRE_PROXY_SIGNATURES[0], "preconnect.accepts ours=2 retail=1")], known, {}, [cell_id], engine=74, system="linux")
+    assert any("preconnect.accepts ours=2 retail=1 [differs]" in line for line in changed.red), changed.red
+    assert any("no longer seen" in line and "preconnect.accepts ours=0 retail=1" in line for line in changed.red), changed.red
+    # the engine 75 closes it: the entries declare nothing, the cell that still shows it is red and one that does not is green
+    still = m.judge([result(cell_id, *PRE_PROXY_SIGNATURES)], known, {}, [cell_id], engine=75, system="linux")
+    assert len(still.red) == 2 and all("[differs]" in line for line in still.red), still.red
+    assert m.judge([result(cell_id)], known, {}, [cell_id], engine=75, system="linux").red == []
+
+
+@pytest.mark.parametrize("other", ["preconnect-socks5-proxy", "preconnect-socks4-proxy", "direct-cli46", "preconnect-http-proxy-plain"])
+def test_the_same_difference_in_another_cell_than_the_two_proxies_is_red(other):
+    # c) the entries belong to their cells: the same signatures in a cell nobody declared them for are differences
+    verdict = m.judge([result(other, *PRE_PROXY_SIGNATURES[:1] if other.endswith("plain") else PRE_PROXY_SIGNATURES)], m.read_known()["differences"], {}, [other], engine=74, system="linux")
+    assert any("preconnect.pre ours=none retail=handshake [differs]" in line and "cell %s:" % other in line for line in verdict.red), verdict.red
+
+
+def test_four_more_entries_than_main_has_are_red_where_the_file_is_checked_against_main_and_free_where_the_pull_request_introduces_the_file():
+    raw = m.read_known()
+    ours = {(e["cell"], e["signature"]) for e in raw["differences"] if e["cell"] in PRE_PROXY_CELLS and e["signature"].startswith("preconnect.")}
+    main = {"differences": [e for e in raw["differences"] if (e["cell"], e["signature"]) not in ours]}
+    problems = m.known_problems(raw, m.judged_ids(), main, "present")
+    assert len(problems) == 4 and all("may only shorten" in p for p in problems), problems
+    assert m.known_problems(raw, m.judged_ids(), None, "absent") == [], "the pull request that introduces the file is free"
 
 
 def test_the_case_of_the_preconnect_and_of_the_diagnosis_are_ones_the_executor_reads():

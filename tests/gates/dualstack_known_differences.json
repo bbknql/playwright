@@ -137,6 +137,34 @@
       "until_engine": 74
     },
     {
+      "cell": "preconnect-http-proxy",
+      "signature": "preconnect.pre ours=none retail=handshake",
+      "why": "Through an HTTP proxy the preconnect of the page opens the TCP connection to the proxy and sends no CONNECT, because Firefox makes no CONNECT for a speculative connection that uses one (netwerk/protocol/http/DnsAndConnectSocket.cpp:690-697, `!UsingConnect()`): the site sees nothing of the connection before the real request, where retail run directly at the exit opens it and the site accepts it and reads its handshake. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
+      "closes": "75: the speculative connection of the page's preconnect behind an HTTP or an HTTPS proxy",
+      "until_engine": 75
+    },
+    {
+      "cell": "preconnect-http-proxy",
+      "signature": "preconnect.accepts ours=0 retail=1",
+      "why": "Through an HTTP proxy the preconnect of the page opens the TCP connection to the proxy and sends no CONNECT, because Firefox makes no CONNECT for a speculative connection that uses one (netwerk/protocol/http/DnsAndConnectSocket.cpp:690-697, `!UsingConnect()`): the site sees nothing of the connection before the real request, where retail run directly at the exit opens it and the site accepts it and reads its handshake. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
+      "closes": "75: the speculative connection of the page's preconnect behind an HTTP or an HTTPS proxy",
+      "until_engine": 75
+    },
+    {
+      "cell": "preconnect-https-proxy",
+      "signature": "preconnect.pre ours=none retail=handshake",
+      "why": "Behind an HTTPS proxy the preconnect of the page goes by the same branch of the code as behind an HTTP proxy (netwerk/protocol/http/DnsAndConnectSocket.cpp:690-697, `!UsingConnect()`): read from the source, first measured by this cell in the candidate of the 74 (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared). The site sees nothing of the connection before the real request, where retail run directly at the exit opens it and the site accepts it and reads its handshake.",
+      "closes": "75: the speculative connection of the page's preconnect behind an HTTP or an HTTPS proxy",
+      "until_engine": 75
+    },
+    {
+      "cell": "preconnect-https-proxy",
+      "signature": "preconnect.accepts ours=0 retail=1",
+      "why": "Behind an HTTPS proxy the preconnect of the page goes by the same branch of the code as behind an HTTP proxy (netwerk/protocol/http/DnsAndConnectSocket.cpp:690-697, `!UsingConnect()`): read from the source, first measured by this cell in the candidate of the 74 (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared). The site sees nothing of the connection before the real request, where retail run directly at the exit opens it and the site accepts it and reads its handshake.",
+      "closes": "75: the speculative connection of the page's preconnect behind an HTTP or an HTTPS proxy",
+      "until_engine": 75
+    },
+    {
       "cell": "preconnect-http-proxy-plain",
       "signature": "preconnect.accepts ours=0 retail=1",
       "why": "Behind an HTTP proxy a plain http preconnect would be a connection to the proxy itself and the site would see nothing of it, so the engine makes no speculative connection for it: ours accepts no connection of pre.test before the fence, where retail run directly accepts one. The real request then opens its own connection through the proxy. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
