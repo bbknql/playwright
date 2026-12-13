@@ -549,7 +549,7 @@ REFERENCE_EXCEPTIONS: Tuple[ReferenceException, ...] = (
 
 
 def uncovered_reference_deviations(selected: Sequence[Cell], exceptions: Sequence[ReferenceException] = REFERENCE_EXCEPTIONS) -> Tuple[List[str], List[ReferenceException]]:
-    """``(the deviations no exception declares, the exceptions that declared no deviation)``: each message names the cell, the reference, what differs and where to correct it."""
+    """``(the deviations that no exception covers, the exceptions that cover none)``: each message names the cell, the reference, what differs and where to correct it."""
     problems: List[str] = []
     used: List[ReferenceException] = []
     for cell in selected:
