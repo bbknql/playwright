@@ -328,5 +328,16 @@
   "fix": "oss-invisible/playwright@7694945503da0265442bb35c5fcc4f1d875b2e43",
   "pr": "oss-invisible/playwright#682",
   "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_perimeter_of_windows_for_some_cells",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "The cell e1-permission ran on Windows, where the lab is one adapter that holds every address of the lab (sites, DNS, services, the legs of the home, the router's exit) beside the runner's own: a retail Firefox that the page lets gather listed each of them as a host candidate (run 49061443448, windows.2: 11 IPv4 and 7 IPv6 of the lab besides the runner's), so the host candidates could not be compared with the home of the cell and the cell was red for the lab, not for the product; the cell now has a Windows key that keeps it off Windows, and its host candidates are compared on Linux",
+  "fix": "oss-invisible/playwright@6fa9c6ea4779db661148c7c81727ec3d130573aa",
+  "pr": "oss-invisible/playwright#684",
+  "added": "2026-12-13"
  }
 ]
