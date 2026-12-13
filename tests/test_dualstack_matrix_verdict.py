@@ -412,6 +412,7 @@ def test_linux_runs_everything_and_windows_says_why_for_what_it_does_not():
     ("proxy-http-v4", False, (), ("home with NAT44",)),
     ("proxy-socks4-v6", True, (), ()),
     ("context-a", False, (), ("proxies with an exit of their own, reached from a home", "home with NAT44")),
+    ("e1-permission", False, (), ("a machine whose host addresses are only its own",)),
     ("e1e-permission-no-udp", False, (), ("dual-stack network that filters UDP",)),
     ("e4-v6off", False, (), ("home with NAT44",)),
 ])
