@@ -8,7 +8,8 @@ firefox-62 alike), while a stock Firefox and Chromium reached it on the same add
 
 Red until the server, the Juggler or the core's lifecycle ends every request a routed page opens.
 
-Every goto here is `_goto_progress.goto_networkidle` (`agoto_networkidle`): the client's own `goto(wait_until="networkidle")`, red when it has not ended 30 s after it began.
+Every goto here is `_goto_progress.goto_networkidle` (`agoto_networkidle`): the client's own `goto(wait_until="networkidle")` with its total limit off, and red when for 30 s no request of the page starts, is
+answered, ends or fails and the networkidle has not come, with the requests still in flight named in the message. A total limit of 30 s was red on a runner five times slower with every request ending regularly.
 """
 from __future__ import annotations
 
@@ -174,7 +175,7 @@ def test_networkidle_arrives_on_a_routed_page_through_a_served_browser(firefox_b
             page = ctx.new_page()
             for attempt in range(3):     # fresh pages, the way a client fetches one address after another
                 try:
-                    # the limit of the goto is the detector of a networkidle that never comes
+                    # red when 30 s pass with no request of the page starting, being answered, ending or failing and no networkidle: a block, not a slow runner
                     goto_networkidle(page, site + "?kind=%s&n=%d" % (kind, attempt))
                 except Exception as e:
                     pytest.fail("networkidle did not come on attempt %d (answers to a closed request: %s): %s" % (
