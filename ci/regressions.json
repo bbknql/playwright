@@ -438,5 +438,49 @@
   "fix": "oss-invisible/playwright@bdac6858e0113889bdc9367433137bc0c8138aca",
   "pr": "oss-invisible/playwright#685",
   "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_question_for_the_https_record_of_pre_test_is_read_at_the_name_with_the_port_of_the_site",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column https_rr.pre read the question for the HTTPS record of pre.test at the name pre.test only, but a browser at a port other than 443 asks it at _<port>._https.pre.test (RFC 9460), so a browser that had asked it was read as not having asked it, in ours and in retail alike; the column now reads either form of the name, at the port of the site of the run (the site's for https, the plain site's for http)",
+  "fix": "oss-invisible/playwright@0ad69773de0d5f7cd48de85f00e4656425db9f61",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py::test_no_part_of_the_linux_division_takes_more_than_the_mean_plus_the_longest_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the division of the dual-stack matrix in parts weighed a run by its visits, but a run through a proxy whose exit has only IPv6 takes minutes while a run with as many visits elsewhere takes seconds, so on Linux the longest part took 798 s by the seconds measured in a round and the shortest 128 s; the Linux division now weighs each run by the seconds measured for it (tests/gates/dualstack_run_seconds.json, a run with no measure by the seconds of the longest measured run) and the longest part takes about half as long; Windows is still divided by visits",
+  "fix": "oss-invisible/playwright@6412a3ff597ea3d8548b9340c9147dc661355f31",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_socks_cell_expects_a_and_aaaa_of_each_name_whatever_the_exit_declares",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the dual-stack matrix expected, behind a SOCKS proxy whose exit has only IPv4, that the browser asks A alone for the names of the page (doh.types ours=A+AAAA expected=A) and that the retail of Linux decides the types of preconnect.dns, but Windows retail with only IPv4 asks A and AAAA for each name that has an A record (run 49156100056; the DoH of Firefox skips the AAAA only with network.dns.disableIPv6, netwerk/dns/TRRQuery.cpp:129), so the cells were declared against a difference that retail does not have and the one that ours has (the lookup limited to IPv4 by StealthLookupFamily when the exit has no IPv6) was hidden; the expectation is now A+AAAA, judged name by name for the names that have an A record, whatever the exit declares, a Windows retail that asks only A is a broken control, and the lookup limited to IPv4 is declared until the engine 75 in the cells of an exit with only IPv4 where the browser resolves",
+  "fix": "oss-invisible/playwright@02df7fa3d28b78b5b6fdfce8bbceca0df4ef7d29",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_cell_that_asks_about_the_families_is_green_when_only_the_first_attempt_the_attempted_families_and_the_winner_differ",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell e4-sym judged the family that won the first visit to the hint site (tcp.h3hint and h3.sync.h3hint), but with Happy Eyeballs that is a race that retail itself wins with IPv4 in some runs and with IPv6 in others (run 49135577921, Windows: retail won with IPv4 and ours with IPv6), and the family attempted first is a race too (run 49163102015, retail 159, 15 runs per system: on Windows the first attempt was IPv4 in 5 of 15, on Linux IPv6 in 15 of 15; the HTTP/3 visits were IPv6 in 30 of 30), so the cell was red against a retail that differs from itself; it now judges the family of the HTTP/3 visits only, and the winner, the family attempted first and the families attempted (read from the order of the server's record: the QUIC server now records an attempt when it begins, as it records a TCP accept) are in the report with no verdict",
+  "fix": "oss-invisible/playwright@85bacf4dee8403e3cad52b2fa6e329f102f9e5ac",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-13"
  }
 ]
