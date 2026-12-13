@@ -1760,7 +1760,7 @@ def no_gathering_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:
 
 
 def control_problems(runs: Dict[str, RunData], references: Sequence[Reference], system: Optional[str] = None) -> List[str]:
-    """What is wrong with the retail runs themselves ("controllo rotto", always red): a run that did not launch or read something, retail not reaching the sites over IPv6 on cli46 or cli6, or over IPv6 on cli4.
+    """What is wrong with the retail runs themselves (a broken control, always red): a run that did not launch or read something, retail not reaching the sites over IPv6 on cli46 or cli6, or over IPv6 on cli4.
     ``system`` is the one the runs were made on (this one when None, ``system_name``): it decides only what the WebRTC of a run through a SOCKS proxy must be (``no_gathering_problems``)."""
     system = system_name() if system is None else system
     problems: List[str] = []

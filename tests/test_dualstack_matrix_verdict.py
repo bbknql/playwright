@@ -1253,8 +1253,8 @@ def test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_wr
         | {("direct-cli46", "webrtc.ports ours=consecutive retail=apart", "linux"), ("e1-permission", "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True", "linux")})
     for e in named:
         assert m.perimeter(m.cell_by_id(e["cell"]), e["os"]).runs, e
-        assert e["closes"].startswith("75: " if e["os"] == "windows" else "74: E1, differenza voluta") and e["why"].strip(), e
-    assert [e for e in named if e["signature"].startswith("h3.lit6")][0]["closes"] == "75: Happy Eyeballs attraverso il nostro proxy"
+        assert e["closes"].startswith("75: " if e["os"] == "windows" else "74: E1, intended difference") and e["why"].strip(), e
+    assert [e for e in named if e["signature"].startswith("h3.lit6")][0]["closes"] == "75: Happy Eyeballs through our proxy"
     assert all("IsWin11OrLater" in e["why"] for e in named if e["signature"].startswith("https_rr."))
     assert all("nsHttpChannel.cpp:8359-8361" in e["why"] for e in named if e["signature"].startswith("h3.lit6"))
 
@@ -1316,7 +1316,7 @@ def test_the_file_check_refuses_an_until_engine_that_is_not_an_integer_of_74_or_
     assert any("until_engine must be an integer of at least 74" in p for p in problems), problems
 
 
-@pytest.mark.parametrize("closes", ["da assegnare (x)", "73: x", "75:", "74:x", "74:  ", "x74: y", "-75: x"])
+@pytest.mark.parametrize("closes", ["to be assigned (x)", "73: x", "75:", "74:x", "74:  ", "x74: y", "-75: x"])
 def test_the_file_check_refuses_a_closes_that_is_not_an_engine_number_of_74_or_more_then_a_line(closes):
     problems = m.known_problems(file_of(entry(closes=closes)), IDS, None, "absent")
     assert any("closes must be" in p and "entry 0" in p and m.KNOWN_RELATIVE in p for p in problems), (closes, problems)
@@ -1325,7 +1325,7 @@ def test_the_file_check_refuses_a_closes_that_is_not_an_engine_number_of_74_or_m
 def test_the_file_check_refuses_an_until_engine_that_differs_from_the_number_of_closes_and_accepts_a_closes_without_until_engine():
     problems = m.known_problems(file_of(entry(until_engine=74, closes="75: x")), IDS, None, "absent")
     assert any("until_engine 74" in p and "closes" in p and "entry 0" in p for p in problems), problems
-    assert m.known_problems(file_of(entry(closes="75: E5 (record HTTPS dietro SOCKS5 con UDP)")), IDS, None, "absent") == []
+    assert m.known_problems(file_of(entry(closes="75: E5 (the HTTPS record behind SOCKS5 with UDP)")), IDS, None, "absent") == []
 
 
 def test_the_file_check_accepts_until_engine_and_an_entry_without_it_and_the_file_marks_what_the_74_closes():
@@ -1684,7 +1684,7 @@ def test_the_class_b_of_the_75_behind_an_http_or_an_https_proxy_the_plain_precon
         signatures = judged(cell_id, ours_preconnect(cell_id, ahead=0, late=1, absolute_late=cell_id.startswith("preconnect-http-proxy")), retail_preconnect(True))
         assert signatures == ["preconnect.accepts ours=0 retail=1"], (cell_id, signatures)
         declared = entries[(cell_id, signatures[0])]
-        assert declared["closes"] == "75: preconnect in chiaro dietro un proxy HTTP/HTTPS (classe b)" and "until_engine" not in declared and "os" not in declared
+        assert declared["closes"] == "75: plain http preconnect behind an HTTP or an HTTPS proxy (class b)" and "until_engine" not in declared and "os" not in declared
         assert "plain" in declared["why"] and "proxy" in declared["why"] and "test_every_cell_reads_what_retail_reads_or_its_difference_is_declared" in declared["why"]
     assert {(c, s) for c, s in entries if c in PRECONNECT_CELLS and c not in ("preconnect-http-proxy", *CLASS_B)} == {
         ("preconnect-socks4-proxy", "https_rr.pre ours=no retail=yes"), ("preconnect-socks5-proxy", "https_rr.pre ours=yes retail=no")}, "of the others only the question for the HTTPS record, as for h3hint on the same roads"
@@ -1700,7 +1700,7 @@ def test_the_class_b_of_the_75_behind_an_http_or_an_https_proxy_the_plain_precon
 def test_the_plain_http_difference_of_e2_is_the_one_of_75_that_the_fix_of_the_engine_does_not_close():
     entries = {(e["cell"], e["signature"]): e for e in m.read_known()["differences"]}
     e2 = entries[("e2-plain-http", "tcp.dual ours=ok/4/h1 retail=ok/6/h1")]
-    assert e2["closes"] == "75: http in chiaro dietro un proxy HTTP/HTTPS (classe b)" and "until_engine" not in e2
+    assert e2["closes"] == "75: plain http behind an HTTP or an HTTPS proxy (class b)" and "until_engine" not in e2
 
 
 def test_the_difference_of_the_preconnect_that_the_fix_of_the_engine_closes_is_not_declared_any_more():
@@ -2165,8 +2165,8 @@ def test_the_exits_with_only_ipv6_declare_what_run_48654348789_read_and_name_the
     the name itself behind an HTTP or an HTTPS proxy too, so the same bootstrap leaves nothing resolved there (run 49061443448, part 5 of 8). A machine declared with a private IPv4 address has two host
     candidates more than a retail home that has only IPv6 where the road carries the UDP of the exit (an IPv4 host and an IPv6 one); on a road with no UDP ours has the IPv4 host alone, and retail the IPv6 host
     alone: the same two mDNS names, which carry no family (run 49106034642, parts 5 and 8 of 8 on Linux, the only system that runs these cells)."""
-    bootstrap = "75: il bootstrap del DoH segue le famiglie dell'uscita (oggi solo IPv4, core prefs.py:468)"
-    host = "74: da assegnare (macchina dichiarata con IPv4 privato anche con uscita solo IPv6)"
+    bootstrap = "75: the bootstrap of the DoH follows the families of the exit (today IPv4 only, core prefs.py:468)"
+    host = "75: a machine declared with a private IPv4 address on an exit that has only IPv6"
     declared: Dict[str, Dict[str, str]] = {}
     for e in m.read_known()["differences"]:
         if "os" not in e:      # the entries that hold on both systems; those of one system (os) are the exact set of test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_write_the_difference_the_comparison_writes
@@ -2183,7 +2183,7 @@ def test_the_exits_with_only_ipv6_declare_what_run_48654348789_read_and_name_the
         wanted = {"tcp.dual ours=error retail=ok/6/h2": bootstrap, "tcp.h3hint ours=error retail=ok/6": bootstrap, "tcp.v6only ours=error retail=ok/6/h2": bootstrap}
         wanted.update({"h3.%s ours=n/a retail=no-h3" % dest: bootstrap for dest in ("dual", "h3hint", "v6only")})
         assert declared[cell] == wanted, cell
-    alt_svc = "75: E5 (record HTTPS dietro SOCKS4)"
+    alt_svc = "75: E5 (the HTTPS record behind SOCKS4)"
     assert declared["proxy-socks5-extra-v4"] == {"doh.types ours=A+AAAA expected=A": "74: E4"}      # run 48726788097: the HTTPS record is asked behind every SOCKS5 road, so only the SOCKS4 cells keep the difference
     for cell, sigs in declared.items():
         for sig, closes in sigs.items():
