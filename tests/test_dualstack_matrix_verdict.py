@@ -39,7 +39,7 @@ from _engine_tag import engine_number_of_tag
 pytestmark = pytest.mark.unit
 
 HERE = Path(__file__).resolve().parent
-SITE_PORT, HINT_PORT, STUN_PORT, ECHO_PORT = 40001, 443, 40002, 40003
+SITE_PORT, HINT_PORT, STUN_PORT, ECHO_PORT, PLAIN_PORT = 40001, 443, 40002, 40003, 40004
 FAKE_HOST = lab.PROXY_LAN4
 IDS = [c.id for c in m.cells_catalogue()]
 
@@ -57,7 +57,7 @@ def sealed_to(monkeypatch, number: int) -> None:
 
 
 def fake_ports() -> m.Ports:
-    return m.Ports(SITE_PORT, HINT_PORT, STUN_PORT, ECHO_PORT, {r.name: (FAKE_HOST, 41000 + n) for n, r in enumerate(m.all_roads())})
+    return m.Ports(SITE_PORT, HINT_PORT, STUN_PORT, ECHO_PORT, {r.name: (FAKE_HOST, 41000 + n) for n, r in enumerate(m.all_roads())}, PLAIN_PORT)
 
 
 def visit(dest: str, family: Any = 4, protocol: str = "h2", n: int = 1, outcome: str = "ok", context: str = cells.DEFAULT_CONTEXT) -> Dict[str, Any]:
@@ -278,7 +278,7 @@ def test_the_cost_of_a_part_is_a_count_of_visits_and_of_starts_of_a_browser():
     with_udp, without_udp = m.Reference("cli46", "standard"), m.Reference("cli46u", "standard")
     assert m.run_visits("standard", with_udp) == (len(lab.DESTINATIONS) + 1) * (1 + m.H3_VISITS), "each destination: the first visit and the extra ones while it is not HTTP/3"
     assert m.run_visits("standard", without_udp) == len(lab.DESTINATIONS) + 1 and m.run_visits("standard", None) == len(lab.DESTINATIONS) + 1, "no UDP to the site: one visit each"
-    assert m.run_visits("contexts", None, m.EXECUTOR_CELLS, m.cell_by_id("context-a").contexts) == 2 and m.run_visits("plain", None, m.EXECUTOR_PLAIN) == 1 and m.run_visits("preconnect", None, m.EXECUTOR_PRECONNECT) == 2
+    assert m.run_visits("contexts", None, m.EXECUTOR_CELLS, m.cell_by_id("context-a").contexts) == 2 and m.run_visits("plain", None, m.EXECUTOR_PLAIN) == 1 and m.run_visits("preconnect", None, m.EXECUTOR_PRECONNECT) == 3, "the page, the fence and the real request"
     cell = Cell_("only", ref=m.Reference("cli46", "dual-only"))
     part = m.PartPlan(1, (cell,), (cell.ref_family,))
     assert (part.browser_runs, part.visits, part.cost) == (2, 2, 2 + 2 * m.START_VISITS), "one run of ours and one of retail, one visit each"
@@ -1426,8 +1426,9 @@ def test_the_strict_socks5_relay_is_read_like_socks5_both_and_its_ice_must_succe
     assert [d.column for d in differences] == ["webrtc.reflexive", "webrtc.relation.srflx"]
 
 
-def fenced(*pre: Dict[str, Any]) -> List[Dict[str, Any]]:
-    return [{"service": "site", "event": "request", "host": "dual.test", "query": "?v=%d" % m.FENCE_VISIT, "seq": 99}, *pre]
+def fenced(*pre: Dict[str, Any], after: Sequence[Dict[str, Any]] = ()) -> List[Dict[str, Any]]:
+    """The record of the site of a preconnect cell as it is written: what happened before the fence, the fence request, then what came after (the real request)."""
+    return [*pre, {"service": "site", "event": "request", "host": "dual.test", "query": "?v=%d" % m.FENCE_VISIT, "seq": 99}, *after]
 
 
 def test_the_preconnect_is_what_the_record_of_the_site_says_of_the_name_only_a_preconnect_names():
@@ -1437,6 +1438,8 @@ def test_the_preconnect_is_what_the_record_of_the_site_says_of_the_name_only_a_p
     assert m.preconnect_reading(fenced({"event": "handshake", "host": name}, {"event": "request", "host": name, "query": ""})) == "handshake+request"
     assert m.preconnect_reading(fenced({"event": "accept", "conn": 2})) == "none", "an accepted connection has no name yet: only its handshake does"
     assert m.preconnect_reading([{"event": "handshake", "host": name}]) == m.UNMEASURED, "no fence request in the record: it is not complete"
+    late = [{"event": "handshake", "host": name}, {"event": "request", "host": name, "query": "?v=%d" % m.REAL_VISIT}]
+    assert m.preconnect_reading(fenced(after=late)) == "none", "what comes after the fence, the real request and its connection, is not what the preconnect did"
 
 
 def http_connect(kind: Optional[str], port: int = SITE_PORT, form: str = "connect", command: str = "CONNECT") -> Dict[str, Any]:
@@ -1444,20 +1447,189 @@ def http_connect(kind: Optional[str], port: int = SITE_PORT, form: str = "connec
     return {"proxy": "http-v4first", "type": "http", "command": command, "form": form, "target_kind": kind, "target": target, "port": port, "outcome": "ok"}
 
 
+PRE = m.services.PRE_HOST
+HOME_SOURCE = lab.client("cli46").seen[0]
+
+
+def _accept(conn: int, source: str, port: int = SITE_PORT, service: str = "site") -> Dict[str, Any]:
+    return {"service": service, "event": "accept", "transport": "tcp", "family": 4, "conn": conn, "port": port, "client": "unknown", "source": source}
+
+
+def _handshake(conn: int, host: str) -> Dict[str, Any]:
+    return {"service": "site", "event": "handshake", "transport": "tcp", "family": 4, "conn": conn, "port": SITE_PORT, "host": host}
+
+
+def _request(visit: int, host: str, port: int = SITE_PORT, service: str = "site") -> Dict[str, Any]:
+    return {"service": service, "event": "request", "transport": "tcp", "host": host, "port": port, "query": "?v=%d" % visit}
+
+
+def pre_site_log(plain: bool, source: str, ahead: int = 1, late: int = 0, fence: bool = True, real: bool = True) -> List[Dict[str, Any]]:
+    """The record a preconnect run leaves, in the order of the events: the page (one connection of the site), ``ahead`` connections of ``pre.test`` opened before the fence, the fence, ``late`` more opened
+    by the real request, the real request. Over ``https`` a connection of ``pre.test`` is an accept of the site and the handshake that names it; over ``http`` an accept of the plain site."""
+    def connection(n: int) -> List[Dict[str, Any]]:
+        return [_accept(n, source, PLAIN_PORT, "plain")] if plain else [_accept(10 + n, source), _handshake(10 + n, PRE)]
+
+    log = [_accept(1, source), _handshake(1, "dual.test"), _request(1, "dual.test")]
+    for n in range(ahead):
+        log += connection(n + 1)
+    log += [_request(m.FENCE_VISIT, "dual.test")] if fence else []
+    for n in range(late):
+        log += connection(ahead + n + 1)
+    return log + ([_request(m.REAL_VISIT, PRE, PLAIN_PORT if plain else SITE_PORT, "plain" if plain else "site")] if real else [])
+
+
+def pre_dns(*types: str) -> List[Dict[str, Any]]:
+    return [{"name": PRE, "type": kind} for kind in types]
+
+
+def retail_preconnect(plain: bool = False, ahead: int = 1, late: int = 0, dns: Sequence[str] = ("A", "AAAA", "HTTPS"), **log: Any) -> m.RunData:
+    """The retail run directly in the home: its connections come from the home, no proxy stands between."""
+    return m.RunData(record(), site_log=pre_site_log(plain, HOME_SOURCE, ahead, late, **log), dns_log=pre_dns(*dns))
+
+
+def ours_preconnect(cell_id: str, ahead: int = 1, late: int = 0, dns: Sequence[str] = ("A", "AAAA", "HTTPS"), source: Optional[str] = None, openings: Optional[int] = None,
+                    absolute_late: bool = False, **log: Any) -> m.RunData:
+    """Our run through the proxy of the cell: the connections come from the exit of the proxy, the proxy carried the page and each connection of ``pre.test`` (``openings`` of them when the test says so, a
+    request in absolute form for the late ones when ``absolute_late``), and the questions went to the lab's DNS."""
+    cell = m.cell_by_id(cell_id)
+    plain = m.plain_scheme(cell.workload)
+    exit_source = m.exit_sources(cell.road)[0] if source is None else source
+    port = PLAIN_PORT if plain else SITE_PORT
+    carried = ahead + late if openings is None else openings
+    proxy_log = [http_connect("lit4", SITE_PORT)] + [http_connect("lit4", port) for _ in range(carried - (late if absolute_late else 0))]
+    proxy_log += [http_connect("name", port, "absolute", "GET") for _ in range(late if absolute_late else 0)]
+    return m.RunData(record(), site_log=pre_site_log(plain, exit_source, ahead, late, **log), proxy_log=proxy_log, dns_log=pre_dns(*dns))
+
+
+def judged(cell_id: str, ours: m.RunData, retail: m.RunData, skip: Sequence[str] = ()) -> List[str]:
+    cell = m.cell_by_id(cell_id)
+    return [d.signature for d in m.judge_cell(cell, ours, {cell.ref_family.id: retail}, fake_ports(), lambda a: None, skip).differences]
+
+
 def test_the_preconnect_cell_is_judged_against_retail_with_the_same_page_and_the_same_presence():
     cell = m.cell_by_id("preconnect-http-proxy")
     assert cell.executor == m.EXECUTOR_PRECONNECT and cell.ref_family == m.Reference("cli46", "preconnect", executor=m.EXECUTOR_PRECONNECT) and m.reads_of("preconnect") == []
-    arrived = fenced({"event": "handshake", "host": m.services.PRE_HOST})
-    ref = {cell.ref_family.id: m.RunData(record(), site_log=arrived)}
-    literal = [http_connect("lit6")]
-    judge = lambda log, proxy_log=literal: [d.signature for d in m.judge_cell(cell, m.RunData(record(), site_log=log, proxy_log=proxy_log), ref, fake_ports(), lambda a: None).differences]      # noqa: E731
+    ref = {cell.ref_family.id: retail_preconnect()}
     assert "connect-target" in cell.checks
-    assert judge(arrived) == [] and judge(fenced()) == ["preconnect.pre ours=none retail=handshake"]
-    assert m.judge_cell(cell, m.RunData(record(), site_log=[], proxy_log=literal), ref, fake_ports(), lambda a: None).differences[0].unmeasured
+    assert judged(cell.id, ours_preconnect(cell.id), retail_preconnect()) == []
+    nothing = judged(cell.id, ours_preconnect(cell.id, ahead=0, late=1), retail_preconnect())
+    assert nothing == ["preconnect.pre ours=none retail=handshake", "preconnect.accepts ours=0 retail=1"], nothing
+    unmeasured = m.judge_cell(cell, m.RunData(record(), site_log=[], proxy_log=[http_connect("lit4")]), ref, fake_ports(), lambda a: None).differences
+    assert unmeasured[0].unmeasured and unmeasured[0].column == "preconnect.pre"
     trusted = record([visit("dual")])
     trusted["tls"] = cells.TLS_RETAIL_CA
     broken = m.control_problems({cell.ref_family.id: m.RunData(trusted, site_log=[])}, [cell.ref_family])
     assert any("fence request" in p for p in broken)
+
+
+PRECONNECT_CELLS = [c.id for c in m.cells_catalogue() if c.group == "preconnect"]
+CLASS_B = ("preconnect-http-proxy-plain", "preconnect-https-proxy-plain")
+
+
+def test_the_preconnect_cells_are_one_for_each_proxy_and_scheme_each_against_retail_run_directly_at_the_families_of_its_exit():
+    """HTTP and HTTPS towards ``https://pre.test``; SOCKS5 and SOCKS4 towards both ``https://pre.test`` and ``http://pre.test``; the HTTP and HTTPS proxies towards ``http://pre.test`` too (the class b of the 75)."""
+    assert PRECONNECT_CELLS == ["preconnect-http-proxy", "preconnect-https-proxy", "preconnect-socks5-proxy", "preconnect-socks4-proxy", "preconnect-http-proxy-plain",
+                                "preconnect-https-proxy-plain", "preconnect-socks5-proxy-plain", "preconnect-socks4-proxy-plain"]
+    proxy_roads = [c.road for c in m.cells_catalogue() if c.group == "proxy"]
+    for cell_id in PRECONNECT_CELLS:
+        cell = m.cell_by_id(cell_id)
+        plain = cell_id.endswith("-plain")
+        assert cell.executor == m.EXECUTOR_PRECONNECT and cell.workload == ("preconnect-plain" if plain else "preconnect") and "preconnect" in cell.checks and cell.road.policy == "v4first"
+        assert cell.road in proxy_roads, "a road the catalogue already has: no proxy of its own"
+        assert cell.ref_family == m.Reference("cli4" if cell.road.kind == "socks4" else "cli46", cell.workload, executor=m.EXECUTOR_PRECONNECT) and cell.ref_udp is None and cell.ref_family.road is None
+        assert m.reads_of(cell.workload) == [] and m.plain_scheme(cell.workload) is plain
+        case = m.build_case(cell, fake_ports(), "ca.pem", "g.mmdb")
+        assert (case.get("plain_port") == PLAIN_PORT) is plain and ("plain_port" in cells.parse_case(case, "ours")) is plain and case["site_port"] == SITE_PORT
+        assert m.build_reference_case(cell.ref_family, fake_ports(), "t.pem").get("plain_port") == (PLAIN_PORT if plain else None)
+    assert [c.id for c in m.cells_catalogue() if "connect-target" in c.checks] == ["preconnect-http-proxy"]
+    problems, _unused = m.uncovered_reference_deviations([m.cell_by_id(c) for c in PRECONNECT_CELLS])
+    assert problems == [], "every reference is retail run directly in a network with the families of the exit: %s" % problems
+
+
+def test_each_reading_of_the_preconnect_is_the_same_as_retail_or_a_difference_that_says_which_reading():
+    for cell_id in PRECONNECT_CELLS:
+        plain = cell_id.endswith("-plain")
+        agree = judged(cell_id, ours_preconnect(cell_id), retail_preconnect(plain))
+        assert agree == [], (cell_id, agree)
+        # no connection ahead of the fence, one made by the real request: the browser did not make the speculative connection
+        assert judged(cell_id, ours_preconnect(cell_id, ahead=0, late=1), retail_preconnect(plain)) == ([] if plain else ["preconnect.pre ours=none retail=handshake"]) + ["preconnect.accepts ours=0 retail=1"], cell_id
+        # one more connection than retail's: the real request did not use the one of the preconnect, and the proxy opened one more toward pre.test
+        assert judged(cell_id, ours_preconnect(cell_id, ahead=1, late=1), retail_preconnect(plain)) == ["preconnect.reuse ours=2 retail=1", "preconnect.openings ours=2 expected=1"], cell_id
+        # a connection that the proxy opened and the site never accepted, or the other way: one CONNECT more or less than retail's connections
+        assert judged(cell_id, ours_preconnect(cell_id, openings=2), retail_preconnect(plain)) == ["preconnect.openings ours=2 expected=1"], cell_id
+        assert judged(cell_id, ours_preconnect(cell_id, openings=0), retail_preconnect(plain)) == ["preconnect.openings ours=0 expected=1"], cell_id
+        # the questions asked about pre.test are not retail's
+        assert judged(cell_id, ours_preconnect(cell_id, dns=("A", "AAAA")), retail_preconnect(plain)) == ["preconnect.dns ours=A+AAAA retail=A+AAAA+HTTPS"], cell_id
+        assert judged(cell_id, ours_preconnect(cell_id, dns=()), retail_preconnect(plain)) == ["preconnect.dns ours=unmeasured expected=A+AAAA+HTTPS"], "no question in the log is not an agreement"
+        # a connection that came from the machine of the browser, not from the exit of the proxy
+        assert judged(cell_id, ours_preconnect(cell_id, source=lab.client("clipx").seen[0]), retail_preconnect(plain)) == ["preconnect.peer ours=host expected=exit"], cell_id
+        assert judged(cell_id, ours_preconnect(cell_id, source=lab.client("clipx").seen[0]), retail_preconnect(plain), skip=(m.PEER,)) == [], "a system that cannot read the peer does not judge it"
+
+
+def test_a_preconnect_reading_that_the_record_cannot_give_is_not_measured_and_never_an_agreement():
+    for cell_id in PRECONNECT_CELLS:
+        plain = cell_id.endswith("-plain")
+        retail = retail_preconnect(plain)
+        no_fence = judged(cell_id, ours_preconnect(cell_id, fence=False), retail)
+        assert "preconnect.accepts ours=unmeasured expected=1" in no_fence, (cell_id, no_fence)
+        no_real = judged(cell_id, ours_preconnect(cell_id, real=False), retail)
+        assert no_real == ["preconnect.peer ours=unmeasured expected=exit", "preconnect.reuse ours=unmeasured expected=1", "preconnect.openings ours=unmeasured expected=1"], (cell_id, no_real)
+    cell = m.cell_by_id(PRECONNECT_CELLS[0])
+    unmeasured = [d for d in m.judge_cell(cell, ours_preconnect(cell.id, fence=False, real=False), {cell.ref_family.id: retail_preconnect()}, fake_ports(), lambda a: None).differences if d.column.startswith("preconnect.")]
+    assert unmeasured and all(d.unmeasured for d in unmeasured if "ours=unmeasured" in d.signature), "what ours did not measure cannot be declared"
+
+
+def test_the_connections_of_pre_test_over_https_are_the_accepts_whose_handshake_names_it_and_over_http_those_of_the_plain_site():
+    mine = pre_site_log(False, "a", ahead=1, late=1)
+    assert [r["conn"] for r in m.pre_accepts(mine, False)] == [11, 12] and [r["conn"] for r in m.accepts_before(mine, False, m.FENCE_VISIT)] == [11]
+    assert [r["conn"] for r in m.accepts_before(mine, False, m.REAL_VISIT)] == [11, 12] and m.accepts_before(pre_site_log(False, "a", real=False), False, m.REAL_VISIT) is None
+    assert m.pre_accepts(pre_site_log(True, "a", ahead=2), True)[0]["service"] == "plain" and len(m.pre_accepts(pre_site_log(True, "a", ahead=2), True)) == 2
+    assert m.pre_accepts(pre_site_log(True, "a", ahead=2), False) == [], "the accepts of the plain site are not the site's"
+    page_only = [_accept(1, "a"), _handshake(1, "dual.test"), _request(m.FENCE_VISIT, "dual.test")]
+    assert m.accepts_before(page_only, False, m.FENCE_VISIT) == [], "the connection of the page is not a connection of pre.test"
+    bare = [_accept(5, "a"), _request(m.FENCE_VISIT, "dual.test")]
+    assert m.accepts_before(bare, False, m.FENCE_VISIT) == [], "an accept with no handshake has no name: it is not counted for pre.test"
+
+
+def test_the_peer_of_a_connection_is_the_exit_of_the_proxy_of_the_cell_and_never_the_machine_of_the_browser():
+    road = m.cell_by_id("preconnect-socks5-proxy").road
+    exits = m.exit_sources(road)
+    assert set(exits) == {lab.router("px").wan4.client, lab.router("px").wan6.client} and m.proxy_exit_address(4) in exits and m.proxy_exit_address(6) in exits
+    assert exits[0] not in lab.client("clipx").seen and all(a not in lab.client("cli46").seen for a in exits)
+    accepted = lambda *sources: [{"source": a} for a in sources]      # noqa: E731
+    assert m.peer_reading([], road, "clipx") == "none"
+    assert m.peer_reading(accepted(*exits), road, "clipx") == "exit"
+    assert m.peer_reading(accepted(exits[0], lab.client("clipx").seen[0]), road, "clipx") == "host"
+    assert m.peer_reading(accepted(HOME_SOURCE), road, "clipx") == "other"
+    assert m.peer_reading(accepted("not an address"), road, "clipx") == "other"
+
+
+def test_windows_runs_the_preconnect_cells_that_have_their_reference_there_without_the_peer_and_says_why_with_a_key_of_the_lab():
+    for cell_id in PRECONNECT_CELLS:
+        cell = m.cell_by_id(cell_id)
+        linux, windows = m.perimeter(cell, "linux"), m.perimeter(cell, "windows")
+        assert linux == m.Perimeter()
+        if cell.road.kind == "socks4":
+            assert not windows.runs and "home with NAT44" in [key for key, _w, _c in windows.why_os], "its reference is the home that has IPv4 only: not on Windows"
+            continue
+        assert windows.runs and windows.skip_slots == (m.PEER,) and [key for key, _w, _c in windows.why_os] == [m.PEER_WHY] and m.PEER_WHY in lab.WINDOWS_WHY_OS
+    assert m.slot_of(m.PEER_COLUMN) == m.PEER and m.slot_of("preconnect.reuse") == m.FAMILY
+    entry_of_peer = entry(cell="preconnect-socks5-proxy", signature="preconnect.peer ours=host expected=exit")
+    skipped = {"preconnect-socks5-proxy": m.Perimeter(True, (m.PEER,), ())}
+    assert m.judge([result("preconnect-socks5-proxy")], [entry_of_peer], skipped, ["preconnect-socks5-proxy"]).red == [], "an entry of the peer is not judged where the system cannot read it"
+
+
+def test_the_retail_run_of_the_preconnect_is_a_broken_control_when_its_own_preconnect_or_its_record_is_not_there():
+    for plain in (False, True):
+        workload = "preconnect-plain" if plain else "preconnect"
+        ref = m.Reference("cli46", workload, executor=m.EXECUTOR_PRECONNECT)
+        trusted = record([visit("dual")])
+        trusted["tls"] = cells.TLS_RETAIL_CA
+        control = lambda data: m.control_problems({ref.id: data}, [ref])      # noqa: E731
+        assert control(m.RunData(trusted, site_log=pre_site_log(plain, HOME_SOURCE), dns_log=pre_dns("A"))) == []
+        assert any("no connection to pre.test before the fence" in p for p in control(m.RunData(trusted, site_log=pre_site_log(plain, HOME_SOURCE, ahead=0), dns_log=pre_dns("A"))))
+        assert any("real request is not in the record" in p for p in control(m.RunData(trusted, site_log=pre_site_log(plain, HOME_SOURCE, real=False), dns_log=pre_dns("A"))))
+        assert any("no question about pre.test" in p for p in control(m.RunData(trusted, site_log=pre_site_log(plain, HOME_SOURCE), dns_log=[])))
 
 
 def test_the_case_of_the_preconnect_and_of_the_diagnosis_are_ones_the_executor_reads():
@@ -1653,10 +1825,9 @@ def test_the_target_of_the_connect_of_the_preconnect_is_an_address_and_an_absent
     assert (found.signature if found else None) == signature
     assert found is None or found.unmeasured == signature.endswith("ours=unmeasured expected=literal")
     cell = m.cell_by_id("preconnect-http-proxy")
-    arrived = fenced({"event": "handshake", "host": m.services.PRE_HOST})
-    ref = {cell.ref_family.id: m.RunData(record(), site_log=arrived)}
-    differences = m.judge_cell(cell, m.RunData(record(), site_log=arrived, proxy_log=log), ref, fake_ports(), lambda a: None).differences
-    assert [d.signature for d in differences] == ([signature] if signature else [])
+    ours = ours_preconnect(cell.id)
+    differences = m.judge_cell(cell, m.RunData(record(), site_log=ours.site_log, proxy_log=log, dns_log=ours.dns_log), {cell.ref_family.id: retail_preconnect()}, fake_ports(), lambda a: None).differences
+    assert [d.signature for d in differences if d.column == m.CONNECT_COLUMN] == ([signature] if signature else []), "the cell judges the target of the CONNECT with this check, beside the readings of the preconnect"
 
 
 def test_the_signatures_of_the_known_file_are_the_ones_the_checks_write_and_the_file_names_the_line_of_74():

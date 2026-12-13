@@ -10,7 +10,7 @@ THE CASES (``cells_catalogue``). Each cell is run by OURS in a network of the la
   policies ``v4``, ``v6``, ``v6first``, ``v4first``. TCP and the families are read against the network that has the exit's families (``v4``: cli4, ``v6``: cli6, both: cli46); what travels over UDP (HTTP/3, the
   reflexive WebRTC candidates) against the network that has the road's UDP (a road that carries no UDP, or none over IPv6 where the exit has it: cli46u, whose router drops every datagram). SOCKS4 sends only IPv4
   literals: an exit with IPv4 reads as cli4; an exit with IPv6 only reads as the retail through the same SOCKS4 proxy (the protocol has no IPv6: both fail);
-* the extra cells: the contexts A, B and C, the remote client, E1 and E1-e (WebRTC with the permission), E2 (plain HTTP through an HTTP proxy), E4 (Happy Eyeballs with a forced declaration), the preconnect through an HTTP proxy, and one diagnosis
+* the extra cells: the contexts A, B and C, the remote client, E1 and E1-e (WebRTC with the permission), E2 (plain HTTP through an HTTP proxy), E4 (Happy Eyeballs with a forced declaration), the preconnect through each kind of proxy (``preconnect-<kind>-proxy`` towards ``https://pre.test``, ``preconnect-<kind>-proxy-plain`` towards ``http://pre.test``, each against retail run directly in the network that has the families of the exit), and one diagnosis
   (the ``:authority`` an HTTP/2 proxy is sent for an IPv6 literal): ours is judged against RFC 3986, retail's is only reported (``PROXY_DIAGNOSES``).
 
 WHAT IS COMPARED (columns; the slot says which reference a column is read against): ``tcp.<dest>`` (outcome class, family, protocol of the first visit: the outcome and the family against the reference of the families, the protocol, which is HTTP/3 only where UDP reaches the site, against the reference of the UDP when a cell has one apart; for a destination that has an HTTPS record in the zone of the lab, ``HTTPS_DESTINATIONS``, ``h3hint``
@@ -72,6 +72,12 @@ RESOLVER = "resolver"
 #: The WebRTC columns that are read against the reference of the UDP: the server-reflexive candidates and whether one exists need a road that carries UDP, so a road with none is read against the network that
 #: has none; the host candidates and where they stand (``webrtc.relation.host``) are the machine's and are read against the reference of the families.
 UDP_WEBRTC_COLUMNS = ("webrtc.reflexive", "webrtc.relation.srflx")
+#: The slot of the column ``preconnect.peer`` (the address a connection reached the site from, against the exit of the proxy): a system where the connection of the browser to a proxy and the connection of the
+#: proxy to the site leave from the same address cannot read it (``PEER_WHY``).
+PEER = "peer"
+PEER_COLUMN = "preconnect.peer"
+#: The key of ``lab.WINDOWS_WHY_OS`` that says why Windows cannot read ``preconnect.peer``: one adapter holds the browser, the proxies and the sites, so a connection that bypasses the proxy is not told from one that went through it by its source.
+PEER_WHY = "proxies with an exit of their own, reached from a home"
 #: The visits MORE than the first one a destination may get while the answer is not HTTP/3 (a count, never a time). Only a case on a network that carries UDP to the site gets them (``extra_visits``): elsewhere
 #: HTTP/3 cannot arrive (cli46u drops every datagram, a proxy without a UDP relay has no direct road) and ``tcp.<dest>`` reads the first visit, so no visit after the first can change a column.
 H3_VISITS = 3
@@ -82,6 +88,9 @@ WHERE_PX, WHERE_CTX = "px", lab.CONTEXT_PROXY
 EXECUTOR_CELLS, EXECUTOR_PLAIN, EXECUTOR_CONTEXT, EXECUTOR_PRECONNECT = "cells", "plain", "context-session", "preconnect"
 #: The visit that ends the preconnect cell (the fence), a number no visit of the cells has: the executor waits for its request in the site's record, an event, never a time.
 FENCE_VISIT = 99
+#: The visit after the fence, the request the preconnect was made for: a navigation of the tab to ``pre.test`` (no ``crossorigin``: the credentials mode of the preconnect link and of a navigation is the same, so the
+#: request can use the connection). The executor waits for its request in the record, an event, never a time.
+REAL_VISIT = 98
 #: The destinations the HTTP/2 proxy diagnosis visits, in this order: the IPv6 literal of the site, and the name that only has an AAAA record.
 H2_DESTINATIONS = ("lit6", "v6only")
 #: The destinations that are an IPv6 literal. Firefox never uses an Alt-Svc mapping for an IPv6 literal origin (Firefox 159, FIREFOX_159_0_RELEASE 9a2dc53c369c7ae5172018b35988e1d2ffeff402, netwerk/protocol/http/AlternateServices.cpp: AltSvcMapping::Serialize 467-503 joins the fields with ':'
@@ -198,12 +207,14 @@ class Cell:
 
 @dataclass(frozen=True)
 class Ports:
-    """What the servers of the lab published: the site's port, the hint site's, the STUN's, the plain echo's, and each proxy ``name -> (host, port)``."""
+    """What the servers of the lab published: the site's port, the hint site's, the STUN's, the plain echo's, each proxy ``name -> (host, port)`` and the plain site's."""
     site: int
     hint: int
     stun: int
     echo: int
     proxies: Dict[str, Tuple[str, int]]
+    #: The port of the plain site (``services.PlainSiteServer``): where ``http://pre.test`` is served.
+    plain: int = 0
 
 
 @dataclass(frozen=True)
@@ -259,7 +270,9 @@ WORKLOADS: Dict[str, Dict[str, Any]] = {
     #: The diagnosis of the HTTP/2 proxy: the IPv6 literal of the site first, then the name that resolves only to IPv6, one visit each (the order is the one the proxy's record is read in, ``h2_authority_readings``).
     "h2-authority": {"destinations": list(H2_DESTINATIONS), "h3_visits": 0, "session": False, "webrtc": None},
     #: The preconnect cell: the executor of this module loads the page and the fence; the cell reads the site's record.
-    "preconnect": {"destinations": [], "reads": [], "h3_visits": 0, "session": False, "webrtc": None},
+    "preconnect": {"destinations": [], "reads": [], "h3_visits": 0, "session": False, "webrtc": None, "scheme": "https"},
+    #: The same cell with the preconnect towards ``http://pre.test`` at the port of the lab's plain site (``services.PlainSiteServer``).
+    "preconnect-plain": {"destinations": [], "reads": [], "h3_visits": 0, "session": False, "webrtc": None, "scheme": "http"},
     #: E2: the visit is made by the executor of this module (plain HTTP at the lab's plain echo), so the case names none and the cell READS the dual name.
     "plain": {"destinations": [], "reads": ["dual"], "h3_visits": 0, "session": False, "webrtc": None},
     #: The contexts A, B and C: the default context visits nothing, each context its own destinations.
@@ -414,7 +427,25 @@ def _extra_cells() -> List[Cell]:
              expect_v6=False, checks=("declaration", "atyp", "doh")),
         Cell("preconnect-http-proxy", "preconnect", "clipx", road=PLAIN_ROAD, workload="preconnect", prefs=_ours_proxy_prefs(),
              ref_family=Reference("cli46", "preconnect", executor=EXECUTOR_PRECONNECT), checks=("preconnect", "connect-target"), executor=EXECUTOR_PRECONNECT),
-    ]
+    ] + _preconnect_cells()
+
+
+#: The roads of the preconnect cells (``preconnect-<kind>-proxy``): the proxies the catalogue already has, with the exit policy ``v4first`` (so a connection of the preconnect that bypasses the proxy, or a name the proxy
+#: resolves, is told from one that goes through it by its address), the HTTP one first. Its reference is retail run directly in the network that has the families of the exit (``road_references``): cli46, and cli4 for SOCKS4.
+PRECONNECT_ROADS = (("http", PLAIN_ROAD), ("https", road(proxies.HTTPS, proxies.V4FIRST)), ("socks5", road(proxies.SOCKS5, proxies.V4FIRST, proxies.UDP_BOTH)), ("socks4", road(proxies.SOCKS4, proxies.V4FIRST)))
+
+
+def _preconnect_cells() -> List[Cell]:
+    """The preconnect cells besides the first: ``preconnect-<kind>-proxy`` (the page names ``https://pre.test``) for the other three kinds, and ``preconnect-<kind>-proxy-plain`` (``http://pre.test``) for all four."""
+    out: List[Cell] = []
+    for scheme, workload in (("https", "preconnect"), ("http", "preconnect-plain")):
+        for kind, r in PRECONNECT_ROADS:
+            if scheme == "https" and kind == "http":
+                continue      # the cell above, with the check of the CONNECT target
+            net = road_references(r)[0].net
+            out.append(Cell("preconnect-%s-proxy%s" % (kind, "" if scheme == "https" else "-plain"), "preconnect", "clipx", road=r, workload=workload, prefs=_ours_proxy_prefs(),
+                            ref_family=Reference(net, workload, executor=EXECUTOR_PRECONNECT), checks=("preconnect",), executor=EXECUTOR_PRECONNECT))
+    return out
 
 
 @dataclass(frozen=True)
@@ -587,7 +618,7 @@ def parse_part(text: Optional[str]) -> Tuple[int, int]:
 
 def perimeter(cell: Cell, platform: str) -> Perimeter:
     """What ``platform`` (``linux`` or ``windows``) runs of ``cell``. Windows has the one dual-stack adapter: a cell whose family reference is another network does not run, a cell whose UDP reference is
-    another runs without its UDP columns, and each missing configuration says why with the words of ``lab.WINDOWS_WHY_OS``."""
+    another runs without its UDP columns, a preconnect cell runs without the column of the peer (``PEER``), and each missing configuration says why with the words of ``lab.WINDOWS_WHY_OS``."""
     if platform != "windows":
         return Perimeter()
     keys_of_net = {"cli4": "home with NAT44", "cli6": "direct IPv6 only", "cli46u": "dual-stack network that filters UDP"}
@@ -602,8 +633,11 @@ def perimeter(cell: Cell, platform: str) -> Perimeter:
     skip: Tuple[str, ...] = ()
     udp = cell.udp_reference
     if runs and udp is not None and udp.net in keys_of_net:
-        skip = (UDP,)
+        skip += (UDP,)
         why.append(keys_of_net[udp.net])
+    if runs and "preconnect" in cell.checks:      # the source of a connection is the adapter's own, whoever opened it: the peer of the preconnect is not read
+        skip += (PEER,)
+        why.append(PEER_WHY)
     return Perimeter(runs, skip, tuple((key, lab.WINDOWS_WHY_OS[key][0], lab.WINDOWS_WHY_OS[key][1]) for key in dict.fromkeys(why)))
 
 
@@ -623,8 +657,8 @@ def quic_road(reference: Optional[Reference]) -> bool:
 #: What a run of a browser costs besides its visits, in visits: opening a profile, the launch of the engine (ours: the core's measurement of the exit too) and the close are about as much work as four navigations of
 #: the lab. A count, coarse on purpose: ``plan`` prints the parts, and a measured run of the whole matrix is what corrects this number (never a clock in a test).
 START_VISITS = 4
-#: The visits an executor of this module makes that its workload does not list (``plain``: one; ``preconnect``: the page and the fence).
-EXECUTOR_VISITS = {EXECUTOR_PLAIN: 1, EXECUTOR_PRECONNECT: 2}
+#: The visits an executor of this module makes that its workload does not list (``plain``: one; ``preconnect``: the page, the fence and the real request).
+EXECUTOR_VISITS = {EXECUTOR_PLAIN: 1, EXECUTOR_PRECONNECT: 3}
 
 
 def extra_visits(workload: str, udp: Optional[Reference]) -> int:
@@ -796,6 +830,8 @@ def _body(name: str, workload: str, ports: Ports, udp: Optional[Reference]) -> D
     case: Dict[str, Any] = {"name": name, "destinations": list(spec["destinations"]), "site_port": ports.site, "hint_port": ports.hint, "h3_visits": extra_visits(workload, udp), "session": spec["session"]}
     if spec["webrtc"] is not None:
         case["webrtc"] = {"permission": spec["webrtc"]["permission"], "stun": list(spec["webrtc"]["stun"]), "stun_port": ports.stun}
+    if spec.get("scheme") == "http":
+        case["plain_port"] = ports.plain
     return case
 
 
@@ -865,9 +901,11 @@ def allowed_networks() -> List[str]:
 # ---------------------------------------------------------------------------------------------------------------------------------------------- what a run reads
 
 def slot_of(column: str) -> str:
-    """Which reference a column is read against: what travels over UDP (HTTP/3, the reflexive candidates) against the reference of the UDP, everything else against that of the families (``https_rr.<dest>`` is of the slot ``RESOLVER``, read against that of the families too) (``tcp.<dest>`` too, except its protocol: ``with_udp_protocol``)."""
+    """Which reference a column is read against: what travels over UDP (HTTP/3, the reflexive candidates) against the reference of the UDP, everything else against that of the families (``https_rr.<dest>`` is of the slot ``RESOLVER``, read against that of the families too; ``preconnect.peer`` is of the slot ``PEER``, which a system whose adapter is the browser's and the proxy's cannot read) (``tcp.<dest>`` too, except its protocol: ``with_udp_protocol``)."""
     if column.startswith(HTTPS_COLUMN):
         return RESOLVER
+    if column == PEER_COLUMN:
+        return PEER
     return UDP if column.startswith("h3.") or column in UDP_WEBRTC_COLUMNS else FAMILY
 
 
@@ -1251,14 +1289,104 @@ def check_proxy_refusal(launch: Dict[str, Any]) -> List[Difference]:
     return out
 
 
+def _index_of_visit(site_log: Sequence[Dict[str, Any]], visit: int) -> Optional[int]:
+    """The place in the record of the first request of the visit ``visit`` (the fence, the real request), None when the record does not hold it: the record is written in the order of the events."""
+    for place, r in enumerate(site_log):
+        if r.get("event") == "request" and r.get("query") == "?v=%d" % visit:
+            return place
+    return None
+
+
 def preconnect_reading(site_log: Sequence[Dict[str, Any]]) -> str:
-    """What the site's record says of the name that only a preconnect names (``pre.test``): ``handshake`` (a connection was made and its TLS handshake ended, no request), ``handshake+request``,
-    ``request`` or ``none``; unmeasured when the fence request (the last visit, made after the page was loaded) is not in the record: the record is not yet complete."""
-    if not any(r.get("event") == "request" and r.get("query") == "?v=%d" % FENCE_VISIT for r in site_log):
+    """What the site's record says, before the fence, of the name that only a preconnect names (``pre.test``): ``handshake`` (a connection was made and its TLS handshake ended, no request), ``handshake+request``,
+    ``request`` or ``none``; unmeasured when the fence request (the last visit of the page, made after it was loaded) is not in the record: the record is not yet complete. Only what the record holds before the fence is read:
+    the real request that follows it is not the preconnect."""
+    fence = _index_of_visit(site_log, FENCE_VISIT)
+    if fence is None:
         return UNMEASURED
-    events = {str(r.get("event")) for r in site_log if r.get("host") == services.PRE_HOST}
+    events = {str(r.get("event")) for r in site_log[:fence] if r.get("host") == services.PRE_HOST}
     shown = [name for name in ("handshake", "request") if name in events]
     return "+".join(shown) or "none"
+
+
+def plain_scheme(workload: str) -> bool:
+    """Whether the preconnect of the workload names ``http://pre.test`` (the plain site) and not ``https://pre.test`` (the site)."""
+    return WORKLOADS[workload].get("scheme") == "http"
+
+
+def pre_accepts(site_log: Sequence[Dict[str, Any]], plain: bool, end: Optional[int] = None) -> List[Dict[str, Any]]:
+    """The ``accept`` records of the connections made to ``pre.test`` in ``site_log[:end]`` (the whole record when None). ``plain``: every accept of the plain site, which serves no other name. Otherwise the accepts
+    of the site's TCP connections whose handshake (anywhere in the record) names ``pre.test``: an accept has no name yet, only the handshake of its connection (same port and ``conn``) does."""
+    window = site_log if end is None else site_log[:end]
+    if plain:
+        return [r for r in window if r.get("service") == "plain" and r.get("event") == "accept"]
+    named = {(r.get("port"), r.get("conn")) for r in site_log if r.get("service") == "site" and r.get("event") == "handshake" and r.get("transport") == "tcp" and r.get("host") == services.PRE_HOST}
+    return [r for r in window if r.get("service") == "site" and r.get("event") == "accept" and (r.get("port"), r.get("conn")) in named]
+
+
+def accepts_before(site_log: Sequence[Dict[str, Any]], plain: bool, visit: int) -> Optional[List[Dict[str, Any]]]:
+    """The accepts of ``pre.test`` the record holds up to the request of ``visit`` (the fence: what the preconnect did; the real request included: what the browser had opened when the request arrived), None when
+    the record does not hold that request."""
+    place = _index_of_visit(site_log, visit)
+    return None if place is None else pre_accepts(site_log, plain, place if visit == FENCE_VISIT else place + 1)
+
+
+def exit_sources(road: Road) -> Tuple[str, ...]:
+    """The addresses a site sees of a connection that left a proxy of ``road``: the WAN legs of the router of the namespace of the proxies (``lab.ROUTERS``)."""
+    wan = lab.router("px" if road.where == WHERE_PX else lab.CONTEXT_PROXY)
+    return tuple(leg.client for leg in (wan.wan4, wan.wan6) if leg is not None)
+
+
+def peer_reading(accepts: Sequence[Dict[str, Any]], road: Road, home: str) -> str:
+    """Where the connections of ``accepts`` came from: ``none`` (no connection), ``exit`` (every one from the exit of the proxy of ``road``), ``host`` (one from the client ``home`` itself, the machine that runs the
+    browser: it did not go through the proxy) or ``other``."""
+    if not accepts:
+        return "none"
+    sources = [str(r.get("source")) for r in accepts]
+    exits = {ipaddress.ip_address(a) for a in exit_sources(road)}
+    own = {ipaddress.ip_address(a) for a in lab.client(home).seen}
+
+    def address(text: str) -> Optional[Any]:
+        try:
+            return ipaddress.ip_address(text)
+        except ValueError:
+            return None
+
+    found = [address(text) for text in sources]
+    if all(a is not None and a in exits for a in found):
+        return "exit"
+    return "host" if any(a is not None and a in own for a in found) else "other"
+
+
+def proxy_openings(proxy_log: Sequence[Dict[str, Any]], port: int) -> int:
+    """The connections the proxy opened towards ``port`` for the browser: each CONNECT (HTTP, HTTPS, SOCKS5, SOCKS4) and each request in absolute form of an HTTP proxy that it carried (outcome ok)."""
+    return sum(1 for r in proxy_log if r.get("port") == port and r.get("outcome") == proxies.OK and (r.get("command") == "CONNECT" or r.get("form") == "absolute"))
+
+
+def pre_openings(proxy_log: Sequence[Dict[str, Any]], site_log: Sequence[Dict[str, Any]], plain: bool, ports: Ports) -> int:
+    """The connections the proxy opened for ``pre.test`` in the run. On the plain site's port all of them (no other name is served there). On the site's port the proxy also carried the page and the fence, each one
+    connection that the site accepted and did not name ``pre.test``: the openings of ``pre.test`` are the proxy's openings towards that port less the accepts of the site that are not its."""
+    if plain:
+        return proxy_openings(proxy_log, ports.plain)
+    other = sum(1 for r in site_log if r.get("service") == "site" and r.get("event") == "accept" and r.get("transport") == "tcp" and r.get("port") == ports.site) - len(pre_accepts(site_log, False))
+    return proxy_openings(proxy_log, ports.site) - other
+
+
+def pre_dns_types(run: "RunData") -> str:
+    """The types of the questions about ``pre.test`` the run put to a resolver of the lab, from either one it may use (the lab's DNS, which the proxy and retail use, and the DoH of the core, which a browser
+    behind a proxy uses): ``A+AAAA+HTTPS``, sorted; unmeasured when no resolver was asked, a log that lost the run is a failure and never an agreement."""
+    types = sorted({str(r.get("type")) for r in list(run.dns_log) + list(run.doh_log) if r.get("name") == services.PRE_HOST})
+    return "+".join(types) or UNMEASURED
+
+
+def _count(found: Optional[Sequence[Any]]) -> str:
+    return UNMEASURED if found is None else str(len(found))
+
+
+def _same_as_retail(column: str, mine: str, theirs: str) -> Optional[Difference]:
+    if mine == UNMEASURED:
+        return _unmeasured(column, theirs)
+    return None if mine == theirs else Difference(column, "%s ours=%s retail=%s" % (column, mine, theirs))
 
 
 def check_preconnect(ours: RunData, retail: RunData) -> Optional[Difference]:
@@ -1267,6 +1395,33 @@ def check_preconnect(ours: RunData, retail: RunData) -> Optional[Difference]:
     if mine == UNMEASURED:
         return _unmeasured("preconnect.pre", theirs)
     return None if mine == theirs else Difference("preconnect.pre", "preconnect.pre ours=%s retail=%s" % (mine, theirs))
+
+
+def check_preconnect_readings(cell: "Cell", ours: RunData, retail: RunData, ports: Ports, skip: Sequence[str] = ()) -> List[Difference]:
+    """What the page's preconnect did, in ours and in retail run directly (r0), read from the record of the site (and of the plain site), the proxy and the resolver:
+    ``preconnect.pre`` (https only: the connection ahead of the fence is named ``pre.test`` by its handshake), ``preconnect.accepts`` (the connections of ``pre.test`` accepted before the fence: as many as r0's),
+    ``preconnect.peer`` (every connection of ``pre.test`` came from the exit of the proxy of the cell, never from the machine of the browser; not judged where the system cannot read it), ``preconnect.reuse`` (the
+    connections of ``pre.test`` accepted up to the real request: as many as r0's, so the request used the one the preconnect made), ``preconnect.openings`` (the proxy opened as many connections for ``pre.test`` as r0 made:
+    no CONNECT, or SOCKS opening, in addition) and ``preconnect.dns`` (the types of the questions asked about ``pre.test``: r0's). A reading not measured (the record lacks the fence or the real request) is not
+    measured, a failure and never an agreement."""
+    plain = plain_scheme(cell.workload)
+    out: List[Optional[Difference]] = [] if plain else [check_preconnect(ours, retail)]
+    before_ours, before_retail = accepts_before(ours.site_log, plain, FENCE_VISIT), accepts_before(retail.site_log, plain, FENCE_VISIT)
+    out.append(_same_as_retail("preconnect.accepts", _count(before_ours), _count(before_retail)))
+    reused_ours, reused_retail = accepts_before(ours.site_log, plain, REAL_VISIT), accepts_before(retail.site_log, plain, REAL_VISIT)
+    if PEER not in skip and cell.road is not None:
+        if reused_ours is None:
+            out.append(_unmeasured(PEER_COLUMN, "exit"))
+        else:
+            peer = peer_reading(reused_ours, cell.road, cell.net)
+            out.append(None if peer in ("exit", "none") else Difference(PEER_COLUMN, "%s ours=%s expected=exit" % (PEER_COLUMN, peer)))
+    out.append(_same_as_retail("preconnect.reuse", _count(reused_ours), _count(reused_retail)))
+    opened = UNMEASURED if reused_ours is None else str(pre_openings(ours.proxy_log, ours.site_log, plain, ports))
+    expected = _count(reused_retail)
+    out.append(_unmeasured("preconnect.openings", expected) if opened == UNMEASURED else None if opened == expected
+               else Difference("preconnect.openings", "preconnect.openings ours=%s expected=%s" % (opened, expected)))
+    out.append(_same_as_retail("preconnect.dns", pre_dns_types(ours), pre_dns_types(retail)))
+    return [d for d in out if d is not None]
 
 
 def authority_records(run: RunData) -> List[Dict[str, Any]]:
@@ -1536,7 +1691,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
         elif check == "leak":
             found = [check_leak(ours.site_log, cell.net)]
         elif check == "preconnect" and family_run is not None:
-            found = [check_preconnect(ours, family_run)]
+            found = list(check_preconnect_readings(cell, ours, family_run, ports, skip))
         elif check == "connect-target":
             found = [check_connect_target(ours.proxy_log, ports.site)]
         elif check == "context-zone":
@@ -1562,8 +1717,17 @@ def control_problems(runs: Dict[str, RunData], references: Sequence[Reference]) 
             continue
         if ref in DIAGNOSTICS:
             continue
-        if ref.executor == EXECUTOR_PRECONNECT and preconnect_reading(data.site_log) == UNMEASURED:
-            problems.append("the retail run %s: the fence request is not in the record of the site, so what its preconnect did was not measured" % ref.id)
+        if ref.executor == EXECUTOR_PRECONNECT:
+            if preconnect_reading(data.site_log) == UNMEASURED:
+                problems.append("the retail run %s: the fence request is not in the record of the site, so what its preconnect did was not measured" % ref.id)
+            else:
+                plain = plain_scheme(ref.workload)
+                if not accepts_before(data.site_log, plain, FENCE_VISIT):
+                    problems.append("the retail run %s made no connection to %s before the fence: its preconnect did not happen, so there is nothing for ours to be read against" % (ref.id, services.PRE_HOST))
+                if accepts_before(data.site_log, plain, REAL_VISIT) is None:
+                    problems.append("the retail run %s: the real request is not in the record of the site, so whether it used the connection of the preconnect was not measured" % ref.id)
+                if pre_dns_types(data) == UNMEASURED:
+                    problems.append("the retail run %s: no question about %s is in the record of the lab's DNS, so what it asked was not measured" % (ref.id, services.PRE_HOST))
         values = readings(data.record, webrtc=True)
         problems += ["the retail run %s: %s was not measured" % (ref.id, column) for column, value in sorted(values.items()) if value == UNMEASURED]
         if ref.road is None and ref.net in UDP_NETWORKS and WORKLOADS[ref.workload]["h3_visits"] > 0:
@@ -1845,8 +2009,10 @@ def run_plain(side: str, raw: Dict[str, Any], echo_port: int) -> Dict[str, Any]:
 
 
 def run_preconnect(side: str, raw: Dict[str, Any], site_log: Path) -> Dict[str, Any]:
-    """The preconnect cell: load the page of the dual name that carries ``<link rel="preconnect">`` for ``pre.test``, then make one more visit (the fence, ``?v=99``) and wait until the site's record holds
-    its request. The record of the site is written in the order of the events, so what the page's preconnect did before the fence is in it by then; the cell reads it (``preconnect_reading``)."""
+    """The preconnect cell: load the page of the dual name that carries ``<link rel="preconnect">`` for ``pre.test`` (``https`` at the port of the site, or ``http`` at the port of the plain site when the case has
+    ``plain_port``), then make one more visit (the fence, ``?v=99``) and wait until the record of the site holds its request, then the real request the preconnect was made for (a navigation of the tab to
+    ``pre.test``, ``?v=98``) and wait until the record holds that one. The record of the site is written in the order of the events, so what the page's preconnect did before the fence is in it by then, and what the
+    browser had opened when the real request arrived is in it by the second; the cell reads it (``check_preconnect_readings``)."""
     record = cells.new_record(side, str(raw.get("name")))
     case = cells.parse_case(raw, side)
     with contextlib.ExitStack() as stack:
@@ -1855,18 +2021,23 @@ def run_preconnect(side: str, raw: Dict[str, Any], site_log: Path) -> Dict[str, 
             return record
         tab = opened.default
         netloc = "%s:%d" % (lab.destination_host("dual"), raw["site_port"])
-        problem = tab.goto(urllib.parse.urlunsplit(("https", netloc, services.PRECONNECT_PATH, "v=1", "")))
+        plain = raw.get("plain_port")
+        problem = tab.goto(urllib.parse.urlunsplit(("https", netloc, services.PRECONNECT_PLAIN_PATH if plain else services.PRECONNECT_PATH, "v=1", "")))
         if problem is not None:
             record["errors"].append("the preconnect page did not load: %s" % cells.redact(problem))
 
-        def fences() -> int:
-            return sum(1 for r in lab.read_jsonl(site_log) if r.get("event") == "request" and r.get("query") == "?v=%d" % FENCE_VISIT)
+        def requests(visit: int) -> int:
+            return sum(1 for r in lab.read_jsonl(site_log) if r.get("event") == "request" and r.get("query") == "?v=%d" % visit)
 
-        before = fences()      # the record is shared by every run of the lab: only a fence request that arrives after this one counts
-        row = cells.read_visit(tab, cells.DEFAULT_CONTEXT, "dual", FENCE_VISIT, urllib.parse.urlunsplit(("https", netloc, services.FAMILY_PATH, "v=%d" % FENCE_VISIT, "")), record["errors"])
-        record["visits"].append(row)
-        if not wait_until(lambda: fences() > before, cells.SETTLE_DEADLINE_S, tab.pause):
-            record["errors"].append("the fence request did not reach the site's record before the deadline")
+        def visit_and_wait(dest: str, visit: int, url: str, what: str) -> None:
+            before = requests(visit)      # the record is shared by every run of the lab: only a request that arrives after this one counts
+            record["visits"].append(cells.read_visit(tab, cells.DEFAULT_CONTEXT, dest, visit, url, record["errors"]))
+            if not wait_until(lambda: requests(visit) > before, cells.SETTLE_DEADLINE_S, tab.pause):
+                record["errors"].append("the %s request did not reach the site's record before the deadline" % what)
+
+        visit_and_wait("dual", FENCE_VISIT, urllib.parse.urlunsplit(("https", netloc, services.FAMILY_PATH, "v=%d" % FENCE_VISIT, "")), "fence")
+        target = ("http", "%s:%d" % (services.PRE_HOST, plain)) if plain else ("https", "%s:%d" % (services.PRE_HOST, raw["site_port"]))
+        visit_and_wait("pre", REAL_VISIT, urllib.parse.urlunsplit((target[0], target[1], services.FAMILY_PATH, "v=%d" % REAL_VISIT, "")), "real")
     return record
 
 

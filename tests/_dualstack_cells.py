@@ -110,7 +110,7 @@ RETAIL_RESTORED_PREFS = {"network.captive-portal-service.enabled": True, "networ
 #: The environment variables of the core's process that a case puts in (names from the core, ``REQUESTS_CA_BUNDLE`` is the one of ``requests``).
 CA_BUNDLE_VARIABLE = "REQUESTS_CA_BUNDLE"
 
-CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log")
+CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log")
 WEBRTC_KEYS = ("permission", "stun", "stun_port")
 CONTEXT_KEYS = ("name", "road", "destinations")
 ROAD_KEYS = ("kind", "host", "port", "user", "password")
@@ -218,6 +218,8 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
         out["site_port"] = _number("site_port", case.get("site_port"))
     if HINT_DESTINATION in used:
         out["hint_port"] = _number("hint_port", case.get("hint_port"))
+    if "plain_port" in case:      # the preconnect cell over plain http: the port of the lab's plain site, where ``pre.test`` is served
+        out["plain_port"] = _number("plain_port", case["plain_port"])
     if "h3_visits" in case:
         out["h3_visits"] = _number("h3_visits", case["h3_visits"], 0)
     if "quic_road" in case:
