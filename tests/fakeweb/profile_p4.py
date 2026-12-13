@@ -16,6 +16,7 @@ must count every request that stock counts. Which steps those are is declared in
 from __future__ import annotations
 
 import os
+import pathlib
 import re
 import tempfile
 import contextlib
@@ -671,7 +672,8 @@ def synthesize_stock(candidate, not_idle_steps):
 
 def verdict(candidate, stock, not_idle_steps):
     """Returns (fails, broken). fails: (round, step, field, stock value, candidate value) where the candidate differs from
-    stock Firefox. broken: where stock is not what pages.json declares (a step failed, or idle is not as declared)."""
+    stock Firefox. broken: where stock is not what pages.json declares (a step failed, or idle is not as declared). The comparison
+    alone: `judge` is what both programs call."""
     stock_by = {(s["round"], s["n"]): s for s in stock}
     fails, broken = [], []
     for c in candidate:
@@ -690,3 +692,110 @@ def verdict(candidate, stock, not_idle_steps):
             broken.append((s["round"], s["n"], "idle", "idle=%s, declared %s" % (
                 s["idle"], "not idle" if s["n"] in not_idle_steps else "idle")))
     return fails, broken
+
+
+# The one exception to "stock is what pages.json declares" ------------------------------------------------------------------
+# The stock client reports `networkidle` when no request has been open for a while. On a step declared idle it sometimes does not,
+# although nothing is open and nothing has happened for many seconds (run 49135577921, step 13: 217 events, no request open, 9.7 s of
+# silence before the limit): the client lost the event, which is a fault of the control and not of ours.
+
+#: How long the stock client waits with no request in flight before it reports `networkidle`: read from the client's own driver,
+#: `_startNetworkIdleTimer` of the frame (playwright 1.61.0: `playwright/driver/package/lib/coreBundle.js`, the `setTimeout(..., 500)` of
+#: that method; in the sources `packages/playwright-core/src/server/frames.ts`). Never a number of ours.
+_QUIET_TIMER = re.compile(r"_startNetworkIdleTimer\(\)\s*\{.{0,600}?setTimeout\(.{0,300}?\}\s*,\s*(\d+)\s*\)", re.S)
+
+
+def read_stock_idle_quiet_s(driver_root=None):
+    """The seconds the stock client waits, with no request open, before `networkidle`, read from the installed playwright package
+    (`driver_root`, default the `driver` folder of the package); None when it cannot be read. A None turns the exception off."""
+    try:
+        if driver_root is None:
+            import importlib.util
+            spec = importlib.util.find_spec("playwright")
+            driver_root = pathlib.Path(spec.origin).parent / "driver"
+        found = set()
+        for path in sorted(pathlib.Path(driver_root).rglob("*.js")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if "_startNetworkIdleTimer" in text:
+                found.update(int(m.group(1)) for m in _QUIET_TIMER.finditer(text))
+        return found.pop() / 1000.0 if len(found) == 1 else None
+    except Exception:
+        return None
+
+
+def _number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _lost_networkidle(s, stock, evidence, quiet_s, not_idle_steps):
+    """(row, why): `row` when the step of `s` (a round of stock that was busy) is a lost `networkidle` event, else None and what is
+    missing. All must hold: the step is declared idle; stock has at least one other round on it and every other round idled; the evidence of this round exists
+    and is whole; no request of the stock client was open at the limit; no event of the client in the last `quiet_s` seconds before it."""
+    r, n = s["round"], s["n"]
+    if n in not_idle_steps:
+        return None, "the step is declared not idle"
+    if not _number(quiet_s) or quiet_s <= 0:
+        return None, "how long the client waits for networkidle is not known"
+    other_rounds = [o for o in stock if o["n"] == n and o["round"] != r]
+    if not other_rounds:
+        return None, "stock has no other round on this step to show that it idles"
+    busy = sorted(o["round"] for o in other_rounds if o.get("idle") is not True)
+    if busy:
+        return None, "stock was not idle on this step in round %s too" % ", ".join(map(str, busy))
+    try:
+        found = [e for e in (evidence or {}).get("stock") or [] if (e["round"], e["n"]) == (r, n)]
+        if not found:
+            return None, "no evidence for the round"
+        step, events = found[0]["step"], found[0]["client"]
+        lo, limit, in_flight = step["m_step_start"], step["m_idle_end"], step["in_flight_at_idle_end"]
+        if not (_number(lo) and _number(limit) and lo <= limit) or not isinstance(in_flight, list):
+            return None, "the clock or the record is not whole"
+        if not isinstance(events, list) or not events:
+            return None, "no client events recorded"
+        clock = [e["m"] for e in events]
+        if not all(_number(m) for m in clock):
+            return None, "an event has no clock"
+        if not isinstance(s.get("open_at_idle_end"), list):
+            return None, "the record of the open requests is missing"
+        open_requests = len(in_flight) + len(s["open_at_idle_end"])
+        silence = limit - max(clock)
+    except (KeyError, TypeError, AttributeError):
+        return None, "the evidence is not whole"
+    if open_requests:
+        return None, "%d request(s) open at the limit" % open_requests
+    if silence < quiet_s:
+        return None, "a client event %.3f s before the limit (the client waits %g s)" % (silence, quiet_s)
+    return {"round": r, "n": n, "events": len(events), "open_requests": 0, "silence_s": round(silence, 3), "quiet_s": quiet_s}, ""
+
+
+def lost_line(row):
+    """The line both programs print for a round in which stock lost its networkidle event."""
+    return ("stock lost its networkidle event: step %d round %d, %d events, %d open requests, %.1f s of silence "
+            "(the client waits %g s); not a difference of ours" % (
+                row["n"], row["round"], row["events"], row["open_requests"], row["silence_s"], row["quiet_s"]))
+
+
+def judge(candidate, stock, not_idle_steps, evidence=None, quiet_s=None):
+    """The verdict of the walks, the one `scripts/run_fakeweb.py` and `scripts/fakeweb_p4_report.py` both call. Returns a dict:
+    `fails` and `broken_control` as `verdict` gives them; `ours_off_declared`: (round, step, declared idle, ours idle) wherever OUR
+    browser is not in the state pages.json declares, in every round, also where stock is as ours; `stock_lost_idle`: the rounds
+    in which stock lost its networkidle event (not red; see `_lost_networkidle`), whose broken control and whose "ours idle, stock
+    busy" are dropped, nothing else of them. `evidence` is the report's (side: [{round, n, step, client}]); `quiet_s` how long the
+    stock client waits (`read_stock_idle_quiet_s`)."""
+    fails, broken = verdict(candidate, stock, not_idle_steps)
+    stock_by = {(s["round"], s["n"]): s for s in stock}
+    kept, lost = [], []
+    for row in broken:
+        r, n, field, err = row
+        if field == "idle":
+            found, why = _lost_networkidle(stock_by[(r, n)], stock, evidence, quiet_s, not_idle_steps)
+            if found:
+                lost.append(found)
+                continue
+            row = (r, n, field, "%s (not a lost networkidle event: %s)" % (err, why))
+        kept.append(row)
+    lost_keys = {(row["round"], row["n"]) for row in lost}
+    fails = [f for f in fails if not (f[:3] in {(r, n, "idle") for r, n in lost_keys} and f[3] is False and f[4] is True)]
+    off = [(c["round"], c["n"], c["n"] not in not_idle_steps, c.get("idle")) for c in candidate
+           if c.get("idle") is not (c["n"] not in not_idle_steps)]
+    return {"fails": fails, "broken_control": kept, "ours_off_declared": off, "stock_lost_idle": lost}
