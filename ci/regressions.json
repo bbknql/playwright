@@ -255,6 +255,7 @@
  {
   "test": "tests/test_dualstack_services.py::test_the_dns_keeps_answering_over_udp_after_a_client_that_left_before_the_answer",
   "os": [
+   "linux",
    "windows"
   ],
   "defect": "on Windows the ICMP port unreachable of an answer sent to a client that had closed its socket made the next recvfrom of the lab's DNS raise ConnectionResetError, and the UDP loop returned on any OSError: the DNS answered nothing over UDP again, so the proxies and retail resolved no name for the rest of the part (run 49061443448, windows.3); the loop now goes on after that error",
