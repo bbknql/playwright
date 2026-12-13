@@ -1818,9 +1818,10 @@ def test_the_host_relation_is_read_against_the_reference_of_the_families_and_the
 
 
 def test_the_exits_with_only_ipv6_declare_what_run_48654348789_read_and_name_the_line_that_closes_them():
-    """Behind a SOCKS5 proxy whose exit has only IPv6 the DoH bootstrap of the core (one IPv4 address, prefs.py) is out of reach: nothing resolves, whatever the UDP mode. A machine declared with a private IPv4
-    address has two host candidates more than a retail home that has only IPv6, on every proxy road with such an exit."""
-    bootstrap = "74: il bootstrap del DoH segue le famiglie dell'uscita (oggi solo IPv4, core prefs.py:468)"
+    """Behind a SOCKS5 proxy whose exit has only IPv6 the DoH bootstrap of the core (one IPv4 address, prefs.py) is out of reach: nothing resolves, whatever the UDP mode. From the engine 74 the browser resolves
+    the name itself behind an HTTP or an HTTPS proxy too, so the same bootstrap leaves nothing resolved there (run 49061443448, part 5 of 8). A machine declared with a private IPv4 address has two host
+    candidates more than a retail home that has only IPv6, on every proxy road with such an exit."""
+    bootstrap = "75: il bootstrap del DoH segue le famiglie dell'uscita (oggi solo IPv4, core prefs.py:468)"
     host = "74: da assegnare (macchina dichiarata con IPv4 privato anche con uscita solo IPv6)"
     declared: Dict[str, Dict[str, str]] = {}
     for e in m.read_known()["differences"]:
@@ -1833,8 +1834,11 @@ def test_the_exits_with_only_ipv6_declare_what_run_48654348789_read_and_name_the
         if cell == "proxy-socks5-both-v6":      # run 48691380194, part 8 (webrtc.stun): ours does not resolve the STUN name, so its one srflx6 is answered by the literal only, retail's two by the literal and the name
             wanted["webrtc.reflexive -rel:srflx/6/udp/matches_host=False -srflx/udp/6/public"] = bootstrap
         assert declared[cell] == wanted, cell
-    for cell in ("proxy-http-v6", "proxy-https-v6"):
-        assert declared[cell] == {"webrtc.host +host/tcp/-/mdns +host/udp/-/mdns": host}, cell
+    for cell in ("proxy-http-v6", "proxy-https-v6"):      # an HTTP or an HTTPS proxy carries no datagram: retail reads no destination over HTTP/3 there
+        wanted = {"tcp.dual ours=error retail=ok/6/h2": bootstrap, "tcp.h3hint ours=error retail=ok/6": bootstrap, "tcp.v6only ours=error retail=ok/6/h2": bootstrap,
+                  "webrtc.host +host/tcp/-/mdns +host/udp/-/mdns": host}
+        wanted.update({"h3.%s ours=n/a retail=no-h3" % dest: bootstrap for dest in ("dual", "h3hint", "v6only")})
+        assert declared[cell] == wanted, cell
     alt_svc = "75: E5 (record HTTPS dietro SOCKS4)"
     assert declared["proxy-socks5-extra-v4"] == {"doh.types ours=A+AAAA expected=A": "74: E4"}      # run 48726788097: the HTTPS record is asked behind every SOCKS5 road, so only the SOCKS4 cells keep the difference
     for cell, sigs in declared.items():

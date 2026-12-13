@@ -8,8 +8,9 @@ build, driven by Marionette alone, no Playwright), one browser at a time, the re
 WHAT IS READ, in the same way on both (standard APIs of the page, nothing of the client):
 
 (a) The state of the page, before and after it takes 100 responses of 1 MiB and the client holds their bodies. A first page has no subresource. In it ``navigator.storage.estimate()`` gives
-    ``usage`` and ``quota``; a cacheable resource (``/cached.bin``, 64 KiB, ``Cache-Control: max-age=3600``) is fetched once to fill the cache and then ``CACHE_HITS`` (5) more times, each of
-    them a hit, and the Resource Timing entry of each hit says ``transferSize``, ``encodedBodySize``, ``decodedBodySize``, which phases last zero (redirect, domain lookup, connect, request to
+    ``usage`` and ``quota``; a cacheable resource (``/cached.bin``, 64 KiB, ``Cache-Control: max-age=3600``) is fetched once to fill the cache and then, once the start-up work of the new
+    profile has ended in that browser (WHEN THE HITS BEFORE THE BODIES ARE READ, below), ``CACHE_HITS`` (5) more times, each of them a hit, and the Resource Timing entry
+    of each hit says ``transferSize``, ``encodedBodySize``, ``decodedBodySize``, which phases last zero (redirect, domain lookup, connect, request to
     response) and how long the hit took (``responseEnd - startTime``). Then, in the same tab, the page fetches 100 responses of 1 MiB (bytes from a fixed seed, so that no compression helps;
     ``Cache-Control: no-store``) and consumes each body, and stays open (the client holds the bodies); then ``estimate()`` and ``CACHE_HITS`` more fetches of ``/cached.bin`` are read again.
     Verdict:
@@ -33,12 +34,35 @@ WHAT IS READ, in the same way on both (standard APIs of the page, nothing of the
     number of this file is a duration (``tests/_e2e_clocks.py``: ``bound`` is an upper limit that is a constant, a name that says it is one, or a sum with a constant; ``x_retail + spread_x`` is none of
     them). Also each LARGE load has 100 entries of ``encodedBodySize`` 1 MiB and each SMALL one 100 entries, on both.
 
+WHEN THE HITS BEFORE THE BODIES ARE READ. Both browsers start on a new profile, and in its first seconds Firefox 159 does start-up work on the main thread of the parent process: the startup
+bundle of Remote Settings, the sync of each collection that a new profile has empty and that is not in the bundle, and the first update of Nimbus' recipes. The main thread of the parent is the
+one that answers a cache hit (``nsHttpChannel::OnStopRequest`` sets the end of the cache read, nsHttpChannel.cpp:10269), so a hit that falls inside that work waits for it, in whichever browser
+happens to take it. Read during it, the hits compared two states that differ by chance, not ours with retail. So the hits before the bodies are read after the promises of that work have
+settled, in chrome scope through Marionette, the same script on both (``STARTUP_JS``); each of them settles also when the sync fails (no network, a DNS trap), so the wait never hangs, and a
+promise that does not settle within ``DEADLINE_S`` is named in a red message. All line numbers are of Mozilla's tag FIREFOX_159_0_RELEASE. The promises, with their source:
+
+    * ``BrowserInitState.startupIdleTaskPromise``: BrowserGlue.sys.mjs:153 makes it, and the last of the start-up idle tasks resolves it after it notifies ``browser-startup-idle-tasks-finished``
+      (BrowserGlue.sys.mjs:1210-1219).
+    * ``RemoteSettings._ongoingExtractBundlePromise``: the import of the startup bundle (remote-settings.sys.mjs:258-338); it is kept and awaited by every later caller (:263-265), and a bundle
+      that cannot be downloaded settles it with ``[]`` (:274-281).
+    * ``RemoteSettings(name).get()`` for each collection of ``STARTUP_COLLECTIONS``: the consumers ask for them in this way, with no options (RemoteSettingsCrashPull.sys.mjs:68-71,
+      WindowsMediaFoundationCDMOriginsListService.sys.mjs:83-89, BreachAlertsData.sys.mjs:69-75, MessagingSystemAllowlists.sys.mjs:124-126), and ``RemoteSettings(name)`` returns the client that
+      already exists (remote-settings.sys.mjs:166-181), so the test's call is the consumer's call on the same client. On an empty collection ``get()`` makes one import promise (the dump, then
+      the startup bundle, then ``sync()`` when the collection is not in it: RemoteSettingsClient.sys.mjs:479-516, :493, :499); a ``get()`` that comes while it runs awaits the same promise, and
+      every ``get()`` deletes it in ``finally`` whether it resolved or failed (:548-566); a failure falls back to the dump or to ``[]`` (:571-600). The test's ``get()`` therefore adds no sync
+      while the consumer's runs, reads the local data when it has ended, and does the consumer's own sync when the consumer has not asked yet.
+    * ``ExperimentAPI.init()`` then ``ExperimentAPI._rsLoader.finishedUpdating()``: ``init()`` chains on the init in flight (ExperimentAPI.sys.mjs:257-265), which Normandy starts at start-up
+      (Normandy.sys.mjs:80), and the init catches the errors of the first update of the recipes (:322-327); ``finishedUpdating()`` (RemoteSettingsExperimentLoader.sys.mjs:1044-1049) is resolved
+      by ``updateRecipes`` in ``finally`` (:410-466, :463), so an update still in flight is awaited too.
+
+The reading itself does not change: the same 5 hits, the same fields, the same limit (retail's median plus retail's own range), and the hits after the bodies and (b) are read as before.
+
 A retail that cannot be driven, or that does not give the reading the verdict needs of a reference (it stored ``/cached.bin`` twice, its ``estimate()`` moved by itself, a load with no 100
 entries), is BROKEN CONTROL: red, and the message says it is no finding about ours. A red message prints both records whole. The records of the two browsers, with every raw time, are kept in
 ``$RUNNER_TEMP/invpw-evidence/<name of the test>.json`` (the folder every e2e job uploads), whatever the result: they are what decides the question of the time of the main process.
 
-No fixed pause is in the file: the waits are conditions with a deadline (``tests/_waits.py``) on the promise of a fetch and on the ``load`` event of a page. The browser windows are not sized to one
-another: nothing here depends on layout.
+No fixed pause is in the file: the waits are conditions with a deadline (``tests/_waits.py``) on the promise of a fetch, on the ``load`` event of a page and on the promises of the start-up
+work of the profile. The browser windows are not sized to one another: nothing here depends on layout.
 """
 from __future__ import annotations
 
@@ -58,7 +82,7 @@ import pytest
 from _retail_reference import Driver, PlaywrightDriver, RetailDriver, RetailSession, retail_executable
 from _servers import LocalServer
 from _stock_twin import MARIONETTE_ARGS, BrokenControl, Chrome, both
-from _waits import wait_until
+from _waits import wait_until, watch
 from _watchdog_log import EVIDENCE_FOLDER
 from _window_origin import CASES, DEADLINE_S, launch_case
 
@@ -118,6 +142,37 @@ LOAD_JS = """(() => {
   return {load: nav.loadEventStart, count: res.length, sizes: [...new Set(res.map(e => e.encodedBodySize))].sort((a, b) => a - b),
           durations: res.map(e => e.responseEnd - e.responseStart)};
 })()"""
+
+#: (a): the collections of Remote Settings that a new profile of Firefox 159 has empty and that a consumer of the browser reads at start-up with ``get()`` and no options (module docstring,
+#: WHEN THE HITS BEFORE THE BODIES ARE READ). ``mfcdm-origins-list`` is added in chrome scope when the build has ``AppConstants.MOZ_WMF_CDM`` (its consumer exists only there).
+STARTUP_COLLECTIONS = ("crash-reports-ondemand", "fxmonitor-breaches", "ms-action-allowlists")
+
+#: (a): chrome scope, the same script on both browsers. The first call starts watching the promises of the start-up work of the profile and keeps them on the chrome window of the
+#: Marionette session (never a page's); every call returns which are still pending and how the others settled. Calling it again is harmless: the promises are Firefox's own.
+STARTUP_JS = """
+const [collections] = arguments;
+if (!window.__startupWork) {
+  const work = window.__startupWork = {pending: [], settled: {}};
+  const watch = (name, promise) => {
+    work.pending.push(name);
+    Promise.resolve(promise).then(() => "resolved", e => "rejected: " + e).then(how => {
+      work.pending.splice(work.pending.indexOf(name), 1);
+      work.settled[name] = how;
+    });
+  };
+  const {AppConstants} = ChromeUtils.importESModule("resource://gre/modules/AppConstants.sys.mjs");
+  const {BrowserInitState} = ChromeUtils.importESModule("moz-src:///browser/components/BrowserGlue.sys.mjs");
+  const {RemoteSettings} = ChromeUtils.importESModule("resource://services-settings/remote-settings.sys.mjs");
+  const {ExperimentAPI} = ChromeUtils.importESModule("resource://nimbus/ExperimentAPI.sys.mjs");
+  watch("BrowserInitState.startupIdleTaskPromise", BrowserInitState.startupIdleTaskPromise);
+  watch("RemoteSettings._ongoingExtractBundlePromise", RemoteSettings._ongoingExtractBundlePromise);
+  for (const name of AppConstants.MOZ_WMF_CDM ? [...collections, "mfcdm-origins-list"] : collections) {
+    watch(`RemoteSettings("${name}").get()`, RemoteSettings(name).get());
+  }
+  watch("ExperimentAPI.init(), then _rsLoader.finishedUpdating()", ExperimentAPI.init().then(() => ExperimentAPI._rsLoader.finishedUpdating()));
+}
+return JSON.stringify(window.__startupWork);
+"""
 
 _LETTERS = bytes(97 + value % 26 for value in range(256))
 
@@ -269,12 +324,24 @@ def _hits(driver: Driver, first: int) -> List[Dict[str, Any]]:
     return out
 
 
+def _startup_work(driver: Driver) -> Dict[str, Any]:
+    """(a): until the start-up work of the new profile has ended in this browser (module docstring, WHEN THE HITS BEFORE THE BODIES ARE READ), read in chrome scope through Marionette on
+    both browsers; the record says how each promise settled. Red when one never settles within ``DEADLINE_S``, naming it (on retail ``_twin`` makes it BROKEN CONTROL)."""
+    seen = watch(lambda: driver.chrome.script(STARTUP_JS, (list(STARTUP_COLLECTIONS),)), lambda work: not work["pending"], DEADLINE_S, lambda: driver.wait_for_timeout(100))
+    last = seen.history[-1][1]
+    if not seen.ok:
+        raise AssertionError("the start-up work of the new profile did not end within %d s on %s: still pending %s; settled %s"
+                             % (DEADLINE_S, driver.kind, last["pending"], last["settled"]))
+    return {"settled": last["settled"], "took_s": seen.took}
+
+
 def _held(site: _Site, driver: Driver) -> Dict[str, Any]:
     """(a): in one page, ``estimate()`` and ``CACHE_HITS`` hits of ``/cached.bin`` before and after 100 responses of 1 MiB, and what the server and the page counted."""
     asked = site.seen("cached.bin")
     driver.goto(site.url("/page-a"))
     before = _settle(driver, "window.probe.estimate()", "storage.estimate() before the bodies")
     _settle(driver, "window.probe.fetchOne(%s)" % json.dumps(CACHED), "the first fetch of %s" % CACHED)      # fills the cache: no hit
+    startup_work = _startup_work(driver)       # the hits before the bodies are read once the start-up work of the new profile has ended (module docstring)
     hits_before = _hits(driver, 2)
     requests_before = site.seen("cached.bin") - asked
     served = site.seen("body")
@@ -282,7 +349,8 @@ def _held(site: _Site, driver: Driver) -> Dict[str, Any]:
     served = site.seen("body") - served
     after = _settle(driver, "window.probe.estimate()", "storage.estimate() after the bodies")
     hits_after = _hits(driver, 2 + CACHE_HITS)
-    return {"estimate": {"before": before, "after": after},
+    return {"startup_work": startup_work,
+            "estimate": {"before": before, "after": after},
             "cache_hit": {"before": hits_before, "after": hits_after},
             "cached_requests": {"before": requests_before, "after": site.seen("cached.bin") - asked},
             "bodies": {"asked": BODIES, "served": served, "received": received}}
