@@ -1278,11 +1278,13 @@ def test_under_the_seal_of_the_candidate_74_every_cell_on_linux_launches_with_th
 
     monkeypatch.setattr(constants, "CONTRACT_N", 0)
     plain = next(c for c in m.cells_catalogue() if not c.exit_stun)
+    monkeypatch.setattr(m, "system_name", lambda: "linux")
     sealed_tag(monkeypatch, "firefox-73")
-    assert m.build_case(plain, fake_ports(), "ca.pem", "geoip.mmdb", platform="linux")["udp_stun"] == cells.exit_stun_servers(fake_ports().stun, ipv6=False)
+    assert m.build_case(plain, fake_ports(), "ca.pem", "geoip.mmdb").get("udp_stun") == cells.exit_stun_servers(fake_ports().stun)[:1]
     sealed_tag(monkeypatch, "firefox-74-candidate")
-    assert m.build_case(plain, fake_ports(), "ca.pem", "geoip.mmdb", platform="linux")["udp_stun"] == cells.exit_stun_servers(fake_ports().stun)
-    assert "udp_stun" not in m.build_case(plain, fake_ports(), "ca.pem", "geoip.mmdb", platform="windows")
+    assert m.build_case(plain, fake_ports(), "ca.pem", "geoip.mmdb").get("udp_stun") == cells.exit_stun_servers(fake_ports().stun)
+    monkeypatch.setattr(m, "system_name", lambda: "windows")
+    assert "udp_stun" not in m.build_case(plain, fake_ports(), "ca.pem", "geoip.mmdb")
 
 
 @pytest.mark.parametrize("value", [73, 0, -1, "74", 74.0, True, None, [74]])
