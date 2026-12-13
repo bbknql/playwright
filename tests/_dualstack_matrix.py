@@ -1732,8 +1732,37 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     return result
 
 
-def control_problems(runs: Dict[str, RunData], references: Sequence[Reference]) -> List[str]:
-    """What is wrong with the retail runs themselves ("controllo rotto", always red): a run that did not launch or read something, retail not reaching the sites over IPv6 on cli46 or cli6, or over IPv6 on cli4."""
+def socks_proxy_resolves_names(ref: Reference) -> bool:
+    """Whether the retail run ``ref`` goes through a SOCKS proxy that resolves the names, read from the prefs its road gives the browser (``cells.retail_road_prefs``) and its own."""
+    if ref.road is None or ref.road.kind not in (proxies.SOCKS5, proxies.SOCKS4):
+        return False
+    return {**cells.retail_road_prefs({"kind": ref.road.kind, "host": "", "port": 0}), **dict(ref.prefs)}.get("network.proxy.socks_remote_dns") is True
+
+
+def no_gathering_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:
+    """What is wrong with the WebRTC of a retail run whose ICE gathering cannot start: nothing when it was read, its state is ``new`` and it has no candidate.
+
+    Retail on Windows, through a SOCKS proxy that resolves the names. Firefox 159 gives such a connection the remote address 0.0.0.0 (netwerk/base/nsSocketTransport2.cpp:1006-1017); to choose the interface nICEr
+    connects a UDP socket to the remote address of the page (dom/media/webrtc/transport/third_party/nICEr/src/ice/ice_ctx.cpp:584-628), and with no address the gathering fails before its first state.
+    Measured on retail 159 on Windows, one page and one variable: with the name resolved by the proxy (SOCKS4 and SOCKS5) the state stays ``new``, there is no candidate and the browser's log says
+    "ICE FAILED: Couldn't gather ICE candidates"; with the name resolved by the browser, through the same proxy, and with no proxy, the gathering completes. That Windows refuses a UDP connect to 0.0.0.0
+    (WSAEADDRNOTAVAIL, 10049) was measured with a socket of a script, not inside the browser. On Linux the gathering of the same run completes."""
+    rtc = record.get("webrtc")
+    state = rtc.get("gathering") if isinstance(rtc, dict) else None
+    if state is None or state == UNMEASURED:
+        return ["the retail run %s: the state of its ICE gathering was not read" % ref.id]
+    problems: List[str] = []
+    if state != "new" or rtc.get("candidates") != []:
+        problems.append("the retail run %s: its ICE gathering is %s with %d candidates, and through a SOCKS proxy that resolves the names retail on Windows does not start it (new, 0 candidates)"
+                        % (ref.id, state, len(rtc.get("candidates") or [])))
+    problems += ["the retail run %s: %s" % (ref.id, e) for e in record.get("errors") or [] if e.startswith("webrtc:") and e != cells.not_complete_error("new")]
+    return problems
+
+
+def control_problems(runs: Dict[str, RunData], references: Sequence[Reference], system: Optional[str] = None) -> List[str]:
+    """What is wrong with the retail runs themselves ("controllo rotto", always red): a run that did not launch or read something, retail not reaching the sites over IPv6 on cli46 or cli6, or over IPv6 on cli4.
+    ``system`` is the one the runs were made on (this one when None, ``system_name``): it decides only what the WebRTC of a run through a SOCKS proxy must be (``no_gathering_problems``)."""
+    system = system_name() if system is None else system
     problems: List[str] = []
     for ref in references:
         data = runs.get(ref.id)
@@ -1760,7 +1789,10 @@ def control_problems(runs: Dict[str, RunData], references: Sequence[Reference]) 
                     problems.append("the retail run %s: the real request is not in the record of the site, so whether it used the connection of the preconnect was not measured" % ref.id)
                 if pre_dns_types(data) == UNMEASURED:
                     problems.append("the retail run %s: no question about %s is in the record of the lab's DNS, so what it asked was not measured" % (ref.id, services.PRE_HOST))
-        values = readings(data.record, webrtc=True)
+        gathers = not (system == "windows" and WORKLOADS[ref.workload]["webrtc"] is not None and socks_proxy_resolves_names(ref))
+        if not gathers:
+            problems += no_gathering_problems(ref, data.record)
+        values = readings(data.record, webrtc=gathers)
         problems += ["the retail run %s: %s was not measured" % (ref.id, column) for column, value in sorted(values.items()) if value == UNMEASURED]
         if ref.road is None and ref.net in UDP_NETWORKS and WORKLOADS[ref.workload]["h3_visits"] > 0:
             for column, value in sorted(values.items()):

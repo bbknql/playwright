@@ -378,7 +378,7 @@ def judge_all(measured: Measured) -> Outcome:
     results = [matrix.judge_cell(cell, measured.ours[cell.id], measured.references, world.ports, zone_of, measured.perimeters[cell.id].skip_slots) for cell in measured.selected]
     judged = [d for d in matrix.PROXY_DIAGNOSES if d.id in measured.diagnoses]      # the part that has the diagnoses judges ours there; retail's run is only reported
     results += [matrix.judge_diagnosis(d, measured.diagnoses[d.id][0], world.ports) for d in judged]
-    controls = matrix.control_problems(measured.references, measured.reference_list)
+    controls = matrix.control_problems(measured.references, measured.reference_list, system=world.platform)
     raw = matrix.read_known()
     status, main = matrix.main_known()
     file_problems = matrix.known_problems(raw, matrix.judged_ids(), main, status)

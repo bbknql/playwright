@@ -954,6 +954,11 @@ def measure_session(tab: Tab, record: Dict[str, Any]) -> None:
     record["session"] = {"timezone": value.get("timezone") or UNMEASURED, "language": value.get("language") or UNMEASURED, "languages": value.get("languages") or UNMEASURED}
 
 
+def not_complete_error(gathering: str) -> str:
+    """The error of a gathering that was read and had not completed at the deadline, with its last state."""
+    return "webrtc: the gathering did not reach 'complete' before the deadline (last state: %s)" % gathering
+
+
 def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any]) -> None:
     """WebRTC on the document of the first destination the default context reached (the visit 0 of it)."""
     wanted = case["webrtc"]
@@ -984,7 +989,7 @@ def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any]) -> No
         return
     result.update(webrtc_result(state, wanted["permission"], record["errors"]))
     if not finished:
-        record["errors"].append("webrtc: the gathering did not reach 'complete' before the deadline (last state: %s)" % result["gathering"])
+        record["errors"].append(not_complete_error(result["gathering"]))
 
 
 def measure_tabs(opened: "Opened", case: Dict[str, Any], record: Dict[str, Any]) -> None:
