@@ -386,7 +386,7 @@ def _direct_cells() -> List[Cell]:
         if label == "cli6":      # the product promises to refuse a direct launch on an exit with no IPv4: the cell asserts the refusal (retail is still run there: the control that IPv6 works)
             out.append(Cell("direct-cli6", "direct", label, ref_family=Reference(label, "standard"), checks=("refusal",), refusal=True))
             continue
-        out.append(Cell("direct-" + label, "direct", label, ref_family=Reference(label, "standard"), expect_v6=6 in lab.client(label).families, checks=("declaration", "zone")))
+        out.append(Cell("direct-" + label, "direct", label, ref_family=Reference(label, "standard"), expect_v6=6 in lab.client(label).families, checks=("declaration", "zone") + (("host-ports",) if label == "cli46" else ())))
     return out
 
 
@@ -1012,6 +1012,17 @@ def webrtc_columns(webrtc: Any) -> Dict[str, str]:
     for item in relations.get("srflx_matches_host") or []:
         reflexive.append("rel:srflx/%s/%s/matches_host=%s" % (item.get("family"), item.get("protocol"), item.get("matches_host")))
     return {"webrtc.host": "|".join(sorted(host)), "webrtc.reflexive": "|".join(sorted(reflexive)) or "none", **relation_reading(relations)}
+
+
+def host_ports_reading(webrtc: Any) -> str:
+    """How the UDP ports of the host candidates stand to each other, whatever the candidates say of their address (an mDNS name has no family, so ``rel:ports_consecutive`` reads nothing of it): ``consecutive``, ``apart``,
+    or ``one`` when there are no two to compare; unmeasured when the gathering did not complete. No port is in the reading."""
+    if not isinstance(webrtc, dict) or webrtc.get("gathering") != "complete":
+        return UNMEASURED
+    ports = sorted(c["port"] for c in webrtc.get("candidates") or [] if c.get("type") == "host" and c.get("protocol") == "udp")
+    if len(ports) < 2:
+        return "one"
+    return "consecutive" if all(b - a == 1 for a, b in zip(ports, ports[1:])) else "apart"
 
 
 def readings(record: Dict[str, Any], context: str = cells.DEFAULT_CONTEXT, dests: Optional[Sequence[str]] = None, prefix: str = "", kinds: Sequence[str] = FIRST_COMPARED,
@@ -1705,6 +1716,8 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             found = [check_doh(ours.doh_log, declared)]
         elif check == "zone" and family_run is not None and cell.ref_family is not None:
             found = list(check_zone(ours.record, family_run.record, cell.ref_family.net, zone_of))
+        elif check == "host-ports" and family_run is not None:
+            found = [_same_as_retail("webrtc.ports", host_ports_reading(ours.record.get("webrtc")), host_ports_reading(family_run.record.get("webrtc")))]
         elif check == "order":
             found = [check_order(ours.proxy_log, ports.site, family_run.site_log)] if family_run is not None else [_unmeasured("order.atyp", "the site record of the retail run of the families")]
         elif check == "leak":

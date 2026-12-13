@@ -43,11 +43,18 @@
       "until_engine": 74
     },
     {
+      "cell": "direct-cli46",
+      "signature": "webrtc.ports ours=consecutive retail=apart",
+      "why": "The UDP ports of our host candidates are consecutive numbers, as Windows gives them: retail on Windows had consecutive ports in every run read (run 49106034642: 63248 and 63249 in windows.1, 64495 and 64496 in windows.2, 58323 and 58324 in windows.3; the retail run with the permission in windows.2, 25 ports from 61378 to 61402), and ours is Windows on every system. Retail on Linux takes the ports the Linux kernel chooses, which are apart, so on Linux it is not the reference of this reading. On Windows this same cell compares it with no declared difference.",
+      "closes": "74: E1, differenza voluta (porte host consecutive come su Windows, il retail Linux usa quelle del kernel)",
+      "os": "linux"
+    },
+    {
       "cell": "e1-permission",
       "signature": "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True",
-      "why": "With the microphone permission on the dual-stack home, the UDP ports of our IPv4 and IPv6 host candidates are consecutive numbers where those of retail's two host candidates are not. The cause is not yet found: ours builds the IPv6 host candidate from the declared prefix and a random identifier, while retail takes the address from its own interface.",
-      "closes": "74: E1",
-      "until_engine": 74
+      "why": "The UDP ports of our host candidates are consecutive numbers, as Windows gives them: retail on Windows had consecutive ports in every run read (run 49106034642: 63248 and 63249 in windows.1, 64495 and 64496 in windows.2, 58323 and 58324 in windows.3; the retail run with the permission in windows.2, 25 ports from 61378 to 61402), and ours is Windows on every system. Retail on Linux takes the ports the Linux kernel chooses, which are apart, so on Linux it is not the reference of this reading. This cell runs on Linux only. On Windows the cell direct-cli46 compares the same fact (webrtc.ports) with no declared difference.",
+      "closes": "74: E1, differenza voluta (porte host consecutive come su Windows, il retail Linux usa quelle del kernel)",
+      "os": "linux"
     },
     {
       "cell": "e1-permission",
@@ -71,18 +78,22 @@
       "until_engine": 74
     },
     {
-      "cell": "e1e-permission-no-udp",
-      "signature": "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True",
-      "why": "With the permission, on an exit that has IPv6 and carries no UDP, the UDP ports of our IPv4 and IPv6 host candidates are consecutive numbers where those of retail's are not (the same fact as in e1-permission).",
-      "closes": "74: E1",
-      "until_engine": 74
+      "cell": "direct-cli46u",
+      "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
+      "why": "An open defect of ours. On an exit that has IPv6 and carries no UDP, ours has no IPv6 host candidate: its address is the one a STUN binding observed on the exit, no binding is answered there, and dom/media/webrtc/transport/StealthExitReflex.cpp:102-110 gathers on IPv4 alone. Retail reads the address from its own interface and needs no packet, so it has the IPv4 and the IPv6 host candidates. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: l'indirizzo IPv6 dell'uscita si osserva anche senza UDP (STUN su TCP)"
     },
     {
       "cell": "e1e-permission-no-udp",
-      "signature": "webrtc.relation.host +host6=other -host6=public",
-      "why": "With the permission, on an exit that has IPv6 and carries no UDP, ours still has an IPv6 host candidate (a host candidate needs no packet), built from the declared prefix and a random identifier, so it is not the public IPv6 address of the machine; retail shows its public IPv6 address.",
-      "closes": "74: E1",
-      "until_engine": 74
+      "signature": "webrtc.host -host/tcp/6/public -host/udp/6/public -rel:ports_consecutive=False +rel:ports_consecutive=None",
+      "why": "An open defect of ours. On an exit that has IPv6 and carries no UDP, ours has no IPv6 host candidate: its address is the one a STUN binding observed on the exit, no binding is answered there, and dom/media/webrtc/transport/StealthExitReflex.cpp:102-110 gathers on IPv4 alone. Retail reads the address from its own interface and needs no packet, so it has the IPv4 and the IPv6 host candidates. With one family there are no two ports to compare either. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: l'indirizzo IPv6 dell'uscita si osserva anche senza UDP (STUN su TCP)"
+    },
+    {
+      "cell": "e1e-permission-no-udp",
+      "signature": "webrtc.relation.host +host6=none -host6=public",
+      "why": "An open defect of ours. On an exit that has IPv6 and carries no UDP, ours has no IPv6 host candidate: its address is the one a STUN binding observed on the exit, no binding is answered there, and dom/media/webrtc/transport/StealthExitReflex.cpp:102-110 gathers on IPv4 alone. Retail reads the address from its own interface and needs no packet, so it has the IPv4 and the IPv6 host candidates. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: l'indirizzo IPv6 dell'uscita si osserva anche senza UDP (STUN su TCP)"
     },
     {
       "cell": "e2-plain-http",
@@ -136,6 +147,19 @@
       "signature": "preconnect.accepts ours=0 retail=1",
       "why": "Behind an HTTPS proxy a plain http preconnect would be a connection to the proxy itself and the site would see nothing of it, so the engine makes no speculative connection for it: ours accepts no connection of pre.test before the fence, where retail run directly accepts one. The real request then opens its own connection through the proxy. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
       "closes": "75: preconnect in chiaro dietro un proxy HTTP/HTTPS (classe b)"
+    },
+    {
+      "cell": "preconnect-socks4-proxy",
+      "signature": "https_rr.pre ours=no retail=yes",
+      "why": "The same fact as https_rr.h3hint on the same road (proxy-socks4-v4first): behind a SOCKS4 proxy the DoH of the core is not asked for the HTTPS record of a name, while retail, direct in the network that has the exit's families, asks the lab's DNS for it. The cause is not proven. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: E5 (record HTTPS dietro SOCKS4)"
+    },
+    {
+      "cell": "preconnect-socks5-proxy",
+      "signature": "https_rr.pre ours=yes retail=no",
+      "why": "On Windows retail decides whether to ask for the HTTPS record of a name through the native resolver with IsWin11OrLater, which it reads from the host (netwerk/dns/nsHostResolver.cpp:171-177), and on the runner it does not ask for it: retail does not ask. Ours resolves through the DoH of the core and asks for it. The same fact as https_rr.h3hint on the same road (proxy-socks5-both-v4first). Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: il seed dichiara la build di Windows alla nascita e IsWin*OrLater ne deriva (PIANO voce 16)",
+      "os": "windows"
     },
     {
       "cell": "proxy-socks5-both-v4",
@@ -496,26 +520,26 @@
     {
       "cell": "proxy-socks5-none-v6first",
       "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
-      "why": "Behind a SOCKS5 proxy whose relay carries no UDP the session has no UDP road, so by design E1 of the 74 the engine has no IPv6 host: the IPv6 host address of a PeerConnection is only the address a STUN binding observed on its exit, and a road without UDP observes nothing. The proxy without the coherent UDP flag is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Ours has no IPv6 host candidate, where retail run directly in the dual-stack home shows two more (UDP and TCP, mDNS). A difference by design, not a defect, the same as behind an HTTP or an HTTPS proxy: it is measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
-      "closes": "74: E1, differenza voluta (nessuna strada UDP, nessun host IPv6)"
+      "why": "Behind a SOCKS5 proxy whose relay carries no UDP the session has no UDP road, so by design E1 of the 74 the engine has no IPv6 host: the IPv6 host address of a PeerConnection is only the address a STUN binding observed on its exit, and a road without UDP observes nothing. The proxy without the coherent UDP flag is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Ours has no IPv6 host candidate, where retail run directly in the dual-stack home shows two more (UDP and TCP, mDNS). The 75 closes it by observing the address over TCP, which the proxy carries. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: l'indirizzo IPv6 dell'uscita si osserva anche senza UDP (STUN su TCP)"
     },
     {
       "cell": "proxy-socks5-none-v4first",
       "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
-      "why": "Behind a SOCKS5 proxy whose relay carries no UDP the session has no UDP road, so by design E1 of the 74 the engine has no IPv6 host: the IPv6 host address of a PeerConnection is only the address a STUN binding observed on its exit, and a road without UDP observes nothing. The proxy without the coherent UDP flag is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Ours has no IPv6 host candidate, where retail run directly in the dual-stack home shows two more (UDP and TCP, mDNS). A difference by design, not a defect, the same as behind an HTTP or an HTTPS proxy: it is measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
-      "closes": "74: E1, differenza voluta (nessuna strada UDP, nessun host IPv6)"
+      "why": "Behind a SOCKS5 proxy whose relay carries no UDP the session has no UDP road, so by design E1 of the 74 the engine has no IPv6 host: the IPv6 host address of a PeerConnection is only the address a STUN binding observed on its exit, and a road without UDP observes nothing. The proxy without the coherent UDP flag is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Ours has no IPv6 host candidate, where retail run directly in the dual-stack home shows two more (UDP and TCP, mDNS). The 75 closes it by observing the address over TCP, which the proxy carries. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: l'indirizzo IPv6 dell'uscita si osserva anche senza UDP (STUN su TCP)"
     },
     {
       "cell": "proxy-socks5-v4-v6first",
       "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
-      "why": "Behind a SOCKS5 proxy whose exit has IPv4 and IPv6 and whose relay carries only the UDP of IPv4, the session declares the UDP of the proxy not coherent (coherent only when the relay carries every family of the exit: the core, _exit.py, udp_verdict_of), so it has no UDP road and by design E1 of the 74 the engine has no IPv6 host: the IPv6 host address of a PeerConnection is only the address a STUN binding observed on its exit, and a road without UDP observes nothing. The proxy without the coherent UDP flag is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Ours has no IPv6 host candidate, where retail run directly in the dual-stack home shows two more (UDP and TCP, mDNS). A difference by design, not a defect, the same as behind a SOCKS5 proxy whose relay carries no UDP: it is measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
-      "closes": "74: E1, differenza voluta (nessuna strada UDP, nessun host IPv6)"
+      "why": "Behind a SOCKS5 proxy whose exit has IPv4 and IPv6 and whose relay carries only the UDP of IPv4, the session declares the UDP of the proxy not coherent (coherent only when the relay carries every family of the exit: the core, _exit.py, udp_verdict_of), so it has no UDP road and by design E1 of the 74 the engine has no IPv6 host: the IPv6 host address of a PeerConnection is only the address a STUN binding observed on its exit, and a road without UDP observes nothing. The proxy without the coherent UDP flag is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Ours has no IPv6 host candidate, where retail run directly in the dual-stack home shows two more (UDP and TCP, mDNS). The 75 closes it by observing the address over TCP, which the proxy carries. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: l'indirizzo IPv6 dell'uscita si osserva anche senza UDP (STUN su TCP)"
     },
     {
       "cell": "proxy-socks5-v4-v4first",
       "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
-      "why": "Behind a SOCKS5 proxy whose exit has IPv4 and IPv6 and whose relay carries only the UDP of IPv4, the session declares the UDP of the proxy not coherent (coherent only when the relay carries every family of the exit: the core, _exit.py, udp_verdict_of), so it has no UDP road and by design E1 of the 74 the engine has no IPv6 host: the IPv6 host address of a PeerConnection is only the address a STUN binding observed on its exit, and a road without UDP observes nothing. The proxy without the coherent UDP flag is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Ours has no IPv6 host candidate, where retail run directly in the dual-stack home shows two more (UDP and TCP, mDNS). A difference by design, not a defect, the same as behind a SOCKS5 proxy whose relay carries no UDP: it is measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
-      "closes": "74: E1, differenza voluta (nessuna strada UDP, nessun host IPv6)"
+      "why": "Behind a SOCKS5 proxy whose exit has IPv4 and IPv6 and whose relay carries only the UDP of IPv4, the session declares the UDP of the proxy not coherent (coherent only when the relay carries every family of the exit: the core, _exit.py, udp_verdict_of), so it has no UDP road and by design E1 of the 74 the engine has no IPv6 host: the IPv6 host address of a PeerConnection is only the address a STUN binding observed on its exit, and a road without UDP observes nothing. The proxy without the coherent UDP flag is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Ours has no IPv6 host candidate, where retail run directly in the dual-stack home shows two more (UDP and TCP, mDNS). The 75 closes it by observing the address over TCP, which the proxy carries. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: l'indirizzo IPv6 dell'uscita si osserva anche senza UDP (STUN su TCP)"
     }
   ]
 }

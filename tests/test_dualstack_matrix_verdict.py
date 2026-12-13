@@ -1067,9 +1067,12 @@ def test_every_difference_the_file_declares_is_one_the_comparison_can_write():
         assert base.split(".")[0] in names | {"declaration", "atyp", "doh", "zone", "order", "leak", "connect", "h2", "preconnect", "https_rr"}, e
         if base.startswith("https_rr."):
             dest = base.split(".", 1)[1]
-            assert m.RESOLVER not in m.unjudged_slots(cell) and dest in m.HTTPS_DESTINATIONS and dest in m.reads_of(cell.workload), "a cell that is not judged on the HTTPS record, or that does not read the destination, cannot see it: %s" % e
+            read = "preconnect" in cell.checks if base == m.PRE_HTTPS_COLUMN else dest in m.HTTPS_DESTINATIONS and dest in m.reads_of(cell.workload)
+            assert m.RESOLVER not in m.unjudged_slots(cell) and read, "a cell that is not judged on the HTTPS record, or that does not read the destination, cannot see it: %s" % e
         if base.startswith("declaration"):
             assert "declaration" in cell.checks, e
+        if base == "webrtc.ports":
+            assert "host-ports" in cell.checks, e
         if base.startswith("zone.context"):
             assert "context-zone" in cell.checks, e
         if base.startswith("preconnect."):
@@ -1245,10 +1248,12 @@ def test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_wr
     assert {(e["cell"], e["signature"], e["os"]) for e in named} == (
         {(c, m.difference_of("https_rr.h3hint", "yes", "no").signature, "windows")
          for c in ("proxy-socks5-none-v4first", "proxy-socks5-none-v6first", "proxy-socks5-both-v4first", "proxy-socks5-both-v6first", "proxy-socks5-v4-v4first", "proxy-socks5-v4-v6first")}
-        | {(c, m.difference_of("h3.lit6", "no-h3", "h3/6").signature, "windows") for c in ("proxy-socks5-both-v4first", "proxy-socks5-both-v6first")})
+        | {(c, m.difference_of("h3.lit6", "no-h3", "h3/6").signature, "windows") for c in ("proxy-socks5-both-v4first", "proxy-socks5-both-v6first")}
+        | {("preconnect-socks5-proxy", "https_rr.pre ours=yes retail=no", "windows")}
+        | {("direct-cli46", "webrtc.ports ours=consecutive retail=apart", "linux"), ("e1-permission", "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True", "linux")})
     for e in named:
         assert m.perimeter(m.cell_by_id(e["cell"]), e["os"]).runs, e
-        assert e["closes"].startswith("75: ") and e["why"].strip(), e
+        assert e["closes"].startswith("75: " if e["os"] == "windows" else "74: E1, differenza voluta") and e["why"].strip(), e
     assert [e for e in named if e["signature"].startswith("h3.lit6")][0]["closes"] == "75: Happy Eyeballs attraverso il nostro proxy"
     assert all("IsWin11OrLater" in e["why"] for e in named if e["signature"].startswith("https_rr."))
     assert all("nsHttpChannel.cpp:8359-8361" in e["why"] for e in named if e["signature"].startswith("h3.lit6"))
@@ -1328,8 +1333,8 @@ def test_the_file_check_accepts_until_engine_and_an_entry_without_it_and_the_fil
     assert any("exactly the keys" in p for p in m.known_problems(file_of(entry(other=1)), IDS, None, "absent"))
     marked = {(e["cell"], e["signature"].split(" ", 1)[0]) for e in m.read_known()["differences"] if e.get("until_engine") == 74}
     assert marked == {("proxy-http-v4first", "tcp.dual"), ("proxy-https-v4first", "tcp.dual"), ("context-b", "ctx:dual/tcp.dual"), ("context-c", "zone.context"),
-                      ("e1-permission", "webrtc.host"), ("e1-permission", "webrtc.reflexive"), ("e1-permission", "webrtc.relation.host"), ("e1-permission", "webrtc.relation.srflx"),
-                      ("e1e-permission-no-udp", "webrtc.host"), ("e1e-permission-no-udp", "webrtc.relation.host"), ("e4-v6off", "h3.h3hint"), ("e4-v6off", "tcp.h3hint"),
+                      ("e1-permission", "webrtc.reflexive"), ("e1-permission", "webrtc.relation.host"), ("e1-permission", "webrtc.relation.srflx"),
+                      ("e4-v6off", "h3.h3hint"), ("e4-v6off", "tcp.h3hint"),
                       ("d-h2-authority-of-an-ipv6-literal", "h2.authority.lit6"), ("d-h2-authority-of-an-ipv6-literal", "h2.authority.v6only"),
                       ("preconnect-http-proxy", "connect.target"),
                       ("proxy-http-v4first", "tcp.h3hint"), ("proxy-https-v4first", "tcp.h3hint")}
@@ -1681,7 +1686,12 @@ def test_the_class_b_of_the_75_behind_an_http_or_an_https_proxy_the_plain_precon
         declared = entries[(cell_id, signatures[0])]
         assert declared["closes"] == "75: preconnect in chiaro dietro un proxy HTTP/HTTPS (classe b)" and "until_engine" not in declared and "os" not in declared
         assert "plain" in declared["why"] and "proxy" in declared["why"] and "test_every_cell_reads_what_retail_reads_or_its_difference_is_declared" in declared["why"]
-    assert {c for c, _s in entries if c in PRECONNECT_CELLS} == {"preconnect-http-proxy", *CLASS_B}, "no other preconnect cell has a declared difference"
+    assert {(c, s) for c, s in entries if c in PRECONNECT_CELLS and c not in ("preconnect-http-proxy", *CLASS_B)} == {
+        ("preconnect-socks4-proxy", "https_rr.pre ours=no retail=yes"), ("preconnect-socks5-proxy", "https_rr.pre ours=yes retail=no")}, "of the others only the question for the HTTPS record, as for h3hint on the same roads"
+    for pre, same in (("preconnect-socks4-proxy", "proxy-socks4-v4first"), ("preconnect-socks5-proxy", "proxy-socks5-both-v4first")):
+        assert m.cell_by_id(pre).road == m.cell_by_id(same).road
+        mine, theirs = ([e for e in m.read_known()["differences"] if e["cell"] == cell and e["signature"].startswith(column + " ")][0] for cell, column in ((pre, m.PRE_HTTPS_COLUMN), (same, "https_rr.h3hint")))
+        assert (mine["signature"].split(" ", 1)[1], mine["closes"], mine.get("os")) == (theirs["signature"].split(" ", 1)[1], theirs["closes"], theirs.get("os"))
     verdict = m.judge([result(cell_id, "preconnect.accepts ours=0 retail=1") for cell_id in CLASS_B], m.read_known()["differences"], {}, list(CLASS_B), engine=74, system="linux")
     assert verdict.red == [], verdict.red
     assert m.judge([result(cell_id) for cell_id in CLASS_B], m.read_known()["differences"], {}, list(CLASS_B), engine=74, system="linux").red, "a declared difference that is not seen is red"
@@ -1910,25 +1920,51 @@ def test_the_signatures_of_the_known_file_are_the_ones_the_checks_write_and_the_
 
 
 def test_the_declared_differences_of_e1_are_the_ones_the_columns_write_and_say_the_fact():
-    """The engine 73 gives an IPv6 host candidate also on an exit with no UDP (a host candidate needs no packet), built from the declared prefix and a random identifier (run 48654348789, e1-permission and
-    e1e-permission-no-udp): both cells read ``host6=other`` against the public address of retail."""
+    """The engine 73 builds the IPv6 host candidate from the declared prefix and a random identifier (run 48654348789, e1-permission: ``host6=other`` against the public address of retail). The engine 74 gives it the address
+    a STUN binding observed, so on an exit with IPv6 and no UDP it has none (run 49106034642, part 6: e1e-permission-no-udp and direct-cli46u), an open defect; the consecutive ports of e1-permission are those of Windows."""
     entries = {}
     for e in m.read_known()["differences"]:
-        if e["cell"] in ("e1-permission", "e1e-permission-no-udp"):
+        if e["cell"] in ("e1-permission", "e1e-permission-no-udp", "direct-cli46u"):
             entries.setdefault(e["cell"], {})[e["signature"]] = e
     retail = webrtc([candidate("host", 4, "cli46.lan4"), candidate("host", 6, "cli46.lan6"), candidate("srflx", 4, "rt46.wan4")], [{"family": 4, "protocol": "udp", "matches_host": False}], consecutive=False)
     with_udp = webrtc([candidate("host", 4, "private"), candidate("host", 6, "other"), candidate("srflx", 4, "rt46.wan4"), candidate("srflx", 6, "cli46.lan6"), candidate("srflx", 6, "cli46.lan6")],
                       [{"family": 4, "protocol": "udp", "matches_host": False}] + [{"family": 6, "protocol": "udp", "matches_host": False}] * 2, consecutive=True)
     no_udp_retail = webrtc([candidate("host", 4, "cli46u.lan4"), candidate("host", 6, "cli46u.lan6")], consecutive=False)
-    no_udp = webrtc([candidate("host", 4, "private"), candidate("host", 6, "other")], consecutive=True)
-    for cell_id, ours, reference in (("e1-permission", with_udp, retail), ("e1e-permission-no-udp", no_udp, no_udp_retail)):
+    no_udp = webrtc([candidate("host", 4, "private")], consecutive=None)
+    for c in (retail, with_udp, no_udp_retail, no_udp):      # each host has a TCP candidate beside the UDP one
+        c["candidates"] += [{**h, "protocol": "tcp", "port": 9} for h in c["candidates"] if h["type"] == "host"]
+    one, two = (webrtc([{**candidate("host", None, "mdns"), "protocol": kind} for kind in ("udp", "tcp")] * n) for n in (1, 2))
+    for cell_id, ours, reference in (("e1-permission", with_udp, retail), ("e1e-permission-no-udp", no_udp, no_udp_retail), ("direct-cli46u", one, two)):
         got, ref = m.readings(record(rtc=ours), dests=[]), m.readings(record(rtc=reference), dests=[])
         written = [d.signature for d in m.compare(got, ref, ref)[0]]
         assert sorted(entries[cell_id]) == sorted(written), "%s: the file declares what the columns write for the measured shape: %s" % (cell_id, written)
         for entry in entries[cell_id].values():
-            assert entry["closes"] == "74: E1" and entry["why"].strip()
+            if cell_id != "e1-permission":
+                assert entry["closes"] == "75: l'indirizzo IPv6 dell'uscita si osserva anche senza UDP (STUN su TCP)" and entry["why"].startswith("An open defect of ours.") and "until_engine" not in entry
+            elif "ports_consecutive" in entry["signature"]:
+                assert entry["os"] == "linux" and "until_engine" not in entry and "direct-cli46" in entry["why"] and "not yet found" not in entry["why"]
+            else:
+                assert entry["closes"] == "74: E1" and entry["until_engine"] == 74 and entry["why"].strip()
     assert entries["e1-permission"]["webrtc.relation.host +host6=other -host6=public"]["why"].count("random identifier") == 1
     assert "webrtc.relation +host6=none -host6=public" not in entries["e1e-permission-no-udp"] and not any(sig.startswith("webrtc.relation +") for e in entries.values() for sig in e), "no entry is of the old column"
+
+
+def test_the_host_ports_are_compared_on_both_systems_and_only_linux_declares_that_retail_has_them_apart():
+    """The relation of the candidates has no family to compare behind an mDNS name; the ports are read from the candidates themselves. On Windows retail's are consecutive, so ours must be."""
+    def rtc(*ports: int) -> Dict[str, Any]:
+        out = webrtc([candidate("host", None, "mdns") for _ in ports])
+        out["candidates"] = [{**c, "port": p} for c, p in zip(out["candidates"], ports)] + [{**candidate("host", None, "mdns"), "protocol": "tcp", "port": 9}]
+        return out
+
+    assert [m.host_ports_reading(rtc(*p)) for p in ((61378, 61379), (61380, 61378, 61379), (60280, 33060), (5000, 5002), (5000,), ())] == ["consecutive", "consecutive", "apart", "apart", "one", "one"]
+    assert m.host_ports_reading(None) == m.host_ports_reading({**rtc(1, 2), "gathering": "gathering"}) == m.UNMEASURED
+    cell = m.cell_by_id("direct-cli46")
+    assert [c.id for c in m.cells_catalogue() if "host-ports" in c.checks] == ["direct-cli46"] and m.perimeter(cell, "windows").runs and m.perimeter(cell, "linux").runs
+    signature = "webrtc.ports ours=consecutive retail=apart"
+    found = lambda mine, theirs: [d.signature for d in m.judge_cell(cell, m.RunData(record(rtc=mine)), {cell.ref_family.id: m.RunData(record(rtc=theirs))}, fake_ports(), lambda a: None).differences if d.column == "webrtc.ports"]      # noqa: E731
+    assert found(rtc(1000, 1001), rtc(7, 8)) == [] and found(rtc(1000, 1001), rtc(7, 900)) == [signature] and found(rtc(1000, 1100), rtc(7, 8)) == ["webrtc.ports ours=apart retail=consecutive"]
+    red = {system: m.judge([result(cell.id, signature)], m.read_known()["differences"], {}, [cell.id], engine=74, system=system).red for system in ("linux", "windows")}
+    assert red["linux"] == [] and len(red["windows"]) == 1 and "webrtc.ports" in red["windows"][0], red
 
 
 def test_each_declared_difference_is_reported_seen_or_not_seen_even_when_the_rest_is_red():
@@ -2103,7 +2139,7 @@ def test_the_exits_with_only_ipv6_declare_what_run_48654348789_read_and_name_the
         for sig, closes in sigs.items():
             assert not (sig.startswith("tcp.h3hint") and re.search(r"/h\d", sig)), (cell, sig, "the protocol of the first visit to a destination with an HTTPS record is a reading, never in a signature")
             if sig.startswith("https_rr."):
-                assert cell.startswith("proxy-socks4-") and sig == "https_rr.h3hint ours=no retail=yes" and closes == alt_svc, (cell, sig, "the HTTPS record ours never asks behind a SOCKS4 proxy; an HTTP or an HTTPS proxy is not judged on it")
+                assert cell.startswith(("proxy-socks4-", "preconnect-socks4-")) and sig.split(" ", 1)[1] == "ours=no retail=yes" and closes == alt_svc, (cell, sig, "the HTTPS record ours never asks behind a SOCKS4 proxy; an HTTP or an HTTPS proxy is not judged on it")
     assert not [cell for cell, sigs in declared.items() if cell.startswith(("proxy-http-", "proxy-https-")) and any(sig.startswith("https_rr.") for sig in sigs)]
 
 
