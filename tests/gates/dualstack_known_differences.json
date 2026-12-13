@@ -177,6 +177,21 @@
       "closes": "75: plain http preconnect behind an HTTP or an HTTPS proxy (class b)"
     },
     {
+      "cell": "preconnect-socks5-proxy-plain",
+      "signature": "https_rr.pre ours=no retail=yes",
+      "why": "For an http address the question for the HTTPS record comes only from the DNS prefetch of the channel (MaybeStartDNSPrefetch in netwerk/protocol/http/nsHttpChannel.cpp). Two switches turn it off together: the pref network.dns.disablePrefetch that the core declares, and nsProtocolProxyService::MaybeDisableDNSPrefetch (netwerk/base/nsProtocolProxyService.cpp:2331) when a proxy is configured; with network.dns.disablePrefetch=false and network.dns.prefetch_via_proxy=true the question starts, with only one of the two it does not. Retail run directly at the exit asks it. On Windows retail does not ask either, so the entry holds on Linux only. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the prefs of the core network.dns.disablePrefetch and network.dns.prefetch_via_proxy (a change of the core, not of the engine)",
+      "until_engine": 75,
+      "os": "linux"
+    },
+    {
+      "cell": "preconnect-socks4-proxy-plain",
+      "signature": "https_rr.pre ours=no retail=yes",
+      "why": "For an http address behind a SOCKS4 proxy the question for the HTTPS record does not start: the DNS strategy of the channel for SOCKS4 is that the proxy resolves (GetProxyDNSStrategyHelper in netwerk/protocol/http/nsHttp.cpp) and nsHttpChannel.cpp:8342 forbids the HTTPS record for it, while retail run directly at the exit asks it. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: E5 (the HTTPS record behind SOCKS4)",
+      "until_engine": 75
+    },
+    {
       "cell": "preconnect-socks4-proxy-plain",
       "signature": "preconnect.dns ours=A expected=A+AAAA",
       "why": "Our engine limits the lookup to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp), so a name that has an A record is asked for A only, where retail asks for A and AAAA whatever the exit (Windows retail with only IPv4, run 49156100056; through the DoH netwerk/dns/TRRQuery.cpp:129 skips the AAAA only with network.dns.disableIPv6). The expectation is that of Windows retail, not a reading of the retail of Linux. Measured by this cell of tests/_dualstack_matrix.py (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
@@ -186,7 +201,7 @@
     {
       "cell": "preconnect-socks4-proxy",
       "signature": "https_rr.pre ours=no retail=yes",
-      "why": "The same fact as https_rr.h3hint on the same road (proxy-socks4-v4first): behind a SOCKS4 proxy the DoH of the core is not asked for the HTTPS record of a name, while retail, direct in the network that has the exit's families, asks the lab's DNS for it. The cause is not proven. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "why": "The same fact as https_rr.h3hint on the same road (proxy-socks4-v4first): behind a SOCKS4 proxy the DoH of the core is not asked for the HTTPS record of a name, while retail, direct in the network that has the exit's families, asks the lab's DNS for it. The question does not start because the DNS strategy of the channel for SOCKS4 is that the proxy resolves (GetProxyDNSStrategyHelper in netwerk/protocol/http/nsHttp.cpp), and nsHttpChannel.cpp:8342 forbids the HTTPS record for it. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
       "closes": "75: E5 (the HTTPS record behind SOCKS4)"
     },
     {
