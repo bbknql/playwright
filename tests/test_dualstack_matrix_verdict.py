@@ -1331,7 +1331,7 @@ def test_the_file_check_accepts_until_engine_and_an_entry_without_it_and_the_fil
                       ("e1-permission", "webrtc.host"), ("e1-permission", "webrtc.reflexive"), ("e1-permission", "webrtc.relation.host"), ("e1-permission", "webrtc.relation.srflx"),
                       ("e1e-permission-no-udp", "webrtc.host"), ("e1e-permission-no-udp", "webrtc.relation.host"), ("e4-v6off", "h3.h3hint"), ("e4-v6off", "tcp.h3hint"),
                       ("d-h2-authority-of-an-ipv6-literal", "h2.authority.lit6"), ("d-h2-authority-of-an-ipv6-literal", "h2.authority.v6only"),
-                      ("preconnect-http-proxy", "connect.target"), ("preconnect-http-proxy", "preconnect.pre"),
+                      ("preconnect-http-proxy", "connect.target"),
                       ("proxy-http-v4first", "tcp.h3hint"), ("proxy-https-v4first", "tcp.h3hint")}
     for e in m.read_known()["differences"]:
         assert ("until_engine" in e) == ((e["cell"], e["signature"].split(" ", 1)[0]) in marked), e
@@ -1652,6 +1652,13 @@ def test_the_plain_http_difference_of_e2_is_the_one_of_75_that_the_fix_of_the_en
     entries = {(e["cell"], e["signature"]): e for e in m.read_known()["differences"]}
     e2 = entries[("e2-plain-http", "tcp.dual ours=ok/4/h1 retail=ok/6/h1")]
     assert e2["closes"] == "75: http in chiaro dietro un proxy HTTP/HTTPS (classe b)" and "until_engine" not in e2
+
+
+def test_the_difference_of_the_preconnect_that_the_fix_of_the_engine_closes_is_not_declared_any_more():
+    """Decisione del pm 13/12: the fix E2 of the engine opens the connection ahead of a request through the proxy, so ``preconnect.pre ours=none retail=handshake`` is gone from the file."""
+    entries = {(e["cell"], e["signature"]) for e in m.read_known()["differences"]}
+    assert ("preconnect-http-proxy", "preconnect.pre ours=none retail=handshake") not in entries
+    assert ("preconnect-http-proxy", "connect.target ours=name expected=literal") in entries, "the target of the CONNECT stays declared for the engines before the 74"
 
 
 def test_the_case_of_the_preconnect_and_of_the_diagnosis_are_ones_the_executor_reads():
