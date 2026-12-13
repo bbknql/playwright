@@ -965,6 +965,30 @@ def test_a_quic_connection_is_recorded_when_its_handshake_completes_before_its_r
     assert ahead["seq"] < second["seq"] < requests[0]["seq"], "the handshake is recorded before the request of its connection: %s" % quic
 
 
+async def _quic_that_never_completes(host: str, port: int, server_name: str) -> None:
+    """A QUIC connection whose handshake fails (the client does not trust the certificate of the site, so it abandons the handshake): the server sees the first datagram and the handshake never completes."""
+    from aioquic.asyncio import connect
+    from aioquic.h3.connection import H3_ALPN
+    from aioquic.quic.configuration import QuicConfiguration
+
+    configuration = QuicConfiguration(is_client=True, alpn_protocols=H3_ALPN, server_name=server_name, idle_timeout=2.0)
+    try:
+        async with connect(host, port, configuration=configuration, wait_connected=True):
+            pass
+    except Exception:      # noqa: BLE001 - the handshake is meant to fail
+        pass
+
+
+@pytest.mark.parametrize("address, family", [(LOOP4, 4), (LOOP6, 6)])
+def test_a_quic_attempt_is_recorded_when_it_begins_even_if_its_handshake_never_completes(running, address, family):
+    port = running.ports["site"]
+    before = len(running.records())
+    asyncio.run(_quic_that_never_completes(address, port, lab.NAMES["dual"]))
+    quic = [r for r in new_records(running, before) if r["service"] == "site" and r["transport"] == "quic"]
+    assert [r["event"] for r in quic] == ["attempt"], "a handshake that does not complete leaves its attempt and no handshake record: %s" % quic
+    assert (quic[0]["family"], quic[0]["port"]) == (family, port) and quic[0]["host"] in ("", lab.NAMES["dual"]), "the name is the SNI when the first datagram holds the whole hello, empty when it does not: %s" % quic
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the plain site
 
 def _plain_get(address: str, port: int, target: str, host: str = services.PRE_HOST) -> Tuple[int, Dict[str, str], bytes]:

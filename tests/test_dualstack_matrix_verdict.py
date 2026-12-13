@@ -2621,3 +2621,102 @@ def test_the_router_of_the_udp_reference_drops_every_datagram_but_the_dns_of_the
             for command, dns in (("iptables", lab.DNS4), ("ip6tables", lab.DNS6)):
                 bodies = [argv[4:] for argv in calls if argv[0] == command and "FORWARD" in argv]
                 assert bodies == [("-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"), ("-p", "udp", "-d", dns, "--dport", "53", "-j", "ACCEPT"), ("-p", "udp", "-j", "DROP")]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the cell of the question of HTTP/3 by the families: the family of HTTP/3, not the race
+
+HINT = m.services.HINT_HOST
+
+
+def attempt(seq: int, transport: str, family: int, host: str = "", conn: Optional[int] = None, event: Optional[str] = None) -> Dict[str, Any]:
+    """A record of the hint site as the server writes it: the ``accept`` of a TCP connection (``conn`` is its number) or the ``attempt`` of a QUIC connection, which names its host when the hello was whole."""
+    return {"service": "hint", "event": event or ("accept" if transport == "tcp" else "attempt"), "transport": transport, "family": family, "host": host, "conn": conn, "port": 443, "client": "cli46", "seq": seq}
+
+
+def handshake(seq: int, family: int, conn: int, host: str = HINT) -> Dict[str, Any]:
+    return {**attempt(seq, "tcp", family, host, conn), "event": "handshake", "alpn": "h2"}
+
+
+def hint_visits(*won: Any) -> Dict[str, Any]:
+    """The record of a run of the hint workload: ``won`` is ``(family, protocol)`` of each visit, in order."""
+    return record([visit("h3hint", family, protocol, n=n) for n, (family, protocol) in enumerate(won, 1)])
+
+
+def judged_hint(ours: m.RunData, retail: m.RunData, cell_id: str = "e4-sym") -> m.CellResult:
+    cell = m.cell_by_id(cell_id)
+    return m.judge_cell(cell, ours, {cell.ref_family.id: retail}, fake_ports(), lambda a: None)
+
+
+#: Retail then ours, run windows.1 of 49135577921 (what the reports say of e4-sym): retail won the first visit with IPv4 (h2) and the others over HTTP/3 with IPv6; ours won the first visit with IPv6; both attempted IPv6 first and then IPv4.
+RETAIL_WON = hint_visits((4, "h2"), (6, "h3"), (6, "h3"))
+OURS_WON = hint_visits((6, "h2"), (6, "h3"), (6, "h3"))
+BOTH_FAMILIES = [attempt(1, "tcp", 6, conn=1), attempt(2, "tcp", 4, conn=2), handshake(3, 4, 2), attempt(4, "quic", 6, HINT), attempt(5, "quic", 6, HINT)]
+#: Retail 159, run 49163102015, 15 runs per system: on Windows the first attempt towards 443 was IPv4 in 5 of 15 (the A answered and the 25 ms Resolution Delay ended before the AAAA), on Linux IPv6 in 15 of 15; the HTTP/3 visits were IPv6 in 30 of 30.
+IPV6_ONLY = [attempt(1, "tcp", 6, conn=1), handshake(2, 6, 1), attempt(3, "quic", 6, HINT)]
+IPV4_FIRST = [attempt(1, "tcp", 4, conn=1), attempt(2, "tcp", 6, conn=2), handshake(3, 4, 1), attempt(4, "quic", 6, HINT)]
+
+
+def test_the_cell_that_asks_about_the_families_is_green_when_only_the_first_attempt_the_attempted_families_and_the_winner_differ():
+    """Which family is attempted first, whether the other is attempted at all and which wins the first visit are a race of the resolver and of Happy Eyeballs (run 49163102015: retail itself starts with IPv4 in 5
+    runs of 15 on Windows and with IPv6 in 15 of 15 on Linux); only the family of the HTTP/3 visits is judged."""
+    for ours_log, retail_log, ours_visits, retail_visits in ((IPV6_ONLY, IPV4_FIRST, OURS_WON, RETAIL_WON), (IPV4_FIRST, IPV6_ONLY, RETAIL_WON, OURS_WON), (BOTH_FAMILIES, IPV6_ONLY, OURS_WON, OURS_WON), (IPV6_ONLY, BOTH_FAMILIES, OURS_WON, RETAIL_WON)):
+        result = judged_hint(run(ours_visits, declared(1), site_log=ours_log), run(retail_visits, declared(1), site_log=retail_log))
+        assert result.differences == [] and result.reference_problems == [], (ours_log, retail_log, result)
+
+
+def test_the_attempts_and_the_winner_of_the_cell_that_asks_about_the_families_are_in_the_report_of_both_sides():
+    result = judged_hint(run(OURS_WON, declared(1), site_log=IPV6_ONLY), run(RETAIL_WON, declared(1), site_log=IPV4_FIRST))
+    assert (result.readings_ours["attempt.first.h3hint"], result.readings_retail["attempt.first.h3hint"]) == ("6", "4")
+    assert (result.readings_ours["attempt.families.h3hint"], result.readings_retail["attempt.families.h3hint"]) == ("6", "4+6")
+    assert (result.readings_ours["won.h3hint"], result.readings_retail["won.h3hint"]) == ("6", "4")
+    assert (result.readings_ours["sync.h3hint"], result.readings_retail["sync.h3hint"]) == ("same", "tcp=4,quic=6")
+
+
+def test_a_record_with_no_attempt_reports_unmeasured_and_the_verdict_comes_from_the_http3_family():
+    both = judged_hint(run(OURS_WON, declared(1), site_log=[]), run(OURS_WON, declared(1), site_log=[]))
+    assert both.differences == [] and both.reference_problems == []
+    assert (both.readings_ours["attempt.first.h3hint"], both.readings_retail["attempt.first.h3hint"], both.readings_ours["attempt.families.h3hint"]) == (m.UNMEASURED,) * 3
+    quic4 = hint_visits((6, "h2"), (4, "h3"), (4, "h3"))
+    red = judged_hint(run(quic4, declared(1), site_log=[]), run(OURS_WON, declared(1), site_log=[]))
+    assert [d.signature for d in red.differences] == ["h3.h3hint ours=h3/4 retail=h3/6"]
+
+
+def test_an_http3_family_that_was_not_measured_is_never_a_green_in_the_cell_that_asks_about_the_families():
+    nothing = hint_visits()
+    ours_lost = judged_hint(run(nothing, declared(1), site_log=IPV6_ONLY), run(OURS_WON, declared(1), site_log=IPV6_ONLY))
+    assert ("h3.h3hint ours=unmeasured retail=h3/6", True) in [(d.signature, d.unmeasured) for d in ours_lost.differences]
+    retail_lost = judged_hint(run(OURS_WON, declared(1), site_log=IPV6_ONLY), run(nothing, declared(1), site_log=IPV6_ONLY))
+    assert "the retail reading h3.h3hint was not measured" in retail_lost.reference_problems
+
+
+def test_the_attempts_are_those_of_the_name_in_the_order_of_the_server_record_over_tcp_and_quic():
+    rows = [attempt(7, "quic", 4, HINT), attempt(5, "tcp", 6, conn=3), attempt(2, "tcp", 4, conn=1), handshake(3, 4, 1, "dual.test"), attempt(4, "quic", 6, "dual.test"), handshake(6, 6, 3), {**attempt(1, "tcp", 6, conn=9), "service": "site"}]
+    assert m.attempts(rows, HINT, "hint") == [6, 4], "the connection that named another host, the QUIC hello that named another host and the attempt of another service are not attempts for the name; the order is the one of seq, over TCP and QUIC"
+    assert m.attempt_readings(rows, ["h3hint", "dual"]) == {"attempt.first.h3hint": "6", "attempt.families.h3hint": "4+6"}
+    assert m.attempt_readings([], ["h3hint"]) == {"attempt.first.h3hint": m.UNMEASURED, "attempt.families.h3hint": m.UNMEASURED}
+
+
+def test_a_quic_attempt_before_any_tcp_one_is_the_first_attempt():
+    rows = [attempt(1, "quic", 6, HINT), attempt(2, "tcp", 4, conn=1)]
+    assert m.attempt_readings(rows, ["h3hint"]) == {"attempt.first.h3hint": "6", "attempt.families.h3hint": "4+6"}
+
+
+def test_the_family_of_the_http3_visits_is_still_judged_in_the_cell_that_asks_about_the_families():
+    quic4 = hint_visits((6, "h2"), (4, "h3"), (4, "h3"))
+    result = judged_hint(run(quic4, declared(1), site_log=BOTH_FAMILIES), run(RETAIL_WON, declared(1), site_log=BOTH_FAMILIES))
+    assert [d.signature for d in result.differences] == ["h3.h3hint ours=h3/4 retail=h3/6"]
+
+
+def test_a_cell_that_does_not_ask_about_the_families_still_judges_the_family_of_its_first_visit():
+    cell = m.cell_by_id("e4-v6off")
+    assert not cell.sync
+    result = m.judge_cell(cell, run(hint_visits((6, "h2")), declared(0)), {cell.ref_family.id: run(hint_visits((4, "h2")), declared(0))}, fake_ports(), lambda a: None)
+    assert [d.signature for d in result.differences] == ["tcp.h3hint ours=ok/6 retail=ok/4"] and "won.h3hint" not in result.readings_ours
+
+
+def test_the_only_name_visited_at_the_port_of_the_hint_site_is_the_hint_name():
+    """An ``accept`` carries no name, so the attempts are counted for the hint service, whose port (443) is the port of no other destination: every other destination is at the port of the site."""
+    assert m.services.default_plan().hint_port == m.services.HTTPS_PORT and m.WORKLOADS["hint"]["destinations"] == [cells.HINT_DESTINATION]
+    case = {"hint_port": m.services.HTTPS_PORT, "site_port": SITE_PORT}
+    at_443 = [d for d in cells.DESTINATIONS if cells.destination_netloc(case, d).rpartition(":")[2] == str(m.services.HTTPS_PORT) or ":" not in cells.destination_netloc(case, d)]
+    assert at_443 == [cells.HINT_DESTINATION]

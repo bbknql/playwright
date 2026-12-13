@@ -15,7 +15,7 @@ exit of the core.
   record of the sites holds, for each request, the transport (tcp, quic), the family, the ALPN (``h2``, ``http/1.1``, ``h3``), the host asked for (``:authority`` or ``Host``), the path and the whole
   query (``?v=3``, empty with none). Every TCP connection accepted is recorded too, before anything is read from it (``event`` ``accept``, with a ``conn`` number and the ``source`` address it came from), and again when its TLS handshake
   ends (``event`` ``handshake``, the server name the client sent as ``host``): a connection the browser opens ahead of any request is in the record with no request after it. A QUIC connection has the same ``handshake`` record
-  (``transport`` ``quic``, ``alpn`` ``h3``, ``host`` the SNI) when aioquic says the handshake is completed, before any request of it. Every record of every
+  (``transport`` ``quic``, ``alpn`` ``h3``, ``host`` the SNI) when aioquic says the handshake is completed, before any request of it, and a QUIC connection is recorded when it begins too (``event`` ``attempt``: the first datagram of a peer, with the family and the SNI if the hello is whole), so a handshake that never completes leaves a record. Every record of every
   service carries ``seq``, the number of the event in the order the log was written (no check reads a time). ``GET /preconnect`` answers a page whose only content is
   ``<link rel="preconnect" href="https://pre.test:<port>">``, and ``pre.test`` is a name of the site (A and AAAA) that nothing else names. The same site is also served on the port 443 (the
   ``hint`` site): the HTTPS record of ``h3hint.test`` carries no port, and a record with no port means 443.
@@ -789,7 +789,8 @@ class SiteServer:
                 self._server_name: Optional[str] = None
 
             def datagram_received(self, data: bytes, addr: Any) -> None:
-                if not self._began:                       # the first datagram of a peer is the start of its handshake: registered before the server answers it
+                first = not self._began
+                if first:                                 # the first datagram of a peer is the start of its handshake: registered before the server answers it
                     self._began = True
                     self._handshaking = addr[0]
                     site._quic_first.began(addr[0])
@@ -797,6 +798,10 @@ class SiteServer:
                 super().datagram_received(data, addr)
                 if self._server_name is None and getattr(_HELLO, "server_name", None) is not None:
                     self._server_name = _HELLO.server_name      # the ClientHello may take more than one datagram: the name is taken from the one that completes it
+                if first:                                 # an attempt: recorded when it begins, as the ``accept`` of a TCP connection is, so a handshake that never completes is in the record too (``host`` is "" when the hello is not whole yet)
+                    peer = _unmapped(addr[0])
+                    site._record({"service": site.name, "event": "attempt", "transport": "quic", "family": family_of(peer), "host": self._server_name or "", "port": site.port,
+                                  "client": lab.client_of_source(peer)})
                 if self._quic._close_event is not None:
                     self._handshake_ended()
 

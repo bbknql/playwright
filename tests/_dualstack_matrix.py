@@ -16,7 +16,7 @@ THE CASES (``cells_catalogue``). Each cell is run by OURS in a network of the la
 WHAT IS COMPARED (columns; the slot says which reference a column is read against): ``tcp.<dest>`` (outcome class, family, protocol of the first visit: the outcome and the family against the reference of the families, the protocol, which is HTTP/3 only where UDP reaches the site, against the reference of the UDP when a cell has one apart; for a destination that has an HTTPS record in the zone of the lab, ``HTTPS_DESTINATIONS``, ``h3hint``
 today, only the outcome and the family: Firefox 159 without TRR and without Happy Eyeballs does not wait for the record, so the first visit is h2 or h3 by a race, the same retail reference was h2 in one part and h3 in three of run 48691380194, nsHttpChannel.cpp:8343-8348 sets NS_HTTP_FORCE_WAIT_HTTP_RR only with the TRR, nsHttpConnectionMgr.cpp:1759-1764 holds a transaction only with that flag,
 nsHttpTransaction.cpp:3816 ``if (mActivated)`` discards a record that arrives later; its protocol is the reading ``protocol.<dest>``, reported on both sides and never judged), ``https_rr.<dest>`` (``yes``: an HTTPS question for the name; ``no``: the name is in the log with A or AAAA and no HTTPS; not measured, never an agreement: the name is nowhere in the log although the first visit is ok; read from the lab's DNS where the browser resolves, from the DoH of the core
-behind a SOCKS proxy, against the reference of the families; ``n/a`` on both sides where either first visit failed; not judged behind an HTTP or an HTTPS proxy, where the name goes to the proxy and the channel asks no record for a CONNECT, nsHttpChannel.cpp:8335-8341, ``NAME_AT_PROXY_WHY``), ``h3.<dest>`` (the family QUIC arrived by, or none), ``webrtc.host``
+behind a SOCKS proxy, against the reference of the families; ``n/a`` on both sides where either first visit failed; not judged behind an HTTP or an HTTPS proxy, where the name goes to the proxy and the channel asks no record for a CONNECT, nsHttpChannel.cpp:8335-8341, ``NAME_AT_PROXY_WHY``), ``h3.<dest>`` (the family QUIC arrived by, or none), and, for the cell of the question of HTTP/3 by the families (``Cell.sync``), reported and never judged: ``won.<dest>`` and ``sync.<dest>`` (the family that won the first visit, a race between the families), ``attempt.first.<dest>`` and ``attempt.families.<dest>`` (the family of the first connection attempt that reached the site for the name and the families attempted, read from the order of the server's record; see ``ATTEMPT_FIRST``), ``webrtc.host``
 and ``webrtc.reflexive`` (candidate tokens ``type/protocol/family/role``; the role is what a page can tell: ``mdns``, ``private``, ``public``), ``webrtc.relation.host`` (the host address against the public address
 of each family, read against the reference of the families) and ``webrtc.relation.srflx`` (whether a server-reflexive candidate exists, read against the reference of the UDP), and the checks beside them: ``declaration.v6``, ``atyp.family``, ``doh.types`` (each name of the page that has an A record asked for A and AAAA, ``RESOLVED_TYPES``, whatever the exit),
 ``zone.timezone``, ``order.atyp``, ``leak.site`` (a direct IPv6 connection of the home), ``zone.context``, ``connect.target`` (the preconnect cell: the target of the CONNECT is an address, not a name), ``h2.authority.<dest>`` (the diagnosis: the raw ``:authority`` is ``[address]:port`` for the IPv6 literal and for a name that resolves only to IPv6). An outcome is a class (``ok`` with its family, or ``error``: Firefox's own error page codes differ between a refused proxy and a missing
@@ -1106,6 +1106,62 @@ def readings(record: Dict[str, Any], context: str = cells.DEFAULT_CONTEXT, dests
     return out
 
 
+#: The columns a cell that asks the question of HTTP/3 by the families (``Cell.sync``) reports and never judges: the family of the first connection attempt that reached the site for the name, and the families it
+#: attempted at all. Which family is attempted first and whether the other is attempted at all is a race of the resolver and of Happy Eyeballs, not a reading of the page: retail 159, run 49163102015, 15 runs per
+#: system: on Windows the first attempt was IPv4 in 5 of 15 (the A answered and the 25 ms Resolution Delay ended before the AAAA), on Linux IPv6 in 15 of 15; the HTTP/3 visits were IPv6 in 30 of 30.
+ATTEMPT_FIRST, ATTEMPT_FAMILIES = "attempt.first.", "attempt.families."
+#: The columns that are reported and never judged for such a cell, with the attempts: the family that won the first visit (a race between the families) and whether the first visit and HTTP/3 used one family.
+WON_COLUMN, SYNC_COLUMN = "won.", "sync."
+
+
+def attempts(site_log: Sequence[Dict[str, Any]], host: str, service: str) -> List[int]:
+    """The family of each connection attempt that reached ``service`` (``site`` or ``hint``) for the name ``host``, in the order the server wrote them (``seq``): the ``accept`` of a TCP connection and the ``attempt`` of a
+    QUIC connection, which the server writes when the connection begins, so one that never finishes its handshake, as the loser of a race between the families does not, is in it. The server names a connection only when
+    its handshake ends: a TCP connection whose handshake names ANOTHER host, or a QUIC attempt whose hello names another, is left out; one that never named itself is counted, because the ``hint`` service is the
+    one port (443) at which only the destination of the hint workload is visited (``test_the_only_name_visited_at_the_port_of_the_hint_site_is_the_hint_name``)."""
+    rows = sorted((r for r in site_log if r.get("service") == service), key=lambda r: int(r.get("seq", 0)))
+    named = {r.get("conn"): str(r.get("host") or "") for r in rows if r.get("event") == "handshake" and r.get("transport") == "tcp"}
+    tried: List[int] = []
+    for r in rows:
+        if r.get("event") == "accept" and r.get("transport") == "tcp":
+            name = named.get(r.get("conn"), "")
+        elif r.get("event") == "attempt" and r.get("transport") == "quic":
+            name = str(r.get("host") or "")
+        else:
+            continue
+        if name in ("", host) and r.get("family") in (4, 6):
+            tried.append(int(r["family"]))
+    return tried
+
+
+def attempt_readings(site_log: Sequence[Dict[str, Any]], dests: Sequence[str]) -> Dict[str, str]:
+    """``attempt.first.<dest>`` (the family of the first attempt, ``4`` or ``6``) and ``attempt.families.<dest>`` (the families attempted, ``4+6``) for each destination served by the ``hint`` service, for the report:
+    neither is judged (see ``ATTEMPT_FIRST``). ``unmeasured`` when no attempt for the name is in the record; the verdict of the cell does not change for that, it comes from ``h3.<dest>``."""
+    out: Dict[str, str] = {}
+    for dest in (d for d in dests if d == cells.HINT_DESTINATION):
+        tried = attempts(site_log, destination_host(dest), "hint")
+        out[ATTEMPT_FIRST + dest] = str(tried[0]) if tried else UNMEASURED
+        out[ATTEMPT_FAMILIES + dest] = "+".join(str(f) for f in sorted(set(tried))) or UNMEASURED
+    return out
+
+
+def without_the_race(columns: Dict[str, str]) -> Tuple[Dict[str, str], Dict[str, str]]:
+    """``(judged, reported)`` for a cell of the question of HTTP/3 by the families: the family that won the first visit to a destination that has an HTTPS record is a race (retail itself wins it with IPv4 in
+    some runs and with IPv6 in others), so ``tcp.<dest>`` keeps the outcome and leaves the family to ``won.<dest>``, and ``h3.sync.<dest>`` (the winner against the family of HTTP/3) goes to ``sync.<dest>``;
+    neither is judged, nor are the attempts (``attempt_readings``). The family of the HTTP/3 visits (``h3.<dest>``) is."""
+    judged: Dict[str, str] = {}
+    reported: Dict[str, str] = {}
+    for column, value in columns.items():
+        if column.startswith("tcp.") and column[len("tcp."):] in HTTPS_DESTINATIONS and value.startswith("ok/"):
+            judged[column] = "ok"
+            reported[WON_COLUMN + column[len("tcp."):]] = value.split("/")[1]
+        elif column.startswith("h3.sync."):
+            reported[SYNC_COLUMN + column[len("h3.sync."):]] = value
+        else:
+            judged[column] = value
+    return judged, reported
+
+
 def token_diff(ours: str, retail: str) -> List[str]:
     """The tokens ours has that retail has not (``+token``) and the other way (``-token``), sorted."""
     a, b = Counter(ours.split("|")), Counter(retail.split("|"))
@@ -1774,6 +1830,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     mine: Dict[str, str] = {}
     family_ref: Dict[str, str] = {}
     udp_ref: Dict[str, str] = {}
+    raced: Dict[str, Dict[str, str]] = {"ours": {}, "retail": {}}      # what a cell of the question of HTTP/3 by the families reports and does not judge
     if cell.executor != EXECUTOR_CONTEXT:
         if family_run is None or udp_run is None:
             return result
@@ -1790,6 +1847,12 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             udp_tcp.update(readings(udp_run.record, cells.DEFAULT_CONTEXT, ctx.destinations, prefix, kinds=("tcp",), webrtc=False))
         if UDP not in skip and cell.ref_udp is not None and cell.ref_udp != cell.ref_family:
             family_ref = with_udp_protocol(family_ref, udp_tcp)
+        if cell.sync:      # the first visit is a race between the families: what is judged is the family of the HTTP/3 visits (see ``without_the_race``)
+            mine, raced["ours"] = without_the_race(mine)
+            family_ref, raced["retail"] = without_the_race(family_ref)
+            udp_ref, _unused = without_the_race(udp_ref)
+            raced["ours"].update(attempt_readings(ours.site_log, dests))
+            raced["retail"].update(attempt_readings(family_run.site_log, dests))
         if RESOLVER not in skip:
             asked_ours, asked_retail = https_rr_readings(resolver_log(cell, ours, True), dests, mine), https_rr_readings(resolver_log(cell, family_run, False), dests, family_ref)
             for column in asked_ours:      # a destination that did not load on a side is not read: ``tcp.<dest>`` already carries it, and a name nothing resolved says nothing of the record
@@ -1809,6 +1872,8 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
                 result.readings_retail["protocol." + dest] = first_protocol(family_run.record, dest)
             if RESOLVER in unjudged_slots(cell):
                 result.readings_ours[HTTPS_COLUMN + dest] = NAME_AT_PROXY_WHY
+    result.readings_ours.update(raced["ours"])      # reported, never judged (``without_the_race``)
+    result.readings_retail.update(raced["retail"])
     result.readings_ours["doh.names"] = doh_names(ours.doh_log)      # shown in the report, never compared
     result.readings_ours.update(dns_report(ours.dns_log))      # shown in the report, never compared
     for check in cell.checks:
