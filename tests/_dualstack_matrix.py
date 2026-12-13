@@ -483,6 +483,86 @@ def all_roads() -> List[Road]:
     return found
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the references against the exit of the cell
+
+def exit_families(cell: Cell) -> Tuple[int, ...]:
+    """The families of the exit the cell declares, read from the cell and never from its references. A cell with contexts: the families of the exits of its contexts. A cell behind a proxy: the families of the exit
+    policy of the proxy (``proxies.preference``: ``v4`` is 4, ``v6`` is 6, ``v4first`` and ``v6first`` are both), without 6 where the road cannot name an IPv6 destination (``Road.carries_v6``: SOCKS4). A direct cell:
+    the families of its home (``lab.client(...).families``), and the IPv6 its declaration says (``declared_v6``) when it has one."""
+    def of_road(r: Road) -> Tuple[int, ...]:
+        return tuple(sorted(f for f in proxies.preference(r.policy) if f == 4 or r.carries_v6))
+
+    if cell.contexts:
+        return tuple(sorted({f for c in cell.contexts for f in of_road(c.road)}))
+    if cell.road is not None:
+        return of_road(cell.road)
+    if cell.declaration is None:
+        return tuple(lab.client(cell.net).families)
+    v6 = declared_v6(cell.declaration)
+    if v6 is None:
+        raise ValueError("the declaration of the cell %s says nothing of IPv6: %r" % (cell.id, cell.declaration))
+    return (4, 6) if v6 else (4,)
+
+
+def reference_deviations(cell: Cell) -> List[Tuple[str, str]]:
+    """``(slot, what differs)`` for each reference of the cell (``ref_family``, ``ref_udp``) that is not retail run directly in a network with the families of the exit the cell declares (``exit_families``)."""
+    found: List[Tuple[str, str]] = []
+    want = exit_families(cell)
+    for slot in ("ref_family", "ref_udp"):
+        ref = getattr(cell, slot)
+        if ref is None:
+            continue
+        if ref.road is not None:
+            found.append((slot, "%s runs retail through the proxy %s: the reference is retail run directly" % (ref.id, ref.road.name)))
+            continue
+        have = tuple(lab.client(ref.net).families)
+        if have != want:
+            found.append((slot, "%s runs in %s, which has IPv%s, and the cell declares an exit with IPv%s" % (ref.id, ref.net, "+".join(map(str, have)), "+".join(map(str, want)))))
+    return found
+
+
+@dataclass(frozen=True)
+class ReferenceException:
+    """A reference that is not retail run directly at an exit with the families of the cell, declared: which reference of which cells, why, and the tests that measure it."""
+    slot: str
+    applies: Callable[[Cell], bool]
+    why: str
+    measured_by: Tuple[str, ...]
+
+
+def _udp_reference_drops_every_datagram(cell: Cell) -> bool:
+    """The reference of the UDP is a home whose router drops every forwarded datagram (``Router.drops_udp``) and the exit of the cell has one family."""
+    ref = cell.ref_udp
+    home = lab.client(ref.net) if ref is not None and ref.road is None else None
+    return home is not None and home.router is not None and lab.router(home.router).drops_udp and len(exit_families(cell)) == 1
+
+
+#: THE table of the references that are not a direct retail at the families of the exit. Each entry says which reference of which cells, why, and the tests that measure it and break if it stops being true.
+REFERENCE_EXCEPTIONS: Tuple[ReferenceException, ...] = (
+    ReferenceException("ref_family", lambda cell: cell.id == "proxy-socks4-v6",
+                       "a control that the road works, not a reference of comparison: the cell asserts the refusal and compares nothing with it",
+                       ("tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",)),
+    ReferenceException("ref_udp", _udp_reference_drops_every_datagram,
+                       "every UDP datagram is dropped except port 53 of the lab's DNS: from this reference only h3.*, h3.sync.*, webrtc.reflexive, webrtc.relation.srflx and the protocol of the first visit are read, "
+                       "and each is a yes or a no that does not depend on the families (cells whose exit has one family only)",
+                       ("tests/test_dualstack_matrix_verdict.py::test_the_udp_reference_gives_the_cell_only_the_udp_columns_and_the_protocol",
+                        "tests/test_dualstack_matrix_verdict.py::test_the_router_of_the_udp_reference_drops_every_datagram_but_the_dns_of_the_lab")),
+)
+
+
+def uncovered_reference_deviations(selected: Sequence[Cell], exceptions: Sequence[ReferenceException] = REFERENCE_EXCEPTIONS) -> Tuple[List[str], List[ReferenceException]]:
+    """``(the deviations that no exception covers, the exceptions that cover none)``: each message names the cell, the reference, what differs and where to correct it."""
+    problems: List[str] = []
+    used: List[ReferenceException] = []
+    for cell in selected:
+        for slot, what in reference_deviations(cell):
+            covering = [e for e in exceptions if e.slot == slot and e.applies(cell)]
+            used += [e for e in covering if e not in used]
+            if not covering:
+                problems.append("cell %s, %s: %s; correct the reference of the cell in tests/_dualstack_matrix.py (``road_references`` or the cell), or declare it in ``REFERENCE_EXCEPTIONS`` with its why and the test that measures it" % (cell.id, slot, what))
+    return problems, [e for e in exceptions if e not in used]
+
+
 def references_of(selected: Sequence[Cell]) -> List[Reference]:
     """The references the selected cells need, once each, the diagnoses last."""
     found: List[Reference] = []
@@ -1103,20 +1183,23 @@ def check_doh(doh_log: Sequence[Dict[str, Any]], declared: Optional[int]) -> Opt
     return None if asked == want else Difference("doh.types", "doh.types ours=%s expected=%s" % ("+".join(asked) or "none", "+".join(want)))
 
 
-def check_order(proxy_log: Sequence[Dict[str, Any]], site_port: int) -> Optional[Difference]:
-    """The SOCKS5 proxy saw the request with ATYP 4 refused first and the one with ATYP 1 granted afterwards (the order of the records, never a time)."""
-    connects = [(r.get("atyp"), r.get("outcome")) for r in proxy_log if r.get("command") == "CONNECT" and r.get("port") == site_port and r.get("atyp") is not None]
-    want = "4:%s,1:%s" % (proxies.FAMILY_NOT_ALLOWED, proxies.OK)
+def check_order(ours_proxy_log: Sequence[Dict[str, Any]], site_port: int, retail_site_log: Sequence[Dict[str, Any]]) -> Optional[Difference]:
+    """The families ours tried against the site, in the order they first appeared, are those the retail run of the reference tried. Ours: the families of the CONNECT records of the SOCKS5 proxy to the port of the site
+    (ATYP 4 is family 6, ATYP 1 is family 4), whatever the outcome: a refused CONNECT left the host all the same. Retail: the families of the ``accept`` records of the site on its port in the record of the site of the
+    reference run. The reference of ``context-a`` is ``cli4`` run directly (a user at an exit with only IPv4); the plan of the lab gives ``cli4`` no IPv6 leg (``CLIENTS`` in ``_dualstack_lab.py``), so no IPv6
+    attempt leaves the host there and the retail sequence is ``4``. Both empty is not an agreement: it is not measured."""
+    family_of_atyp = {proxies.ATYP_V4: 4, proxies.ATYP_V6: 6}
 
-    def first(pair: Tuple[Any, Any]) -> int:
-        return connects.index(pair) if pair in connects else -1
+    def first_seen(families: Sequence[Any]) -> List[Any]:
+        return list(dict.fromkeys(f for f in families if f in (4, 6)))
 
-    refused, granted = first((proxies.ATYP_V6, proxies.FAMILY_NOT_ALLOWED)), first((proxies.ATYP_V4, proxies.OK))
-    if refused >= 0 and granted > refused:
+    ours = first_seen([family_of_atyp.get(r.get("atyp")) for r in ours_proxy_log if r.get("command") == "CONNECT" and r.get("port") == site_port])
+    retail = first_seen([r.get("family") for r in retail_site_log if r.get("service") == "site" and r.get("event") == "accept" and r.get("port") == site_port])
+    if not ours or not retail:
+        return _unmeasured("order.atyp", ",".join(map(str, retail)) or "the families the retail run tried")
+    if ours == retail:
         return None
-    if not connects:
-        return _unmeasured("order.atyp", want)
-    return Difference("order.atyp", "order.atyp ours=%s expected=%s" % (",".join("%s:%s" % pair for pair in connects[:4]), want))
+    return Difference("order.atyp", "order.atyp ours=%s retail=%s" % (",".join(map(str, ours)), ",".join(map(str, retail))))
 
 
 def check_leak(site_log: Sequence[Dict[str, Any]], home: str) -> Optional[Difference]:
@@ -1449,7 +1532,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
         elif check == "zone" and family_run is not None and cell.ref_family is not None:
             found = list(check_zone(ours.record, family_run.record, cell.ref_family.net, zone_of))
         elif check == "order":
-            found = [check_order(ours.proxy_log, ports.site)]
+            found = [check_order(ours.proxy_log, ports.site, family_run.site_log)] if family_run is not None else [_unmeasured("order.atyp", "the site record of the retail run of the families")]
         elif check == "leak":
             found = [check_leak(ours.site_log, cell.net)]
         elif check == "preconnect" and family_run is not None:

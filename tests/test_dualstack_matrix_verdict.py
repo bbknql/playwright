@@ -560,13 +560,19 @@ def test_the_doh_is_asked_for_a_always_and_for_aaaa_if_and_only_if_v6_is_declare
     assert m.check_doh(asked("A"), None).unmeasured
 
 
-def test_the_proxy_refuses_the_v6_literal_first_and_grants_the_v4_literal_after():
+def test_the_families_ours_tried_against_the_site_are_those_the_retail_run_of_the_reference_tried():
     site = SITE_PORT
     log = lambda *pairs: [{"command": "CONNECT", "port": site, "atyp": a, "outcome": o} for a, o in pairs]      # noqa: E731
-    assert m.check_order(log((4, "family_not_allowed"), (1, "ok")), site) is None
-    assert m.check_order(log((1, "ok"), (4, "family_not_allowed")), site).signature.startswith("order.atyp ours=1:ok,4:family_not_allowed")
-    assert m.check_order(log((1, "ok")), site).signature.endswith("expected=4:family_not_allowed,1:ok")
-    assert m.check_order([], site).unmeasured
+    accepted = lambda *families, port=site: [{"service": "site", "event": "accept", "port": port, "family": f} for f in families]      # noqa: E731
+    assert m.check_order(log((1, "ok")), site, accepted(4)) is None
+    assert m.check_order(log((4, "family_not_allowed"), (1, "ok")), site, accepted(4, 4)).signature == "order.atyp ours=6,4 retail=4"
+    assert m.check_order(log((1, "ok"), (4, "family_not_allowed")), site, accepted(4)).signature == "order.atyp ours=4,6 retail=4"
+    assert m.check_order(log((4, "family_not_allowed"), (1, "ok")), site, accepted(6, 4)) is None, "retail that tried IPv6 first and then IPv4 is the same order"
+    assert m.check_order(log((1, "ok")), site, accepted(6, 4)).signature == "order.atyp ours=4 retail=6,4"
+    assert m.check_order(log((1, "ok"), (3, "ok")), site, accepted(4)) is None, "a name (ATYP 3) is no family"
+    assert m.check_order([], site, accepted(4)).unmeasured and m.check_order(log((1, "ok")), site, []).unmeasured
+    assert m.check_order(log((1, "ok")), site, accepted(4, port=site + 1)).unmeasured, "an accept on another port is not the site's"
+    assert m.check_order(log((1, "ok")), site, [{"service": "hint", "event": "accept", "port": site, "family": 4}]).unmeasured, "only the site's own accepts count"
 
 
 def test_a_connection_from_the_exit_of_the_home_over_either_family_is_a_leak():
@@ -937,17 +943,28 @@ def test_the_context_b_stays_on_ipv4_while_retail_reads_ipv6():
     assert fixed.differences == []
 
 
-def test_the_context_a_loads_the_site_over_ipv4_with_the_refusal_before_the_grant_and_no_leak():
+def test_the_context_a_loads_the_site_over_ipv4_with_the_order_of_the_families_of_a_direct_ipv4_user_and_no_leak():
+    """The reference of ``context-a`` is ``cli4/dual-only`` run directly (a user at an exit with only IPv4); in the plan of the lab ``cli4`` has no IPv6 leg (``CLIENTS``), so the retail run of the
+    reference tried one family: 4. Ours through the SOCKS5 proxy of the context: ATYP 1 only is the same sequence; ATYP 4 refused and then ATYP 1 is an IPv6 attempt that left the host (``ours=6,4 retail=4``)."""
     cell = m.cell_by_id("context-a")
+    assert cell.ref_family == m.Reference("cli4", "dual-only") and cell.ref_family.road is None and lab.client("cli4").families == (4,)
     ours = record([visit("dual", 4, context="socks5v4"), visit("dual", 4, context="httpv4")])
-    proxy = [{"command": "CONNECT", "port": SITE_PORT, "atyp": 4, "outcome": "family_not_allowed"}, {"command": "CONNECT", "port": SITE_PORT, "atyp": 1, "outcome": "ok"}]
-    refs = {"cli4/dual-only": run(record([visit("dual", 4)]))}
-    assert m.judge_cell(cell, run(ours, declared(1), proxy_log=proxy, site_log=[{"service": "site", "client": "unknown"}]), refs, fake_ports(), lambda a: None).differences == []
-    reversed_log = m.judge_cell(cell, run(ours, declared(1), proxy_log=list(reversed(proxy))), refs, fake_ports(), lambda a: None).differences
+    connect = lambda atyp, outcome: {"command": "CONNECT", "port": SITE_PORT, "atyp": atyp, "outcome": outcome}      # noqa: E731
+    granted_only, refused_then_granted = [connect(1, "ok")], [connect(4, "family_not_allowed"), connect(1, "ok")]
+    retail_site = [{"service": "site", "event": "accept", "port": SITE_PORT, "family": 4, "client": "cli4"}]
+    refs = {"cli4/dual-only": run(record([visit("dual", 4)]), site_log=retail_site)}
+    quiet = [{"service": "site", "client": "unknown"}]
+    assert m.judge_cell(cell, run(ours, declared(1), proxy_log=granted_only, site_log=quiet), refs, fake_ports(), lambda a: None).differences == []
+    v6_first = m.judge_cell(cell, run(ours, declared(1), proxy_log=refused_then_granted, site_log=quiet), refs, fake_ports(), lambda a: None).differences
+    assert [d.signature for d in v6_first] == ["order.atyp ours=6,4 retail=4"]
+    reversed_log = m.judge_cell(cell, run(ours, declared(1), proxy_log=list(reversed(refused_then_granted))), refs, fake_ports(), lambda a: None).differences
     assert [d.column for d in reversed_log] == ["order.atyp"]
-    leaked = m.judge_cell(cell, run(ours, declared(1), proxy_log=proxy, site_log=[{"service": "site", "client": "cli46", "family": 6}]), refs, fake_ports(), lambda a: None).differences
+    no_reference_accept = {"cli4/dual-only": run(record([visit("dual", 4)]))}
+    unmeasured = m.judge_cell(cell, run(ours, declared(1), proxy_log=granted_only, site_log=quiet), no_reference_accept, fake_ports(), lambda a: None).differences
+    assert [(d.column, d.unmeasured) for d in unmeasured] == [("order.atyp", True)]
+    leaked = m.judge_cell(cell, run(ours, declared(1), proxy_log=granted_only, site_log=[{"service": "site", "client": "cli46", "family": 6}]), refs, fake_ports(), lambda a: None).differences
     assert [d.signature for d in leaked] == ["leak.site ours=1 expected=0"]
-    v6 = m.judge_cell(cell, run(record([visit("dual", 6, context="socks5v4"), visit("dual", 4, context="httpv4")]), declared(1), proxy_log=proxy), refs, fake_ports(), lambda a: None).differences
+    v6 = m.judge_cell(cell, run(record([visit("dual", 6, context="socks5v4"), visit("dual", 4, context="httpv4")]), declared(1), proxy_log=granted_only), refs, fake_ports(), lambda a: None).differences
     assert [d.signature for d in v6] == ["ctx:socks5v4/tcp.dual ours=ok/6/h2 retail=ok/4/h2"]
 
 
@@ -1924,3 +1941,93 @@ def test_the_doh_report_shows_the_https_record_asked_for_a_name_and_for_a_name_o
     shown = m.doh_names(asked((hint, "A"), (hint, "HTTPS"), ("_%d._https.dual.test" % port, "HTTPS")))
     assert shown == "%s:A+HTTPS, _%d._https.dual.test (not a name of the page):HTTPS" % (hint, port), "the report of the DoH shows the HTTPS question, the service binding name included"
     assert m.doh_names(asked((hint, "A"), (hint, "AAAA"))) == "%s:A+AAAA" % hint and m.doh_names(asked((hint, "TXT"))) == "none"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the references against the exit of the cell
+
+def _measuring_test_exists(node: str) -> bool:
+    path, _, name = node.partition("::")
+    file = Path(__file__).resolve().parent.parent / path
+    return file.is_file() and re.search(r"^def %s\(" % re.escape(name), file.read_text(encoding="utf-8"), re.M) is not None
+
+
+def test_the_exit_a_cell_declares_is_read_from_the_cell_and_never_from_its_references():
+    expected = {"direct-cli4": (4,), "direct-cli6": (6,), "direct-cli46u": (4, 6), "e4-v6off": (4,), "e4-sym": (4, 6), "proxy-http-v4": (4,), "proxy-https-v6": (6,), "proxy-socks5-both-v6first": (4, 6),
+                "proxy-socks4-v4first": (4,), "proxy-socks4-v6first": (4,), "proxy-socks4-v6": (), "context-a": (4,), "context-b": (4, 6)}
+    assert {cell_id: m.exit_families(m.cell_by_id(cell_id)) for cell_id in expected} == expected
+
+
+def test_every_reference_of_a_cell_is_retail_run_directly_at_the_families_of_its_exit_or_its_exception_is_declared():
+    problems, unused = m.uncovered_reference_deviations(m.cells_catalogue())
+    assert not problems, "references that are not retail run directly at the families of the exit of their cell:\n  " + "\n  ".join(problems)
+    assert not unused, "exceptions that no cell needs any more (remove them): " + ", ".join("%s: %s" % (e.slot, e.why[:40]) for e in unused)
+    for e in m.REFERENCE_EXCEPTIONS:
+        assert e.why and e.measured_by and all(_measuring_test_exists(node) for node in e.measured_by), "an exception names its why and tests that exist: %s" % (e.measured_by,)
+
+
+def test_the_exceptions_of_the_references_are_the_socks4_control_and_the_udp_reference_of_the_exits_with_one_family():
+    by_slot = {slot: sorted(c.id for c in m.cells_catalogue() if slot in {s for s, _ in m.reference_deviations(c)}) for slot in ("ref_family", "ref_udp")}
+    assert by_slot["ref_family"] == ["proxy-socks4-v6"]
+    assert by_slot["ref_udp"] == sorted(["proxy-http-v4", "proxy-http-v6", "proxy-https-v4", "proxy-https-v6", "proxy-socks5-v4-v6", "proxy-socks5-none-v4", "proxy-socks5-none-v6", "proxy-socks4-v4",
+                                         "proxy-socks4-v6first", "proxy-socks4-v4first", "proxy-socks5-extra-v4"]), "the cells whose reference of the UDP is cli46u at an exit with one family"
+    assert {c.ref_udp.net for c in m.cells_catalogue() if c.ref_udp is not None and "ref_udp" in {s for s, _ in m.reference_deviations(c)}} == {"cli46u"}
+
+
+def test_a_reference_through_a_proxy_or_in_a_network_of_other_families_is_refused_and_an_exception_nobody_needs_is_too():
+    import dataclasses
+
+    through_proxy = dataclasses.replace(m.cell_by_id("direct-cli4"), id="fake-through-proxy", ref_family=m.Reference("clipx", "standard", road=m.road(proxies.HTTP, proxies.V4)))
+    other_families = dataclasses.replace(m.cell_by_id("direct-cli4"), id="fake-other-families", ref_family=m.Reference("cli46", "standard"))
+    problems, unused = m.uncovered_reference_deviations([through_proxy, other_families])
+    assert len(problems) == 2 and "cell fake-through-proxy, ref_family" in problems[0] and "through the proxy http-v4" in problems[0] and "tests/_dualstack_matrix.py" in problems[0]
+    assert "cell fake-other-families, ref_family" in problems[1] and "cli46/standard runs in cli46, which has IPv4+6, and the cell declares an exit with IPv4" in problems[1]
+    assert len(unused) == len(m.REFERENCE_EXCEPTIONS), "no exception of the table covers these cells"
+    clean, _ = m.uncovered_reference_deviations([m.cell_by_id("direct-cli4")])
+    assert clean == []
+    useless = m.ReferenceException("ref_family", lambda cell: True, "nothing", ())
+    assert m.uncovered_reference_deviations([m.cell_by_id("direct-cli4")], (useless,)) == ([], [useless])
+    only_udp = dataclasses.replace(m.cell_by_id("proxy-http-v4"), id="fake-udp", ref_udp=m.Reference("cli46u", "standard"))
+    assert m.uncovered_reference_deviations([only_udp])[0] == [], "the reference of the UDP of an exit with one family is declared"
+    dual_exit = dataclasses.replace(m.cell_by_id("proxy-http-v6first"), id="fake-dual", ref_udp=m.Reference("cli4", "standard"))
+    assert len(m.uncovered_reference_deviations([dual_exit])[0]) == 1, "a reference of the UDP of one family at an exit of two is not the declared exception"
+
+
+def test_the_udp_reference_gives_the_cell_only_the_udp_columns_and_the_protocol():
+    """The condition of the exception of ``ref_udp`` (cli46u at an exit with one family): what is read from that reference is only ``h3.*``, ``h3.sync.*``, ``webrtc.reflexive``, ``webrtc.relation.srflx`` and the protocol of the first visit."""
+    assert m.UDP_WEBRTC_COLUMNS == ("webrtc.reflexive", "webrtc.relation.srflx")
+    columns = set(m.readings(standard_record(), dests=list(cells.DESTINATIONS), sync=True)) | {m.HTTPS_COLUMN + d for d in cells.DESTINATIONS} | {"protocol.dual", "doh.names", "dns.queries", "leak.site"}
+    columns |= {"ctx:a/" + c for c in columns}
+    assert {"webrtc.host", "webrtc.relation.host", "tcp.dual", "h3.dual", "h3.sync.dual"} <= columns, "the sample has every kind of column the matrix reads"
+    sent_to_udp = {c for c in columns if m.slot_of(c.split("/")[-1]) == m.UDP}
+    assert sent_to_udp == {c for c in columns if c.split("/")[-1].startswith("h3.") or c.split("/")[-1] in ("webrtc.reflexive", "webrtc.relation.srflx")} and sent_to_udp
+    # the protocol and nothing else of the first visit: the outcome and the family are the families', whatever the reference of the UDP reached
+    dest = m.HTTPS_DESTINATIONS[0]
+    family = {"tcp.dual": "ok/6/h2", "tcp.dead": "error", "ctx:a/tcp.dual": "ok/6/h2", "tcp." + dest: "ok/6", "tcp.lost": "ok/6/h2", "h3.dual": "h3/6"}
+    udp = {"tcp.dual": "ok/4/h3", "tcp.dead": "ok/4/h3", "ctx:a/tcp.dual": "ok/4/h3", "tcp." + dest: "ok/4", "tcp.lost": "error", "h3.dual": "no-h3"}
+    assert m.with_udp_protocol(family, udp) == {"tcp.dual": "ok/6/h3", "tcp.dead": "error", "ctx:a/tcp.dual": "ok/6/h3", "tcp." + dest: "ok/6", "tcp.lost": m.UNMEASURED, "h3.dual": "h3/6"}
+    # and the comparison reads each column against its slot only: another family, outcome or WebRTC in the other reference changes nothing
+    ours = {"tcp.dual": "ok/6/h2", "h3.dual": "no-h3", "webrtc.host": "host/udp/-/mdns", "webrtc.reflexive": ""}
+    differences, broken = m.compare(ours, {"tcp.dual": "ok/6/h2", "h3.dual": "h3/6", "webrtc.host": "host/udp/-/mdns", "webrtc.reflexive": "srflx/udp/4/public"},
+                                    {"tcp.dual": "ok/4/h3", "h3.dual": "no-h3", "webrtc.host": "host/udp/6/public", "webrtc.reflexive": ""})
+    assert differences == [] and broken == []
+
+
+def test_the_router_of_the_udp_reference_drops_every_datagram_but_the_dns_of_the_lab():
+    """The condition of the exception of ``ref_udp``, read from the plan and from the function that writes the filter of the router (run with a recorder of its commands, as it needs root to run for real)."""
+    assert lab.DNS_PORT == 53 and lab.client("cli46u").router == "rt46u"
+    assert [r.label for r in lab.ROUTERS if r.drops_udp] == ["rt46u"], "the router of cli46u is the only one that drops UDP"
+    udp_references = {c.ref_udp.net for c in m.cells_catalogue() if c.ref_udp is not None}
+    assert udp_references == {"cli46u"}, "every reference of the UDP of the catalogue is the home behind that router"
+    router = lab.router("rt46u")
+    for tool in ("nft", "iptables"):
+        calls: List[Any] = []
+        lab.LinuxLab._firewall(SimpleNamespace(firewall=tool, fast_reject=False, _tool=lambda ns, *argv: calls.append(argv)), router)
+        if tool == "nft":
+            bodies = [argv[6:] for argv in calls if argv[:3] == ("nft", "add", "rule") and "dsfilter" in argv]
+            assert any(argv[:5] == ("nft", "add", "chain", "inet", "dsfilter") and "policy accept" in argv[-1] for argv in calls)
+            assert bodies == [("ct", "state", "established,related", "accept"), ("ip", "daddr", lab.DNS4, "udp", "dport", "53", "accept"), ("ip6", "daddr", lab.DNS6, "udp", "dport", "53", "accept"),
+                              ("meta", "l4proto", "udp", "drop")]
+        else:
+            for command, dns in (("iptables", lab.DNS4), ("ip6tables", lab.DNS6)):
+                bodies = [argv[4:] for argv in calls if argv[0] == command and "FORWARD" in argv]
+                assert bodies == [("-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"), ("-p", "udp", "-d", dns, "--dport", "53", "-j", "ACCEPT"), ("-p", "udp", "-j", "DROP")]
