@@ -13,6 +13,8 @@ Red on an engine whose Juggler mux lets a late announcement of the process the f
 """
 from __future__ import annotations
 
+from urllib.parse import urlsplit
+
 import pytest
 
 from _evidence_on_failure import FailureEvidence
@@ -56,4 +58,5 @@ def test_a_frame_of_another_site_answers_after_its_top_page_held_its_thread(fire
                     raise AssertionError(
                         "the frame of site B (%s) did not answer a script of the client within %d ms after its top page held its thread for %d ms: %s: %s; page.frames = %r"
                         % (frame_url, READ_TIMEOUT_MS, BUSY_MS, type(exc).__name__, str(exc)[:300], frames)) from exc
-                assert mark == "B:localhost", "the frame of site B answered %r, not what its page wrote (%r)" % (mark, "B:localhost")
+                written = "B:" + urlsplit(frame_url).netloc      # what B's page wrote: its host with the port of the lab's server
+                assert mark == written, "the frame of site B answered %r, not what its page wrote (%r)" % (mark, written)
