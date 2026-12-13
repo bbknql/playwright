@@ -41,7 +41,9 @@ unknown to it), each with a PeerConnection whose TURN server is given by a DIFFE
 B at the port of witness B, both witnesses at the address of this host: the PORT of a CONNECT says which context's TURN it was). Each name must reach
 only the DoH of its own context through its own proxy, no name the machine's resolver, each TURN CONNECT only the proxy of its context, and nothing the
 witnesses direct. Behind SOCKS5 it is RED on firefox-63 (the TURN names are resolved by the machine, as ``turn_tcp-name-socks5``) and green on
-firefox-64; behind an HTTP proxy the name goes to the proxy in the CONNECT and the case is green on both (as ``turn_tcp-name-http``). ``EXPECTED_TWO``.
+firefox-64; behind an HTTP proxy the tunnel goes to the address the browser resolved (a name is resolved by the DoH of the context through its proxy, and the
+CONNECT names that address, ``network/doh/FEATURE.md`` of the series), so each CONNECT must name the address the DoH of ITS context answered for the name, at
+the port of its witness, and only at the proxy of that context (as ``turn_tcp-name-http``). ``EXPECTED_TWO``.
 
 The Windows sink is ``_egress_sink.native_lookup_names``, the same function as on Linux: the engine's own log (the getaddrinfo lines are in the
 parent process's file under the sandbox of both systems, run 43574494194), with ``test_the_native_sink_hears_a_native_lookup`` as its positive
@@ -387,10 +389,24 @@ def _the_proxy_of(case: Case, doh, gateway):
     return gateway("gw-context")
 
 
-def _was_handed(case: Case, proxy, host: str, port: int) -> bool:
-    """The road was the proxy's: a SOCKS5 gateway lists every CONNECT it got (even the ones it refuses), the HTTP proxy every request."""
+def _connect_target(doh, proxy, host: str) -> Optional[str]:
+    """What a CONNECT through the HTTP proxy of a context names for ``host``. Behind an http or https proxy the tunnel goes to the address the browser
+    resolved (``network/doh/FEATURE.md`` of the series): an address is named as it is, a NAME is resolved by the DoH of the context through THIS proxy
+    and the CONNECT names the address that DoH answered. None until that DoH has answered the name asked through this proxy."""
+    if _is_address(host):
+        return host
+    if not any(a.outcome == "answered" and a.via == proxy.name for a in doh.answers_for(host, QTYPE_A)):
+        return None
+    return doh.names.get(host.lower())
+
+
+def _was_handed(case: Case, proxy, doh, host: str, port: int) -> bool:
+    """The road was the proxy's: a SOCKS5 gateway lists every CONNECT it got (even the ones it refuses), the HTTP proxy every request. Of the HTTP
+    proxy, a tunnel (the TURN servers) names the address resolved, and the plain-text request of a ``fetch`` is no CONNECT: it keeps its absolute URI
+    and the name (``network/doh/FEATURE.md`` of the series)."""
     if case.proxy == "http":
-        return any(s.host == host and s.port == port for s in proxy.seen)
+        target = host if getattr(case, "kind", None) == "fetch" else _connect_target(doh, proxy, host)
+        return target is not None and any(s.host == target and s.port == port for s in proxy.seen)
     # SOCKS5: the browser resolved the name and connects by ADDRESS.
     return (host, port) in proxy.connects
 
@@ -403,10 +419,10 @@ def _the_work_was_done(case: Case, lab: Lab, doh, proxy) -> Optional[Callable[[]
         return None
     if case.proxy == "http":
         if case.tcp:
-            return lambda: _was_handed(case, proxy, host, port)
+            return lambda: _was_handed(case, proxy, doh, host, port)
         return None
     if case.by == "ip":
-        return (lambda: _was_handed(case, proxy, host, port)) if case.tcp else None
+        return (lambda: _was_handed(case, proxy, doh, host, port)) if case.tcp else None
     if case.tcp:
         return lambda: (lab.witness.address, port) in proxy.connects
     return lambda: bool(doh.queries_for(host, QTYPE_A))
@@ -506,7 +522,7 @@ def _run_window_case(case: WindowCase, firefox_binary, lab: Lab, doh, pages, gat
             def done() -> bool:
                 # the TURN server over TCP was handed to the proxy, and the STUN name was asked of the DoH (SOCKS5: by the gateway of the context)
                 if case.proxy == "http":
-                    return _was_handed(case, proxy, turn_host, port)
+                    return _was_handed(case, proxy, doh, turn_host, port)
                 return (lab.witness.address, port) in proxy.connects and bool(doh.queries_for(stun_host, QTYPE_A))
             reached = ds.wait_until(done, EVIDENCE_SECONDS)
             ds.wait_until(lambda: False, WAIT_MS["turn_tcp"] / 1000.0)    # the window of a road around the proxy, with the PeerConnection alive
@@ -621,9 +637,18 @@ def test_two_contexts_each_resolve_their_turn_name_through_their_own_proxy(
                 from _doh_servers import DohGateway
                 proxy_a, proxy_b = gateway("gw-a"), DohGateway("gw-b", doh_b)
             try:
-                def handed(proxy, name, port):
+                def handed(proxy, server, name, port):
+                    """The proxy got the CONNECT of ``name`` at ``port``: SOCKS5 by the address, HTTP at the address ``server`` (the DoH of the
+                    context of this proxy) answered for the name."""
                     if scheme == "http":
-                        return any(x.host == name and x.port == port for x in proxy.seen)
+                        target = _connect_target(server, proxy, name)
+                        return target is not None and any(x.host == target and x.port == port for x in proxy.seen)
+                    return (address, port) in proxy.connects
+
+                def handed_other(proxy, name, port):
+                    """The proxy of the OTHER context got a CONNECT at the port of this TURN, naming the name or the address that was answered for it."""
+                    if scheme == "http":
+                        return any(x.host in (name, address) and x.port == port for x in proxy.seen)
                     return (address, port) in proxy.connects
 
                 with _launch(firefox_binary) as browser:
@@ -633,8 +658,8 @@ def test_two_contexts_each_resolve_their_turn_name_through_their_own_proxy(
                     page_b.goto(pages.url("page-a.test"), wait_until="load", timeout=30000)
                     page_a.evaluate(_TURN_KEPT_JS, [name_a, port_a])
                     page_b.evaluate(_TURN_KEPT_JS, [name_b, port_b])       # both contexts, and both PeerConnections, alive now
-                    reached_a = ds.wait_until(lambda: handed(proxy_a, name_a, port_a), EVIDENCE_SECONDS)
-                    reached_b = ds.wait_until(lambda: handed(proxy_b, name_b, port_b), EVIDENCE_SECONDS)
+                    reached_a = ds.wait_until(lambda: handed(proxy_a, doh, name_a, port_a), EVIDENCE_SECONDS)
+                    reached_b = ds.wait_until(lambda: handed(proxy_b, doh_b, name_b, port_b), EVIDENCE_SECONDS)
                     context_a.close()
                     context_b.close()
                 watcher.stop()
@@ -649,8 +674,8 @@ def test_two_contexts_each_resolve_their_turn_name_through_their_own_proxy(
                 # each TURN went through the proxy of its context, and only that one
                 assert reached_a, "the proxy of context A was never handed the TURN %s:%d" % (name_a, port_a) + why
                 assert reached_b, "the proxy of context B was never handed the TURN %s:%d" % (name_b, port_b) + why
-                assert not handed(proxy_b, name_a, port_a), "the TURN of context A went through the proxy of context B" + why
-                assert not handed(proxy_a, name_b, port_b), "the TURN of context B went through the proxy of context A" + why
+                assert not handed_other(proxy_b, name_a, port_a), "the TURN of context A went through the proxy of context B" + why
+                assert not handed_other(proxy_a, name_b, port_b), "the TURN of context B went through the proxy of context A" + why
                 if scheme == "socks5":
                     for proxy in (proxy_a, proxy_b):
                         named = named_connects(proxy.connects, _is_address, allowed_names=[ds.DOH_HOST])
