@@ -4,28 +4,58 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.64.0] - 2026-12-14
 
 ### Changed
-- The declared network follows the exit of the session. When the exit has IPv6, measured on the road the session uses, the browser has IPv6
-  too, with the /64 of the exit. Before, every session declared that it had no IPv6 (#651).
-- On a dual-stack network the time zone, the language and the position come from the IPv6 address of the exit. The language build is chosen
-  by the network of the exit: the IPv4 address, or the /64 for IPv6. For the same user the build can change once, with this version.
+- Pins invisible-core 74.88.0 on the engine firefox-74 (Firefox 159.0).
+- IPv6 follows the exit of the session. When the exit has IPv6, measured on the road the session uses, the browser has IPv6 too, with the
+  /64 of the exit. Before, every session declared that it had no IPv6 (#651).
+- The IPv6 host candidate of WebRTC is the public IPv6 address of the exit, as a Firefox on that network shows it, and a context with a proxy
+  of its own takes the exit of its proxy, not the one of the launch.
+- On a dual-stack exit the time zone, the language and the position come from its IPv6 address. The language build is chosen by the
+  network of the exit: the IPv4 address, or the /64 for IPv6. For the same user the build can change once, with this version.
 - The periodic check that the exit still holds compares addresses only: the IPv4 exit, the IPv6 /64 and the address a site sees. It no longer
   opens a UDP exchange with the proxy. A family that the new measurement does not see counts as "not measurable", not as a drift.
+- Behind an HTTP or HTTPS proxy the browser resolves names itself (DNS over HTTPS, through the proxy) and the CONNECT of a tunnel names the
+  resolved address, as it already did with SOCKS. A plain `http://` request through the proxy still carries the name.
+- Behind a SOCKS proxy a `<link rel=preconnect>` opens the connection to the site before the first request, as it does with no proxy.
+- `new_context(proxy=...)` with the time zone on `auto` and an exit that is not in the GeoIP database now refuses, as `launch` does: the
+  context follows the exit of its proxy (time zone, language, position, IPv6).
+- The response bodies the client keeps (what `response.body()` reads) are kept in files in the profile, no longer as strings in the memory
+  of the browser's main process. The files go away with their page and when the browser quits. A response larger than the per-response cap
+  is dropped as it arrives, as stock Playwright drops it, without being assembled in memory first.
+- On Linux the Vulkan driver bundled with the browser for WebGPU is loaded when a page first asks for a WebGPU adapter, no longer at
+  startup.
+- A seed whose declared GPU is an AMD integrated one reads the WebGL renderer string Firefox 159 gives that device on Windows,
+  `ANGLE (AMD, Radeon R9 200 Series Direct3D11 vs_5_0 ps_5_0), or similar`, no longer `ANGLE (AMD, Radeon HD 3200 Graphics Direct3D11 vs_5_0
+  ps_5_0), or similar`. Such a seed (seed 1234 is one) reads a different renderer than with 0.63.1.
 - The license is declared in one file (`LICENSE`: PolyForm Noncommercial 1.0.0 with its additional permission for commercial use, and
   Apache-2.0 for the Playwright fork in `src/invisible_playwright/_pw/`).
 
 ### Fixed
+- Behind an HTTPS proxy a navigation could stop and never end, with one thread of the browser at full load. The cause is a Firefox bug
+  (Mozilla bug 2096698); the engine carries Mozilla's fix.
+- When the exit has no IPv6, no connection of that context tries IPv6, HTTP/3 included. Before, an HTTP/3 connection could open over IPv6
+  from the address hint of a DNS HTTPS record while the session declared no IPv6.
+- `launch_server()` no longer sends a `null` where the protocol has none, so a stock Playwright client for Node can call `newPage()`,
+  `contentFrame()`, and `goBack()` / `goForward()` at the ends of the history. Before, the first such reply closed its connection (#666, by
+  `@anpicasso` in #667).
 - `udp_stun_servers` accepts IPv6 servers in the form `"[ipv6]:port"`, and the list keeps the brackets.
+- On Windows a mouse event reaches the point and the element asked for when a notification bar of the browser (for example the bar of a
+  blocked popup) slides in above the page. Before, a click or a hover could land some 30-40 CSS pixels away.
 - The frame that arrives with the reply to `page.screencast.start()` is now handed up and acknowledged before a
-  `page.screencast.stop()` on another thread can return. Before, a stop that landed between the two let that one frame and
-  its acknowledgement go out after `stop()` had returned. The effect was small: the bundled client clears `on_frame` before
-  it sends the stop, so the frame never reached the callback, and the engine ignores the acknowledgement of a screencast
-  that is no longer running.
+  `page.screencast.stop()` on another thread can return.
 - A `page.screencast.stop()`, a page close or a detach that arrives while `page.screencast.start()` is still waiting for the
   engine's reply now stops the engine's screencast. Before, it returned without stopping it, the engine kept capturing, and the
   next `start()` raised "a screencast is already running".
+
+### Known limits
+- Behind an HTTP or HTTPS proxy a `<link rel=preconnect>` does not reach the site before the first request: the browser connects to the
+  proxy ahead of time, but sends the CONNECT only with the request.
+- When the exit has IPv6 but its road carries no UDP, WebRTC offers no IPv6 host candidate: the browser reads that address with a STUN
+  request over UDP. A Firefox on that network offers one.
+- When the exit has only IPv4, the browser asks the DNS for the IPv4 address of a name (A) and not for the IPv6 one (AAAA). A Firefox on
+  Windows asks for both. The DNS server that answers for the site can see the difference.
 
 ## [0.63.1] - 2026-12-10
 
