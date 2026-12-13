@@ -1940,7 +1940,7 @@ def test_the_declared_differences_of_e1_are_the_ones_the_columns_write_and_say_t
         assert sorted(entries[cell_id]) == sorted(written), "%s: the file declares what the columns write for the measured shape: %s" % (cell_id, written)
         for entry in entries[cell_id].values():
             if cell_id != "e1-permission":
-                assert entry["closes"] == "75: l'indirizzo IPv6 dell'uscita si osserva anche senza UDP (STUN su TCP)" and entry["why"].startswith("An open defect of ours.") and "until_engine" not in entry
+                assert entry["closes"] == "75: the IPv6 address of the exit is observed without UDP too (STUN over TCP)" and entry["why"].startswith("An open defect of ours.") and "until_engine" not in entry
             elif "ports_consecutive" in entry["signature"]:
                 assert entry["os"] == "linux" and "until_engine" not in entry and "direct-cli46" in entry["why"] and "not yet found" not in entry["why"]
             else:
