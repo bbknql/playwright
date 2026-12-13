@@ -116,9 +116,9 @@ def exit_services() -> Tuple[str, ...]:
     this module imports nothing of the core when it is loaded (the e2e of the post-publication files run where the runner has no invisible package)."""
     from urllib.parse import urlsplit
 
-    from invisible_core import _geo
+    from _lab_egress import echo_tables
 
-    return EXIT_SERVICE_NAMES + tuple(urlsplit(url).hostname for urls in _geo._LITERAL_ECHOES.values() for url in urls)
+    return EXIT_SERVICE_NAMES + tuple(urlsplit(url).hostname for urls in echo_tables()[1].values() for url in urls)
 
 #: ``host:port`` of a proxy of the tests that relays CONNECTs -> the exit it declares. Filled by the proxies themselves.
 _DECLARED_EXITS: Dict[str, str] = {}

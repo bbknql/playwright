@@ -198,6 +198,17 @@
   "added": "2026-12-12"
  },
  {
+  "test": "tests/test_the_lab_egress_answers_the_echoes_of_the_published_core.py::test_the_exit_of_the_gateway_answers_every_echo_asked_through_its_proxy",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab egress helpers read _geo._NAME_ECHOES and _geo._LITERAL_ECHOES, which only the core 74 has, so on the published side of the A/B network launch (core 73.87.0) every echo ended in AttributeError and the launch was told it could not discover the egress IP through the proxy (run 48991925386); echo_tables() now gives the tables of the installed core",
+  "fix": "oss-invisible/playwright@c868dec21342faacbbfddd0d8bf08c433644d5e2",
+  "pr": "oss-invisible/playwright#677",
+  "added": "2026-12-13"
+ },
+ {
   "test": "tests/test_a_direct_session_on_a_dual_stack_exit_declares_ipv6_to_the_engine.py::test_a_direct_session_on_an_exit_with_ipv6_declares_it_with_the_prefix_of_the_exit",
   "os": [
    "linux",
