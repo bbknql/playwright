@@ -9,35 +9,35 @@
       "file": "tests/data/ab_host_expected_firefox_72.json",
       "marker": "difference from retail",
       "nth": 1,
-      "closes": "74: to be assigned (the host-only line of the comparison on the host)",
+      "closes": "75: the host-only line leaves this list, no page reads it",
       "why": "A host-only row: our firefox.exe differs from retail in its resources and no page reads them. The row is written by hand (the retail derivation refuses a path retail windowed does not read), so no test has this difference as its expected outcome against retail."
     },
     {
       "file": "tests/test_ab_host.py",
       "marker": "difference from retail",
       "nth": 1,
-      "closes": "74: to be assigned (the host-only line of the comparison on the host)",
+      "closes": "75: the host-only line leaves this list, no page reads it",
       "why": "The test pins the reason of the same host-only row (our firefox.exe differs from retail in its resources); the comparison with retail that makes the row an expectation is not written."
     },
     {
       "file": "tests/fakeweb/JOURNEY.md",
       "marker": "difference from retail",
       "nth": 1,
-      "closes": "74: to be assigned (fake web, a fetch the page aborted)",
+      "closes": "75: the test to write is tests/test_a_fetch_the_page_aborts_against_stock_e2e.py",
       "why": "A fetch that the page aborts never ends on stock Firefox and ours closes it with requestfailed; the fake-web round compares the two but avoids the case on purpose, so no test has this difference as its expected outcome."
     },
     {
       "file": "tests/test_the_maximized_window_frames_and_popups_read_retail_e2e.py",
       "marker": "difference from retail",
       "nth": 1,
-      "closes": "74: to be assigned (maximised window, one pixel off)",
+      "closes": "75: the test to write is tests/test_the_event_offsets_of_a_maximized_window_against_retail_e2e.py",
       "why": "The docstring of the e2e test says that, away from scale 1.0, the offset of the events may differ from retail by one pixel; no `stock-test:` reference names the test that holds this as its declared expectation."
     },
     {
       "file": "tests/test_webgpu_adapter_is_declared_e2e.py",
       "marker": "difference from retail",
       "nth": 1,
-      "closes": "74: to be assigned (webgpu, the adapter of the host)",
+      "closes": "75: the test to write is tests/test_the_webgpu_adapter_against_retail_e2e.py",
       "why": "The docstring says that the features and limits of the adapter of the host differ from retail's; no `stock-test:` reference names the test that compares them against retail."
     }
   ],
