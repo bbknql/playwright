@@ -404,7 +404,7 @@ def write_records(measured: Measured, folder: Path) -> None:
 def write_diagnostic_logs(world: World, folder: Path, stem: str) -> Dict[str, Any]:
     """The Firefox logs of the selected runs (``mozlog``), the raw log of the DNS trap and the record of each process of the fake proxies (``proxy_logs``: one JSON line per request, with its ``target_kind``,
     ``target``, ``family`` and ``outcome``, so who resolved a name is read there), copied to ``<stem>.mozlog/`` of the report folder (so into the artifact of the part); what the report says of them: the
-    modules, the runs selected, and for each run that ran its files (or ``no file``), where the trap's and each proxy's log is. Diagnosis only: a run with no file does not turn anything red."""
+    modules of each run selected, the runs selected, and for each run that ran its files (or ``no file``), where the trap's and each proxy's log is. Diagnosis only: a run with no file does not turn anything red."""
     target = folder / (stem + ".mozlog")
     target.mkdir(parents=True, exist_ok=True)
     ran: Dict[str, Any] = {}
@@ -427,7 +427,7 @@ def write_diagnostic_logs(world: World, folder: Path, stem: str) -> Dict[str, An
             with open(path, "rb") as source, gzip.open(target / name, "wb") as sink:
                 shutil.copyfileobj(source, sink)
             proxy_logs[key] = stem + ".mozlog/" + name
-    return {"modules": mozlog.MOZ_LOG, "selected": sorted(mozlog.SELECTED_RUNS), "ran": ran, "dns_trap_log": trap, "proxy_logs": proxy_logs}
+    return {"modules": dict(sorted(mozlog.RUN_MODULES.items())), "selected": sorted(mozlog.SELECTED_RUNS), "ran": ran, "dns_trap_log": trap, "proxy_logs": proxy_logs}
 
 
 def write_report(outcome: Outcome, part: Tuple[int, int]) -> Path:
