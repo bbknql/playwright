@@ -231,6 +231,17 @@
   "added": "2026-12-12"
  },
  {
+  "test": "tests/test_a_dualstack_run_that_hangs_is_a_record_with_its_stderr_in_the_report.py::test_a_run_that_hangs_is_a_record_that_names_it_and_its_stderr_is_in_the_report_folder",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a dual-stack run that hung was given 1500 s, more than the 15 minutes of the job of its leg, and kept its stderr in the work folder of the lab, which no artifact uploads, so the job was cancelled without naming the run (leg windows.2 of run 48991925386); a run now ends at 600 s as a record that names it, and its stderr and record are written in the report folder the workflows upload with if: always()",
+  "fix": "oss-invisible/playwright@007fd7acf4aaf30eb22e04809319280c0a61c70a",
+  "pr": "oss-invisible/playwright#674",
+  "added": "2026-12-13"
+ },
+ {
   "test": "tests/test_screencast_ack_race.py::test_a_stop_while_the_early_frame_is_handed_up_returns_after_its_ack",
   "os": [
    "linux",
