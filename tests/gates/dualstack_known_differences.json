@@ -415,6 +415,30 @@
       "why": "Retail with no proxy reaches the IPv6 literal over HTTP/3 through Happy Eyeballs; Mozilla turns Happy Eyeballs off with any proxy (netwerk/protocol/http/nsHttpChannel.cpp:8359-8361, netwerk/protocol/http/AlternateServices.cpp:461-462 and :939), and ours always goes through the proxy, so it reads no HTTP/3. Measured on Windows only: on Linux the same cell reads the same on both sides.",
       "closes": "75: Happy Eyeballs attraverso il nostro proxy",
       "os": "windows"
+    },
+    {
+      "cell": "proxy-http-v4first",
+      "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
+      "why": "Behind an HTTP proxy the session has no UDP road (an HTTP proxy carries no datagram), so by design E1 of the 74 the engine declares no IPv6 host: ours has no IPv6 host candidate, where the retail browser of the lab, through the same proxy, gathers its host candidates from the interfaces of the lab machine, which has IPv6, and shows two more (UDP and TCP, mDNS). A difference by design, not a defect: it is measured by this cell, proxy-http-v4first of tests/_dualstack_matrix.py, against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "74: E1, differenza voluta (nessuna strada UDP, nessun host IPv6)"
+    },
+    {
+      "cell": "proxy-http-v6first",
+      "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
+      "why": "Behind an HTTP proxy the session has no UDP road (an HTTP proxy carries no datagram), so by design E1 of the 74 the engine declares no IPv6 host: ours has no IPv6 host candidate, where the retail browser of the lab, through the same proxy, gathers its host candidates from the interfaces of the lab machine, which has IPv6, and shows two more (UDP and TCP, mDNS). A difference by design, not a defect: it is measured by this cell, proxy-http-v6first of tests/_dualstack_matrix.py, against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "74: E1, differenza voluta (nessuna strada UDP, nessun host IPv6)"
+    },
+    {
+      "cell": "proxy-https-v4first",
+      "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
+      "why": "Behind an HTTPS proxy the session has no UDP road (an HTTPS proxy carries no datagram), so by design E1 of the 74 the engine declares no IPv6 host: ours has no IPv6 host candidate, where the retail browser of the lab, through the same proxy, gathers its host candidates from the interfaces of the lab machine, which has IPv6, and shows two more (UDP and TCP, mDNS). A difference by design, not a defect: it is measured by this cell, proxy-https-v4first of tests/_dualstack_matrix.py, against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "74: E1, differenza voluta (nessuna strada UDP, nessun host IPv6)"
+    },
+    {
+      "cell": "proxy-https-v6first",
+      "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
+      "why": "Behind an HTTPS proxy the session has no UDP road (an HTTPS proxy carries no datagram), so by design E1 of the 74 the engine declares no IPv6 host: ours has no IPv6 host candidate, where the retail browser of the lab, through the same proxy, gathers its host candidates from the interfaces of the lab machine, which has IPv6, and shows two more (UDP and TCP, mDNS). A difference by design, not a defect: it is measured by this cell, proxy-https-v6first of tests/_dualstack_matrix.py, against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "74: E1, differenza voluta (nessuna strada UDP, nessun host IPv6)"
     }
   ]
 }
