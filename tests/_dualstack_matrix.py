@@ -856,10 +856,11 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     if cell.declaration is not None:
         case["declaration"] = cell.declaration
     number = engine_number() if engine is None else engine
-    # TODO(75): every cell on Windows too. The wait that kept it out (e1-permission with udp_stun, run 48991925386: the leg windows.2 was cancelled at 15 minutes, the main thread in ``execute`` from 5:00 to
-    # 12:30) did not come back in run 49061443448 (windows.2 ended in 3 min 33 s), and a run that hangs now names itself (``CASE_DEADLINE_S``, 600 s, cuts it and its record names it); until then the Windows
-    # cells keep the STUN they had: only the cells that ask it (``exit_stun``), and only from the engine that takes it. No cell that runs on Windows asks it today (e1-permission is Linux only, e1e-permission-no-udp
-    # is off Windows with its reference).
+    # TODO(75): every cell on Windows too. What kept it out: in run 48991925386 the leg windows.2 was cancelled at 15 minutes with the main thread in ``execute``, waiting for a run; which run it was is not
+    # known, because nothing recorded it. The wait did not come back in run 49061443448 (windows.2 ended in 3 min 33 s). A run that hangs now names itself: ``CASE_DEADLINE_S`` (600 s) cuts it, its record
+    # names it and the last phase it wrote, and its record, its phase file and the servers' records are kept in the report folder as they are born. Until then the Windows cells keep the STUN they had: only
+    # the cells that ask it (``exit_stun``), and only from the engine that takes it. No cell that runs on Windows asks it today (e1-permission is Linux only, e1e-permission-no-udp is off Windows with its
+    # reference).
     if (system_name() if platform is None else platform) == "linux":
         case["udp_stun"] = cells.exit_stun_servers(ports.stun, ipv6=number >= ENGINE_WITH_STUN6)
     elif cell.exit_stun and number >= ENGINE_WITH_STUN6:

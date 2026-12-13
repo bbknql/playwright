@@ -46,6 +46,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from unittest import mock
 
 import _dualstack_lab as lab
+import _dualstack_phases as phases
 import _dualstack_services as services
 import _retail_reference as retail
 from _stock_twin import MARIONETTE_ARGS, OwnDisplay
@@ -654,6 +655,7 @@ def settle(tab: Tab) -> None:
 
 def read_visit(tab: Tab, context: str, dest: str, n: int, url: str, errors: List[str]) -> Dict[str, Any]:
     """One visit: the navigation, and then either the code of the error page or what the document says."""
+    phases.phase("visit %s/%s/%d" % (context, dest, n))
     problem = tab.goto(url)
     code = error_code(tab.current_url()) or error_code(problem)
     if code is not None:
@@ -946,6 +948,7 @@ def safe_eval(tab: Tab, code: str) -> Tuple[Any, Optional[str]]:
 
 
 def measure_session(tab: Tab, record: Dict[str, Any]) -> None:
+    phases.phase("session")
     value, problem = safe_eval(tab, SESSION_JS)
     if problem is not None or not isinstance(value, dict):
         record["session"] = {"timezone": UNMEASURED, "language": UNMEASURED, "languages": UNMEASURED}
@@ -961,6 +964,7 @@ def not_complete_error(gathering: str) -> str:
 
 def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any]) -> None:
     """WebRTC on the document of the first destination the default context reached (the visit 0 of it)."""
+    phases.phase("webrtc")
     wanted = case["webrtc"]
     result = record["webrtc"] = webrtc_unmeasured(wanted["permission"])
     reached = [row["dest"] for row in record["visits"] if row["context"] == DEFAULT_CONTEXT and row["outcome"] == OUTCOME_OK]
@@ -1102,14 +1106,19 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
     if case["ca_bundle"]:
         record["tls"] = {"retail": TLS_RETAIL_CA, "ours": TLS_OURS_CA}.get(side, record["tls"])
     with contextlib.ExitStack() as stack:
-        stack.enter_context(mock.patch.dict(os.environ, cell_environment(case, side), clear=True))
+        stack.callback(phases.phase, "closed")      # the first callback registered is the last to run: after the browser and everything it opened are closed
         try:
-            opened = OPENERS[side](stack, case)
-        except Exception as failure:      # noqa: BLE001  a refusal of the core, a missing binary, a road the side cannot be given: the cell says so and measures nothing
-            record["launch"] = {"ok": False, "error": error_of(failure)}
-            return
-        record["launch"] = {"ok": True, "error": None}
-        measure_tabs(opened, case, record)
+            stack.enter_context(mock.patch.dict(os.environ, cell_environment(case, side), clear=True))
+            phases.phase("launching")
+            try:
+                opened = OPENERS[side](stack, case)
+            except Exception as failure:      # noqa: BLE001  a refusal of the core, a missing binary, a road the side cannot be given: the cell says so and measures nothing
+                record["launch"] = {"ok": False, "error": error_of(failure)}
+                return
+            record["launch"] = {"ok": True, "error": None}
+            measure_tabs(opened, case, record)
+        finally:
+            phases.phase("closing")
 
 
 def write_record(path: Path, record: Dict[str, Any]) -> None:
@@ -1126,6 +1135,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     run.add_argument("--case", type=Path, required=True)
     run.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+    phases.start(args.out)      # the phase file is derived from --out: a case has no key for it (parse_case refuses an unknown one)
     raw = json.loads(args.case.read_text(encoding="utf-8"))
     record = new_record(args.side, str(raw.get("name")) if isinstance(raw, dict) else "unreadable")
     try:
