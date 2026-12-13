@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import ipaddress
 import json
 import os
@@ -682,10 +683,40 @@ def run_visits(workload: str, udp: Optional[Reference], executor: str = EXECUTOR
     return listed * (1 + extra_visits(workload, udp)) + EXECUTOR_VISITS.get(executor, 0)
 
 
+def run_name(text: str) -> str:
+    """The name of a run in the report files and in ``tests/gates/dualstack_run_seconds.json``: ``ours-<cell id>``, ``retail-<reference id>`` (``retail-<id>`` and ``ours-<id>`` for a proxy diagnosis), with every
+    character that is not a letter, a digit, ``-`` or ``.`` written as ``_``."""
+    return "".join(c if c.isalnum() or c in "-." else "_" for c in text)
+
+
+def named_diagnosis_runs() -> List[Tuple[str, int]]:
+    """The name and the visits of each browser run of the diagnoses (``DIAGNOSTICS``: retail; ``PROXY_DIAGNOSES``: ours and retail each)."""
+    return ([(run_name("retail-" + r.id), run_visits(r.workload, r, r.executor)) for r in DIAGNOSTICS]
+            + [(run_name(("ours-" if side == 0 else "retail-") + d.id), run_visits(d.workload, udp, d.cell.executor))
+               for d in PROXY_DIAGNOSES for side, udp in enumerate((d.cell.udp_reference, d.reference))])
+
+
 def diagnosis_runs() -> List[int]:
-    """The visits of each browser run of the diagnoses (``DIAGNOSTICS``: retail; ``PROXY_DIAGNOSES``: ours and retail each)."""
-    return ([run_visits(r.workload, r, r.executor) for r in DIAGNOSTICS]
-            + [run_visits(d.workload, udp, d.cell.executor) for d in PROXY_DIAGNOSES for udp in (d.cell.udp_reference, d.reference)])
+    """The visits of each browser run of the diagnoses."""
+    return [visits for _, visits in named_diagnosis_runs()]
+
+
+SECONDS_RELATIVE = "tests/gates/dualstack_run_seconds.json"
+
+
+@functools.lru_cache(maxsize=None)
+def run_seconds() -> Dict[str, float]:
+    """The seconds each browser run of the Linux legs took, as measured (``SECONDS_RELATIVE``: the run they come from and the way they were read are written in the file), by run name."""
+    return {name: float(seconds) for name, seconds in json.loads((ROOT / SECONDS_RELATIVE).read_text(encoding="utf-8"))["seconds"].items()}
+
+
+@functools.lru_cache(maxsize=None)
+def longest_measured_run() -> float:
+    """The seconds of the longest run in ``run_seconds``: what a run with no measure (a cell or a reference added after the run the file comes from) costs, never zero and never a count of visits."""
+    seconds = run_seconds()
+    if not seconds:
+        raise ValueError("%s measures no run: a run with no measure has nothing to cost as" % SECONDS_RELATIVE)
+    return max(seconds.values())
 
 
 @dataclass(frozen=True)
@@ -697,10 +728,16 @@ class PartPlan:
     diagnostics: bool = False
 
     @property
+    def named_runs(self) -> List[Tuple[str, int]]:
+        """The name (``run_name``) and the visits of each browser run of the part: ours for each cell, retail for each reference, the diagnoses."""
+        return ([(run_name("ours-" + c.id), run_visits(c.workload, c.udp_reference, c.executor, c.contexts)) for c in self.cells]
+                + [(run_name("retail-" + r.id), run_visits(r.workload, r, r.executor)) for r in self.references]
+                + (named_diagnosis_runs() if self.diagnostics else []))
+
+    @property
     def runs(self) -> List[int]:
-        """The visits of each browser run of the part: ours for each cell, retail for each reference, the diagnoses."""
-        return ([run_visits(c.workload, c.udp_reference, c.executor, c.contexts) for c in self.cells] + [run_visits(r.workload, r, r.executor) for r in self.references]
-                + (diagnosis_runs() if self.diagnostics else []))
+        """The visits of each browser run of the part."""
+        return [visits for _, visits in self.named_runs]
 
     @property
     def browser_runs(self) -> int:
@@ -715,12 +752,29 @@ class PartPlan:
         """The estimated cost, in visits: every run costs its visits and ``START_VISITS``."""
         return self.visits + START_VISITS * self.browser_runs
 
+    @property
+    def seconds(self) -> float:
+        """The estimated time of the part, in seconds: each run takes the seconds measured for it (``run_seconds``), and a run with no measure the seconds of the longest measured run (``longest_measured_run``)."""
+        measured, longest = run_seconds(), longest_measured_run()
+        return sum(measured.get(name, longest) for name, _visits in self.named_runs)
 
-def plan_parts(all_cells: Sequence[Cell], total: int, platform: str = "linux") -> List[PartPlan]:
+
+def weigh_visits(part: PartPlan) -> float:
+    """The weight of a part in visits (``PartPlan.cost``): what the division of Windows uses."""
+    return part.cost
+
+
+def weigh_seconds(part: PartPlan) -> float:
+    """The weight of a part in seconds (``PartPlan.seconds``): what the division of Linux uses."""
+    return part.seconds
+
+
+def plan_parts(all_cells: Sequence[Cell], total: int, platform: str = "linux", weigh: Optional[Callable[[PartPlan], float]] = None) -> List[PartPlan]:
     """The division of the cells of ``platform`` in ``total`` parts: disjoint, together every cell that runs there, the same on every call (no hash, no order of a set).
 
     A part runs its cells (ours) and, once each, the retail references they ask (``needed_references``: on Windows a cell that does not run there and a reference it does not read there do not count), so
-    cells that ask the same references belong together. The cost of a part is estimated in counts, no clock (``PartPlan.cost``). The algorithm:
+    cells that ask the same references belong together. The cost of a part is its weight (``weigh``; by default ``weigh_seconds`` on Linux, the seconds measured for each run (a run with no measure takes those of the longest measured run), and ``weigh_visits`` on Windows,
+    a count of visits, no clock). The algorithm:
 
     1. the cells that run on ``platform`` are grouped by the set of references they need; the diagnoses are one more group, with no cell;
     2. the groups are taken the most costly first (ties: the place in the catalogue); the mean cost is that of everything done once, divided by ``total``;
@@ -734,6 +788,7 @@ def plan_parts(all_cells: Sequence[Cell], total: int, platform: str = "linux") -
     """
     if total < 1:
         raise ValueError("the number of parts is %r: it must be at least 1" % total)
+    weigh = weigh or (weigh_seconds if platform == "linux" else weigh_visits)
     place = {cell.id: n for n, cell in enumerate(all_cells)}
     perimeters = {cell.id: perimeter(cell, platform) for cell in all_cells}
 
@@ -746,10 +801,10 @@ def plan_parts(all_cells: Sequence[Cell], total: int, platform: str = "linux") -
         if perimeters[cell.id].runs:
             by_references.setdefault(tuple(needed_references(cell, perimeters[cell.id])), []).append(cell)
     groups: List[Tuple[Cell, ...]] = [tuple(members) for members in by_references.values()]
-    mean = make(0, [c for g in groups for c in g], True).cost / total
+    mean = weigh(make(0, [c for g in groups for c in g], True)) / total
 
     def cost_of(group: Tuple[Cell, ...], diagnostics: bool = False) -> int:
-        return make(0, group, diagnostics).cost
+        return weigh(make(0, group, diagnostics))
 
     queue = sorted([(g, False) for g in groups] + [((), True)], key=lambda item: (-cost_of(*item), place[item[0][0].id] if item[0] else len(place)))
     parts: List[Tuple[List[Cell], bool]] = [([], False) for _ in range(total)]
@@ -768,8 +823,8 @@ def plan_parts(all_cells: Sequence[Cell], total: int, platform: str = "linux") -
             return
         scored = []
         for index, (members, has) in enumerate(parts):
-            before = make(0, members, has).cost
-            after = make(0, list(members) + list(group), has or diagnostics).cost
+            before = weigh(make(0, members, has))
+            after = weigh(make(0, list(members) + list(group), has or diagnostics))
             scored.append((after > mean, after - before if after <= mean else after, after, index))
         index = min(scored)[3]
         parts[index] = (parts[index][0] + list(group), parts[index][1] or diagnostics)
@@ -777,19 +832,19 @@ def plan_parts(all_cells: Sequence[Cell], total: int, platform: str = "linux") -
     for group, diagnostics in queue:
         put(group, diagnostics)
 
-    def costs_now() -> List[int]:
-        return [make(0, members, has).cost for members, has in parts]
+    def costs_now() -> List[float]:
+        return [weigh(make(0, members, has)) for members, has in parts]
 
     while True:
         costs = costs_now()
         source = costs.index(max(costs))
-        best: Optional[Tuple[int, int, int]] = None
+        best: Optional[Tuple[float, int, int]] = None
         for cell in parts[source][0]:
             rest = [c for c in parts[source][0] if c is not cell]
             for target in range(total):
                 if target == source:
                     continue
-                worst = max(make(0, rest, parts[source][1]).cost, make(0, parts[target][0] + [cell], parts[target][1]).cost)
+                worst = max(weigh(make(0, rest, parts[source][1])), weigh(make(0, parts[target][0] + [cell], parts[target][1])))
                 if worst < costs[source] and (best is None or (worst, place[cell.id], target) < best):
                     best = (worst, place[cell.id], target)
         if best is None:
@@ -812,16 +867,16 @@ def select_cells(all_cells: Sequence[Cell], part: Tuple[int, int], platform: str
 
 
 def render_plan(parts: Sequence[PartPlan], platform: str) -> str:
-    """The division as text, for choosing the number of parts: for each part its cells, references, browser runs, most visits and estimated cost, and the total."""
+    """The division as text, for choosing the number of parts: for each part its cells, references, browser runs, most visits, estimated cost and estimated seconds, and the total."""
     lines = []
     for p in parts:
-        lines.append("part %d/%d (%s): cells=%d references=%d browser_runs=%d max_visits=%d cost=%d%s" % (p.index, len(parts), platform, len(p.cells), len(p.references), p.browser_runs, p.visits, p.cost,
-                                                                                                         " diagnoses" if p.diagnostics else ""))
+        lines.append("part %d/%d (%s): cells=%d references=%d browser_runs=%d max_visits=%d cost=%d seconds=%.0f%s" % (p.index, len(parts), platform, len(p.cells), len(p.references), p.browser_runs, p.visits, p.cost,
+                                                                                                                      p.seconds, " diagnoses" if p.diagnostics else ""))
         lines.append("    cells: " + (", ".join(c.id for c in p.cells) or "none"))
         lines.append("    references: " + (", ".join(r.id for r in p.references) or "none"))
-    lines.append("total (%s, %d parts): cells=%d references=%d browser_runs=%d max_visits=%d cost=%d, the most costly part %d, the cheapest %d"
+    lines.append("total (%s, %d parts): cells=%d references=%d browser_runs=%d max_visits=%d cost=%d, the most costly part %d, the cheapest %d; seconds: the longest part %.0f, the shortest %.0f"
                  % (platform, len(parts), sum(len(p.cells) for p in parts), sum(len(p.references) for p in parts), sum(p.browser_runs for p in parts), sum(p.visits for p in parts),
-                    sum(p.cost for p in parts), max(p.cost for p in parts), min(p.cost for p in parts)))
+                    sum(p.cost for p in parts), max(p.cost for p in parts), min(p.cost for p in parts), max(p.seconds for p in parts), min(p.seconds for p in parts)))
     return "\n".join(lines)
 
 
