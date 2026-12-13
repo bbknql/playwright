@@ -177,10 +177,24 @@
       "closes": "75: plain http preconnect behind an HTTP or an HTTPS proxy (class b)"
     },
     {
+      "cell": "preconnect-socks4-proxy-plain",
+      "signature": "preconnect.dns ours=A expected=A+AAAA",
+      "why": "Our engine limits the lookup to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp), so a name that has an A record is asked for A only, where retail asks for A and AAAA whatever the exit (Windows retail with only IPv4, run 49156100056; through the DoH netwerk/dns/TRRQuery.cpp:129 skips the AAAA only with network.dns.disableIPv6). The expectation is that of Windows retail, not a reading of the retail of Linux. Measured by this cell of tests/_dualstack_matrix.py (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the lookup of the engine is not limited to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp)",
+      "until_engine": 75
+    },
+    {
       "cell": "preconnect-socks4-proxy",
       "signature": "https_rr.pre ours=no retail=yes",
       "why": "The same fact as https_rr.h3hint on the same road (proxy-socks4-v4first): behind a SOCKS4 proxy the DoH of the core is not asked for the HTTPS record of a name, while retail, direct in the network that has the exit's families, asks the lab's DNS for it. The cause is not proven. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
       "closes": "75: E5 (the HTTPS record behind SOCKS4)"
+    },
+    {
+      "cell": "preconnect-socks4-proxy",
+      "signature": "preconnect.dns ours=A expected=A+AAAA",
+      "why": "Our engine limits the lookup to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp), so a name that has an A record is asked for A only, where retail asks for A and AAAA whatever the exit (Windows retail with only IPv4, run 49156100056; through the DoH netwerk/dns/TRRQuery.cpp:129 skips the AAAA only with network.dns.disableIPv6). The expectation is that of Windows retail, not a reading of the retail of Linux. Measured by this cell of tests/_dualstack_matrix.py (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the lookup of the engine is not limited to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp)",
+      "until_engine": 75
     },
     {
       "cell": "preconnect-socks5-proxy",
@@ -191,51 +205,59 @@
     },
     {
       "cell": "proxy-socks5-both-v4",
-      "signature": "doh.types ours=A+AAAA expected=A",
-      "why": "With v6=0 declared the resolver of the page asks the DoH for the AAAA record of a name that has no A record (v6only.test) after the question for A, where the declaration of IPv4 only expects A alone.",
-      "closes": "74: E4"
+      "signature": "doh.types ours=A expected=A+AAAA",
+      "why": "Our engine limits the lookup to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp), so a name that has an A record is asked for A only, where retail asks for A and AAAA whatever the exit (Windows retail with only IPv4, run 49156100056; through the DoH netwerk/dns/TRRQuery.cpp:129 skips the AAAA only with network.dns.disableIPv6). The expectation is that of Windows retail, not a reading of the retail of Linux. Measured by this cell of tests/_dualstack_matrix.py (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the lookup of the engine is not limited to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp)",
+      "until_engine": 75
     },
     {
       "cell": "proxy-socks5-strict-v4",
-      "signature": "doh.types ours=A+AAAA expected=A",
-      "why": "With v6=0 declared the resolver of the page asks the DoH for the AAAA record of a name that has no A record (v6only.test) after the question for A, where the declaration of IPv4 only expects A alone.",
-      "closes": "74: E4"
+      "signature": "doh.types ours=A expected=A+AAAA",
+      "why": "Our engine limits the lookup to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp), so a name that has an A record is asked for A only, where retail asks for A and AAAA whatever the exit (Windows retail with only IPv4, run 49156100056; through the DoH netwerk/dns/TRRQuery.cpp:129 skips the AAAA only with network.dns.disableIPv6). The expectation is that of Windows retail, not a reading of the retail of Linux. Measured by this cell of tests/_dualstack_matrix.py (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the lookup of the engine is not limited to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp)",
+      "until_engine": 75
     },
     {
       "cell": "proxy-socks5-v4-v4",
-      "signature": "doh.types ours=A+AAAA expected=A",
-      "why": "With v6=0 declared the resolver of the page asks the DoH for the AAAA record of a name that has no A record (v6only.test) after the question for A, where the declaration of IPv4 only expects A alone.",
-      "closes": "74: E4"
+      "signature": "doh.types ours=A expected=A+AAAA",
+      "why": "Our engine limits the lookup to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp), so a name that has an A record is asked for A only, where retail asks for A and AAAA whatever the exit (Windows retail with only IPv4, run 49156100056; through the DoH netwerk/dns/TRRQuery.cpp:129 skips the AAAA only with network.dns.disableIPv6). The expectation is that of Windows retail, not a reading of the retail of Linux. Measured by this cell of tests/_dualstack_matrix.py (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the lookup of the engine is not limited to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp)",
+      "until_engine": 75
     },
     {
       "cell": "proxy-socks5-none-v4",
-      "signature": "doh.types ours=A+AAAA expected=A",
-      "why": "With v6=0 declared the resolver of the page asks the DoH for the AAAA record of a name that has no A record (v6only.test) after the question for A, where the declaration of IPv4 only expects A alone.",
-      "closes": "74: E4"
+      "signature": "doh.types ours=A expected=A+AAAA",
+      "why": "Our engine limits the lookup to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp), so a name that has an A record is asked for A only, where retail asks for A and AAAA whatever the exit (Windows retail with only IPv4, run 49156100056; through the DoH netwerk/dns/TRRQuery.cpp:129 skips the AAAA only with network.dns.disableIPv6). The expectation is that of Windows retail, not a reading of the retail of Linux. Measured by this cell of tests/_dualstack_matrix.py (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the lookup of the engine is not limited to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp)",
+      "until_engine": 75
     },
     {
       "cell": "proxy-socks4-v4",
-      "signature": "doh.types ours=A+AAAA expected=A",
-      "why": "With v6=0 declared the resolver of the page asks the DoH for the AAAA record of a name that has no A record (v6only.test) after the question for A, where the declaration of IPv4 only expects A alone.",
-      "closes": "74: E4"
+      "signature": "doh.types ours=A expected=A+AAAA",
+      "why": "Our engine limits the lookup to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp), so a name that has an A record is asked for A only, where retail asks for A and AAAA whatever the exit (Windows retail with only IPv4, run 49156100056; through the DoH netwerk/dns/TRRQuery.cpp:129 skips the AAAA only with network.dns.disableIPv6). The expectation is that of Windows retail, not a reading of the retail of Linux. Measured by this cell of tests/_dualstack_matrix.py (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the lookup of the engine is not limited to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp)",
+      "until_engine": 75
     },
     {
       "cell": "proxy-socks4-v4first",
-      "signature": "doh.types ours=A+AAAA expected=A",
-      "why": "With v6=0 declared the resolver of the page asks the DoH for the AAAA record of a name that has no A record (v6only.test) after the question for A, where the declaration of IPv4 only expects A alone.",
-      "closes": "74: E4"
+      "signature": "doh.types ours=A expected=A+AAAA",
+      "why": "Our engine limits the lookup to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp), so a name that has an A record is asked for A only, where retail asks for A and AAAA whatever the exit (Windows retail with only IPv4, run 49156100056; through the DoH netwerk/dns/TRRQuery.cpp:129 skips the AAAA only with network.dns.disableIPv6). The expectation is that of Windows retail, not a reading of the retail of Linux. Measured by this cell of tests/_dualstack_matrix.py (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the lookup of the engine is not limited to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp)",
+      "until_engine": 75
     },
     {
       "cell": "proxy-socks4-v6first",
-      "signature": "doh.types ours=A+AAAA expected=A",
-      "why": "With v6=0 declared the resolver of the page asks the DoH for the AAAA record of a name that has no A record (v6only.test) after the question for A, where the declaration of IPv4 only expects A alone.",
-      "closes": "74: E4"
+      "signature": "doh.types ours=A expected=A+AAAA",
+      "why": "Our engine limits the lookup to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp), so a name that has an A record is asked for A only, where retail asks for A and AAAA whatever the exit (Windows retail with only IPv4, run 49156100056; through the DoH netwerk/dns/TRRQuery.cpp:129 skips the AAAA only with network.dns.disableIPv6). The expectation is that of Windows retail, not a reading of the retail of Linux. Measured by this cell of tests/_dualstack_matrix.py (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the lookup of the engine is not limited to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp)",
+      "until_engine": 75
     },
     {
       "cell": "proxy-socks5-extra-v4",
-      "signature": "doh.types ours=A+AAAA expected=A",
-      "why": "With v6=0 declared the resolver of the page asks the DoH for the AAAA record of a name that has no A record (v6only.test) after the question for A, where the declaration of IPv4 only expects A alone.",
-      "closes": "74: E4"
+      "signature": "doh.types ours=A expected=A+AAAA",
+      "why": "Our engine limits the lookup to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp), so a name that has an A record is asked for A only, where retail asks for A and AAAA whatever the exit (Windows retail with only IPv4, run 49156100056; through the DoH netwerk/dns/TRRQuery.cpp:129 skips the AAAA only with network.dns.disableIPv6). The expectation is that of Windows retail, not a reading of the retail of Linux. Measured by this cell of tests/_dualstack_matrix.py (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the lookup of the engine is not limited to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp)",
+      "until_engine": 75
     },
     {
       "cell": "proxy-socks5-both-v6",

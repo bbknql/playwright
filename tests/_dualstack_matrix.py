@@ -18,7 +18,7 @@ today, only the outcome and the family: Firefox 159 without TRR and without Happ
 nsHttpTransaction.cpp:3816 ``if (mActivated)`` discards a record that arrives later; its protocol is the reading ``protocol.<dest>``, reported on both sides and never judged), ``https_rr.<dest>`` (``yes``: an HTTPS question for the name; ``no``: the name is in the log with A or AAAA and no HTTPS; not measured, never an agreement: the name is nowhere in the log although the first visit is ok; read from the lab's DNS where the browser resolves, from the DoH of the core
 behind a SOCKS proxy, against the reference of the families; ``n/a`` on both sides where either first visit failed; not judged behind an HTTP or an HTTPS proxy, where the name goes to the proxy and the channel asks no record for a CONNECT, nsHttpChannel.cpp:8335-8341, ``NAME_AT_PROXY_WHY``), ``h3.<dest>`` (the family QUIC arrived by, or none), ``webrtc.host``
 and ``webrtc.reflexive`` (candidate tokens ``type/protocol/family/role``; the role is what a page can tell: ``mdns``, ``private``, ``public``), ``webrtc.relation.host`` (the host address against the public address
-of each family, read against the reference of the families) and ``webrtc.relation.srflx`` (whether a server-reflexive candidate exists, read against the reference of the UDP), and the checks beside them: ``declaration.v6``, ``atyp.family``, ``doh.types``,
+of each family, read against the reference of the families) and ``webrtc.relation.srflx`` (whether a server-reflexive candidate exists, read against the reference of the UDP), and the checks beside them: ``declaration.v6``, ``atyp.family``, ``doh.types`` (each name of the page that has an A record asked for A and AAAA, ``RESOLVED_TYPES``, whatever the exit),
 ``zone.timezone``, ``order.atyp``, ``leak.site`` (a direct IPv6 connection of the home), ``zone.context``, ``connect.target`` (the preconnect cell: the target of the CONNECT is an address, not a name), ``h2.authority.<dest>`` (the diagnosis: the raw ``:authority`` is ``[address]:port`` for the IPv6 literal and for a name that resolves only to IPv6). An outcome is a class (``ok`` with its family, or ``error``: Firefox's own error page codes differ between a refused proxy and a missing
 address, a page cannot tell and neither does this). A value that was not measured is a failure, never an agreement.
 
@@ -99,6 +99,9 @@ REAL_REQUEST_JS = "(fetch(%s, {mode: 'no-cors', credentials: 'include', cache: '
 FENCE_REQUEST_JS = "(fetch(%s, {cache: 'no-store'}).catch(function () {}), true)"
 #: The address types of the questions about ``pre.test`` that ``preconnect.dns`` reads; the question for the HTTPS record is the column ``PRE_HTTPS_COLUMN``, judged by the rule of every ``https_rr.<dest>``.
 ADDRESS_TYPES = ("A", "AAAA")
+#: The address types a browser that resolves a name asks for a name that has an A record, whatever the exit it goes out by: retail asks A and AAAA. Sources: Windows retail with a native resolver on a machine with only IPv4
+#: (run 49156100056), and retail through the DoH, which skips the AAAA only with ``network.dns.disableIPv6`` (netwerk/dns/TRRQuery.cpp:129). A name that has only an AAAA record is not judged by this.
+RESOLVED_TYPES = "+".join(ADDRESS_TYPES)
 PRE_HTTPS_COLUMN = "https_rr.pre"
 #: The destinations the HTTP/2 proxy diagnosis visits, in this order: the IPv6 literal of the site, and the name that only has an AAAA record.
 H2_DESTINATIONS = ("lit6", "v6only")
@@ -1287,14 +1290,47 @@ def stun_report(cell: Cell, ours: RunData, references: Dict[str, RunData], skip:
     return {"ours": stun_sources(ours.record, ours.stun_log), "retail": stun_sources(run.record, run.stun_log) if run is not None else "-"}
 
 
-def check_doh(doh_log: Sequence[Dict[str, Any]], declared: Optional[int]) -> Optional[Difference]:
-    """Through a SOCKS proxy the names of the PAGE go to the lab's DoH: type A always, type AAAA if and only if the session declares IPv6. The lookups of the ICE servers (a STUN name) are not the page's
-    and are not judged here; ``doh_names`` shows them in the report."""
-    if declared is None:
-        return _unmeasured("doh.types", "A, and AAAA when v6 is declared")
-    asked = sorted({str(r.get("type")) for r in doh_log if r.get("type") in ("A", "AAAA") and r.get("name") in PAGE_NAMES})
-    want = ["A", "AAAA"] if declared else ["A"]
-    return None if asked == want else Difference("doh.types", "doh.types ours=%s expected=%s" % ("+".join(asked) or "none", "+".join(want)))
+def names_with_an_a_record() -> frozenset:
+    """The names of the page that have an A record in the zone of the lab (``lab.ZONE_RECORDS`` and ``services.page_zone_records``): the only ones whose address types are judged (``RESOLVED_TYPES``)."""
+    zone = {**lab.ZONE_RECORDS, **services.page_zone_records()}
+    return frozenset(name for name, records in zone.items() if records.get("A") and name in PAGE_NAMES)
+
+
+def types_by_name(log: Sequence[Dict[str, Any]]) -> Dict[str, str]:
+    """``name -> A+AAAA`` (the address types asked, sorted) for each name of the page that has an A record and that ``log`` has a question about; the other names (a STUN name, a name with only an AAAA record) are not here."""
+    judged = names_with_an_a_record()
+    asked: Dict[str, set] = {}
+    for r in log:
+        if r.get("name") in judged and r.get("type") in ADDRESS_TYPES:
+            asked.setdefault(str(r.get("name")), set()).add(str(r.get("type")))
+    return {name: "+".join(sorted(types)) for name, types in asked.items()}
+
+
+def check_doh(doh_log: Sequence[Dict[str, Any]]) -> Optional[Difference]:
+    """Through a SOCKS proxy the browser resolves the names of the PAGE by the lab's DoH, and each name that has an A record is asked for both address types (``RESOLVED_TYPES``), whatever the exit and whatever the
+    session declares. Judged name by name: one name that lacks a type is a difference, which a union of all the names would hide (``v6only.test`` carries the AAAA). ``ours`` is the types of the names that fail,
+    ``|``-joined when they differ; ``none`` when no such name was asked. The lookups of the ICE servers (a STUN name) are not the page's and are not judged here; ``doh_names`` shows them in the report."""
+    asked = types_by_name(doh_log)
+    wrong = sorted({types for types in asked.values() if types != RESOLVED_TYPES})
+    if asked and not wrong:
+        return None
+    return Difference("doh.types", "doh.types ours=%s expected=%s" % ("|".join(wrong) or "none", RESOLVED_TYPES))
+
+
+def reference_resolution_problems(cell: "Cell", retail: Optional["RunData"]) -> List[str]:
+    """On Windows the retail run of a cell whose browser resolves the names itself (a SOCKS road) must ask the address types of ``RESOLVED_TYPES`` too, for the names the cell judges (``doh.types``,
+    ``preconnect.dns``): a retail that asks for A only says nothing of ours, so the control is broken. Nothing is read from the retail of Linux: its glibc resolver asks for the types by another rule."""
+    if system_name() != "windows" or retail is None or cell.road is None or cell.road.kind not in (proxies.SOCKS4, proxies.SOCKS5):
+        return []
+    problems: List[str] = []
+    if "doh" in cell.checks:
+        asked = types_by_name(retail.dns_log)
+        if not asked or any(types != RESOLVED_TYPES for types in asked.values()):
+            problems.append("the retail run of %s asked the lab's DNS for %s and Windows retail asks %s for each name that has an A record: the expectation of doh.types has no retail to stand on"
+                            % (cell.id, ", ".join("%s:%s" % pair for pair in sorted(asked.items())) or "no name of the page", RESOLVED_TYPES))
+    if "preconnect" in cell.checks and pre_dns_types(retail) != RESOLVED_TYPES:
+        problems.append("the retail run of %s asked %s for %s and Windows retail asks %s: the expectation of preconnect.dns has no retail to stand on" % (cell.id, pre_dns_types(retail), services.PRE_HOST, RESOLVED_TYPES))
+    return problems
 
 
 def check_order(ours_proxy_log: Sequence[Dict[str, Any]], site_port: int, retail_site_log: Sequence[Dict[str, Any]]) -> Optional[Difference]:
@@ -1494,7 +1530,7 @@ def check_preconnect_readings(cell: "Cell", ours: RunData, retail: RunData, port
     ``preconnect.pre`` (https only: the connection ahead of the fence is named ``pre.test`` by its handshake), ``preconnect.accepts`` (the connections of ``pre.test`` accepted before the fence: as many as r0's),
     ``preconnect.peer`` (every connection of ``pre.test`` came from the exit of the proxy of the cell, never from the machine of the browser; not judged where the system cannot read it), ``preconnect.reuse`` (the
     connections of ``pre.test`` accepted up to the real request: as many as r0's, so the request used the one the preconnect made), ``preconnect.openings`` (the proxy opened as many connections for ``pre.test`` as r0 made:
-    no CONNECT, or SOCKS opening, in addition), ``preconnect.dns`` (the address types of the questions asked about ``pre.test``: r0's) and ``https_rr.pre`` (whether the browser asked for its HTTPS record: r0's, where the slot
+    no CONNECT, or SOCKS opening, in addition), ``preconnect.dns`` (the address types of the questions asked about ``pre.test``: ``RESOLVED_TYPES`` where the browser resolves (a SOCKS road), r0's where the proxy does) and ``https_rr.pre`` (whether the browser asked for its HTTPS record: r0's, where the slot
     ``RESOLVER`` is judged, as for every ``https_rr.<dest>``). A reading not measured (the record lacks the fence or the real request) is not
     measured, a failure and never an agreement."""
     plain = plain_scheme(cell.workload)
@@ -1513,7 +1549,11 @@ def check_preconnect_readings(cell: "Cell", ours: RunData, retail: RunData, port
     expected = _count(reused_retail)
     out.append(_unmeasured("preconnect.openings", expected) if opened == UNMEASURED else None if opened == expected
                else Difference("preconnect.openings", "preconnect.openings ours=%s expected=%s" % (opened, expected)))
-    out.append(_same_as_retail("preconnect.dns", pre_dns_types(ours), pre_dns_types(retail)))
+    if cell.road is not None and cell.road.kind in (proxies.SOCKS4, proxies.SOCKS5):      # the browser resolves: it asks the types of ``RESOLVED_TYPES`` whatever the exit (the retail of Linux is not what it is read against)
+        asked = pre_dns_types(ours)
+        out.append(_unmeasured("preconnect.dns", RESOLVED_TYPES) if asked == UNMEASURED else None if asked == RESOLVED_TYPES else Difference("preconnect.dns", "preconnect.dns ours=%s expected=%s" % (asked, RESOLVED_TYPES)))
+    else:      # an HTTP or an HTTPS proxy resolves the name: what the lab's DNS is asked is retail's
+        out.append(_same_as_retail("preconnect.dns", pre_dns_types(ours), pre_dns_types(retail)))
     if RESOLVER not in skip:
         port = ports.plain if plain else ports.site      # the port the page asks pre.test at: the plain site's, or the site's
         out.append(_same_as_retail(PRE_HTTPS_COLUMN, pre_https_question(cell, ours, True, port), pre_https_question(cell, retail, False, port)))
@@ -1771,7 +1811,6 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
                 result.readings_ours[HTTPS_COLUMN + dest] = NAME_AT_PROXY_WHY
     result.readings_ours["doh.names"] = doh_names(ours.doh_log)      # shown in the report, never compared
     result.readings_ours.update(dns_report(ours.dns_log))      # shown in the report, never compared
-    declared = declared_v6(ours.declared)
     for check in cell.checks:
         found: List[Optional[Difference]] = []
         if check == "declaration":
@@ -1779,7 +1818,8 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
         elif check == "atyp":
             found = [check_atyp(ours.proxy_log, ports.site, ours.echo_log)]
         elif check == "doh":
-            found = [check_doh(ours.doh_log, declared)]
+            found = [check_doh(ours.doh_log)]
+            result.reference_problems += reference_resolution_problems(cell, family_run)
         elif check == "zone" and family_run is not None and cell.ref_family is not None:
             found = list(check_zone(ours.record, family_run.record, cell.ref_family.net, zone_of))
         elif check == "host-ports" and family_run is not None:
@@ -1790,6 +1830,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             found = [check_leak(ours.site_log, cell.net)]
         elif check == "preconnect" and family_run is not None:
             found = list(check_preconnect_readings(cell, ours, family_run, ports, skip))
+            result.reference_problems += reference_resolution_problems(cell, family_run)
         elif check == "connect-target":
             found = [check_connect_target(ours.proxy_log, ports.site)]
         elif check == "context-zone":
