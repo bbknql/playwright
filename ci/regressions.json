@@ -625,5 +625,49 @@
   "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
   "pr": "oss-invisible/core#407",
   "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_the_dns_timing_lab_holds.py::test_the_resolver_trap_answers_the_names_of_the_connectivity_service_as_a_real_network_does",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the resolver trap of the lab answered REFUSED to the HTTPS question of Firefox's connectivity check (cloudflare-dns.com), which a real network answers with a record: DNS_HTTPS became NOT_AVAILABLE (NetworkConnectivityService::OnLookupComplete) and canUseHTTPSRRonNetwork stopped the HTTPS question of every later channel of ours, so the arm with no proxy of the DNS-time e2e read no HTTPS question where retail asks it; candidate 49365381568, job 151965357189, on Linux",
+  "fix": "oss-invisible/playwright@b613472a773e93faa1a1f55653228a4af5fac259",
+  "pr": "oss-invisible/playwright#686",
+  "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py::test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy[http]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTP proxy the core left network.dns.disablePrefetch true and network.dns.prefetch_via_proxy false, so the DNS service refused every speculative lookup and nothing was asked for the links of a page (an http link, an https link, a <link rel=dns-prefetch>) in 3 of 3 rounds, where retail Firefox 159 connected directly asks A, AAAA and HTTPS for each; engine of candidate 49365381568 with core 74.88.0 before the fix, on Windows",
+  "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
+  "pr": "oss-invisible/core#407",
+  "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py::test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy[https]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTPS proxy the core left network.dns.disablePrefetch true and network.dns.prefetch_via_proxy false, so the DNS service refused every speculative lookup and nothing was asked for the links of a page (an http link, an https link, a <link rel=dns-prefetch>) in 3 of 3 rounds, where retail Firefox 159 connected directly asks A, AAAA and HTTPS for each; engine of candidate 49365381568 with core 74.88.0 before the fix, on Windows",
+  "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
+  "pr": "oss-invisible/core#407",
+  "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py::test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy[socks5]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind a SOCKS5 proxy the core left network.dns.disablePrefetch true and network.dns.prefetch_via_proxy false, so the DNS service refused every speculative lookup and nothing was asked for the links of a page (an http link, an https link, a <link rel=dns-prefetch>) in 3 of 3 rounds, where retail Firefox 159 connected directly asks A, AAAA and HTTPS for each; engine of candidate 49365381568 with core 74.88.0 before the fix, on Windows",
+  "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
+  "pr": "oss-invisible/core#407",
+  "added": "2026-12-14"
  }
 ]
