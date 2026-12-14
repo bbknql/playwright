@@ -17,7 +17,9 @@ IPv6: the core measures the exit of the context's proxy with the echoes of the l
 only for a lookup of a context whose exit has no IPv6. So the lookup of the page's name is an A request. That A request fails at the refused CONNECT. The resolver then sends the AAAA request,
 to see whether the name exists, on a new tunnel that succeeds, and that AAAA request closes last, with its channel in order. An engine that decides the retry from the channel of the last request
 sees a channel in order and does not retry, and an engine with no retry does not retry either: the lookup of the A request ends in error and the page fails, on both. The fixed engine decides from
-the reason the A request failed and retries it once; the page loads.
+the reason the A request failed and retries it once; the page loads. That holds for [http] and [https], where the refusal is a 502 to the CONNECT. For [socks5] the refusal is a connection
+refused at the socket, which Mozilla's connection setup retries once with the other address family (the mechanism the second case below describes): the page loads on an engine with or without
+the fix, so [socks5] is a guard that stays green, never the red of the fix.
 
 Three controls come first: retail must load the page (else BROKEN CONTROL, no finding about ours), the lab must have refused (the record of P2 shows a refused CONNECT to the DoH port during the
 visit, else the lab is the failure: a page that loads then proves nothing), and the page's context must have been alone (from the arming to the end of the visit P2 saw only CONNECTs to the DoH
@@ -135,7 +137,7 @@ def test_a_refused_first_doh_connect_is_retried(kind, lab, retail_loaded, trust_
     """The proxy of the page's context (P2, of ``kind``) refuses the first connection to the DoH server of a visit and accepts the next; the page loads, as on retail. The red on an engine that
     does not retry as the fixed one does is deterministic: only the page's context uses P2, so the refused CONNECT is a lookup of the page's context; the exit declared for that context has no
     IPv6, so the lookup is an A request; it fails at the refusal, the AAAA request that follows on a new tunnel succeeds and closes last, and an engine that decides the retry by the channel of
-    the last request, or has no retry, does not retry: the page fails."""
+    the last request, or has no retry, does not retry: the page fails. That is [http] and [https]; [socks5] loads with or without the fix (the module's docstring)."""
     engine_at_least("firefox-74")
     if "error" in retail_loaded:
         raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly with DNS over HTTPS to the FakeDoh, did not load the page: %s (%s)"
