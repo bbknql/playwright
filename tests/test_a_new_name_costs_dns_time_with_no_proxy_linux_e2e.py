@@ -20,8 +20,11 @@ The lab stops if it sees a DoH request. No pref names a DoH provider here, so no
 trap for the host of a DoH provider, and a connection of the browser's processes to the address of a provider outside the lab or to port 53 are each a LAB FAILURE that says so (``DohTripwire``). The connection
 check samples the processes and skips the loopback, so a connection that opens and closes between two samples, or a bare TCP connect to the FakeDoh's own port that never starts a handshake, cannot be seen.
 
-The verdict is the one of the sibling file: every visit is judged alone by ``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``, retail must pass every visit or the lab is broken (``BrokenControl``), and the report puts ours
-next to retail visit by visit.
+The verdict is the one of the sibling file. Each visit is judged alone and must give one of the two outcomes of ``nsHttpChannel::OnStopRequest`` (``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``, the copy of the
+times of the DNS prefetch only when it ended no later than ``connectStart``, a race between threads that retail itself loses in some visits: measured on retail Firefox 159, the copy in 7 of 8 visits, one visit stalled by its
+own main thread): the prefetch's times (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``) or the connection's times (``dns < 1`` and ``gap + dns >= DELAY_MS - 1``). A third outcome is a finding, printed with the numbers
+and both conditions, and at least one of the ``VISITS`` visits must give the prefetch's times, else it is a finding that names the count (0 of 8). Retail follows the same criterion or the lab is broken
+(``BrokenControl``, a lab failure), and the report puts ours next to retail visit by visit, with how many visits gave each outcome.
 """
 from __future__ import annotations
 
@@ -100,10 +103,12 @@ def retail_direct_arm(lab, native_resolver):
 
 
 def test_a_new_name_costs_dns_time_with_no_proxy(lab, native_resolver, retail_direct_arm, trust_model, tmp_path):
-    """The time of resolving a name never seen, by the resolver of the machine, is in the DNS phase of every fetch of ours with no proxy, as on retail connected directly.
+    """The time of resolving a name never seen, by the resolver of the machine, is read by a page as DNS time in every fetch of ours with no proxy, as on retail connected directly: each visit gives one of the two outcomes of ``nsHttpChannel::OnStopRequest``.
 
-    The lab first: a DoH request made by retail is a lab failure (nothing names a provider), and every visit of retail must put the delay in the DNS phase and leave the gap small, else the lab says nothing about
-    ours. Then the arm of ours: each visit has a ``dns`` of the delay and a ``gap`` under it, and asked the type 65 question wherever retail's visit of the same number asked it. A DoH request made by ours, or a
+    The source is ``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``, a race that retail itself loses in some visits (measured on retail Firefox 159: the copy of the prefetch's times in 7 of 8 visits, one visit stalled
+    by its own main thread). The lab first: a DoH request made by retail is a lab failure (nothing names a provider), and retail must give in every visit the prefetch's times (``dns >= DELAY_MS - 1`` and
+    ``gap < DELAY_MS``) or the connection's times (``dns < 1`` and ``gap + dns >= DELAY_MS - 1``), with at least one visit that gives the prefetch's times, else the lab says nothing about ours. Then the arm of ours,
+    by the same criterion (a third outcome is a finding with the numbers and both conditions, no visit giving the prefetch's times is a finding that names the count), and each visit asked the type 65 question wherever retail's visit of the same number asked it. A DoH request made by ours, or a
     visit that lacks what the lab needs, is a failure of the lab, not a finding. No engine gate: with no proxy the lookups are the native ones of any engine, and what is proved is that nothing of
     ours moves their time out of the DNS phase."""
     reference = retail_direct_arm
@@ -111,9 +116,9 @@ def test_a_new_name_costs_dns_time_with_no_proxy(lab, native_resolver, retail_di
         pytest.fail("LAB FAILURE, no finding about ours: retail Firefox 159, connected directly and given no TRR pref, made a DoH request (%s):%s"
                     % ("; ".join(reference["doh"]), sibling._report(lab, reference=RETAIL_DIRECT)), pytrace=False)
     if not reference["ok"] or not reference["lab_ok"]:
-        problems = ["visit %d: %s" % (n + 1, "; ".join(reference["whys"][n] + reference["missing"][n])) for n in range(sibling.VISITS) if reference["whys"][n] or reference["missing"][n]]
-        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly and resolving with a resolver that holds each answer %d ms, does not put that time in the DNS phase of every visit, "
-                            "or the lab did not see what it needs in one: %s%s" % (sibling.DELAY_MS, " | ".join(problems), sibling._report(lab, reference=RETAIL_DIRECT)))
+        raise BrokenControl("BROKEN CONTROL, no finding about ours, lab failure: retail Firefox 159, connected directly and resolving with a resolver that holds each answer %d ms, does not give in every visit one of the two outcomes "
+                            "of nsHttpChannel.cpp:10426-10434 (the prefetch's times or the connection's times) with at least one visit that gives the prefetch's times, or the lab did not see what it needs in one: %s%s"
+                            % (sibling.DELAY_MS, " | ".join(sibling._problems(reference)), sibling._report(lab, reference=RETAIL_DIRECT)))
     tripwire = DohTripwire(lab, native_resolver)
     binary = os.environ.get("INVPW_BINARY_PATH") or ""
     with _watcher(Path(binary).stem.lower() if binary else "") as watcher:
@@ -129,6 +134,7 @@ def test_a_new_name_costs_dns_time_with_no_proxy(lab, native_resolver, retail_di
     if not arm["lab_ok"]:
         pytest.fail("LAB FAILURE, no finding about ours: a visit with no proxy lacks what the lab needs (%s):%s"
                     % (" | ".join("visit %d: %s" % (n + 1, "; ".join(m)) for n, m in enumerate(arm["missing"]) if m), report), pytrace=False)
-    assert arm["ok"], ("a name never seen costs no DNS time with no proxy in %d of %d visits (the resolver of the machine holds each answer %d ms; retail puts it in the DNS phase in every visit, each visit is judged by "
-                       "dns >= %d ms and gap < %d ms, ours against retail visit by visit):%s"
-                       % (len([w for w in arm["whys"] if w]), len(arm["whys"]), sibling.DELAY_MS, sibling.DELAY_MS - 1, sibling.DELAY_MS, report))
+    assert arm["ok"], ("a name never seen costs no DNS time with no proxy as it does on retail: %d of %d visits give neither the prefetch's times (dns >= %d ms and gap < %d ms) nor the connection's times "
+                       "(dns < 1 ms and gap + dns >= %d ms) of nsHttpChannel.cpp:10426-10434; %s (the resolver of the machine holds each answer %d ms; ours against retail visit by visit):%s"
+                       % (len([w for w in arm["whys"] if w]), len(arm["whys"]), sibling.DELAY_MS - 1, sibling.DELAY_MS, sibling.DELAY_MS - 1,
+                          "; ".join(arm["arm_why"]) or "at least one visit gave the prefetch's times", sibling.DELAY_MS, report))

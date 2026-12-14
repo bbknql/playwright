@@ -24,10 +24,17 @@ visit of retail and every visit behind SOCKS5 also checks that the FakeDoh recei
 verdict is about. Behind an HTTP or an HTTPS proxy the channel asks no HTTPS record for a tunnel (``httpsRRAllowed`` in ``nsHttpChannel.cpp`` needs no CONNECT and the DNS strategy of the origin),
 so there the question is not required.
 
-The verdict. EVERY visit of EVERY arm is judged alone by two conditions: ``dns >= DELAY_MS - 1`` (the browser clamps these timings to one millisecond) and ``gap < DELAY_MS``; a visit behind a proxy
-must also show a tunnel of its own to the site (the record of the proxy says whether it came on a new connection to the proxy or on the one that was open). No median decides anything (it is printed): a median
-let two visits in three hide the third, and the second name of a browser, fetched with the page open and the first connections to the proxy already made, is a visit like the others. Retail must pass
-every visit, or the lab is broken and nothing is said about ours (``BrokenControl``, with every retail visit in the message); the verdict for ours says, visit by visit, ours against retail.
+The verdict. Each visit of each arm is judged alone and must give one of the two outcomes that ``nsHttpChannel::OnStopRequest`` (``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``) allows. The channel copies
+the start and the end of its DNS prefetch into the timings of the transaction only when the timings of the prefetch are valid, ``requestStart`` and ``connectStart`` are set, and the prefetch ended no later than
+``connectStart``; otherwise the page reads the times of the connection. Which of the two a visit gets is a race between threads of Firefox (the prefetch against the connection that starts at the same time), and
+retail itself loses it in some visits: measured on retail Firefox 159, the copy in 7 of 8 visits, one visit stalled by its own main thread. So a visit gives either (1) the prefetch's times, ``dns >= DELAY_MS - 1``
+(the browser clamps these timings to one millisecond) and ``gap < DELAY_MS``, or (2) the connection's times, ``dns < 1`` and the time of the lookup in the gap, ``gap + dns >= DELAY_MS - 1``. A third outcome
+(a partial DNS time, time lost between the two) is a finding, printed with the numbers of the visit and both conditions. A visit behind a proxy must also show a tunnel of its own to the site (the record of the
+proxy says whether it came on a new connection to the proxy or on the one that was open). At least one of the ``VISITS`` visits of an arm must give the prefetch's times, else it is a finding that names the count
+(0 of 8). The code that held the transaction behind a proxy while it resolved the name never gives them, because the prefetch is refused behind a proxy, and that is what keeps the test red on it. No
+median decides anything (it is printed), no wait is made for the startup cache of the profile, and no visit is skipped: the second name of a browser, fetched with the page open and the first connections to the proxy
+already made, is a visit like the others. Retail follows the same criterion as the control of the lab: every visit gives one of the two outcomes and at least one gives the prefetch's times, or the lab is broken and
+nothing is said about ours (``BrokenControl``, a lab failure, with every retail visit in the message); the report prints, for retail and for ours, how many visits gave each outcome and the outcome of each visit.
 
 The SOCKS5 hold. A visit behind a SOCKS5 proxy must make at least two tunnels to the site (the second is the connection the channel opens speculatively while it waits for the HTTPS record). The lab proxy
 holds the connection it accepted FIRST by ``HOLD_MS`` before its SOCKS5 reply, bound to an event: the hold begins when the second CONNECT to the site has arrived (``LabProxy.hold_first_accepted``, armed
@@ -81,8 +88,8 @@ pytestmark = [pytest.mark.e2e, pytest.mark.wall_clock]
 #: The delay every answer of the zone is held, a stimulus the FakeDoh makes (``delay_names``).
 DELAY_MS = 60
 DELAY_S = DELAY_MS / 1000.0
-#: Visits to a new name in one browser: every one is judged alone (the median is only printed).
-VISITS = 3
+#: Visits to a new name in one browser: every one is judged alone (the median is only printed). Eight, because retail loses the copy of the prefetch's times in some visits (the race of ``nsHttpChannel.cpp:10426-10434``) and at least one visit must give them.
+VISITS = 8
 #: The time the SOCKS5 lab proxy holds the connection it accepted first, once the second CONNECT to the site has arrived: the stimulus of the lab, never a wait.
 HOLD_MS = 40
 #: Pairs of fetches of one new name in one browser, for the fetch on a connection already used.
@@ -141,8 +148,25 @@ def _visits(lab: Lab, evaluate: Any, pause: Any, proxy: Optional[lab_of.LabProxy
     return out
 
 
-def _passes(reading: Dict[str, Any]) -> bool:
-    return reading["dns"] >= DELAY_MS - 1 and reading["gap"] < DELAY_MS
+#: The two outcomes of a fetch that opens a connection, which every visit is judged by and the fetch that opened the connection of a pair too (``nsHttpChannel.cpp:10426-10434``, ``nsHttpChannel::OnStopRequest``).
+PREFETCH_TIMES = "the prefetch's times"
+CONNECTION_TIMES = "the connection's times"
+
+
+def _other_outcome(fetch: Dict[str, Any]) -> Optional[str]:
+    """The outcome of the fetch that opened the connection: the times of the DNS prefetch (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``), the times of the connection (``dns < 1`` and the lookup is in the
+    gap: ``gap + dns >= DELAY_MS - 1``), or None for any third outcome (a partial DNS time, time lost between the two)."""
+    if fetch["dns"] >= DELAY_MS - 1 and fetch["gap"] < DELAY_MS:
+        return PREFETCH_TIMES
+    if fetch["dns"] < 1 and fetch["gap"] + fetch["dns"] >= DELAY_MS - 1:
+        return CONNECTION_TIMES
+    return None
+
+
+def _outcome_conditions(fetch: Dict[str, Any]) -> str:
+    """The numbers of a fetch that opened the connection and the two conditions it failed, for a message."""
+    return ("gap %.1f dns %.1f; the prefetch's times need dns >= %d and gap < %d, the connection's times need dns < 1 and gap + dns >= %d"
+            % (fetch["gap"], fetch["dns"], DELAY_MS - 1, DELAY_MS, DELAY_MS - 1))
 
 
 def _case(visit_: Dict[str, Any]) -> str:
@@ -160,12 +184,10 @@ def _case(visit_: Dict[str, Any]) -> str:
 
 
 def _why(visit_: Dict[str, Any]) -> List[str]:
-    """Why a visit is red: the two conditions, and the tunnel of its own that a visit behind a proxy must show."""
+    """Why a visit is red: it gives neither the prefetch's times nor the connection's times (the numbers and both conditions), and the tunnel of its own that a visit behind a proxy must show."""
     why = []
-    if visit_["dns"] < DELAY_MS - 1:
-        why.append("dns %.1f ms < %d ms: the time of the resolution is not in the DNS phase" % (visit_["dns"], DELAY_MS - 1))
-    if visit_["gap"] >= DELAY_MS:
-        why.append("gap %.1f ms >= %d ms: the time of the resolution passed before domainLookupStart" % (visit_["gap"], DELAY_MS))
+    if _other_outcome(visit_) is None:
+        why.append("neither the prefetch's times nor the connection's times (%s)" % _outcome_conditions(visit_))
     if visit_["connections"] is not None and visit_["tunnels"] < 1:
         why.append("it opened no tunnel of its own through the proxy, so the lab cannot say what the browser did for it")
     return why
@@ -193,16 +215,28 @@ def _missing(visit_: Dict[str, Any], https_required: Optional[bool] = None) -> L
 
 
 def _arm(visits: List[Dict[str, Any]], name: str, https_required: Optional[List[bool]] = None) -> Dict[str, Any]:
-    """The arm: its visits, the reason each is red (``why``), what the lab did not see in each (``missing``), and the median of each number, which is only printed. ``https_required`` is the list, one per
-    visit, of whether the type 65 question is required of it (see :func:`_missing`); None keeps the rule of the arms that ask the FakeDoh."""
+    """The arm: its visits, the outcome of each (``outcomes``), the reason each is red (``why``), what the lab did not see in each (``missing``), how many visits gave the prefetch's times and the connection's
+    times (``prefetch``, ``connection``), the finding of the arm when no visit gave the prefetch's times (``arm_why``), and the median of each number, which is only printed. ``ok`` needs every visit to give one
+    of the two outcomes and at least one to give the prefetch's times. ``https_required`` is the list, one per visit, of whether the type 65 question is required of it (see :func:`_missing`); None keeps the rule
+    of the arms that ask the FakeDoh."""
     median = {key: statistics.median(v[key] for v in visits) for key in ("gap", "dns", "connect")}
+    outcomes = [_other_outcome(v) for v in visits]
     whys, missing = [_why(v) for v in visits], [_missing(v, None if https_required is None else https_required[n]) for n, v in enumerate(visits)]
-    return {"name": name, "visits": visits, **median, "whys": whys, "missing": missing, "ok": not any(whys), "lab_ok": not any(missing)}
+    prefetch, connection = outcomes.count(PREFETCH_TIMES), outcomes.count(CONNECTION_TIMES)
+    arm_why = [] if prefetch else ["no visit gave the prefetch's times (%d of %d): the prefetch is refused or never ends by connectStart" % (prefetch, len(visits))]
+    return {"name": name, "visits": visits, **median, "outcomes": outcomes, "whys": whys, "missing": missing, "prefetch": prefetch, "connection": connection, "arm_why": arm_why,
+            "ok": not any(whys) and not arm_why, "lab_ok": not any(missing)}
+
+
+def _problems(arm: Dict[str, Any]) -> List[str]:
+    """What is wrong in an arm that must pass, for a message: per visit the reasons it is red and what the lab missed, then the finding of the arm."""
+    return ["visit %d: %s" % (n + 1, "; ".join(arm["whys"][n] + arm["missing"][n])) for n in range(len(arm["visits"])) if arm["whys"][n] or arm["missing"][n]] + arm["arm_why"]
 
 
 def _visit_line(arm: Dict[str, Any], number: int, against: Optional[Dict[str, Any]] = None, reference: str = "retail") -> str:
     v, why = arm["visits"][number], arm["whys"][number]
-    line = "visit %d: gap %6.1f ms  dns %6.1f ms  connect %6.1f ms  -> %s  (%s)" % (number + 1, v["gap"], v["dns"], v["connect"], "ok" if not why else "RED: " + " and ".join(why), _case(v))
+    outcome = arm["outcomes"][number]
+    line = "visit %d: gap %6.1f ms  dns %6.1f ms  connect %6.1f ms  -> %s  (%s)" % (number + 1, v["gap"], v["dns"], v["connect"], "ok, %s" % outcome if not why else "RED: " + " and ".join(why), _case(v))
     if against is not None:
         r = against["visits"][number]
         line += "  | %s visit %d: gap %.1f dns %.1f connect %.1f" % (reference, number + 1, r["gap"], r["dns"], r["connect"])
@@ -210,13 +244,15 @@ def _visit_line(arm: Dict[str, Any], number: int, against: Optional[Dict[str, An
 
 
 def _report(lab: Lab, kind: Optional[str] = None, reference: str = "retail") -> str:
-    """One block per arm (the ``reference`` arm, retail unless said, then ``kind``): the median, which is only printed, and every visit, ours next to the visit of the reference of the same number."""
+    """One block per arm (the ``reference`` arm, retail unless said, then ``kind``): how many visits gave the prefetch's times and the connection's times, the median, which is only printed, and every visit with its
+    outcome, ours next to the visit of the reference of the same number."""
     lines = []
     for name in (reference,) + ((kind,) if kind else tuple(KINDS)):
         arm = lab.arms.get(name)
         if arm is None:
             continue
-        lines.append("%-7s (median of %d visits, printed only: gap %.1f ms, dns %.1f ms, connect %.1f ms)" % (name, len(arm["visits"]), arm["gap"], arm["dns"], arm["connect"]))
+        lines.append("%-7s prefetch %d/%d, connection %d/%d (median of %d visits, printed only: gap %.1f ms, dns %.1f ms, connect %.1f ms)"
+                     % (name, arm["prefetch"], len(arm["visits"]), arm["connection"], len(arm["visits"]), len(arm["visits"]), arm["gap"], arm["dns"], arm["connect"]))
         lines += ["    " + _visit_line(arm, n, lab.arms[reference] if name != reference and reference in lab.arms else None, reference) for n in range(len(arm["visits"]))]
     return "\n  " + "\n  ".join(lines)
 
@@ -232,16 +268,20 @@ def retail_arm(lab):
 # ============================================================================================================ tests
 @pytest.mark.parametrize("kind", KINDS)
 def test_a_new_name_costs_dns_time_behind_a_proxy(kind, lab, retail_arm, trust_model, engine_at_least, tmp_path):
-    """The time of resolving a name never seen is in the DNS phase of every fetch behind a ``kind`` proxy, as on retail connected directly.
+    """The time of resolving a name never seen is read by a page as DNS time in every fetch behind a ``kind`` proxy, as on retail connected directly: each visit gives one of the two outcomes of ``nsHttpChannel::OnStopRequest``.
 
-    The control first: every visit of retail must put the delay in the DNS phase and leave the gap small, and the FakeDoh must have received its type 65 question, else the lab says nothing about
-    ours. Then the arm of ours: each of its visits has a ``dns`` of the delay and a ``gap`` under it, shows a tunnel of its own, and behind SOCKS5 has two tunnels of which the proxy held the one
-    accepted first. A visit that lacks what the lab needs is a failure of the lab, not a finding."""
+    The source is ``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``: the channel copies the times of its DNS prefetch into the timings of the transaction only when the prefetch ended no later than ``connectStart``,
+    a race between threads of Firefox that retail itself loses in some visits (measured on retail Firefox 159: the copy in 7 of 8 visits, one visit stalled by its own main thread). So each of the ``VISITS`` visits
+    gives the prefetch's times (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``) or the connection's times (``dns < 1`` and ``gap + dns >= DELAY_MS - 1``); a third outcome is a finding with the numbers and both
+    conditions. A visit shows a tunnel of its own, and behind SOCKS5 has two tunnels of which the proxy held the one accepted first. At least one visit must give the prefetch's times, else it is a finding that
+    names the count (0 of 8): the code that held the transaction behind a proxy while the name resolved never gives them, because the prefetch is refused behind a proxy, and the test is red on it. The control
+    first: retail follows the same criterion (every visit one of the two outcomes, at least one the prefetch's times) and the FakeDoh must have received its type 65 question, else it is a lab failure and nothing
+    is said about ours. A visit that lacks what the lab needs is a failure of the lab, not a finding."""
     engine_at_least("firefox-74")
     if not retail_arm["ok"] or not retail_arm["lab_ok"]:
-        problems = ["visit %d: %s" % (n + 1, "; ".join(retail_arm["whys"][n] + retail_arm["missing"][n])) for n in range(VISITS) if retail_arm["whys"][n] or retail_arm["missing"][n]]
-        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly with DNS over HTTPS to the FakeDoh that holds each answer %d ms, does not put that time in the DNS phase of every visit, "
-                            "or the lab did not see what it needs in one: %s%s" % (DELAY_MS, " | ".join(problems), _report(lab)))
+        raise BrokenControl("BROKEN CONTROL, no finding about ours, lab failure: retail Firefox 159, connected directly with DNS over HTTPS to the FakeDoh that holds each answer %d ms, does not give in every visit one of the two outcomes "
+                            "of nsHttpChannel.cpp:10426-10434 (the prefetch's times or the connection's times) with at least one visit that gives the prefetch's times, or the lab did not see what it needs in one: %s%s"
+                            % (DELAY_MS, " | ".join(_problems(retail_arm)), _report(lab)))
     with ours_page(lab, kind, trust_model, tmp_path) as (evaluate, pause, proxy):
         lab.arms[kind] = _arm(_visits(lab, evaluate, pause, proxy=proxy, hold=kind == "socks5"), kind)
     print("dns timing, one block per arm (every visit judged alone):%s" % _report(lab, kind))
@@ -249,8 +289,10 @@ def test_a_new_name_costs_dns_time_behind_a_proxy(kind, lab, retail_arm, trust_m
     if not arm["lab_ok"]:
         pytest.fail("LAB FAILURE, no finding about ours: a visit behind the %s proxy lacks what the lab needs (%s):%s"
                     % (kind, " | ".join("visit %d: %s" % (n + 1, "; ".join(m)) for n, m in enumerate(arm["missing"]) if m), _report(lab, kind)), pytrace=False)
-    assert arm["ok"], ("a name never seen costs no DNS time behind the %s proxy in %d of %d visits (the lab holds each answer %d ms; retail puts it in the DNS phase in every visit, each visit is judged by dns >= %d ms and gap < %d ms, ours against retail visit by visit):%s"
-                       % (kind, len([w for w in arm["whys"] if w]), len(arm["whys"]), DELAY_MS, DELAY_MS - 1, DELAY_MS, _report(lab, kind)))
+    assert arm["ok"], ("a name never seen costs no DNS time behind the %s proxy as it does on retail: %d of %d visits give neither the prefetch's times (dns >= %d ms and gap < %d ms) nor the connection's times (dns < 1 ms and gap + dns >= %d ms) "
+                       "of nsHttpChannel.cpp:10426-10434, or show no tunnel of their own; %s (the lab holds each answer %d ms; ours against retail visit by visit):%s"
+                       % (kind, len([w for w in arm["whys"] if w]), len(arm["whys"]), DELAY_MS - 1, DELAY_MS, DELAY_MS - 1,
+                          "; ".join(arm["arm_why"]) or "at least one visit gave the prefetch's times", DELAY_MS, _report(lab, kind)))
 
 
 # ------------------------------------------------------------------------------------------------- a fetch on a connection already used
@@ -279,27 +321,6 @@ def _read_pair(raw: Dict[str, Any]) -> Dict[str, Any]:
 
 def _pairs(lab: Lab, evaluate: Any, pause: Any) -> List[Dict[str, Any]]:
     return [_read_pair(lab_of.pair(lab, evaluate, pause)) for _ in range(PAIRS)]
-
-
-#: The two outcomes of the fetch that opened the connection (``nsHttpChannel.cpp:10426-10434``, ``nsHttpChannel::OnStopRequest``).
-PREFETCH_TIMES = "the prefetch's times"
-CONNECTION_TIMES = "the connection's times"
-
-
-def _other_outcome(fetch: Dict[str, Any]) -> Optional[str]:
-    """The outcome of the fetch that opened the connection: the times of the DNS prefetch (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``), the times of the connection (``dns < 1`` and the lookup is in the
-    gap: ``gap + dns >= DELAY_MS - 1``), or None for any third outcome (a partial DNS time, time lost between the two)."""
-    if fetch["dns"] >= DELAY_MS - 1 and fetch["gap"] < DELAY_MS:
-        return PREFETCH_TIMES
-    if fetch["dns"] < 1 and fetch["gap"] + fetch["dns"] >= DELAY_MS - 1:
-        return CONNECTION_TIMES
-    return None
-
-
-def _outcome_conditions(fetch: Dict[str, Any]) -> str:
-    """The numbers of a fetch that opened the connection and the two conditions it failed, for a message."""
-    return ("gap %.1f dns %.1f; the prefetch's times need dns >= %d and gap < %d, the connection's times need dns < 1 and gap + dns >= %d"
-            % (fetch["gap"], fetch["dns"], DELAY_MS - 1, DELAY_MS, DELAY_MS - 1))
 
 
 def _fetch_text(fetch: Optional[Dict[str, Any]], outcome: bool = False) -> str:
