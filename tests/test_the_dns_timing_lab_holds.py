@@ -8,12 +8,17 @@ The e2e of ``test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py`` reads where 
 The e2e of ``test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py`` adds three more: the names of the top-level sites (``Lab.new_top_level_url``) and the page the h2 site serves there, the hold of the TLS
 handshake of every new connection (``H2SiteServer.hold_handshakes``, off by default), and the round (``top_level_round``) that says on which connection of the site each fetch came.
 
+The e2e of ``test_a_new_name_costs_dns_time_with_no_proxy_linux_e2e.py`` is the fifth arm, ours with no proxy, and holds the answers of a resolver instead: the resolver trap (``ResolverTrap``, with ``zones`` and ``delay_names``) holds every
+answer for a name under the zone of the lab, each on a thread of its own, and nothing by default; the tripwire (``DohTripwire``) says what a browser that must not ask a DoH provider asked of one; and the check that the type 65 question is required
+of an arm exactly when its retail control asked it (``_missing``, ``https_required``) and that the report names the reference arm.
+
 A hold that held the wrong connection, or none, or for ever, would turn that e2e red or green for no reason, and nobody would know which. Every case below waits for an EVENT with a deadline
 (what a client received, what the server recorded) and judges the ORDER of events, never a time: the one sleep of the proxy's hold is replaced by a gate the case opens.
 """
 from __future__ import annotations
 
 import json
+import select
 import socket
 import ssl
 import struct
@@ -32,7 +37,9 @@ import pytest
 import _doh_servers as doh
 import _dualstack_proxies as px
 import _lab_pki
+import _leaks
 import _proxy_lab as lab
+import test_a_new_name_costs_dns_time_behind_a_proxy_e2e as dns_timing
 from _waits import wait_until
 
 pytestmark = pytest.mark.unit
@@ -650,3 +657,193 @@ def test_a_round_in_which_a_fetch_fails_names_the_lab_problem_and_does_not_raise
     round_ = lab.top_level_round(the_lab, browser.evaluate, pause, browser.goto, tops)
     assert len(round_["problems"]) == 4 and sum("failed" in p for p in round_["problems"]) == 2, "a failed fetch and the stream the site never recorded for it are each said: %s" % round_["problems"]
     assert all("error" in fetch and fetch["conn"] is None and fetch["streams"] == 0 for fetch in round_["fetches"]), round_
+
+
+# ------------------------------------------------------------------------------------------------------------------------------------ the resolver trap of the arm with no proxy
+ZONE = lab.ZONE
+
+
+class Held:
+    """The hold of a trap is a gate the case opens: ``seconds`` lists the holds that have begun (one per answer), ``open`` lets them all go (the real hold is one ``time.sleep`` and nothing else)."""
+
+    def __init__(self, trap: _leaks.ResolverTrap) -> None:
+        self.seconds: List[float] = []
+        self.open = threading.Event()
+        self._lock = threading.Lock()
+        trap._hold_for = self._held
+
+    def _held(self, seconds: float) -> None:
+        with self._lock:
+            self.seconds.append(seconds)
+        assert self.open.wait(DEADLINE), "the gate of the hold was never opened"
+
+    def begun(self, count: int) -> bool:
+        with self._lock:
+            return len(self.seconds) >= count
+
+
+def make_trap(answers: Any = None, **kwargs: Any) -> _leaks.ResolverTrap:
+    return _leaks.ResolverTrap(answers, port=0, rewrite_resolv_conf=False, owner_of=lambda protocol, peer: None, **kwargs)
+
+
+class Asker:
+    """One UDP question from this process to the trap: ``read(wait)`` is what came back, or None."""
+
+    def __init__(self, trap: _leaks.ResolverTrap, name: str, qtype: int = doh.QTYPE_A) -> None:
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.sendto(doh.encode_query(name, qtype), (LOOP, trap.port))
+
+    def arrived(self) -> bool:
+        """Whether an answer is there now (no wait)."""
+        return bool(select.select([self.socket], [], [], 0)[0])
+
+    def read(self) -> Tuple[int, List[str]]:
+        """``(rcode, the IPv4 addresses of the answer)``, waiting for it up to the deadline."""
+        self.socket.settimeout(DEADLINE)
+        reply = self.socket.recv(4096)
+        self.socket.close()
+        _ident, flags, _qd, count, _ns, _ar = struct.unpack("!6H", reply[:12])
+        addresses = [socket.inet_ntoa(reply[len(reply) - 4 * (count - n):][:4]) for n in range(count)] if count else []
+        return flags & 0xF, addresses
+
+
+def test_an_answer_for_a_name_under_a_delayed_zone_is_held_until_the_hold_ends_and_then_sent():
+    with make_trap(zones={ZONE: LOOP}, delay_names={ZONE: 0.06}) as trap:
+        held = Held(trap)
+        asker = Asker(trap, "n1234." + ZONE)
+        assert wait_until(lambda: held.begun(1), DEADLINE, pause), "the answer was not held"
+        assert held.seconds == [0.06], "the hold is the delay of the zone: %s" % held.seconds
+        assert not asker.arrived(), "the answer was sent while it was held"
+        held.open.set()
+        assert asker.read() == (doh.RCODE_OK, [LOOP])
+
+
+def test_the_a_the_aaaa_and_the_https_answers_of_one_lookup_are_held_together_not_one_after_the_other():
+    with make_trap(zones={ZONE: LOOP}, delay_names={ZONE: 0.06}) as trap:
+        held = Held(trap)
+        name = "n5678." + ZONE
+        askers = [Asker(trap, name, doh.QTYPE_A), Asker(trap, name, doh.QTYPE_AAAA), Asker(trap, "_443._https." + name, doh.QTYPE_HTTPS)]
+        assert wait_until(lambda: held.begun(3), DEADLINE, pause), "the three answers are not held at once: %s" % held.seconds
+        assert [a.arrived() for a in askers] == [False] * 3
+        held.open.set()
+        replies = [a.read() for a in askers]
+        assert replies == [(doh.RCODE_OK, [LOOP]), (doh.RCODE_OK, []), (doh.RCODE_OK, [])], "A answers, AAAA and HTTPS are known names with no data of that type: %s" % replies
+
+
+def test_a_name_outside_the_delayed_zone_is_answered_at_once_and_the_boundary_is_a_label():
+    with make_trap({"outside.test": "127.0.0.2"}, zones={ZONE: LOOP}, delay_names={ZONE: 0.06}) as trap:
+        held = Held(trap)
+        assert Asker(trap, "outside.test").read() == (doh.RCODE_OK, ["127.0.0.2"])
+        assert Asker(trap, "x" + ZONE).read() == (doh.RCODE_REFUSED, []), "a name that only ends with the text of the zone is not under it"
+        assert held.seconds == [], "a name outside the zone was held: %s" % held.seconds
+        held.open.set()
+
+
+def test_nothing_is_held_when_no_delay_is_given_and_a_zone_alone_only_answers():
+    with make_trap({"known.test": "127.0.0.3"}, zones={ZONE: LOOP}) as trap:
+        held = Held(trap)
+        assert Asker(trap, "n9." + ZONE).read() == (doh.RCODE_OK, [LOOP])
+        assert Asker(trap, "known.test").read() == (doh.RCODE_OK, ["127.0.0.3"])
+        assert Asker(trap, "unknown.test").read() == (doh.RCODE_REFUSED, [])
+        assert held.seconds == [], "an answer was held with no delay given: %s" % held.seconds
+        held.open.set()
+
+
+def test_a_trap_with_neither_option_answers_and_refuses_as_it_did():
+    with make_trap({"known.test": "127.0.0.3"}) as trap:
+        held = Held(trap)
+        assert Asker(trap, "known.test").read() == (doh.RCODE_OK, ["127.0.0.3"])
+        assert Asker(trap, "n9." + ZONE).read() == (doh.RCODE_REFUSED, []), "no zone is answered unless it is given"
+        assert trap.zones == {} and trap.delay_names == {} and held.seconds == []
+        held.open.set()
+
+
+def test_the_zone_answers_every_name_under_it_the_zone_itself_and_nothing_else():
+    with make_trap(zones={ZONE: LOOP}) as trap:
+        assert Asker(trap, ZONE).read() == (doh.RCODE_OK, [LOOP])
+        assert Asker(trap, "a.b." + ZONE).read() == (doh.RCODE_OK, [LOOP])
+        assert Asker(trap, "_9._https.n1." + ZONE, doh.QTYPE_HTTPS).read() == (doh.RCODE_OK, []), "the HTTPS question of a name is NOERROR with no data, as the FakeDoh answers it"
+        assert Asker(trap, "other.test").read() == (doh.RCODE_REFUSED, [])
+        assert trap.names() == sorted({ZONE, "a.b." + ZONE, "_9._https.n1." + ZONE, "other.test"}), "every question is counted, held or not, answered or refused"
+
+
+def test_an_answer_over_tcp_is_held_as_well():
+    with make_trap(zones={ZONE: LOOP}, delay_names={ZONE: 0.06}) as trap:
+        held = Held(trap)
+        with socket.create_connection((LOOP, trap.port), timeout=DEADLINE) as connection:
+            query = doh.encode_query("n42." + ZONE)
+            connection.sendall(struct.pack("!H", len(query)) + query)
+            assert wait_until(lambda: held.begun(1), DEADLINE, pause), "the answer over TCP was not held"
+            assert not select.select([connection], [], [], 0)[0], "the answer over TCP was sent while it was held"
+            held.open.set()
+            size = struct.unpack("!H", connection.recv(2))[0]
+            reply = connection.recv(size)
+        assert struct.unpack("!6H", reply[:12])[3] == 1 and reply[-4:] == socket.inet_aton(LOOP)
+
+
+# ------------------------------------------------------------------------------------------------------------------------------------ what the lab says of a DoH request
+def fake_lab(queries=(), connections=(), failures=(), bad=()) -> SimpleNamespace:
+    return SimpleNamespace(doh=SimpleNamespace(queries=list(queries), connections=list(connections), tls_failures=list(failures), bad_requests=list(bad)))
+
+
+def a_query(name: str, qtype: int = doh.QTYPE_A) -> doh.DohQuery:
+    return doh.DohQuery(name, qtype, "udp")
+
+
+def test_the_tripwire_is_silent_when_nothing_asked_a_provider():
+    made = fake_lab(queries=[a_query("before.test")])
+    trap = SimpleNamespace(queries=[a_query(lab.DOH_PROVIDER_HOSTS[0])])
+    wire = lab.DohTripwire(made, trap)           # what was there before it was made is not its business
+    trap.queries.append(a_query("n1." + ZONE))
+    watcher = SimpleNamespace(direct=[SimpleNamespace(remote="203.0.113.7:443", protocol="tcp", status="ESTABLISHED", process="firefox")])
+    assert wire.seen(watcher) == [] and wire.seen() == []
+
+
+def test_the_tripwire_lists_every_sign_of_a_doh_request_since_it_was_made():
+    made = fake_lab()
+    trap = SimpleNamespace(queries=[])
+    wire = lab.DohTripwire(made, trap)
+    made.doh.queries.append(a_query("n1." + ZONE))
+    made.doh.connections.append(("direct", "h2"))
+    made.doh.tls_failures.append(("direct", "certificate unknown"))
+    made.doh.bad_requests.append(("direct", "GET", "/", 404))
+    trap.queries += [a_query(lab.DOH_PROVIDER_HOSTS[1]), a_query("n1." + ZONE)]
+    watcher = SimpleNamespace(direct=[SimpleNamespace(remote="%s:443" % lab.DOH_OUTSIDE_ADDRESSES[1], protocol="tcp", status="SYN_SENT", process="firefox"),
+                                      SimpleNamespace(remote="203.0.113.7:53", protocol="udp", status="", process="firefox"),
+                                      SimpleNamespace(remote="203.0.113.7:443", protocol="tcp", status="ESTABLISHED", process="firefox")])
+    found = wire.seen(watcher)
+    assert len(found) == 7, found
+    assert sum("FakeDoh" in f for f in found) == 4 and sum("resolver of the machine" in f for f in found) == 1 and sum("browser connected" in f for f in found) == 2, found
+    assert len(wire.seen()) == 5, "with no watcher only the FakeDoh and the trap are read"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------------ the verdict of the arm with no proxy
+def a_visit(asked: bool, connections=None, hold: bool = False) -> dict:
+    return {"gap": 1.0, "dns": 61.0, "connect": 2.0, "url": "https://n1.%s:1/x" % ZONE, "tunnels": 0, "connections": connections, "hold": hold, "question": "_1._https.n1." + ZONE,
+            "asked": asked, "held": [], "alone": []}
+
+
+def test_the_https_question_is_required_where_the_arm_asked_for_it_and_the_fakedoh_rule_is_kept_for_the_others():
+    assert dns_timing._missing(a_visit(False)) == ["the FakeDoh never received the type 65 question _1._https.n1." + ZONE], "retail, behind no proxy, asked through the FakeDoh"
+    assert dns_timing._missing(a_visit(True)) == []
+    assert dns_timing._missing(a_visit(False, connections=1)) == [], "behind an HTTP(S) proxy the channel asks no HTTPS record for a tunnel"
+    assert dns_timing._missing(a_visit(False, connections=1, hold=True)) == ["the FakeDoh never received the type 65 question _1._https.n1." + ZONE, "the proxy served 0 tunnel(s) to the site, the hold needs at least 2",
+                                                                              "0 CONNECT(s) of the visit carry hold_ms (the mark of the held one, written before its hold), exactly 1 is needed"]
+    assert dns_timing._missing(a_visit(False), https_required=True) == ["the resolver of the machine never received the type 65 question _1._https.n1." + ZONE]
+    assert dns_timing._missing(a_visit(True), https_required=True) == [] and dns_timing._missing(a_visit(False), https_required=False) == []
+
+
+def test_an_arm_is_required_the_question_visit_by_visit_as_its_control_asked_it():
+    visits = [a_visit(True), a_visit(False), a_visit(False)]
+    arm = dns_timing._arm(visits, "direct", https_required=[True, True, False])
+    assert [bool(m) for m in arm["missing"]] == [False, True, False] and arm["lab_ok"] is False
+    assert dns_timing._arm(visits, "retail_direct", https_required=[False] * 3)["lab_ok"] is True
+    assert dns_timing._arm([a_visit(True)] * 3, "retail")["lab_ok"] is True and dns_timing._arm([a_visit(False)] * 3, "retail")["lab_ok"] is False, "the arms behind the FakeDoh keep their rule"
+
+
+def test_the_report_puts_each_arm_next_to_the_reference_it_names():
+    made = SimpleNamespace(arms={name: dns_timing._arm([a_visit(True)] * 3, name) for name in ("retail", "retail_direct", "direct", "http")})
+    direct = dns_timing._report(made, "direct", reference="retail_direct")
+    assert "retail_direct" in direct and "| retail_direct visit 1: gap 1.0 dns 61.0 connect 2.0" in direct and "| retail visit" not in direct, direct
+    behind = dns_timing._report(made, "http")
+    assert "| retail visit 3: gap 1.0 dns 61.0 connect 2.0" in behind and "retail_direct" not in behind, behind

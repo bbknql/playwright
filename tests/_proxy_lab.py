@@ -8,6 +8,9 @@ A visit is one fetch, from the page, of ``https://<a new random label>.<zone>:<p
 Retail is driven by Marionette (``_dualstack_cells.CellRetailSession``), connected directly with DoH (TRR mode 3) to the FakeDoh; ours is launched as the product launches it, with the proxy given
 to the core and the provider of the FakeDoh in ``extra_prefs``, on a profile whose database of roots trusts the CA of the lab.
 
+Ours with no proxy (``DIRECT``) is launched with no proxy and no pref of the lab; with retail given no TRR pref (``retail_page(lab, native=True)``) it resolves with the resolver of the machine, and the lab that holds
+those answers is the resolver trap of ``test_a_new_name_costs_dns_time_with_no_proxy_linux_e2e.py`` (``DohTripwire`` says whether any DoH request was made meanwhile).
+
 A round (``top_level_round``) is the other measure of the lab: one browser loads two top-level pages of two sites of their own (``Lab.new_top_level_url``, names ``t<hex>.test``, each a site by the public suffix list)
 and fetches the same new third-party name from each; the h2 site says on which connection of its own each fetch came, so a test can tell whether the browser kept a connection per top-level site.
 """
@@ -32,7 +35,7 @@ import _dualstack_cells as cells
 import _dualstack_proxies as dsp
 import _lab_pki
 import _retail_reference as retail
-from _doh_servers import DOH_HOST, QTYPE_HTTPS, FakeDoh
+from _doh_servers import DOH_BOOTSTRAP, DOH_HOST, QTYPE_HTTPS, FakeDoh
 from _servers import LocalServer
 from _session_end import EndingPlaywright
 from _waits import wait_until
@@ -41,6 +44,8 @@ ZONE = "dns-timing.test"
 #: The deadline of a fetch, in seconds: the time a healthy run is allowed, never a measure.
 FETCH_DEADLINE_S = 60
 KINDS = ("http", "https", "socks5")
+#: The arm of ours that has no proxy: the product's own state, which resolves every lookup with the resolver of the machine (``_ours``, ``ours_page``); it is no member of :data:`KINDS`.
+DIRECT = "direct"
 #: The suffix of the top-level names of ``Lab.new_top_level_url``: ``test`` has no public-suffix rule, so every ``<label>.test`` is a site of its own, and none is in :data:`ZONE`.
 TOP_LEVEL_SUFFIX = "test"
 PROXY_KINDS = {"http": dsp.HTTP, "https": dsp.HTTPS, "socks5": dsp.SOCKS5}
@@ -88,6 +93,42 @@ RETAIL_PREFS = {
     "security.OCSP.enabled": 0, "browser.startup.windowsLaunchOnLogin.enabled": False,
     "browser.startup.windowsLaunchOnLogin.disableLaunchOnLoginPrompt": True,
 }
+
+
+#: The hosts a browser resolves to ask a DoH provider: the FakeDoh's own and the one Firefox is given by default.
+DOH_PROVIDER_HOSTS = (DOH_HOST, "mozilla.cloudflare-dns.com")
+#: The addresses of a DoH provider outside the lab: the bootstrap address the lab declares for its own provider elsewhere, and the one of the default provider of the core.
+DOH_OUTSIDE_ADDRESSES = (DOH_BOOTSTRAP, "162.159.61.4")
+
+
+class DohTripwire:
+    """What a browser that must resolve with the resolver of the machine did that a browser that asks a DoH provider does, read since the tripwire was made.
+
+    Made just before the arm starts; ``seen`` is read after it ended and lists, in words, every sign of a DoH request that the lab can observe: a query, a TLS connection, a failed handshake or a malformed request
+    that reached the FakeDoh of the lab (nothing is told its address, so none may come); a question put to the resolver trap for the name of a DoH provider (a browser that resolves the host of its provider is about
+    to ask it); and, when a ``Watcher`` of the connections of the browser's processes is given, a connection from them to an address of a DoH provider outside the lab or to port 53. The watcher samples, so a connection that
+    opens and closes between two samples is not seen; a connection to the FakeDoh's own port on the loopback is not seen unless it gets as far as a TLS handshake, because the watcher skips every loopback address."""
+
+    def __init__(self, lab: "Lab", trap: Any = None) -> None:
+        self.lab, self.trap = lab, trap
+        doh = lab.doh
+        self._marks = (len(doh.queries), len(doh.connections), len(doh.tls_failures), len(doh.bad_requests))
+        self._asked = len(trap.queries) if trap is not None else 0
+
+    def seen(self, watcher: Any = None) -> List[str]:
+        doh = self.lab.doh
+        queries, connections, failures, bad = doh.queries[self._marks[0]:], doh.connections[self._marks[1]:], doh.tls_failures[self._marks[2]:], doh.bad_requests[self._marks[3]:]
+        found = ["the FakeDoh of the lab received the DoH query %s/%d" % (q.name, q.qtype) for q in queries]
+        found += ["the FakeDoh of the lab served a TLS connection (%s, %s)" % c for c in connections]
+        found += ["the FakeDoh of the lab failed a TLS handshake (%s, %s)" % c for c in failures]
+        found += ["the FakeDoh of the lab received a request that is no DoH query (%s %s %s %d)" % c for c in bad]
+        if self.trap is not None:
+            found += ["the resolver of the machine was asked the host of a DoH provider, %s/%d" % (q.name, q.qtype) for q in self.trap.queries[self._asked:]
+                      if q.name in DOH_PROVIDER_HOSTS]
+        if watcher is not None:
+            found += ["the browser connected to %s (%s, %s) from %s" % (c.remote, c.protocol, c.status, c.process) for c in watcher.direct
+                      if c.remote.rsplit(":", 1)[0] in DOH_OUTSIDE_ADDRESSES or c.remote.endswith(":53")]
+        return found
 
 
 class _Hold:
@@ -649,9 +690,10 @@ def seen_by_the_proxy(lab: Lab, url: str) -> List[Any]:
 
 # ------------------------------------------------------------------------------------------------------- the two browsers
 @contextlib.contextmanager
-def _retail_driver(lab: Lab) -> Iterator[Tuple[Any, Callable[[], Any]]]:
-    """Retail Firefox 159, directly connected, resolving by DoH to the FakeDoh, on its first page: ``(driver, pause)``."""
-    prefs = dict(RETAIL_PREFS, **{"network.trr.mode": 3}, **lab.provider_prefs())
+def _retail_driver(lab: Lab, native: bool = False) -> Iterator[Tuple[Any, Callable[[], Any]]]:
+    """Retail Firefox 159, directly connected, resolving by DoH to the FakeDoh, on its first page: ``(driver, pause)``. With ``native`` it is given no TRR pref at all (``network.trr.mode`` stays at its
+    default, and the provider is not named), so every lookup goes to the resolver of the machine, as it does for a retail user who has not turned DoH on."""
+    prefs = dict(RETAIL_PREFS) if native else dict(RETAIL_PREFS, **{"network.trr.mode": 3}, **lab.provider_prefs())
     with cells.CellRetailSession(retail.retail_executable(), prefs, {}, str(lab.ca.ca_pem)) as session:
         driver = retail.RetailDriver(session)
 
@@ -662,9 +704,9 @@ def _retail_driver(lab: Lab) -> Iterator[Tuple[Any, Callable[[], Any]]]:
 
 
 @contextlib.contextmanager
-def retail_page(lab: Lab) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any]]]:
-    """Retail Firefox 159, directly connected, resolving by DoH to the FakeDoh, on the page of the lab: ``(evaluate, pause)``."""
-    with _retail_driver(lab) as (driver, pause):
+def retail_page(lab: Lab, native: bool = False) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any]]]:
+    """Retail Firefox 159, directly connected, resolving by DoH to the FakeDoh (with ``native``, by the resolver of the machine: see :func:`_retail_driver`), on the page of the lab: ``(evaluate, pause)``."""
+    with _retail_driver(lab, native) as (driver, pause):
         driver.goto(lab.page_url())
         yield driver.eval, pause
 
@@ -689,13 +731,19 @@ def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH) -> Lab
 def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
     """Ours launched as the product launches it behind the lab proxy of ``kind`` (the proxy is the core's, the provider is the FakeDoh's), with the page of the lab open in the default context
     (``own_context`` false) or in a new context made through the product with a proxy of its own, of the same kind (true): ``(evaluate, pause, launch proxy, proxy of the page, goto)``; both proxies are
-    the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended."""
-    launch_proxy = _start_proxy(lab, kind, kind)
-    proxies = [launch_proxy]
+    the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended.
+
+    ``kind`` :data:`DIRECT` is ours with no proxy and no pref of the lab: the product's own state, which resolves with the resolver of the machine (``netwerk/dns/StealthSessionResolver.h``: a context that has no
+    proxy has no TRR, the native resolver, as in retail). It has no launch proxy and no page proxy (both are None) and no context of its own."""
+    direct = kind == DIRECT
+    if direct and own_context:
+        raise ValueError("ours with no proxy has no context of its own to give a proxy to")
+    launch_proxy = None if direct else _start_proxy(lab, kind, kind)
+    proxies = [] if direct else [launch_proxy]
     try:
         profile = cells.copy_trust_model(model, directory / ("profile-" + kind))
-        session = EndingPlaywright(42, headless=True, proxy={"server": "%s://127.0.0.1:%d" % (kind, launch_proxy.port)}, humanize=False, show_cursor=False,
-                                   extra_prefs=lab.provider_prefs(), binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
+        session = EndingPlaywright(42, headless=True, proxy=None if direct else {"server": "%s://127.0.0.1:%d" % (kind, launch_proxy.port)}, humanize=False, show_cursor=False,
+                                   extra_prefs=None if direct else lab.provider_prefs(), binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
         with session as launched:
             root = launched.browser
             session._patch_new_context_defaults(root)
@@ -726,7 +774,8 @@ def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, 
 
 @contextlib.contextmanager
 def ours_page(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy]]:
-    """Ours behind the lab proxy of ``kind``, launched as the product launches it (the proxy is the core's, the provider is the FakeDoh's), on the page of the lab: ``(evaluate, pause, proxy)``."""
+    """Ours behind the lab proxy of ``kind``, launched as the product launches it (the proxy is the core's, the provider is the FakeDoh's), on the page of the lab: ``(evaluate, pause, proxy)``; the proxy is None for
+    :data:`DIRECT`, ours with no proxy."""
     with _ours(lab, kind, model, directory, own_context=False) as (evaluate, pause, proxy, _page_proxy, _goto):
         yield evaluate, pause, proxy
 

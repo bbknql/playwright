@@ -10,7 +10,7 @@ The stimulus. ``FakeDoh`` holds every answer for the names of the test's zone by
 every browser of the test, so the verdict reads where that time falls, and no load of the machine can move it into or out of the DNS phase. The test needs no fixed pause:
 what it waits for is the end of a fetch, with a deadline.
 
-The four arms, one lab, loopback only (the lab proxies refuse every address outside it, the names resolve at the FakeDoh and nowhere else, the machine's network and hosts file
+The four arms here, one lab, loopback only (the lab proxies refuse every address outside it, the names resolve at the FakeDoh and nowhere else, the machine's network and hosts file
 are not touched):
 
 * retail Firefox 159 connected directly, DNS over HTTPS (TRR mode 3) to the same FakeDoh: the reference, the model of a user at the exit (``dualstack_known_differences.json``);
@@ -35,6 +35,11 @@ for one visit and disarmed after it), so the case is the same on a machine of an
 records of the visit are counted only after the event that both CONNECTs of the hold are recorded (``wait_for_both_connects_recorded``, bound by a guard): the fetch often ends on the other tunnel
 before the held CONNECT has woken up, and a count made at that moment would miss it. The hold is the stimulus of the lab (a connection that is slow on purpose); a visit whose record does not
 have exactly one held CONNECT, or has fewer than two tunnels, ran another case and is a lab failure, never a pass.
+
+The fifth arm, ours launched with NO proxy, is in ``test_a_new_name_costs_dns_time_with_no_proxy_linux_e2e.py``: with no proxy a browser resolves every lookup with the resolver of the machine, whatever the global TRR
+mode (``netwerk/dns/StealthSessionResolver.h:26,35``, "the context has none: TRR disabled, the native resolver, as in retail"), so the FakeDoh cannot hold its answers; that file holds them in a resolver of the
+lab that ``/etc/resolv.conf`` is pointed at, on Linux only (Windows has no way to delay its system resolver without changing the machine), and judges ours against retail given no TRR pref, in the same conditions,
+visit by visit. It uses ``_visits``, ``_arm``, ``_missing`` and ``_report`` of this file.
 
 Every visit fetches ``https://<a new random label>.<zone>:<port>/`` from a lab server whose certificate the profile trusts through the lab CA, so no name was ever resolved
 before by that browser, and the name is a new one in the FakeDoh's zone for every visit.
@@ -68,6 +73,7 @@ import _dualstack_proxies as dsp
 import _lab_egress
 import _proxy_lab as lab_of
 import _retail_reference as retail
+from _doh_servers import QTYPE_HTTPS
 from _proxy_lab import KINDS, Lab, ours_page, retail_page, visit
 
 pytestmark = [pytest.mark.e2e, pytest.mark.wall_clock]
@@ -108,8 +114,9 @@ def _hermetic_session(monkeypatch):
 
 
 # ------------------------------------------------------------------------------------------------------- what an arm reads
-def _visits(lab: Lab, evaluate: Any, pause: Any, proxy: Optional[lab_of.LabProxy] = None, hold: bool = False) -> List[Dict[str, Any]]:
-    """``VISITS`` fetches of new names in the one browser; a fetch that fails is a failure of the lab, with what the page said and what the proxy recorded. With ``hold`` the proxy holds the
+def _visits(lab: Lab, evaluate: Any, pause: Any, proxy: Optional[lab_of.LabProxy] = None, hold: bool = False, trap: Any = None) -> List[Dict[str, Any]]:
+    """``VISITS`` fetches of new names in the one browser; a fetch that fails is a failure of the lab, with what the page said and what the proxy recorded. ``asked`` says whether the type 65 question of the
+    name reached the resolver the browser asks: the FakeDoh, or, with ``trap`` (the arm resolves with the resolver of the machine), the resolver trap. With ``hold`` the proxy holds the
     connection it accepted first of the two that ask for the site, during that visit only; the records of the proxy are counted after the event that both CONNECTs of the hold are recorded
     (``wait_for_both_connects_recorded``, bound by its guard), never at the moment the page says the fetch ended: the fetch often ends on the other tunnel before the held CONNECT has woken up."""
     out = []
@@ -128,7 +135,8 @@ def _visits(lab: Lab, evaluate: Any, pause: Any, proxy: Optional[lab_of.LabProxy
             pytest.fail("the fetch of %s failed: %s (the proxy recorded: %s)" % (reading["url"], reading["error"], lab_of.seen_by_the_proxy(lab, reading["url"])), pytrace=False)
         tunnels = [r for r in (proxy.records[first_record:] if proxy is not None else []) if r.get("command") == "CONNECT" and r.get("port") == lab.site_port and r.get("outcome") == dsp.OK]
         out.append(dict(reading["timing"], url=reading["url"], tunnels=reading["tunnels"], connections=reading["connections"], hold=hold,
-                        question="_%d._https.%s" % (lab.site_port, lab_of.host_of(reading["url"])), asked=lab_of.asked_the_https_record(lab, reading["url"]),
+                        question="_%d._https.%s" % (lab.site_port, lab_of.host_of(reading["url"])),
+                        asked=bool(trap.asked("_%d._https.%s" % (lab.site_port, lab_of.host_of(reading["url"])), QTYPE_HTTPS)) if trap is not None else lab_of.asked_the_https_record(lab, reading["url"]),
                         held=[r for r in tunnels if "hold_ms" in r], alone=[r for r in tunnels if r.get("hold") == "alone"]))
     return out
 
@@ -163,11 +171,19 @@ def _why(visit_: Dict[str, Any]) -> List[str]:
     return why
 
 
-def _missing(visit_: Dict[str, Any]) -> List[str]:
-    """What the lab needed to see in a visit and did not: the type 65 question of its name at the FakeDoh, and behind the SOCKS5 proxy two tunnels to the site of which exactly one was held."""
+def _missing(visit_: Dict[str, Any], https_required: Optional[bool] = None) -> List[str]:
+    """What the lab needed to see in a visit and did not: the type 65 question of its name, and behind the SOCKS5 proxy two tunnels to the site of which exactly one was held.
+
+    The question is required of retail connected directly with DoH and of ours behind SOCKS5 (``https_required`` None: behind an HTTP(S) proxy the channel asks no HTTPS record for a tunnel). An arm that
+    resolves with the resolver of the machine has no such rule of its own, because that resolver may not ask type 65 at all (Firefox asks it natively only where the platform has a native HTTPS-record query,
+    and the question is the measure of a code path that exists only when it is asked): ``https_required`` is then given, true when the retail control of the arm asked it in this visit, so the arm is required
+    to ask it exactly when its control did and a visit that never asked it is not blamed for a question retail does not ask."""
     missing = []
-    if (visit_["connections"] is None or visit_["hold"]) and not visit_["asked"]:      # retail, and ours behind SOCKS5: behind an HTTP(S) proxy the channel asks no HTTPS record for a tunnel
-        missing.append("the FakeDoh never received the type 65 question %s" % visit_["question"])
+    resolver = "the resolver of the machine"
+    if https_required is None:
+        https_required, resolver = visit_["connections"] is None or visit_["hold"], "the FakeDoh"      # retail, and ours behind SOCKS5
+    if https_required and not visit_["asked"]:
+        missing.append("%s never received the type 65 question %s" % (resolver, visit_["question"]))
     if visit_["hold"]:
         if visit_["tunnels"] < 2:
             missing.append("the proxy served %d tunnel(s) to the site, the hold needs at least 2" % visit_["tunnels"])
@@ -176,31 +192,32 @@ def _missing(visit_: Dict[str, Any]) -> List[str]:
     return missing
 
 
-def _arm(visits: List[Dict[str, Any]], name: str) -> Dict[str, Any]:
-    """The arm: its visits, the reason each is red (``why``), what the lab did not see in each (``missing``), and the median of each number, which is only printed."""
+def _arm(visits: List[Dict[str, Any]], name: str, https_required: Optional[List[bool]] = None) -> Dict[str, Any]:
+    """The arm: its visits, the reason each is red (``why``), what the lab did not see in each (``missing``), and the median of each number, which is only printed. ``https_required`` is the list, one per
+    visit, of whether the type 65 question is required of it (see :func:`_missing`); None keeps the rule of the arms that ask the FakeDoh."""
     median = {key: statistics.median(v[key] for v in visits) for key in ("gap", "dns", "connect")}
-    whys, missing = [_why(v) for v in visits], [_missing(v) for v in visits]
+    whys, missing = [_why(v) for v in visits], [_missing(v, None if https_required is None else https_required[n]) for n, v in enumerate(visits)]
     return {"name": name, "visits": visits, **median, "whys": whys, "missing": missing, "ok": not any(whys), "lab_ok": not any(missing)}
 
 
-def _visit_line(arm: Dict[str, Any], number: int, against: Optional[Dict[str, Any]] = None) -> str:
+def _visit_line(arm: Dict[str, Any], number: int, against: Optional[Dict[str, Any]] = None, reference: str = "retail") -> str:
     v, why = arm["visits"][number], arm["whys"][number]
     line = "visit %d: gap %6.1f ms  dns %6.1f ms  connect %6.1f ms  -> %s  (%s)" % (number + 1, v["gap"], v["dns"], v["connect"], "ok" if not why else "RED: " + " and ".join(why), _case(v))
     if against is not None:
         r = against["visits"][number]
-        line += "  | retail visit %d: gap %.1f dns %.1f connect %.1f" % (number + 1, r["gap"], r["dns"], r["connect"])
+        line += "  | %s visit %d: gap %.1f dns %.1f connect %.1f" % (reference, number + 1, r["gap"], r["dns"], r["connect"])
     return line
 
 
-def _report(lab: Lab, kind: Optional[str] = None) -> str:
-    """One block per arm (retail, then ``kind``): the median, which is only printed, and every visit, ours next to the retail visit of the same number."""
+def _report(lab: Lab, kind: Optional[str] = None, reference: str = "retail") -> str:
+    """One block per arm (the ``reference`` arm, retail unless said, then ``kind``): the median, which is only printed, and every visit, ours next to the visit of the reference of the same number."""
     lines = []
-    for name in ("retail",) + ((kind,) if kind else tuple(KINDS)):
+    for name in (reference,) + ((kind,) if kind else tuple(KINDS)):
         arm = lab.arms.get(name)
         if arm is None:
             continue
         lines.append("%-7s (median of %d visits, printed only: gap %.1f ms, dns %.1f ms, connect %.1f ms)" % (name, len(arm["visits"]), arm["gap"], arm["dns"], arm["connect"]))
-        lines += ["    " + _visit_line(arm, n, lab.arms["retail"] if name != "retail" and "retail" in lab.arms else None) for n in range(len(arm["visits"]))]
+        lines += ["    " + _visit_line(arm, n, lab.arms[reference] if name != reference and reference in lab.arms else None, reference) for n in range(len(arm["visits"]))]
     return "\n  " + "\n  ".join(lines)
 
 
