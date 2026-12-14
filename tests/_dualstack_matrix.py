@@ -443,6 +443,24 @@ def _extra_cells() -> List[Cell]:
     ] + _preconnect_cells()
 
 
+#: The reference of the plain preconnect that starts with Happy Eyeballs off: retail run directly in the home that has both families, towards ``http://pre.test`` (the one the cells ``preconnect-{http,https,socks5}-proxy-plain`` are compared with).
+PLAIN_PRECONNECT_REFERENCE = ("cli46", "preconnect-plain")
+HAPPY_EYEBALLS_OFF = (("network.http.happy_eyeballs_enabled", False),)
+#: Why that reference is given the pref, and only that one. Sources: Firefox 159, FIREFOX_159_0_RELEASE; the lines are those of the tag.
+PLAIN_PRECONNECT_REFERENCE_WHY = (
+    "The cell measures whether the real request reuses the connection the preconnect opened. network.http.happy_eyeballs_enabled is one byte of the key of the connection (byte 10, 'H' or '.': nsHttpConnectionInfo.cpp:165, "
+    "nsHttpConnectionInfo.h:226-227 and 318-319): the speculative connection reads the pref when the preconnect starts (nsHttpHandler.cpp:2596-2597) and the channel when the real request starts (nsHttpChannel.cpp:8381-8387, "
+    "and 8352-8354 for the pref), so a pref that changes between the two gives them two keys, the real request does not reuse the connection and the site accepts two. A rollout can change the pref while the browser runs "
+    "(the feature manifest sets it on the default branch: FeatureManifest.yaml:3445-3450, happyEyeballsEnabled), a few seconds after the start and in the middle of a run of about four seconds; the state of a rollout is not what the "
+    "cell measures. A value set by the run itself wins over the rollout (the user branch over the default one), and false is the default of Firefox 159 (StaticPrefList.yaml:17339-17342, value @IS_NIGHTLY_BUILD@). "
+    "The comparison stays equality with retail: the number of connections ours makes against the number the reference makes.")
+
+
+def preconnect_reference(net: str, workload: str) -> Reference:
+    """The reference of a preconnect cell: retail run directly in ``net``; the plain one of ``cli46`` starts with Happy Eyeballs off (``PLAIN_PRECONNECT_REFERENCE_WHY``), no other reference is given the pref."""
+    return Reference(net, workload, prefs=HAPPY_EYEBALLS_OFF if (net, workload) == PLAIN_PRECONNECT_REFERENCE else (), executor=EXECUTOR_PRECONNECT)
+
+
 #: The roads of the preconnect cells (``preconnect-<kind>-proxy``): the proxies the catalogue already has, with the exit policy ``v4first`` (so a connection of the preconnect that bypasses the proxy, or a name the proxy
 #: resolves, is told from one that goes through it by its address), the HTTP one first. Its reference is retail run directly in the network that has the families of the exit (``road_references``): cli46, and cli4 for SOCKS4.
 PRECONNECT_ROADS = (("http", PLAIN_ROAD), ("https", road(proxies.HTTPS, proxies.V4FIRST)), ("socks5", road(proxies.SOCKS5, proxies.V4FIRST, proxies.UDP_BOTH)), ("socks4", road(proxies.SOCKS4, proxies.V4FIRST)))
@@ -457,7 +475,7 @@ def _preconnect_cells() -> List[Cell]:
                 continue      # the cell above, with the check of the CONNECT target
             net = road_references(r)[0].net
             out.append(Cell("preconnect-%s-proxy%s" % (kind, "" if scheme == "https" else "-plain"), "preconnect", "clipx", road=r, workload=workload, prefs=_ours_proxy_prefs(),
-                            ref_family=Reference(net, workload, executor=EXECUTOR_PRECONNECT), checks=("preconnect",), executor=EXECUTOR_PRECONNECT))
+                            ref_family=preconnect_reference(net, workload), checks=("preconnect",), executor=EXECUTOR_PRECONNECT))
     return out
 
 

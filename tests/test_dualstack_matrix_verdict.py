@@ -1560,7 +1560,9 @@ def test_the_preconnect_cells_are_one_for_each_proxy_and_scheme_each_against_ret
         plain = cell_id.endswith("-plain")
         assert cell.executor == m.EXECUTOR_PRECONNECT and cell.workload == ("preconnect-plain" if plain else "preconnect") and "preconnect" in cell.checks and cell.road.policy == "v4first"
         assert cell.road in proxy_roads, "a road the catalogue already has: no proxy of its own"
-        assert cell.ref_family == m.Reference("cli4" if cell.road.kind == "socks4" else "cli46", cell.workload, executor=m.EXECUTOR_PRECONNECT) and cell.ref_udp is None and cell.ref_family.road is None
+        net = "cli4" if cell.road.kind == "socks4" else "cli46"
+        prefs = (("network.http.happy_eyeballs_enabled", False),) if (net, cell.workload) == ("cli46", "preconnect-plain") else ()      # the one reference that starts with Happy Eyeballs off, and no other
+        assert cell.ref_family == m.Reference(net, cell.workload, prefs=prefs, executor=m.EXECUTOR_PRECONNECT) and cell.ref_udp is None and cell.ref_family.road is None
         assert m.reads_of(cell.workload) == [] and m.plain_scheme(cell.workload) is plain
         case = m.build_case(cell, fake_ports(), "ca.pem", "g.mmdb")
         assert (case.get("plain_port") == PLAIN_PORT) is plain and ("plain_port" in cells.parse_case(case, "ours")) is plain and case["site_port"] == SITE_PORT
@@ -1724,6 +1726,58 @@ def test_windows_runs_the_preconnect_cells_that_have_their_reference_there_witho
     entry_of_peer = entry(cell="preconnect-socks5-proxy", signature="preconnect.peer ours=host expected=exit")
     skipped = {"preconnect-socks5-proxy": m.Perimeter(True, (m.PEER,), ())}
     assert m.judge([result("preconnect-socks5-proxy")], [entry_of_peer], skipped, ["preconnect-socks5-proxy"]).red == [], "an entry of the peer is not judged where the system cannot read it"
+
+
+HAPPY_EYEBALLS_PREF = "network.http.happy_eyeballs_enabled"
+
+
+def all_references():
+    """Every reference a run of the matrix makes: those of the cells (the family and the UDP slot of each), the diagnoses of retail and the references of the proxy diagnoses."""
+    found = [r for c in m.cells_catalogue() for r in c.references] + list(m.DIAGNOSTICS) + [d.reference for d in m.PROXY_DIAGNOSES]
+    return list(dict.fromkeys(found))
+
+
+def test_the_plain_preconnect_reference_of_the_dual_home_starts_with_happy_eyeballs_off_and_says_why():
+    """The key of a connection has a byte for Happy Eyeballs and a rollout changes the pref in the middle of the run of about four seconds: a preconnect that starts before the change and a request that starts after it get two keys,
+    and the site accepts two connections where ours makes one (run 49411148693). The reference is given the pref off, the default of Firefox 159, and the reason is written where the reference is."""
+    plain = [c for c in m.cells_catalogue() if c.ref_family is not None and (c.ref_family.net, c.ref_family.workload) == ("cli46", "preconnect-plain")]
+    assert [c.id for c in plain] == ["preconnect-http-proxy-plain", "preconnect-https-proxy-plain", "preconnect-socks5-proxy-plain"]
+    reference = plain[0].ref_family
+    assert all(c.ref_family == reference for c in plain), "the three cells are compared with one reference: one browser run"
+    assert dict(reference.prefs) == {HAPPY_EYEBALLS_PREF: False} and reference.executor == m.EXECUTOR_PRECONNECT and reference.road is None
+    assert reference.id == "cli46/preconnect-plain/%s=False" % HAPPY_EYEBALLS_PREF
+    assert m.build_reference_case(reference, fake_ports(), "t.pem")["prefs"] == {HAPPY_EYEBALLS_PREF: False}, "the retail run is given it"
+    why = m.PLAIN_PRECONNECT_REFERENCE_WHY
+    assert "key of the connection" in why and "reuses the connection" in why and "rollout" in why and "wins over the rollout" in why and "default of Firefox 159" in why and "equality with retail" in why
+    assert m.preconnect_reference("cli46", "preconnect-plain") == reference and (reference.net, reference.workload) == m.PLAIN_PRECONNECT_REFERENCE
+
+
+def test_no_other_reference_of_the_matrix_is_given_happy_eyeballs_off_and_none_of_ours_is():
+    """The correction is as narrow as the cell: the https preconnect of the same home, the plain one of the home that has IPv4 only and every other reference keep the prefs they had."""
+    the_plain = m.cell_by_id("preconnect-http-proxy-plain").ref_family
+    others = [r for r in all_references() if r != the_plain]
+    assert len(others) == len(all_references()) - 1 and the_plain in all_references()
+    assert [r.id for r in others if dict(r.prefs).get(HAPPY_EYEBALLS_PREF) is False] == [], "no other reference has the pref off"
+    assert [m.cell_by_id(c).ref_family.prefs for c in ("preconnect-http-proxy", "preconnect-https-proxy", "preconnect-socks5-proxy", "preconnect-socks4-proxy", "preconnect-socks4-proxy-plain")] == [()] * 5
+    assert [c.id for c in m.cells_catalogue() if dict(c.prefs).get(HAPPY_EYEBALLS_PREF) is False] == [], "ours is not given it in any cell"
+    assert all(m.build_case(c, fake_ports(), "ca.pem", "g.mmdb").get("prefs", {}).get(HAPPY_EYEBALLS_PREF) is not False for c in m.cells_catalogue())
+    assert all(HAPPY_EYEBALLS_PREF not in m.build_reference_case(r, fake_ports(), "t.pem").get("prefs", {}) for r in others if not r.prefs)
+
+
+def test_the_record_of_the_plain_preconnect_reference_lists_happy_eyeballs_among_the_prefs_that_differ(monkeypatch):
+    """The record of the retail run says what it was given beyond the defaults of the retail build (``prefs_that_differ``), as for every other pref of a case; the browser is not launched here."""
+    def missing() -> str:
+        raise cells.retail.MissingReference("MISSING REFERENCE: no retail Firefox 159")
+
+    monkeypatch.setattr(cells.retail, "retail_executable", missing)
+    reference = m.cell_by_id("preconnect-socks5-proxy-plain").ref_family
+    case = cells.parse_case(m.build_reference_case(reference, fake_ports(), "t.pem"), "retail")
+    fake = cells.new_record("retail", "retail-" + reference.id)      # a record that was never measured: only what a launch writes first
+    cells.run_side("retail", case, fake)
+    assert fake["prefs_that_differ"][HAPPY_EYEBALLS_PREF] is False and fake["launch"]["ok"] is False
+    other = cells.new_record("retail", "x")
+    cells.run_side("retail", cells.parse_case(m.build_reference_case(m.cell_by_id("preconnect-https-proxy").ref_family, fake_ports(), "t.pem"), "retail"), other)
+    assert HAPPY_EYEBALLS_PREF not in other["prefs_that_differ"]
 
 
 def test_the_retail_run_of_the_preconnect_is_a_broken_control_when_its_own_preconnect_or_its_record_is_not_there():
