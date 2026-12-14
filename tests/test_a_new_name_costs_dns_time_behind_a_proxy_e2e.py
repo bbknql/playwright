@@ -28,8 +28,11 @@ The verdict. Each visit of each arm is judged alone and must give one of the two
 the start and the end of its DNS prefetch into the timings of the transaction only when the timings of the prefetch are valid, ``requestStart`` and ``connectStart`` are set, and the prefetch ended no later than
 ``connectStart``; otherwise the page reads the times of the connection. Which of the two a visit gets is a race between threads of Firefox (the prefetch against the connection that starts at the same time), and
 retail itself loses it in some visits: measured on retail Firefox 159, the copy in 7 of 8 visits, one visit stalled by its own main thread. So a visit gives either (1) the prefetch's times, ``dns >= DELAY_MS - 1``
-(the browser clamps these timings to one millisecond) and ``gap < DELAY_MS``, or (2) the connection's times, ``dns < 1`` and the time of the lookup in the gap, ``gap + dns >= DELAY_MS - 1``. A third outcome
-(a partial DNS time, time lost between the two) is a finding, printed with the numbers of the visit and both conditions. A visit behind a proxy must also show a tunnel of its own to the site (the record of the
+(the browser clamps these timings to one millisecond) and ``gap < DELAY_MS``, or (2) the connection's times, ``gap + dns >= DELAY_MS - 1`` and ``dns < DELAY_MS - 1``: the DNS phase of the connection is the part of the
+lookup that was left when the socket asked for the name, from none of it to all of it but a millisecond, and the rest is in the gap (the socket stamps RESOLVING_HOST and RESOLVED_HOST, ``netwerk/base/nsSocketTransport2.cpp:1084``
+and ``:2159``; ``nsHttpTransaction::OnTransportStatus`` writes them as ``domainLookupStart`` and ``domainLookupEnd`` only while ``requestStart`` is null, ``netwerk/protocol/http/nsHttpTransaction.cpp:691-695``; and a lookup of a name
+that is already being resolved is appended to the record in flight, ``netwerk/dns/nsHostResolver.cpp:669-675``). A third outcome is ``dns >= DELAY_MS - 1`` with ``gap >= DELAY_MS`` (time lost before the phase) or
+``gap + dns < DELAY_MS - 1`` (the held time is nowhere): a finding, printed with the numbers of the visit and both conditions. A visit behind a proxy must also show a tunnel of its own to the site (the record of the
 proxy says whether it came on a new connection to the proxy or on the one that was open). At least one of the ``VISITS`` visits of an arm must give the prefetch's times, else it is a finding that names the count
 (0 of 8). The code that held the transaction behind a proxy while it resolved the name never gives them, because the prefetch is refused behind a proxy, and that is what keeps the test red on it. No
 median decides anything (it is printed), no wait is made for the startup cache of the profile, and no visit is skipped: the second name of a browser, fetched with the page open and the first connections to the proxy
@@ -57,12 +60,13 @@ resolved and the connection open; the other fetch of the pair (``other``) is the
 the channel copies the start and the end of its DNS prefetch into the timings of the transaction only when the timings of the prefetch are valid, ``requestStart`` and ``connectStart`` are set, and the prefetch
 ended no later than ``connectStart``. So the ``used`` fetch, which reuses a connection and gets no ``connectStart``, is never given the times of the prefetch: on retail it reads ``dns`` 0 and ``connect`` 0 in
 every pair, which is deterministic, and ours is compared with retail pair by pair (same index) on the zero and non-zero pattern of both. The ``other`` fetch has exactly two possible outcomes: (1) the times
-of the prefetch (it ended by ``connectStart``): ``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``; (2) the times of the connection: ``dns < 1`` and the time of the lookup is in the gap, ``gap + dns >= DELAY_MS - 1``.
+of the prefetch (it ended by ``connectStart``): ``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``; (2) the times of the connection: ``gap + dns >= DELAY_MS - 1`` and ``dns < DELAY_MS - 1`` (the part of the lookup that was left when the socket asked
+is the DNS phase and the rest is in the gap, see "The verdict").
 Which of the two it gets is a race between threads in Firefox (the prefetch against the connection that starts at the same time), so retail itself changes from pair to pair (measured on retail, one run, three
 pairs: ``dns`` of the other fetch 0, 65, 0, with a gap of 77, 1, 118 ms): the ``other`` fetch is never compared index by index with retail. Rules: (1) the control (``BrokenControl`` otherwise): on retail the
 ``used`` fetch never reads ``dns > 0`` with ``connect == 0``, and the ``other`` fetch gives one of the two outcomes in every pair (a third outcome on retail means the lab or the rule is wrong, so nothing is said
 about ours); (2) the verdict on ours: the ``used`` fetch has, pair by pair, the same zero and non-zero pattern as retail for ``dns`` and for ``connect`` (``(ours > 0) == (retail > 0)``), and the ``other`` fetch
-gives one of the two outcomes in every pair; a third outcome (a partial DNS time, time lost between the two) is a finding. No value is asked of retail that retail was not measured to read.
+gives one of the two outcomes in every pair; a third outcome (``dns`` and ``gap`` that are neither the one nor the other) is a finding. No value is asked of retail that retail was not measured to read.
 """
 from __future__ import annotations
 
@@ -154,19 +158,24 @@ CONNECTION_TIMES = "the connection's times"
 
 
 def _other_outcome(fetch: Dict[str, Any]) -> Optional[str]:
-    """The outcome of the fetch that opened the connection: the times of the DNS prefetch (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``), the times of the connection (``dns < 1`` and the lookup is in the
-    gap: ``gap + dns >= DELAY_MS - 1``), or None for any third outcome (a partial DNS time, time lost between the two)."""
+    """The outcome of the fetch that opened the connection: the times of the DNS prefetch (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``), the times of the connection (``gap + dns >= DELAY_MS - 1`` and
+    ``dns < DELAY_MS - 1``), or None for any third outcome: ``dns >= DELAY_MS - 1`` with ``gap >= DELAY_MS`` (time lost before the phase) or ``gap + dns < DELAY_MS - 1`` (the held time is nowhere).
+
+    The DNS phase of the connection is the part of the lookup that was left when the socket asked for the name, from none of it to all of it but a millisecond, and the rest is in the gap: the socket stamps RESOLVING_HOST
+    and RESOLVED_HOST (``netwerk/base/nsSocketTransport2.cpp:1084`` and ``:2159``), ``nsHttpTransaction::OnTransportStatus`` writes them as ``domainLookupStart`` and ``domainLookupEnd`` while ``requestStart`` is
+    null (``netwerk/protocol/http/nsHttpTransaction.cpp:691-695``), and a lookup of a name that is already being resolved is appended to the record in flight, so it ends when that one ends
+    (``netwerk/dns/nsHostResolver.cpp:669-675``)."""
     if fetch["dns"] >= DELAY_MS - 1 and fetch["gap"] < DELAY_MS:
         return PREFETCH_TIMES
-    if fetch["dns"] < 1 and fetch["gap"] + fetch["dns"] >= DELAY_MS - 1:
+    if fetch["gap"] + fetch["dns"] >= DELAY_MS - 1 and fetch["dns"] < DELAY_MS - 1:
         return CONNECTION_TIMES
     return None
 
 
 def _outcome_conditions(fetch: Dict[str, Any]) -> str:
     """The numbers of a fetch that opened the connection and the two conditions it failed, for a message."""
-    return ("gap %.1f dns %.1f; the prefetch's times need dns >= %d and gap < %d, the connection's times need dns < 1 and gap + dns >= %d"
-            % (fetch["gap"], fetch["dns"], DELAY_MS - 1, DELAY_MS, DELAY_MS - 1))
+    return ("gap %.1f dns %.1f; the prefetch's times need dns >= %d and gap < %d, the connection's times need gap + dns >= %d and dns < %d"
+            % (fetch["gap"], fetch["dns"], DELAY_MS - 1, DELAY_MS, DELAY_MS - 1, DELAY_MS - 1))
 
 
 def _case(visit_: Dict[str, Any]) -> str:
@@ -272,7 +281,7 @@ def test_a_new_name_costs_dns_time_behind_a_proxy(kind, lab, retail_arm, trust_m
 
     The source is ``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``: the channel copies the times of its DNS prefetch into the timings of the transaction only when the prefetch ended no later than ``connectStart``,
     a race between threads of Firefox that retail itself loses in some visits (measured on retail Firefox 159: the copy in 7 of 8 visits, one visit stalled by its own main thread). So each of the ``VISITS`` visits
-    gives the prefetch's times (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``) or the connection's times (``dns < 1`` and ``gap + dns >= DELAY_MS - 1``); a third outcome is a finding with the numbers and both
+    gives the prefetch's times (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``) or the connection's times (``gap + dns >= DELAY_MS - 1`` and ``dns < DELAY_MS - 1``); a third outcome is a finding with the numbers and both
     conditions. A visit shows a tunnel of its own, and behind SOCKS5 has two tunnels of which the proxy held the one accepted first. At least one visit must give the prefetch's times, else it is a finding that
     names the count (0 of 8): the code that held the transaction behind a proxy while the name resolved never gives them, because the prefetch is refused behind a proxy, and the test is red on it. The control
     first: retail follows the same criterion (every visit one of the two outcomes, at least one the prefetch's times) and the FakeDoh must have received its type 65 question, else it is a lab failure and nothing
@@ -289,9 +298,9 @@ def test_a_new_name_costs_dns_time_behind_a_proxy(kind, lab, retail_arm, trust_m
     if not arm["lab_ok"]:
         pytest.fail("LAB FAILURE, no finding about ours: a visit behind the %s proxy lacks what the lab needs (%s):%s"
                     % (kind, " | ".join("visit %d: %s" % (n + 1, "; ".join(m)) for n, m in enumerate(arm["missing"]) if m), _report(lab, kind)), pytrace=False)
-    assert arm["ok"], ("a name never seen costs no DNS time behind the %s proxy as it does on retail: %d of %d visits give neither the prefetch's times (dns >= %d ms and gap < %d ms) nor the connection's times (dns < 1 ms and gap + dns >= %d ms) "
+    assert arm["ok"], ("a name never seen costs no DNS time behind the %s proxy as it does on retail: %d of %d visits give neither the prefetch's times (dns >= %d ms and gap < %d ms) nor the connection's times (gap + dns >= %d ms and dns < %d ms) "
                        "of nsHttpChannel.cpp:10426-10434, or show no tunnel of their own; %s (the lab holds each answer %d ms; ours against retail visit by visit):%s"
-                       % (kind, len([w for w in arm["whys"] if w]), len(arm["whys"]), DELAY_MS - 1, DELAY_MS, DELAY_MS - 1,
+                       % (kind, len([w for w in arm["whys"] if w]), len(arm["whys"]), DELAY_MS - 1, DELAY_MS, DELAY_MS - 1, DELAY_MS - 1,
                           "; ".join(arm["arm_why"]) or "at least one visit gave the prefetch's times", DELAY_MS, _report(lab, kind)))
 
 
@@ -353,7 +362,7 @@ def test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy(k
     the timings of the prefetch are valid, ``requestStart`` and ``connectStart`` are set, and the prefetch ended no later than ``connectStart``. The ``used`` fetch reuses a connection and gets no ``connectStart``, so on
     retail it reads ``dns`` 0 and ``connect`` 0 in every pair: deterministic, and ours is compared with retail pair by pair (same index), ``(ours > 0) == (retail > 0)`` for ``dns`` and for ``connect``. The ``other`` fetch
     (the one that opened the connection) is a race between threads in Firefox and retail itself changes from pair to pair, so it is never compared index by index: in every pair it must give one of two outcomes,
-    the times of the prefetch (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``) or the times of the connection (``dns < 1`` and ``gap + dns >= DELAY_MS - 1``); any third outcome is a finding, with the numbers and both conditions.
+    the times of the prefetch (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``) or the times of the connection (``gap + dns >= DELAY_MS - 1`` and ``dns < DELAY_MS - 1``); any third outcome is a finding, with the numbers and both conditions.
     The control (``BrokenControl`` otherwise): on retail the ``used`` fetch never reads ``dns > 0`` with ``connect == 0`` and the ``other`` fetch gives one of the two outcomes in every pair (a third outcome on retail means the lab
     or the rule is wrong, so nothing is said about ours). The h2 site gives every name its own certificate, so no name can be coalesced onto an earlier connection, and holds every connection after the first
     of a pair until the first has answered. A pair in which the site did not record exactly one fetch on a used connection is a failure of the lab."""

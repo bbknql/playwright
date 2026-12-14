@@ -22,7 +22,7 @@ check samples the processes and skips the loopback, so a connection that opens a
 
 The verdict is the one of the sibling file. Each visit is judged alone and must give one of the two outcomes of ``nsHttpChannel::OnStopRequest`` (``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``, the copy of the
 times of the DNS prefetch only when it ended no later than ``connectStart``, a race between threads that retail itself loses in some visits: measured on retail Firefox 159, the copy in 7 of 8 visits, one visit stalled by its
-own main thread): the prefetch's times (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``) or the connection's times (``dns < 1`` and ``gap + dns >= DELAY_MS - 1``). A third outcome is a finding, printed with the numbers
+own main thread): the prefetch's times (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``) or the connection's times (``gap + dns >= DELAY_MS - 1`` and ``dns < DELAY_MS - 1``: the part of the lookup that was left when the socket asked is the DNS phase and the rest is in the gap, see the sibling file). A third outcome is a finding, printed with the numbers
 and both conditions, and at least one of the ``VISITS`` visits must give the prefetch's times, else it is a finding that names the count (0 of 8). Retail follows the same criterion or the lab is broken
 (``BrokenControl``, a lab failure), and the report puts ours next to retail visit by visit, with how many visits gave each outcome.
 """
@@ -107,7 +107,7 @@ def test_a_new_name_costs_dns_time_with_no_proxy(lab, native_resolver, retail_di
 
     The source is ``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``, a race that retail itself loses in some visits (measured on retail Firefox 159: the copy of the prefetch's times in 7 of 8 visits, one visit stalled
     by its own main thread). The lab first: a DoH request made by retail is a lab failure (nothing names a provider), and retail must give in every visit the prefetch's times (``dns >= DELAY_MS - 1`` and
-    ``gap < DELAY_MS``) or the connection's times (``dns < 1`` and ``gap + dns >= DELAY_MS - 1``), with at least one visit that gives the prefetch's times, else the lab says nothing about ours. Then the arm of ours,
+    ``gap < DELAY_MS``) or the connection's times (``gap + dns >= DELAY_MS - 1`` and ``dns < DELAY_MS - 1``), with at least one visit that gives the prefetch's times, else the lab says nothing about ours. Then the arm of ours,
     by the same criterion (a third outcome is a finding with the numbers and both conditions, no visit giving the prefetch's times is a finding that names the count), and each visit asked the type 65 question wherever retail's visit of the same number asked it. A DoH request made by ours, or a
     visit that lacks what the lab needs, is a failure of the lab, not a finding. No engine gate: with no proxy the lookups are the native ones of any engine, and what is proved is that nothing of
     ours moves their time out of the DNS phase."""
@@ -135,6 +135,6 @@ def test_a_new_name_costs_dns_time_with_no_proxy(lab, native_resolver, retail_di
         pytest.fail("LAB FAILURE, no finding about ours: a visit with no proxy lacks what the lab needs (%s):%s"
                     % (" | ".join("visit %d: %s" % (n + 1, "; ".join(m)) for n, m in enumerate(arm["missing"]) if m), report), pytrace=False)
     assert arm["ok"], ("a name never seen costs no DNS time with no proxy as it does on retail: %d of %d visits give neither the prefetch's times (dns >= %d ms and gap < %d ms) nor the connection's times "
-                       "(dns < 1 ms and gap + dns >= %d ms) of nsHttpChannel.cpp:10426-10434; %s (the resolver of the machine holds each answer %d ms; ours against retail visit by visit):%s"
-                       % (len([w for w in arm["whys"] if w]), len(arm["whys"]), sibling.DELAY_MS - 1, sibling.DELAY_MS, sibling.DELAY_MS - 1,
+                       "(gap + dns >= %d ms and dns < %d ms) of nsHttpChannel.cpp:10426-10434; %s (the resolver of the machine holds each answer %d ms; ours against retail visit by visit):%s"
+                       % (len([w for w in arm["whys"] if w]), len(arm["whys"]), sibling.DELAY_MS - 1, sibling.DELAY_MS, sibling.DELAY_MS - 1, sibling.DELAY_MS - 1,
                           "; ".join(arm["arm_why"]) or "at least one visit gave the prefetch's times", sibling.DELAY_MS, report))

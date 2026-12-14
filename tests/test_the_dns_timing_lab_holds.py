@@ -913,3 +913,22 @@ def test_the_report_puts_each_arm_next_to_the_reference_it_names():
     assert "retail_direct" in direct and "| retail_direct visit 1: gap 1.0 dns 61.0 connect 2.0" in direct and "| retail visit" not in direct, direct
     behind = dns_timing._report(made, "http")
     assert "| retail visit 3: gap 1.0 dns 61.0 connect 2.0" in behind and "retail_direct" not in behind, behind
+
+
+# ------------------------------------------------------------------------------------------------------------------------------------ the outcomes of the fetch that opened the connection
+@pytest.mark.parametrize("gap, dns, outcome", [
+    (83.0, 15.0, dns_timing.CONNECTION_TIMES),     # the connection asked for the name when 15 ms of the lookup were left: they are the DNS phase, the rest is in the gap
+    (96.0, 4.0, dns_timing.CONNECTION_TIMES),
+    (60.0, 0.0, dns_timing.CONNECTION_TIMES),      # none of the lookup was left: all of it is in the gap
+    (1.0, 61.0, dns_timing.PREFETCH_TIMES),        # the prefetch's times: the whole lookup is the DNS phase
+    (70.0, 70.0, None),                            # time lost before the phase: the DNS phase is as long as the lookup and the gap is as long as it too
+    (30.0, 15.0, None),                            # the held time is nowhere: gap + dns is shorter than the delay
+])
+def test_the_times_of_a_fetch_that_opened_the_connection_are_one_of_the_two_outcomes_or_a_third(gap, dns, outcome):
+    fetch = {"gap": gap, "dns": dns, "connect": 5.0}
+    assert dns_timing._other_outcome(fetch) == outcome, "gap %.1f dns %.1f with a delay of %d ms" % (gap, dns, dns_timing.DELAY_MS)
+
+
+def test_the_message_of_a_third_outcome_prints_the_new_conditions():
+    text = dns_timing._outcome_conditions({"gap": 30.0, "dns": 15.0})
+    assert "the connection's times need gap + dns >= %d and dns < %d" % (dns_timing.DELAY_MS - 1, dns_timing.DELAY_MS - 1) in text and "dns < 1" not in text, text
