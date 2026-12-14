@@ -15,7 +15,9 @@ import http.server
 import json
 import os
 import secrets
+import socket
 import ssl
+import struct
 import threading
 import time
 from pathlib import Path
@@ -27,7 +29,7 @@ import _dualstack_cells as cells
 import _dualstack_proxies as dsp
 import _lab_pki
 import _retail_reference as retail
-from _doh_servers import DOH_HOST, FakeDoh
+from _doh_servers import DOH_HOST, QTYPE_HTTPS, FakeDoh
 from _servers import LocalServer
 from _session_end import EndingPlaywright
 from _waits import wait_until
@@ -39,15 +41,28 @@ KINDS = ("http", "https", "socks5")
 PROXY_KINDS = {"http": dsp.HTTP, "https": dsp.HTTPS, "socks5": dsp.SOCKS5}
 #: The outcome the lab proxy records (and answers, 502 or SOCKS5 reply 1) for the connection it was told to refuse.
 REFUSED = "refused_by_the_lab"
+#: How long a lab hold waits for the event it is bound to (the second CONNECT of a visit at the proxy, the first answer of a pair at the h2 site): the deadline of a failure path, never a measure. A
+#: healthy run ends the wait at the event, in a fraction of it.
+HOLD_GUARD_S = 30
+
+#: The name the connectivity check of Firefox asks the HTTPS record of. Firefox's pref ``network.connectivity-service.DNS_HTTPS.domain`` defaults to ``cloudflare-dns.com`` (``modules/libpref/init/all.js``);
+#: the connectivity service asks that name's HTTPS record, and ``NetworkConnectivityService::OnLookupComplete`` (``netwerk/base/NetworkConnectivityService.cpp``) sets ``DNS_HTTPS`` to NOT_AVAILABLE when the
+#: lookup fails. ``canUseHTTPSRRonNetwork`` (``netwerk/protocol/http/nsHttpChannel.cpp``) then stops the HTTPS-record lookup of every channel when the global TRR mode is not 2 or 3 (ours: global mode 0, the engine
+#: applies mode 3 per proxy), so the speculative connection of the channel that waits for that record never opens. An NXDOMAIN for that name is the lab's artifact: a real DoH answers it with a record, so DNS_HTTPS
+#: is OK on a real network. Retail in this lab runs with global mode 3 and asks the record anyway.
+CONNECTIVITY_CHECK_NAME = "cloudflare-dns.com"
+#: The rdata of the HTTPS record ``1 . alpn=h3,h2``: SvcPriority 1, TargetName the root, one SvcParam, key 1 (alpn) with the value ``\x02h3\x02h2``.
+CONNECTIVITY_CHECK_RDATA = struct.pack("!HB", 1, 0) + struct.pack("!HH", 1, 6) + b"\x02h3\x02h2"
 
 #: The page of every arm, served over plain HTTP from the lab. ``__visit`` starts the fetch of a URL; ``__read`` answers null while it runs, ``{timing}`` when it ended and the entry of that URL is
-#: in the page's Resource Timing, ``{error, timing}`` when it failed (``timing`` null when the page has no entry for it), so the test polls instead of waiting a time.
+#: in the page's Resource Timing, ``{error, timing}`` when it failed (``timing`` null when the page has no entry for it), so the test polls instead of waiting a time. ``__pair`` starts two fetches in one task.
 PAGE = """<!doctype html><meta charset=utf-8><link rel=icon href="data:,"><title>dns timing</title><script>
 window.__done = {}; window.__failed = {};
 window.__visit = (u) => {
   fetch(u).then((r) => r.text()).then(() => { window.__done[u] = true; }, (e) => { window.__failed[u] = String(e); });
   return true;
 };
+window.__pair = (a, b) => { window.__visit(a); window.__visit(b); return true; };
 window.__read = (u) => {
   const e = performance.getEntriesByName(u)[0];
   const timing = e ? {gap: e.domainLookupStart - e.startTime, dns: e.domainLookupEnd - e.domainLookupStart, connect: e.connectEnd - e.connectStart} : null;
@@ -68,6 +83,15 @@ RETAIL_PREFS = {
     "security.OCSP.enabled": 0, "browser.startup.windowsLaunchOnLogin.enabled": False,
     "browser.startup.windowsLaunchOnLogin.disableLaunchOnLoginPrompt": True,
 }
+
+
+class _Hold:
+    """The state of one arming of :meth:`LabProxy.hold_first_accepted`: the accept numbers of the CONNECTs registered so far (at most two), and whether the arming ended without a second one."""
+
+    def __init__(self, port: int, hold_s: float) -> None:
+        self.port, self.hold_s = port, hold_s
+        self.registered: List[Optional[int]] = []
+        self.closed = False
 
 
 class LabProxy(dsp.Proxy):
@@ -97,6 +121,63 @@ class LabProxy(dsp.Proxy):
         self._local = threading.local()
         self._next_id = 0
         self._open: Dict[int, Set[int]] = {}
+        #: The accept number of every connection (1, 2, ... in the order the accept loop took them), kept from the spawn of its thread to the start of ``_serve``.
+        self._accepted_as: Dict[Any, int] = {}
+        self._accept_count = 0
+        self._hold_cv = threading.Condition()
+        self._hold: Optional[_Hold] = None
+
+    def hold_first_accepted(self, port: int, hold_s: float) -> None:
+        """From now on, of the first two successful CONNECTs to ``port`` the one of the connection accepted FIRST is held ``hold_s`` seconds before its reply, and only when the second one has
+        arrived (the event the hold is bound to): the first of the two to register waits for the other, at most :data:`HOLD_GUARD_S`. The record of the held CONNECT carries ``held_ms``; the records of the two
+        carry ``accept_no``, and the one that found no partner in the guard says ``hold="alone"`` and is not held. Later CONNECTs of the arming pass untouched. ``disarm_hold`` ends it."""
+        with self._hold_cv:
+            self._hold = _Hold(port, hold_s)
+
+    def disarm_hold(self) -> None:
+        """End the hold (a CONNECT that waits for its partner goes on, with ``hold="disarmed"``)."""
+        with self._hold_cv:
+            self._hold = None
+            self._hold_cv.notify_all()
+
+    def _spawn(self, target: Callable[..., None], *args: Any) -> threading.Thread:
+        if target == self._serve:
+            with self._guard:
+                self._accept_count += 1
+                self._accepted_as[args[0]] = self._accept_count
+        return super()._spawn(target, *args)
+
+    def _hold_for(self, seconds: float) -> None:
+        """The hold itself: the stimulus of the lab (a connection that is slow on purpose)."""
+        time.sleep(seconds)
+
+    def _hold_here(self, port: int) -> Dict[str, Any]:
+        """What a successful CONNECT to ``port`` adds to its record, and the wait of its thread: see :meth:`hold_first_accepted`."""
+        number = getattr(self._local, "number", None)
+        with self._hold_cv:
+            hold = self._hold
+            if hold is None or hold.port != port or hold.closed or len(hold.registered) >= 2:
+                return {}
+            hold.registered.append(number)
+            if len(hold.registered) == 1:
+                self._hold_cv.wait_for(lambda: len(hold.registered) >= 2 or self._hold is not hold, HOLD_GUARD_S)
+                if len(hold.registered) < 2:
+                    hold.closed = True
+                    return {"accept_no": number, "hold": "alone" if self._hold is hold else "disarmed"}
+            else:
+                self._hold_cv.notify_all()
+            held, seconds = min(hold.registered), hold.hold_s
+        extra: Dict[str, Any] = {"accept_no": number}
+        if number == held:
+            began = time.perf_counter()
+            self._hold_for(seconds)
+            extra["held_ms"] = (time.perf_counter() - began) * 1000
+        return extra
+
+    def _record_dial(self, command: str, dial: dsp.Dial, port: int, atyp: Optional[int] = None, **extra: Any) -> None:
+        if command == "CONNECT" and dial.outcome == dsp.OK:
+            extra.update(self._hold_here(port))
+        super()._record_dial(command, dial, port, atyp, **extra)
 
     def arm(self, port: int, times: int = 1) -> None:
         """From now on the next ``times`` CONNECTs to ``port`` are refused, and every later one is served."""
@@ -116,6 +197,7 @@ class LabProxy(dsp.Proxy):
     def _serve(self, conn: Any) -> None:
         with self._guard:
             self.accepted += 1
+            self._local.number = self._accepted_as.pop(conn, None)
         self._local.tunnels = []
         try:
             super()._serve(conn)
@@ -142,6 +224,162 @@ class LabProxy(dsp.Proxy):
         return dial
 
 
+class _Pair:
+    """The state of one arming of :meth:`H2SiteServer.arm_pair`: the number of the first connection accepted after it, and the event that connection sets when it has answered its first request."""
+
+    def __init__(self) -> None:
+        self.first: Optional[int] = None
+        self.released = threading.Event()
+
+
+class H2SiteServer:
+    """A TLS site of the lab that speaks HTTP/2 only (ALPN ``h2``) and answers every GET with ``x`` and the headers of the h1 site of the lab, with ONE certificate per name (``add_name``, chosen in the SNI callback), so that
+    a browser never coalesces a new name onto a connection it already has to this site (same address, one certificate for the whole zone): that would give a new name DNS time with no connect, on retail too.
+
+    ``arm_pair`` holds every connection accepted after the first one (the first is served at once) before its TLS handshake, until the first has answered its first request (``HOLD_GUARD_S`` at most); ``disarm_pair``
+    ends it. Records: ``connections`` (``conn``: accept number, ``waited``: whether it had to wait, ``guard_expired`` when the guard ended the wait), ``streams`` (``conn``, ``host``, ``path`` with its query, ``order``: the index of the stream on its connection from 0),
+    and ``events``, the order the server did things in: ``("accepted", n)``, ``("handshake", n)``, ``("answered", n)``."""
+
+    def __init__(self, ca: _lab_pki.LabCa) -> None:
+        self._ca = ca
+        self._lock = threading.Lock()
+        self._contexts: Dict[str, ssl.SSLContext] = {}
+        self._base = self._context_of("h2-default." + ZONE)
+        self._base.sni_callback = self._server_name_seen
+        self._pair: Optional[_Pair] = None
+        self._count = 0
+        self._streams_on: Dict[int, int] = {}
+        self.connections: List[Dict[str, Any]] = []
+        self.streams: List[Dict[str, Any]] = []
+        self.events: List[Tuple[str, int]] = []
+        self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._listener.bind(("127.0.0.1", 0))
+        self._listener.listen(128)
+        self.port: int = self._listener.getsockname()[1]
+        threading.Thread(target=self._accept_loop, daemon=True).start()
+
+    def _context_of(self, name: str) -> ssl.SSLContext:
+        certificate, key = self._ca.leaf("h2-" + name, [name], [], None)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.set_alpn_protocols(["h2"])
+        context.load_cert_chain(str(certificate), str(key))
+        return context
+
+    def add_name(self, name: str) -> None:
+        """The certificate of ``name`` (and of no other name) is served to a client that asks for it."""
+        context = self._context_of(name)
+        with self._lock:
+            self._contexts[name.lower()] = context
+
+    def _server_name_seen(self, tls: Any, server_name: Optional[str], _context: Any) -> None:
+        with self._lock:
+            context = self._contexts.get((server_name or "").lower())
+        if context is not None:
+            tls.context = context
+
+    def arm_pair(self) -> None:
+        """From now on the first connection accepted is served at once and every later one waits for it (see the class)."""
+        with self._lock:
+            self._pair = _Pair()
+
+    def disarm_pair(self) -> None:
+        """End the hold; a connection that waits goes on at once."""
+        with self._lock:
+            pair, self._pair = self._pair, None
+        if pair is not None:
+            pair.released.set()
+
+    def streams_of(self, host: str) -> List[Dict[str, Any]]:
+        with self._lock:
+            return [dict(stream) for stream in self.streams if stream["host"] == host]
+
+    def _accept_loop(self) -> None:
+        while True:
+            try:
+                connection, _peer = self._listener.accept()
+            except OSError:
+                return
+            with self._lock:
+                self._count += 1
+                number, pair = self._count, self._pair
+                if pair is not None and pair.first is None:
+                    pair.first = number
+                    wait = None
+                else:
+                    wait = pair.released if pair is not None else None
+                self.events.append(("accepted", number))
+            threading.Thread(target=self._serve, args=(connection, number, pair, wait), daemon=True).start()
+
+    def _serve(self, connection: socket.socket, number: int, pair: Optional[_Pair], wait: Optional[threading.Event]) -> None:
+        record: Dict[str, Any] = {"conn": number, "waited": wait is not None and not wait.is_set()}
+        with self._lock:
+            self.connections.append(record)
+        try:
+            if wait is not None and not wait.wait(HOLD_GUARD_S):
+                record["guard_expired"] = True
+            try:
+                tls = self._base.wrap_socket(connection, server_side=True)
+            except (ssl.SSLError, OSError):
+                return
+            with self._lock:
+                self.events.append(("handshake", number))
+            try:
+                self._h2(tls, number, pair)
+            except (OSError, ssl.SSLError):
+                pass
+            finally:
+                tls.close()
+        finally:
+            connection.close()
+
+    def _h2(self, tls: ssl.SSLSocket, number: int, pair: Optional[_Pair]) -> None:
+        import h2.config
+        import h2.connection
+        import h2.events
+        import h2.exceptions
+
+        connection = h2.connection.H2Connection(config=h2.config.H2Configuration(client_side=False, header_encoding="utf-8"))
+        connection.initiate_connection()
+        tls.sendall(connection.data_to_send())
+        while True:
+            data = tls.recv(65536)
+            if not data:
+                return
+            try:
+                events = connection.receive_data(data)
+            except h2.exceptions.ProtocolError:
+                tls.sendall(connection.data_to_send())
+                return
+            answered = False
+            for event in events:
+                if isinstance(event, h2.events.RequestReceived):
+                    request = dict(event.headers)
+                    with self._lock:
+                        order = self._streams_on.get(number, 0)
+                        self._streams_on[number] = order + 1
+                        self.streams.append({"conn": number, "host": request.get(":authority", "").split(":")[0], "path": request.get(":path", "/"), "order": order})
+                    connection.send_headers(event.stream_id, [(":status", "200"), ("content-type", "text/plain"), ("content-length", "1"), ("access-control-allow-origin", "*"),
+                                                              ("timing-allow-origin", "*"), ("cache-control", "no-store")])
+                    connection.send_data(event.stream_id, b"x", end_stream=True)
+                    answered = True
+                elif isinstance(event, h2.events.DataReceived):
+                    connection.acknowledge_received_data(event.flow_controlled_length, event.stream_id)
+                elif isinstance(event, h2.events.ConnectionTerminated):
+                    return
+            out = connection.data_to_send()
+            if out:
+                tls.sendall(out)
+            if answered and pair is not None and pair.first == number and not pair.released.is_set():
+                with self._lock:
+                    self.events.append(("answered", number))
+                pair.released.set()
+
+    def close(self) -> None:
+        self.disarm_pair()
+        self._listener.close()
+
+
 class Lab:
     """The FakeDoh, the CA, the page and the site of a test. ``delay_s`` is the time the FakeDoh holds every answer for the names of the zone (0: none)."""
 
@@ -150,6 +388,8 @@ class Lab:
         self.ca = _lab_pki.LabCa(directory, "dns timing CA")
         self.doh = FakeDoh({}, h2=True)
         self.doh.use_certificate(*self.ca.leaf("doh", [DOH_HOST], ["127.0.0.1"], None))
+        # the HTTPS question of the connectivity check is answered with a record, as a real DoH does (see CONNECTIVITY_CHECK_NAME)
+        self.doh.https_records[CONNECTIVITY_CHECK_NAME] = CONNECTIVITY_CHECK_RDATA
         if delay_s:
             # every answer for the names of the zone waits delay_s (the HTTPS-record question of a name is `_<port>._https.<name>`, which ends with the zone too)
             self.doh.delay_names[ZONE] = delay_s
@@ -195,6 +435,8 @@ class Lab:
         self.page_port, self.site_port = self._page.server_address[1], self._site.server_address[1]
         for server in (self._page, self._site):
             threading.Thread(target=server.serve_forever, daemon=True).start()
+        #: The h2 site of the lab (one certificate per name), at a port of its own: ``new_url(lab.h2_site.port)``.
+        self.h2_site = H2SiteServer(self.ca)
 
     def provider_prefs(self) -> Dict[str, Any]:
         """The DoH provider of the test, for the retail browser and for ours: the FakeDoh, found at the loopback with no DNS. Loopback answers are the point of the lab, so they are allowed."""
@@ -208,12 +450,16 @@ class Lab:
     def page_url(self) -> str:
         return "http://127.0.0.1:%d/" % self.page_port
 
-    def new_url(self) -> str:
-        """The URL of a name nobody has resolved: a new random label in the zone, which the FakeDoh answers (the A, and the HTTPS record the browser also asks for)."""
+    def new_url(self, port: Optional[int] = None) -> str:
+        """The URL of a name nobody has resolved: a new random label in the zone, which the FakeDoh answers (the A, and the HTTPS question the browser also asks for, ``_<port>._https.<name>``), at the
+        h1 site of the lab or, with ``port``, at that port (the h2 site gets the certificate of the name)."""
+        port = self.site_port if port is None else port
         name = "n%s.%s" % (secrets.token_hex(6), ZONE)
-        for asked in (name, "_%d._https.%s" % (self.site_port, name)):
+        for asked in (name, "_%d._https.%s" % (port, name)):
             self.doh.names[asked] = "127.0.0.1"
-        return "https://%s:%d/x" % (name, self.site_port)
+        if port == self.h2_site.port:
+            self.h2_site.add_name(name)
+        return "https://%s:%d/x" % (name, port)
 
     def site_connects(self) -> int:
         """How many CONNECTs to the site the lab proxies served so far (the tunnels of the fetches)."""
@@ -227,6 +473,7 @@ class Lab:
         for server in (self._page, self._site):
             server.shutdown()
             server.server_close()
+        self.h2_site.close()
         self.doh.close()
 
 
@@ -252,6 +499,41 @@ def visit(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[], Any], be
     if not wait_until(done, FETCH_DEADLINE_S, pause):
         pytest.fail("the fetch of %s did not end within %s s (the proxy recorded: %s)" % (url, FETCH_DEADLINE_S, seen_by_the_proxy(lab, url)), pytrace=False)
     return dict(seen[0], url=url, tunnels=lab.site_connects() - connects, connections=None if proxy is None else proxy.accepted - accepted)
+
+
+def host_of(url: str) -> str:
+    return url.split("://", 1)[1].rsplit(":", 1)[0]
+
+
+def asked_the_https_record(lab: Lab, url: str) -> bool:
+    """True when the FakeDoh received the type 65 question of the fetch of ``url``: ``_<port>._https.<name>``."""
+    port = int(url.rsplit(":", 1)[1].split("/")[0])
+    return bool(lab.doh.queries_for("_%d._https.%s" % (port, host_of(url)), QTYPE_HTTPS))
+
+
+def pair(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[], Any]) -> Dict[str, Any]:
+    """Two fetches of the same new name, started in one task of the page (``__pair``), to the h2 site of the lab, whose second connection waits for the answer of the first (``arm_pair``).
+
+    Returns ``{"name", "urls": [u1, u2], "readings": {url: what the page read}, "streams": [the site's records of the name, in the order they arrived], "connections": [the site's records of its connections]}``.
+    A fetch that failed is in ``readings`` with its ``error``. Fails the test when the two do not end within the deadline."""
+    site = lab.h2_site
+    base = lab.new_url(site.port)
+    urls = [base + "?1", base + "?2"]
+    seen: Dict[str, Any] = {}
+
+    def done() -> bool:
+        for url in urls:
+            seen[url] = evaluate("window.__read(%s)" % json.dumps(url))
+        return all(reading is not None for reading in seen.values())
+
+    site.arm_pair()
+    try:
+        evaluate("window.__pair(%s, %s)" % (json.dumps(urls[0]), json.dumps(urls[1])))
+        if not wait_until(done, FETCH_DEADLINE_S, pause):
+            pytest.fail("the pair of fetches of %s did not end within %s s (read: %s; the site recorded: %s)" % (base, FETCH_DEADLINE_S, seen, site.streams_of(host_of(base))), pytrace=False)
+    finally:
+        site.disarm_pair()
+    return {"name": host_of(base), "urls": urls, "readings": dict(seen), "streams": site.streams_of(host_of(base)), "connections": list(site.connections)}
 
 
 def seen_by_the_proxy(lab: Lab, url: str) -> List[Any]:

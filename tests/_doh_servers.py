@@ -245,9 +245,13 @@ class FakeDoh:
         #: DoH; None for a socket nobody named). It says WHICH connection carried each question, exactly, with no guess from ports.
         self.question_connections: List[Tuple[str, int, Optional[int]]] = []
         self._local = threading.local()
-        #: The names for which this server answered a type 65 (HTTPS) query WITH DATA. It never does: the retail Firefox reads
-        #: h3 at its first visit when the DNS answer carries that record, so a test that expects h2 first (the h3 e2e) asserts
-        #: that this stays empty, and says so if the server learns to serve it.
+        #: ``{name: rdata}``: the one HTTPS record (type 65) this server answers for a name, NOERROR, whether or not the name is in
+        #: ``names``; every other query is answered as ``answer_for`` does. Can be changed while the server runs.
+        self.https_records: Dict[str, bytes] = {}
+        #: The names for which this server answered a type 65 (HTTPS) query WITH DATA. It does so only for a name in
+        #: ``https_records`` (empty by default): the retail Firefox reads h3 at its first visit when the DNS answer carries that
+        #: record, so a test that expects h2 first (the h3 e2e) asserts that this stays empty, which holds as long as its
+        #: FakeDoh has no ``https_records``, and says so if the server learns to serve one by another way.
         self.https_served: List[str] = []
         #: Every TLS connection served: (via, negotiated protocol).
         self.connections: List[Tuple[str, str]] = []
@@ -414,6 +418,7 @@ class FakeDoh:
             self.queries.append(DohQuery(query.name, query.qtype, via))
             self.question_connections.append((query.name, query.qtype, getattr(self._local, "connection", None)))
             names = dict(self.names)
+            https_rdata = self.https_records.get(query.name) if query.qtype == QTYPE_HTTPS else None
             kind = self.fail_first.get(query.name)
             if kind is not None and (query.name, query.qtype) in self._failed:
                 kind = None
@@ -427,7 +432,10 @@ class FakeDoh:
             return _Reply(503, b"", "text/plain", delay, False, record)
         if kind == "servfail":
             return _Reply(200, build_response(query, RCODE_SERVFAIL), "application/dns-message", delay, False, record)
-        message = answer_for(names, query)
+        if https_rdata is not None:
+            message = build_response(query, RCODE_OK, ((QTYPE_HTTPS, https_rdata),))
+        else:
+            message = answer_for(names, query)
         if query.qtype == QTYPE_HTTPS and struct.unpack("!H", message[6:8])[0] > 0:
             with self._lock:
                 self.https_served.append(query.name)

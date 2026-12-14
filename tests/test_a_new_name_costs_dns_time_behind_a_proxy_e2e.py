@@ -17,19 +17,32 @@ are not touched):
 * ours behind the lab HTTP proxy, ours behind the lab HTTPS proxy, ours behind the lab SOCKS5 proxy, each launched as the product launches it: the proxy goes to the core, the DoH
   provider and its bootstrap address are the FakeDoh's.
 
-The verdict of an arm is two conditions on the median of its visits: ``dns >= DELAY_MS - 1`` (the browser clamps these timings to one millisecond) and ``gap < DELAY_MS``.
-Retail must pass both, or the lab is broken and nothing is said about ours (``BrokenControl``).
-The second name of a browser is judged on its own too, by the same two conditions: it is fetched with the page open and, behind a proxy, with the first connections of the browser to the proxy
-already made, and the record of the proxy says which case it is (a new tunnel, on a new connection to the proxy or on the one that was open) and must show a tunnel of its own for it. Retail
-fetches the same second name.
+The DoH of the lab answers like a real one where it matters here. The HTTPS-record question of the connectivity check (``cloudflare-dns.com``) gets a record (``1 . alpn=h3,h2``), as it does on a real
+network: with the NXDOMAIN of a bare lab the browser marks ``DNS_HTTPS`` as not available, and ``canUseHTTPSRRonNetwork`` then stops the HTTPS-record lookup of every channel when the global TRR mode is
+not 2 or 3 (ours: global mode 0, the engine applies mode 3 per proxy), so the speculative connection that waits for that record never opens and the case below is not the one a user lives. Every
+visit also checks that the FakeDoh received the type 65 question ``_<port>._https.<name>`` of its name, in both arms: a visit that never asked it did not run the path the verdict is about.
+
+The verdict. EVERY visit of EVERY arm is judged alone by two conditions: ``dns >= DELAY_MS - 1`` (the browser clamps these timings to one millisecond) and ``gap < DELAY_MS``; a visit behind a proxy
+must also show a tunnel of its own to the site (the record of the proxy says whether it came on a new connection to the proxy or on the one that was open). No median decides anything (it is printed): a median
+let two visits in three hide the third, and the second name of a browser, fetched with the page open and the first connections to the proxy already made, is a visit like the others. Retail must pass
+every visit, or the lab is broken and nothing is said about ours (``BrokenControl``, with every retail visit in the message); the verdict for ours says, visit by visit, ours against retail.
+
+The SOCKS5 hold. A visit behind a SOCKS5 proxy must make at least two tunnels to the site (the second is the connection the channel opens speculatively while it waits for the HTTPS record). The lab proxy
+holds the connection it accepted FIRST by ``HOLD_MS`` before its SOCKS5 reply, bound to an event: the hold begins when the second CONNECT to the site has arrived (``LabProxy.hold_first_accepted``, armed
+for one visit and disarmed after it), so the case is the same on a machine of any speed. The hold is the stimulus of the lab (a connection that is slow on purpose); a visit whose record does not
+have exactly one held CONNECT, or has fewer than two tunnels, ran another case and is a lab failure, never a pass.
 
 Every visit fetches ``https://<a new random label>.<zone>:<port>/`` from a lab server whose certificate the profile trusts through the lab CA, so no name was ever resolved
 before by that browser, and the name is a new one in the FakeDoh's zone for every visit.
+
+A fetch on a connection already used. A second test starts two fetches of the same new name in one task, to an h2 site of the lab with one certificate per name (so no connection of an earlier name
+can be coalesced onto the new one) whose second connection waits for the answer of the first. The fetch that came second on a connection that had already carried a stream finds the name resolved and the
+connection open: on retail it shows no DNS time with no connect, and ours must show the same zero and non-zero pattern of ``dns`` and ``connect`` as retail's pair at the same index.
 """
 from __future__ import annotations
 
 import statistics
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import pytest
 
@@ -38,6 +51,7 @@ from _stock_twin import BrokenControl
 from invisible_playwright import InvisiblePlaywright
 
 import _dualstack_cells as cells
+import _dualstack_proxies as dsp
 import _lab_egress
 import _proxy_lab as lab_of
 import _retail_reference as retail
@@ -48,8 +62,12 @@ pytestmark = [pytest.mark.e2e, pytest.mark.wall_clock]
 #: The delay every answer of the zone is held, a stimulus the FakeDoh makes (``delay_names``).
 DELAY_MS = 60
 DELAY_S = DELAY_MS / 1000.0
-#: Visits to a new name in one browser: the verdict reads the median, so one visit that the machine stalled cannot decide it.
+#: Visits to a new name in one browser: every one is judged alone (the median is only printed).
 VISITS = 3
+#: The time the SOCKS5 lab proxy holds the connection it accepted first, once the second CONNECT to the site has arrived: the stimulus of the lab, never a wait.
+HOLD_MS = 40
+#: Pairs of fetches of one new name in one browser, for the fetch on a connection already used.
+PAIRS = 3
 GEO = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
 
 
@@ -77,14 +95,25 @@ def _hermetic_session(monkeypatch):
 
 
 # ------------------------------------------------------------------------------------------------------- what an arm reads
-def _visits(lab: Lab, evaluate: Any, pause: Any, **kwargs: Any) -> List[Dict[str, Any]]:
-    """``VISITS`` fetches of new names in the one browser; a fetch that fails is a failure of the lab, with what the page said and what the proxy recorded."""
+def _visits(lab: Lab, evaluate: Any, pause: Any, proxy: Optional[lab_of.LabProxy] = None, hold: bool = False) -> List[Dict[str, Any]]:
+    """``VISITS`` fetches of new names in the one browser; a fetch that fails is a failure of the lab, with what the page said and what the proxy recorded. With ``hold`` the proxy holds the
+    connection it accepted first of the two that ask for the site, during that visit only."""
     out = []
     for _ in range(VISITS):
-        reading = visit(lab, evaluate, pause, **kwargs)
+        first_record = len(proxy.records) if proxy is not None else 0
+        if hold:
+            proxy.hold_first_accepted(lab.site_port, HOLD_MS / 1000)
+        try:
+            reading = visit(lab, evaluate, pause, proxy=proxy)
+        finally:
+            if hold:
+                proxy.disarm_hold()
         if "error" in reading:
             pytest.fail("the fetch of %s failed: %s (the proxy recorded: %s)" % (reading["url"], reading["error"], lab_of.seen_by_the_proxy(lab, reading["url"])), pytrace=False)
-        out.append(dict(reading["timing"], url=reading["url"], tunnels=reading["tunnels"], connections=reading["connections"]))
+        tunnels = [r for r in (proxy.records[first_record:] if proxy is not None else []) if r.get("command") == "CONNECT" and r.get("port") == lab.site_port and r.get("outcome") == dsp.OK]
+        out.append(dict(reading["timing"], url=reading["url"], tunnels=reading["tunnels"], connections=reading["connections"], hold=hold,
+                        question="_%d._https.%s" % (lab.site_port, lab_of.host_of(reading["url"])), asked=lab_of.asked_the_https_record(lab, reading["url"]),
+                        held=[r["held_ms"] for r in tunnels if "held_ms" in r], alone=[r for r in tunnels if r.get("hold") == "alone"]))
     return out
 
 
@@ -98,37 +127,61 @@ def _case(visit_: Dict[str, Any]) -> str:
         return "no proxy"
     if visit_["tunnels"] < 1:
         return "no tunnel of its own"
-    if visit_["connections"] >= 1:
-        return "a new tunnel on a new connection to the proxy"
-    return "a new tunnel on the connection to the proxy that was open"
+    case = "a new tunnel on a new connection to the proxy" if visit_["connections"] >= 1 else "a new tunnel on the connection to the proxy that was open"
+    return "%d tunnels, %s%s" % (visit_["tunnels"], case, ", one held %.0f ms" % visit_["held"][0] if visit_["held"] else "")
+
+
+def _why(visit_: Dict[str, Any]) -> List[str]:
+    """Why a visit is red: the two conditions, and the tunnel of its own that a visit behind a proxy must show."""
+    why = []
+    if visit_["dns"] < DELAY_MS - 1:
+        why.append("dns %.1f ms < %d ms: the time of the resolution is not in the DNS phase" % (visit_["dns"], DELAY_MS - 1))
+    if visit_["gap"] >= DELAY_MS:
+        why.append("gap %.1f ms >= %d ms: the time of the resolution passed before domainLookupStart" % (visit_["gap"], DELAY_MS))
+    if visit_["connections"] is not None and visit_["tunnels"] < 1:
+        why.append("it opened no tunnel of its own through the proxy, so the lab cannot say what the browser did for it")
+    return why
+
+
+def _missing(visit_: Dict[str, Any]) -> List[str]:
+    """What the lab needed to see in a visit and did not: the type 65 question of its name at the FakeDoh, and behind the SOCKS5 proxy two tunnels to the site of which exactly one was held."""
+    missing = []
+    if not visit_["asked"]:
+        missing.append("the FakeDoh never received the type 65 question %s" % visit_["question"])
+    if visit_["hold"]:
+        if visit_["tunnels"] < 2:
+            missing.append("the proxy served %d tunnel(s) to the site, the hold needs at least 2" % visit_["tunnels"])
+        if len(visit_["held"]) != 1:
+            missing.append("%d CONNECT(s) of the visit carry held_ms, exactly 1 is needed%s" % (len(visit_["held"]), " (the proxy found no partner for %d of them in the guard)" % len(visit_["alone"]) if visit_["alone"] else ""))
+    return missing
 
 
 def _arm(visits: List[Dict[str, Any]], name: str) -> Dict[str, Any]:
-    """The median of each number over the visits of an arm, the second name on its own, and the verdict on both (the second name is fetched with the page open and, behind a proxy,
-    the browser's first connections to the proxy already made)."""
+    """The arm: its visits, the reason each is red (``why``), what the lab did not see in each (``missing``), and the median of each number, which is only printed."""
     median = {key: statistics.median(v[key] for v in visits) for key in ("gap", "dns", "connect")}
-    why = []
-    if median["dns"] < DELAY_MS - 1:
-        why.append("dns %.1f ms < %d ms: the time of the resolution is not in the DNS phase" % (median["dns"], DELAY_MS - 1))
-    if median["gap"] >= DELAY_MS:
-        why.append("gap %.1f ms >= %d ms: the time of the resolution passed before domainLookupStart" % (median["gap"], DELAY_MS))
-    second = visits[1]
-    if not _passes(second):
-        why.append("the second name: dns %.1f ms (needs >= %d), gap %.1f ms (needs < %d)" % (second["dns"], DELAY_MS - 1, second["gap"], DELAY_MS))
-    if second["connections"] is not None and second["tunnels"] < 1:
-        why.append("the second name opened no tunnel of its own through the proxy, so the lab cannot say what the browser did for it")
-    return {"name": name, "visits": visits, **median, "ok": not why, "why": why}
+    whys, missing = [_why(v) for v in visits], [_missing(v) for v in visits]
+    return {"name": name, "visits": visits, **median, "whys": whys, "missing": missing, "ok": not any(whys), "lab_ok": not any(missing)}
 
 
-def _line(arm: Dict[str, Any]) -> str:
-    each = "; ".join("gap %.1f dns %.1f connect %.1f" % (v["gap"], v["dns"], v["connect"]) for v in arm["visits"])
-    second = arm["visits"][1]
-    return "%-7s gap %6.1f ms  dns %6.1f ms  connect %6.1f ms  -> %s  (visits: %s; second name: %s)" % (
-        arm["name"], arm["gap"], arm["dns"], arm["connect"], "ok" if arm["ok"] else "RED: " + " and ".join(arm["why"]), each, _case(second))
+def _visit_line(arm: Dict[str, Any], number: int, against: Optional[Dict[str, Any]] = None) -> str:
+    v, why = arm["visits"][number], arm["whys"][number]
+    line = "visit %d: gap %6.1f ms  dns %6.1f ms  connect %6.1f ms  -> %s  (%s)" % (number + 1, v["gap"], v["dns"], v["connect"], "ok" if not why else "RED: " + " and ".join(why), _case(v))
+    if against is not None:
+        r = against["visits"][number]
+        line += "  | retail visit %d: gap %.1f dns %.1f connect %.1f" % (number + 1, r["gap"], r["dns"], r["connect"])
+    return line
 
 
-def _report(lab: Lab) -> str:
-    return "\n  " + "\n  ".join(_line(lab.arms[name]) for name in ("retail",) + KINDS if name in lab.arms)
+def _report(lab: Lab, kind: Optional[str] = None) -> str:
+    """One block per arm (retail, then ``kind``): the median, which is only printed, and every visit, ours next to the retail visit of the same number."""
+    lines = []
+    for name in ("retail",) + ((kind,) if kind else tuple(KINDS)):
+        arm = lab.arms.get(name)
+        if arm is None:
+            continue
+        lines.append("%-7s (median of %d visits, printed only: gap %.1f ms, dns %.1f ms, connect %.1f ms)" % (name, len(arm["visits"]), arm["gap"], arm["dns"], arm["connect"]))
+        lines += ["    " + _visit_line(arm, n, lab.arms["retail"] if name != "retail" and "retail" in lab.arms else None) for n in range(len(arm["visits"]))]
+    return "\n  " + "\n  ".join(lines)
 
 
 @pytest.fixture(scope="module")
@@ -142,16 +195,108 @@ def retail_arm(lab):
 # ============================================================================================================ tests
 @pytest.mark.parametrize("kind", KINDS)
 def test_a_new_name_costs_dns_time_behind_a_proxy(kind, lab, retail_arm, trust_model, engine_at_least, tmp_path):
-    """The time of resolving a name never seen is in the DNS phase of the fetch behind a ``kind`` proxy, as on retail connected directly.
+    """The time of resolving a name never seen is in the DNS phase of every fetch behind a ``kind`` proxy, as on retail connected directly.
 
-    The control first: retail must put the delay in the DNS phase and leave the gap small, else the lab says nothing about ours. Then the arm of ours: its ``dns`` is the delay and
-    its ``gap`` is under it."""
+    The control first: every visit of retail must put the delay in the DNS phase and leave the gap small, and the FakeDoh must have received its type 65 question, else the lab says nothing about
+    ours. Then the arm of ours: each of its visits has a ``dns`` of the delay and a ``gap`` under it, shows a tunnel of its own, and behind SOCKS5 has two tunnels of which the proxy held the one
+    accepted first. A visit that lacks what the lab needs is a failure of the lab, not a finding."""
     engine_at_least("firefox-74")
-    if not retail_arm["ok"]:
-        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly with DNS over HTTPS to the FakeDoh that holds each answer %d ms, does not put that time in the DNS phase: %s%s"
-                            % (DELAY_MS, "; ".join(retail_arm["why"]), _report(lab)))
+    if not retail_arm["ok"] or not retail_arm["lab_ok"]:
+        problems = ["visit %d: %s" % (n + 1, "; ".join(retail_arm["whys"][n] + retail_arm["missing"][n])) for n in range(VISITS) if retail_arm["whys"][n] or retail_arm["missing"][n]]
+        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly with DNS over HTTPS to the FakeDoh that holds each answer %d ms, does not put that time in the DNS phase of every visit, "
+                            "or the lab did not see what it needs in one: %s%s" % (DELAY_MS, " | ".join(problems), _report(lab)))
     with ours_page(lab, kind, trust_model, tmp_path) as (evaluate, pause, proxy):
-        lab.arms[kind] = _arm(_visits(lab, evaluate, pause, proxy=proxy), kind)
-    print("dns timing, one line per arm (median of %d visits):%s" % (VISITS, _report(lab)))
-    assert lab.arms[kind]["ok"], ("a name never seen costs no DNS time behind the %s proxy (the lab holds each answer %d ms; retail puts it in the DNS phase, each arm is judged by dns >= %d ms and gap < %d ms):%s"
-                                  % (kind, DELAY_MS, DELAY_MS - 1, DELAY_MS, _report(lab)))
+        lab.arms[kind] = _arm(_visits(lab, evaluate, pause, proxy=proxy, hold=kind == "socks5"), kind)
+    print("dns timing, one block per arm (every visit judged alone):%s" % _report(lab, kind))
+    arm = lab.arms[kind]
+    if not arm["lab_ok"]:
+        pytest.fail("LAB FAILURE, no finding about ours: a visit behind the %s proxy lacks what the lab needs (%s):%s"
+                    % (kind, " | ".join("visit %d: %s" % (n + 1, "; ".join(m)) for n, m in enumerate(arm["missing"]) if m), _report(lab, kind)), pytrace=False)
+    assert arm["ok"], ("a name never seen costs no DNS time behind the %s proxy in %d of %d visits (the lab holds each answer %d ms; retail puts it in the DNS phase in every visit, each visit is judged by dns >= %d ms and gap < %d ms, ours against retail visit by visit):%s"
+                       % (kind, len([w for w in arm["whys"] if w]), len(arm["whys"]), DELAY_MS, DELAY_MS - 1, DELAY_MS, _report(lab, kind)))
+
+
+# ------------------------------------------------------------------------------------------------- a fetch on a connection already used
+def _read_pair(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """What a pair of fetches of one new name showed. ``used`` is the fetch that came SECOND on a connection that had already carried a stream (its ``order`` on the connection is 1 or more) and
+    ``other`` the fetch that is not it; ``problems`` says what the lab did not see (the site must have recorded two streams, exactly one of them on a used connection)."""
+    failed = {url: reading["error"] for url, reading in raw["readings"].items() if "error" in reading}
+    if failed:
+        pytest.fail("a fetch of the pair of %s failed: %s (the site recorded: %s)" % (raw["name"], failed, raw["streams"]), pytrace=False)
+    fetches = []
+    for index, url in enumerate(raw["urls"]):
+        path = "/x?%d" % (index + 1)
+        streams = [s for s in raw["streams"] if s["path"] == path]
+        timing = raw["readings"][url]["timing"]
+        fetches.append(dict(timing, path=path, conn=streams[0]["conn"] if streams else None, order=streams[0]["order"] if streams else None, streams=len(streams)))
+    problems = []
+    if [f["streams"] for f in fetches] != [1, 1]:
+        problems.append("the site recorded %s streams for the two fetches, one each is needed" % [f["streams"] for f in fetches])
+    used = [f for f in fetches if f["order"] is not None and f["order"] >= 1]
+    if not problems and len(used) != 1:
+        problems.append("%d fetch(es) came second on a connection that had already carried a stream, exactly 1 is needed" % len(used))
+    other = [f for f in fetches if f not in used]
+    return {"name": raw["name"], "fetches": fetches, "used": used[0] if len(used) == 1 else None, "other": other[0] if len(used) == 1 else None, "problems": problems,
+            "records": "streams %s, connections %s" % (raw["streams"], raw["connections"])}
+
+
+def _pairs(lab: Lab, evaluate: Any, pause: Any) -> List[Dict[str, Any]]:
+    return [_read_pair(lab_of.pair(lab, evaluate, pause)) for _ in range(PAIRS)]
+
+
+def _fetch_text(fetch: Optional[Dict[str, Any]]) -> str:
+    if fetch is None:
+        return "none"
+    return "%s on connection %s (stream %s there): gap %.1f dns %.1f connect %.1f" % (fetch["path"], fetch["conn"], fetch["order"], fetch["gap"], fetch["dns"], fetch["connect"])
+
+
+def _pairs_report(name: str, pairs: List[Dict[str, Any]]) -> str:
+    lines = []
+    for number, pair in enumerate(pairs):
+        lines.append("%-7s pair %d: on the used connection: %s; other: %s%s" % (name, number + 1, _fetch_text(pair["used"]), _fetch_text(pair["other"]),
+                                                                              "; LAB: %s (%s)" % ("; ".join(pair["problems"]), pair["records"]) if pair["problems"] else ""))
+    return "\n  " + "\n  ".join(lines)
+
+
+@pytest.fixture(scope="module")
+def retail_pairs(lab):
+    """Retail Firefox 159, directly connected: ``PAIRS`` pairs of fetches of one new name to the h2 site of the lab, read once per module."""
+    with retail_page(lab) as (evaluate, pause):
+        return _pairs(lab, evaluate, pause)
+
+
+@pytest.mark.parametrize("kind", ("http", "https"))
+def test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy(kind, lab, retail_pairs, trust_model, engine_at_least, tmp_path):
+    """Of two fetches of one new name started in one task, the one that goes out on a connection that already carried the other reads on ours the pattern of ``dns`` and ``connect`` that it reads on retail.
+
+    The name is resolved and the connection is open when that fetch starts: on retail it must not show DNS time with no connect (control, ``BrokenControl`` otherwise). Behind a ``kind`` proxy ours must
+    have the same zero and non-zero pattern of ``dns`` and of ``connect`` as retail's pair at the same index, and the other fetch (the one that opened the connection) must put the delay in the DNS
+    phase (``dns >= DELAY_MS - 1``), as retail's does. The h2 site gives every name its own certificate, so no name can be coalesced onto an earlier connection, and holds every connection after the first
+    of a pair until the first has answered. A pair in which the site did not record exactly one fetch on a used connection is a failure of the lab."""
+    engine_at_least("firefox-74")
+    broken = []
+    for number, pair in enumerate(retail_pairs):
+        if pair["problems"]:
+            broken.append("pair %d: the lab did not see what it needs: %s" % (number + 1, "; ".join(pair["problems"] + [pair["records"]])))
+        elif pair["used"]["dns"] > 0 and pair["used"]["connect"] == 0:
+            broken.append("pair %d: the fetch on the used connection shows dns %.1f ms with no connect" % (number + 1, pair["used"]["dns"]))
+    if broken:
+        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly, reads DNS time with no connect on a fetch on a connection already used (or the lab did not see the case): %s%s"
+                            % (" | ".join(broken), _pairs_report("retail", retail_pairs)))
+    with ours_page(lab, kind, trust_model, tmp_path) as (evaluate, pause, _proxy):
+        ours = _pairs(lab, evaluate, pause)
+    report = _pairs_report("retail", retail_pairs) + _pairs_report(kind, ours)
+    print("a fetch on a connection already used, every pair of both arms:%s" % report)
+    lab_failures = ["pair %d: %s (%s)" % (number + 1, "; ".join(pair["problems"]), pair["records"]) for number, pair in enumerate(ours) if pair["problems"]]
+    if lab_failures:
+        pytest.fail("LAB FAILURE, no finding about ours: %s%s" % (" | ".join(lab_failures), report), pytrace=False)
+    findings = []
+    for number, (theirs, mine) in enumerate(zip(retail_pairs, ours)):
+        for key in ("dns", "connect"):
+            if (mine["used"][key] > 0) != (theirs["used"][key] > 0):
+                findings.append("pair %d: the fetch on the used connection reads %s %.1f ms, retail's reads %.1f ms (%s on retail)"
+                                % (number + 1, key, mine["used"][key], theirs["used"][key], "non-zero" if theirs["used"][key] > 0 else "zero"))
+        if mine["other"]["dns"] < DELAY_MS - 1:
+            findings.append("pair %d: the other fetch reads dns %.1f ms < %d ms: the time of the resolution is not in its DNS phase" % (number + 1, mine["other"]["dns"], DELAY_MS - 1))
+    assert not findings, ("a fetch on a connection already used behind the %s proxy does not read what it reads on retail (the zero or non-zero pattern of dns and of connect of the fetch on the used connection, "
+                          "dns >= %d ms for the other fetch): %s%s" % (kind, DELAY_MS - 1, "; ".join(findings), report))
