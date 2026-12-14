@@ -504,5 +504,60 @@
   "fix": "oss-invisible/playwright@0b34e67a69b131d69c581396581c12f315203128",
   "pr": "oss-invisible/playwright#685",
   "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py::test_a_new_name_costs_dns_time_behind_a_proxy[http]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTP proxy the transaction of a fetch to a never-seen name was held while the name resolved over DNS over HTTPS, before its DNS phase began: a page read the 60 ms of the resolution before domainLookupStart (gap 123 ms) and 0 ms of DNS, also for a second new name in the same visit, where retail Firefox 159 reads it as DNS (gap 1 ms, dns 114 ms); engine of candidate 49174639260",
+  "fix": "oss-invisible/firefox_antidetect_patch@c3aa48af7bf092cb643ccc0c2471034e431a46ce",
+  "pr": "oss-invisible/firefox_antidetect_patch#119",
+  "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py::test_a_new_name_costs_dns_time_behind_a_proxy[https]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTPS proxy the transaction of a fetch to a never-seen name was held while the name resolved over DNS over HTTPS, before its DNS phase began: a page read the 60 ms of the resolution before domainLookupStart (gap 110 ms) and 0 ms of DNS, also for a second new name in the same visit, where retail Firefox 159 reads it as DNS (gap 1 ms, dns 114 ms); engine of candidate 49174639260",
+  "fix": "oss-invisible/firefox_antidetect_patch@c3aa48af7bf092cb643ccc0c2471034e431a46ce",
+  "pr": "oss-invisible/firefox_antidetect_patch#119",
+  "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_a_refused_first_doh_connect_is_retried_e2e.py::test_a_refused_first_doh_connect_is_retried[http]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTP proxy that answered 502 to the first CONNECT to the DoH server and accepted the next, the lookup of the name failed and the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49174639260",
+  "fix": "oss-invisible/firefox_antidetect_patch@c3aa48af7bf092cb643ccc0c2471034e431a46ce",
+  "pr": "oss-invisible/firefox_antidetect_patch#119",
+  "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_a_refused_first_doh_connect_is_retried_e2e.py::test_a_refused_first_doh_connect_is_retried[https]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTPS proxy that answered 502 to the first CONNECT to the DoH server and accepted the next, the lookup of the name failed and the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49174639260",
+  "fix": "oss-invisible/firefox_antidetect_patch@c3aa48af7bf092cb643ccc0c2471034e431a46ce",
+  "pr": "oss-invisible/firefox_antidetect_patch#119",
+  "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_the_fake_doh_holds_an_answer_for_the_whole_delay.py::test_an_answer_held_over_h2_is_never_released_before_its_delay",
+  "os": [
+   "windows"
+  ],
+  "why_os": "on Linux time.monotonic is finer than the delay, so the old hold was already right there; on Windows it moves in steps of 15.625 ms (GetTickCount64)",
+  "defect": "the FakeDoh held an answer on time.monotonic, which on Windows moves in steps of 15.625 ms: an answer held 60 ms came back after 51 to 58 ms (5 of 20 early), so a test that names the delay of a lookup measured a shorter stimulus than it named",
+  "fix": "oss-invisible/playwright@34686d584d58837534803be0da235b8c3f031ca2",
+  "pr": "oss-invisible/playwright#686",
+  "added": "2026-12-14"
  }
 ]
