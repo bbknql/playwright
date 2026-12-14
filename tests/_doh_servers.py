@@ -72,6 +72,24 @@ QTYPE_A, QTYPE_AAAA, QTYPE_HTTPS = 1, 28, 65
 RCODE_OK, RCODE_SERVFAIL, RCODE_NXDOMAIN, RCODE_REFUSED = 0, 2, 3, 5
 DOH_TTL = 30
 
+#: The name the connectivity check of Firefox asks the HTTPS record of. Firefox's pref ``network.connectivity-service.DNS_HTTPS.domain`` defaults to ``cloudflare-dns.com`` (``modules/libpref/init/all.js:3264``);
+#: the connectivity service asks that name's HTTPS record (``NetworkConnectivityService::RecheckDNS``, ``netwerk/base/NetworkConnectivityService.cpp:355-398``, the HTTPS lookup at :390-395), and ``OnLookupComplete`` (same file, :328-352) sets ``DNS_HTTPS``
+#: to NOT_AVAILABLE when the lookup fails. ``canUseHTTPSRRonNetwork`` (``netwerk/protocol/http/nsHttpChannel.cpp:1027``, the NOT_AVAILABLE test at :1062-1068) then stops the HTTPS-record lookup of every channel when the global TRR
+#: mode is not 2 or 3 (ours: global mode 0, the engine applies mode 3 per proxy), so the speculative connection of the channel that waits for that record never opens. An NXDOMAIN or a REFUSED for that name is the lab's artifact:
+#: a real network answers it with a record, so DNS_HTTPS is OK on a real network. Retail in this lab runs with global mode 3 and asks the record anyway.
+CONNECTIVITY_CHECK_NAME = "cloudflare-dns.com"
+#: The rdata of the HTTPS record ``1 . alpn=h3,h2``: SvcPriority 1, TargetName the root, one SvcParam, key 1 (alpn) with the value ``\x02h3\x02h2``.
+CONNECTIVITY_CHECK_RDATA = struct.pack("!HB", 1, 0) + struct.pack("!HH", 1, 6) + b"\x02h3\x02h2"
+#: The name the connectivity check asks the A and the AAAA of: ``network.connectivity-service.DNSv4.domain`` and ``DNSv6.domain`` (``modules/libpref/init/all.js:3262-3263``), looked up by ``RecheckDNS`` (``netwerk/base/NetworkConnectivityService.cpp``, the first two lookups of :355-398).
+CONNECTIVITY_ADDRESS_NAME = "example.org"
+#: What a resolver that stands for a real network answers to the questions of the connectivity check, by ``(name, type)``: the HTTPS record of the check name, and the A and the AAAA of the address name, as addresses of the
+#: documentation ranges (RFC 5737 198.51.100.0/24, RFC 3849 2001:db8::/32): the check only asks them, nothing connects to them.
+CONNECTIVITY_ANSWERS: Dict[Tuple[str, int], bytes] = {
+    (CONNECTIVITY_CHECK_NAME, QTYPE_HTTPS): CONNECTIVITY_CHECK_RDATA,
+    (CONNECTIVITY_ADDRESS_NAME, QTYPE_A): ipaddress.ip_address("198.51.100.81").packed,
+    (CONNECTIVITY_ADDRESS_NAME, QTYPE_AAAA): ipaddress.ip_address("2001:db8::81").packed,
+}
+
 
 # --------------------------------------------------------------------------------------------------------- DNS codec
 class Query(NamedTuple):

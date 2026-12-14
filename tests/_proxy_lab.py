@@ -23,7 +23,6 @@ import os
 import secrets
 import socket
 import ssl
-import struct
 import threading
 import time
 from pathlib import Path
@@ -35,7 +34,7 @@ import _dualstack_cells as cells
 import _dualstack_proxies as dsp
 import _lab_pki
 import _retail_reference as retail
-from _doh_servers import DOH_BOOTSTRAP, DOH_HOST, QTYPE_HTTPS, FakeDoh
+from _doh_servers import CONNECTIVITY_CHECK_NAME, CONNECTIVITY_CHECK_RDATA, DOH_BOOTSTRAP, DOH_HOST, QTYPE_HTTPS, FakeDoh
 from _servers import LocalServer
 from _session_end import EndingPlaywright
 from _waits import wait_until
@@ -55,14 +54,6 @@ REFUSED = "refused_by_the_lab"
 #: healthy run ends the wait at the event, in a fraction of it.
 HOLD_GUARD_S = 30
 
-#: The name the connectivity check of Firefox asks the HTTPS record of. Firefox's pref ``network.connectivity-service.DNS_HTTPS.domain`` defaults to ``cloudflare-dns.com`` (``modules/libpref/init/all.js``);
-#: the connectivity service asks that name's HTTPS record, and ``NetworkConnectivityService::OnLookupComplete`` (``netwerk/base/NetworkConnectivityService.cpp``) sets ``DNS_HTTPS`` to NOT_AVAILABLE when the
-#: lookup fails. ``canUseHTTPSRRonNetwork`` (``netwerk/protocol/http/nsHttpChannel.cpp``) then stops the HTTPS-record lookup of every channel when the global TRR mode is not 2 or 3 (ours: global mode 0, the engine
-#: applies mode 3 per proxy), so the speculative connection of the channel that waits for that record never opens. An NXDOMAIN for that name is the lab's artifact: a real DoH answers it with a record, so DNS_HTTPS
-#: is OK on a real network. Retail in this lab runs with global mode 3 and asks the record anyway.
-CONNECTIVITY_CHECK_NAME = "cloudflare-dns.com"
-#: The rdata of the HTTPS record ``1 . alpn=h3,h2``: SvcPriority 1, TargetName the root, one SvcParam, key 1 (alpn) with the value ``\x02h3\x02h2``.
-CONNECTIVITY_CHECK_RDATA = struct.pack("!HB", 1, 0) + struct.pack("!HH", 1, 6) + b"\x02h3\x02h2"
 
 #: The page of every arm, served over plain HTTP from the lab. ``__visit`` starts the fetch of a URL; ``__read`` answers null while it runs, ``{timing}`` when it ended and the entry of that URL is
 #: in the page's Resource Timing, ``{error, timing}`` when it failed (``timing`` null when the page has no entry for it), so the test polls instead of waiting a time. ``__pair`` starts two fetches in one task.

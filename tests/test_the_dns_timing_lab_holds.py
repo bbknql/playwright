@@ -17,6 +17,7 @@ A hold that held the wrong connection, or none, or for ever, would turn that e2e
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import select
 import socket
@@ -780,6 +781,71 @@ def test_an_answer_over_tcp_is_held_as_well():
             reply = connection.recv(size)
         assert struct.unpack("!6H", reply[:12])[3] == 1 and reply[-4:] == socket.inet_aton(LOOP)
 
+
+
+def https_rdata_of(reply: bytes) -> bytes:
+    """The rdata of the one answer record of a response to a question whose name is a pointer to the question (``build_response``)."""
+    _ident, _flags, _qd, count, _ns, _ar = struct.unpack("!6H", reply[:12])
+    assert count == 1, "one answer record expected, got %d" % count
+    end = 12
+    while reply[end]:
+        end += 1 + reply[end]
+    end += 1 + 4
+    _pointer, _rtype, _rclass, _ttl, length = struct.unpack("!HHHIH", reply[end:end + 12])
+    return reply[end + 12:end + 12 + length]
+
+
+def ask_over_udp(trap: _leaks.ResolverTrap, name: str, qtype: int) -> bytes:
+    asker = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        asker.settimeout(DEADLINE)
+        asker.sendto(doh.encode_query(name, qtype), (LOOP, trap.port))
+        return asker.recv(4096)
+    finally:
+        asker.close()
+
+
+def test_the_resolver_trap_answers_the_names_of_the_connectivity_service_as_a_real_network_does():
+    """The HTTPS record of the check name is answered with the record of the lab's DoH, and the A and the AAAA of the address name with an address; each question is counted. A REFUSED for the first turns DNS_HTTPS off
+    (``NetworkConnectivityService::OnLookupComplete``) and with it the HTTPS question of every channel (``canUseHTTPSRRonNetwork``)."""
+    check, address = lab.CONNECTIVITY_CHECK_NAME, "example.org"
+    expected_https = lab.CONNECTIVITY_CHECK_RDATA
+    with make_trap() as trap:
+        https = ask_over_udp(trap, check, doh.QTYPE_HTTPS)
+        a = ask_over_udp(trap, address, doh.QTYPE_A)
+        aaaa = ask_over_udp(trap, address, doh.QTYPE_AAAA)
+        assert https[3] & 0xF == doh.RCODE_OK and https_rdata_of(https) == expected_https, "the HTTPS record of the check name is the one of the lab's DoH: %r" % https
+        assert a[3] & 0xF == doh.RCODE_OK and ipaddress.ip_address(https_rdata_of(a)).version == 4 and ipaddress.ip_address(https_rdata_of(a)).is_private, "the A of the address name is a documentation address: %r" % a
+        assert aaaa[3] & 0xF == doh.RCODE_OK and ipaddress.ip_address(https_rdata_of(aaaa)).version == 6, "the AAAA of the address name is a documentation address: %r" % aaaa
+        assert [(q.name, q.qtype, q.via) for q in trap.queries] == [(check, doh.QTYPE_HTTPS, "udp"), (address, doh.QTYPE_A, "udp"), (address, doh.QTYPE_AAAA, "udp")], "each question is counted as any other: %s" % trap.describe()
+
+
+def test_the_resolver_trap_answers_the_connectivity_questions_with_the_table_of_the_lab_over_tcp_too():
+    with make_trap() as trap:
+        with socket.create_connection((LOOP, trap.port), timeout=DEADLINE) as connection:
+            query = doh.encode_query(lab.CONNECTIVITY_CHECK_NAME, doh.QTYPE_HTTPS)
+            connection.sendall(struct.pack("!H", len(query)) + query)
+            size = struct.unpack("!H", connection.recv(2))[0]
+            reply = connection.recv(size)
+        assert reply[3] & 0xF == doh.RCODE_OK and https_rdata_of(reply) == lab.CONNECTIVITY_CHECK_RDATA
+
+
+def test_the_connectivity_answers_are_held_by_no_zone_and_other_questions_of_those_names_are_answered_as_before():
+    with make_trap(delay_names={"example.org": 0.06, "cloudflare-dns.com": 0.06}) as trap:
+        held = Held(trap)
+        held.open.set()    # a hold that begins is let go at once, so that a trap that holds the answer is red on the assertion below and does not wait
+        assert ask_over_udp(trap, "example.org", doh.QTYPE_A)[3] & 0xF == doh.RCODE_OK, "the A of the address name is answered with an address"
+        assert held.seconds == [], "the answer of the connectivity service was held: %s" % held.seconds
+    with make_trap() as trap:
+        refused = [ask_over_udp(trap, "cloudflare-dns.com", doh.QTYPE_A), ask_over_udp(trap, "cloudflare-dns.com", doh.QTYPE_AAAA), ask_over_udp(trap, "example.org", doh.QTYPE_HTTPS),
+                   ask_over_udp(trap, "www.example.org", doh.QTYPE_A), ask_over_udp(trap, "other.test", doh.QTYPE_HTTPS)]
+        assert [r[3] & 0xF for r in refused] == [doh.RCODE_REFUSED] * 5, "another type of those names, or another name, is refused as it always was: %s" % trap.describe()
+
+
+def test_a_name_the_test_gave_in_answers_wins_over_the_table_of_the_connectivity_service():
+    with make_trap({"example.org": "127.0.0.9"}) as trap:
+        assert Asker(trap, "example.org").read() == (doh.RCODE_OK, ["127.0.0.9"]), "the address the test gave"
+        assert Asker(trap, "example.org", doh.QTYPE_AAAA).read() == (doh.RCODE_OK, []), "the test's name has no AAAA: answered as a known name, not from the table"
 
 # ------------------------------------------------------------------------------------------------------------------------------------ what the lab says of a DoH request
 def fake_lab(queries=(), connections=(), failures=(), bad=()) -> SimpleNamespace:

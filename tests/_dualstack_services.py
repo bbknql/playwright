@@ -71,7 +71,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _dualstack_dns as dns  # noqa: E402
 import _dualstack_lab as lab  # noqa: E402
-from _doh_servers import DOH_BOOTSTRAP, DOH_HOST, DOH_PORT, FakeDoh  # noqa: E402
+from _doh_servers import CONNECTIVITY_ADDRESS_NAME, CONNECTIVITY_CHECK_NAME, DOH_BOOTSTRAP, DOH_HOST, DOH_PORT, FakeDoh  # noqa: E402
 from _dualstack_echo import family_of  # noqa: E402
 from _h3_server import _QuicFirst  # noqa: E402
 from _ports import candidates, who_holds  # noqa: E402
@@ -98,8 +98,8 @@ ECHO4 = lab.v4(198, 51, 100, 77)
 ECHO6 = lab.v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0x77)
 #: The names Firefox's connectivity service asks (``network.connectivity-service.*`` in modules/libpref/init/all.js:3261-3266, ``NetworkConnectivityService::RecheckDNS`` for ``ipv4only.arpa``), each answered by the zone:
 #: ``example.org`` (DNSv4 and DNSv6 domain, A and AAAA), ``cloudflare-dns.com`` (DNS_HTTPS domain, an HTTPS record), ``ipv4only.arpa`` (the NAT64 check) and ``firefox-portal-detection.com`` (the IPv4 and IPv6 URLs).
-EXAMPLE_HOST = "example.org"
-HTTPS_CHECK_HOST = "cloudflare-dns.com"
+EXAMPLE_HOST = CONNECTIVITY_ADDRESS_NAME
+HTTPS_CHECK_HOST = CONNECTIVITY_CHECK_NAME
 PORTAL_HOST = "firefox-portal-detection.com"
 NAT64_HOST = "ipv4only.arpa"
 CONNECTIVITY_HOSTS = (EXAMPLE_HOST, HTTPS_CHECK_HOST, PORTAL_HOST, NAT64_HOST)

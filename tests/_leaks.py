@@ -12,7 +12,11 @@ question put to the resolver of the machine.
   at it for as long as it runs, restoring the file byte for byte at the end, so every question that reaches the
   resolver of the machine is counted as ``(name, qtype)``. It needs Linux, root and a writable resolv.conf:
   ``ResolverTrap.available`` says so and ``ResolverTrap.reason`` says why not. The trap answers from ``answers``
-  (name -> IPv4) and REFUSES everything else at once, so nothing waits for it. Anything on the machine that resolves
+  (name -> IPv4) and REFUSES everything else at once, so nothing waits for it, except the questions of Firefox's connectivity
+  service (``_doh_servers.CONNECTIVITY_ANSWERS``: the HTTPS record of ``cloudflare-dns.com``, the A and the AAAA of ``example.org``),
+  which it answers with a record at once, as a real network does: a refused HTTPS record of the check makes the service call DNS_HTTPS
+  not available, and ``canUseHTTPSRRonNetwork`` then stops the HTTPS question of every later channel of the browser. Those questions
+  are counted like any other. Anything on the machine that resolves
   a name while it runs is counted too, the test process included: a test must not resolve names itself.
 
   ``ResolverTrap(port=0, rewrite_resolv_conf=False)`` is the same trap on a free port with no file touched, for the
@@ -37,7 +41,7 @@ import time
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
-from _doh_servers import RCODE_REFUSED, DohQuery, answer_for, build_response, parse_query
+from _doh_servers import CONNECTIVITY_ANSWERS, RCODE_OK, RCODE_REFUSED, DohQuery, answer_for, build_response, parse_query
 from _ports import candidates
 from _ports import who_holds as _who_holds
 
@@ -537,6 +541,10 @@ class ResolverTrap:
         delay = self._delay_of(query.name)
         if query.name in self.answers:
             return answer_for(self.answers, query), delay
+        # a question of the connectivity service of Firefox is answered as a real network answers it, at once and never held (see the module docstring)
+        connectivity = CONNECTIVITY_ANSWERS.get((query.name, query.qtype))
+        if connectivity is not None:
+            return build_response(query, RCODE_OK, ((query.qtype, connectivity),)), 0.0
         address = self._zone_address(query.name)
         if address is not None:
             return answer_for({query.name: address}, query), delay
