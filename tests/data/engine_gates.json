@@ -36,5 +36,15 @@
       "tests/test_a_request_held_by_a_route_ends_when_its_page_closes_e2e.py": "a request a route holds ends once, failed with NS_BINDING_ABORTED, before page.close() returns; on an older engine no requestfailed comes for it",
       "tests/test_request_gc_releases_the_pages_the_cache_holds_e2e.py": "after page.request_gc() a page left before the call is built again by go_back (pageshow not persisted); on an older engine it comes back from the back-forward cache"
     }
+  },
+  "firefox-74": {
+    "carries": [
+      "behind an HTTP or HTTPS proxy the time of resolving a never-seen name is the DNS phase of the page's timing (domainLookupStart to domainLookupEnd), as on a browser that resolves the name itself",
+      "a lookup whose first connection to the DoH server the proxy refused is asked once more on a new connection"
+    ],
+    "files": {
+      "tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py": "behind an HTTP or HTTPS proxy a page reads the time of resolving a new name as DNS time (dns of at least 59 ms for an answer held 60 ms, and a gap shorter than that); on an older engine that time passes before domainLookupStart and dns is 0",
+      "tests/test_a_refused_first_doh_connect_is_retried_e2e.py": "behind an HTTP or HTTPS proxy that refuses the first CONNECT to the DoH server the page loads; on an older engine its fetch fails with a NetworkError"
+    }
   }
 }
