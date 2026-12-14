@@ -17,8 +17,9 @@ import os
 import secrets
 import ssl
 import threading
+import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 import pytest
 
@@ -70,35 +71,75 @@ RETAIL_PREFS = {
 
 
 class LabProxy(dsp.Proxy):
-    """A proxy of the lab that counts the connections it accepted and can be told to refuse the first connection to one port (``arm``): HTTP 502 for the HTTP and HTTPS proxies, SOCKS5 reply 1
-    (general failure) for the SOCKS5 one. Every other connection is served as the lab proxy serves it; the refusal is in the record (``outcome`` :data:`REFUSED`)."""
+    """A proxy of the lab that counts the connections it accepted and can be told to refuse the next connections to one port (``arm``): HTTP 502 for the HTTP and HTTPS proxies, SOCKS5 reply 1
+    (general failure) for the SOCKS5 one. Every other connection is served as the lab proxy serves it; the refusal is in the record (``outcome`` :data:`REFUSED`). Every record carries ``at``,
+    the ``time.perf_counter()`` of the moment it was written, and is kept in ``records`` as well (besides the log the proxy was given), so that the records of two proxies of one lab are read
+    apart. Every tunnel that dialed its target gets an id; ``open_ids`` says which tunnels to a port have not ended."""
 
     _REPLY = {**dsp.Proxy._REPLY, REFUSED: 0x01}
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        #: The records of this proxy only, in the order they were written (``proxy.records[n:]`` is what it recorded after the ``n``-th).
+        self.records: List[Dict[str, Any]] = []
+        shared = self.log
+
+        def both(record: Dict[str, Any]) -> None:
+            self.records.append(record)
+            if shared is not None:
+                shared(record)
+
+        self.log = both
         self.accepted = 0
         self._guard = threading.Lock()
         self._refuse_port: Optional[int] = None
+        self._refuse_left = 0
+        self._local = threading.local()
+        self._next_id = 0
+        self._open: Dict[int, Set[int]] = {}
 
-    def arm(self, port: int) -> None:
-        """From now on the first CONNECT to ``port`` is refused (once)."""
+    def arm(self, port: int, times: int = 1) -> None:
+        """From now on the next ``times`` CONNECTs to ``port`` are refused, and every later one is served."""
         with self._guard:
             self._refuse_port = port
+            self._refuse_left = times
+
+    def open_ids(self, port: int) -> Set[int]:
+        """A copy of the ids of the tunnels to ``port`` this proxy opened (a dial that worked) whose connection has not ended yet. A tunnel ends with the connection that carried it, once both ends closed, so an id that left the set after the DoH
+        server closed its side means the browser closed its side too."""
+        with self._guard:
+            return set(self._open.get(port, ()))
+
+    def _record(self, command: str, outcome: str, **kwargs: Any) -> None:
+        super()._record(command, outcome, at=time.perf_counter(), **kwargs)
 
     def _serve(self, conn: Any) -> None:
         with self._guard:
             self.accepted += 1
-        super()._serve(conn)
+        self._local.tunnels = []
+        try:
+            super()._serve(conn)
+        finally:
+            with self._guard:
+                for port, tunnel in self._local.tunnels:
+                    self._open[port].discard(tunnel)
 
     def _dial(self, host: str, port: int, declared_name: bool = False) -> dsp.Dial:
         with self._guard:
-            refuse = self._refuse_port is not None and port == self._refuse_port
+            refuse = self._refuse_port is not None and port == self._refuse_port and self._refuse_left > 0
             if refuse:
-                self._refuse_port = None
+                self._refuse_left -= 1
+                if self._refuse_left == 0:
+                    self._refuse_port = None
         if refuse:
             return dsp.Dial(dsp.KIND_LIT4 if dsp.address_of(host) else dsp.KIND_NAME, host, REFUSED)
-        return super()._dial(host, port, declared_name)
+        dial = super()._dial(host, port, declared_name)
+        if dial.outcome == dsp.OK:
+            with self._guard:
+                self._next_id += 1
+                self._open.setdefault(port, set()).add(self._next_id)
+                self._local.tunnels.append((port, self._next_id))
+        return dial
 
 
 class Lab:
@@ -233,26 +274,61 @@ def retail_page(lab: Lab) -> Iterator[Tuple[Callable[[str], Any], Callable[[], A
         yield driver.eval, pause
 
 
-@contextlib.contextmanager
-def ours_page(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy]]:
-    """Ours behind the lab proxy of ``kind``, launched as the product launches it (the proxy is the core's, the provider is the FakeDoh's), on the page of the lab: ``(evaluate, pause, proxy)``."""
-    config = dsp.ProxyConfig(name=kind, kind=PROXY_KINDS[kind], host="127.0.0.1",
+def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH) -> LabProxy:
+    """A started lab proxy of ``kind``, which records into the log of the lab and into its own ``records``."""
+    config = dsp.ProxyConfig(name=name, kind=PROXY_KINDS[kind], host="127.0.0.1", udp=udp,
                              cert=str(lab.proxy_certificate[0]) if kind == "https" else None, key=str(lab.proxy_certificate[1]) if kind == "https" else None)
     proxy = LabProxy(config, lab.resolve, lab.proxy_log.append)
     proxy.start()
+    return proxy
+
+
+@contextlib.contextmanager
+def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy]]:
+    """Ours launched as the product launches it behind the lab proxy of ``kind`` (the proxy is the core's, the provider is the FakeDoh's), with the page of the lab open in the default context
+    (``own_context`` false) or in a new context made through the product with a proxy of its own, of the same kind (true): ``(evaluate, pause, launch proxy, proxy of the page)``; both are
+    the launch proxy when the page is in the default context. Every proxy is stopped after the browser ended."""
+    launch_proxy = _start_proxy(lab, kind, kind)
+    proxies = [launch_proxy]
     try:
         profile = cells.copy_trust_model(model, directory / ("profile-" + kind))
-        session = EndingPlaywright(42, headless=True, proxy={"server": "%s://127.0.0.1:%d" % (kind, proxy.port)}, humanize=False, show_cursor=False,
+        session = EndingPlaywright(42, headless=True, proxy={"server": "%s://127.0.0.1:%d" % (kind, launch_proxy.port)}, humanize=False, show_cursor=False,
                                    extra_prefs=lab.provider_prefs(), binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
         with session as launched:
             root = launched.browser
             session._patch_new_context_defaults(root)
-            page = root.new_page(ignore_https_errors=True)
+            if own_context:
+                # The proxy of the page's context refuses UDP at once (the core measures the UDP exit of a SOCKS5 proxy of a context when it is made, and a relay that never answers would make the
+                # test wait for that measurement); the page of the test makes TCP only.
+                page_proxy = _start_proxy(lab, kind, kind + "-context", dsp.UDP_NONE)
+                proxies.append(page_proxy)
+                context = root.new_context(proxy={"server": "%s://127.0.0.1:%d" % (kind, page_proxy.port)}, ignore_https_errors=True)
+                page = context.new_page()
+            else:
+                page_proxy = launch_proxy
+                page = root.new_page(ignore_https_errors=True)
             page.goto(lab.page_url(), wait_until="load", timeout=45000)
 
             def pause() -> None:
                 page.wait_for_timeout(50)
 
-            yield (lambda expression: page.evaluate("() => (%s)" % expression)), pause, proxy
+            yield (lambda expression: page.evaluate("() => (%s)" % expression)), pause, launch_proxy, page_proxy
     finally:
-        proxy.stop()
+        for proxy in proxies:
+            proxy.stop()
+
+
+@contextlib.contextmanager
+def ours_page(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy]]:
+    """Ours behind the lab proxy of ``kind``, launched as the product launches it (the proxy is the core's, the provider is the FakeDoh's), on the page of the lab: ``(evaluate, pause, proxy)``."""
+    with _ours(lab, kind, model, directory, own_context=False) as (evaluate, pause, proxy, _page_proxy):
+        yield evaluate, pause, proxy
+
+
+@contextlib.contextmanager
+def ours_page_in_a_context_of_its_own(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy]]:
+    """Ours launched behind the lab proxy of ``kind`` (the launch proxy, P1: the browser and its background keep it), with the page of the lab in a NEW context made through the product with a lab
+    proxy of the same kind of its own (P2): ``(evaluate, pause, P2, P1)``. A lookup of the page's context resolves by DoH through the proxy of that context, so P2 carries the DoH of the page's
+    context and of nothing else, and what P1 carries is the browser's own."""
+    with _ours(lab, kind, model, directory, own_context=True) as (evaluate, pause, launch_proxy, page_proxy):
+        yield evaluate, pause, page_proxy, launch_proxy
