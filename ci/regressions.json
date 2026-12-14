@@ -563,10 +563,10 @@
  {
   "test": "tests/test_a_refused_first_doh_connect_is_retried_e2e.py::test_two_refused_doh_connects_after_the_first_exchange_are_retried[http]",
   "os": [
-   "linux",
    "windows"
   ],
-  "defect": "behind an HTTP proxy of the page's context, after the session's first DoH exchange, the next two CONNECTs to the DoH server were answered 502: the A request and the AAAA check of the lookup both failed and the engine had no retry of the lookup, so the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49174639260",
+  "why_os": "red on the old engine measured on Windows only: the engine of candidate 49174639260 was run with this test on a Windows machine, the page failed behind the HTTP and the HTTPS proxy; no run of the old engine on Linux was read",
+  "defect": "behind an HTTP proxy of the page's context, after the session's first DoH exchange, the next two CONNECTs to the DoH server were answered 502: the A request and the AAAA check of the lookup both failed and the engine had no retry of the lookup, so the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49174639260 (Firefox 159.0 build 20261213225126), in a run on a Windows machine: the test was not in that candidate",
   "fix": "oss-invisible/firefox_antidetect_patch@1152c1c678174be52f76b161e6c19d9c511e1ceb",
   "pr": "oss-invisible/firefox_antidetect_patch#119",
   "added": "2026-12-14"
@@ -574,10 +574,10 @@
  {
   "test": "tests/test_a_refused_first_doh_connect_is_retried_e2e.py::test_two_refused_doh_connects_after_the_first_exchange_are_retried[https]",
   "os": [
-   "linux",
    "windows"
   ],
-  "defect": "behind an HTTPS proxy of the page's context, after the session's first DoH exchange, the next two CONNECTs to the DoH server were answered 502: the A request and the AAAA check of the lookup both failed and the engine had no retry of the lookup, so the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49174639260",
+  "why_os": "red on the old engine measured on Windows only: the engine of candidate 49174639260 was run with this test on a Windows machine, the page failed behind the HTTP and the HTTPS proxy; no run of the old engine on Linux was read",
+  "defect": "behind an HTTPS proxy of the page's context, after the session's first DoH exchange, the next two CONNECTs to the DoH server were answered 502: the A request and the AAAA check of the lookup both failed and the engine had no retry of the lookup, so the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49174639260 (Firefox 159.0 build 20261213225126), in a run on a Windows machine: the test was not in that candidate",
   "fix": "oss-invisible/firefox_antidetect_patch@1152c1c678174be52f76b161e6c19d9c511e1ceb",
   "pr": "oss-invisible/firefox_antidetect_patch#119",
   "added": "2026-12-14"
