@@ -12,6 +12,9 @@ The e2e of ``test_a_new_name_costs_dns_time_with_no_proxy_linux_e2e.py`` is the 
 answer for a name under the zone of the lab, each on a thread of its own, and nothing by default; the tripwire (``DohTripwire``) says what a browser that must not ask a DoH provider asked of one; and the check that the type 65 question is required
 of an arm exactly when its retail control asked it (``_missing``, ``https_required``) and that the report names the reference arm.
 
+The e2e of ``test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy`` (in the first file) makes its pairs in sequence (``sequential_pair``: the second fetch starts when the first has ended) and measures, in one round per arm of two fetches started
+together (``pair``), on how many connections of the site they came (``_read_round``, ``_judge_round``).
+
 A hold that held the wrong connection, or none, or for ever, would turn that e2e red or green for no reason, and nobody would know which. Every case below waits for an EVENT with a deadline
 (what a client received, what the server recorded) and judges the ORDER of events, never a time: the one sleep of the proxy's hold is replaced by a gate the case opens.
 """
@@ -932,3 +935,129 @@ def test_the_times_of_a_fetch_that_opened_the_connection_are_one_of_the_two_outc
 def test_the_message_of_a_third_outcome_prints_the_new_conditions():
     text = dns_timing._outcome_conditions({"gap": 30.0, "dns": 15.0})
     assert "the connection's times need gap + dns >= %d and dns < %d" % (dns_timing.DELAY_MS - 1, dns_timing.DELAY_MS - 1) in text and "dns < 1" not in text, text
+
+
+# ------------------------------------------------------------------------------------------------------------------------------------ the pairs of fetches of the used connection
+class LoggedBrowser(FakeBrowser):
+    """A browser that keeps one connection and logs, in order, the start of each fetch and the first read that finds it ended; a fetch is read as running for its first ``polls`` reads, so a pair that did not wait for the end is seen."""
+
+    def __init__(self, made: lab.Lab, polls: int = 2) -> None:
+        super().__init__(made, split=False)
+        self.events: List[Tuple[str, str]] = []
+        self.polls, self.polled = polls, {}
+
+    def evaluate(self, expression: str) -> Any:
+        call, argument = expression.split("(", 1)
+        url = json.loads(argument[:-1])
+        query = urllib.parse.urlsplit(url).query
+        if call == "window.__read":
+            self.polled[url] = self.polled.get(url, 0) + 1
+            reading = None if self.polled[url] <= self.polls else super().evaluate(expression)
+            if reading is not None and ("ended", query) not in self.events:
+                self.events.append(("ended", query))
+            return reading
+        self.events.append(("start", query))
+        return super().evaluate(expression)
+
+
+class TogetherBrowser(FakeBrowser):
+    """A browser that takes the two fetches of ``__pair`` at once: on one connection, or, with ``two``, the first on a connection and the second on another one made after the first has answered."""
+
+    def __init__(self, made: lab.Lab, two: bool) -> None:
+        super().__init__(made, split=False)
+        self.two = two
+
+    def evaluate(self, expression: str) -> Any:
+        call, argument = expression.split("(", 1)
+        if call != "window.__pair":
+            return super().evaluate(expression)
+        urls = json.loads("[" + argument[:-1] + "]")
+        for index, url in enumerate(urls):
+            parts = urllib.parse.urlsplit(url)
+            key = index if self.two else 0
+            if key not in self.clients:
+                self.clients[key] = H2Client(self.made.ca, self.made.h2_site, parts.hostname)
+                self.clients[key].connect()
+            self.clients[key].get(parts.path + "?" + parts.query)
+            self.reads[url] = {"timing": {"gap": 0.0, "dns": 0.0, "connect": 0.0}}
+        return True
+
+
+def test_a_sequential_pair_starts_the_second_fetch_only_after_the_first_has_ended_and_the_second_is_on_the_used_connection(the_lab):
+    browser = LoggedBrowser(the_lab)
+    try:
+        raw = lab.sequential_pair(the_lab, browser.evaluate, pause)
+    finally:
+        browser.close()
+    assert browser.events == [("start", "1"), ("ended", "1"), ("start", "2"), ("ended", "2")], "the second fetch was started before the first had ended: %s" % browser.events
+    assert the_lab.h2_site._pair is None, "a sequential pair arms no hold of the site"
+    assert [s["path"] for s in raw["streams"]] == ["/x?1", "/x?2"] and raw["urls"][0].endswith("?1") and raw["urls"][1].endswith("?2") and raw["name"].endswith("." + lab.ZONE), raw
+    read = dns_timing._read_pair(raw)
+    assert read["problems"] == [] and read["used"]["path"] == "/x?2" and read["other"]["path"] == "/x?1" and read["used"]["conn"] == read["other"]["conn"], "the second fetch came on the connection of the first: %s" % read
+
+
+def test_a_sequential_pair_gives_the_same_shape_as_the_pair_started_together(the_lab):
+    browser = TogetherBrowser(the_lab, two=False)
+    try:
+        together = lab.pair(the_lab, browser.evaluate, pause)
+    finally:
+        browser.close()
+    sequential_browser = LoggedBrowser(the_lab, polls=0)
+    try:
+        sequential = lab.sequential_pair(the_lab, sequential_browser.evaluate, pause)
+    finally:
+        sequential_browser.close()
+    assert sorted(sequential) == sorted(together) == ["connections", "name", "readings", "streams", "urls"]
+
+
+@pytest.mark.parametrize("two, count", ((False, 1), (True, 2)))
+def test_a_round_of_two_fetches_started_together_says_on_how_many_connections_of_the_site_they_came(the_lab, two, count):
+    browser = TogetherBrowser(the_lab, two)
+    try:
+        raw = lab.pair(the_lab, browser.evaluate, pause)
+    finally:
+        browser.close()
+    round_ = dns_timing._read_round(raw)
+    assert round_["problems"] == [] and round_["count"] == count and len(round_["conns"]) == 2 and None not in round_["conns"], round_
+    assert (round_["conns"][0] == round_["conns"][1]) is (count == 1), "the connections the site recorded: %s" % round_
+    assert [f["path"] for f in round_["fetches"]] == ["/x?1", "/x?2"]
+
+
+def a_raw_pair(conns: Any, orders: Any = (0, 0)) -> dict:
+    """What ``_proxy_lab.pair`` returns for two fetches whose streams the site recorded on ``conns`` (None: no stream for that fetch)."""
+    urls = ["https://n.%s:1/x?1" % lab.ZONE, "https://n.%s:1/x?2" % lab.ZONE]
+    streams = [{"path": "/x?%d" % (n + 1), "conn": conn, "order": orders[n], "host": "n." + lab.ZONE} for n, conn in enumerate(conns) if conn is not None]
+    return {"name": "n." + lab.ZONE, "urls": urls, "readings": {u: {"timing": {"gap": 1.0, "dns": 61.0, "connect": 5.0}} for u in urls}, "streams": streams, "connections": []}
+
+
+def test_a_round_in_which_the_site_did_not_record_a_stream_for_each_fetch_is_a_lab_problem_and_is_not_judged():
+    round_ = dns_timing._read_round(a_raw_pair([3, None]))
+    assert len(round_["problems"]) == 1 and "[1, 0]" in round_["problems"][0], round_
+    assert dns_timing._judge_round("retail", round_) is None and dns_timing._judge_round("ours", round_) is None
+
+
+def test_the_judgement_of_a_round_asks_one_connection_of_retail_and_two_of_ours():
+    one, two = (dns_timing._read_round(a_raw_pair(conns)) for conns in ([3, 3], [3, 4]))
+    assert (one["count"], two["count"]) == (1, 2)
+    assert dns_timing._judge_round("retail", one) is None, "retail on one connection is the control"
+    assert dns_timing._judge_round("ours", two) is None, "ours on two connections is what is declared"
+    broken = dns_timing._judge_round("retail", two)
+    assert broken is not None and "retail" in broken and "2 connections" in broken and "[3, 4]" in broken, "retail on two connections is a broken control: %s" % broken
+    closed = dns_timing._judge_round("ours", one)
+    assert closed is not None and "ONE connection" in closed and "[3, 3]" in closed and "is closed" in closed and "taken out of this test" in closed and dns_timing.PARALLEL_DIFFERENCE in closed, \
+        "ours on one connection says the point is closed and names what to take out: %s" % closed
+
+
+def test_the_judgement_of_a_round_says_which_connections_ours_used_when_it_is_neither_one_nor_two():
+    many = {"problems": [], "count": 3, "conns": [3, 4, 5], "fetches": [{"path": "/x?1"}, {"path": "/x?2"}]}
+    text = dns_timing._judge_round("ours", many)
+    assert text is not None and "3 connections" in text and "[3, 4, 5]" in text and dns_timing.PARALLEL_DIFFERENCE in text, text
+    assert dns_timing.PARALLEL_CONNECTIONS == {"retail": 1, "ours": 2}
+
+
+def test_the_report_prints_the_sequential_pairs_and_the_round_of_started_together_of_an_arm():
+    pair = dns_timing._read_pair(a_raw_pair([3, 3], orders=(0, 1)))
+    round_ = dns_timing._read_round(a_raw_pair([3, 4]))
+    report = dns_timing._pairs_report("https", [pair, pair], round_)
+    assert report.count("in sequence, on the used connection") == 2 and "https   two fetches started together: on 2 connection(s) of the site ([3, 4] for ['/x?1', '/x?2'])" in report, report
+    assert "two fetches started together" not in dns_timing._pairs_report("https", [pair]), "no round, no line"

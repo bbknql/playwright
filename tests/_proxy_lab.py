@@ -629,6 +629,26 @@ def pair(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[], Any]) -> 
     return {"name": host_of(base), "urls": urls, "readings": dict(seen), "streams": site.streams_of(host_of(base)), "connections": list(site.connections)}
 
 
+def sequential_pair(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[], Any]) -> Dict[str, Any]:
+    """Two fetches of the same new name to the h2 site of the lab, one after the other: the first (``?1``) is started and ends, and only then the second (``?2``) is started, so the second goes out when the
+    first has opened a connection to the site and finished with it, and a browser that keeps its connections reuses that one. Nothing is held (no ``arm_pair``).
+
+    Returns what :func:`pair` returns. A fetch that failed is in ``readings`` with its ``error``. Fails the test when a fetch does not end within the deadline."""
+    site = lab.h2_site
+    base = lab.new_url(site.port)
+    urls = [base + "?1", base + "?2"]
+    seen: Dict[str, Any] = {}
+    for url in urls:
+        def done(url: str = url) -> bool:
+            seen[url] = evaluate("window.__read(%s)" % json.dumps(url))
+            return seen[url] is not None
+
+        evaluate("window.__visit(%s)" % json.dumps(url))
+        if not wait_until(done, FETCH_DEADLINE_S, pause):
+            pytest.fail("the fetch of %s did not end within %s s (the site recorded: %s)" % (url, FETCH_DEADLINE_S, site.streams_of(host_of(base))), pytrace=False)
+    return {"name": host_of(base), "urls": urls, "readings": dict(seen), "streams": site.streams_of(host_of(base)), "connections": list(site.connections)}
+
+
 @contextlib.contextmanager
 def handshakes_held(lab: Lab, seconds: float) -> Iterator[None]:
     """The h2 site of the lab holds the TLS handshake of every new connection ``seconds`` while the block runs (see ``H2SiteServer.hold_handshakes``), and no longer after it."""

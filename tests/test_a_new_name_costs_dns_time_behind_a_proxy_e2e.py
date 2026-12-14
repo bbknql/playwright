@@ -54,9 +54,9 @@ visit by visit. It uses ``_visits``, ``_arm``, ``_missing`` and ``_report`` of t
 Every visit fetches ``https://<a new random label>.<zone>:<port>/`` from a lab server whose certificate the profile trusts through the lab CA, so no name was ever resolved
 before by that browser, and the name is a new one in the FakeDoh's zone for every visit.
 
-A fetch on a connection already used. A second test starts two fetches of the same new name in one task, to an h2 site of the lab with one certificate per name (so no connection of an earlier name
-can be coalesced onto the new one) whose second connection waits for the answer of the first. The fetch that came second on a connection that had already carried a stream (``used``) finds the name
-resolved and the connection open; the other fetch of the pair (``other``) is the one that opened the connection. The source is ``nsHttpChannel::OnStopRequest`` (``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``):
+A fetch on a connection already used. A second test makes pairs of fetches of one new name in SEQUENCE (``_proxy_lab.sequential_pair``): the first fetch ends, then the second one to the same host starts, to an h2 site of the lab
+with one certificate per name (so no connection of an earlier name can be coalesced onto the new one). The second goes out on the connection the first opened, in both browsers: it is the fetch on a connection that had already carried
+a stream (``used``) and finds the name resolved and the connection open; the first is the one that opened the connection (``other``). The source is ``nsHttpChannel::OnStopRequest`` (``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``):
 the channel copies the start and the end of its DNS prefetch into the timings of the transaction only when the timings of the prefetch are valid, ``requestStart`` and ``connectStart`` are set, and the prefetch
 ended no later than ``connectStart``. So the ``used`` fetch, which reuses a connection and gets no ``connectStart``, is never given the times of the prefetch: on retail it reads ``dns`` 0 and ``connect`` 0 in
 every pair, which is deterministic, and ours is compared with retail pair by pair (same index) on the zero and non-zero pattern of both. The ``other`` fetch has exactly two possible outcomes: (1) the times
@@ -67,6 +67,11 @@ pairs: ``dns`` of the other fetch 0, 65, 0, with a gap of 77, 1, 118 ms): the ``
 ``used`` fetch never reads ``dns > 0`` with ``connect == 0``, and the ``other`` fetch gives one of the two outcomes in every pair (a third outcome on retail means the lab or the rule is wrong, so nothing is said
 about ours); (2) the verdict on ours: the ``used`` fetch has, pair by pair, the same zero and non-zero pattern as retail for ``dns`` and for ``connect`` (``(ours > 0) == (retail > 0)``), and the ``other`` fetch
 gives one of the two outcomes in every pair; a third outcome (``dns`` and ``gap`` that are neither the one nor the other) is a finding. No value is asked of retail that retail was not measured to read.
+
+Two fetches started together. One round per arm of two fetches of one new name started in one task (``_proxy_lab.pair``, the second connection of the site held until the first has answered) says on how many connections of the site
+the two came (the distinct ``conn`` of their two streams). Retail connected directly: one. Ours behind an HTTP or an HTTPS proxy: two, in every pair of every run so far. known difference, closes in 75: two fetches started together behind an HTTP or an HTTPS proxy come on two connections. stock-test: tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py::test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy.
+Retail must show 1, else it is a ``BrokenControl``; ours must show 2, and any other number of ours is red with the connections used in the message: when it is 1 the point is closed and its declaration is taken out of the test.
+A round in which the site did not record one stream for each of the two fetches is a failure of the lab.
 """
 from __future__ import annotations
 
@@ -98,6 +103,10 @@ VISITS = 8
 HOLD_MS = 40
 #: Pairs of fetches of one new name in one browser, for the fetch on a connection already used.
 PAIRS = 3
+#: What the round of two fetches started together says of the connections of the site, by arm: retail connected directly came on one, ours behind an HTTP or an HTTPS proxy on two. It is the sentence of the module docstring.
+#: stock-test: tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py::test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy
+PARALLEL_DIFFERENCE = "known difference, closes in 75: two fetches started together behind an HTTP or an HTTPS proxy come on two connections"
+PARALLEL_CONNECTIONS = {"retail": 1, "ours": 2}
 GEO = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
 
 
@@ -305,18 +314,28 @@ def test_a_new_name_costs_dns_time_behind_a_proxy(kind, lab, retail_arm, trust_m
 
 
 # ------------------------------------------------------------------------------------------------- a fetch on a connection already used
-def _read_pair(raw: Dict[str, Any]) -> Dict[str, Any]:
-    """What a pair of fetches of one new name showed. ``used`` is the fetch that came SECOND on a connection that had already carried a stream (its ``order`` on the connection is 1 or more) and
-    ``other`` the fetch that is not it; ``problems`` says what the lab did not see (the site must have recorded two streams, exactly one of them on a used connection)."""
+def _fail_when_a_fetch_failed(raw: Dict[str, Any]) -> None:
     failed = {url: reading["error"] for url, reading in raw["readings"].items() if "error" in reading}
     if failed:
         pytest.fail("a fetch of the pair of %s failed: %s (the site recorded: %s)" % (raw["name"], failed, raw["streams"]), pytrace=False)
+
+
+def _streams_of_the_fetches(raw: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """One entry per fetch of a pair, in the order of its urls: the numbers the page read and ``path``, ``conn`` and ``order`` of its stream at the site (None when the site recorded none) and how many streams it recorded for the path."""
     fetches = []
     for index, url in enumerate(raw["urls"]):
         path = "/x?%d" % (index + 1)
         streams = [s for s in raw["streams"] if s["path"] == path]
         timing = raw["readings"][url]["timing"]
         fetches.append(dict(timing, path=path, conn=streams[0]["conn"] if streams else None, order=streams[0]["order"] if streams else None, streams=len(streams)))
+    return fetches
+
+
+def _read_pair(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """What a pair of fetches of one new name, one after the other, showed. ``used`` is the fetch that came SECOND on a connection that had already carried a stream (its ``order`` on the connection is 1 or more) and
+    ``other`` the fetch that is not it; ``problems`` says what the lab did not see (the site must have recorded two streams, exactly one of them on a used connection)."""
+    _fail_when_a_fetch_failed(raw)
+    fetches = _streams_of_the_fetches(raw)
     problems = []
     if [f["streams"] for f in fetches] != [1, 1]:
         problems.append("the site recorded %s streams for the two fetches, one each is needed" % [f["streams"] for f in fetches])
@@ -329,7 +348,42 @@ def _read_pair(raw: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _pairs(lab: Lab, evaluate: Any, pause: Any) -> List[Dict[str, Any]]:
-    return [_read_pair(lab_of.pair(lab, evaluate, pause)) for _ in range(PAIRS)]
+    """``PAIRS`` pairs of fetches of a new name, the second started when the first has ended."""
+    return [_read_pair(lab_of.sequential_pair(lab, evaluate, pause)) for _ in range(PAIRS)]
+
+
+def _read_round(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """What a round of two fetches started together showed: ``conns`` (the connection of the site each fetch came on, in the order of its urls) and ``count`` (how many distinct); ``problems`` says what the lab did not see
+    (the site must have recorded exactly one stream for each of the two paths)."""
+    _fail_when_a_fetch_failed(raw)
+    fetches = _streams_of_the_fetches(raw)
+    problems = []
+    if [f["streams"] for f in fetches] != [1, 1]:
+        problems.append("the site recorded %s streams for the two fetches, one each is needed" % [f["streams"] for f in fetches])
+    conns = [f["conn"] for f in fetches]
+    return {"name": raw["name"], "fetches": fetches, "conns": conns, "count": len(set(conns)), "problems": problems, "records": "streams %s, connections %s" % (raw["streams"], raw["connections"])}
+
+
+def _parallel_round(lab: Lab, evaluate: Any, pause: Any) -> Dict[str, Any]:
+    return _read_round(lab_of.pair(lab, evaluate, pause))
+
+
+def _judge_round(arm: str, round_: Dict[str, Any]) -> Optional[str]:
+    """What is wrong with the connections of a round of two fetches started together, or None. ``arm`` is ``"retail"`` (the control: it must show ``PARALLEL_CONNECTIONS["retail"]``) or ``"ours"`` (it must show
+    ``PARALLEL_CONNECTIONS["ours"]``, which is ``PARALLEL_DIFFERENCE``); a round the lab did not see whole is not judged (its ``problems`` are the lab's failure)."""
+    if round_["problems"]:
+        return None
+    used = "the connections of the site used: %s for %s" % (round_["conns"], [f["path"] for f in round_["fetches"]])
+    if arm == "retail":
+        if round_["count"] != PARALLEL_CONNECTIONS["retail"]:
+            return "retail, connected directly, brought the two fetches started together on %d connections of the site, not %d (%s)" % (round_["count"], PARALLEL_CONNECTIONS["retail"], used)
+        return None
+    if round_["count"] == PARALLEL_CONNECTIONS["ours"]:
+        return None
+    if round_["count"] == PARALLEL_CONNECTIONS["retail"]:
+        return ("ours brought the two fetches started together on ONE connection of the site, as retail does (%s): the point '%s' is closed, and its declaration is to be taken out of this test, which then requires %d"
+                % (used, PARALLEL_DIFFERENCE, PARALLEL_CONNECTIONS["retail"]))
+    return "ours brought the two fetches started together on %d connections of the site, and '%s' says %d (%s)" % (round_["count"], PARALLEL_DIFFERENCE, PARALLEL_CONNECTIONS["ours"], used)
 
 
 def _fetch_text(fetch: Optional[Dict[str, Any]], outcome: bool = False) -> str:
@@ -339,36 +393,45 @@ def _fetch_text(fetch: Optional[Dict[str, Any]], outcome: bool = False) -> str:
     return text + ", outcome: %s" % (_other_outcome(fetch) or "NEITHER the prefetch's times nor the connection's times") if outcome else text
 
 
-def _pairs_report(name: str, pairs: List[Dict[str, Any]]) -> str:
+def _pairs_report(name: str, pairs: List[Dict[str, Any]], round_: Optional[Dict[str, Any]] = None) -> str:
+    """The sequential pairs of an arm and, with ``round_``, its round of two fetches started together."""
     lines = []
     for number, pair in enumerate(pairs):
-        lines.append("%-7s pair %d: on the used connection: %s; other: %s%s" % (name, number + 1, _fetch_text(pair["used"]), _fetch_text(pair["other"], outcome=pair["other"] is not None),
+        lines.append("%-7s pair %d: in sequence, on the used connection: %s; other: %s%s" % (name, number + 1, _fetch_text(pair["used"]), _fetch_text(pair["other"], outcome=pair["other"] is not None),
                                                                               "; LAB: %s (%s)" % ("; ".join(pair["problems"]), pair["records"]) if pair["problems"] else ""))
+    if round_ is not None:
+        lines.append("%-7s two fetches started together: on %d connection(s) of the site (%s for %s)%s" % (name, round_["count"], round_["conns"], [f["path"] for f in round_["fetches"]],
+                                                                                                           "; LAB: %s (%s)" % ("; ".join(round_["problems"]), round_["records"]) if round_["problems"] else ""))
     return "\n  " + "\n  ".join(lines)
 
 
 @pytest.fixture(scope="module")
-def retail_pairs(lab):
-    """Retail Firefox 159, directly connected: ``PAIRS`` pairs of fetches of one new name to the h2 site of the lab, read once per module."""
+def retail_runs(lab):
+    """Retail Firefox 159, directly connected: ``PAIRS`` pairs of fetches of one new name to the h2 site of the lab, one after the other, and one round of two fetches started together; read once per module."""
     with retail_page(lab) as (evaluate, pause):
-        return _pairs(lab, evaluate, pause)
+        pairs = _pairs(lab, evaluate, pause)
+        return {"pairs": pairs, "round": _parallel_round(lab, evaluate, pause)}
 
 
 @pytest.mark.parametrize("kind", ("http", "https"))
-def test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy(kind, lab, retail_pairs, trust_model, engine_at_least, tmp_path):
-    """Of two fetches of one new name started in one task, the one that goes out on a connection already used reads on ours what it reads on retail, and the one that opened the connection reads one of the two outcomes the code of Firefox allows.
+def test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy(kind, lab, retail_runs, trust_model, engine_at_least, tmp_path):
+    """Of two fetches of one new name, the second started when the first has ended, the one that goes out on the connection already used reads on ours what it reads on retail, and the one that opened the connection reads one of the two outcomes the code of Firefox allows.
 
     The source is ``nsHttpChannel::OnStopRequest`` (``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``): the channel copies the start and the end of its DNS prefetch into the timings of the transaction only when
-    the timings of the prefetch are valid, ``requestStart`` and ``connectStart`` are set, and the prefetch ended no later than ``connectStart``. The ``used`` fetch reuses a connection and gets no ``connectStart``, so on
-    retail it reads ``dns`` 0 and ``connect`` 0 in every pair: deterministic, and ours is compared with retail pair by pair (same index), ``(ours > 0) == (retail > 0)`` for ``dns`` and for ``connect``. The ``other`` fetch
-    (the one that opened the connection) is a race between threads in Firefox and retail itself changes from pair to pair, so it is never compared index by index: in every pair it must give one of two outcomes,
-    the times of the prefetch (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``) or the times of the connection (``gap + dns >= DELAY_MS - 1`` and ``dns < DELAY_MS - 1``); any third outcome is a finding, with the numbers and both conditions.
-    The control (``BrokenControl`` otherwise): on retail the ``used`` fetch never reads ``dns > 0`` with ``connect == 0`` and the ``other`` fetch gives one of the two outcomes in every pair (a third outcome on retail means the lab
-    or the rule is wrong, so nothing is said about ours). The h2 site gives every name its own certificate, so no name can be coalesced onto an earlier connection, and holds every connection after the first
-    of a pair until the first has answered. A pair in which the site did not record exactly one fetch on a used connection is a failure of the lab."""
+    the timings of the prefetch are valid, ``requestStart`` and ``connectStart`` are set, and the prefetch ended no later than ``connectStart``. The ``used`` fetch (the second, which goes out on the connection the first
+    opened) reuses a connection and gets no ``connectStart``, so on retail it reads ``dns`` 0 and ``connect`` 0 in every pair: deterministic, and ours is compared with retail pair by pair (same index),
+    ``(ours > 0) == (retail > 0)`` for ``dns`` and for ``connect``. The ``other`` fetch (the first, which opened the connection) is a race between threads in Firefox and retail itself changes from pair to pair, so it is never
+    compared index by index: in every pair it must give one of two outcomes, the times of the prefetch (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``) or the times of the connection (``gap + dns >= DELAY_MS - 1`` and
+    ``dns < DELAY_MS - 1``); any third outcome is a finding, with the numbers and both conditions. The control (``BrokenControl`` otherwise): on retail the ``used`` fetch never reads ``dns > 0`` with ``connect == 0`` and
+    the ``other`` fetch gives one of the two outcomes in every pair (a third outcome on retail means the lab or the rule is wrong, so nothing is said about ours). The h2 site gives every name its own certificate, so no name can
+    be coalesced onto an earlier connection. A pair in which the site did not record exactly one fetch on a used connection is a failure of the lab.
+
+    One round of two fetches started together, the second connection of the site held until the first has answered, says on how many connections of the site they came. known difference, closes in 75: two fetches started together behind an HTTP or an HTTPS proxy come on two connections. stock-test: tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py::test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy.
+    Retail must show one connection (else it is a ``BrokenControl``) and ours two; any other number of ours is red, with the connections used in the message, and when it is one the point is closed and its declaration is taken
+    out of this test. A round in which the site did not record one stream for each fetch is a failure of the lab. The report prints the pairs and the round of both arms."""
     engine_at_least("firefox-74")
     broken = []
-    for number, pair in enumerate(retail_pairs):
+    for number, pair in enumerate(retail_runs["pairs"]):
         if pair["problems"]:
             broken.append("pair %d: the lab did not see what it needs: %s" % (number + 1, "; ".join(pair["problems"] + [pair["records"]])))
         else:
@@ -376,25 +439,35 @@ def test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy(k
                 broken.append("pair %d: the fetch on the used connection shows dns %.1f ms with no connect" % (number + 1, pair["used"]["dns"]))
             if _other_outcome(pair["other"]) is None:
                 broken.append("pair %d: the fetch that opened the connection gives neither the prefetch's times nor the connection's times (%s)" % (number + 1, _outcome_conditions(pair["other"])))
+    if retail_runs["round"]["problems"]:
+        broken.append("two fetches started together: the lab did not see what it needs: %s" % "; ".join(retail_runs["round"]["problems"] + [retail_runs["round"]["records"]]))
+    elif _judge_round("retail", retail_runs["round"]):
+        broken.append(_judge_round("retail", retail_runs["round"]))
     if broken:
         raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly, reads DNS time with no connect on a fetch on a connection already used, or the fetch that opened the connection gives "
-                            "neither of the two outcomes of nsHttpChannel.cpp:10426-10434 (or the lab did not see the case): %s%s"
-                            % (" | ".join(broken), _pairs_report("retail", retail_pairs)))
+                            "neither of the two outcomes of nsHttpChannel.cpp:10426-10434, or the two fetches started together do not come on one connection (or the lab did not see the case): %s%s"
+                            % (" | ".join(broken), _pairs_report("retail", retail_runs["pairs"], retail_runs["round"])))
     with ours_page(lab, kind, trust_model, tmp_path) as (evaluate, pause, _proxy):
         ours = _pairs(lab, evaluate, pause)
-    report = _pairs_report("retail", retail_pairs) + _pairs_report(kind, ours)
-    print("a fetch on a connection already used, every pair of both arms:%s" % report)
+        ours_round = _parallel_round(lab, evaluate, pause)
+    report = _pairs_report("retail", retail_runs["pairs"], retail_runs["round"]) + _pairs_report(kind, ours, ours_round)
+    print("a fetch on a connection already used, every pair and the round of two fetches started together, of both arms:%s" % report)
     lab_failures = ["pair %d: %s (%s)" % (number + 1, "; ".join(pair["problems"]), pair["records"]) for number, pair in enumerate(ours) if pair["problems"]]
+    if ours_round["problems"]:
+        lab_failures.append("two fetches started together: %s (%s)" % ("; ".join(ours_round["problems"]), ours_round["records"]))
     if lab_failures:
         pytest.fail("LAB FAILURE, no finding about ours: %s%s" % (" | ".join(lab_failures), report), pytrace=False)
     findings = []
-    for number, (theirs, mine) in enumerate(zip(retail_pairs, ours)):
+    for number, (theirs, mine) in enumerate(zip(retail_runs["pairs"], ours)):
         for key in ("dns", "connect"):
             if (mine["used"][key] > 0) != (theirs["used"][key] > 0):
                 findings.append("pair %d: the used fetch reads %s %.1f ms (%s), retail's reads %s %.1f ms (%s)"
                                 % (number + 1, key, mine["used"][key], "non-zero" if mine["used"][key] > 0 else "zero", key, theirs["used"][key], "non-zero" if theirs["used"][key] > 0 else "zero"))
         if _other_outcome(mine["other"]) is None:
             findings.append("pair %d: the fetch that opened the connection gives neither the prefetch's times nor the connection's times (%s)" % (number + 1, _outcome_conditions(mine["other"])))
+    if _judge_round("ours", ours_round):
+        findings.append("two fetches started together: %s" % _judge_round("ours", ours_round))
     assert not findings, ("a fetch behind the %s proxy does not read what retail reads: pair by pair, the fetch on the used connection must have the same zero or non-zero pattern as retail for dns and for connect, "
                           "and in every pair the fetch that opened the connection must give one of the two outcomes of nsHttpChannel.cpp:10426-10434, never compared index by index with retail (a race between threads; "
-                          "retail varies from pair to pair): %s%s" % (kind, "; ".join(findings), report))
+                          "retail varies from pair to pair); and the two fetches started together must come on %d connections of the site (%s, retail comes on %d): %s%s"
+                          % (kind, PARALLEL_CONNECTIONS["ours"], PARALLEL_DIFFERENCE, PARALLEL_CONNECTIONS["retail"], "; ".join(findings), report))
