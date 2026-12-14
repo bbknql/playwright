@@ -72,6 +72,10 @@ EXCLUDED = {
         (_BOTH, "wrapper.e2e.stock_twin.intersection: the same steps on a reference (Playwright's own Firefox, or retail Firefox 159 for the chrome popups) and on ours, which only the legs of that row install; the whole-suite rows have neither"),
     "tests/test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e.py":
         (_BOTH, "wrapper.e2e.stock_twin.bodies: the same steps on retail Firefox 159 and on ours, which only the legs of that row install; the whole-suite rows have no reference"),
+    "tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: the same visits on retail Firefox 159 connected directly (the control) and on ours behind each lab proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
+    "tests/test_a_refused_first_doh_connect_is_retried_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: retail Firefox 159 connected directly must load the page first (the control), and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_dualstack_matrix_e2e.py":
         (_BOTH, "wrapper.e2e.dualstack.linux.1 to .4 and wrapper.e2e.dualstack.windows.1 to .3: the same cells in the dual-stack lab on retail Firefox 159 and on ours, split by DUALSTACK_PART, run as root on Linux (network namespaces) and as an administrator on Windows (a loopback adapter), in jobs of their own in e2e.yml; the whole-suite rows have neither the lab nor the retail build"),
     "tests/test_a_proxy_that_cannot_carry_udp_leaks_nothing_direct_e2e.py":
@@ -116,7 +120,7 @@ EXCLUDED = {
         (("windows",), "skips on Windows: the Linux text path"),
 }
 #: Changed by hand, together with the list above: an exclusion is a test the candidate does not run, and it may not be added in silence.
-EXCLUDED_COUNT = 31
+EXCLUDED_COUNT = 33
 
 
 @functools.lru_cache(maxsize=None)
