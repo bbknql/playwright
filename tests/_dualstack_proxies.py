@@ -358,6 +358,17 @@ def recv_exact(sock: socket.socket, size: int) -> bytes:
     return data
 
 
+def recv_opening(sock: socket.socket, size: int, version: int, kind: str) -> bytes:
+    """The first ``size`` bytes of a SOCKS request, refused at its first byte when that is not ``version``, as a real proxy refuses it: the message of the other version can be shorter than ``size`` (a SOCKS5
+    greeting is 3 bytes, a SOCKS4 request starts with 8), and a proxy that waited for the rest would hold the client until ``HANDSHAKE_SECONDS``. What has arrived is read, so the close is an end of stream."""
+    data = sock.recv(size)
+    if not data:
+        raise ConnectionError("the peer closed before the first byte")
+    if data[0] != version:
+        raise ProtocolError("a %s proxy was sent version byte %d" % (kind, data[0]))
+    return data + recv_exact(sock, size - len(data))
+
+
 def encode_address(host: str) -> bytes:
     """ATYP and address of an IP literal, SOCKS5 form (no port)."""
     literal = address_of(host)
@@ -1059,9 +1070,7 @@ class Proxy:
 
     # ---- SOCKS4 and SOCKS4a --------------------------------------------------------------------------------------------------------------------------
     def _serve_socks4(self, conn: socket.socket) -> None:
-        version, command, port, packed = struct.unpack(">BBH4s", recv_exact(conn, 8))
-        if version != 4:
-            raise ProtocolError("a SOCKS4 proxy was sent version byte %d" % version)
+        _version, command, port, packed = struct.unpack(">BBH4s", recv_opening(conn, 8, 4, "SOCKS4"))
         self._read_until_nul(conn)         # the user id: no proxy of the lab asks for it
         name = None
         if packed[:3] == b"\x00\x00\x00" and packed[3] != 0:
@@ -1097,9 +1106,7 @@ class Proxy:
 
     # ---- SOCKS5 ----------------------------------------------------------------------------------------------------------------------------------
     def _serve_socks5(self, conn: socket.socket) -> None:
-        version, count = recv_exact(conn, 2)
-        if version != 5:
-            raise ProtocolError("a SOCKS5 proxy was sent version byte %d" % version)
+        _version, count = recv_opening(conn, 2, 5, "SOCKS5")
         methods = recv_exact(conn, count)
         wanted = 2 if self.config.user is not None else 0
         if wanted not in methods:
