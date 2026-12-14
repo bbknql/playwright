@@ -251,6 +251,67 @@ def test_disarming_lets_a_waiting_connect_go_on(proxy, target, gate):
         client.close()
 
 
+def test_the_record_of_the_held_connect_is_written_before_its_hold_and_carries_its_mark(proxy, target, gate):
+    order: List[str] = []
+    proxy.hold_first_accepted(target.port, 0.04)
+    first = Socks5Client(proxy, order, "accepted first")
+    second = Socks5Client(proxy, order, "accepted second")
+    try:
+        first.connect(target.port)
+        assert wait_until(lambda: len(registered(proxy)) == 1, DEADLINE, pause), "the first CONNECT did not register"
+        second.connect(target.port)
+        assert gate.entered.wait(DEADLINE), "the connection accepted first was not held"
+        assert not first.replied.is_set(), "the connection accepted first answered while it was held"
+        held = [r for r in connects(proxy, target.port) if r.get("accept_no") == 1]
+        assert len(held) == 1, "the record of the held CONNECT is not in the proxy's records while the hold runs: %s" % proxy.records
+        assert held[0].get("hold_ms") == 40 and "held_ms" not in held[0], "the record of the held CONNECT, while it is held, carries the planned hold and not the measured one: %s" % held[0]
+        assert "hold_ms" not in [r for r in connects(proxy, target.port) if r.get("accept_no") == 2][0], "only the held CONNECT carries the mark"
+        gate.open.set()
+        assert first.replied.wait(DEADLINE), "the connection accepted first never answered"
+        assert wait_until(lambda: "held_ms" in held[0], DEADLINE, pause), "the measured hold was not added to the record of the held CONNECT: %s" % held[0]
+        assert held[0] is [r for r in proxy.records if r.get("accept_no") == 1][0], "the measured hold is in another record than the one the proxy kept"
+    finally:
+        first.close()
+        second.close()
+
+
+def test_the_records_of_both_connects_of_the_hold_are_waited_for_and_found_after_the_disarming(proxy, target, gate):
+    order: List[str] = []
+    proxy.hold_first_accepted(target.port, 0.04)
+    first = Socks5Client(proxy, order, "accepted first")
+    second = Socks5Client(proxy, order, "accepted second")
+    try:
+        first.connect(target.port)
+        assert wait_until(lambda: len(registered(proxy)) == 1, DEADLINE, pause), "the first CONNECT did not register"
+        second.connect(target.port)
+        assert wait_until(lambda: len(registered(proxy)) == 2, DEADLINE, pause), "the second CONNECT did not register"
+        proxy.disarm_hold()                                            # the arming ends, and the event of the arming must outlive it: the count of a visit may come after
+        assert proxy.wait_for_both_connects_recorded(), "the two records were never reported as written"
+        assert sorted(r["accept_no"] for r in connects(proxy, target.port)) == [1, 2], "the wait ended before both records were written: %s" % proxy.records
+        gate.open.set()
+    finally:
+        first.close()
+        second.close()
+
+
+def test_the_wait_for_the_records_says_false_when_only_one_connect_came(proxy, target, gate, monkeypatch):
+    monkeypatch.setattr(lab, "HOLD_GUARD_S", 0.05)       # the guard is the deadline of the failure path: a short one makes the path run
+    order: List[str] = []
+    proxy.hold_first_accepted(target.port, 0.04)
+    client = Socks5Client(proxy, order, "alone")
+    try:
+        client.connect(target.port)
+        assert client.replied.wait(DEADLINE), "a CONNECT with no partner never went on"
+        assert proxy.wait_for_both_connects_recorded() is False, "one CONNECT made the pair complete"
+    finally:
+        client.close()
+
+
+def test_the_wait_for_the_records_says_false_when_nothing_was_armed(proxy, monkeypatch):
+    monkeypatch.setattr(lab, "HOLD_GUARD_S", 0.05)
+    assert proxy.wait_for_both_connects_recorded() is False
+
+
 # ------------------------------------------------------------------------------------------------------------------------------------ the h2 site
 @pytest.fixture
 def ca(tmp_path: Path):

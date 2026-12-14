@@ -31,16 +31,19 @@ every visit, or the lab is broken and nothing is said about ours (``BrokenContro
 
 The SOCKS5 hold. A visit behind a SOCKS5 proxy must make at least two tunnels to the site (the second is the connection the channel opens speculatively while it waits for the HTTPS record). The lab proxy
 holds the connection it accepted FIRST by ``HOLD_MS`` before its SOCKS5 reply, bound to an event: the hold begins when the second CONNECT to the site has arrived (``LabProxy.hold_first_accepted``, armed
-for one visit and disarmed after it), so the case is the same on a machine of any speed. The hold is the stimulus of the lab (a connection that is slow on purpose); a visit whose record does not
+for one visit and disarmed after it), so the case is the same on a machine of any speed. The record of the held CONNECT is written before its hold and carries ``hold_ms`` from then on, and the
+records of the visit are counted only after the event that both CONNECTs of the hold are recorded (``wait_for_both_connects_recorded``, bound by a guard): the fetch often ends on the other tunnel
+before the held CONNECT has woken up, and a count made at that moment would miss it. The hold is the stimulus of the lab (a connection that is slow on purpose); a visit whose record does not
 have exactly one held CONNECT, or has fewer than two tunnels, ran another case and is a lab failure, never a pass.
 
 Every visit fetches ``https://<a new random label>.<zone>:<port>/`` from a lab server whose certificate the profile trusts through the lab CA, so no name was ever resolved
 before by that browser, and the name is a new one in the FakeDoh's zone for every visit.
 
 A fetch on a connection already used. A second test starts two fetches of the same new name in one task, to an h2 site of the lab with one certificate per name (so no connection of an earlier name
-can be coalesced onto the new one) whose second connection waits for the answer of the first. The fetch that came second on a connection that had already carried a stream finds the name resolved and the
-connection open. What retail reads for it is the reference, and retail must never read DNS time with no connect there (else the control is broken); ours must show the same zero and non-zero pattern
-of ``dns`` and ``connect`` as retail's pair at the same index, and the other fetch of the pair puts the delay in its DNS phase on both.
+can be coalesced onto the new one) whose second connection waits for the answer of the first. The fetch that came second on a connection that had already carried a stream (``used``) finds the name
+resolved and the connection open; the other fetch of the pair (``other``) is the one that opened the connection. Two rules, nothing else: (1) the control: on the fetch of the used connection retail must never
+read ``dns > 0`` with ``connect == 0`` (else the lab is broken, ``BrokenControl``); (2) the verdict on ours: pair by pair (same index), on both fetches and for both ``dns`` and ``connect``, ours has the same
+zero and non-zero pattern as retail (``(ours > 0) == (retail > 0)``). No value is asked of retail that retail was not measured to read.
 """
 from __future__ import annotations
 
@@ -100,7 +103,8 @@ def _hermetic_session(monkeypatch):
 # ------------------------------------------------------------------------------------------------------- what an arm reads
 def _visits(lab: Lab, evaluate: Any, pause: Any, proxy: Optional[lab_of.LabProxy] = None, hold: bool = False) -> List[Dict[str, Any]]:
     """``VISITS`` fetches of new names in the one browser; a fetch that fails is a failure of the lab, with what the page said and what the proxy recorded. With ``hold`` the proxy holds the
-    connection it accepted first of the two that ask for the site, during that visit only."""
+    connection it accepted first of the two that ask for the site, during that visit only; the records of the proxy are counted after the event that both CONNECTs of the hold are recorded
+    (``wait_for_both_connects_recorded``, bound by its guard), never at the moment the page says the fetch ended: the fetch often ends on the other tunnel before the held CONNECT has woken up."""
     out = []
     for _ in range(VISITS):
         first_record = len(proxy.records) if proxy is not None else 0
@@ -108,6 +112,8 @@ def _visits(lab: Lab, evaluate: Any, pause: Any, proxy: Optional[lab_of.LabProxy
             proxy.hold_first_accepted(lab.site_port, HOLD_MS / 1000)
         try:
             reading = visit(lab, evaluate, pause, proxy=proxy)
+            if hold:
+                proxy.wait_for_both_connects_recorded()        # False (the guard ended) leaves fewer than two tunnels in the count below: a lab failure there, with what the proxy found
         finally:
             if hold:
                 proxy.disarm_hold()
@@ -116,7 +122,7 @@ def _visits(lab: Lab, evaluate: Any, pause: Any, proxy: Optional[lab_of.LabProxy
         tunnels = [r for r in (proxy.records[first_record:] if proxy is not None else []) if r.get("command") == "CONNECT" and r.get("port") == lab.site_port and r.get("outcome") == dsp.OK]
         out.append(dict(reading["timing"], url=reading["url"], tunnels=reading["tunnels"], connections=reading["connections"], hold=hold,
                         question="_%d._https.%s" % (lab.site_port, lab_of.host_of(reading["url"])), asked=lab_of.asked_the_https_record(lab, reading["url"]),
-                        held=[r["held_ms"] for r in tunnels if "held_ms" in r], alone=[r for r in tunnels if r.get("hold") == "alone"]))
+                        held=[r for r in tunnels if "hold_ms" in r], alone=[r for r in tunnels if r.get("hold") == "alone"]))
     return out
 
 
@@ -131,7 +137,11 @@ def _case(visit_: Dict[str, Any]) -> str:
     if visit_["tunnels"] < 1:
         return "no tunnel of its own"
     case = "a new tunnel on a new connection to the proxy" if visit_["connections"] >= 1 else "a new tunnel on the connection to the proxy that was open"
-    return "%d tunnels, %s%s" % (visit_["tunnels"], case, ", one held %.0f ms" % visit_["held"][0] if visit_["held"] else "")
+    held = ""
+    if visit_["held"]:
+        record = visit_["held"][0]
+        held = ", one held (planned %.0f ms%s)" % (record["hold_ms"], ", measured %.0f ms" % record["held_ms"] if "held_ms" in record else "")
+    return "%d tunnels, %s%s" % (visit_["tunnels"], case, held)
 
 
 def _why(visit_: Dict[str, Any]) -> List[str]:
@@ -155,7 +165,7 @@ def _missing(visit_: Dict[str, Any]) -> List[str]:
         if visit_["tunnels"] < 2:
             missing.append("the proxy served %d tunnel(s) to the site, the hold needs at least 2" % visit_["tunnels"])
         if len(visit_["held"]) != 1:
-            missing.append("%d CONNECT(s) of the visit carry held_ms, exactly 1 is needed%s" % (len(visit_["held"]), " (the proxy found no partner for %d of them in the guard)" % len(visit_["alone"]) if visit_["alone"] else ""))
+            missing.append("%d CONNECT(s) of the visit carry hold_ms (the mark of the held one, written before its hold), exactly 1 is needed%s" % (len(visit_["held"]), " (the proxy found no partner for %d of them in the guard)" % len(visit_["alone"]) if visit_["alone"] else ""))
     return missing
 
 
@@ -270,11 +280,11 @@ def retail_pairs(lab):
 
 @pytest.mark.parametrize("kind", ("http", "https"))
 def test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy(kind, lab, retail_pairs, trust_model, engine_at_least, tmp_path):
-    """Of two fetches of one new name started in one task, the one that goes out on a connection that already carried the other reads on ours the pattern of ``dns`` and ``connect`` that it reads on retail.
+    """Of two fetches of one new name started in one task, ours reads on each the zero and non-zero pattern of ``dns`` and ``connect`` that retail reads on the fetch of the same index of the pair.
 
-    The name is resolved and the connection is open when that fetch starts: on retail it must not show DNS time with no connect, and the other fetch must put the delay in its DNS phase (control,
-    ``BrokenControl`` otherwise). Behind a ``kind`` proxy ours must have the same zero and non-zero pattern of ``dns`` and of ``connect`` as retail's pair at the same index, and the other fetch (the
-    one that opened the connection) must put the delay in the DNS phase (``dns >= DELAY_MS - 1``), as retail's does. The h2 site gives every name its own certificate, so no name can be coalesced onto an earlier connection, and holds every connection after the first
+    Two rules. The control (``BrokenControl`` otherwise): on the fetch that goes out on a connection that already carried the other (``used``), retail must never read ``dns > 0`` with ``connect == 0``.
+    The verdict: behind a ``kind`` proxy, pair by pair (the pairs of ours and of retail with the same index), on both fetches (``used`` and ``other``) and for both ``dns`` and ``connect``,
+    ``(ours > 0) == (retail > 0)``. The h2 site gives every name its own certificate, so no name can be coalesced onto an earlier connection, and holds every connection after the first
     of a pair until the first has answered. A pair in which the site did not record exactly one fetch on a used connection is a failure of the lab."""
     engine_at_least("firefox-74")
     broken = []
@@ -284,10 +294,8 @@ def test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy(k
         else:
             if pair["used"]["dns"] > 0 and pair["used"]["connect"] == 0:
                 broken.append("pair %d: the fetch on the used connection shows dns %.1f ms with no connect" % (number + 1, pair["used"]["dns"]))
-            if pair["other"]["dns"] < DELAY_MS - 1:
-                broken.append("pair %d: the other fetch shows dns %.1f ms < %d ms, the delay is not in its DNS phase" % (number + 1, pair["other"]["dns"], DELAY_MS - 1))
     if broken:
-        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly, reads DNS time with no connect on a fetch on a connection already used, or no delay in the DNS phase of the other fetch (or the lab did not see the case): %s%s"
+        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly, reads DNS time with no connect on a fetch on a connection already used (or the lab did not see the case): %s%s"
                             % (" | ".join(broken), _pairs_report("retail", retail_pairs)))
     with ours_page(lab, kind, trust_model, tmp_path) as (evaluate, pause, _proxy):
         ours = _pairs(lab, evaluate, pause)
@@ -298,11 +306,10 @@ def test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy(k
         pytest.fail("LAB FAILURE, no finding about ours: %s%s" % (" | ".join(lab_failures), report), pytrace=False)
     findings = []
     for number, (theirs, mine) in enumerate(zip(retail_pairs, ours)):
-        for key in ("dns", "connect"):
-            if (mine["used"][key] > 0) != (theirs["used"][key] > 0):
-                findings.append("pair %d: the fetch on the used connection reads %s %.1f ms, retail's reads %.1f ms (%s on retail)"
-                                % (number + 1, key, mine["used"][key], theirs["used"][key], "non-zero" if theirs["used"][key] > 0 else "zero"))
-        if mine["other"]["dns"] < DELAY_MS - 1:
-            findings.append("pair %d: the other fetch reads dns %.1f ms < %d ms: the time of the resolution is not in its DNS phase" % (number + 1, mine["other"]["dns"], DELAY_MS - 1))
-    assert not findings, ("a fetch on a connection already used behind the %s proxy does not read what it reads on retail (the zero or non-zero pattern of dns and of connect of the fetch on the used connection, "
-                          "dns >= %d ms for the other fetch): %s%s" % (kind, DELAY_MS - 1, "; ".join(findings), report))
+        for fetch in ("used", "other"):
+            for key in ("dns", "connect"):
+                if (mine[fetch][key] > 0) != (theirs[fetch][key] > 0):
+                    findings.append("pair %d: the %s fetch reads %s %.1f ms (%s), retail's reads %s %.1f ms (%s)"
+                                    % (number + 1, fetch, key, mine[fetch][key], "non-zero" if mine[fetch][key] > 0 else "zero", key, theirs[fetch][key], "non-zero" if theirs[fetch][key] > 0 else "zero"))
+    assert not findings, ("a fetch behind the %s proxy does not read what retail reads: pair by pair, on the fetch of the used connection and on the other fetch, ours must have the same zero or non-zero pattern as retail "
+                          "for dns and for connect: %s%s" % (kind, "; ".join(findings), report))

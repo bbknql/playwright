@@ -86,12 +86,15 @@ RETAIL_PREFS = {
 
 
 class _Hold:
-    """The state of one arming of :meth:`LabProxy.hold_first_accepted`: the accept numbers of the CONNECTs registered so far (at most two), and whether the arming ended without a second one."""
+    """The state of one arming of :meth:`LabProxy.hold_first_accepted`: the accept numbers of the CONNECTs registered so far (at most two), whether the arming ended without a second one, and ``recorded``,
+    the event that is set when the records of both CONNECTs of the pair are written (``written`` counts them)."""
 
     def __init__(self, port: int, hold_s: float) -> None:
         self.port, self.hold_s = port, hold_s
         self.registered: List[Optional[int]] = []
         self.closed = False
+        self.written = 0
+        self.recorded = threading.Event()
 
 
 class LabProxy(dsp.Proxy):
@@ -110,6 +113,7 @@ class LabProxy(dsp.Proxy):
 
         def both(record: Dict[str, Any]) -> None:
             self.records.append(record)
+            self._local.record = record     # the thread that wrote a record finds it again (the held CONNECT adds its ``held_ms`` to it)
             if shared is not None:
                 shared(record)
 
@@ -126,13 +130,16 @@ class LabProxy(dsp.Proxy):
         self._accept_count = 0
         self._hold_cv = threading.Condition()
         self._hold: Optional[_Hold] = None
+        #: The latest arming, kept after ``disarm_hold`` so that the count of its visit can still wait for the records of its pair.
+        self._last_hold: Optional[_Hold] = None
 
     def hold_first_accepted(self, port: int, hold_s: float) -> None:
         """From now on, of the first two successful CONNECTs to ``port`` the one of the connection accepted FIRST is held ``hold_s`` seconds before its reply, and only when the second one has
-        arrived (the event the hold is bound to): the first of the two to register waits for the other, at most :data:`HOLD_GUARD_S`. The record of the held CONNECT carries ``held_ms``; the records of the two
-        carry ``accept_no``, and the one that found no partner in the guard says ``hold="alone"`` and is not held. Later CONNECTs of the arming pass untouched. ``disarm_hold`` ends it."""
+        arrived (the event the hold is bound to): the first of the two to register waits for the other, at most :data:`HOLD_GUARD_S`. The record of the held CONNECT is written BEFORE its hold and carries
+        ``hold_ms`` (the planned hold) from then on, and ``held_ms`` (the measured one) once the hold ended; the records of the two carry ``accept_no``, and the one that found no partner in the guard says ``hold="alone"``
+        and is not held. Later CONNECTs of the arming pass untouched. ``wait_for_both_connects_recorded`` says when the records of the two are written; ``disarm_hold`` ends the arming."""
         with self._hold_cv:
-            self._hold = _Hold(port, hold_s)
+            self._hold = self._last_hold = _Hold(port, hold_s)
 
     def disarm_hold(self) -> None:
         """End the hold (a CONNECT that waits for its partner goes on, with ``hold="disarmed"``)."""
@@ -151,33 +158,51 @@ class LabProxy(dsp.Proxy):
         """The hold itself: the stimulus of the lab (a connection that is slow on purpose)."""
         time.sleep(seconds)
 
-    def _hold_here(self, port: int) -> Dict[str, Any]:
-        """What a successful CONNECT to ``port`` adds to its record, and the wait of its thread: see :meth:`hold_first_accepted`."""
+    def _hold_here(self, port: int) -> Tuple[Dict[str, Any], Optional[_Hold], Optional[float]]:
+        """What a successful CONNECT to ``port`` adds to its record, the arming it is one of the pair of (None when it is not part of one), and the seconds its thread must hold after its record is written
+        (None when it is not the held one): see :meth:`hold_first_accepted`. The wait of the first to register for its partner is here."""
         number = getattr(self._local, "number", None)
         with self._hold_cv:
             hold = self._hold
             if hold is None or hold.port != port or hold.closed or len(hold.registered) >= 2:
-                return {}
+                return {}, None, None
             hold.registered.append(number)
             if len(hold.registered) == 1:
                 self._hold_cv.wait_for(lambda: len(hold.registered) >= 2 or self._hold is not hold, HOLD_GUARD_S)
                 if len(hold.registered) < 2:
                     hold.closed = True
-                    return {"accept_no": number, "hold": "alone" if self._hold is hold else "disarmed"}
+                    return {"accept_no": number, "hold": "alone" if self._hold is hold else "disarmed"}, None, None
             else:
                 self._hold_cv.notify_all()
             held, seconds = min(hold.registered), hold.hold_s
-        extra: Dict[str, Any] = {"accept_no": number}
         if number == held:
-            began = time.perf_counter()
-            self._hold_for(seconds)
-            extra["held_ms"] = (time.perf_counter() - began) * 1000
-        return extra
+            return {"accept_no": number, "hold_ms": seconds * 1000}, hold, seconds
+        return {"accept_no": number}, hold, None
 
     def _record_dial(self, command: str, dial: dsp.Dial, port: int, atyp: Optional[int] = None, **extra: Any) -> None:
+        """The record is written first (before the reply of a SOCKS5 CONNECT, which this runs ahead of), then the hold of the held CONNECT: a count of the proxy's records that is made while the hold runs already
+        sees it, with ``hold_ms``, and the measured ``held_ms`` is added to that record when the hold ends."""
+        hold: Optional[_Hold] = None
+        seconds: Optional[float] = None
         if command == "CONNECT" and dial.outcome == dsp.OK:
-            extra.update(self._hold_here(port))
+            more, hold, seconds = self._hold_here(port)
+            extra.update(more)
         super()._record_dial(command, dial, port, atyp, **extra)
+        if hold is not None:
+            with self._hold_cv:
+                hold.written += 1
+                if hold.written >= 2:
+                    hold.recorded.set()
+        if seconds is not None:
+            began = time.perf_counter()
+            self._hold_for(seconds)
+            self._local.record["held_ms"] = (time.perf_counter() - began) * 1000
+
+    def wait_for_both_connects_recorded(self) -> bool:
+        """Wait, at most :data:`HOLD_GUARD_S`, for the event that the records of both CONNECTs of the latest arming are written (the held one writes its record before its hold, but only after the second CONNECT has
+        registered, and it races with the end of the fetch on the other tunnel). True when it happened; False when it did not (the arming found no second CONNECT, or none was armed). Works after ``disarm_hold``."""
+        hold = self._last_hold
+        return hold is not None and hold.recorded.wait(HOLD_GUARD_S)
 
     def arm(self, port: int, times: int = 1) -> None:
         """From now on the next ``times`` CONNECTs to ``port`` are refused, and every later one is served."""
