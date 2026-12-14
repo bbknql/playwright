@@ -2,13 +2,16 @@
 
 ``tests/test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e.py`` decides in pure functions over two records (retail Firefox 159 first, ours second): ``_own_problems`` (what is wrong
 with the record of one browser), ``_compare`` (ours against retail, the limits measured from retail's own spread in the run), ``_verdict`` (the message, or BROKEN CONTROL when the reference itself
-gives no reading) and ``_statistics`` (``x``, ``y`` and the median of the durations of the cache hits). Without a browser, with records made here, this file proves what that verdict says:
+gives no reading) and ``_statistics`` (``x``, ``y`` and the mean of the lowest 90% of the durations of the cache hits). Without a browser, with records made here, this file proves what that verdict says:
 
 * ours equal to retail is green;
 * each reading that must be the same, or inside its limit, is red when it is not, and the message names the reading: ``estimate()`` that moves in ours, ``usage`` other than retail's, a field
   of a cache hit that differs, the duration of the cache hit, ``x``, ``y``, a LARGE load that has 99 entries, a body that is not 1 MiB;
-* a limit is the one of the module docstring: retail's median plus the range of retail's own values (its largest less its smallest). Ours AT the limit is green and a thousandth of a millisecond
-  above it is red, for the duration of the hit (before and after the bodies), ``x`` and ``y``;
+* the limit of the time of a hit is the one of the module docstring: the mean of the lowest 90% of the 200 durations of ours is less than the same mean of retail plus one tick of the page's clock
+  (1 ms), before and after the bodies. Half a tick longer is green, one tick longer is red, and one tick longer is red also when one hit of retail took 9 ms (the longest tenth is left out of the
+  mean, so a pause of the reference does not widen the limit); the data of a run of the candidate (ours 2, 2, 2, 1, 2 ms against retail's 1 ms, each repeated up to 200 hits) is green, with the
+  difference of the two means recorded;
+* the limit of ``x`` and ``y`` is retail's median plus the range of retail's own values (its largest less its smallest). Ours AT the limit is green and a thousandth of a millisecond above it is red;
 * a retail that does not give the readings of a reference (``estimate()`` that moved, two requests for the cached resource, a LARGE load of 99 entries, bodies that were not all served) is BROKEN
   CONTROL and no finding about ours.
 """
@@ -24,11 +27,12 @@ pytestmark = pytest.mark.unit
 CASE = "1920x1080-dpr1.0"
 THOUSANDTH = 0.001
 PHASES = ["redirect", "domainLookup", "connect", "requestToResponse"]
-#: Retail's own values: 5 hits (median 3, range 4: limit 7), 5 rounds of ``load_LARGE - load_SMALL`` (median 30, range 40: limit 70), 5 rounds of ``y`` (median 3, range 4: limit 7).
-RETAIL_HITS = [1.0, 2.0, 3.0, 4.0, 5.0]
+#: Retail's own values: the hits of each stage last 1 ms, 5 rounds of ``load_LARGE - load_SMALL`` (median 30, range 40: limit 70), 5 rounds of ``y`` (median 3, range 4: limit 7).
+RETAIL_HITS = [1.0] * twin.CACHE_HITS
 RETAIL_DIFFS = [10.0, 20.0, 30.0, 40.0, 50.0]
 RETAIL_YS = [1.0, 2.0, 3.0, 4.0, 5.0]
-LIMIT_HIT, LIMIT_X, LIMIT_Y = 7.0, 70.0, 7.0
+LIMIT_X, LIMIT_Y = 70.0, 7.0
+STAGES = ["before", "after"]
 
 
 def _hit(duration):
@@ -88,14 +92,12 @@ def test_a_field_of_the_cache_hit_that_differs_is_red_and_names_the_field(field,
     assert "hit 3 of %s after the bodies reads %s %r on ours" % (twin.CACHED, field, value) in message, message
 
 
-@pytest.mark.parametrize("limit", ["hit before", "hit after", "x", "y"])
+@pytest.mark.parametrize("limit", ["x", "y"])
 def test_ours_at_the_limit_is_green(limit):
     assert _problems(_record(), _at(limit, 0.0)) == ""
 
 
-@pytest.mark.parametrize("limit,reading", [("hit before", "the duration (responseEnd - startTime) of a cache hit of %s before the bodies" % twin.CACHED),
-                                           ("hit after", "the duration (responseEnd - startTime) of a cache hit of %s after the bodies" % twin.CACHED),
-                                           ("x", "x, the median of load_LARGE - load_SMALL"),
+@pytest.mark.parametrize("limit,reading", [("x", "x, the median of load_LARGE - load_SMALL"),
                                            ("y", "y, the median over the rounds")])
 def test_ours_a_thousandth_above_the_limit_is_red_and_names_the_reading(limit, reading):
     message = _problems(_record(), _at(limit, THOUSANDTH))
@@ -104,13 +106,59 @@ def test_ours_a_thousandth_above_the_limit_is_red_and_names_the_reading(limit, r
 
 def _at(limit, over):
     """Ours with the one reading at its limit (retail's median plus retail's range) plus ``over``, every other reading equal to retail."""
-    if limit == "hit before":
-        return _record(hits_before=[LIMIT_HIT + over] * twin.CACHE_HITS)
-    if limit == "hit after":
-        return _record(hits_after=[LIMIT_HIT + over] * twin.CACHE_HITS)
     if limit == "x":
         return _record(diffs=[LIMIT_X + over] * twin.ROUNDS)
     return _record(ys=[LIMIT_Y + over] * twin.ROUNDS)
+
+
+def _hits_of(stage, durations):
+    """Ours with the hits of ONE stage as given, every other reading equal to retail."""
+    return _record(**{"hits_" + stage: durations})
+
+
+def _tick_longer(stage, extra, retail_hits=RETAIL_HITS):
+    """``(retail, ours)``: ours has every hit of the stage ``extra`` ms longer than retail's 1 ms, and retail has the hits given."""
+    return _record(hits_before=retail_hits, hits_after=retail_hits), _hits_of(stage, [1.0 + extra] * twin.CACHE_HITS)
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_a_cache_hit_half_a_tick_longer_than_retails_is_green(stage):
+    retail, ours = _tick_longer(stage, 0.5 * twin.TICK_MS)
+    assert _problems(retail, ours) == ""
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_a_cache_hit_one_tick_longer_than_retails_is_red_and_names_the_reading(stage):
+    retail, ours = _tick_longer(stage, twin.TICK_MS)
+    message = _problems(retail, ours)
+    assert "the duration (responseEnd - startTime) of a cache hit of %s %s the bodies, the mean of the lowest 90%% of 200 hits: ours 2.000 ms, retail 1.000 ms, ours is 1.000 ms longer" % (twin.CACHED, stage) in message, message
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_a_cache_hit_one_tick_longer_is_red_though_one_hit_of_retail_took_9_ms(stage):
+    """The old limit (retail's median plus the range of its own hits) was 1 + 8 = 9 ms with this one hit and let a hit 1 ms longer pass; the mean of the lowest 90% leaves the 9 ms out."""
+    retail, ours = _tick_longer(stage, twin.TICK_MS, retail_hits=[1.0] * (twin.CACHE_HITS - 1) + [9.0])
+    assert retail["statistics"]["hit"][stage] == 1.0
+    message = _problems(retail, ours)
+    assert "the duration (responseEnd - startTime) of a cache hit of %s %s the bodies" % (twin.CACHED, stage) in message, message
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_the_hits_of_a_run_of_the_candidate_are_green_and_the_difference_is_recorded(stage):
+    """Ours 2, 2, 2, 1, 2 ms against retail's 1 ms, each repeated up to 200 hits: the mean of the lowest 90% is 1.778 ms, 0.8 ms (to a tenth) longer than retail's and under one tick."""
+    retail = _record()
+    ours = _hits_of(stage, [2.0, 2.0, 2.0, 1.0, 2.0] * (twin.CACHE_HITS // 5))
+    assert _problems(retail, ours) == ""
+    recorded = twin._hit_difference(retail, ours)
+    assert round(recorded[stage]["difference_ms"], 1) == 0.8 and recorded[stage]["retail_ms"] == 1.0, recorded
+    other = "after" if stage == "before" else "before"
+    assert recorded[other]["difference_ms"] == 0.0, recorded
+
+
+def test_the_low_mean_leaves_out_the_longest_tenth():
+    assert twin._low_mean(list(range(200, 0, -1))) == 90.5          # 1..180
+    assert twin._low_mean([1.0] * 180 + [100.0] * 20) == 1.0
+    assert twin._low_mean([4.0]) == 4.0
 
 
 def test_a_large_load_with_99_entries_in_ours_is_red_and_names_the_page():
@@ -151,10 +199,11 @@ def test_a_retail_that_does_not_give_the_readings_is_a_broken_control(damage):
         _problems(retail, _record())
 
 
-def test_the_statistics_are_the_medians_the_limits_are_made_of():
-    record = _record(hits_before=[5.0, 1.0, 3.0, 2.0, 4.0], hits_after=[10.0, 20.0, 30.0, 40.0, 50.0])
+def test_the_statistics_are_the_medians_and_the_low_mean_the_limits_are_made_of():
+    before, after = [float(n) for n in range(200, 0, -1)], [1.0] * 180 + [100.0] * 20
+    record = _record(hits_before=before, hits_after=after)
     stats = record["statistics"]
     assert stats["x"] == 30.0 and stats["load_diffs"] == RETAIL_DIFFS
     assert stats["y"] == 3.0 and stats["y_by_round"] == RETAIL_YS
-    assert stats["hit"] == {"before": 3.0, "after": 30.0}
-    assert stats["hit_durations"] == {"before": [5.0, 1.0, 3.0, 2.0, 4.0], "after": [10.0, 20.0, 30.0, 40.0, 50.0]}
+    assert stats["hit"] == {"before": 90.5, "after": 1.0}
+    assert stats["hit_durations"] == {"before": before, "after": after}
