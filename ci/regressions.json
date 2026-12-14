@@ -541,10 +541,10 @@
  {
   "test": "tests/test_a_refused_first_doh_connect_is_retried_e2e.py::test_a_refused_first_doh_connect_is_retried[http]",
   "os": [
-   "linux",
-   "windows"
+   "linux"
   ],
-  "defect": "behind an HTTP proxy of the page's context that answered 502 to the first CONNECT to the DoH server and accepted the next, the A request of the lookup failed and the AAAA check that followed closed last with its channel in order; the engine decided the retry by the channel of that last request, did not retry, and the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49256087772, on Linux and Windows",
+  "why_os": "red on the old engine on Linux only: with the engine of candidate 49256087772 the test failed on Linux (job 151569992946) and passed on Windows (job 151569992820), so no red on the old code is measured on Windows",
+  "defect": "behind an HTTP proxy of the page's context that answered 502 to the first CONNECT to the DoH server and accepted the next, the A request of the lookup failed and the AAAA check that followed closed last with its channel in order; the engine decided the retry by the channel of that last request, did not retry, and the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49256087772, on Linux (job 151569992946)",
   "fix": "oss-invisible/firefox_antidetect_patch@1152c1c678174be52f76b161e6c19d9c511e1ceb",
   "pr": "oss-invisible/firefox_antidetect_patch#119",
   "added": "2026-12-14"
@@ -552,10 +552,10 @@
  {
   "test": "tests/test_a_refused_first_doh_connect_is_retried_e2e.py::test_a_refused_first_doh_connect_is_retried[https]",
   "os": [
-   "linux",
-   "windows"
+   "linux"
   ],
-  "defect": "behind an HTTPS proxy of the page's context that answered 502 to the first CONNECT to the DoH server and accepted the next, the A request of the lookup failed and the AAAA check that followed closed last with its channel in order; the engine decided the retry by the channel of that last request, did not retry, and the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49256087772, on Linux and Windows",
+  "why_os": "red on the old engine on Linux only: with the engine of candidate 49256087772 the test failed on Linux (job 151569992946) and passed on Windows (job 151569992820), so no red on the old code is measured on Windows",
+  "defect": "behind an HTTPS proxy of the page's context that answered 502 to the first CONNECT to the DoH server and accepted the next, the A request of the lookup failed and the AAAA check that followed closed last with its channel in order; the engine decided the retry by the channel of that last request, did not retry, and the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49256087772, on Linux (job 151569992946)",
   "fix": "oss-invisible/firefox_antidetect_patch@1152c1c678174be52f76b161e6c19d9c511e1ceb",
   "pr": "oss-invisible/firefox_antidetect_patch#119",
   "added": "2026-12-14"
@@ -596,9 +596,9 @@
  {
   "test": "tests/test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py::test_connections_are_split_by_top_level_site_behind_a_proxy[http]",
   "os": [
-   "linux",
    "windows"
   ],
+  "why_os": "red on the old core measured on Windows only: with the engine of candidate 49256087772 and core 74.88.0, run on a Windows machine, the second top-level site came on the first one's connection in 3 of 3 rounds; no run of the old core on Linux was read",
   "defect": "behind an HTTP proxy the connection took the origin attributes of the regular principal (the core left privacy.partition.network_state.connection_with_proxy false), so a fetch from a second top-level site came on the connection the first top-level site opened and read connect 0 ms in 3 of 3 rounds, where retail Firefox 159 connected directly opens a connection per top-level site and the second fetch reads connect 43 to 45 ms; engine of candidate 49256087772 with core 74.88.0, on Windows",
   "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
   "pr": "oss-invisible/core#407",
@@ -607,9 +607,9 @@
  {
   "test": "tests/test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py::test_connections_are_split_by_top_level_site_behind_a_proxy[https]",
   "os": [
-   "linux",
    "windows"
   ],
+  "why_os": "red on the old core measured on Windows only: with the engine of candidate 49256087772 and core 74.88.0, run on a Windows machine, the second top-level site came on the first one's connection in 3 of 3 rounds; no run of the old core on Linux was read",
   "defect": "behind an HTTPS proxy the connection took the origin attributes of the regular principal (the core left privacy.partition.network_state.connection_with_proxy false), so a fetch from a second top-level site came on the connection the first top-level site opened and read connect 0 ms in 3 of 3 rounds, where retail Firefox 159 connected directly opens a connection per top-level site and the second fetch reads connect 43 to 45 ms; engine of candidate 49256087772 with core 74.88.0, on Windows",
   "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
   "pr": "oss-invisible/core#407",
@@ -618,9 +618,9 @@
  {
   "test": "tests/test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py::test_connections_are_split_by_top_level_site_behind_a_proxy[socks5]",
   "os": [
-   "linux",
    "windows"
   ],
+  "why_os": "red on the old core measured on Windows only: with the engine of candidate 49256087772 and core 74.88.0, run on a Windows machine, the second top-level site came on the first one's connection in 3 of 3 rounds; no run of the old core on Linux was read",
   "defect": "behind a SOCKS5 proxy the connection took the origin attributes of the regular principal (the core left privacy.partition.network_state.connection_with_proxy false), so a fetch from a second top-level site came on the connection the first top-level site opened and read connect 0 ms in 3 of 3 rounds, where retail Firefox 159 connected directly opens a connection per top-level site and the second fetch reads connect 43 to 45 ms; engine of candidate 49256087772 with core 74.88.0, on Windows",
   "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
   "pr": "oss-invisible/core#407",
@@ -640,9 +640,9 @@
  {
   "test": "tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py::test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy[http]",
   "os": [
-   "linux",
    "windows"
   ],
+  "why_os": "red on the old core measured on Windows only: with the engine of candidate 49365381568 and core 74.88.0 before the fix, run on a Windows machine, nothing was asked for the links in 3 of 3 rounds; no run of the old core on Linux was read",
   "defect": "behind an HTTP proxy the core left network.dns.disablePrefetch true and network.dns.prefetch_via_proxy false, so the DNS service refused every speculative lookup and nothing was asked for the links of a page (an http link, an https link, a <link rel=dns-prefetch>) in 3 of 3 rounds, where retail Firefox 159 connected directly asks A, AAAA and HTTPS for each; engine of candidate 49365381568 with core 74.88.0 before the fix, on Windows",
   "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
   "pr": "oss-invisible/core#407",
@@ -651,9 +651,9 @@
  {
   "test": "tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py::test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy[https]",
   "os": [
-   "linux",
    "windows"
   ],
+  "why_os": "red on the old core measured on Windows only: with the engine of candidate 49365381568 and core 74.88.0 before the fix, run on a Windows machine, nothing was asked for the links in 3 of 3 rounds; no run of the old core on Linux was read",
   "defect": "behind an HTTPS proxy the core left network.dns.disablePrefetch true and network.dns.prefetch_via_proxy false, so the DNS service refused every speculative lookup and nothing was asked for the links of a page (an http link, an https link, a <link rel=dns-prefetch>) in 3 of 3 rounds, where retail Firefox 159 connected directly asks A, AAAA and HTTPS for each; engine of candidate 49365381568 with core 74.88.0 before the fix, on Windows",
   "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
   "pr": "oss-invisible/core#407",
@@ -662,9 +662,9 @@
  {
   "test": "tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py::test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy[socks5]",
   "os": [
-   "linux",
    "windows"
   ],
+  "why_os": "red on the old core measured on Windows only: with the engine of candidate 49365381568 and core 74.88.0 before the fix, run on a Windows machine, nothing was asked for the links in 3 of 3 rounds; no run of the old core on Linux was read",
   "defect": "behind a SOCKS5 proxy the core left network.dns.disablePrefetch true and network.dns.prefetch_via_proxy false, so the DNS service refused every speculative lookup and nothing was asked for the links of a page (an http link, an https link, a <link rel=dns-prefetch>) in 3 of 3 rounds, where retail Firefox 159 connected directly asks A, AAAA and HTTPS for each; engine of candidate 49365381568 with core 74.88.0 before the fix, on Windows",
   "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
   "pr": "oss-invisible/core#407",
