@@ -2377,3 +2377,165 @@ def test_the_oracle_lists_datareporting_of_the_profile_of_the_session_and_never_
     assert seen == [tmp_path]
     monkeypatch.setattr(ab.crash, "save_datareporting", lambda profile: 1 / 0)
     ab.save_datareporting(Session(), 11, "main")           # a failure of the evidence is not a failure of the launch
+
+
+# ------------------------------------------------------------------------------------------------------------ the HTTPS question of a prefetch
+# The candidate (core#407) asks the HTTPS record too: ``_<port>._https.<name>`` for the prefetch of a channel and the name itself for the links of a page. The A/B of the run 151965357753
+# (Linux) and 151965357636 (Windows) was red on 30 leaves of ``seeds/*/journey/dns``: the port of the lab inside the name is drawn at every run, and which of the address and the HTTPS question
+# of a lookup arrives first is a race of the resolver.
+HTTPS_ENTRY = {"id": "the-https-record-is-asked-as-retail-asks-it", "os": ["linux", "windows"], "candidate_https_questions": ["journey-a.test", "journey-o.test"],
+               "reason": "the candidate asks the HTTPS record as retail does", "source": "oss-invisible/core#407; tests/test_x_e2e.py::test_x"}
+PUBLISHED_DNS = {"order": ["journey-a.test", "journey-o.test"], "types": {"journey-a.test": [1], "journey-o.test": [1]}}
+CANDIDATE_DNS = {"order": ["journey-a.test", "journey-o.test"],
+                 "types": {"_A._https.journey-a.test": [65], "_O._https.journey-o.test": [65], "journey-a.test": [1, 65], "journey-o.test": [1, 65]}}
+
+
+def _journey_dns(port_a, port_o, questions):
+    """What ``journey_data`` writes for the DNS questions of one run whose A and O servers have these ports: ``questions`` is ``(name, type)`` and ``{A}``, ``{O}`` in a name are the ports."""
+    from types import SimpleNamespace
+
+    rec = ab.Recorder()
+    asked: list = []
+    rec.attach("doh", asked)
+    rec.set_phase("journey.01")
+    for name, qtype in questions:
+        asked.append(SimpleNamespace(name=name.format(A=port_a, O=port_o), qtype=qtype, via="lab"))
+    return ab.journey_data(SimpleNamespace(rec=rec, norm=ab.Normalizer({port_a: "A", port_o: "O"})))["dns"]
+
+
+def test_the_port_of_the_lab_in_the_name_of_an_https_question_is_its_role_and_a_port_with_no_role_stays_visible():
+    questions = [("journey-a.test", 1), ("_{A}._https.journey-a.test", 65), ("journey-a.test", 65), ("journey-o.test", 1), ("_{O}._https.journey-o.test", 65), ("journey-o.test", 65)]
+    first, second = _journey_dns(42943, 34751, questions), _journey_dns(40631, 33247, questions)
+    assert first == second, "two runs of one engine draw other ports and write one summary"
+    assert first["types"] == {"_A._https.journey-a.test": [65], "_O._https.journey-o.test": [65], "journey-a.test": [1, 65], "journey-o.test": [1, 65]}
+    assert first["order"] == ["journey-a.test", "journey-o.test"]
+    unknown = _journey_dns(42943, 34751, [("journey-a.test", 1), ("_9999._https.journey-a.test", 65)])
+    assert "_9999._https.journey-a.test" in unknown["types"], "a port that is no server of the lab is not hidden"
+    norm = ab.Normalizer({42943: "A"})
+    assert norm.text("_42943._https.journey-a.test") == "_A._https.journey-a.test" and norm.text("x_42943._https.journey-a.test") == "x_42943._https.journey-a.test"
+
+
+def test_the_order_of_the_names_is_the_order_of_their_first_address_question_and_the_https_question_that_arrives_first_changes_nothing():
+    address_first = [("journey-a.test", 1), ("_{A}._https.journey-a.test", 65), ("journey-a.test", 65), ("journey-o.test", 1), ("_{O}._https.journey-o.test", 65), ("journey-o.test", 65)]
+    https_first = [("_{A}._https.journey-a.test", 65), ("journey-a.test", 65), ("journey-a.test", 1), ("_{O}._https.journey-o.test", 65), ("journey-o.test", 65), ("journey-o.test", 28)]
+    one, two = _journey_dns(41039, 41040, address_first), _journey_dns(41039, 41040, https_first)
+    assert one["order"] == two["order"] == ["journey-a.test", "journey-o.test"]
+    assert set(one["types"]) == set(two["types"]) and "_A._https.journey-a.test" in one["types"], "the names of the HTTPS questions stay in types: no question leaves the comparison"
+    assert _journey_dns(41039, 41040, [("journey-o.test", 28), ("journey-a.test", 1)])["order"] == ["journey-o.test", "journey-a.test"], "the order of the address questions is still compared"
+    assert ab.dns_summary([("b.test", 65, "lab"), ("a.test", 1, "lab"), ("b.test", 28, "lab")]) == {"order": ["a.test", "b.test"], "types": {"a.test": [1], "b.test": [28, 65]}}
+
+
+def _with_dns(t, dns, os_name="linux", launch=None):
+    """``t`` with the DNS summary of its journey set to ``dns`` (a copy for each seed) and its ``platform``; ``launch`` is the DNS summary of the launch stage when given."""
+    t["platform"] = {"linux": "linux", "windows": "win32"}.get(os_name, os_name)
+    for seed in t["seeds"].values():
+        seed["journey"]["dns"] = copy.deepcopy(dns)
+        if launch is not None:
+            seed["lab"]["launch"] = {"dns": copy.deepcopy(launch)}
+    return t
+
+
+def _ab_https(candidate_dns, published_dns=PUBLISHED_DNS, os_name="linux", declared=(HTTPS_ENTRY,), **launch):
+    a = _with_dns(transcript("firefox-73"), published_dns, os_name, launch.get("published"))
+    b = _with_dns(transcript("candidate"), candidate_dns, os_name, launch.get("candidate"))
+    return ab.compare_transcripts(a, b, [], 0, "firefox-73", "candidate", declared=list(declared) if declared is not None else None)
+
+
+@pytest.mark.parametrize("os_name", ["linux", "windows"])
+def test_the_https_entry_explains_the_65_and_the_https_names_of_the_logs_and_nothing_else(os_name):
+    without = _ab_https(CANDIDATE_DNS, os_name=os_name, declared=None)
+    assert without["verdict"] == "red" and len(without["differences"]) == 8, "four leaves of each of the two seeds"
+    report = _ab_https(CANDIDATE_DNS, os_name=os_name)
+    assert report["verdict"] == "green", report["problems"]
+    assert report["differences"] == [] and report["stale_declared"] == []
+    assert report["declared"] == [{"id": HTTPS_ENTRY["id"], "questions": 8, "leaves": 8}]
+    assert report["leaves"] == without["leaves"], "the leaves the entry explains were compared"
+
+
+@pytest.mark.parametrize("change,path", [
+    pytest.param(lambda t: t.update({"journey-a.test": [1, 28, 65]}), "types/journey-a.test/1", id="another-type-with-the-65"),
+    pytest.param(lambda t: t.update({"journey-a.test": [1, 12]}), "types/journey-a.test/1", id="another-type-instead-of-the-65"),
+    pytest.param(lambda t: t.update({"_A._https.other.test": [65]}), "types/_A._https.other.test/0", id="another-name-asked-under-https"),
+    pytest.param(lambda t: t.update({"other.test": [65]}), "types/other.test/0", id="another-name-asked-for-65"),
+    pytest.param(lambda t: t.update({"_O._https.journey-o.test": [65, 99]}), "types/_O._https.journey-o.test/1", id="an-https-name-with-another-type-too"),
+    pytest.param(lambda t: t.update({"_4242._https.journey-a.test": [65]}), "types/_4242._https.journey-a.test/0", id="a-port-with-no-role-stays-visible"),
+    pytest.param(lambda t: t.update({"journey-o.test": [1]}), "types/_O._https.journey-o.test/0", id="the-65-missing-in-the-candidate"),
+])
+def test_what_the_https_entry_does_not_explain_stays_red(change, path):
+    dns = copy.deepcopy(CANDIDATE_DNS)
+    change(dns["types"])
+    report = _ab_https(dns)
+    assert report["verdict"] == "red"
+    assert "seeds/11/journey/dns/" + path in [d["path"] for d in report["differences"]]
+    assert report["declared"] and report["stale_declared"] == [], "what it does explain is still explained"
+
+
+def test_a_65_that_the_published_set_already_asks_is_not_explained_and_another_phase_stays_red():
+    already = copy.deepcopy(PUBLISHED_DNS)
+    already["types"]["journey-a.test"] = [1, 65]
+    dns = copy.deepcopy(CANDIDATE_DNS)
+    dns["types"]["journey-a.test"] = [1, 28, 65]
+    report = _ab_https(dns, already)
+    assert report["verdict"] == "red" and "seeds/11/journey/dns/types/journey-a.test/2" in [d["path"] for d in report["differences"]]
+    launch_published, launch_candidate = {"order": ["journey-a.test"], "types": {"journey-a.test": [1]}}, {"order": ["journey-a.test"], "types": {"journey-a.test": [1, 65]}}
+    report = _ab_https(CANDIDATE_DNS, published=launch_published, candidate=launch_candidate)
+    assert report["verdict"] == "red" and [d["path"] for d in report["differences"] if "/lab/launch/" in d["path"]] == ["seeds/11/lab/launch/dns/types/journey-a.test/1", "seeds/12/lab/launch/dns/types/journey-a.test/1"]
+    assert report["declared"] == [{"id": HTTPS_ENTRY["id"], "questions": 8, "leaves": 8}], "the questions of the journey are still the entry's"
+
+
+def test_the_https_entry_that_explains_nothing_is_red_and_says_remove_it_and_is_not_judged_where_the_run_did_not_ask_the_names():
+    report = _ab_https(PUBLISHED_DNS)
+    assert report["verdict"] == "red" and report["differences"] == [] and report["declared"] == [] and report["stale_declared"] == [HTTPS_ENTRY["id"]]
+    (problem,) = report["problems"]
+    assert "'%s'" % HTTPS_ENTRY["id"] in problem and "stale, remove it from ci/ab-network-expected.json" in problem and "DNS questions" in problem
+    assert _ab_https(PUBLISHED_DNS, declared=None)["verdict"] == "green", "without the entry the same run is green"
+    other = _ab_https(PUBLISHED_DNS, os_name="windows", declared=[dict(HTTPS_ENTRY, os=["linux"])])
+    assert other["verdict"] == "green" and other["stale_declared"] == [], "an entry of another os is not judged"
+    a, b = _with_dns(transcript("firefox-73"), PUBLISHED_DNS), _with_dns(transcript("candidate"), PUBLISHED_DNS)
+    for t in (a, b):
+        for seed in t["seeds"].values():
+            del seed["journey"]["dns"]
+    unwalked = ab.compare_transcripts(a, b, [], 0, "firefox-73", "candidate", declared=[HTTPS_ENTRY])
+    assert unwalked["verdict"] == "green" and unwalked["stale_declared"] == [], "a run that has no DNS types of the journey does not judge the entry"
+
+
+def test_the_a_a_never_reads_the_https_entry(tmp_path):
+    a = _with_dns(transcript("firefox-73"), PUBLISHED_DNS)
+    b = _with_dns(transcript("firefox-73-again"), CANDIDATE_DNS)
+    pa, pb, declared = tmp_path / "a.json", tmp_path / "b.json", tmp_path / "expected.json"
+    ab.write_json(pa, a)
+    ab.write_json(pb, b)
+    declared.write_text(json.dumps({"format": ab.DECLARED_FORMAT, "declared": [HTTPS_ENTRY]}), encoding="utf-8")
+    volatile = tmp_path / "volatile.json"
+    volatile.write_text(json.dumps({"format": ab.VOLATILE_FORMAT, "entries": []}), encoding="utf-8")
+    control = ab.compare_files(pa, pb, None, 0, volatile, control=True, declared_path=declared)
+    assert control["verdict"] == "red" and len(control["differences"]) == 8 and control["declared"] == [] and control["stale_declared"] == []
+    assert ab.compare_files(pa, pb, None, 0, volatile, control=False, declared_path=declared)["verdict"] == "green"
+
+
+@pytest.mark.parametrize("change,word", [
+    ({"candidate_https_questions": []}, "candidate_https_questions"),
+    ({"candidate_https_questions": "journey-a.test"}, "candidate_https_questions"),
+    ({"candidate_https_questions": ["journey-a.test", "journey-a.test"]}, "candidate_https_questions"),
+    ({"candidate_https_questions": [""]}, "candidate_https_questions"),
+    ({"candidate_https_questions": [65]}, "candidate_https_questions"),
+    ({"candidate_https_questions": ["_A._https.journey-a.test"]}, "candidate_https_questions"),
+    ({"steps": ["10"]}, "exactly"),
+    ({"who": "me"}, "exactly"),
+    ({"os": ["macos"]}, "os"),
+    ({"reason": " "}, "no reason"),
+    ({"source": ""}, "no source"),
+])
+def test_an_https_entry_with_a_wrong_shape_is_refused_with_the_entry_and_what_to_fix(tmp_path, change, word):
+    path = tmp_path / "expected.json"
+    path.write_text(json.dumps({"format": ab.DECLARED_FORMAT, "declared": [dict(HTTPS_ENTRY, **change)]}), encoding="utf-8")
+    with pytest.raises(SystemExit) as refused:
+        ab.load_declared(path)
+    assert word in str(refused.value) and str(path) in str(refused.value)
+    missing = {k: v for k, v in HTTPS_ENTRY.items() if k != "candidate_https_questions"}
+    path.write_text(json.dumps({"format": ab.DECLARED_FORMAT, "declared": [missing]}), encoding="utf-8")
+    with pytest.raises(SystemExit) as refused:
+        ab.load_declared(path)
+    assert "exactly" in str(refused.value)
+    path.write_text(json.dumps({"format": ab.DECLARED_FORMAT, "declared": [HTTPS_ENTRY]}), encoding="utf-8")
+    assert ab.load_declared(path) == [HTTPS_ENTRY], "the entry as it is shipped loads"

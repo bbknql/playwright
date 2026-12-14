@@ -1,4 +1,12 @@
 {
   "format": "ab-network-expected/1",
-  "declared": []
+  "declared": [
+    {
+      "id": "the-https-record-is-asked-as-retail-asks-it",
+      "os": ["linux", "windows"],
+      "candidate_https_questions": ["journey-a.test", "journey-o.test"],
+      "reason": "the candidate asks the HTTPS record (type 65) of the names the links of a page and its prefetches name, and under _<role>._https.<name> for the prefetch of a channel, as Firefox retail does; the published set never asks it, and the entry goes when the published set does",
+      "source": "oss-invisible/core#407; tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py::test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy"
+    }
+  ]
 }
