@@ -8,10 +8,12 @@ its hooks armed, a Windows job object) is a red for a reason that is not the cod
 * every collected file is in BOTH rows, or in the row of its system alone when it is a file of one system (``ONE_SYSTEM``: it skips on the other), or is one of
   the files of the environment below, each with its reason, and in no row;
 * every file a row names exists and has a test collected by the marker;
-* the list of the files of the environment cannot grow without this test saying so: ``ENVIRONMENT_COUNT`` is changed by hand together with the list.
+* the list of the files of the environment cannot grow without this test saying so: ``ENVIRONMENT_COUNT`` is changed by hand together with the list;
+* the ``min_tests`` of the row of the system it runs on (the list plus its fragments, as the judge reads it) is the number of tests the files of the row
+  collect: a fragment that declares one test more than it adds is red here, not in the candidate.
 
 Known-bad inputs: a new file that no row names, a file of the environment added without the count, a row that names a file with no collected test, a file of
-one system in the row of the other, a file in one row only, an entry that is a folder, a node id or an option. The green case is the state of the repository.
+one system in the row of the other, a file in one row only, an entry that is a folder, a node id or an option, a minimum that is not the count. The green case is the state of the repository.
 """
 from __future__ import annotations
 
@@ -23,9 +25,12 @@ from pathlib import Path
 
 import pytest
 
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import ci_verdict  # noqa: E402  (the loader of the rows: min_tests is the list plus its fragments)
+
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).resolve().parent.parent
 REQUIRED = ROOT / "ci" / "required-suites.json"
 ROWS = {"linux": "wrapper.unit.all.linux", "windows": "wrapper.unit.all.windows"}
 MARKER = "not slow and not e2e"
@@ -52,12 +57,17 @@ ONE_SYSTEM = {
 
 
 @functools.lru_cache(maxsize=None)
-def _collected():
-    """The files that have at least one test collected by the marker of the rows."""
+def _nodes():
+    """The tests collected by the marker of the rows, one node id each."""
     done = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", "-o", "addopts=", "-m", MARKER, "tests"],
                           cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, "the collection failed: " + done.stdout[-1500:] + done.stderr[-500:]
-    return frozenset(line.split("::", 1)[0] for line in done.stdout.splitlines() if "::" in line)
+    return tuple(line for line in done.stdout.splitlines() if "::" in line)
+
+
+def _collected():
+    """The files that have at least one of those tests."""
+    return frozenset(node.split("::", 1)[0] for node in _nodes())
 
 
 def _rows():
@@ -104,6 +114,13 @@ def accounting_problems(collected, rows, environment, one_system, environment_co
     return out
 
 
+def count_problems(nodes, row):
+    held = sum(1 for node in nodes if node.split("::", 1)[0] in set(row["tests"]))
+    if row["min_tests"] == held:
+        return []
+    return ["%s: min_tests is %s and its files collect %d test(s): correct the fragment of ci/required-suites.d that counts wrong" % (row["id"], row["min_tests"], held)]
+
+
 def _state(**over):
     state = dict(collected=_collected(), rows=_rows(), environment=ENVIRONMENT_FILES, one_system=ONE_SYSTEM, environment_count=ENVIRONMENT_COUNT)
     state.update(over)
@@ -117,6 +134,21 @@ def test_every_file_with_tests_is_in_the_rows_or_is_a_named_file_of_the_environm
 def test_the_rows_do_not_name_the_folder_and_do_not_deselect():
     for entries in _rows().values():
         assert "tests" not in entries and [e for e in entries if e.startswith("-")] == []
+
+
+def test_the_minimum_of_the_row_of_this_system_is_the_count_of_its_tests():
+    row_id = ROWS["windows" if sys.platform == "win32" else "linux"]
+    row = next(r for r in ci_verdict.effective_rows(REQUIRED) if r["id"] == row_id)
+    assert count_problems(_nodes(), row) == []
+
+
+def test_a_minimum_that_is_not_the_count_is_red():
+    nodes = ["tests/test_a.py::test_1", "tests/test_a.py::test_2[x::y]", "tests/test_b.py::test_1"]
+    row = {"id": "w", "tests": ["tests/test_a.py"], "min_tests": 2}
+    assert count_problems(nodes, row) == []
+    for wrong in (1, 3):
+        found = count_problems(nodes, dict(row, min_tests=wrong))
+        assert found == ["w: min_tests is %d and its files collect 2 test(s): correct the fragment of ci/required-suites.d that counts wrong" % wrong], found
 
 
 # --- known-bad inputs ------------------------------------------------------------------------------------------------------------------------

@@ -645,6 +645,18 @@ def test_socks4_has_no_field_for_a_literal_that_is_not_ipv4(env):
     assert env.records.of(proxy) == [], "nothing was sent, so nothing may be recorded: %s" % env.records.of(proxy)
 
 
+@pytest.mark.parametrize("kind,opening", [(px.SOCKS4, b"\x05\x01\x00"), (px.SOCKS5, b"\x04")])
+def test_a_socks_proxy_refuses_the_other_version_at_its_first_byte(env, kind, opening):
+    """Firefox sends a SOCKS5 greeting (3 bytes) to a SOCKS4 proxy when the destination is an IPv6 address (nsSOCKSSocketInfo::ConnectToProxy). A real proxy reads the version and closes; one that waits for the
+    8 bytes of a SOCKS4 request holds the browser for ``HANDSHAKE_SECONDS`` at each attempt. The record is the event: it is written when the version is refused, while the client still has its side open."""
+    proxy = env.proxy(kind)
+    with socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN) as sock:
+        sock.sendall(opening)
+        refused = env.records.wait_for(proxy, "the refused version", outcome=px.BAD_REQUEST)
+        assert read_to_end(sock) == b"", "a refused version is answered with nothing but the end of the connection"
+    assert refused["error"].endswith("version byte %d" % opening[0]), "the record must say the version it was sent: %s" % refused
+
+
 def test_socks4a_serves_a_name_and_records_it_as_a_name(env, sites):
     proxy = env.proxy(px.SOCKS4)
     code, body = socks4_get(proxy, b"\x00\x00\x00\x01", DUAL, sites)

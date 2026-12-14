@@ -482,5 +482,27 @@
   "fix": "oss-invisible/playwright@85bacf4dee8403e3cad52b2fa6e329f102f9e5ac",
   "pr": "oss-invisible/playwright#685",
   "added": "2026-12-13"
+ },
+ {
+  "test": "tests/test_the_unit_suite_is_accounted_for.py::test_the_minimum_of_the_row_of_this_system_is_the_count_of_its_tests",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fragment ci/required-suites.d/dualstack-cut-run-keeps-its-files.json declared 11 new tests and its commit adds 10: the minimum of wrapper.unit.all was one more than the tests there are, and the Linux leg of candidate 49174639260 was red with 6265 passed, none failed, for a minimum of 6266; no test compared the minimum of the unit row with the tests its files collect, as the e2e one is",
+  "fix": "oss-invisible/playwright@0f21bb9c5bce2fdeb72ea5c857364992bea93dc0",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_dualstack_proxies.py::test_a_socks_proxy_refuses_the_other_version_at_its_first_byte",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the SOCKS4 proxy of the dual-stack lab read 8 bytes before it looked at the version, and Firefox sends a SOCKS4 proxy the 3 bytes of a SOCKS5 greeting when the destination is an IPv6 address: both sides waited until the proxy's limit of 30 s at each attempt; with a connection ahead of the request, which now opens behind a proxy at a private address, the two attempts took 60 s, the limit of the navigation, and lit6 of the three cells proxy-socks4-v4, v4first and v6first was not measured in candidate 49174639260",
+  "fix": "oss-invisible/playwright@0b34e67a69b131d69c581396581c12f315203128",
+  "pr": "oss-invisible/playwright#685",
+  "added": "2026-12-14"
  }
 ]
