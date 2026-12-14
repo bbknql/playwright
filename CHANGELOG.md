@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.64.0] - 2026-12-14
+## [0.64.0] - 2026-12-15
 
 ### Changed
 - Pins invisible-core 74.88.0 on the engine firefox-74 (Firefox 159.0).
@@ -17,8 +17,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The periodic check that the exit still holds compares addresses only: the IPv4 exit, the IPv6 /64 and the address a site sees. It no longer
   opens a UDP exchange with the proxy. A family that the new measurement does not see counts as "not measurable", not as a drift.
 - Behind an HTTP or HTTPS proxy the browser resolves names itself (DNS over HTTPS, through the proxy) and the CONNECT of a tunnel names the
-  resolved address, as it already did with SOCKS. A plain `http://` request through the proxy still carries the name.
+  resolved address, as it already did with SOCKS. A page reads the time of that resolution in the DNS phase of its timing
+  (`domainLookupStart` to `domainLookupEnd`), as on a Firefox that resolves the name itself. When the proxy refuses the first connection
+  to the DNS-over-HTTPS server, the name is asked once more on a new connection. A plain `http://` request through the proxy still
+  carries the name.
 - Behind a SOCKS proxy a `<link rel=preconnect>` opens the connection to the site before the first request, as it does with no proxy.
+- Behind an HTTP, HTTPS or SOCKS5 proxy the browser looks names up ahead of their use, as Firefox does with no proxy: the names of the
+  links of a page and of `<link rel=dns-prefetch>`, and the HTTPS record of a name next to its address.
+- Connections through a proxy are kept apart by top-level site, as Firefox keeps them with no proxy: a third party fetched from the pages
+  of two sites no longer shares one connection.
 - `new_context(proxy=...)` with the time zone on `auto` and an exit that is not in the GeoIP database now refuses, as `launch` does: the
   context follows the exit of its proxy (time zone, language, position, IPv6).
 - The response bodies the client keeps (what `response.body()` reads) are kept in files in the profile, no longer as strings in the memory
