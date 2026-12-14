@@ -20,7 +20,9 @@ are not touched):
 The DoH of the lab answers like a real one where it matters here. The HTTPS-record question of the connectivity check (``cloudflare-dns.com``) gets a record (``1 . alpn=h3,h2``), as it does on a real
 network: with the NXDOMAIN of a bare lab the browser marks ``DNS_HTTPS`` as not available, and ``canUseHTTPSRRonNetwork`` then stops the HTTPS-record lookup of every channel when the global TRR mode is
 not 2 or 3 (ours: global mode 0, the engine applies mode 3 per proxy), so the speculative connection that waits for that record never opens and the case below is not the one a user lives. Every
-visit also checks that the FakeDoh received the type 65 question ``_<port>._https.<name>`` of its name, in both arms: a visit that never asked it did not run the path the verdict is about.
+visit of retail and every visit behind SOCKS5 also checks that the FakeDoh received the type 65 question ``_<port>._https.<name>`` of its name: a visit that never asked it did not run the path the
+verdict is about. Behind an HTTP or an HTTPS proxy the channel asks no HTTPS record for a tunnel (``httpsRRAllowed`` in ``nsHttpChannel.cpp`` needs no CONNECT and the DNS strategy of the origin),
+so there the question is not required.
 
 The verdict. EVERY visit of EVERY arm is judged alone by two conditions: ``dns >= DELAY_MS - 1`` (the browser clamps these timings to one millisecond) and ``gap < DELAY_MS``; a visit behind a proxy
 must also show a tunnel of its own to the site (the record of the proxy says whether it came on a new connection to the proxy or on the one that was open). No median decides anything (it is printed): a median
@@ -37,7 +39,8 @@ before by that browser, and the name is a new one in the FakeDoh's zone for ever
 
 A fetch on a connection already used. A second test starts two fetches of the same new name in one task, to an h2 site of the lab with one certificate per name (so no connection of an earlier name
 can be coalesced onto the new one) whose second connection waits for the answer of the first. The fetch that came second on a connection that had already carried a stream finds the name resolved and the
-connection open: on retail it shows no DNS time with no connect, and ours must show the same zero and non-zero pattern of ``dns`` and ``connect`` as retail's pair at the same index.
+connection open. What retail reads for it is the reference, and retail must never read DNS time with no connect there (else the control is broken); ours must show the same zero and non-zero pattern
+of ``dns`` and ``connect`` as retail's pair at the same index, and the other fetch of the pair puts the delay in its DNS phase on both.
 """
 from __future__ import annotations
 
@@ -146,7 +149,7 @@ def _why(visit_: Dict[str, Any]) -> List[str]:
 def _missing(visit_: Dict[str, Any]) -> List[str]:
     """What the lab needed to see in a visit and did not: the type 65 question of its name at the FakeDoh, and behind the SOCKS5 proxy two tunnels to the site of which exactly one was held."""
     missing = []
-    if not visit_["asked"]:
+    if (visit_["connections"] is None or visit_["hold"]) and not visit_["asked"]:      # retail, and ours behind SOCKS5: behind an HTTP(S) proxy the channel asks no HTTPS record for a tunnel
         missing.append("the FakeDoh never received the type 65 question %s" % visit_["question"])
     if visit_["hold"]:
         if visit_["tunnels"] < 2:
@@ -269,19 +272,22 @@ def retail_pairs(lab):
 def test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy(kind, lab, retail_pairs, trust_model, engine_at_least, tmp_path):
     """Of two fetches of one new name started in one task, the one that goes out on a connection that already carried the other reads on ours the pattern of ``dns`` and ``connect`` that it reads on retail.
 
-    The name is resolved and the connection is open when that fetch starts: on retail it must not show DNS time with no connect (control, ``BrokenControl`` otherwise). Behind a ``kind`` proxy ours must
-    have the same zero and non-zero pattern of ``dns`` and of ``connect`` as retail's pair at the same index, and the other fetch (the one that opened the connection) must put the delay in the DNS
-    phase (``dns >= DELAY_MS - 1``), as retail's does. The h2 site gives every name its own certificate, so no name can be coalesced onto an earlier connection, and holds every connection after the first
+    The name is resolved and the connection is open when that fetch starts: on retail it must not show DNS time with no connect, and the other fetch must put the delay in its DNS phase (control,
+    ``BrokenControl`` otherwise). Behind a ``kind`` proxy ours must have the same zero and non-zero pattern of ``dns`` and of ``connect`` as retail's pair at the same index, and the other fetch (the
+    one that opened the connection) must put the delay in the DNS phase (``dns >= DELAY_MS - 1``), as retail's does. The h2 site gives every name its own certificate, so no name can be coalesced onto an earlier connection, and holds every connection after the first
     of a pair until the first has answered. A pair in which the site did not record exactly one fetch on a used connection is a failure of the lab."""
     engine_at_least("firefox-74")
     broken = []
     for number, pair in enumerate(retail_pairs):
         if pair["problems"]:
             broken.append("pair %d: the lab did not see what it needs: %s" % (number + 1, "; ".join(pair["problems"] + [pair["records"]])))
-        elif pair["used"]["dns"] > 0 and pair["used"]["connect"] == 0:
-            broken.append("pair %d: the fetch on the used connection shows dns %.1f ms with no connect" % (number + 1, pair["used"]["dns"]))
+        else:
+            if pair["used"]["dns"] > 0 and pair["used"]["connect"] == 0:
+                broken.append("pair %d: the fetch on the used connection shows dns %.1f ms with no connect" % (number + 1, pair["used"]["dns"]))
+            if pair["other"]["dns"] < DELAY_MS - 1:
+                broken.append("pair %d: the other fetch shows dns %.1f ms < %d ms, the delay is not in its DNS phase" % (number + 1, pair["other"]["dns"], DELAY_MS - 1))
     if broken:
-        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly, reads DNS time with no connect on a fetch on a connection already used (or the lab did not see the case): %s%s"
+        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly, reads DNS time with no connect on a fetch on a connection already used, or no delay in the DNS phase of the other fetch (or the lab did not see the case): %s%s"
                             % (" | ".join(broken), _pairs_report("retail", retail_pairs)))
     with ours_page(lab, kind, trust_model, tmp_path) as (evaluate, pause, _proxy):
         ours = _pairs(lab, evaluate, pause)
