@@ -41,9 +41,16 @@ before by that browser, and the name is a new one in the FakeDoh's zone for ever
 
 A fetch on a connection already used. A second test starts two fetches of the same new name in one task, to an h2 site of the lab with one certificate per name (so no connection of an earlier name
 can be coalesced onto the new one) whose second connection waits for the answer of the first. The fetch that came second on a connection that had already carried a stream (``used``) finds the name
-resolved and the connection open; the other fetch of the pair (``other``) is the one that opened the connection. Two rules, nothing else: (1) the control: on the fetch of the used connection retail must never
-read ``dns > 0`` with ``connect == 0`` (else the lab is broken, ``BrokenControl``); (2) the verdict on ours: pair by pair (same index), on both fetches and for both ``dns`` and ``connect``, ours has the same
-zero and non-zero pattern as retail (``(ours > 0) == (retail > 0)``). No value is asked of retail that retail was not measured to read.
+resolved and the connection open; the other fetch of the pair (``other``) is the one that opened the connection. The source is ``nsHttpChannel::OnStopRequest`` (``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``):
+the channel copies the start and the end of its DNS prefetch into the timings of the transaction only when the timings of the prefetch are valid, ``requestStart`` and ``connectStart`` are set, and the prefetch
+ended no later than ``connectStart``. So the ``used`` fetch, which reuses a connection and gets no ``connectStart``, is never given the times of the prefetch: on retail it reads ``dns`` 0 and ``connect`` 0 in
+every pair, which is deterministic, and ours is compared with retail pair by pair (same index) on the zero and non-zero pattern of both. The ``other`` fetch has exactly two possible outcomes: (1) the times
+of the prefetch (it ended by ``connectStart``): ``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``; (2) the times of the connection: ``dns < 1`` and the time of the lookup is in the gap, ``gap + dns >= DELAY_MS - 1``.
+Which of the two it gets is a race between threads in Firefox (the prefetch against the connection that starts at the same time), so retail itself changes from pair to pair (measured on retail, one run, three
+pairs: ``dns`` of the other fetch 0, 65, 0, with a gap of 77, 1, 118 ms): the ``other`` fetch is never compared index by index with retail. Rules: (1) the control (``BrokenControl`` otherwise): on retail the
+``used`` fetch never reads ``dns > 0`` with ``connect == 0``, and the ``other`` fetch gives one of the two outcomes in every pair (a third outcome on retail means the lab or the rule is wrong, so nothing is said
+about ours); (2) the verdict on ours: the ``used`` fetch has, pair by pair, the same zero and non-zero pattern as retail for ``dns`` and for ``connect`` (``(ours > 0) == (retail > 0)``), and the ``other`` fetch
+gives one of the two outcomes in every pair; a third outcome (a partial DNS time, time lost between the two) is a finding. No value is asked of retail that retail was not measured to read.
 """
 from __future__ import annotations
 
@@ -257,16 +264,38 @@ def _pairs(lab: Lab, evaluate: Any, pause: Any) -> List[Dict[str, Any]]:
     return [_read_pair(lab_of.pair(lab, evaluate, pause)) for _ in range(PAIRS)]
 
 
-def _fetch_text(fetch: Optional[Dict[str, Any]]) -> str:
+#: The two outcomes of the fetch that opened the connection (``nsHttpChannel.cpp:10426-10434``, ``nsHttpChannel::OnStopRequest``).
+PREFETCH_TIMES = "the prefetch's times"
+CONNECTION_TIMES = "the connection's times"
+
+
+def _other_outcome(fetch: Dict[str, Any]) -> Optional[str]:
+    """The outcome of the fetch that opened the connection: the times of the DNS prefetch (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``), the times of the connection (``dns < 1`` and the lookup is in the
+    gap: ``gap + dns >= DELAY_MS - 1``), or None for any third outcome (a partial DNS time, time lost between the two)."""
+    if fetch["dns"] >= DELAY_MS - 1 and fetch["gap"] < DELAY_MS:
+        return PREFETCH_TIMES
+    if fetch["dns"] < 1 and fetch["gap"] + fetch["dns"] >= DELAY_MS - 1:
+        return CONNECTION_TIMES
+    return None
+
+
+def _outcome_conditions(fetch: Dict[str, Any]) -> str:
+    """The numbers of a fetch that opened the connection and the two conditions it failed, for a message."""
+    return ("gap %.1f dns %.1f; the prefetch's times need dns >= %d and gap < %d, the connection's times need dns < 1 and gap + dns >= %d"
+            % (fetch["gap"], fetch["dns"], DELAY_MS - 1, DELAY_MS, DELAY_MS - 1))
+
+
+def _fetch_text(fetch: Optional[Dict[str, Any]], outcome: bool = False) -> str:
     if fetch is None:
         return "none"
-    return "%s on connection %s (stream %s there): gap %.1f dns %.1f connect %.1f" % (fetch["path"], fetch["conn"], fetch["order"], fetch["gap"], fetch["dns"], fetch["connect"])
+    text = "%s on connection %s (stream %s there): gap %.1f dns %.1f connect %.1f" % (fetch["path"], fetch["conn"], fetch["order"], fetch["gap"], fetch["dns"], fetch["connect"])
+    return text + ", outcome: %s" % (_other_outcome(fetch) or "NEITHER the prefetch's times nor the connection's times") if outcome else text
 
 
 def _pairs_report(name: str, pairs: List[Dict[str, Any]]) -> str:
     lines = []
     for number, pair in enumerate(pairs):
-        lines.append("%-7s pair %d: on the used connection: %s; other: %s%s" % (name, number + 1, _fetch_text(pair["used"]), _fetch_text(pair["other"]),
+        lines.append("%-7s pair %d: on the used connection: %s; other: %s%s" % (name, number + 1, _fetch_text(pair["used"]), _fetch_text(pair["other"], outcome=pair["other"] is not None),
                                                                               "; LAB: %s (%s)" % ("; ".join(pair["problems"]), pair["records"]) if pair["problems"] else ""))
     return "\n  " + "\n  ".join(lines)
 
@@ -280,11 +309,15 @@ def retail_pairs(lab):
 
 @pytest.mark.parametrize("kind", ("http", "https"))
 def test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy(kind, lab, retail_pairs, trust_model, engine_at_least, tmp_path):
-    """Of two fetches of one new name started in one task, ours reads on each the zero and non-zero pattern of ``dns`` and ``connect`` that retail reads on the fetch of the same index of the pair.
+    """Of two fetches of one new name started in one task, the one that goes out on a connection already used reads on ours what it reads on retail, and the one that opened the connection reads one of the two outcomes the code of Firefox allows.
 
-    Two rules. The control (``BrokenControl`` otherwise): on the fetch that goes out on a connection that already carried the other (``used``), retail must never read ``dns > 0`` with ``connect == 0``.
-    The verdict: behind a ``kind`` proxy, pair by pair (the pairs of ours and of retail with the same index), on both fetches (``used`` and ``other``) and for both ``dns`` and ``connect``,
-    ``(ours > 0) == (retail > 0)``. The h2 site gives every name its own certificate, so no name can be coalesced onto an earlier connection, and holds every connection after the first
+    The source is ``nsHttpChannel::OnStopRequest`` (``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``): the channel copies the start and the end of its DNS prefetch into the timings of the transaction only when
+    the timings of the prefetch are valid, ``requestStart`` and ``connectStart`` are set, and the prefetch ended no later than ``connectStart``. The ``used`` fetch reuses a connection and gets no ``connectStart``, so on
+    retail it reads ``dns`` 0 and ``connect`` 0 in every pair: deterministic, and ours is compared with retail pair by pair (same index), ``(ours > 0) == (retail > 0)`` for ``dns`` and for ``connect``. The ``other`` fetch
+    (the one that opened the connection) is a race between threads in Firefox and retail itself changes from pair to pair, so it is never compared index by index: in every pair it must give one of two outcomes,
+    the times of the prefetch (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``) or the times of the connection (``dns < 1`` and ``gap + dns >= DELAY_MS - 1``); any third outcome is a finding, with the numbers and both conditions.
+    The control (``BrokenControl`` otherwise): on retail the ``used`` fetch never reads ``dns > 0`` with ``connect == 0`` and the ``other`` fetch gives one of the two outcomes in every pair (a third outcome on retail means the lab
+    or the rule is wrong, so nothing is said about ours). The h2 site gives every name its own certificate, so no name can be coalesced onto an earlier connection, and holds every connection after the first
     of a pair until the first has answered. A pair in which the site did not record exactly one fetch on a used connection is a failure of the lab."""
     engine_at_least("firefox-74")
     broken = []
@@ -294,8 +327,11 @@ def test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy(k
         else:
             if pair["used"]["dns"] > 0 and pair["used"]["connect"] == 0:
                 broken.append("pair %d: the fetch on the used connection shows dns %.1f ms with no connect" % (number + 1, pair["used"]["dns"]))
+            if _other_outcome(pair["other"]) is None:
+                broken.append("pair %d: the fetch that opened the connection gives neither the prefetch's times nor the connection's times (%s)" % (number + 1, _outcome_conditions(pair["other"])))
     if broken:
-        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly, reads DNS time with no connect on a fetch on a connection already used (or the lab did not see the case): %s%s"
+        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly, reads DNS time with no connect on a fetch on a connection already used, or the fetch that opened the connection gives "
+                            "neither of the two outcomes of nsHttpChannel.cpp:10426-10434 (or the lab did not see the case): %s%s"
                             % (" | ".join(broken), _pairs_report("retail", retail_pairs)))
     with ours_page(lab, kind, trust_model, tmp_path) as (evaluate, pause, _proxy):
         ours = _pairs(lab, evaluate, pause)
@@ -306,10 +342,12 @@ def test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy(k
         pytest.fail("LAB FAILURE, no finding about ours: %s%s" % (" | ".join(lab_failures), report), pytrace=False)
     findings = []
     for number, (theirs, mine) in enumerate(zip(retail_pairs, ours)):
-        for fetch in ("used", "other"):
-            for key in ("dns", "connect"):
-                if (mine[fetch][key] > 0) != (theirs[fetch][key] > 0):
-                    findings.append("pair %d: the %s fetch reads %s %.1f ms (%s), retail's reads %s %.1f ms (%s)"
-                                    % (number + 1, fetch, key, mine[fetch][key], "non-zero" if mine[fetch][key] > 0 else "zero", key, theirs[fetch][key], "non-zero" if theirs[fetch][key] > 0 else "zero"))
-    assert not findings, ("a fetch behind the %s proxy does not read what retail reads: pair by pair, on the fetch of the used connection and on the other fetch, ours must have the same zero or non-zero pattern as retail "
-                          "for dns and for connect: %s%s" % (kind, "; ".join(findings), report))
+        for key in ("dns", "connect"):
+            if (mine["used"][key] > 0) != (theirs["used"][key] > 0):
+                findings.append("pair %d: the used fetch reads %s %.1f ms (%s), retail's reads %s %.1f ms (%s)"
+                                % (number + 1, key, mine["used"][key], "non-zero" if mine["used"][key] > 0 else "zero", key, theirs["used"][key], "non-zero" if theirs["used"][key] > 0 else "zero"))
+        if _other_outcome(mine["other"]) is None:
+            findings.append("pair %d: the fetch that opened the connection gives neither the prefetch's times nor the connection's times (%s)" % (number + 1, _outcome_conditions(mine["other"])))
+    assert not findings, ("a fetch behind the %s proxy does not read what retail reads: pair by pair, the fetch on the used connection must have the same zero or non-zero pattern as retail for dns and for connect, "
+                          "and in every pair the fetch that opened the connection must give one of the two outcomes of nsHttpChannel.cpp:10426-10434, never compared index by index with retail (a race between threads; "
+                          "retail varies from pair to pair): %s%s" % (kind, "; ".join(findings), report))
