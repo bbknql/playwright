@@ -40,10 +40,8 @@ from invisible_core import SessionGeo, decide_session_locale
 from _stock_twin import BrokenControl
 from invisible_playwright import InvisiblePlaywright
 
-import _dualstack_cells as cells
 import _lab_egress
 import _proxy_lab as pl
-import _retail_reference as retail
 from _doh_servers import CONNECTIVITY_CHECK_NAME, QTYPE_A, QTYPE_AAAA, QTYPE_HTTPS
 from _proxy_lab import KINDS, Lab, ours_page, retail_page, visit
 from _waits import wait_until
@@ -70,9 +68,9 @@ def lab(tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def trust_model(lab, tmp_path_factory):
-    """The files of a profile that trusts the CA of the lab, written by the retail browser (``trust_roots``) and copied into the profile of every launch of ours."""
-    return cells.prepare_trust_model(retail.retail_executable(), str(lab.ca.ca_pem), tmp_path_factory.mktemp("links-of-a-page-trust"))
+def trust_model(lab):
+    """The files of a profile that trusts the CA of the lab (``Lab.trust_model``, made once by the retail browser) and copied into the profile of every launch of ours."""
+    return lab.trust_model()
 
 
 @pytest.fixture(autouse=True)

@@ -17,6 +17,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -781,6 +782,68 @@ def test_the_retail_session_imports_each_root_of_the_bundle_before_any_visit(tmp
     session = Session("firefox", {}, cells.RETAIL_CAPABILITIES, str(bundle))
     session.trust_roots(session.trusted_ca)
     assert [(c[0], c[1], c[2] is cells.TRUST_ROOT_JS, c[3]) for c in calls] == [("chrome", "WebDriver:ExecuteScript", True, ["QUJD"]), ("chrome", "WebDriver:ExecuteScript", True, ["REVG"])]
+
+
+def test_the_retail_session_given_a_trust_model_has_its_files_in_the_profile_before_the_process_starts_and_imports_nothing(monkeypatch, tmp_path):
+    """RED on a session that has no ``trust_model``: a browser whose prefs make it connect to the lab CA at start (DoH) must start on a profile that already trusts it, not import the roots after the start, where the import
+    races the trust cache (``NSSCertDBTrustDomain::GetCertTrust`` inserts into it after ``ChangeCertTrustWithPossibleAuthentication`` cleared it)."""
+    import webfont_probe
+
+    model = tmp_path / "model"
+    model.mkdir()
+    for name in cells.TRUST_DATABASE_FILES:
+        (model / name).write_bytes(("model " + name).encode())
+    (model / "pkcs11.txt").write_text("not copied")
+    seen: Dict[str, Any] = {"calls": []}
+
+    class Display:
+        def __enter__(self) -> "Display":
+            return self
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+        def environ(self, base: Dict[str, str]) -> Dict[str, str]:
+            return base
+
+    class Process:
+        pid = 0
+
+    def popen(command: List[str], **kwargs: Any) -> Process:
+        profile = Path(command[command.index("-profile") + 1])
+        seen["at_start"] = {p.name: p.read_bytes() for p in profile.iterdir()}
+        return Process()
+
+    class Marionette:
+        def __init__(self, port: int) -> None:
+            seen["calls"].append(("connect", port))
+
+        def call(self, command: str, params: Dict[str, Any]) -> Dict[str, Any]:
+            seen["calls"].append((command, params.get("script")))
+            return {"value": "{}"}
+
+    class Session(cells.CellRetailSession):
+        def __exit__(self, *exc: Any) -> None:          # the real one kills the process tree of ``Process.pid``: there is none here
+            seen["profile"] = self._profile
+            shutil.rmtree(self._profile, ignore_errors=True)
+
+    monkeypatch.setattr(cells, "OwnDisplay", Display)
+    monkeypatch.setattr(cells, "subprocess", type("Subprocess", (), {"Popen": staticmethod(popen), "DEVNULL": -3}))
+    monkeypatch.setattr(webfont_probe, "marionette_active_port", lambda profile, timeout: 4242)
+    monkeypatch.setattr(webfont_probe, "_Marionette", Marionette)
+    with Session("firefox", {"network.trr.mode": 3}, cells.RETAIL_CAPABILITIES, trust_model=model):
+        pass
+    assert seen["at_start"]["cert9.db"] == b"model cert9.db" and seen["at_start"]["key4.db"] == b"model key4.db", "the files of the model were not in the profile when the process started"
+    assert sorted(seen["at_start"]) == sorted(["user.js"] + list(cells.TRUST_DATABASE_FILES)), "the profile has the prefs and the files of the model and nothing else"
+    assert [c for c in seen["calls"] if c[1] == cells.TRUST_ROOT_JS] == [], "a root was imported after the start"
+    assert not Path(seen["profile"]).exists()
+
+
+def test_the_retail_session_is_given_the_roots_by_the_import_or_by_a_model_never_both(tmp_path):
+    with pytest.raises(ValueError, match="not both"):
+        cells.CellRetailSession("firefox", {}, {}, trusted_ca="ca.pem", trust_model=tmp_path)
+    assert cells.CellRetailSession("firefox", {}, {}, trusted_ca="ca.pem").trust_model is None
+    assert cells.CellRetailSession("firefox", {}, {}, trust_model=tmp_path).trusted_ca is None
 
 
 def test_the_retail_output_says_when_it_trusts_the_ca_of_the_lab(monkeypatch):

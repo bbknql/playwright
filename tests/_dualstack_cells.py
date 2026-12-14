@@ -534,11 +534,19 @@ def pem_bodies(text: str) -> List[str]:
 
 class CellRetailSession(retail.RetailSession):
     """The retail session of the twins with two things more: the prefs of the case in its profile, and the capabilities of the Marionette session (``acceptInsecureCerts``). The launch is that of
-    ``RetailSession.__enter__`` (the same command line, display and profile); the session is closed by its ``__exit__``, with the whole tree."""
+    ``RetailSession.__enter__`` (the same command line, display and profile); the session is closed by its ``__exit__``, with the whole tree.
 
-    def __init__(self, executable: str, prefs: Dict[str, Any], capabilities: Dict[str, Any], trusted_ca: Optional[str] = None) -> None:
+    The roots of the lab come one of two ways. ``trusted_ca`` imports them through Marionette after the start (``trust_roots``): right for a browser that makes no TLS connection to the lab before the import.
+    A browser whose prefs make it connect to a server of the lab CA at start (DoH, ``network.trr.mode`` 3) must not import that way: ``NSSCertDBTrustDomain::GetCertTrust`` reads the trust on the socket thread and
+    inserts it into the trust cache afterwards, on the verifying thread (``trust_cache_insert``, ``security/certverifier/NSSCertDBTrustDomain.cpp``), while ``ChangeCertTrustWithPossibleAuthentication`` changes the
+    database and then calls ``ClearTrustCache`` (``security/manager/ssl/nsNSSCertificateDB.cpp``); a verification that read ``InheritsTrust`` before the change and inserts after the clear leaves the old value in the
+    cache for the whole session. ``trust_model`` is the directory ``prepare_trust_model`` made: its files are in the profile before the process starts, as for a user who installed the root earlier. Not both."""
+
+    def __init__(self, executable: str, prefs: Dict[str, Any], capabilities: Dict[str, Any], trusted_ca: Optional[str] = None, trust_model: Optional[Path] = None) -> None:
+        if trusted_ca and trust_model is not None:
+            raise ValueError("a retail session trusts the lab CA by trusted_ca (imported after the start) or by trust_model (in the profile before it), not both")
         super().__init__(executable, 1.0)
-        self.prefs, self.capabilities, self.trusted_ca = dict(prefs), dict(capabilities), trusted_ca
+        self.prefs, self.capabilities, self.trusted_ca, self.trust_model = dict(prefs), dict(capabilities), trusted_ca, trust_model
 
     def __enter__(self) -> "CellRetailSession":
         import webfont_probe
@@ -549,6 +557,8 @@ class CellRetailSession(retail.RetailSession):
             prefs["layout.css.devPixelsPerPx"] = str(self.dpr)
             prefs.update(self.prefs)
             Path(self._profile, "user.js").write_text("".join("user_pref(%s, %s);\n" % (json.dumps(k), json.dumps(v)) for k, v in sorted(prefs.items())), encoding="utf-8")
+            if self.trust_model is not None:
+                copy_trust_model(self.trust_model, Path(self._profile))
             self._display = OwnDisplay().__enter__()
             env = self._display.environ(dict(os.environ, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1", MOZ_CRASHREPORTER_DISABLE="1"))
             self._process = subprocess.Popen([self.executable, "-no-remote", "-profile", self._profile] + MARIONETTE_ARGS + ["about:blank"], env=env,

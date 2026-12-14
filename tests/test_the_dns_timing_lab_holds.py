@@ -1061,3 +1061,64 @@ def test_the_report_prints_the_sequential_pairs_and_the_round_of_started_togethe
     report = dns_timing._pairs_report("https", [pair, pair], round_)
     assert report.count("in sequence, on the used connection") == 2 and "https   two fetches started together: on 2 connection(s) of the site ([3, 4] for ['/x?1', '/x?2'])" in report, report
     assert "two fetches started together" not in dns_timing._pairs_report("https", [pair]), "no round, no line"
+
+
+# ------------------------------------------------------------------------------------------------------------------------------------ the retail browser of the lab starts on a profile that trusts the CA
+class RecordingRetailSession:
+    """A ``CellRetailSession`` that starts nothing: it keeps the arguments the lab gave it."""
+
+    made: List[dict] = []
+
+    def __init__(self, executable: str, prefs: dict, capabilities: dict, trusted_ca: Any = None, trust_model: Any = None) -> None:
+        self.made.append({"executable": executable, "prefs": prefs, "capabilities": capabilities, "trusted_ca": trusted_ca, "trust_model": trust_model})
+
+    def __enter__(self) -> "RecordingRetailSession":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        return None
+
+
+@pytest.fixture
+def model_made(monkeypatch, tmp_path):
+    """``cells.prepare_trust_model`` replaced by a recorder (it starts a retail browser): the calls it got, and no browser anywhere."""
+    calls: List[Tuple[str, str, Path]] = []
+
+    def prepare(executable: str, bundle: str, model: Path) -> Path:
+        calls.append((executable, bundle, model))
+        return model
+
+    RecordingRetailSession.made = []
+    monkeypatch.setattr(lab.cells, "prepare_trust_model", prepare)
+    monkeypatch.setattr(lab.cells, "CellRetailSession", RecordingRetailSession)
+    monkeypatch.setattr(lab.retail, "retail_executable", lambda: "firefox")
+    return calls
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_the_retail_browser_of_the_lab_starts_on_the_model_of_a_profile_that_trusts_the_ca_and_never_imports_it(the_lab, model_made, native):
+    """RED on a lab that gives the retail browser ``trusted_ca``: with DoH the browser connects to the FakeDoh at start, and the import of the CA made after the start races the trust cache
+    (``NSSCertDBTrustDomain::GetCertTrust`` inserts into it after ``ChangeCertTrustWithPossibleAuthentication`` called ``ClearTrustCache``), so the CA stays refused for the whole session in some starts. This is
+    the check that keeps ``trusted_ca`` from coming back there."""
+    with lab._retail_driver(the_lab, native):
+        pass
+    (made,) = RecordingRetailSession.made
+    assert made["trust_model"] == the_lab.trust_model() == the_lab.directory / "trust-model", "the retail browser was not given the model of the lab"
+    assert made["trusted_ca"] is None, "the retail browser of the lab imports the CA after its start"
+    assert made["executable"] == "firefox" and made["capabilities"] == {}
+    if native:
+        assert "network.trr.mode" not in made["prefs"] and "network.trr.uri" not in made["prefs"], "the arm with the resolver of the machine was given DoH prefs"
+    else:
+        assert made["prefs"]["network.trr.mode"] == 3 and made["prefs"]["network.trr.uri"] == the_lab.provider_prefs()["network.trr.uri"], "the DoH arm was not given the provider of the lab"
+
+
+def test_the_model_of_a_profile_that_trusts_the_ca_is_made_once_for_a_lab(the_lab, model_made):
+    first = the_lab.trust_model()
+    for _ in range(2):
+        with lab._retail_driver(the_lab):
+            pass
+    with lab._retail_driver(the_lab, native=True):
+        pass
+    assert the_lab.trust_model() == first
+    assert model_made == [("firefox", str(the_lab.ca.ca_pem), the_lab.directory / "trust-model")], "the model was made more than once, or from something else than the CA of this lab"
+    assert [made["trust_model"] for made in RecordingRetailSession.made] == [first] * 3

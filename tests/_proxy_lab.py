@@ -465,6 +465,7 @@ class Lab:
 
     def __init__(self, directory: Path, delay_s: float = 0.0) -> None:
         self.directory = directory
+        self._trust_model: Optional[Path] = None
         self.ca = _lab_pki.LabCa(directory, "dns timing CA")
         self.doh = FakeDoh({}, h2=True)
         self.doh.use_certificate(*self.ca.leaf("doh", [DOH_HOST], ["127.0.0.1"], None))
@@ -523,6 +524,12 @@ class Lab:
     def provider_prefs(self) -> Dict[str, Any]:
         """The DoH provider of the test, for the retail browser and for ours: the FakeDoh, found at the loopback with no DNS. Loopback answers are the point of the lab, so they are allowed."""
         return {"network.trr.uri": "https://%s:%d/dns-query" % (DOH_HOST, self.doh.port), "network.trr.bootstrapAddr": "127.0.0.1", "network.trr.allow-rfc1918": True}
+
+    def trust_model(self) -> Path:
+        """The files of a profile that trusts the CA of the lab (``cells.prepare_trust_model``, started with none of the prefs of the lab), made once for the lab: the retail browser of the lab and ours both start on a copy."""
+        if self._trust_model is None:
+            self._trust_model = cells.prepare_trust_model(retail.retail_executable(), str(self.ca.ca_pem), self.directory / "trust-model")
+        return self._trust_model
 
     def resolve(self, name: str) -> List[Any]:
         """The names the lab proxies know: the zone, the top-level names and the DoH host, all at the loopback (the proxy of the lab never asks a resolver)."""
@@ -703,9 +710,12 @@ def seen_by_the_proxy(lab: Lab, url: str) -> List[Any]:
 @contextlib.contextmanager
 def _retail_driver(lab: Lab, native: bool = False) -> Iterator[Tuple[Any, Callable[[], Any]]]:
     """Retail Firefox 159, directly connected, resolving by DoH to the FakeDoh, on its first page: ``(driver, pause)``. With ``native`` it is given no TRR pref at all (``network.trr.mode`` stays at its
-    default, and the provider is not named), so every lookup goes to the resolver of the machine, as it does for a retail user who has not turned DoH on."""
+    default, and the provider is not named), so every lookup goes to the resolver of the machine, as it does for a retail user who has not turned DoH on.
+
+    It starts on a profile that already trusts the CA of the lab (``Lab.trust_model``), never on one that imports the CA after the start: with DoH the browser connects to the FakeDoh at start, and an import made
+    meanwhile can lose against the trust cache (see ``cells.CellRetailSession``), which leaves the CA refused for the whole session."""
     prefs = dict(RETAIL_PREFS) if native else dict(RETAIL_PREFS, **{"network.trr.mode": 3}, **lab.provider_prefs())
-    with cells.CellRetailSession(retail.retail_executable(), prefs, {}, str(lab.ca.ca_pem)) as session:
+    with cells.CellRetailSession(retail.retail_executable(), prefs, {}, trust_model=lab.trust_model()) as session:
         driver = retail.RetailDriver(session)
 
         def pause() -> None:
