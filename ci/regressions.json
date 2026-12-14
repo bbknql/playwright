@@ -669,5 +669,16 @@
   "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
   "pr": "oss-invisible/core#407",
   "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_the_bodies_twin_verdicts_see_the_defects.py::test_the_site_has_every_body_before_the_first_load_and_a_request_makes_none",
+  "os": [
+   "windows"
+  ],
+  "why_os": "the red on the old code was measured on Windows: the test run with the site of the commit before the fix, which made no body when it was built and made each one in its request, failed there with no generator call at construction; no run of the old code on Linux was made",
+  "defect": "the server of the bodies twin made each 1 MiB body as it was asked for, under the interpreter lock of the pytest process that also runs the client of ours, during the load that x measures: in republish 49398944206, job 152046800837 (Linux), x of ours was 820 ms against 679 on retail with the limit 763",
+  "fix": "oss-invisible/playwright@bc8ae9d08be0d9691695e55aeccdd59d1e8f8112",
+  "pr": "oss-invisible/playwright#686",
+  "added": "2026-12-14"
  }
 ]
