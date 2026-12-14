@@ -74,6 +74,8 @@ EXCLUDED = {
         (_BOTH, "wrapper.e2e.stock_twin.bodies: the same steps on retail Firefox 159 and on ours, which only the legs of that row install; the whole-suite rows have no reference"),
     "tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py":
         (_BOTH, "wrapper.e2e.doh: the same visits on retail Firefox 159 connected directly (the control) and on ours behind each lab proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
+    "tests/test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: the same rounds on retail Firefox 159 connected directly (the control) and on ours behind each lab proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_a_refused_first_doh_connect_is_retried_e2e.py":
         (_BOTH, "wrapper.e2e.doh: retail Firefox 159 connected directly must load the page first (the control), and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_dualstack_matrix_e2e.py":
@@ -120,7 +122,7 @@ EXCLUDED = {
         (("windows",), "skips on Windows: the Linux text path"),
 }
 #: Changed by hand, together with the list above: an exclusion is a test the candidate does not run, and it may not be added in silence.
-EXCLUDED_COUNT = 33
+EXCLUDED_COUNT = 34
 
 
 @functools.lru_cache(maxsize=None)

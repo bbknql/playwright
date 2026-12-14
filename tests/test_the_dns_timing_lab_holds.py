@@ -5,17 +5,23 @@ The e2e of ``test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py`` reads where 
 * the SOCKS5 lab proxy holds the connection it accepted FIRST of the two that ask for the site, until the second one has asked (``LabProxy.hold_first_accepted``);
 * the h2 site holds every connection accepted after the first of a pair, before its TLS handshake, until the first has answered its first request (``H2SiteServer.arm_pair``).
 
+The e2e of ``test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py`` adds three more: the names of the top-level sites (``Lab.new_top_level_url``) and the page the h2 site serves there, the hold of the TLS
+handshake of every new connection (``H2SiteServer.hold_handshakes``, off by default), and the round (``top_level_round``) that says on which connection of the site each fetch came.
+
 A hold that held the wrong connection, or none, or for ever, would turn that e2e red or green for no reason, and nobody would know which. Every case below waits for an EVENT with a deadline
 (what a client received, what the server recorded) and judges the ORDER of events, never a time: the one sleep of the proxy's hold is replaced by a gate the case opens.
 """
 from __future__ import annotations
 
+import json
 import socket
 import ssl
 import struct
 import threading
 import time
+import urllib.parse
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, List, Tuple
 
 import h2.config
@@ -23,6 +29,7 @@ import h2.connection
 import h2.events
 import pytest
 
+import _doh_servers as doh
 import _dualstack_proxies as px
 import _lab_pki
 import _proxy_lab as lab
@@ -476,3 +483,170 @@ def test_a_name_gets_the_certificate_of_that_name_only(ca, site):
             assert names == [name] and not_name not in names, names
         finally:
             client.close()
+
+
+# ------------------------------------------------------------------------------------------------------------------------------------ the top-level names, the page and the hold of the handshake
+@pytest.fixture
+def the_lab(tmp_path: Path):
+    made = lab.Lab(tmp_path)
+    yield made
+    made.close()
+
+
+def answer_of(made: lab.Lab, name: str, qtype: int) -> Tuple[int, List[bytes]]:
+    """What the FakeDoh of the lab answers to a question: the rcode and the number of answers (read by a parser of the test's own)."""
+    reply = doh.answer_for(made.doh.names, doh.parse_query(doh.encode_query(name, qtype)))
+    _ident, flags, _qd, answers, _ns, _ar = struct.unpack("!6H", reply[:12])
+    return flags & 0xF, [b""] * answers
+
+
+def test_a_top_level_name_is_outside_the_zone_and_resolves_at_the_doh_and_at_the_lab_proxies(the_lab):
+    urls = [the_lab.new_top_level_url() for _ in range(2)]
+    assert urls[0] != urls[1], "two top-level URLs are the same site"
+    for url in urls:
+        name = lab.host_of(url)
+        assert url == "https://%s:%d/" % (name, the_lab.h2_site.port), url
+        assert name.endswith("." + lab.TOP_LEVEL_SUFFIX) and name.count(".") == 1, "a top-level name is one label under the suffix, a site of its own: %s" % name
+        assert not name.endswith("." + lab.ZONE), "a top-level name is outside the zone: %s" % name
+        assert answer_of(the_lab, name, doh.QTYPE_A) == (0, [b""]), "the FakeDoh does not answer the A question of %s" % name
+        assert answer_of(the_lab, "_%d._https.%s" % (the_lab.h2_site.port, name), doh.QTYPE_HTTPS)[0] == 0, "the FakeDoh gives the HTTPS question of %s no NOERROR" % name
+        assert the_lab.resolve(name) == [(4, "127.0.0.1")], "the lab proxies do not resolve %s" % name
+    assert the_lab.resolve("never-made." + lab.TOP_LEVEL_SUFFIX) == [], "the lab proxies resolve a top-level name nobody made"
+    assert answer_of(the_lab, "never-made." + lab.TOP_LEVEL_SUFFIX, doh.QTYPE_A)[0] != 0
+
+
+def test_the_h2_site_serves_the_page_at_the_root_of_a_top_level_name_with_its_certificate_and_x_elsewhere(the_lab):
+    name = lab.host_of(the_lab.new_top_level_url())
+    client = H2Client(the_lab.ca, the_lab.h2_site, name)
+    try:
+        client.connect()                 # the handshake is checked against the lab CA and the name: the site must hold the certificate of this name
+        names = [value for kind, value in client.tls.getpeercert()["subjectAltName"] if kind == "DNS"]
+        assert names == [name], names
+        status, body, headers = client.get("/")
+        assert (status, body) == ("200", lab.PAGE.encode()), "the root of a top-level name is not the page of the lab"
+        assert headers["content-type"] == "text/html; charset=utf-8" and headers["content-length"] == str(len(body)), headers
+        for path in ("/x", "/x?1", "/?1", "/index.html"):
+            status, body, headers = client.get(path)
+            assert (status, body, headers["content-type"], headers["content-length"]) == ("200", b"x", "text/plain", "1"), (path, body, headers)
+        assert [s["path"] for s in the_lab.h2_site.streams_of(name)] == ["/", "/x", "/x?1", "/?1", "/index.html"]
+    finally:
+        client.close()
+
+
+def test_a_new_connection_waits_for_the_gate_before_its_handshake_while_the_hold_is_on(ca, site):
+    entered, opened = threading.Event(), threading.Event()
+
+    def held(_seconds: float) -> None:
+        entered.set()
+        assert opened.wait(DEADLINE), "the gate of the hold was never opened"
+
+    site._hold_handshake = held          # the hold itself is one time.sleep and nothing else; the case holds on an event instead
+    site.hold_handshakes(0.04)
+    client = H2Client(ca, site, new_name(site, "slow"))
+    try:
+        client.connect_in_a_thread()
+        assert entered.wait(DEADLINE), "the new connection was not held"
+        wait_for_connection(site, 1)
+        assert not client.connected.is_set() and ("handshake", 1) not in site.events, "the handshake ran while the connection was held: %s" % site.events
+        assert connection_records(site)[1]["hold_ms"] == 40, site.connections
+        opened.set()
+        assert client.connected.wait(DEADLINE), "the connection never completed its handshake after the gate was opened: %s" % site.events
+        assert wait_until(lambda: ("handshake", 1) in site.events, DEADLINE, pause), site.events
+    finally:
+        opened.set()
+        client.close()
+
+
+def test_the_handshake_is_held_only_while_the_hold_is_on_and_not_by_default(ca, site):
+    seconds: List[float] = []
+    site._hold_handshake = seconds.append
+    name = new_name(site, "off")
+    clients = [H2Client(ca, site, name) for _ in range(3)]
+    try:
+        clients[0].connect()
+        assert seconds == [], "a connection was held with no hold armed"
+        site.hold_handshakes(0.04)
+        clients[1].connect()
+        assert seconds == [0.04], "a connection was not held while the hold was on"
+        site.hold_handshakes(0)
+        clients[2].connect()
+        assert seconds == [0.04], "a connection was held after the hold ended"
+        records = connection_records(site)
+        assert ["hold_ms" in records[n] for n in (1, 2, 3)] == [False, True, False], site.connections
+    finally:
+        for client in clients:
+            client.close()
+
+
+def test_handshakes_held_holds_while_its_block_runs_and_no_longer_after_it(site):
+    seconds: List[float] = []
+    site._hold_handshake = seconds.append
+    with lab.handshakes_held(SimpleNamespace(h2_site=site), 0.04):
+        assert site._handshake_hold_s == 0.04
+    assert site._handshake_hold_s == 0
+    with pytest.raises(RuntimeError):
+        with lab.handshakes_held(SimpleNamespace(h2_site=site), 0.04):
+            raise RuntimeError("the block failed")
+    assert site._handshake_hold_s == 0, "the hold was left on by a block that failed"
+
+
+class FakeBrowser:
+    """The page of a browser that fetches through the h2 site over HTTP/2 itself: ``goto`` takes it to a top-level page, ``evaluate`` answers the two calls of the page of the lab (``__visit``, ``__read``).
+    With ``split`` it keeps a connection per top-level page (a browser that partitions its connections by site), without it one connection for all (a browser that does not); ``fail`` makes every fetch fail."""
+
+    def __init__(self, made: lab.Lab, split: bool, fail: bool = False) -> None:
+        self.made, self.split, self.fail = made, split, fail
+        self.visited: List[str] = []
+        self.clients: dict = {}
+        self.reads: dict = {}
+
+    def goto(self, url: str) -> None:
+        self.visited.append(url)
+        self.reads = {}
+
+    def evaluate(self, expression: str) -> Any:
+        call, argument = expression.split("(", 1)
+        url = json.loads(argument[:-1])
+        if call == "window.__read":
+            return self.reads.get(url)
+        assert call == "window.__visit", expression
+        if self.fail:
+            self.reads[url] = {"error": "TypeError: NetworkError when attempting to fetch resource.", "timing": None}
+            return True
+        parts = urllib.parse.urlsplit(url)
+        key = self.visited[-1] if self.split else "all"
+        if key not in self.clients:
+            self.clients[key] = H2Client(self.made.ca, self.made.h2_site, parts.hostname)
+            self.clients[key].connect()
+        self.clients[key].get(parts.path + "?" + parts.query)
+        self.reads[url] = {"timing": {"gap": 0.0, "dns": 0.0, "connect": 0.0}}
+        return True
+
+    def close(self) -> None:
+        for client in self.clients.values():
+            client.close()
+
+
+@pytest.mark.parametrize("split, same_connection", ((False, True), (True, False)))
+def test_a_round_says_on_which_connection_of_the_site_each_fetch_came(the_lab, split, same_connection):
+    browser = FakeBrowser(the_lab, split)
+    tops = (the_lab.new_top_level_url(), the_lab.new_top_level_url())
+    try:
+        round_ = lab.top_level_round(the_lab, browser.evaluate, pause, browser.goto, tops)
+    finally:
+        browser.close()
+    assert browser.visited == list(tops), "the round did not load the two top-level pages, in order: %s" % browser.visited
+    assert round_["problems"] == [], round_
+    first, second = round_["fetches"]
+    assert (first["path"], second["path"]) == ("/x?1", "/x?2") and first["streams"] == second["streams"] == 1, round_
+    assert (first["conn"] == second["conn"]) is same_connection and None not in (first["conn"], second["conn"]), "the connections the site recorded: %s" % round_
+    assert (first["gap"], first["dns"], first["connect"]) == (0.0, 0.0, 0.0), "the numbers the page read are in the fetch: %s" % round_
+    assert round_["name"].endswith("." + lab.ZONE) and round_["name"] not in [lab.host_of(top) for top in tops], "the fetched name is a third-party name of the zone, not a top-level site: %s" % round_
+
+
+def test_a_round_in_which_a_fetch_fails_names_the_lab_problem_and_does_not_raise(the_lab):
+    browser = FakeBrowser(the_lab, split=True, fail=True)
+    tops = (the_lab.new_top_level_url(), the_lab.new_top_level_url())
+    round_ = lab.top_level_round(the_lab, browser.evaluate, pause, browser.goto, tops)
+    assert len(round_["problems"]) == 4 and sum("failed" in p for p in round_["problems"]) == 2, "a failed fetch and the stream the site never recorded for it are each said: %s" % round_["problems"]
+    assert all("error" in fetch and fetch["conn"] is None and fetch["streams"] == 0 for fetch in round_["fetches"]), round_

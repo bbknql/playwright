@@ -7,6 +7,9 @@ file is touched.
 A visit is one fetch, from the page, of ``https://<a new random label>.<zone>:<port>/x``; the page answers what Resource Timing says of it (``gap``, ``dns``, ``connect``) or why it failed.
 Retail is driven by Marionette (``_dualstack_cells.CellRetailSession``), connected directly with DoH (TRR mode 3) to the FakeDoh; ours is launched as the product launches it, with the proxy given
 to the core and the provider of the FakeDoh in ``extra_prefs``, on a profile whose database of roots trusts the CA of the lab.
+
+A round (``top_level_round``) is the other measure of the lab: one browser loads two top-level pages of two sites of their own (``Lab.new_top_level_url``, names ``t<hex>.test``, each a site by the public suffix list)
+and fetches the same new third-party name from each; the h2 site says on which connection of its own each fetch came, so a test can tell whether the browser kept a connection per top-level site.
 """
 from __future__ import annotations
 
@@ -38,6 +41,8 @@ ZONE = "dns-timing.test"
 #: The deadline of a fetch, in seconds: the time a healthy run is allowed, never a measure.
 FETCH_DEADLINE_S = 60
 KINDS = ("http", "https", "socks5")
+#: The suffix of the top-level names of ``Lab.new_top_level_url``: ``test`` has no public-suffix rule, so every ``<label>.test`` is a site of its own, and none is in :data:`ZONE`.
+TOP_LEVEL_SUFFIX = "test"
 PROXY_KINDS = {"http": dsp.HTTP, "https": dsp.HTTPS, "socks5": dsp.SOCKS5}
 #: The outcome the lab proxy records (and answers, 502 or SOCKS5 reply 1) for the connection it was told to refuse.
 REFUSED = "refused_by_the_lab"
@@ -258,10 +263,11 @@ class _Pair:
 
 
 class H2SiteServer:
-    """A TLS site of the lab that speaks HTTP/2 only (ALPN ``h2``) and answers every GET with ``x`` and the headers of the h1 site of the lab, with ONE certificate per name (``add_name``, chosen in the SNI callback), so that
+    """A TLS site of the lab that speaks HTTP/2 only (ALPN ``h2``) and answers every GET with ``x`` (the path ``/`` exactly with the page of the lab) and the headers of the h1 site of the lab, with ONE certificate per name (``add_name``, chosen in the SNI callback), so that
     a browser never coalesces a new name onto a connection it already has to this site (same address, one certificate for the whole zone): that would give a new name DNS time with no connect, on retail too.
 
-    ``arm_pair`` holds every connection accepted after the first one (the first is served at once) before its TLS handshake, until the first has answered its first request (``HOLD_GUARD_S`` at most); ``disarm_pair``
+    ``hold_handshakes`` makes every connection accepted from then on wait before its TLS handshake (a slow server on purpose: a client that opens a new connection reads that time as its connect time, one that
+    reuses a connection reads none); it is off by default. ``arm_pair`` holds every connection accepted after the first one (the first is served at once) before its TLS handshake, until the first has answered its first request (``HOLD_GUARD_S`` at most); ``disarm_pair``
     ends it. Records: ``connections`` (``conn``: accept number, ``waited``: whether it had to wait, ``guard_expired`` when the guard ended the wait), ``streams`` (``conn``, ``host``, ``path`` with its query, ``order``: the index of the stream on its connection from 0),
     and ``events``, the order the server did things in: ``("accepted", n)``, ``("handshake", n)``, ``("answered", n)``."""
 
@@ -272,6 +278,7 @@ class H2SiteServer:
         self._base = self._context_of("h2-default." + ZONE)
         self._base.sni_callback = self._server_name_seen
         self._pair: Optional[_Pair] = None
+        self._handshake_hold_s = 0.0
         self._count = 0
         self._streams_on: Dict[int, int] = {}
         self.connections: List[Dict[str, Any]] = []
@@ -315,6 +322,15 @@ class H2SiteServer:
         if pair is not None:
             pair.released.set()
 
+    def hold_handshakes(self, seconds: float) -> None:
+        """From now on every new connection waits ``seconds`` before its TLS handshake (0 ends the hold). The record of the connection says ``hold_ms``."""
+        with self._lock:
+            self._handshake_hold_s = seconds
+
+    def _hold_handshake(self, seconds: float) -> None:
+        """The hold itself: the stimulus of the lab (a server that is slow on purpose)."""
+        time.sleep(seconds)
+
     def streams_of(self, host: str) -> List[Dict[str, Any]]:
         with self._lock:
             return [dict(stream) for stream in self.streams if stream["host"] == host]
@@ -343,6 +359,11 @@ class H2SiteServer:
         try:
             if wait is not None and not wait.wait(HOLD_GUARD_S):
                 record["guard_expired"] = True
+            with self._lock:
+                hold_s = self._handshake_hold_s
+            if hold_s:
+                record["hold_ms"] = hold_s * 1000
+                self._hold_handshake(hold_s)
             try:
                 tls = self._base.wrap_socket(connection, server_side=True)
             except (ssl.SSLError, OSError):
@@ -384,9 +405,11 @@ class H2SiteServer:
                         order = self._streams_on.get(number, 0)
                         self._streams_on[number] = order + 1
                         self.streams.append({"conn": number, "host": request.get(":authority", "").split(":")[0], "path": request.get(":path", "/"), "order": order})
-                    connection.send_headers(event.stream_id, [(":status", "200"), ("content-type", "text/plain"), ("content-length", "1"), ("access-control-allow-origin", "*"),
-                                                              ("timing-allow-origin", "*"), ("cache-control", "no-store")])
-                    connection.send_data(event.stream_id, b"x", end_stream=True)
+                    page = request.get(":path") == "/"      # the page of a top-level name (``Lab.new_top_level_url``); every other path is the plain answer
+                    body = PAGE.encode() if page else b"x"
+                    connection.send_headers(event.stream_id, [(":status", "200"), ("content-type", "text/html; charset=utf-8" if page else "text/plain"), ("content-length", str(len(body))),
+                                                              ("access-control-allow-origin", "*"), ("timing-allow-origin", "*"), ("cache-control", "no-store")])
+                    connection.send_data(event.stream_id, body, end_stream=True)
                     answered = True
                 elif isinstance(event, h2.events.DataReceived):
                     connection.acknowledge_received_data(event.flow_controlled_length, event.stream_id)
@@ -422,6 +445,8 @@ class Lab:
         self.proxy_certificate = self.ca.leaf("proxy", [], ["127.0.0.1"], None)
         self.proxy_log: List[Dict[str, Any]] = []
         self.arms: Dict[str, Dict[str, Any]] = {}
+        #: The top-level names made by ``new_top_level_url`` (outside the zone), which the lab proxies resolve at the loopback.
+        self._top_level: Set[str] = set()
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -468,9 +493,9 @@ class Lab:
         return {"network.trr.uri": "https://%s:%d/dns-query" % (DOH_HOST, self.doh.port), "network.trr.bootstrapAddr": "127.0.0.1", "network.trr.allow-rfc1918": True}
 
     def resolve(self, name: str) -> List[Any]:
-        """The names the lab proxies know: the zone and the DoH host, both at the loopback (the proxy of the lab never asks a resolver)."""
+        """The names the lab proxies know: the zone, the top-level names and the DoH host, all at the loopback (the proxy of the lab never asks a resolver)."""
         name = name.lower().rstrip(".")
-        return [(4, "127.0.0.1")] if name == DOH_HOST or name.endswith("." + ZONE) else []
+        return [(4, "127.0.0.1")] if name == DOH_HOST or name.endswith("." + ZONE) or name in self._top_level else []
 
     def page_url(self) -> str:
         return "http://127.0.0.1:%d/" % self.page_port
@@ -485,6 +510,17 @@ class Lab:
         if port == self.h2_site.port:
             self.h2_site.add_name(name)
         return "https://%s:%d/x" % (name, port)
+
+    def new_top_level_url(self) -> str:
+        """The URL of the page of a new site: ``https://t<hex>.test:<port of the h2 site>/``. The name is outside the zone (a site of its own by the public suffix list, as every ``<label>.test`` is), the FakeDoh
+        answers it (the A, and the HTTPS question ``_<port>._https.<name>`` the browser also asks), the lab proxies resolve it, and the h2 site serves the page of the lab there with the certificate of that name."""
+        port = self.h2_site.port
+        name = "t%s.%s" % (secrets.token_hex(6), TOP_LEVEL_SUFFIX)
+        for asked in (name, "_%d._https.%s" % (port, name)):
+            self.doh.names[asked] = "127.0.0.1"
+        self._top_level.add(name)
+        self.h2_site.add_name(name)
+        return "https://%s:%d/" % (name, port)
 
     def site_connects(self) -> int:
         """How many CONNECTs to the site the lab proxies served so far (the tunnels of the fetches)."""
@@ -561,6 +597,51 @@ def pair(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[], Any]) -> 
     return {"name": host_of(base), "urls": urls, "readings": dict(seen), "streams": site.streams_of(host_of(base)), "connections": list(site.connections)}
 
 
+@contextlib.contextmanager
+def handshakes_held(lab: Lab, seconds: float) -> Iterator[None]:
+    """The h2 site of the lab holds the TLS handshake of every new connection ``seconds`` while the block runs (see ``H2SiteServer.hold_handshakes``), and no longer after it."""
+    lab.h2_site.hold_handshakes(seconds)
+    try:
+        yield
+    finally:
+        lab.h2_site.hold_handshakes(0)
+
+
+def top_level_round(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[], Any], goto: Callable[[str], Any], tops: Tuple[str, str]) -> Dict[str, Any]:
+    """One round of the connection-per-site measure: a new third-party name on the h2 site, fetched (``<base>?1``) from the page of the first top-level URL of ``tops`` and then (``<base>?2``) from the page of the second.
+
+    Returns ``{"name", "fetches": [one per top-level page, in order], "problems": [what the lab did not see]}``; a fetch is ``{"path", "gap", "dns", "connect", "conn", "streams"}`` (``conn``: the number of the
+    connection of the h2 site the stream came on, None when the site recorded none; ``streams``: how many streams the site recorded for the path), or has ``error`` (the page's) instead of the three numbers.
+    A fetch that fails is in ``problems``, never raised. Fails the test when a fetch neither ends nor fails within the deadline."""
+    base = lab.new_url(lab.h2_site.port)
+    host = host_of(base)
+    fetches: List[Dict[str, Any]] = []
+    problems: List[str] = []
+    for index, top in enumerate(tops):
+        goto(top)
+        url = "%s?%d" % (base, index + 1)
+        evaluate("window.__visit(%s)" % json.dumps(url))
+        seen: List[Any] = []
+
+        def done() -> bool:
+            seen[:] = [evaluate("window.__read(%s)" % json.dumps(url))]
+            return seen[0] is not None
+
+        if not wait_until(done, FETCH_DEADLINE_S, pause):
+            pytest.fail("the fetch of %s from the page %s did not end within %s s (the site recorded: %s)" % (url, top, FETCH_DEADLINE_S, lab.h2_site.streams_of(host)), pytrace=False)
+        streams = [s for s in lab.h2_site.streams_of(host) if s["path"] == "/x?%d" % (index + 1)]
+        fetch: Dict[str, Any] = {"path": "/x?%d" % (index + 1), "conn": streams[0]["conn"] if streams else None, "streams": len(streams)}
+        if "error" in seen[0]:
+            fetch["error"] = seen[0]["error"]
+            problems.append("the fetch of %s from the page %s failed: %s" % (url, top, seen[0]["error"]))
+        else:
+            fetch.update(seen[0]["timing"])
+        if len(streams) != 1:
+            problems.append("the site recorded %d stream(s) for %s, exactly one is needed" % (len(streams), fetch["path"]))
+        fetches.append(fetch)
+    return {"name": host, "fetches": fetches, "problems": problems}
+
+
 def seen_by_the_proxy(lab: Lab, url: str) -> List[Any]:
     port = int(url.rsplit(":", 1)[1].split("/")[0])
     return [(r.get("command"), r.get("target_kind"), r.get("form"), r.get("outcome")) for r in lab.proxy_log if r.get("port") == port]
@@ -568,17 +649,31 @@ def seen_by_the_proxy(lab: Lab, url: str) -> List[Any]:
 
 # ------------------------------------------------------------------------------------------------------- the two browsers
 @contextlib.contextmanager
-def retail_page(lab: Lab) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any]]]:
-    """Retail Firefox 159, directly connected, resolving by DoH to the FakeDoh, on the page of the lab: ``(evaluate, pause)``."""
+def _retail_driver(lab: Lab) -> Iterator[Tuple[Any, Callable[[], Any]]]:
+    """Retail Firefox 159, directly connected, resolving by DoH to the FakeDoh, on its first page: ``(driver, pause)``."""
     prefs = dict(RETAIL_PREFS, **{"network.trr.mode": 3}, **lab.provider_prefs())
     with cells.CellRetailSession(retail.retail_executable(), prefs, {}, str(lab.ca.ca_pem)) as session:
         driver = retail.RetailDriver(session)
-        driver.goto(lab.page_url())
 
         def pause() -> None:
             driver.wait_for_timeout(50)
 
+        yield driver, pause
+
+
+@contextlib.contextmanager
+def retail_page(lab: Lab) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any]]]:
+    """Retail Firefox 159, directly connected, resolving by DoH to the FakeDoh, on the page of the lab: ``(evaluate, pause)``."""
+    with _retail_driver(lab) as (driver, pause):
+        driver.goto(lab.page_url())
         yield driver.eval, pause
+
+
+@contextlib.contextmanager
+def retail_tab(lab: Lab) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any]]]:
+    """Retail Firefox 159 as in :func:`retail_page`, on no page of the lab yet: ``(evaluate, pause, goto)``, ``goto(url)`` loads a top-level page in the one tab."""
+    with _retail_driver(lab) as (driver, pause):
+        yield driver.eval, pause, driver.goto
 
 
 def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH) -> LabProxy:
@@ -591,10 +686,10 @@ def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH) -> Lab
 
 
 @contextlib.contextmanager
-def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy]]:
+def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
     """Ours launched as the product launches it behind the lab proxy of ``kind`` (the proxy is the core's, the provider is the FakeDoh's), with the page of the lab open in the default context
-    (``own_context`` false) or in a new context made through the product with a proxy of its own, of the same kind (true): ``(evaluate, pause, launch proxy, proxy of the page)``; both are
-    the launch proxy when the page is in the default context. Every proxy is stopped after the browser ended."""
+    (``own_context`` false) or in a new context made through the product with a proxy of its own, of the same kind (true): ``(evaluate, pause, launch proxy, proxy of the page, goto)``; both proxies are
+    the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended."""
     launch_proxy = _start_proxy(lab, kind, kind)
     proxies = [launch_proxy]
     try:
@@ -614,12 +709,16 @@ def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool) 
             else:
                 page_proxy = launch_proxy
                 page = root.new_page(ignore_https_errors=True)
-            page.goto(lab.page_url(), wait_until="load", timeout=45000)
+            def goto(url: str) -> None:
+                page.goto(url, wait_until="load", timeout=45000)
+
+            if start:
+                goto(lab.page_url())
 
             def pause() -> None:
                 page.wait_for_timeout(50)
 
-            yield (lambda expression: page.evaluate("() => (%s)" % expression)), pause, launch_proxy, page_proxy
+            yield (lambda expression: page.evaluate("() => (%s)" % expression)), pause, launch_proxy, page_proxy, goto
     finally:
         for proxy in proxies:
             proxy.stop()
@@ -628,8 +727,15 @@ def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool) 
 @contextlib.contextmanager
 def ours_page(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy]]:
     """Ours behind the lab proxy of ``kind``, launched as the product launches it (the proxy is the core's, the provider is the FakeDoh's), on the page of the lab: ``(evaluate, pause, proxy)``."""
-    with _ours(lab, kind, model, directory, own_context=False) as (evaluate, pause, proxy, _page_proxy):
+    with _ours(lab, kind, model, directory, own_context=False) as (evaluate, pause, proxy, _page_proxy, _goto):
         yield evaluate, pause, proxy
+
+
+@contextlib.contextmanager
+def ours_tab(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any], LabProxy]]:
+    """Ours as in :func:`ours_page`, on no page of the lab yet: ``(evaluate, pause, goto, proxy)``, ``goto(url)`` loads a top-level page in the one tab."""
+    with _ours(lab, kind, model, directory, own_context=False, start=False) as (evaluate, pause, proxy, _page_proxy, goto):
+        yield evaluate, pause, goto, proxy
 
 
 @contextlib.contextmanager
@@ -637,5 +743,5 @@ def ours_page_in_a_context_of_its_own(lab: Lab, kind: str, model: Path, director
     """Ours launched behind the lab proxy of ``kind`` (the launch proxy, P1: the browser and its background keep it), with the page of the lab in a NEW context made through the product with a lab
     proxy of the same kind of its own (P2): ``(evaluate, pause, P2, P1)``. A lookup of the page's context resolves by DoH through the proxy of that context, so P2 carries the DoH of the page's
     context and of nothing else, and what P1 carries is the browser's own."""
-    with _ours(lab, kind, model, directory, own_context=True) as (evaluate, pause, launch_proxy, page_proxy):
+    with _ours(lab, kind, model, directory, own_context=True) as (evaluate, pause, launch_proxy, page_proxy, _goto):
         yield evaluate, pause, page_proxy, launch_proxy
