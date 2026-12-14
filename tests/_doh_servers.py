@@ -377,10 +377,10 @@ class FakeDoh:
         return self.delay_s
 
     def _record(self, record: Optional[Tuple[str, int, str, str]], received: float) -> None:
-        """Log that an answer is being sent now (``received`` is the monotonic time its query arrived)."""
+        """Log that an answer is being sent now (``received`` is the time its query arrived on ``time.perf_counter``)."""
         if record is not None:
             with self._lock:
-                self.answers.append(DohAnswer(*record, time.monotonic() - received))
+                self.answers.append(DohAnswer(*record, time.perf_counter() - received))
 
     def _answer(self, via: str, method: str, target: str, content_type: str, body: bytes) -> _Reply:
         """What to send for one HTTP request, recording the DNS query it carries."""
@@ -455,7 +455,7 @@ class FakeDoh:
                     return
                 buffer += chunk
             body, buffer = buffer[:length], buffer[length:]
-            received = time.monotonic()
+            received = time.perf_counter()
             reply = self._answer(via, method, target, headers.get("content-type", ""), body)
             if reply.delay:
                 time.sleep(reply.delay)
@@ -476,12 +476,12 @@ class FakeDoh:
         connection.initiate_connection()
         tls.sendall(connection.data_to_send())
         streams: Dict[int, dict] = {}
-        #: Answers being held back: (due monotonic time, stream id, reply, monotonic time the query arrived). One thread
+        #: Answers being held back: (due time, stream id, reply, time the query arrived, all on ``time.perf_counter``). One thread
         #: reads, holds and writes, so the TLS socket never has a reader and a writer at once, and the answers of one
         #: connection are held independently of each other (the A and the AAAA of a lookup both wait ``delay``).
         held: List[Tuple[float, int, _Reply, float]] = []
         tls.settimeout(0.05)
-        last_activity = time.monotonic()
+        last_activity = time.perf_counter()
 
         def send(stream_id: int, reply: _Reply, received: float) -> None:
             self._record(reply.record, received)
@@ -497,7 +497,7 @@ class FakeDoh:
                 pass
 
         while True:
-            now = time.monotonic()
+            now = time.perf_counter()
             for item in [h for h in held if h[0] <= now]:
                 held.remove(item)
                 send(item[1], item[2], item[3])
@@ -507,12 +507,12 @@ class FakeDoh:
             try:
                 data = tls.recv(65536)
             except (socket.timeout, ssl.SSLWantReadError):
-                if not held and time.monotonic() - last_activity > 60:
+                if not held and time.perf_counter() - last_activity > 60:
                     return
                 continue
             if not data:
                 return
-            last_activity = time.monotonic()
+            last_activity = time.perf_counter()
             for event in connection.receive_data(data):
                 if isinstance(event, h2.events.RequestReceived):
                     streams[event.stream_id] = {"headers": dict(event.headers), "body": b""}
@@ -522,7 +522,7 @@ class FakeDoh:
                 elif isinstance(event, h2.events.StreamEnded):
                     request = streams.pop(event.stream_id)
                     headers = request["headers"]
-                    received = time.monotonic()
+                    received = time.perf_counter()
                     reply = self._answer(
                         via, headers.get(":method", ""), headers.get(":path", ""),
                         headers.get("content-type", ""), request["body"])
