@@ -178,11 +178,10 @@
     },
     {
       "cell": "preconnect-socks5-proxy-plain",
-      "signature": "https_rr.pre ours=no retail=yes",
-      "why": "For an http address the question for the HTTPS record comes only from the DNS prefetch of the channel (MaybeStartDNSPrefetch in netwerk/protocol/http/nsHttpChannel.cpp). Two switches turn it off together: the pref network.dns.disablePrefetch that the core declares, and nsProtocolProxyService::MaybeDisableDNSPrefetch (netwerk/base/nsProtocolProxyService.cpp:2331) when a proxy is configured; with network.dns.disablePrefetch=false and network.dns.prefetch_via_proxy=true the question starts, with only one of the two it does not. Retail run directly at the exit asks it. On Windows retail does not ask either, so the entry holds on Linux only. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
-      "closes": "75: the prefs of the core network.dns.disablePrefetch and network.dns.prefetch_via_proxy (a change of the core, not of the engine)",
-      "until_engine": 75,
-      "os": "linux"
+      "signature": "https_rr.pre ours=yes retail=no",
+      "why": "On Windows retail decides whether to ask for the HTTPS record of a name through the native resolver with IsWin11OrLater, which it reads from the host (netwerk/dns/nsHostResolver.cpp:171-177), and on the runner it does not ask for it: retail does not ask. Ours resolves through the DoH of the core and asks for it. For an http address the question comes from the DNS prefetch of the channel (MaybeStartDNSPrefetch in netwerk/protocol/http/nsHttpChannel.cpp), which the core turns on behind a proxy (oss-invisible/core#407). Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the seed declares the build of Windows where it is born and IsWin*OrLater derives from it",
+      "os": "windows"
     },
     {
       "cell": "preconnect-socks4-proxy-plain",
