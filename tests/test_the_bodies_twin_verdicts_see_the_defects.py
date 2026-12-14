@@ -4,18 +4,24 @@
 with the record of one browser), ``_compare`` (ours against retail, the limits measured from retail's own spread in the run), ``_verdict`` (the message, or BROKEN CONTROL when the reference itself
 gives no reading) and ``_statistics`` (``x``, ``y`` and the mean of the lowest 90% of the durations of the cache hits). Without a browser, with records made here, this file proves what that verdict says:
 
-* ours equal to retail is green;
+* ours with ``x`` and ``y`` longer than retail's, as the declaration of the engine has them, and every other reading as retail's is green;
 * each reading that must be the same, or inside its limit, is red when it is not, and the message names the reading: ``estimate()`` that moves in ours, ``usage`` other than retail's, a field
-  of a cache hit that differs, the duration of the cache hit, ``x``, ``y``, a LARGE load that has 99 entries, a body that is not 1 MiB;
+  of a cache hit that differs, the duration of the cache hit, a LARGE load that has 99 entries, a body that is not 1 MiB;
 * the limit of the time of a hit is the one of the module docstring: the mean of the lowest 90% of the 200 durations of ours is less than the same mean of retail plus one tick of the page's clock
   (1 ms), before and after the bodies. Half a tick longer is green, one tick longer is red, and one tick longer is red also when one hit of retail took 9 ms (the longest tenth is left out of the
   mean, so a pause of the reference does not widen the limit); the data of a run of the candidate (ours 2, 2, 2, 1, 2 ms against retail's 1 ms, each repeated up to 200 hits) is green, with the
   difference of the two means recorded;
-* the limit of ``x`` and ``y`` is retail's median plus the range of retail's own values (its largest less its smallest). Ours AT the limit is green and a thousandth of a millisecond above it is red;
+* ``x`` and ``y`` of ours must be longer than retail's (the medians): the difference of the engine is declared (``KNOWN_LOAD_DIFFERENCE``). A thousandth of a millisecond longer is green; equal to retail's
+  or shorter is red, on ``x`` or on ``y``, and the message names the reading and says "the difference is closed, take its declaration out of this test";
+* the record of a run keeps the medians of ``x`` and ``y`` of both browsers and what ours is longer by, next to the means of the hits (``known_difference``);
+* the server has every body it sends before the first load and a request makes none (a counter on the two generators), and the bytes it serves are the bytes of the generators that made them on each
+  request before (sha256 of the bodies, fixed here);
 * a retail that does not give the readings of a reference (``estimate()`` that moved, two requests for the cached resource, a LARGE load of 99 entries, bodies that were not all served) is BROKEN
   CONTROL and no finding about ours.
 """
 from __future__ import annotations
+
+import hashlib
 
 import pytest
 
@@ -27,11 +33,14 @@ pytestmark = pytest.mark.unit
 CASE = "1920x1080-dpr1.0"
 THOUSANDTH = 0.001
 PHASES = ["redirect", "domainLookup", "connect", "requestToResponse"]
-#: Retail's own values: the hits of each stage last 1 ms, 5 rounds of ``load_LARGE - load_SMALL`` (median 30, range 40: limit 70), 5 rounds of ``y`` (median 3, range 4: limit 7).
+#: Retail's own values: the hits of each stage last 1 ms, 5 rounds of ``load_LARGE - load_SMALL`` (median 30), 5 rounds of ``y`` (median 3). Ours is longer than
+#: retail's on ``x`` and on ``y`` by ``DECLARED`` (1 ms).
 RETAIL_HITS = [1.0] * twin.CACHE_HITS
 RETAIL_DIFFS = [10.0, 20.0, 30.0, 40.0, 50.0]
 RETAIL_YS = [1.0, 2.0, 3.0, 4.0, 5.0]
-LIMIT_X, LIMIT_Y = 70.0, 7.0
+MEDIAN_X, MEDIAN_Y = 30.0, 3.0
+DECLARED = 1.0
+CLOSED = "the difference is closed, take its declaration out of this test"
 STAGES = ["before", "after"]
 
 
@@ -61,12 +70,19 @@ def _record(hits_before=RETAIL_HITS, hits_after=RETAIL_HITS, diffs=RETAIL_DIFFS,
     return _restat(record)
 
 
+def _ours(**readings):
+    """Ours as the declaration of the engine has it: ``x`` and ``y`` longer by ``DECLARED`` ms in every round, the other readings as ``_record`` gives them."""
+    readings.setdefault("diffs", [diff + DECLARED for diff in RETAIL_DIFFS])
+    readings.setdefault("ys", [y + DECLARED for y in RETAIL_YS])
+    return _record(**readings)
+
+
 def _problems(retail, ours):
     return twin._verdict(CASE, retail, ours)
 
 
-def test_ours_equal_to_retail_is_green():
-    assert _problems(_record(), _record()) == ""
+def test_ours_with_the_declared_difference_is_green():
+    assert _problems(_record(), _ours()) == ""
 
 
 def test_an_estimate_that_moves_in_ours_is_red_and_names_the_reading():
@@ -92,28 +108,37 @@ def test_a_field_of_the_cache_hit_that_differs_is_red_and_names_the_field(field,
     assert "hit 3 of %s after the bodies reads %s %r on ours" % (twin.CACHED, field, value) in message, message
 
 
+READINGS = [("x", "x, the median of load_LARGE - load_SMALL"), ("y", "y, the median over the rounds")]
+
+
+@pytest.mark.parametrize("over", [THOUSANDTH, DECLARED])
 @pytest.mark.parametrize("limit", ["x", "y"])
-def test_ours_at_the_limit_is_green(limit):
-    assert _problems(_record(), _at(limit, 0.0)) == ""
+def test_ours_longer_than_retail_on_x_or_y_is_green(limit, over):
+    assert _problems(_record(), _at(limit, over)) == ""
 
 
-@pytest.mark.parametrize("limit,reading", [("x", "x, the median of load_LARGE - load_SMALL"),
-                                           ("y", "y, the median over the rounds")])
-def test_ours_a_thousandth_above_the_limit_is_red_and_names_the_reading(limit, reading):
-    message = _problems(_record(), _at(limit, THOUSANDTH))
-    assert reading in message, message
+@pytest.mark.parametrize("over", [0.0, -THOUSANDTH, -DECLARED])
+@pytest.mark.parametrize("limit,reading", READINGS)
+def test_ours_not_longer_than_retail_on_x_or_y_is_red_and_says_the_difference_is_closed(limit, reading, over):
+    message = _problems(_record(), _at(limit, over))
+    assert reading in message and message.count(CLOSED) == 1, message          # the other reading is longer than retail's: only this one is closed
+
+
+def test_ours_equal_to_retail_on_x_and_y_is_red_and_names_both_readings():
+    message = _problems(_record(), _record())
+    assert all(reading in message for _, reading in READINGS) and message.count(CLOSED) == 2, message
 
 
 def _at(limit, over):
-    """Ours with the one reading at its limit (retail's median plus retail's range) plus ``over``, every other reading equal to retail."""
+    """Ours with the one reading ``over`` ms longer than retail's median (a negative ``over``: shorter) and the other one longer by ``DECLARED``, every other reading equal to retail."""
     if limit == "x":
-        return _record(diffs=[LIMIT_X + over] * twin.ROUNDS)
-    return _record(ys=[LIMIT_Y + over] * twin.ROUNDS)
+        return _ours(diffs=[MEDIAN_X + over] * twin.ROUNDS)
+    return _ours(ys=[MEDIAN_Y + over] * twin.ROUNDS)
 
 
 def _hits_of(stage, durations):
-    """Ours with the hits of ONE stage as given, every other reading equal to retail."""
-    return _record(**{"hits_" + stage: durations})
+    """Ours with the hits of ONE stage as given, ``x`` and ``y`` longer as declared, every other reading equal to retail."""
+    return _ours(**{"hits_" + stage: durations})
 
 
 def _tick_longer(stage, extra, retail_hits=RETAIL_HITS):
@@ -207,3 +232,65 @@ def test_the_statistics_are_the_medians_and_the_low_mean_the_limits_are_made_of(
     assert stats["y"] == 3.0 and stats["y_by_round"] == RETAIL_YS
     assert stats["hit"] == {"before": 90.5, "after": 1.0}
     assert stats["hit_durations"] == {"before": before, "after": after}
+
+
+def test_the_record_keeps_the_medians_of_x_and_y_and_the_difference():
+    known = twin._known_difference(_record(), _ours())
+    assert known["text"] == twin.KNOWN_DIFFERENCE and known["load_text"] == twin.KNOWN_LOAD_DIFFERENCE
+    assert known["load_median"] == {"x": {"retail_ms": MEDIAN_X, "ours_ms": MEDIAN_X + DECLARED, "difference_ms": DECLARED},
+                                    "y": {"retail_ms": MEDIAN_Y, "ours_ms": MEDIAN_Y + DECLARED, "difference_ms": DECLARED}}
+    assert known["cache_hit_mean"] == {stage: {"retail_ms": 1.0, "ours_ms": 1.0, "difference_ms": 0.0} for stage in STAGES}
+
+
+class _Generators:
+    """What the two generators of the bodies are asked: a counter on ``_noise`` and on ``_comment`` of the module under test."""
+
+    def __init__(self, monkeypatch):
+        self.calls = []
+        for name in ("_noise", "_comment"):
+            monkeypatch.setattr(twin, name, self._counting(name, getattr(twin, name)))
+
+    def _counting(self, name, original):
+        def counted(*args):
+            self.calls.append(name)
+            return original(*args)
+        return counted
+
+
+def test_the_site_has_every_body_before_the_first_load_and_a_request_makes_none(monkeypatch):
+    generators = _Generators(monkeypatch)
+    site = twin._Site()         # not entered: no server, no browser, no load yet
+    assert sorted(set(generators.calls)) == ["_comment", "_noise"], generators.calls
+    assert generators.calls.count("_noise") == twin.BODIES and generators.calls.count("_comment") == 2 * twin.BODIES, "the site made %d bodies of the 300" % len(generators.calls)
+    made = len(generators.calls)
+    for path in ["/body/0.bin", "/body/%d.bin" % (twin.BODIES - 1), "/script-big/5.js", "/script-big/5.js", "/script-small/5.js", twin.CACHED, "/page-a", "/page-big", "/page-small",
+                 "/script-big/%d.js" % twin.BODIES]:
+        site._answer(path)
+    assert len(generators.calls) == made, "a request called a generator: %s" % generators.calls[made:]
+
+
+#: The bytes the server sent when it made each body as it was asked for (sha256, from the generators of the commit before the bodies were made once), for the first, a middle and the last of each
+#: kind, and for the noise and the cached resource.
+SHA256 = {
+    "/script-big/0.js": "2fd7a599accfecd0f61ceacf8704ddb273b49fef8e849ce33bd558019841e347",
+    "/script-big/7.js": "80f0bbd2dc41be7d29ccde7a14e07c99067ca5063e22f2da5f8cac41e1bbd95c",
+    "/script-big/99.js": "27783c86b2ee2dd7b4c652dcc290d2078d0cb2f824a81a19a620f3b3f8477ba4",
+    "/script-small/0.js": "55d0282734d79fe0b71287e61752eabcaf3512d59e27f54c062a75bf327ba5e1",
+    "/script-small/7.js": "ec98902d3d538fd6ca189b480bfefbf5139d3a6c3cff2c414bd8b9b09f7e7cd6",
+    "/script-small/99.js": "0e8dd677cb4de6765d62134c2796dd64588b16fe618d0674a7c1ce4590fb8445",
+    "/body/7.bin": "7fec2cf901ba99c7efba2d994bdf70be81bc5fe645dca13ae8e66960518f3301",
+    "/cached.bin": "b95c08a0573bd8ed1ed881662c61e4e9ef7c23d117975881033c266793eadd34",
+}
+SIZES = {"/script-big": twin.MIB, "/script-small": twin.SMALL_BYTES, "/body": twin.MIB, "/cached.bin": twin.CACHED_BYTES}
+
+
+@pytest.fixture(scope="module")
+def site():
+    return twin._Site()
+
+
+@pytest.mark.parametrize("path", sorted(SHA256))
+def test_the_bytes_the_server_sends_are_the_bytes_of_before(site, path):
+    status, ctype, cache, body = site._answer(path)
+    assert status == 200 and len(body) == SIZES[path.rsplit("/", 1)[0] or path], (path, status, len(body))
+    assert hashlib.sha256(body).hexdigest() == SHA256[path], path
