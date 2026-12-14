@@ -592,5 +592,38 @@
   "fix": "oss-invisible/playwright@34686d584d58837534803be0da235b8c3f031ca2",
   "pr": "oss-invisible/playwright#686",
   "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py::test_connections_are_split_by_top_level_site_behind_a_proxy[http]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTP proxy the connection took the origin attributes of the regular principal (the core left privacy.partition.network_state.connection_with_proxy false), so a fetch from a second top-level site came on the connection the first top-level site opened and read connect 0 ms in 3 of 3 rounds, where retail Firefox 159 connected directly opens a connection per top-level site and the second fetch reads connect 43 to 45 ms; engine of candidate 49256087772 with core 74.88.0, on Windows",
+  "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
+  "pr": "oss-invisible/core#407",
+  "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py::test_connections_are_split_by_top_level_site_behind_a_proxy[https]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTPS proxy the connection took the origin attributes of the regular principal (the core left privacy.partition.network_state.connection_with_proxy false), so a fetch from a second top-level site came on the connection the first top-level site opened and read connect 0 ms in 3 of 3 rounds, where retail Firefox 159 connected directly opens a connection per top-level site and the second fetch reads connect 43 to 45 ms; engine of candidate 49256087772 with core 74.88.0, on Windows",
+  "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
+  "pr": "oss-invisible/core#407",
+  "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py::test_connections_are_split_by_top_level_site_behind_a_proxy[socks5]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind a SOCKS5 proxy the connection took the origin attributes of the regular principal (the core left privacy.partition.network_state.connection_with_proxy false), so a fetch from a second top-level site came on the connection the first top-level site opened and read connect 0 ms in 3 of 3 rounds, where retail Firefox 159 connected directly opens a connection per top-level site and the second fetch reads connect 43 to 45 ms; engine of candidate 49256087772 with core 74.88.0, on Windows",
+  "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
+  "pr": "oss-invisible/core#407",
+  "added": "2026-12-14"
  }
 ]
