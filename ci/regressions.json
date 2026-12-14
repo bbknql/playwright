@@ -528,6 +528,17 @@
   "added": "2026-12-14"
  },
  {
+  "test": "tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py::test_a_new_name_costs_dns_time_behind_a_proxy[socks5]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind a SOCKS5 proxy the channel's DNS prefetch never ran (the core declared network.dns.disablePrefetch and network.dns.disablePrefetchFromHTTPS true and left network.dns.prefetch_via_proxy false, and Mozilla turns the prefetch off behind a proxy without it), so no visit got the prefetch's times: the connection opened ahead of the request, whose lookup was already done, handed the transaction a lookup of 0 ms, and a page read dns 0 ms with a gap of 66 to 132 ms in every visit, where retail Firefox 159 connected directly reads the resolution as its DNS phase (dns 79 to 117 ms, gap 0 to 1 ms); engine of candidate 49256087772 with core 74.88.0, on Windows",
+  "fix": "oss-invisible/core@e038986a4067da25ea8b3e3a4afe335e492cefed",
+  "pr": "oss-invisible/core#407",
+  "added": "2026-12-14"
+ },
+ {
   "test": "tests/test_a_refused_first_doh_connect_is_retried_e2e.py::test_a_refused_first_doh_connect_is_retried[http]",
   "os": [
    "linux",
