@@ -533,8 +533,8 @@
    "linux",
    "windows"
   ],
-  "defect": "behind an HTTP proxy that answered 502 to the first CONNECT to the DoH server and accepted the next, the lookup of the name failed and the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49174639260",
-  "fix": "oss-invisible/firefox_antidetect_patch@c3aa48af7bf092cb643ccc0c2471034e431a46ce",
+  "defect": "behind an HTTP proxy of the page's context that answered 502 to the first CONNECT to the DoH server and accepted the next, the A request of the lookup failed and the AAAA check that followed closed last with its channel in order; the engine decided the retry by the channel of that last request, did not retry, and the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49256087772, on Linux and Windows",
+  "fix": "oss-invisible/firefox_antidetect_patch@1152c1c678174be52f76b161e6c19d9c511e1ceb",
   "pr": "oss-invisible/firefox_antidetect_patch#119",
   "added": "2026-12-14"
  },
@@ -544,8 +544,30 @@
    "linux",
    "windows"
   ],
-  "defect": "behind an HTTPS proxy that answered 502 to the first CONNECT to the DoH server and accepted the next, the lookup of the name failed and the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49174639260",
-  "fix": "oss-invisible/firefox_antidetect_patch@c3aa48af7bf092cb643ccc0c2471034e431a46ce",
+  "defect": "behind an HTTPS proxy of the page's context that answered 502 to the first CONNECT to the DoH server and accepted the next, the A request of the lookup failed and the AAAA check that followed closed last with its channel in order; the engine decided the retry by the channel of that last request, did not retry, and the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49256087772, on Linux and Windows",
+  "fix": "oss-invisible/firefox_antidetect_patch@1152c1c678174be52f76b161e6c19d9c511e1ceb",
+  "pr": "oss-invisible/firefox_antidetect_patch#119",
+  "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_a_refused_first_doh_connect_is_retried_e2e.py::test_two_refused_doh_connects_after_the_first_exchange_are_retried[http]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTP proxy of the page's context, after the session's first DoH exchange, the next two CONNECTs to the DoH server were answered 502: the A request and the AAAA check of the lookup both failed and the engine had no retry of the lookup, so the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49174639260",
+  "fix": "oss-invisible/firefox_antidetect_patch@1152c1c678174be52f76b161e6c19d9c511e1ceb",
+  "pr": "oss-invisible/firefox_antidetect_patch#119",
+  "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_a_refused_first_doh_connect_is_retried_e2e.py::test_two_refused_doh_connects_after_the_first_exchange_are_retried[https]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTPS proxy of the page's context, after the session's first DoH exchange, the next two CONNECTs to the DoH server were answered 502: the A request and the AAAA check of the lookup both failed and the engine had no retry of the lookup, so the page's fetch failed with a NetworkError, where retail Firefox 159 connected directly loads the page; engine of candidate 49174639260",
+  "fix": "oss-invisible/firefox_antidetect_patch@1152c1c678174be52f76b161e6c19d9c511e1ceb",
   "pr": "oss-invisible/firefox_antidetect_patch#119",
   "added": "2026-12-14"
  },
