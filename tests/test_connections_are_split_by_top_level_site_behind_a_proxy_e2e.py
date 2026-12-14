@@ -8,9 +8,9 @@ proxy when that pref is false. A core that does not declare the pref true gives 
 second fetch), where a user of retail has two connections and reads a connect time on the second. This is a difference a site can read, and it is the one this test measures: RED on a core that does not declare
 ``connection_with_proxy``, green on one that does.
 
-The stimulus. The h2 site of the lab holds the TLS handshake of every new connection by ``CONNECT_HOLD_MS`` (``H2SiteServer.hold_handshakes``, a slow server on purpose, the one sleep of the lab for it, off
-except while an arm runs): a fetch that opens a new connection reads ``connect >= CONNECT_HOLD_MS - 1`` (the browser clamps these timings to one millisecond) on a machine of any speed, and a fetch that goes
-on a connection already open reads 0. The test waits for nothing else than the end of a fetch, with a deadline.
+The stimulus. The h2 site of the lab holds the TLS handshake of every new connection by ``CONNECT_HOLD_MS`` = 200 ms (``H2SiteServer.hold_handshakes``, a slow server on purpose, the one sleep of the lab for it, off
+except while an arm runs): a fetch whose page reads the TLS handshake of the site in its ``connect`` reads ``connect >= CONNECT_HOLD_MS - 1`` (the browser clamps these timings to one millisecond) on a machine of any speed,
+and a fetch that goes on a connection already open reads 0. The test waits for nothing else than the end of a fetch, with a deadline.
 
 One round, in one browser and one tab: a new third-party name on the h2 site (one certificate per name, so nothing of an earlier name can be coalesced onto it); the page of the first top-level site
 (``Lab.new_top_level_url``: ``t<hex>.test``, outside the zone, a site of its own by the public suffix list), a fetch of ``<name>?1`` from it; the page of the second top-level site, a fetch of ``<name>?2``
@@ -23,12 +23,25 @@ The arms, one lab, loopback only (the lab proxies refuse every address outside i
 * ours behind the lab HTTP proxy, the lab HTTPS proxy and the lab SOCKS5 proxy, each launched as the product launches it: the proxy goes to the core, the DoH provider and its bootstrap address are the
   FakeDoh's. There is no engine gate: the difference comes from the pref the core declares, not from the engine.
 
+What the page reads in ``connect`` (measured with the site holding the handshake 40 ms, second fetch of a round): behind an HTTP proxy 0 to 1 ms, behind an HTTPS proxy 4 to 23 ms, behind a SOCKS5 proxy at least 39 ms,
+retail connected directly 42 to 47 ms. Behind an HTTP or an HTTPS proxy the ``connect`` a page reads does not contain the TLS handshake of the site. The lines of the Firefox source that make it so, in
+``netwerk/protocol/http/nsHttpTransaction.cpp`` ``OnTransportStatus``: the times are written only while ``requestStart`` is null (:691); ``connectStart`` at ``NS_NET_STATUS_CONNECTING_TO`` (:696-701); ``connectEnd`` at
+``NS_NET_STATUS_CONNECTED_TO`` (:707) and then at ``NS_NET_STATUS_TLS_HANDSHAKE_ENDED`` (:718); ``requestStart`` at the first ``NS_NET_STATUS_SENDING_TO`` (:728). In a tunnel the first write of the connection is the
+CONNECT request (``nsHttpConnection.cpp`` :1799 ``SendConnectRequest``, :2737, :1736 ``mSocketOut->Write``), a write that moved bytes sends ``NS_NET_STATUS_SENDING_TO`` (``netwerk/base/nsSocketTransport2.cpp`` :629-632), and the
+connection passes it to its transaction (``nsHttpConnection.cpp`` :2354-2357): so ``requestStart`` is set before the TLS handshake with the site, and the page reads the time of the connection to the proxy (TCP for the HTTP
+proxy, TCP and TLS with the proxy for the HTTPS one). Behind the SOCKS5 proxy the ``connect`` measured contains the handshake, as retail's does.
+
+Known difference, closes in 75: the connect phase behind an HTTP or an HTTPS proxy does not contain the TLS handshake of the site.
+stock-test: tests/test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py::test_connections_are_split_by_top_level_site_behind_a_proxy
+This test is that comparison: behind an HTTP or an HTTPS proxy the second fetch must read ``connect < CONNECT_HOLD_MS - 1``, and the round is RED when it reads more (the handshake is in the connect phase, the
+difference is closed and its declaration is taken out of this test).
+
 The control. In every retail round the two fetches must have come on two DIFFERENT connections at the site, and the second must read ``connect >= CONNECT_HOLD_MS - 1``; a retail round in which the lab saw
 something else (a fetch failed, or the site did not record exactly one stream per path) is also a broken control: ``BrokenControl``, with every retail round in the message, and nothing is said about ours.
 
-The verdict. Round by round, on ours: the second fetch came on a connection of its own at the site (a number different from the first fetch's) AND reads ``connect >= CONNECT_HOLD_MS - 1``. A round of ours in
-which the lab saw something else is a failure of the lab (``LAB FAILURE``), never a finding. Each finding prints ours next to retail's round of the same number: the connect time of the second fetch and
-the connection each fetch came on.
+The verdict. Round by round, on ours, for every kind of proxy: the second fetch came on a connection of its own at the site (a number different from the first fetch's). Then the ``connect`` of the second fetch:
+behind a SOCKS5 proxy it reads ``>= CONNECT_HOLD_MS - 1``, as retail's; behind an HTTP or an HTTPS proxy it reads ``< CONNECT_HOLD_MS - 1`` (the sentence above). A round of ours in which the lab saw something
+else is a failure of the lab (``LAB FAILURE``), never a finding. Each finding prints ours next to retail's round of the same number: the connect time of the second fetch and the connection each fetch came on.
 """
 from __future__ import annotations
 
@@ -47,10 +60,12 @@ from _proxy_lab import KINDS, Lab, handshakes_held, ours_tab, retail_tab, top_le
 
 pytestmark = [pytest.mark.e2e, pytest.mark.wall_clock]
 
-#: How long the h2 site holds the TLS handshake of every new connection, a stimulus the lab makes (``hold_handshakes``): a fetch on a new connection reads at least this connect time, on a connection open none.
-CONNECT_HOLD_MS = 40
+#: How long the h2 site holds the TLS handshake of every new connection, a stimulus the lab makes (``hold_handshakes``): a fetch whose connect phase contains that handshake reads at least this connect time, on a connection open none.
+CONNECT_HOLD_MS = 200
 #: Rounds in one browser (a new third-party name each): every one is judged alone.
 ROUNDS = 3
+#: The kinds of proxy behind which a page reads a ``connect`` without the TLS handshake of the site (the module docstring says why).
+HANDSHAKE_NOT_IN_CONNECT = ("http", "https")
 GEO = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
 
 
@@ -90,18 +105,20 @@ def _second_is_on_its_own_connection(round_: Dict[str, Any]) -> bool:
     return second["conn"] != first["conn"]
 
 
-def _second_reads_a_connect(round_: Dict[str, Any]) -> bool:
-    return round_["fetches"][1]["connect"] >= CONNECT_HOLD_MS - 1
-
-
-def _why(round_: Dict[str, Any]) -> List[str]:
-    """Why a round is red: the second fetch reuses the connection of the first, or reads no connect time (a round with lab problems is judged before this is called)."""
-    first, second = round_["fetches"]
+def _why(kind: str, round_: Dict[str, Any]) -> List[str]:
+    """Why a round is red, for ``kind`` ``retail``, ``http``, ``https`` or ``socks5`` (a round with lab problems is judged before this is called): the second fetch reuses the connection of the first, or its ``connect`` is not the
+    one the kind reads: at least ``CONNECT_HOLD_MS - 1`` for retail and for SOCKS5, less than that behind an HTTP or an HTTPS proxy, where the connect phase does not contain the TLS handshake of the site."""
+    second = round_["fetches"][1]
     why = []
     if not _second_is_on_its_own_connection(round_):
         why.append("the second fetch came on connection %s, the one the first fetch opened: no connection of its own for the second top-level site" % second["conn"])
-    if not _second_reads_a_connect(round_):
-        why.append("the second fetch reads connect %.1f ms < %d ms" % (second["connect"], CONNECT_HOLD_MS - 1))
+    connect, bound = second["connect"], CONNECT_HOLD_MS - 1
+    if kind in HANDSHAKE_NOT_IN_CONNECT:
+        if connect >= bound:
+            why.append("the second fetch reads connect %.1f ms >= %d ms: the connect phase behind the %s proxy contains the TLS handshake of the site now, so the difference of this test is closed and its declaration must be taken out "
+                       "of this test" % (connect, bound, kind))
+    elif connect < bound:
+        why.append("the second fetch reads connect %.1f ms < %d ms" % (connect, bound))
     return why
 
 
@@ -115,7 +132,7 @@ def _round_line(name: str, number: int, round_: Dict[str, Any], against: Optiona
     line = "%-7s round %d: %s; %s" % (name, number + 1, _fetch_text(round_["fetches"][0]), _fetch_text(round_["fetches"][1]))
     if round_["problems"]:
         return line + "  -> LAB: " + "; ".join(round_["problems"])
-    why = _why(round_)
+    why = _why(name, round_)
     line += "  -> %s" % ("ok" if not why else "RED: " + " and ".join(why))
     if against is not None and not against["problems"]:
         theirs = against["fetches"]
@@ -137,17 +154,18 @@ def retail_rounds(lab):
 # ============================================================================================================ tests
 @pytest.mark.parametrize("kind", KINDS)
 def test_connections_are_split_by_top_level_site_behind_a_proxy(kind, lab, retail_rounds, trust_model, tmp_path):
-    """Behind a ``kind`` proxy, the fetch of a third-party name from the page of a second top-level site comes on a connection of its own and reads a connect time, as it does on retail.
+    """Behind a ``kind`` proxy, the fetch of a third-party name from the page of a second top-level site comes on a connection of its own, and its connect time is the one the kind reads (``_why``).
 
     The control first (``BrokenControl`` otherwise): in every retail round the two fetches came on two different connections at the site and the second reads ``connect >= CONNECT_HOLD_MS - 1``, and the
-    lab saw what it needs (every fetch ended, one stream per path). Then ours, round by round, with the same two conditions on the second fetch; a round in which the lab did not see what it needs is a
-    failure of the lab, not a finding. On a core that does not declare ``privacy.partition.network_state.connection_with_proxy`` the second fetch reuses the first one's connection (``connect`` 0)."""
+    lab saw what it needs (every fetch ended, one stream per path). Then ours, round by round: on a connection of its own for every kind, and ``connect >= CONNECT_HOLD_MS - 1`` behind a SOCKS5 proxy, ``connect <
+    CONNECT_HOLD_MS - 1`` behind an HTTP or an HTTPS proxy (the module docstring says why); a round in which the lab did not see what it needs is a failure of the lab, not a finding. On a core that does not declare
+    ``privacy.partition.network_state.connection_with_proxy`` the second fetch reuses the first one's connection (``connect`` 0)."""
     broken = []
     for number, round_ in enumerate(retail_rounds):
         if round_["problems"]:
             broken.append("round %d: the lab did not see what it needs: %s" % (number + 1, "; ".join(round_["problems"])))
-        elif _why(round_):
-            broken.append("round %d: %s" % (number + 1, " and ".join(_why(round_))))
+        elif _why("retail", round_):
+            broken.append("round %d: %s" % (number + 1, " and ".join(_why("retail", round_))))
     if broken:
         raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly, does not open a connection of its own for the second top-level site and read its connect time (the h2 site holds "
                             "the TLS handshake of every new connection %d ms), or the lab did not see what it needs: %s%s" % (CONNECT_HOLD_MS, " | ".join(broken), _report("retail", retail_rounds)))
@@ -158,7 +176,8 @@ def test_connections_are_split_by_top_level_site_behind_a_proxy(kind, lab, retai
     lab_failures = ["round %d: %s" % (number + 1, "; ".join(r["problems"])) for number, r in enumerate(ours) if r["problems"]]
     if lab_failures:
         pytest.fail("LAB FAILURE, no finding about ours: a round behind the %s proxy lacks what the lab needs (%s):%s" % (kind, " | ".join(lab_failures), report), pytrace=False)
-    red = [n + 1 for n, r in enumerate(ours) if _why(r)]
-    assert not red, ("behind the %s proxy the second top-level site did not get a connection of its own in %d of %d rounds (rounds %s; retail opens a connection per top-level site and the h2 site holds the "
-                     "handshake of every new connection %d ms, so the second fetch must come on a connection of its own and read connect >= %d ms):%s"
-                     % (kind, len(red), len(ours), red, CONNECT_HOLD_MS, CONNECT_HOLD_MS - 1, report))
+    red = [n + 1 for n, r in enumerate(ours) if _why(kind, r)]
+    expected = ("connect < %d ms (the connect phase behind this proxy does not contain the TLS handshake of the site; at %d ms or more the difference is closed and its declaration must be taken out of this test)"
+                % (CONNECT_HOLD_MS - 1, CONNECT_HOLD_MS - 1) if kind in HANDSHAKE_NOT_IN_CONNECT else "connect >= %d ms" % (CONNECT_HOLD_MS - 1))
+    assert not red, ("behind the %s proxy %d of %d rounds are red (rounds %s; retail opens a connection per top-level site, and the h2 site holds the handshake of every new connection %d ms, so the second fetch "
+                     "must come on a connection of its own and read %s):%s" % (kind, len(red), len(ours), red, CONNECT_HOLD_MS, expected, report))
