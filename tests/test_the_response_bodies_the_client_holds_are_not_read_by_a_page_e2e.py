@@ -40,9 +40,11 @@ WHAT IS READ, in the same way on both (standard APIs of the page, nothing of the
     * ``x`` is the median over the rounds of ``load_LARGE - load_SMALL``: what 100 MiB of bodies add to the load of a page of 100 requests;
     * ``y`` is the median over the rounds of the median over the 100 scripts of the LARGE page of ``responseEnd - responseStart``: how long the body of one script takes to arrive.
 
-    Verdict: the difference of the engine is declared (the paragraph below), so ``x`` of ours is longer than ``x`` of retail and ``y`` of ours is longer than ``y`` of retail (the medians of the run,
-    each measured on the machine and in the window of the run: no number of this file is a duration). When ``x`` or ``y`` of ours is not longer than retail's, the difference is closed and the
-    round is RED with the message "the difference is closed, take its declaration out of this test". How much longer is not judged here: the growth of the cost of a request is guarded by the limit
+    Verdict: the difference of the engine is declared (the paragraph below) and it is one, read in two ways: ``x`` of ours longer than ``x`` of retail, or ``y`` of ours longer than ``y`` of retail
+    (the medians of the run, each measured on the machine and in the window of the run: no number of this file is a duration). If either of the two shows it, the difference is there and that part is
+    green. When neither ``x`` nor ``y`` of ours is longer than retail's, the difference is closed and the round is RED with the message "the difference is closed, take its declaration out of this
+    test", which names both readings. ``y`` is a median of whole values read in ticks of 1 ms, so on a fast machine it can come out equal to retail's by chance; that is why one of the two readings
+    is enough. A red for another cause prints both readings too. How much longer is not judged here: the growth of the cost of a request is guarded by the limit
     of the hit of the cache in (a), which is less than one tick per hit, and the growth per MiB has no guard yet (closes in 75 with the difference). The record keeps the two medians of ``x`` and of
     ``y`` and what ours is longer by (``known_difference`` in the record of the run). Also each LARGE load has 100 entries of ``encodedBodySize`` 1 MiB and each SMALL one 100 entries, on both.
 
@@ -500,6 +502,15 @@ def _load_difference(retail: Dict[str, Any], ours: Dict[str, Any]) -> Dict[str, 
     return {name: {"retail_ms": retail["statistics"][name], "ours_ms": ours["statistics"][name], "difference_ms": ours["statistics"][name] - retail["statistics"][name]} for name in ("x", "y")}
 
 
+def _load_readings(retail: Dict[str, Any], ours: Dict[str, Any]) -> str:
+    """Both readings of the declared load, ours against retail, in one sentence (the message of a closed difference, and the line of every other red)."""
+    x_retail, x_ours = retail["statistics"]["x"], ours["statistics"]["x"]
+    y_retail, y_ours = retail["statistics"]["y"], ours["statistics"]["y"]
+    return ("x, the median of load_LARGE - load_SMALL over %d rounds: ours %.1f ms, retail %.1f ms, ours less retail %.1f ms; "
+            "y, the median over the rounds of the median of responseEnd - responseStart of the 100 scripts of 1 MiB: ours %.1f ms, retail %.1f ms, ours less retail %.1f ms"
+            % (ROUNDS, x_ours, x_retail, x_ours - x_retail, y_ours, y_retail, y_ours - y_retail))
+
+
 def _known_difference(retail: Dict[str, Any], ours: Dict[str, Any]) -> Dict[str, Any]:
     """The ``known_difference`` of the record of the run: both declarations, with the readings that show each."""
     return {"text": KNOWN_DIFFERENCE, "cache_hit_mean": _hit_difference(retail, ours), "load_text": KNOWN_LOAD_DIFFERENCE, "load_median": _load_difference(retail, ours)}
@@ -507,7 +518,7 @@ def _known_difference(retail: Dict[str, Any], ours: Dict[str, Any]) -> Dict[str,
 
 def _compare(retail: Dict[str, Any], ours: Dict[str, Any]) -> List[str]:
     """Ours against retail: the readings that must be the same, the time of a hit (less than one tick of the page's clock longer), then the time of a load (``x``) and of a body (``y``), which
-    must be longer on ours than on retail, as ``KNOWN_LOAD_DIFFERENCE`` declares: when it is not, the difference is closed (``CLOSED``)."""
+    must be longer on ours than on retail in at least one of the two, as ``KNOWN_LOAD_DIFFERENCE`` declares: when neither is, the difference is closed (``CLOSED``)."""
     out: List[str] = []
     for stage in STAGES:
         usage_retail, usage_ours = retail["estimate"][stage]["usage"], ours["estimate"][stage]["usage"]
@@ -523,13 +534,9 @@ def _compare(retail: Dict[str, Any], ours: Dict[str, Any]) -> List[str]:
                        "ours must be less than one tick of the page's clock (%.1f ms) longer, so under %.3f ms"
                        % (CACHED, stage, LOW_PERCENT, CACHE_HITS, hit_ours, hit_retail, hit_ours - hit_retail, TICK_MS, hit_retail + TICK_MS))
     x_retail, x_ours = retail["statistics"]["x"], ours["statistics"]["x"]
-    if not x_ours > x_retail:
-        out.append("x, the median of load_LARGE - load_SMALL over %d rounds: ours %.1f ms, retail %.1f ms, ours less retail %.1f ms: %s"
-                   % (ROUNDS, x_ours, x_retail, x_ours - x_retail, CLOSED))
     y_retail, y_ours = retail["statistics"]["y"], ours["statistics"]["y"]
-    if not y_ours > y_retail:
-        out.append("y, the median over the rounds of the median of responseEnd - responseStart of the 100 scripts of 1 MiB: ours %.1f ms, retail %.1f ms, ours less retail %.1f ms: %s"
-                   % (y_ours, y_retail, y_ours - y_retail, CLOSED))
+    if not x_ours > x_retail and not y_ours > y_retail:
+        out.append("%s; neither is longer on ours than on retail, and it is declared longer: %s" % (_load_readings(retail, ours), CLOSED))
     return out
 
 
@@ -542,6 +549,8 @@ def _verdict(case: str, retail: Dict[str, Any], ours: Dict[str, Any]) -> str:
     problems = ["ours: " + problem for problem in _own_problems(ours)] + _compare(retail, ours)
     if not problems:
         return ""
+    if not any(CLOSED in problem for problem in problems):
+        problems.append("the load, ours against retail (not a finding): " + _load_readings(retail, ours))
     return ("%s: what a page reads while the client holds the bodies of its responses is not what retail Firefox 159 reads:\n  %s%s"
             % (case, "\n  ".join(problems), both(case, retail, ours, "retail")))
 

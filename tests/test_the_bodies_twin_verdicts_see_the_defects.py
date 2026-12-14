@@ -11,8 +11,9 @@ gives no reading) and ``_statistics`` (``x``, ``y`` and the mean of the lowest 9
   (1 ms), before and after the bodies. Half a tick longer is green, one tick longer is red, and one tick longer is red also when one hit of retail took 9 ms (the longest tenth is left out of the
   mean, so a pause of the reference does not widen the limit); the data of a run of the candidate (ours 2, 2, 2, 1, 2 ms against retail's 1 ms, each repeated up to 200 hits) is green, with the
   difference of the two means recorded;
-* ``x`` and ``y`` of ours must be longer than retail's (the medians): the difference of the engine is declared (``KNOWN_LOAD_DIFFERENCE``). A thousandth of a millisecond longer is green; equal to retail's
-  or shorter is red, on ``x`` or on ``y``, and the message names the reading and says "the difference is closed, take its declaration out of this test";
+* the difference of the engine is declared (``KNOWN_LOAD_DIFFERENCE``) and it is one, read in two ways: ``x`` of ours longer than retail's, or ``y`` of ours longer than retail's (the medians). Either
+  one longer, by a thousandth of a millisecond or more, is green, whatever the other reads; both equal to retail's or shorter is red, the message names both readings and says "the difference is closed,
+  take its declaration out of this test"; a red for another cause prints both readings and does not say it;
 * the record of a run keeps the medians of ``x`` and ``y`` of both browsers and what ours is longer by, next to the means of the hits (``known_difference``);
 * the server has every body it sends before the first load and a request makes none (a counter on the two generators), and the bytes it serves are the bytes of the generators that made them on each
   request before (sha256 of the bodies, fixed here);
@@ -111,29 +112,30 @@ def test_a_field_of_the_cache_hit_that_differs_is_red_and_names_the_field(field,
 READINGS = [("x", "x, the median of load_LARGE - load_SMALL"), ("y", "y, the median over the rounds")]
 
 
-@pytest.mark.parametrize("over", [THOUSANDTH, DECLARED])
-@pytest.mark.parametrize("limit", ["x", "y"])
-def test_ours_longer_than_retail_on_x_or_y_is_green(limit, over):
-    assert _problems(_record(), _at(limit, over)) == ""
+def _at(x_over, y_over):
+    """Ours with ``x`` and ``y`` ``x_over`` and ``y_over`` ms longer than retail's medians (a negative one: shorter), every other reading equal to retail."""
+    return _record(diffs=[MEDIAN_X + x_over] * twin.ROUNDS, ys=[MEDIAN_Y + y_over] * twin.ROUNDS)
 
 
-@pytest.mark.parametrize("over", [0.0, -THOUSANDTH, -DECLARED])
-@pytest.mark.parametrize("limit,reading", READINGS)
-def test_ours_not_longer_than_retail_on_x_or_y_is_red_and_says_the_difference_is_closed(limit, reading, over):
-    message = _problems(_record(), _at(limit, over))
-    assert reading in message and message.count(CLOSED) == 1, message          # the other reading is longer than retail's: only this one is closed
+@pytest.mark.parametrize("x_over,y_over", [(THOUSANDTH, 0.0), (THOUSANDTH, -DECLARED), (0.0, THOUSANDTH), (-DECLARED, THOUSANDTH), (THOUSANDTH, THOUSANDTH), (DECLARED, DECLARED)],
+                         ids=["only-x-longer-y-equal", "only-x-longer-y-shorter", "only-y-longer-x-equal", "only-y-longer-x-shorter", "both-a-thousandth-longer", "both-longer"])
+def test_ours_longer_than_retail_on_x_or_on_y_or_on_both_is_green(x_over, y_over):
+    assert _problems(_record(), _at(x_over, y_over)) == ""
 
 
-def test_ours_equal_to_retail_on_x_and_y_is_red_and_names_both_readings():
-    message = _problems(_record(), _record())
-    assert all(reading in message for _, reading in READINGS) and message.count(CLOSED) == 2, message
+@pytest.mark.parametrize("x_over,y_over", [(0.0, 0.0), (-THOUSANDTH, -THOUSANDTH), (-DECLARED, -DECLARED), (0.0, -DECLARED), (-DECLARED, 0.0)],
+                         ids=["both-equal", "both-a-thousandth-shorter", "both-shorter", "x-equal-y-shorter", "x-shorter-y-equal"])
+def test_ours_not_longer_than_retail_on_x_and_on_y_is_red_names_both_and_says_the_difference_is_closed(x_over, y_over):
+    message = _problems(_record(), _at(x_over, y_over))
+    assert all(reading in message for _, reading in READINGS) and message.count(CLOSED) == 1, message
 
 
-def _at(limit, over):
-    """Ours with the one reading ``over`` ms longer than retail's median (a negative ``over``: shorter) and the other one longer by ``DECLARED``, every other reading equal to retail."""
-    if limit == "x":
-        return _ours(diffs=[MEDIAN_X + over] * twin.ROUNDS)
-    return _ours(ys=[MEDIAN_Y + over] * twin.ROUNDS)
+def test_a_red_for_another_cause_prints_both_readings_and_is_not_closed():
+    ours = _at(THOUSANDTH, 0.0)         # the difference is there on x only
+    ours["estimate"]["after"] = {"usage": 4096 + 1, "quota": 1 << 30}
+    message = _problems(_record(), ours)
+    assert "ours: storage.estimate() moved while the bodies were held" in message and CLOSED not in message, message
+    assert all(reading in message for _, reading in READINGS), message
 
 
 def _hits_of(stage, durations):
@@ -240,6 +242,11 @@ def test_the_record_keeps_the_medians_of_x_and_y_and_the_difference():
     assert known["load_median"] == {"x": {"retail_ms": MEDIAN_X, "ours_ms": MEDIAN_X + DECLARED, "difference_ms": DECLARED},
                                     "y": {"retail_ms": MEDIAN_Y, "ours_ms": MEDIAN_Y + DECLARED, "difference_ms": DECLARED}}
     assert known["cache_hit_mean"] == {stage: {"retail_ms": 1.0, "ours_ms": 1.0, "difference_ms": 0.0} for stage in STAGES}
+
+
+def test_the_record_keeps_both_differences_when_only_one_reading_shows_it():
+    known = twin._known_difference(_record(), _at(THOUSANDTH, 0.0))
+    assert known["load_median"]["x"]["difference_ms"] == pytest.approx(THOUSANDTH) and known["load_median"]["y"] == {"retail_ms": MEDIAN_Y, "ours_ms": MEDIAN_Y, "difference_ms": 0.0}, known
 
 
 class _Generators:
