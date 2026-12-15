@@ -16,6 +16,7 @@ Needs the IPv6 loopback: without it the tests FAIL and say so (a machine without
 from __future__ import annotations
 
 import json
+import os
 import select
 import signal
 import socket
@@ -76,8 +77,23 @@ def _bind_pair(kind: int) -> Tuple[socket.socket, socket.socket]:
     pytest.fail("no port was free on both the IPv4 and the IPv6 loopback in 50 tries (last error: %s)" % last)
 
 
+#: How a connection of a TCP site ended. ``TIMED_OUT`` is the only one that is a leak of the PEER: no byte and no close from it within ``DEAD_MAN``.
+ANSWERED, PEER_CLOSED, TIMED_OUT, RESET = "answered and closed", "closed by the peer", "ended by timeout", "reset by the peer"
+
+
+class SiteEnd(NamedTuple):
+    """The end of one connection a TCP site accepted: the thread that answered it, the site, the peer address, the test that was running and how it ended."""
+
+    thread: threading.Thread
+    site: str
+    peer: Tuple[Any, ...]
+    test: str
+    how: str
+
+
 class FamilyTargets:
-    """TCP and UDP sites on both loopbacks. A TCP site reads one request head and answers ``HTTP 200`` whose body is its family (4 or 6); a UDP site answers the datagram with it."""
+    """TCP and UDP sites on both loopbacks. A TCP site reads one request head and answers ``HTTP 200`` whose body is its family (4 or 6); a UDP site answers the datagram with it.
+    Each connection records how it ended (``SiteEnd``)."""
 
     def __init__(self) -> None:
         self.heads: List[str] = []
@@ -86,6 +102,7 @@ class FamilyTargets:
         self._stop_r, self._stop_w = socket.socketpair()
         self._sockets: Dict[socket.socket, Tuple[str, int]] = {}
         self._threads: List[threading.Thread] = []
+        self._ends: List[SiteEnd] = []
 
     def start(self) -> None:
         try:
@@ -120,8 +137,9 @@ class FamilyTargets:
             for sock in ready:
                 transport, family = self._sockets[sock]
                 if transport == "tcp":
-                    conn, _peer = sock.accept()
-                    self._spawn(self._answer, conn, family)
+                    conn, peer = sock.accept()
+                    # The site of the connection is the family and the port it listens on; the test is the one pytest says is running when the connection arrives.
+                    self._spawn(self._answer, conn, family, "tcp%d:%d" % (family, sock.getsockname()[1]), tuple(peer[:2]), os.environ.get("PYTEST_CURRENT_TEST", "(no test running)"))
                     continue
                 try:
                     data, source = sock.recvfrom(65535)
@@ -131,22 +149,34 @@ class FamilyTargets:
                     self.udp_families.append(family)
                 sock.sendto(str(family).encode(), source)
 
-    def _answer(self, conn: socket.socket, family: int) -> None:
-        with conn:
-            conn.settimeout(DEAD_MAN)
-            try:
+    def _answer(self, conn: socket.socket, family: int, site: str, peer: Tuple[Any, ...], test: str) -> None:
+        how = ANSWERED
+        try:
+            with conn:
+                conn.settimeout(DEAD_MAN)
                 data = b""
                 while b"\r\n\r\n" not in data:
                     chunk = conn.recv(65536)
                     if not chunk:
+                        how = PEER_CLOSED
                         return
                     data += chunk
                 with self._lock:
                     self.heads.append(data.split(b"\r\n\r\n", 1)[0].decode("latin-1"))
                 body = str(family).encode()
                 conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body) + body)
-            except OSError:
-                return
+        except socket.timeout:
+            how = TIMED_OUT
+        except OSError:
+            how = RESET
+        finally:
+            with self._lock:
+                self._ends.append(SiteEnd(threading.current_thread(), site, peer, test, how))
+
+    def ends(self) -> List[SiteEnd]:
+        """How every connection of this site that has ended did end."""
+        with self._lock:
+            return list(self._ends)
 
     def threads(self) -> List[threading.Thread]:
         """Every thread this site has begun, the loop and the one of each connection: read under the lock the threads are registered under."""
@@ -222,8 +252,9 @@ class Env:
 
 
 @pytest.fixture
-def env(sites):
-    """A factory of started proxies on the fake resolver; each is stopped after the test and must leave no thread (of its own or of the test) alive; the threads of the sites are left to ``sites``."""
+def env(sites, request):
+    """A factory of started proxies on the fake resolver; each is stopped after the test and must leave no thread (of its own or of the test) alive; the threads of the sites are left to ``sites``,
+    except that a connection a site accepted during the test must have ended by then, and not by timeout: a peer that opens a connection to a site and never closes or uses it is the leak."""
     before = set(threading.enumerate())
     made = Env(resolve)
     yield made
@@ -231,12 +262,25 @@ def env(sites):
     for proxy in made.proxies:
         survivors += proxy.stop()
     assert not survivors, "proxies left threads alive after stop: %s" % survivors
-    # The threads of ``sites`` (a fixture of the module, joined by its own teardown, which comes after this one) are not the test's or the proxies': ``sites`` judges them. They are read AFTER
+    # The threads of ``sites`` (a fixture of the module, joined by its own teardown, which comes after this one) are not the test's or the proxies': they are judged below. They are read AFTER
     # the enumeration: a thread is registered before it starts, so every one the enumeration saw is in the list.
     alive = [t for t in threading.enumerate() if t not in before and t.is_alive()]
-    of_the_sites = set(sites.threads())
-    left = sorted(t.name for t in alive if t not in of_the_sites)
+    born = [t for t in sites.threads() if t not in before and t.ident is not None]
+    left = sorted(t.name for t in alive if t not in set(born))
     assert not left, "threads started during the test are still alive after the proxies stopped: %s" % left
+    # A site thread that is still finishing is not a leak: wait for ITS end (the event is the thread ending). A thread whose peer is silent ends by its own timeout, ``DEAD_MAN`` after its last
+    # read began, which was before the proxies stopped; twice that only bounds a thread that never ends. It is a cap, not a pace.
+    for thread in born:
+        thread.join(2 * DEAD_MAN)
+    stuck = [t.name for t in born if t.is_alive()]
+    assert not stuck, "site threads begun during %s are still alive %.0f s after the proxies stopped: %s" % (request.node.name, 2 * DEAD_MAN, stuck)
+    leaks = [end for end in sites.ends() if end.thread in born and end.how == TIMED_OUT]
+    if leaks:
+        def owner(end: SiteEnd) -> str:
+            made_by = [p.config.name for p in made.proxies if end.peer in p.upstream_peers()]
+            return "proxy %s" % made_by[0] if len(made_by) == 1 else "no single proxy of the test (case %s)" % request.node.name
+        pytest.fail("a connection to a site was left open by its peer, and the site gave up on it by timeout: %s" % "; ".join(
+            "site %s, peer %s:%d (%s), made by %s, in %s" % (end.site, end.peer[0], end.peer[1], end.how, owner(end), end.test) for end in leaks), pytrace=False)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- clients

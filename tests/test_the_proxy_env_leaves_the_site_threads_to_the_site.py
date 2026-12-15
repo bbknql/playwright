@@ -1,13 +1,18 @@
-"""The ``env`` fixture of the dual-stack proxy tests judges the threads of the test and of the proxies, and leaves the threads of the sites to the ``sites`` fixture.
+"""The ``env`` fixture of the dual-stack proxy tests judges the threads of the test and of the proxies, waits for the end of the site threads begun during the test, and is red when a site
+connection ended by timeout.
 
-``sites`` (``FamilyTargets``, scope module) answers a connection in a thread of its own, and only its own teardown, which comes after the one of ``env``, joins it. A test that holds a
-connection open (a head that is not finished) therefore has a site thread alive when ``env`` looks, and ``env`` counted it as a thread the test had left: candidate run 49468912243, job 152306458228
-(``wrapper.unit.all.windows``).
+``sites`` (``FamilyTargets``, scope module) answers a connection in a thread of its own, and only its own teardown, which comes after the one of ``env``, joins it. A test whose connection
+to a site is over therefore can have a site thread that is still finishing when ``env`` looks, and ``env`` counted it as a thread the test had left: candidate run 49468912243, job 152306458228
+(``wrapper.unit.all.windows``). Leaving the site threads out of the count altogether (6bada565) lost the check the count made by accident: a proxy that opens a connection to a site and never
+closes or uses it leaves the site thread in ``recv`` until its timeout, and nothing was red. The site now records how each connection ended, and ``env`` waits for the end of the threads (the
+event is the thread ending; ``DEAD_MAN`` only bounds a wait) and is red when one ended by timeout, naming the site, the peer and the proxy.
 
-Two sessions of pytest are run on files written here, with the real fixtures ``sites`` and ``env`` of ``test_dualstack_proxies``:
+Three sessions of pytest are run on files written here, with the real fixtures ``sites`` and ``env`` of ``test_dualstack_proxies``:
 
-* a test holds a connection to a site open while the proxies stop (the socket is closed by a fixture that is torn down AFTER ``env``): the session passes;
-* a test starts a thread of its own and leaves it alive: the session has one error, the one of ``env`` (nothing was loosened: a thread of the test is still judged).
+* a test's connection to a site is over and the site thread is still finishing (it is held until something joins it): the session passes, and ``env`` is what joined it;
+* a test starts a thread of its own and leaves it alive: the session has one error, the one of ``env`` (nothing was loosened: a thread of the test is still judged);
+* a proxy connects to a site, answers its client with a refusal and keeps the connection to the site open: the session has one error, the one of ``env``, which says the connection ended by
+  timeout and names the proxy (``DEAD_MAN`` is lowered inside that session only, so the timeout is short).
 """
 from __future__ import annotations
 
@@ -38,35 +43,50 @@ import pytest
 from test_dualstack_proxies import DEAD_MAN, LOOP4, env, sites  # noqa: F401
 '''
 
-HELD_CONNECTION = HEADER + '''
+FINISHING_THREAD = HEADER + '''
 
 @pytest.fixture
-def held(sites):
-    """Closes what the test holds open. Requested BEFORE ``env``: it is torn down AFTER it."""
-    sockets = []
-    yield sockets
-    for sock in sockets:
-        sock.close()
+def finishing():
+    """The site thread waits for this after it has answered, and is let go when something joins it (the wait of ``env``) or, at the latest, after ``env`` has looked (requested before it)."""
+    released = threading.Event()
+    yield released
+    released.set()
 
 
-def test_a_connection_held_open_while_the_proxies_stop(sites, held, env, monkeypatch):
-    spawned = threading.Condition()
-    answers = []
+def test_a_connection_that_is_over_while_its_site_thread_is_still_finishing(sites, finishing, monkeypatch, env):
+    held = set()
     begin = sites._spawn
+    join = threading.Thread.join
 
     def spawn(target, *args):
-        thread = begin(target, *args)
-        with spawned:
-            answers.append(thread.name)
-            spawned.notify_all()
-        return thread
+        if target.__name__ != "_answer":
+            return begin(target, *args)
+
+        def _answer(*given):
+            held.add(threading.current_thread())
+            try:
+                target(*given)
+            finally:
+                finishing.wait(DEAD_MAN)
+
+        return begin(_answer, *args)
+
+    def joined(self, timeout=None):
+        if self in held:
+            finishing.set()
+        return join(self, timeout)
 
     monkeypatch.setattr(sites, "_spawn", spawn)
-    held.append(socket.create_connection((LOOP4, sites.tcp_port), timeout=DEAD_MAN))
-    held[0].sendall(b"GET / HTTP/1.1\\r\\nHost: a.test\\r\\n")        # the head is not finished: the thread of the site stays in recv
-    with spawned:
-        if not spawned.wait_for(lambda: "site-_answer" in answers, DEAD_MAN):
-            pytest.fail("the site made no thread to answer the connection in %.0f s; the threads it made were: %s" % (DEAD_MAN, answers))
+    monkeypatch.setattr(threading.Thread, "join", joined)
+    with socket.create_connection((LOOP4, sites.tcp_port), timeout=DEAD_MAN) as client:
+        client.sendall(b"GET / HTTP/1.1\\r\\nHost: a.test\\r\\n\\r\\n")
+        answer = b""
+        while True:
+            chunk = client.recv(65536)
+            if not chunk:
+                break
+            answer += chunk
+    assert answer.startswith(b"HTTP/1.1 200"), "the site did not answer: %r" % answer
 '''
 
 OWN_THREAD = HEADER + '''
@@ -83,6 +103,39 @@ def parked(sites):
 
 def test_a_thread_of_the_test_left_alive(sites, parked, env):
     parked.start()
+'''
+
+
+PROXY_KEEPS_THE_CONNECTION = HEADER + '''
+import test_dualstack_proxies as lab
+import _dualstack_proxies as px
+
+
+@pytest.fixture
+def kept(sites):
+    """The sockets the fake proxy keeps referenced (so nothing closes them) and the test closes AFTER ``env`` has looked (requested before it)."""
+    sockets = []
+    yield sockets
+    for sock in sockets:
+        sock.close()
+
+
+@pytest.mark.parametrize("case", ["a-refusal-after-the-connection"])
+def test_a_proxy_that_connects_to_a_site_and_refuses_its_client_keeps_the_connection(sites, kept, monkeypatch, env, case):
+    monkeypatch.setattr(lab, "DEAD_MAN", 1.0)       # this session only: the site gives up on a silent peer after one second
+    proxy = env.proxy(px.HTTP)
+    dial = proxy._dial
+
+    def dial_and_keep(host, port, declared_name=False):
+        found = dial(host, port, declared_name)
+        if found.upstream is not None:
+            kept.append(found.upstream)             # connected, never used and never closed
+            found.upstream, found.outcome = None, px.CONNECT_FAILED
+        return found
+
+    monkeypatch.setattr(proxy, "_dial", dial_and_keep)
+    status, _body = lab.http_absolute(proxy, "http://%s:%d/family" % (LOOP4, sites.tcp_port))
+    assert status == 502 and kept, "the fake proxy was meant to connect and then refuse: status %s, %d sockets kept" % (status, len(kept))
 '''
 
 
@@ -106,11 +159,17 @@ def _run(tmp_path: Path, body: str) -> Tuple[str, Dict[str, int]]:
 
 
 def test_a_site_thread_waiting_for_its_connection_is_not_a_thread_the_test_left_alive(tmp_path):
-    output, counts = _run(tmp_path, HELD_CONNECTION)
-    assert counts == {"tests": 1, "errors": 0, "failures": 0, "skipped": 0, "exit": 0}, "the session of a test that holds a connection to a site open must pass, and it gave %s; its output:\n%s" % (counts, output)
+    output, counts = _run(tmp_path, FINISHING_THREAD)
+    assert counts == {"tests": 1, "errors": 0, "failures": 0, "skipped": 0, "exit": 0}, "the session of a test whose connection to a site is over, with the site thread still finishing, must pass, and it gave %s; its output:\n%s" % (counts, output)
 
 
 def test_a_thread_the_test_itself_left_alive_is_still_an_error_of_env(tmp_path):
     output, counts = _run(tmp_path, OWN_THREAD)
     assert counts["errors"] == 1 and counts["failures"] == 0 and counts["tests"] == 1, "a thread of the test left alive must be exactly one error of env, and the session gave %s; its output:\n%s" % (counts, output)
     assert "threads started during the test are still alive" in output and "the-test-own-thread" in output, "the error of env must name the thread of the test; the output:\n%s" % output
+
+
+def test_a_connection_a_proxy_left_open_to_a_site_is_an_error_of_env_that_names_the_timeout_and_the_proxy(tmp_path):
+    output, counts = _run(tmp_path, PROXY_KEEPS_THE_CONNECTION)
+    assert counts["errors"] == 1 and counts["failures"] == 0 and counts["tests"] == 1, "a connection a proxy opened to a site and kept open must be exactly one error of env, and the session gave %s; its output:\n%s" % (counts, output)
+    assert "ended by timeout" in output and "made by proxy http-0" in output and "tcp4:" in output and "a-refusal-after-the-connection" in output, "the error of env must say the connection ended by timeout, and name the site, the proxy and the case; the output:\n%s" % output

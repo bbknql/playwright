@@ -622,6 +622,8 @@ class Proxy:
         self._lock = threading.Lock()
         self._threads: List[threading.Thread] = []
         self._live: set = set()
+        #: The (address, port) every upstream connection of this proxy was bound to on its own side: what the site sees as the peer of that connection.
+        self._upstream_peers: set = set()
         self._closing = threading.Event()
         self._stop_r, self._stop_w = socket.socketpair()
         self._listener: Optional[socket.socket] = None
@@ -633,6 +635,11 @@ class Proxy:
         if self._listener is None:
             raise RuntimeError("the proxy %r is not started" % self.config.name)
         return self._listener.getsockname()[1]
+
+    def upstream_peers(self) -> set:
+        """The (address, port) a site sees as the peer of each connection this proxy opened to it: how a connection a site records is traced back to the proxy that made it."""
+        with self._lock:
+            return set(self._upstream_peers)
 
     # ---- life ------------------------------------------------------------------------------------------------------------------------------------
     def start(self) -> None:
@@ -797,6 +804,8 @@ class Proxy:
                 sock.settimeout(CONNECT_SECONDS)
                 sock.connect((text, port))
                 sock.settimeout(None)
+                with self._lock:
+                    self._upstream_peers.add(tuple(sock.getsockname()[:2]))
             except OSError as failure:
                 sock.close()
                 failures.append("%s" % type(failure).__name__)
