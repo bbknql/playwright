@@ -746,5 +746,16 @@
   "fix": "oss-invisible/playwright@44b51c013a34dddea4dd6afe356ecdb8102949bd",
   "pr": "oss-invisible/playwright#687",
   "added": "2026-12-15"
+ },
+ {
+  "test": "tests/test_the_bodies_twin_verdicts_see_the_defects.py::test_the_records_of_a_published_gate_run_are_green_on_their_system[49629372938-windows]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the verdict of part (b) of the bodies twin was green when x or y of ours was longer than retail's (two medians of 9 rounds); on the GitHub Windows runner y ties at 2 or 3 ms on both browsers and x does not tell ours from retail on any machine, so published-gate run 49629372938 (R‴, wrapper.e2e.stock_twin.bodies on windows-latest) was red 'the difference is closed' with x 350 against 352 ms and y 3 against 3 ms, while load_SMALL of ours was longer at p 0.00002",
+  "fix": "oss-invisible/playwright@814ca16b5306d2e74eea3e83e7d363658ce68745",
+  "pr": "oss-invisible/playwright#687",
+  "added": "2026-12-15"
  }
 ]
