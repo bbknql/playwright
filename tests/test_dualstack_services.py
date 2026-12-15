@@ -916,7 +916,9 @@ def test_the_preconnect_page_names_the_pre_name_and_asks_nothing_of_it(running):
 
 
 def _connection_records(running: Running, since: int, port: int) -> List[Dict[str, Any]]:
-    return [r for r in new_records(running, since) if r["service"] == "site" and r["port"] == port and r.get("event") in ("accept", "handshake", "request")]
+    """The accepts, handshakes and requests of the site on ``port`` since ``since``. The event comes first: the record of a connection that failed
+    (``{"service": "site", "error": ...}``, written by the lab's ``_failed``) has no event and no port."""
+    return [r for r in new_records(running, since) if r["service"] == "site" and r.get("event") in ("accept", "handshake", "request") and r["port"] == port]
 
 
 def test_a_connection_to_pre_test_with_no_request_is_in_the_record_with_its_order(running):
@@ -956,7 +958,7 @@ def test_a_quic_connection_is_recorded_when_its_handshake_completes_before_its_r
     before = len(running.records())
     asyncio.run(_h3_get(LOOP4, port, running.bundle, None, server_name=services.PRE_HOST))      # the connection ahead of a request: no request is ever sent
     asyncio.run(_h3_get(LOOP6, port, running.bundle, "/family?v=3", server_name=lab.NAMES["dual"]))
-    quic = [r for r in new_records(running, before) if r["service"] == "site" and r["transport"] == "quic"]
+    quic = [r for r in new_records(running, before) if r["service"] == "site" and "event" in r and r["transport"] == "quic"]      # an event first: the record of a failed connection has no transport
     handshakes, requests = [r for r in quic if r["event"] == "handshake"], [r for r in quic if r["event"] == "request"]
     assert len(handshakes) == 2 and len(requests) == 1, "one handshake for each QUIC connection and one request: %s" % quic
     ahead, second = handshakes
@@ -984,7 +986,7 @@ def test_a_quic_attempt_is_recorded_when_it_begins_even_if_its_handshake_never_c
     port = running.ports["site"]
     before = len(running.records())
     asyncio.run(_quic_that_never_completes(address, port, lab.NAMES["dual"]))
-    quic = [r for r in new_records(running, before) if r["service"] == "site" and r["transport"] == "quic"]
+    quic = [r for r in new_records(running, before) if r["service"] == "site" and "event" in r and r["transport"] == "quic"]      # an event first: the record of a failed connection has no transport
     assert [r["event"] for r in quic] == ["attempt"], "a handshake that does not complete leaves its attempt and no handshake record: %s" % quic
     assert (quic[0]["family"], quic[0]["port"]) == (family, port) and quic[0]["host"] in ("", lab.NAMES["dual"]), "the name is the SNI when the first datagram holds the whole hello, empty when it does not: %s" % quic
 

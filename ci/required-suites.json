@@ -445,7 +445,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 5580,
+  "min_tests": 5582,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -712,6 +712,7 @@
    "tests/test_the_real_sites_runner_imports_its_own_package.py",
    "tests/test_the_real_sites_workflow.py",
    "tests/test_the_realness_helpers.py",
+   "tests/test_the_records_of_a_connection_leave_out_a_failed_one.py",
    "tests/test_the_registry_collects_the_oldest_like_playwright.py",
    "tests/test_the_registry_rows_carry_the_leg_fields.py",
    "tests/test_the_regression_registry_is_checked_in_the_pr_round.py",
@@ -787,7 +788,7 @@
   "os": [
    "windows"
   ],
-  "min_tests": 5592,
+  "min_tests": 5594,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -1056,6 +1057,7 @@
    "tests/test_the_real_sites_runner_imports_its_own_package.py",
    "tests/test_the_real_sites_workflow.py",
    "tests/test_the_realness_helpers.py",
+   "tests/test_the_records_of_a_connection_leave_out_a_failed_one.py",
    "tests/test_the_registry_collects_the_oldest_like_playwright.py",
    "tests/test_the_registry_rows_carry_the_leg_fields.py",
    "tests/test_the_regression_registry_is_checked_in_the_pr_round.py",

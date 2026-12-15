@@ -541,6 +541,14 @@ def test_a_download_that_comes_while_the_adoption_fails_is_said_once_on_the_open
         def release(self):
             return self.inner.release()
 
+        def locked(self):
+            # The whole protocol of the lock it stands for (Python 3.14's threading.Condition reads `locked` of its lock).
+            return self.inner.locked()
+
+        acquire_lock = acquire
+        release_lock = release
+        locked_lock = locked
+
     def boom(self, *args, **kwargs):
         state["failing"] = True
         raise ValueError("boom")

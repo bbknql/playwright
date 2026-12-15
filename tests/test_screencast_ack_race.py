@@ -401,7 +401,11 @@ def test_stop_in_the_middle_of_a_frame_leaves_nothing_behind():
 
 
 class _WatchedLock:
-    """A lock that says when a thread starts waiting for it while it is held."""
+    """A lock that says when a thread starts waiting for it while it is held.
+
+    It has the whole protocol of ``threading.Lock`` (every name a lock has, the old aliases included), each one on the real lock it
+    wraps: ``threading.Condition`` of Python 3.14 reads ``lock.locked`` when it is built, and a double that lacks a name of the real
+    thing fails there, before the test measures anything."""
 
     def __init__(self, contended):
         self._lock = threading.Lock()
@@ -414,6 +418,13 @@ class _WatchedLock:
 
     def release(self):
         self._lock.release()
+
+    def locked(self):
+        return self._lock.locked()
+
+    acquire_lock = acquire
+    release_lock = release
+    locked_lock = locked
 
     def __enter__(self):
         self.acquire()
