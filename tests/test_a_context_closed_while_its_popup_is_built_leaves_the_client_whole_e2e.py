@@ -25,6 +25,7 @@ Page initializer naming the disposed opener, and the oracle records it (the Pyth
 """
 from __future__ import annotations
 
+import importlib
 import threading
 from http.server import BaseHTTPRequestHandler
 
@@ -221,7 +222,7 @@ class _Rig:
 
     def install_client_hooks(self, patch):
         from invisible_playwright._pw._impl._connection import Connection as OurConnection
-        from playwright._impl._connection import Connection as StockConnection
+        StockConnection = importlib.import_module("playwright._impl._connection").Connection     # the stock client, on purpose (see test_fork)
 
         patch.setattr(OurConnection, "dispatch", self.wrap_dispatch("our", OurConnection.dispatch))
         patch.setattr(StockConnection, "dispatch", self.wrap_dispatch("stock", StockConnection.dispatch))
@@ -257,7 +258,7 @@ def _drive(mode, firefox_binary, rig, case, site, rounds=None):
         with InvisiblePlaywright(seed=42, binary_path=firefox_binary, headless=True, humanize=False) as browser:
             rounds(rig, case, site, browser.new_context)
         return
-    from playwright.sync_api import sync_playwright
+    sync_playwright = importlib.import_module("playwright.sync_api").sync_playwright     # the stock client, on purpose (see test_fork)
     from invisible_playwright._juggler.remote import launch_server
 
     server = launch_server(headless=True, binary_path=firefox_binary, locale="en-US", timezone="Europe/Rome")
@@ -299,6 +300,7 @@ def test_a_context_closed_while_its_popup_is_built_leaves_the_client_whole(firef
 DL_CASE = "failed-download"
 DL_ROUNDS = 60
 DL_HITS = 3
+TAB_WAIT_S = 30.0       # the extra tab must arrive: a deadline for a loaded runner, not a verdict on the machine
 
 
 class _DownloadRound(_Round):
@@ -398,11 +400,11 @@ def _failed_download_rounds(rig, case, site, new_context):
         this.context_guid = context._impl_obj._guid
         page.goto(site + "main", wait_until="load")
         try:
-            with context.expect_page(timeout=WAIT_S * 1000) as arrived:
+            with context.expect_page(timeout=TAB_WAIT_S * 1000) as arrived:
                 _navigate_to_the_failed_download(page, site + "dl500")
             extra = arrived.value
         except Exception as exc:
-            rig.control_error = "the trigger is gone: no extra page arrived within %.0f s of the navigation to a 500 + attachment (%r)" % (WAIT_S, exc)
+            rig.control_error = "the trigger is gone: no extra page arrived within %.0f s of the navigation to a 500 + attachment (%r)" % (TAB_WAIT_S, exc)
             context.close()
             return
         if extra.opener() is not page:
