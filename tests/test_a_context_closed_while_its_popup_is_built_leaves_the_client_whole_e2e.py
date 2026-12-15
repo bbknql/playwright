@@ -46,6 +46,17 @@ class _Handler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path.startswith("/dl500"):
+            # A failed download: the browser opens one tab on this URL, with the navigating page as its opener (nothing is downloaded).
+            body = b"download failed"
+            self.send_response(500)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", 'attachment; filename="x.bin"')
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith("/popup"):
             body = b"<!doctype html><html><head><title>popup</title></head><body>popup</body></html>"
         else:
@@ -238,12 +249,13 @@ def _rounds(rig, case, site, new_context):
         this.finished.wait(SETTLE_S)
 
 
-def _drive(mode, firefox_binary, rig, case, site):
+def _drive(mode, firefox_binary, rig, case, site, rounds=None):
+    rounds = rounds or _rounds
     if mode == "in-process":
         from invisible_playwright import InvisiblePlaywright
 
         with InvisiblePlaywright(seed=42, binary_path=firefox_binary, headless=True, humanize=False) as browser:
-            _rounds(rig, case, site, browser.new_context)
+            rounds(rig, case, site, browser.new_context)
         return
     from playwright.sync_api import sync_playwright
     from invisible_playwright._juggler.remote import launch_server
@@ -252,7 +264,7 @@ def _drive(mode, firefox_binary, rig, case, site):
     try:
         with sync_playwright() as p:
             browser = p.firefox.connect(server.ws_endpoint)
-            _rounds(rig, case, site, browser.new_context)
+            rounds(rig, case, site, browser.new_context)
             browser.close()
     finally:
         server.close()
@@ -280,3 +292,179 @@ def test_a_context_closed_while_its_popup_is_built_leaves_the_client_whole(firef
         "%s, %s: %d finding(s) in %d of %d round(s) (the popup's build was held %d time(s)); first %d:\n  %s\nrounds with findings: %s"
         % (case, mode, len(lines), len(by_round), ROUNDS[case], rig.held, len(shown), "\n  ".join(shown),
            ", ".join("%s (%d)" % (label, len(texts)) for label, texts in by_round.items())))
+
+
+# -- a failed download opens a tab, and the client closes the context when the navigation answers ----------------------------------
+
+DL_CASE = "failed-download"
+DL_ROUNDS = 60
+DL_HITS = 3
+
+
+class _DownloadRound(_Round):
+    """One round of the failed-download case: the adoption of the extra tab, and whether the opener or the context went while it ran."""
+
+    def __init__(self, label):
+        super().__init__(label)
+        self.entered = threading.Event()        # `_adopt_target` was entered for a tab whose opener is this round's page
+        self.adopting = False                   # between that entry and the return of `_adopt_target`
+        self.disposed_during = []               # what was disposed while it ran: "opener" / "context"
+
+
+class _DownloadRig(_Rig):
+    """The same client-side oracle as `_Rig`; the server-side hooks only observe (nothing is held), and count a HIT per round."""
+
+    def __init__(self):
+        super().__init__(DL_CASE)
+        self.hits = 0
+        self.rounds_run = 0
+        self.control_error = None
+
+    def start_round(self, label):
+        with self.lock:
+            self.current = _DownloadRound(label)
+            return self.current
+
+    def install_server_hooks(self, patch):
+        from invisible_playwright._juggler import server as server_mod
+        from invisible_playwright._juggler.dispatcher import Dispatcher
+
+        rig = self
+        adopt_target = server_mod.BrowserDispatcher._adopt_target
+        dispose = Dispatcher.dispose
+
+        def hooked_adopt_target(self_browser, target_id, session_id, browser_context_id, opener, *args, **kwargs):
+            mine = None
+            try:
+                current = rig.current
+                if opener is not None and current.opener_guid is not None and opener.guid == current.opener_guid \
+                        and not current.entered.is_set():
+                    mine = current
+                    mine.adopting = True
+                    mine.entered.set()
+            except Exception as exc:
+                rig.finding(rig.current.label, "[hook] _adopt_target could not record: %r" % (exc,))
+            try:
+                return adopt_target(self_browser, target_id, session_id, browser_context_id, opener, *args, **kwargs)
+            finally:
+                if mine is not None:
+                    with rig.lock:
+                        mine.adopting = False
+                        if mine.disposed_during:
+                            rig.hits += 1
+                    mine.finished.set()
+
+        def hooked_dispose(self_dispatcher, *args, **kwargs):
+            try:
+                return dispose(self_dispatcher, *args, **kwargs)
+            finally:
+                try:
+                    current = rig.current
+                    what = None
+                    if current.opener_guid is not None and self_dispatcher.guid == current.opener_guid:
+                        what = "opener"
+                    elif current.context_guid is not None and self_dispatcher.guid == current.context_guid \
+                            and isinstance(self_dispatcher, server_mod.BrowserContextDispatcher):
+                        what = "context"
+                    if what is not None:
+                        with rig.lock:
+                            if getattr(current, "adopting", False):
+                                current.disposed_during.append(what)
+                except Exception as exc:
+                    rig.finding(rig.current.label, "[hook] dispose could not record: %r" % (exc,))
+
+        patch.setattr(server_mod.BrowserDispatcher, "_adopt_target", hooked_adopt_target)
+        patch.setattr(Dispatcher, "dispose", hooked_dispose)
+
+
+def _navigate_to_the_failed_download(page, url):
+    """Navigate the page to the failed download and return when the navigation answered (a response, or the error that says it did not load)."""
+    try:
+        page.goto(url, wait_until="commit")
+    except Exception as exc:
+        if not any(base.__name__ == "Error" for base in type(exc).__mro__):     # the client's own Error (ours or the stock one, or a subclass)
+            raise
+
+
+def _failed_download_rounds(rig, case, site, new_context):
+    """The control round (the extra tab does arrive, with the page as its opener), then up to DL_ROUNDS rounds that close the context the moment
+    the navigation answers, until DL_HITS of them were hit: the opener or the context disposed while the extra tab's adoption ran."""
+    label = "control"
+    this = rig.start_round(label)
+    try:
+        context = new_context()
+        page = context.new_page()
+        this.opener_guid = page._impl_obj._guid
+        this.context_guid = context._impl_obj._guid
+        page.goto(site + "main", wait_until="load")
+        try:
+            with context.expect_page(timeout=WAIT_S * 1000) as arrived:
+                _navigate_to_the_failed_download(page, site + "dl500")
+            extra = arrived.value
+        except Exception as exc:
+            rig.control_error = "the trigger is gone: no extra page arrived within %.0f s of the navigation to a 500 + attachment (%r)" % (WAIT_S, exc)
+            context.close()
+            return
+        if extra.opener() is not page:
+            rig.control_error = "the extra page's opener() is %r, not the page that navigated" % (extra.opener(),)
+        context.close()
+    except Exception as exc:
+        rig.finding(label, "[driver] the control round stopped with %r" % (exc,))
+        return
+    if this.entered.is_set():
+        this.finished.wait(SETTLE_S)
+
+    for number in range(1, DL_ROUNDS + 1):
+        if rig.hits >= DL_HITS:
+            return
+        label = "%s round %d" % (case, number)
+        this = rig.start_round(label)
+        rig.rounds_run = number
+        try:
+            context = new_context()
+            page = context.new_page()
+            this.opener_guid = page._impl_obj._guid
+            this.context_guid = context._impl_obj._guid
+            page.goto(site + "main", wait_until="load")
+            closed = []
+
+            def close_when_it_answers(response, context=context, closed=closed):
+                # The close goes out in the client's own turn of the response, before `goto` returns: the extra tab is opened by the
+                # browser after that response, and the earlier the close, the closer it is to the tab's build.
+                if "/dl500" in response.url and not closed:
+                    closed.append(response.status)
+                    context.close()
+
+            page.on("response", close_when_it_answers)
+            _navigate_to_the_failed_download(page, site + "dl500")
+            if not closed:
+                context.close()
+        except Exception as exc:
+            rig.finding(label, "[driver] the round stopped with %r" % (exc,))
+            return
+        # Let an adoption that started end before the next round, so what it sends is told in its own round (bounded; no verdict).
+        if this.entered.is_set():
+            this.finished.wait(SETTLE_S)
+
+
+@pytest.mark.parametrize("mode", ["in-process", "served"])
+def test_a_context_closed_as_a_failed_download_opens_its_tab_leaves_the_client_whole(firefox_binary, site, monkeypatch, mode):
+    rig = _DownloadRig()
+    rig.install_client_hooks(monkeypatch)
+    rig.install_server_hooks(monkeypatch)
+
+    _drive(mode, firefox_binary, rig, DL_CASE, site, rounds=_failed_download_rounds)
+
+    print("%s, %s: the race was hit in %d of %d round(s) run" % (DL_CASE, mode, rig.hits, rig.rounds_run))
+    assert rig.control_error is None, "%s, %s: %s" % (DL_CASE, mode, rig.control_error)
+    with rig.lock:
+        lines = list(rig.lines)
+    by_round = {}
+    for label, text in lines:
+        by_round.setdefault(label, []).append(text)
+    shown = ["%s: %s" % (label, text) for label, text in lines[:12]]
+    assert not lines, (
+        "%s, %s: %d finding(s) in %d round(s) (the race was hit in %d round(s)); first %d:\n  %s\nrounds with findings: %s"
+        % (DL_CASE, mode, len(lines), len(by_round), rig.hits, len(shown), "\n  ".join(shown),
+           ", ".join("%s (%d)" % (label, len(texts)) for label, texts in by_round.items())))
+    assert rig.hits >= 1, "%s, %s: the race was not hit in %d rounds: this run proves nothing" % (DL_CASE, mode, DL_ROUNDS)
