@@ -735,5 +735,16 @@
   "fix": "oss-invisible/playwright@6169c58b7cbb8a39ef8fbf7b9cf7a9b53f476a81",
   "pr": "oss-invisible/playwright#687",
   "added": "2026-12-15"
+ },
+ {
+  "test": "tests/test_the_idle_window_leaves_out_the_https_question_of_the_sentinel.py::test_the_name_and_the_https_record_of_the_sentinel_are_left_out_of_the_idle_names",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "sentinel_signature of scripts/ci_ab_network.py left out of the idle DoH names only page.lab.test, not the HTTPS record of the sentinel's own origin _<port>._https.page.lab.test (type 65) that the engine asks for the sentinel's channel (nsHttpChannel.cpp:8564-8574, 1133-1152), so a launch whose channel asked it before the connectivity check ended was red: run 49603772095 (R″, ab_network-linux), seed 0, idle/c1/destinations/dns ['_page._https.page.lab.test'] against []",
+  "fix": "oss-invisible/playwright@44b51c013a34dddea4dd6afe356ecdb8102949bd",
+  "pr": "oss-invisible/playwright#687",
+  "added": "2026-12-15"
  }
 ]
