@@ -35,29 +35,44 @@ WHAT IS READ, in the same way on both (standard APIs of the page, nothing of the
 
 (b) The time of a load with 100 bodies of 1 MiB. A LARGE page has 100 ``<script src>`` of 1 MiB each (the body is a JavaScript comment, ``no-store``) and a SMALL control page has 100 of 1 KiB with
     the same headers and the same number of requests. ``ROUNDS`` rounds on each browser, each round SMALL then LARGE, each load in a page of its own (a new tab). For each load the page reads
-    ``loadEventStart`` of its navigation entry and, for each script, ``responseEnd - responseStart``. Per browser:
+    ``loadEventStart`` of its navigation entry and, for each script, ``responseEnd - responseStart``. Per browser and per round, three readings (``READINGS``):
 
-    * ``x`` is the median over the rounds of ``load_LARGE - load_SMALL``: what 100 MiB of bodies add to the load of a page of 100 requests;
-    * ``y`` is the median over the rounds of the median over the 100 scripts of the LARGE page of ``responseEnd - responseStart``: how long the body of one script takes to arrive.
+    * ``load_SMALL``, the load of the SMALL page: what 100 requests cost;
+    * ``y``, the median over the 100 scripts of the LARGE page of ``responseEnd - responseStart``: how long the body of one script takes to arrive;
+    * ``x``, ``load_LARGE - load_SMALL``: what 100 MiB of bodies add to the load of a page of 100 requests.
 
-    Verdict: the difference of the engine is declared (the paragraph below) and it is one, read in two ways: ``x`` of ours longer than ``x`` of retail, or ``y`` of ours longer than ``y`` of retail
-    (the medians of the run, each measured on the machine and in the window of the run: no number of this file is a duration). If either of the two shows it, the difference is there and that part is
-    green. When neither ``x`` nor ``y`` of ours is longer than retail's, the difference is closed and the round is RED with the message "the difference is closed, take its declaration out of this
-    test", which names both readings. ``y`` is a median of whole values read in ticks of 1 ms, so on a fast machine it can come out equal to retail's by chance; that is why one of the two readings
-    is enough. A red for another cause prints both readings too. How much longer is not judged here: the growth of the cost of a request is guarded by the limit
-    of the hit of the cache in (a), which is less than one tick per hit, and the growth per MiB has no guard yet (closes in 75 with the difference). The record keeps the two medians of ``x`` and of
-    ``y`` and what ours is longer by (``known_difference`` in the record of the run). Also each LARGE load has 100 entries of ``encodedBodySize`` 1 MiB and each SMALL one 100 entries, on both.
+    Verdict: for each reading that ``JUDGED`` names for the system of the run, the exact one-sided Wilcoxon rank-sum (Mann-Whitney) p that ours is longer than retail, over the
+    ``ROUNDS`` values of each browser, ties counted as half (``_rank_sum_p``). A p of at most ``ALPHA`` (1/1000, a probability: no number of this file is a duration) says that ours is
+    longer on that reading, as declared below. A p above it is RED with the message "the difference is closed, take its declaration out of this test", which names the reading, the
+    two medians and the p. With 9 rounds each the smallest p is 1/C(18, 9) = 1/48620, so the margin under ``ALPHA`` comes from the rounds of the run. How much longer is not judged:
+    the growth of the cost of a request is guarded by the limit of the hit of the cache in (a). The record keeps the three readings of both browsers, what ours is longer by, the p and
+    whether the reading is judged (``known_difference`` in the record of the run). Also each LARGE load has 100 entries of ``encodedBodySize`` 1 MiB and each SMALL one 100 entries, on both.
 
-    Known difference, closes in 75: the engine's network observer takes every chunk of a response body on the main thread of the parent, so a load of large bodies takes longer than on retail and each body
-    arrives more slowly; the published firefox-73 has the same difference, larger. It is the expected outcome of the verdict on ``x`` and ``y``.
+    WHAT IS JUDGED, AND WHY. The p below are exact one-sided rank-sum p that ours is longer, 9 rounds each, from the published-gate runs 49535381093, 49589094287, 49603772095 and
+    49629372938 (the bytes of the published firefox-74; Linux on ubuntu-24.04, Windows on windows-latest), and from retail against retail launched again (an A/A) on a Windows 11
+    desktop, 15/12, three runs:
+
+    * ``load_SMALL``, judged on Linux and on Windows: the work per request of the engine's network observer, the cost that the hit of (a) declares too. The gate p are 0.00002 in each
+      of the four runs on Linux and 0.00002 to 0.00004 in each of the four on Windows; the A/A p are 1.0, 0.08 and 0.14. No round runs this test on a desktop: there the p of ours
+      against retail were 0.60, 0.00002 and 0.0001, and in the first run retail itself read 205 ms, against 112 ms when it was launched again.
+    * ``y``, judged on Linux only: the work per MiB of the observer. The gate p on Linux are 0.00002 in each run. On the GitHub Windows runner a body's time does not separate two
+      browsers: the medians are 2 or 3 ms on both (up to 227 of the 900 bodies of one browser arrive in 1 ms or less), and the p are 0.03, 0.57, 0.37 and 0.59; so on Windows ``y`` is
+      recorded, not judged. A Windows 11 desktop does separate them (p 0.0002, 0.00002 and 0.003; A/A 0.21, 0.03 and 0.77): that gap of the runner is an open item of the 75, which
+      this test does not declare.
+    * ``x`` is recorded, never judged: it does not tell ours from retail on any machine. Between two launches of the same retail on the desktop its median moves by -40, +59 and -74 ms
+      (A/A p 0.92, 0.005 and 0.88); the gate p are 0.24, 0.009, 0.23 and 0.48 on Windows and 0.85, 0.25, 0.39 and 0.05 on Linux.
+
+    Known difference, closes in 75: the engine's network observer works on the main thread of the parent for every request and for every chunk of a response body, so a page of 100
+    small scripts loads more slowly than on retail (``load_SMALL``, judged on Linux and Windows) and the body of a script of 1 MiB arrives more slowly (``y``, judged on Linux). It is
+    the expected outcome of the verdict on the judged readings.
     stock-test: tests/test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e.py::test_the_bodies_the_client_holds_leave_what_a_page_reads_as_on_retail
 
     THE SERVER. Every body it sends (the 100 of 1 MiB of (a), the 100 scripts of 1 MiB and the 100 of 1 KiB of (b), the cached resource) is made once, in ``_Site.__init__``, before any browser is
     launched, and a request only writes the bytes that are ready: the same bytes, request for request, as when each one was made as it was asked for. The reason is a resource that the two arms
     share: the server runs in the process of pytest, and in that process the client of ours runs too, under one interpreter lock. A script of 1 MiB made on request takes 3.1 to 3.3 ms of that
     lock (100 of them 348 ms), in the middle of the load that ``x`` measures, and the noise it makes covers the difference (its sign changed from one launch to the next): with the bodies made before the browsers
-    and the same bytes sent, ``x`` of retail went from 387 to 99 ms, and the difference of ours (``x`` +87.5 ms and ``y`` 11 against 4 ms, medians, in either order of the two
-    browsers; the published firefox-73: ``x`` +133 ms, ``y`` 13 against 4) shows in every launch.
+    and the same bytes sent, ``x`` of retail went from 387 to 99 ms, and ``y`` of ours read 11 against 4 ms of retail (medians, in either order of the two
+    browsers; the published firefox-73: 13 against 4).
 
 WHEN THE HITS BEFORE THE BODIES ARE READ. Both browsers start on a new profile, and in its first seconds Firefox 159 does start-up work on the main thread of the parent process: the startup
 bundle of Remote Settings, the sync of each collection that a new profile has empty and that is not in the bundle, and the first update of Nimbus' recipes. The main thread of the parent is the
@@ -96,9 +111,11 @@ import json
 import os
 import random
 import statistics
+import sys
 import threading
 from collections import Counter
 from http.server import BaseHTTPRequestHandler
+from math import comb
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import urlsplit
@@ -119,8 +136,8 @@ HOST = "127.0.0.1"
 MIB = 1 << 20
 #: How many responses of 1 MiB the page takes, and how many ``<script src>`` the two pages of (b) have.
 BODIES = 100
-#: The rounds of (b) on each browser: SMALL then LARGE, each in a page of its own. With the bodies made before the browsers a round is short, and the medians of ``x`` and ``y`` over 9 rounds are steadier;
-#: the verdict on them does not read the spread of the rounds.
+#: The rounds of (b) on each browser: SMALL then LARGE, each in a page of its own. With the bodies made before the browsers a round is short, and the medians of the readings over 9 rounds are steadier;
+#: the verdict ranks the ``ROUNDS`` values of each browser (``_rank_sum_p``), and with 9 each the smallest p is 1/48620.
 ROUNDS = 9
 CACHED = "/cached.bin"
 CACHED_BYTES = 64 * 1024
@@ -137,12 +154,27 @@ TICK_MS = 1.0
 #: stock-test: tests/test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e.py::test_the_bodies_the_client_holds_leave_what_a_page_reads_as_on_retail
 KNOWN_DIFFERENCE = ("known difference, closes in 75: the work per request of the engine's network observer on the main thread of the parent makes a cache hit longer than retail's "
                     "by less than one tick of the page's clock")
-#: The sentence of the module docstring on the time of a load (``x``) and of a body (``y``), kept in the record of the run.
+#: The sentence of the module docstring on the time of a load (``load_SMALL``) and of a body (``y``), kept in the record of the run.
 #: stock-test: tests/test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e.py::test_the_bodies_the_client_holds_leave_what_a_page_reads_as_on_retail
-KNOWN_LOAD_DIFFERENCE = ("known difference, closes in 75: the engine's network observer takes every chunk of a response body on the main thread of the parent, so a load of large bodies takes longer "
-                         "than on retail and each body arrives more slowly; the published firefox-73 has the same difference, larger")
-#: What the verdict says when ours is not longer than retail on ``x`` or ``y``: the declared difference is gone.
+KNOWN_LOAD_DIFFERENCE = ("known difference, closes in 75: the engine's network observer works on the main thread of the parent for every request and for every chunk of a response body, so a page of "
+                         "100 small scripts loads more slowly than on retail (load_SMALL, judged on Linux and Windows) and the body of a script of 1 MiB arrives more slowly (y, judged on Linux; "
+                         "on the GitHub Windows runner a body's time does not separate two browsers, so there it is recorded only); x, what 100 MiB of bodies add to a load, moves as much between "
+                         "two launches of retail and is recorded only; the published firefox-73 has the same difference")
+#: What the verdict says when ours is not longer than retail on a judged reading: the declared difference is gone.
 CLOSED = "the difference is closed, take its declaration out of this test"
+#: The system of the run: it decides which readings of (b) are judged (``JUDGED``).
+SYSTEM = "windows" if sys.platform == "win32" else "linux"
+#: A probability, not a duration: a judged reading shows that ours is longer, as declared, when the exact one-sided rank-sum p that ours is longer than retail, over the ``ROUNDS`` values of each
+#: browser, is at most ``ALPHA``. Source: retail against retail launched again (an A/A) on a Windows 11 desktop, 15/12, three runs: the p of load_SMALL, y and x never went below 0.005 (the lowest,
+#: 0.0051, is x); the published-gate runs 49535381093, 49589094287, 49603772095 and 49629372938: the p of the judged readings are 0.00002 to 0.00004 (load_SMALL on Linux and Windows, y on Linux).
+#: With 9 rounds each the smallest p is 1/C(18, 9) = 1/48620: the margin under ``ALPHA`` comes from the rounds of the run.
+ALPHA = 1 / 1000
+#: The three readings of (b), per browser and per round, in the order of the record, and what each is.
+READINGS = {"load_SMALL": "the load (loadEventStart) of the SMALL page of 100 scripts of 1 KiB",
+            "y": "the median of responseEnd - responseStart of the 100 scripts of 1 MiB of the LARGE page",
+            "x": "load_LARGE - load_SMALL"}
+#: The readings of (b) that the verdict judges, by system: the others are recorded, not judged.
+JUDGED = {"linux": ("load_SMALL", "y"), "windows": ("load_SMALL",)}
 SMALL_BYTES = 1024
 #: The fixed seed of every byte the server sends (a body is ``SEED + its index``).
 SEED = 74000
@@ -418,13 +450,14 @@ def _low_mean(values: List[float]) -> float:
 
 
 def _statistics(rounds: List[Dict[str, Any]], cache_hit: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Any]:
-    """``x`` and ``y`` of the module docstring, and the mean of the lowest 90% of the durations of the hits of each stage (``_low_mean``), with what they come from. A load with no script (it is a problem of the record, named by
+    """``load_SMALL``, ``y`` and ``x`` of the module docstring (the median over the rounds of each), and the mean of the lowest 90% of the durations of the hits of each stage (``_low_mean``), with what they come from. A load with no script (it is a problem of the record, named by
     ``_own_problems``) has no median: nan."""
+    small_loads = [row["small"]["load"] for row in rounds]
     load_diffs = [row["big"]["load"] - row["small"]["load"] for row in rounds]
     y_by_round = [statistics.median(row["big"]["durations"]) if row["big"]["durations"] else float("nan") for row in rounds]
     hit_durations = {stage: [hit["duration"] for hit in cache_hit[stage]] for stage in STAGES}
-    return {"load_diffs": load_diffs, "x": statistics.median(load_diffs), "y_by_round": y_by_round, "y": statistics.median(y_by_round),
-            "hit_durations": hit_durations, "hit": {stage: _low_mean(values) for stage, values in hit_durations.items()}}
+    return {"small_loads": small_loads, "load_SMALL": statistics.median(small_loads), "load_diffs": load_diffs, "x": statistics.median(load_diffs), "y_by_round": y_by_round,
+            "y": statistics.median(y_by_round), "hit_durations": hit_durations, "hit": {stage: _low_mean(values) for stage, values in hit_durations.items()}}
 
 
 def _measure(site: _Site, driver: Driver) -> Dict[str, Any]:
@@ -497,28 +530,59 @@ def _hit_difference(retail: Dict[str, Any], ours: Dict[str, Any]) -> Dict[str, D
                     "difference_ms": ours["statistics"]["hit"][stage] - retail["statistics"]["hit"][stage]} for stage in STAGES}
 
 
-def _load_difference(retail: Dict[str, Any], ours: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
-    """The medians of ``x`` and of ``y`` of each browser and what ours is longer by: what the record keeps of the declared difference of the load (``KNOWN_LOAD_DIFFERENCE``)."""
-    return {name: {"retail_ms": retail["statistics"][name], "ours_ms": ours["statistics"][name], "difference_ms": ours["statistics"][name] - retail["statistics"][name]} for name in ("x", "y")}
+def _rank_sum_p(retail: List[float], ours: List[float]) -> float:
+    """The exact one-sided p of the Wilcoxon rank-sum (Mann-Whitney) test that ``ours`` is longer than ``retail``: the share of all C(n + m, n) ways to pick n of the pooled values whose sum of
+    midranks (a tie counts half) is at least the observed sum of ``ours``. The midranks are doubled to be whole numbers, and a dynamic programme over (values chosen, sum) counts the ways."""
+    n, m = len(ours), len(retail)
+    pooled = sorted(list(retail) + list(ours))
+    # the doubled midrank of a value: twice the mean of the (1-based) ranks that its ties take, that is first + last of those ranks
+    doubled = {value: pooled.index(value) + 1 + (len(pooled) - pooled[::-1].index(value)) for value in set(pooled)}
+    ranks = [doubled[value] for value in pooled]
+    observed = sum(doubled[value] for value in ours)
+    ways: List[Dict[int, int]] = [{} for _ in range(n + 1)]
+    ways[0][0] = 1
+    for rank in ranks:
+        for chosen in range(min(n, len(ranks)) - 1, -1, -1):
+            for total, count in list(ways[chosen].items()):
+                ways[chosen + 1][total + rank] = ways[chosen + 1].get(total + rank, 0) + count
+    return sum(count for total, count in ways[n].items() if total >= observed) / comb(n + m, n)
+
+
+def _rounds_of(record: Dict[str, Any], name: str) -> List[float]:
+    """The ``ROUNDS`` values of a reading of (b) in the statistics of a record: ``load_SMALL`` is ``small_loads``, ``y`` is ``y_by_round`` and ``x`` is ``load_diffs``."""
+    return record["statistics"][{"load_SMALL": "small_loads", "y": "y_by_round", "x": "load_diffs"}[name]]
+
+
+def _reading(retail: Dict[str, Any], ours: Dict[str, Any], name: str) -> str:
+    """One reading of (b), ours against retail, in one sentence that starts with its name: the two medians, the p, and whether it is judged on this system."""
+    median_retail, median_ours = retail["statistics"][name], ours["statistics"][name]
+    p = _rank_sum_p(_rounds_of(retail, name), _rounds_of(ours, name))
+    return ("%s, %s, the median of %d rounds: ours %.1f ms, retail %.1f ms, ours less retail %.1f ms; the exact one-sided rank-sum p that ours is longer: %.5f (%s on %s)"
+            % (name, READINGS[name], ROUNDS, median_ours, median_retail, median_ours - median_retail, p, "judged" if name in JUDGED[SYSTEM] else "recorded, not judged", SYSTEM))
 
 
 def _load_readings(retail: Dict[str, Any], ours: Dict[str, Any]) -> str:
-    """Both readings of the declared load, ours against retail, in one sentence (the message of a closed difference, and the line of every other red)."""
-    x_retail, x_ours = retail["statistics"]["x"], ours["statistics"]["x"]
-    y_retail, y_ours = retail["statistics"]["y"], ours["statistics"]["y"]
-    return ("x, the median of load_LARGE - load_SMALL over %d rounds: ours %.1f ms, retail %.1f ms, ours less retail %.1f ms; "
-            "y, the median over the rounds of the median of responseEnd - responseStart of the 100 scripts of 1 MiB: ours %.1f ms, retail %.1f ms, ours less retail %.1f ms"
-            % (ROUNDS, x_ours, x_retail, x_ours - x_retail, y_ours, y_retail, y_ours - y_retail))
+    """Every reading of (b), ours against retail, in one text (the message of a closed difference, and the line of every other red)."""
+    return "; ".join(_reading(retail, ours, name) for name in READINGS)
+
+
+def _load_difference(retail: Dict[str, Any], ours: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """The median of each reading of (b) for each browser, what ours is longer by, the p and whether the reading is judged on this system: what the record keeps of the declared difference of the
+    load (``KNOWN_LOAD_DIFFERENCE``)."""
+    return {name: {"retail_ms": retail["statistics"][name], "ours_ms": ours["statistics"][name], "difference_ms": ours["statistics"][name] - retail["statistics"][name],
+                   "p": _rank_sum_p(_rounds_of(retail, name), _rounds_of(ours, name)), "judged": name in JUDGED[SYSTEM]} for name in READINGS}
 
 
 def _known_difference(retail: Dict[str, Any], ours: Dict[str, Any]) -> Dict[str, Any]:
     """The ``known_difference`` of the record of the run: both declarations, with the readings that show each."""
-    return {"text": KNOWN_DIFFERENCE, "cache_hit_mean": _hit_difference(retail, ours), "load_text": KNOWN_LOAD_DIFFERENCE, "load_median": _load_difference(retail, ours)}
+    return {"text": KNOWN_DIFFERENCE, "cache_hit_mean": _hit_difference(retail, ours), "load_text": KNOWN_LOAD_DIFFERENCE, "load_median": _load_difference(retail, ours),
+            "system": SYSTEM, "alpha": ALPHA}
 
 
 def _compare(retail: Dict[str, Any], ours: Dict[str, Any]) -> List[str]:
-    """Ours against retail: the readings that must be the same, the time of a hit (less than one tick of the page's clock longer), then the time of a load (``x``) and of a body (``y``), which
-    must be longer on ours than on retail in at least one of the two, as ``KNOWN_LOAD_DIFFERENCE`` declares: when neither is, the difference is closed (``CLOSED``)."""
+    """Ours against retail: the readings that must be the same, the time of a hit (less than one tick of the page's clock longer), then each reading of (b) that ``JUDGED`` names for the system of
+    the run (``SYSTEM``), which must be longer on ours than on retail, as ``KNOWN_LOAD_DIFFERENCE`` declares: by an exact one-sided rank-sum p of at most ``ALPHA`` over the ``ROUNDS`` values of each
+    browser. A judged reading with a p above it is a line of its own that says the difference is closed (``CLOSED``)."""
     out: List[str] = []
     for stage in STAGES:
         usage_retail, usage_ours = retail["estimate"][stage]["usage"], ours["estimate"][stage]["usage"]
@@ -533,10 +597,9 @@ def _compare(retail: Dict[str, Any], ours: Dict[str, Any]) -> List[str]:
             out.append("the duration (responseEnd - startTime) of a cache hit of %s %s the bodies, the mean of the lowest %d%% of %d hits: ours %.3f ms, retail %.3f ms, ours is %.3f ms longer; "
                        "ours must be less than one tick of the page's clock (%.1f ms) longer, so under %.3f ms"
                        % (CACHED, stage, LOW_PERCENT, CACHE_HITS, hit_ours, hit_retail, hit_ours - hit_retail, TICK_MS, hit_retail + TICK_MS))
-    x_retail, x_ours = retail["statistics"]["x"], ours["statistics"]["x"]
-    y_retail, y_ours = retail["statistics"]["y"], ours["statistics"]["y"]
-    if not x_ours > x_retail and not y_ours > y_retail:
-        out.append("%s; neither is longer on ours than on retail, and it is declared longer: %s" % (_load_readings(retail, ours), CLOSED))
+    for name in JUDGED[SYSTEM]:
+        if _rank_sum_p(_rounds_of(retail, name), _rounds_of(ours, name)) > ALPHA:
+            out.append("%s: ours is not longer than retail (p above ALPHA, %g), and it is declared longer on %s: %s" % (_reading(retail, ours, name), ALPHA, SYSTEM, CLOSED))
     return out
 
 
@@ -549,7 +612,9 @@ def _verdict(case: str, retail: Dict[str, Any], ours: Dict[str, Any]) -> str:
     problems = ["ours: " + problem for problem in _own_problems(ours)] + _compare(retail, ours)
     if not problems:
         return ""
-    if not any(CLOSED in problem for problem in problems):
+    if any(CLOSED in problem for problem in problems):
+        problems.append("the load, every reading of (b), ours against retail: " + _load_readings(retail, ours))
+    else:
         problems.append("the load, ours against retail (not a finding): " + _load_readings(retail, ours))
     return ("%s: what a page reads while the client holds the bodies of its responses is not what retail Firefox 159 reads:\n  %s%s"
             % (case, "\n  ".join(problems), both(case, retail, ours, "retail")))
