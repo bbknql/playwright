@@ -691,5 +691,16 @@
   "fix": "oss-invisible/playwright@eb968971ad0c8b6ce483f30c5f20512805bfdd20",
   "pr": "oss-invisible/playwright#686",
   "added": "2026-12-15"
+ },
+ {
+  "test": "tests/test_the_proxy_env_leaves_the_site_threads_to_the_site.py::test_a_site_thread_waiting_for_its_connection_is_not_a_thread_the_test_left_alive",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the env fixture of tests/test_dualstack_proxies.py counted as a thread the test left alive a site-_answer thread of the module-scoped sites fixture, which only the teardown of sites (after env) joins: in run 49468912243, job 152306458228 (wrapper.unit.all.windows), 'threads started during the test are still alive after the proxies stopped: [site-_answer]'",
+  "fix": "oss-invisible/playwright@6bada565fe2ecaccfae1534c7f71681ac7b6f468",
+  "pr": "oss-invisible/playwright#686",
+  "added": "2026-12-15"
  }
 ]
