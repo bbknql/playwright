@@ -680,5 +680,16 @@
   "fix": "oss-invisible/playwright@bc8ae9d08be0d9691695e55aeccdd59d1e8f8112",
   "pr": "oss-invisible/playwright#686",
   "added": "2026-12-14"
+ },
+ {
+  "test": "tests/test_the_dns_timing_lab_holds.py::test_the_hold_of_the_connection_accepted_first_may_begin_after_the_second_has_been_answered",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the case of the lab proxy read gate.entered.is_set() right after the answer to the connection accepted second, but the thread that holds the connection accepted first sets it on its own and nothing orders it before that answer: in candidate 49421197366, job 152153131062 (Linux), 'the connection accepted first answered while it was held' with the gate not entered, 1 of 6470 unit tests",
+  "fix": "oss-invisible/playwright@eb968971ad0c8b6ce483f30c5f20512805bfdd20",
+  "pr": "oss-invisible/playwright#686",
+  "added": "2026-12-15"
  }
 ]
