@@ -126,17 +126,36 @@ def target():
     server.close()
 
 
-@pytest.fixture
-def gate(proxy):
-    """The hold of the proxy is a gate the case opens: ``entered`` says a CONNECT is held, ``open`` lets it go (the real hold is one ``time.sleep`` and nothing else)."""
-    entered, opened = threading.Event(), threading.Event()
+def make_gate(proxy: lab.LabProxy, admitted: bool):
+    """The hold of the proxy is a gate the case opens: ``entered`` says a CONNECT is held, ``open`` lets it go (the real hold is one ``time.sleep`` and nothing else).
+
+    ``admit`` lets the hold begin: set from the start, the held thread enters as soon as it is on its way; a case that holds it back sets it when it wants the hold to begin.
+    """
+    entered, opened, admit = threading.Event(), threading.Event(), threading.Event()
+    if admitted:
+        admit.set()
 
     def held(_seconds: float) -> None:
+        assert admit.wait(DEADLINE), "the hold was never admitted"
         entered.set()
         assert opened.wait(DEADLINE), "the gate of the hold was never opened"
 
     proxy._hold_for = held
-    return type("Gate", (), {"entered": entered, "open": opened})
+    return type("Gate", (), {"entered": entered, "open": opened, "admit": admit})
+
+
+@pytest.fixture
+def gate(proxy):
+    yield make_gate(proxy, admitted=True)
+
+
+@pytest.fixture
+def late_gate(proxy):
+    """A gate whose hold begins only when the case admits it, so the thread that holds the connection accepted first enters after the one accepted second has been answered."""
+    made = make_gate(proxy, admitted=False)
+    yield made
+    made.admit.set()
+    made.open.set()
 
 
 def connects(proxy: lab.LabProxy, port: int) -> List[dict]:
@@ -172,7 +191,7 @@ def test_the_connection_accepted_first_is_held_until_the_second_connect_arrives(
         second.close()
 
 
-def test_the_hold_does_not_depend_on_which_connect_comes_first(proxy, target, gate):
+def the_hold_does_not_depend_on_which_connect_comes_first(proxy, target, gate):
     order: List[str] = []
     proxy.hold_first_accepted(target.port, 0.04)
     first = Socks5Client(proxy, order, "accepted first")
@@ -182,13 +201,23 @@ def test_the_hold_does_not_depend_on_which_connect_comes_first(proxy, target, ga
         assert wait_until(lambda: len(registered(proxy)) == 1, DEADLINE, pause), "the first CONNECT did not register"
         second.connect(target.port)
         assert second.replied.wait(DEADLINE), "the connection accepted second was held"
-        assert gate.entered.is_set() and not first.replied.is_set(), "the connection accepted first answered while it was held"
+        gate.admit.set()                                  # the thread that holds the first may enter before or after the answer to the second: the case waits for it
+        assert gate.entered.wait(DEADLINE), "the connection accepted first was not held"
+        assert not first.replied.is_set(), "the connection accepted first answered while it was held"
         gate.open.set()
         assert first.replied.wait(DEADLINE)
         assert order == ["accepted second", "accepted first"]
     finally:
         first.close()
         second.close()
+
+
+def test_the_hold_does_not_depend_on_which_connect_comes_first(proxy, target, gate):
+    the_hold_does_not_depend_on_which_connect_comes_first(proxy, target, gate)
+
+
+def test_the_hold_of_the_connection_accepted_first_may_begin_after_the_second_has_been_answered(proxy, target, late_gate):
+    the_hold_does_not_depend_on_which_connect_comes_first(proxy, target, late_gate)
 
 
 def test_a_proxy_that_is_not_armed_holds_nothing(proxy, target, gate):
