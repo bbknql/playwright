@@ -22,6 +22,8 @@ class _FakeServer:
     def __init__(self):
         self.sent = []
         self._lock = threading.Lock()
+        # the lock of the guid tree, which `Dispatcher.dispose` holds (`Server._tree_lock`)
+        self._tree_lock = threading.RLock()
 
     def send_up(self, message):
         with self._lock:

@@ -3597,6 +3597,7 @@ class PageDispatcher(Dispatcher):
             # without it is tracked but orphaned: present in `context.pages`
             # while its opener never fires `popup` and `opener()` is None.
             initializer["opener"] = opener.channel
+        self._opener = opener
         super().__init__(server, context, initializer)
         self.emit("__adopt__", {"guid": self.frame.guid})
         self.frame.parent = self
@@ -3639,6 +3640,18 @@ class PageDispatcher(Dispatcher):
         after them, the client would be told a frame of `about:blank` that is loaded already and never hears the `load`.
         """
         self.lifecycle.wait_for_page_ready(timeout=timeout)
+
+    def initializer_at_create(self) -> Dict:
+        """The initializer, without an opener that is gone.
+
+        ⛔ THE OPENER IS DECIDED WHEN THE PAGE IS ANNOUNCED, under the tree lock, not when the adoption chose it on the reader thread: a
+        context that closes detaches the opener first (its `close` and `__dispose__`), and an initializer naming it made the client
+        throw. Playwright's `Page.reportAsNew` sets the opener only when `!openerPageOrError.isClosed()`. The popup numbering
+        (`popups_opened`) is not touched."""
+        opener = getattr(self, "_opener", None)
+        if opener is not None and "opener" in self.initializer and (opener.disposed or opener._announced_closed):
+            self.initializer = {k: v for k, v in self.initializer.items() if k != "opener"}
+        return self.initializer
 
     def announce(self, context: "BrowserContextDispatcher", replay: bool) -> None:
         """Tell the client of the page (the context's `page` event) and, for a popup, say again the load states it reached before:
@@ -6326,6 +6339,22 @@ class BrowserDispatcher(Dispatcher):
             while len(self._gone_openers) > 16:
                 self._gone_openers.popitem(last=False)
 
+    def _dropped_with_its_context(self, adoption, target_id, failure=None) -> None:
+        """One place for an adoption that ends because its context closed. `failure` is handed to the `newPage` that waits for the
+        target (`_wait_for_page` raises it); None for a popup."""
+        with self._targets_lock:
+            adoption.note("dropped: its context closed")
+            self._dropped.append((target_id, adoption.trace_text()))
+            self._adoptions.pop(target_id, None)
+            self._remember_opener(adoption)
+            pending = self._take_downloads(adoption)
+            if failure is not None:
+                self._adopt_errors[target_id] = failure
+                while len(self._adopt_errors) > 64:
+                    self._adopt_errors.pop(next(iter(self._adopt_errors)))
+            self._pages_ready.notify_all()
+        self._say_downloads(pending)
+
     @staticmethod
     def _take_downloads(adoption: Optional["_Adoption"]) -> List:
         """The downloads that waited for the tab to be announced, taken IN THE SAME STEP (under `_targets_lock`) as the removal of the record: a
@@ -6372,8 +6401,23 @@ class BrowserDispatcher(Dispatcher):
                     target_id, browser_context_id, timeout=60.0)
             session = session_id or self.session_for(target_id, timeout=20.0)
             context = self._context_for_popup(browser_context_id)
-            page = PageDispatcher(self.server, context, session, target_id,
-                                  number, opener=opener, is_gone=lambda: adoption.gone)
+            try:
+                page = PageDispatcher(self.server, context, session, target_id,
+                                      number, opener=opener, is_gone=lambda: adoption.gone)
+            except juggler.TargetClosedError as closed:
+                # ⛔ ITS CONTEXT CLOSED WHILE IT WAS BEING BUILT: `Server.announce` refused to name it under the disposed context and
+                # nothing of it reached the client. Playwright reports no such page either (`_markInitialized`: an error with the context
+                # closing is not reported): a popup is dropped in silence, a page a caller asked for (`newPage`) fails that call with
+                # the same error. No warning, no `handler_errors`.
+                if not context.disposed:
+                    raise
+                self._dropped_with_its_context(adoption, target_id, closed if requested else None)
+                try:
+                    if session_id:
+                        self.forget(session_id)
+                except Exception:
+                    pass
+                return
             gone = self._enter_waiting(adoption, page)
             try:
                 if not gone:
@@ -6387,14 +6431,7 @@ class BrowserDispatcher(Dispatcher):
             if gone and not requested and context.disposed:
                 # Its context closed while it waited for a ready that never came: it was never announced and is not now.
                 page.announce_closed()
-                with self._targets_lock:
-                    adoption.note("dropped: its context closed")
-                    self._dropped.append((target_id, adoption.trace_text()))
-                    self._adoptions.pop(target_id, None)
-                    self._remember_opener(adoption)
-                    pending = self._take_downloads(adoption)
-                    self._pages_ready.notify_all()
-                self._say_downloads(pending)
+                self._dropped_with_its_context(adoption, target_id)
                 return
             # ⛔ THE EVENTS THAT COME WITH THE READY ARE APPLIED FIRST. The engine says Page.ready and, in the same turn, the commit of
             # the document that made the page ready: announced between the two, the page tells its client `about:blank` (3 of 4 popups
