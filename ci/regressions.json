@@ -713,5 +713,27 @@
   "fix": "oss-invisible/playwright@0098ea5cc20bc04b52cd5f83345e8a1b7de045df",
   "pr": "oss-invisible/playwright#686",
   "added": "2026-12-15"
+ },
+ {
+  "test": "tests/test_screencast.py::test_the_watched_lock_of_the_race_test_has_the_whole_protocol_of_a_lock",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the double _WatchedLock of tests/test_screencast_ack_race.py lacked locked() and the old aliases of threading.Lock; Python 3.14's threading.Condition reads lock.locked when it is built, so test_a_stop_while_the_early_frame_is_handed_up_returns_after_its_ack failed on 3.14 before it measured anything: in run 49574028027 (PR #687), pytest ubuntu-latest and windows-latest py3.14, AttributeError: '_WatchedLock' object has no attribute 'locked'",
+  "fix": "oss-invisible/playwright@6169c58b7cbb8a39ef8fbf7b9cf7a9b53f476a81",
+  "pr": "oss-invisible/playwright#687",
+  "added": "2026-12-15"
+ },
+ {
+  "test": "tests/test_the_records_of_a_connection_leave_out_a_failed_one.py::test_a_connection_that_failed_is_left_out_of_the_records_of_the_connections",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "_connection_records of tests/test_dualstack_services.py read r['port'] of every record of the site before its event, and the lab records a connection that failed as {service: site, error} with no port: in run 49574028027 (PR #687), pytest windows-latest py3.14, KeyError: 'port' in test_a_connection_to_pre_test_with_no_request_is_in_the_record_with_its_order",
+  "fix": "oss-invisible/playwright@6169c58b7cbb8a39ef8fbf7b9cf7a9b53f476a81",
+  "pr": "oss-invisible/playwright#687",
+  "added": "2026-12-15"
  }
 ]
