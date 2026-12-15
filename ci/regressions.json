@@ -702,5 +702,16 @@
   "fix": "oss-invisible/playwright@6bada565fe2ecaccfae1534c7f71681ac7b6f468",
   "pr": "oss-invisible/playwright#686",
   "added": "2026-12-15"
+ },
+ {
+  "test": "tests/test_the_proxy_env_leaves_the_site_threads_to_the_site.py::test_a_connection_a_proxy_left_open_to_a_site_is_an_error_of_env_that_names_the_timeout_and_the_proxy",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "6bada565 left the site threads out of the env fixture of tests/test_dualstack_proxies.py altogether, and with them a check the count made: a proxy that connects to a site and never closes or uses the connection (it refuses by policy after it has connected) leaves the site thread in recv until its timeout, the thread ends alone, and no test was red",
+  "fix": "oss-invisible/playwright@0098ea5cc20bc04b52cd5f83345e8a1b7de045df",
+  "pr": "oss-invisible/playwright#686",
+  "added": "2026-12-15"
  }
 ]
