@@ -958,8 +958,8 @@ def test_the_report_puts_each_arm_next_to_the_reference_it_names():
 ])
 def test_the_times_of_a_fetch_that_opened_the_connection_are_one_of_the_two_outcomes_or_a_third(gap, dns, outcome):
     fetch = {"gap": gap, "dns": dns, "connect": 5.0}
-    for kind in ("retail", "retail_direct", "socks5", "direct") + (("http", "https") if (gap, dns) != (70.0, 70.0) else ()):
-        assert dns_timing._other_outcome(fetch, kind) == outcome, "%s: gap %.1f dns %.1f with a delay of %d ms" % (kind, gap, dns, dns_timing.DELAY_MS)     # behind an HTTP or an HTTPS proxy time lost before the phase is the serialized times: see below
+    for kind in ("retail", "retail_direct", "direct") + (("http", "https", "socks5") if (gap, dns) != (70.0, 70.0) else ()):
+        assert dns_timing._other_outcome(fetch, kind) == outcome, "%s: gap %.1f dns %.1f with a delay of %d ms" % (kind, gap, dns, dns_timing.DELAY_MS)     # behind a proxy of the session time lost before the phase is the serialized times: see below
 
 
 def test_the_message_of_a_third_outcome_prints_the_new_conditions():
@@ -968,12 +968,12 @@ def test_the_message_of_a_third_outcome_prints_the_new_conditions():
     assert "the serialized times need dns >= %d and gap >= %d" % (dns_timing.DELAY_MS - 1, dns_timing.DELAY_MS) in dns_timing._outcome_conditions({"gap": 30.0, "dns": 15.0}, "https")
 
 
-# ------------------------------------------------------------------------------------------------------------------------------------ the serialized times behind an HTTP or an HTTPS proxy
+# ------------------------------------------------------------------------------------------------------------------------------------ the serialized times behind a proxy of the session
 SERIAL = {"gap": 90.0, "dns": 139.0}        # the first visit of the arm [https] of republish 49398944206: a delay before the lookup, then the whole lookup
 PREFETCH = {"gap": 1.0, "dns": 61.0}
 NOWHERE = {"gap": 10.0, "dns": 20.0}        # gap + dns shorter than the delay: the held time is nowhere
-BEHIND = ("http", "https")
-NOT_ADMITTED = ("retail", "retail_direct", "socks5", "direct")
+BEHIND = ("http", "https", "socks5")
+NOT_ADMITTED = ("retail", "retail_direct", "direct")
 SERIAL_TEXT = "the serialized times (declared difference, closes in 75)"
 
 
@@ -983,7 +983,7 @@ def a_timed_visit(timing: dict) -> dict:
 
 
 @pytest.mark.parametrize("kind", BEHIND)
-def test_a_visit_in_series_behind_an_http_or_an_https_proxy_is_the_declared_third_outcome_and_the_report_says_so(kind):
+def test_a_visit_in_series_behind_a_proxy_of_the_session_is_the_declared_third_outcome_and_the_report_says_so(kind):
     visits = [a_timed_visit(SERIAL)] + [a_timed_visit(PREFETCH)] * 7
     arm = dns_timing._arm(visits, kind)
     assert arm["outcomes"] == [SERIAL_TEXT] + [dns_timing.PREFETCH_TIMES] * 7 and arm["whys"] == [[]] * 8 and arm["ok"] is True, arm["outcomes"]
@@ -992,16 +992,30 @@ def test_a_visit_in_series_behind_an_http_or_an_https_proxy_is_the_declared_thir
     report = dns_timing._report(made, kind)
     lines = [line.strip() for line in report.splitlines() if "the serialized times" in line]
     assert len(lines) == 1 and lines[0].startswith("visit 1:") and "ok, %s" % SERIAL_TEXT in lines[0] and "RED" not in lines[0], "only the visit that gives them says it: %s" % report
-    assert dns_timing.SERIAL_DIFFERENCE.startswith("known" + " " + "difference, closes in 75: behind an HTTP or an HTTPS proxy the lookup of the origin starts when the transaction reaches the connection manager")
+    assert dns_timing.SERIAL_DIFFERENCE.startswith("known" + " " + "difference, closes in 75: behind a proxy of the session the lookup of the origin starts after the proxy of the request is resolved (for http and https when the transaction reaches the connection manager)")
+    assert dns_timing.SERIAL_KINDS == BEHIND
 
 
 @pytest.mark.parametrize("kind", NOT_ADMITTED)
-def test_the_same_visit_in_series_is_red_for_retail_socks5_and_the_arms_with_no_proxy(kind):
+def test_the_same_visit_in_series_is_red_for_retail_and_the_arms_with_no_proxy(kind):
     visits = [a_timed_visit(SERIAL)] + [a_timed_visit(PREFETCH)] * 7
     arm = dns_timing._arm(visits, kind)
     assert arm["outcomes"][0] is None and arm["ok"] is False and len(arm["whys"][0]) == 1 and arm["whys"][1:] == [[]] * 7, arm["outcomes"]
     assert "neither the prefetch's times nor the connection's times (" in arm["whys"][0][0] and "serialized" not in arm["whys"][0][0], arm["whys"][0]
     assert "visit 1" in "; ".join(dns_timing._problems(arm)), "the finding names the visit"
+
+
+CANDIDATE_49438008736 = {"gap": 133.0, "dns": 62.0, "connect": 9.0}     # visit 1 of 8 of [socks5], job 152206751852 of candidate 49438008736 (wrapper.e2e.doh-win); visits 2-8 gave the prefetch's times as retail
+
+
+@pytest.mark.parametrize("kind, admitted", [("socks5", True), ("http", True), ("https", True), ("retail", False), ("retail_direct", False), ("direct", False)])
+def test_the_visit_of_candidate_49438008736_gap_133_dns_62_is_the_serialized_times_behind_a_proxy_and_red_on_retail(kind, admitted):
+    # nsHttpChannel.cpp:8059-8068 and :8488 (74): a proxy of the session resolves the proxy of the request before the prefetch starts, retail connected directly takes the fast path at :8066
+    visits = [a_timed_visit(CANDIDATE_49438008736)] + [a_timed_visit(PREFETCH)] * 7
+    arm = dns_timing._arm(visits, kind)
+    assert dns_timing._other_outcome(CANDIDATE_49438008736, kind) == (SERIAL_TEXT if admitted else None)
+    assert (arm["outcomes"][0] == SERIAL_TEXT) is admitted and arm["ok"] is admitted and (arm["whys"][0] == []) is admitted, arm["outcomes"]
+    assert arm["whys"][1:] == [[]] * 7 and arm["prefetch"] == 7 and (not admitted) is any("visit 1" in problem for problem in dns_timing._problems(arm))
 
 
 @pytest.mark.parametrize("kind", BEHIND + NOT_ADMITTED)
@@ -1034,13 +1048,13 @@ def a_pair_of(opening: dict) -> dict:
     return dns_timing._read_pair(raw)
 
 
-@pytest.mark.parametrize("kind, finding", [("http", False), ("https", False), ("retail", True), ("socks5", True)])
+@pytest.mark.parametrize("kind, finding", [("http", False), ("https", False), ("socks5", False), ("retail", True), ("retail_direct", True), ("direct", True)])
 def test_the_report_of_a_pair_names_the_outcome_of_the_fetch_that_opened_the_connection_by_kind(kind, finding):
     report = dns_timing._pairs_report(kind, [a_pair_of(SERIAL)])
     assert ("outcome: %s" % SERIAL_TEXT in report) is (not finding) and ("NEITHER the prefetch's times" in report) is finding, report
 
 
-@pytest.mark.parametrize("kind, finding", [("http", False), ("https", False), ("retail", True), ("socks5", True)])
+@pytest.mark.parametrize("kind, finding", [("http", False), ("https", False), ("socks5", False), ("retail", True), ("retail_direct", True), ("direct", True)])
 def test_the_fetch_that_opens_the_connection_of_a_pair_follows_the_same_rules_by_kind(kind, finding):
     pair = a_pair_of(SERIAL)
     assert pair["problems"] == [] and pair["other"]["path"] == "/x?1"
