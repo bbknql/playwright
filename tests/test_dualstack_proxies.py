@@ -148,6 +148,11 @@ class FamilyTargets:
             except OSError:
                 return
 
+    def threads(self) -> List[threading.Thread]:
+        """Every thread this site has begun, the loop and the one of each connection: read under the lock the threads are registered under."""
+        with self._lock:
+            return list(self._threads)
+
     def stop(self) -> List[str]:
         self._stop_w.close()
         for thread in list(self._threads):
@@ -218,7 +223,7 @@ class Env:
 
 @pytest.fixture
 def env(sites):
-    """A factory of started proxies on the fake resolver; each is stopped after the test and must leave no thread (of its own or of the test) alive."""
+    """A factory of started proxies on the fake resolver; each is stopped after the test and must leave no thread (of its own or of the test) alive; the threads of the sites are left to ``sites``."""
     before = set(threading.enumerate())
     made = Env(resolve)
     yield made
@@ -226,7 +231,11 @@ def env(sites):
     for proxy in made.proxies:
         survivors += proxy.stop()
     assert not survivors, "proxies left threads alive after stop: %s" % survivors
-    left = sorted(t.name for t in threading.enumerate() if t not in before and t.is_alive())
+    # The threads of ``sites`` (a fixture of the module, joined by its own teardown, which comes after this one) are not the test's or the proxies': ``sites`` judges them. They are read AFTER
+    # the enumeration: a thread is registered before it starts, so every one the enumeration saw is in the list.
+    alive = [t for t in threading.enumerate() if t not in before and t.is_alive()]
+    of_the_sites = set(sites.threads())
+    left = sorted(t.name for t in alive if t not in of_the_sites)
     assert not left, "threads started during the test are still alive after the proxies stopped: %s" % left
 
 
