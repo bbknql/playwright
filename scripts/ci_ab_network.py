@@ -51,7 +51,9 @@ Marionette in chrome scope (tests/webfont_probe.py, ``-marionette -remote-allow-
 that is measured (an extra remote agent, extra arguments and environment); it is not used. The window of an idle launch ends instead at an EVENT THE LAB DRIVES, with no
 clock: ``c1`` ends at the first completed round trip of a sentinel request the lab asked of the browser (everything the lab saw before it is the idle traffic); ``c2``
 repeats the round trip until two consecutive rounds leave the lab's count of what is not the sentinel unchanged (at most MAX_ROUNDS rounds; ``converged`` says
-whether it stopped by itself). Both record the destinations they saw; the A/A says which one is stable.
+whether it stopped by itself). What is the sentinel's is not idle traffic: its CONNECTs to the page server, its name, and the HTTPS record of its origin
+(``_<port of the page server>._https.page.lab.test``, type 65), which the engine asks for the channel of the sentinel (netwerk/protocol/http/nsHttpChannel.cpp:8564-8574 and :1133-1152);
+the same name under another port stays counted. Both record the destinations they saw; the A/A says which one is stable.
 
     python ci_ab_network.py run --binary B --label L --out transcript.json [--seeds 11,12]
     python ci_ab_network.py compare A.json B.json [--floor N] [--out diff.json] [--a-a] [--declared FILE]
@@ -2030,11 +2032,22 @@ def wire_evidence(lab: Lab) -> Dict[str, Any]:
     return {"journey": journey, "https": https, "h3": h3, "webrtc": webrtc_evidence(lab)}
 
 
+def sentinel_questions(lab: Lab) -> frozenset:
+    """The DoH questions that are the sentinel's own, by the raw names the DoH server saw (the port is a number, FakeDoh lowercases the names; the role ``page`` replaces the port
+    only later, in ``lab.norm.walk``): its name ``PAGE_NAME`` and the HTTPS record (type 65) of its origin, ``_<port of the page server>._https.<PAGE_NAME>``, which the engine asks for
+    the channel of the sentinel when it may use the HTTPS record of the network: netwerk/protocol/http/nsHttpChannel.cpp:8564-8574 (MaybeStartDNSPrefetch -> FetchHTTPSSVC) and
+    :1133-1152 (MaybeUseHTTPSRRForUpgrade). That question is the traffic of the sentinel, not idle traffic. The same name under another port, and any other name, is not the sentinel's
+    and stays counted."""
+    return frozenset({PAGE_NAME, "_%d._https.%s" % (lab.site.port, PAGE_NAME)})
+
+
 def sentinel_signature(lab: Lab) -> Dict[str, Any]:
-    """What the lab has seen that is not the sentinel: the destinations, the names, the datagram targets."""
+    """What the lab has seen that is not the sentinel: the destinations, the names, the datagram targets. Left out as the sentinel's: the CONNECTs to the page server (role ``page``)
+    and the DoH questions of ``sentinel_questions``; everything else the lab saw is counted."""
     sentinel = lambda t: lab.norm.text(t).endswith(":page")  # noqa: E731
+    own = sentinel_questions(lab)
     return {"connects": sorted({lab.norm.text(e["target"]) for e in lab.rec.events if e["kind"] == "connect" and not sentinel(e["target"])}),
-            "dns": sorted({q.name for q in lab.doh.queries if q.name != PAGE_NAME}),
+            "dns": sorted({q.name for q in lab.doh.queries if q.name not in own}),
             "udp": sorted({lab.norm.text(e["target"]) for e in lab.rec.events if e["kind"] == "udp"})}
 
 
