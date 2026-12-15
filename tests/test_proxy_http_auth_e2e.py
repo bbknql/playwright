@@ -41,6 +41,8 @@ import threading
 
 import pytest
 
+from _socks_servers import EXIT, declare_exit, forget_exit
+
 _USER = "ferd_http_user"
 _PASS = "ferd_http_pw_42"
 
@@ -179,6 +181,17 @@ def authenticating_proxy():
         proxy.close()
 
 
+@pytest.fixture
+def the_exit_of_the_authenticating_proxy_is_declared(authenticating_proxy):
+    """The exit the proxy leaves from, declared for the length of the test: a context proxy is measured by the wrapper (its exit is asked
+    through it, with its credentials), and the lab answers that question for a proxy that declared its exit, with no request to the internet."""
+    declare_exit(authenticating_proxy.url, EXIT)
+    try:
+        yield
+    finally:
+        forget_exit(authenticating_proxy.url)
+
+
 @pytest.mark.e2e
 def test_the_page_goes_out_through_an_authenticated_http_proxy(
         firefox_binary, authenticating_proxy):
@@ -238,7 +251,7 @@ def test_the_page_goes_out_through_an_authenticated_http_proxy(
 
 @pytest.mark.e2e
 def test_a_context_proxy_with_credentials_is_the_road_that_context_goes_out_on(
-        authenticating_proxy, firefox_binary):
+        authenticating_proxy, firefox_binary, the_exit_of_the_authenticating_proxy_is_declared):
     """The same question one level down, because the report measured both.
 
     Issue #206 listed the launch proxy and the context proxy as two separate

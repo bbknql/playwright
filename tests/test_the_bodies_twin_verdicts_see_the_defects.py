@@ -1,0 +1,448 @@
+"""The verdicts of the twin of what a page reads while the client holds the bodies of its responses see each defect, and only a defect.
+
+``tests/test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e.py`` decides in pure functions over two records (retail Firefox 159 first, ours second): ``_own_problems`` (what is wrong
+with the record of one browser), ``_compare`` (ours against retail, the limits measured from retail's own spread in the run), ``_verdict`` (the message, or BROKEN CONTROL when the reference itself
+gives no reading) and ``_statistics`` (``load_SMALL``, ``y``, ``x`` and the mean of the lowest 90% of the durations of the cache hits). Without a browser, with records made here and with the
+records of real runs (``tests/data/bodies_twin/``), this file proves what that verdict says:
+
+* ours with ``load_SMALL`` and ``y`` longer than retail's in every round, as the declaration of the engine has them, and every other reading as retail's is green;
+* each reading that must be the same, or inside its limit, is red when it is not, and the message names the reading: ``estimate()`` that moves in ours, ``usage`` other than retail's, a field
+  of a cache hit that differs, the duration of the cache hit, a LARGE load that has 99 entries, a body that is not 1 MiB;
+* the limit of the time of a hit is the one of the module docstring: the mean of the lowest 90% of the 200 durations of ours is less than the same mean of retail plus one tick of the page's clock
+  (1 ms), before and after the bodies. Half a tick longer is green, one tick longer is red, and one tick longer is red also when one hit of retail took 9 ms (the longest tenth is left out of the
+  mean, so a pause of the reference does not widen the limit); the data of a run of the candidate (ours 2, 2, 2, 1, 2 ms against retail's 1 ms, each repeated up to 200 hits) is green, with the
+  difference of the two means recorded;
+* the difference of the engine is declared (``KNOWN_LOAD_DIFFERENCE``) and the verdict judges the readings that ``JUDGED`` names for the system of the run: ``load_SMALL`` and ``y`` on Linux,
+  ``load_SMALL`` on Windows. A judged reading is green when the exact one-sided rank-sum p that ours is longer than retail, over the ``ROUNDS`` values of each browser, is at most ``ALPHA``
+  (``_rank_sum_p``); above it, that reading is red on a line of its own that names it and says "the difference is closed, take its declaration out of this test". ``x`` is never judged, and
+  ``y`` is not on Windows: ours may read them as it likes. A red for another cause prints the three readings and does not say it;
+* ``_rank_sum_p`` is the exact test: it equals an enumeration of every split, it is 1/48620 for 9 against 9 with every value of ours above retail's, and it gives the p of the records of the
+  published-gate runs and of the Windows 11 desktop that the docstring of the twin states;
+* the eight records of the published-gate runs (Linux and Windows, four runs) are green, among them the run 49629372938 on Windows, which the verdict of "either ``x`` or ``y``" made red; the
+  three retail against retail records of the desktop are red on each judged reading, and only on it;
+* the record of a run keeps the three readings of both browsers, what ours is longer by, the p and whether the reading is judged, with the system and ``ALPHA``, next to the means of the hits
+  (``known_difference``);
+* the server has every body it sends before the first load and a request makes none (a counter on the two generators), and the bytes it serves are the bytes of the generators that made them on each
+  request before (sha256 of the bodies, fixed here);
+* a retail that does not give the readings of a reference (``estimate()`` that moved, two requests for the cached resource, a LARGE load of 99 entries, bodies that were not all served) is BROKEN
+  CONTROL and no finding about ours.
+"""
+from __future__ import annotations
+
+import hashlib
+import itertools
+import json
+import random
+import re
+from pathlib import Path
+
+import pytest
+
+import test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e as twin
+from _stock_twin import BrokenControl
+
+pytestmark = pytest.mark.unit
+
+CASE = "1920x1080-dpr1.0"
+PHASES = ["redirect", "domainLookup", "connect", "requestToResponse"]
+#: Retail's own values: the hits of each stage last 1 ms; ``ROUNDS`` (9) rounds of the load of the SMALL page (100 to 108, median 104), of ``load_LARGE - load_SMALL`` (10 to 90, median 50) and of
+#: ``y`` (1 to 9, median 5), all different. Ours is longer than every round of retail on ``load_SMALL`` and on ``y`` (``SMALL_OVER`` and ``Y_OVER``: more than the range of retail's rounds), and
+#: ``x`` of ours is ``DECLARED`` (1 ms) over retail's in each round.
+RETAIL_HITS = [1.0] * twin.CACHE_HITS
+RETAIL_SMALLS = [100.0 + n for n in range(twin.ROUNDS)]
+RETAIL_DIFFS = [10.0 * (n + 1) for n in range(twin.ROUNDS)]
+RETAIL_YS = [1.0 * (n + 1) for n in range(twin.ROUNDS)]
+MEDIAN_SMALL, MEDIAN_X, MEDIAN_Y = 104.0, 50.0, 5.0
+SMALL_OVER = 10.0
+Y_OVER = 10.0
+DECLARED = 1.0
+CLOSED = "the difference is closed, take its declaration out of this test"
+STAGES = ["before", "after"]
+DATA = Path(__file__).parent / "data" / "bodies_twin"
+
+
+def _hit(duration):
+    return {"transferSize": 0, "encodedBodySize": twin.CACHED_BYTES, "decodedBodySize": twin.CACHED_BYTES, "zero_phases": list(PHASES), "duration": duration}
+
+
+def _round(diff, y, small_load):
+    small = {"load": small_load, "count": twin.BODIES, "sizes": [twin.SMALL_BYTES], "durations": [0.1] * twin.BODIES}
+    big = {"load": small_load + diff, "count": twin.BODIES, "sizes": [twin.MIB], "durations": [y] * twin.BODIES}
+    return {"small": small, "big": big}
+
+
+def _restat(record):
+    """The record's statistics from its rounds and hits, as ``_measure`` makes them."""
+    record["statistics"] = twin._statistics(record["rounds"], record["cache_hit"])
+    return record
+
+
+def _record(hits_before=RETAIL_HITS, hits_after=RETAIL_HITS, diffs=RETAIL_DIFFS, ys=RETAIL_YS, smalls=RETAIL_SMALLS, usage=4096):
+    """One browser's record, as ``_measure`` returns it, from the numbers given."""
+    record = {"estimate": {"before": {"usage": usage, "quota": 1 << 30}, "after": {"usage": usage, "quota": 1 << 30}},
+              "cache_hit": {"before": [_hit(d) for d in hits_before], "after": [_hit(d) for d in hits_after]},
+              "cached_requests": {"before": 1, "after": 1},
+              "bodies": {"asked": twin.BODIES, "served": twin.BODIES, "received": twin.BODIES * twin.MIB},
+              "rounds": [_round(diff, y, small) for diff, y, small in zip(diffs, ys, smalls)]}
+    return _restat(record)
+
+
+def _ours(**readings):
+    """Ours as the declaration of the engine has it: ``load_SMALL`` and ``y`` longer than every round of retail's, ``x`` ``DECLARED`` ms over retail's in each round, the other readings as
+    ``_record`` gives them."""
+    readings.setdefault("smalls", [small + SMALL_OVER for small in RETAIL_SMALLS])
+    readings.setdefault("ys", [y + Y_OVER for y in RETAIL_YS])
+    readings.setdefault("diffs", [diff + DECLARED for diff in RETAIL_DIFFS])
+    return _record(**readings)
+
+
+def _problems(retail, ours):
+    return twin._verdict(CASE, retail, ours)
+
+
+def test_ours_with_the_declared_difference_is_green():
+    assert _problems(_record(), _ours()) == ""
+
+
+def test_an_estimate_that_moves_in_ours_is_red_and_names_the_reading():
+    ours = _record()
+    ours["estimate"]["after"] = {"usage": 4096 + 1, "quota": 1 << 30}
+    message = _problems(_record(), ours)
+    assert "ours: storage.estimate() moved while the bodies were held" in message, message
+
+
+@pytest.mark.parametrize("stage", ["before", "after"])
+def test_a_usage_that_differs_from_retail_is_red_and_names_the_reading(stage):
+    ours = _record()
+    ours["estimate"][stage] = {"usage": 8192, "quota": 1 << 30}
+    message = _problems(_record(), ours)
+    assert "storage.estimate().usage %s the bodies: ours 8192, retail 4096" % stage in message, message
+
+
+@pytest.mark.parametrize("field,value", [("transferSize", 64), ("encodedBodySize", 1), ("decodedBodySize", 1), ("zero_phases", ["redirect"])])
+def test_a_field_of_the_cache_hit_that_differs_is_red_and_names_the_field(field, value):
+    ours = _record()
+    ours["cache_hit"]["after"][2][field] = value
+    message = _problems(_record(), ours)
+    assert "hit 3 of %s after the bodies reads %s %r on ours" % (twin.CACHED, field, value) in message, message
+
+
+def _closed(message):
+    """The lines of a message that say the difference is closed, by the reading each names (a reading's line starts with its name)."""
+    return [line.strip().split(",", 1)[0] for line in message.split("\n") if CLOSED in line]
+
+
+def _readings_in(message):
+    """``[(name, status, system)]`` of the readings of the load that the last line of the message gives, in order, ``status`` being "judged" or "recorded, not judged"."""
+    line = message[message.index("the load, "):].split("\n", 1)[0].split(": ", 1)[1]
+    return re.findall(r"(?:^|; )(load_SMALL|y|x), [^;]*; the exact one-sided rank-sum p that ours is longer: [0-9.]+ \((judged|recorded, not judged) on (\w+)\)", line)
+
+
+@pytest.mark.parametrize("system", ["linux", "windows"])
+def test_a_red_for_another_cause_prints_the_three_readings_and_is_not_closed(system, monkeypatch):
+    monkeypatch.setattr(twin, "SYSTEM", system, raising=False)
+    ours = _ours()          # the difference is there on every judged reading
+    ours["estimate"]["after"] = {"usage": 4096 + 1, "quota": 1 << 30}
+    message = _problems(_record(), ours)
+    assert "ours: storage.estimate() moved while the bodies were held" in message and CLOSED not in message, message
+    assert "the load, ours against retail (not a finding): load_SMALL, " in message and "; y, " in message and "; x, " in message, message
+    judged = {"linux": ["load_SMALL", "y"], "windows": ["load_SMALL"]}[system]
+    assert _readings_in(message) == [(name, "judged" if name in judged else "recorded, not judged", system) for name in ("load_SMALL", "y", "x")], message
+
+
+def _hits_of(stage, durations):
+    """Ours with the hits of ONE stage as given, ``x`` and ``y`` longer as declared, every other reading equal to retail."""
+    return _ours(**{"hits_" + stage: durations})
+
+
+def _tick_longer(stage, extra, retail_hits=RETAIL_HITS):
+    """``(retail, ours)``: ours has every hit of the stage ``extra`` ms longer than retail's 1 ms, and retail has the hits given."""
+    return _record(hits_before=retail_hits, hits_after=retail_hits), _hits_of(stage, [1.0 + extra] * twin.CACHE_HITS)
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_a_cache_hit_half_a_tick_longer_than_retails_is_green(stage):
+    retail, ours = _tick_longer(stage, 0.5 * twin.TICK_MS)
+    assert _problems(retail, ours) == ""
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_a_cache_hit_one_tick_longer_than_retails_is_red_and_names_the_reading(stage):
+    retail, ours = _tick_longer(stage, twin.TICK_MS)
+    message = _problems(retail, ours)
+    assert "the duration (responseEnd - startTime) of a cache hit of %s %s the bodies, the mean of the lowest 90%% of 200 hits: ours 2.000 ms, retail 1.000 ms, ours is 1.000 ms longer" % (twin.CACHED, stage) in message, message
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_a_cache_hit_one_tick_longer_is_red_though_one_hit_of_retail_took_9_ms(stage):
+    """The old limit (retail's median plus the range of its own hits) was 1 + 8 = 9 ms with this one hit and let a hit 1 ms longer pass; the mean of the lowest 90% leaves the 9 ms out."""
+    retail, ours = _tick_longer(stage, twin.TICK_MS, retail_hits=[1.0] * (twin.CACHE_HITS - 1) + [9.0])
+    assert retail["statistics"]["hit"][stage] == 1.0
+    message = _problems(retail, ours)
+    assert "the duration (responseEnd - startTime) of a cache hit of %s %s the bodies" % (twin.CACHED, stage) in message, message
+
+
+@pytest.mark.parametrize("stage", STAGES)
+def test_the_hits_of_a_run_of_the_candidate_are_green_and_the_difference_is_recorded(stage):
+    """Ours 2, 2, 2, 1, 2 ms against retail's 1 ms, each repeated up to 200 hits: the mean of the lowest 90% is 1.778 ms, 0.8 ms (to a tenth) longer than retail's and under one tick."""
+    retail = _record()
+    ours = _hits_of(stage, [2.0, 2.0, 2.0, 1.0, 2.0] * (twin.CACHE_HITS // 5))
+    assert _problems(retail, ours) == ""
+    recorded = twin._hit_difference(retail, ours)
+    assert round(recorded[stage]["difference_ms"], 1) == 0.8 and recorded[stage]["retail_ms"] == 1.0, recorded
+    other = "after" if stage == "before" else "before"
+    assert recorded[other]["difference_ms"] == 0.0, recorded
+
+
+def test_the_low_mean_leaves_out_the_longest_tenth():
+    assert twin._low_mean(list(range(200, 0, -1))) == 90.5          # 1..180
+    assert twin._low_mean([1.0] * 180 + [100.0] * 20) == 1.0
+    assert twin._low_mean([4.0]) == 4.0
+
+
+def test_a_large_load_with_99_entries_in_ours_is_red_and_names_the_page():
+    ours = _record()
+    ours["rounds"][2]["big"]["count"] = twin.BODIES - 1
+    message = _problems(_record(), ours)
+    assert "ours: round 2, LARGE page: 99 script entries of encodedBodySize" in message, message
+
+
+def test_a_body_that_is_not_1_mib_in_ours_is_red_and_names_the_size():
+    ours = _record()
+    ours["rounds"][0]["big"]["sizes"] = [twin.MIB - 1]
+    message = _problems(_record(), ours)
+    assert "ours: round 0, LARGE page: 100 script entries of encodedBodySize [%d]" % (twin.MIB - 1) in message, message
+
+
+def _estimate_moved(record):
+    record["estimate"]["after"] = {"usage": 5000, "quota": 1 << 30}
+
+
+def _two_requests(record):
+    record["cached_requests"]["after"] = 2
+
+
+def _large_99(record):
+    record["rounds"][1]["big"]["count"] = twin.BODIES - 1
+
+
+def _bodies_missing(record):
+    record["bodies"]["served"] = twin.BODIES - 1
+
+
+@pytest.mark.parametrize("damage", [_estimate_moved, _two_requests, _large_99, _bodies_missing], ids=lambda f: f.__name__)
+def test_a_retail_that_does_not_give_the_readings_is_a_broken_control(damage):
+    retail = _record()
+    damage(retail)
+    with pytest.raises(BrokenControl, match="BROKEN CONTROL, no finding about ours"):
+        _problems(retail, _record())
+
+
+def test_the_statistics_are_the_medians_of_the_three_readings_and_the_low_mean_the_limits_are_made_of():
+    before, after = [float(n) for n in range(200, 0, -1)], [1.0] * 180 + [100.0] * 20
+    record = _record(hits_before=before, hits_after=after)
+    stats = record["statistics"]
+    assert stats["load_SMALL"] == MEDIAN_SMALL and stats["small_loads"] == RETAIL_SMALLS
+    assert stats["x"] == MEDIAN_X and stats["load_diffs"] == RETAIL_DIFFS
+    assert stats["y"] == MEDIAN_Y and stats["y_by_round"] == RETAIL_YS
+    assert stats["hit"] == {"before": 90.5, "after": 1.0}
+    assert stats["hit_durations"] == {"before": before, "after": after}
+
+
+@pytest.mark.parametrize("system,judged", [("linux", {"load_SMALL": True, "y": True, "x": False}), ("windows", {"load_SMALL": True, "y": False, "x": False})])
+def test_the_record_keeps_the_three_readings_the_difference_the_p_and_what_is_judged(system, judged, monkeypatch):
+    monkeypatch.setattr(twin, "SYSTEM", system, raising=False)
+    known = twin._known_difference(_record(), _ours())
+    assert known["text"] == twin.KNOWN_DIFFERENCE and known["load_text"] == twin.KNOWN_LOAD_DIFFERENCE
+    assert known["system"] == system and known["alpha"] == 1 / 1000, known
+    load = known["load_median"]
+    assert list(load) == ["load_SMALL", "y", "x"] and {name: load[name]["judged"] for name in load} == judged, load
+    assert {name: (load[name]["retail_ms"], load[name]["ours_ms"]) for name in load} == {"load_SMALL": (MEDIAN_SMALL, MEDIAN_SMALL + SMALL_OVER), "y": (MEDIAN_Y, MEDIAN_Y + Y_OVER),
+                                                                                         "x": (MEDIAN_X, MEDIAN_X + DECLARED)}, load
+    assert [load[name]["difference_ms"] for name in load] == [SMALL_OVER, Y_OVER, DECLARED], load
+    assert load["load_SMALL"]["p"] == 1 / 48620 and load["y"]["p"] == 1 / 48620, load       # every one of the 9 values of ours above every one of retail's
+    assert load["x"]["p"] > twin.ALPHA, load        # x of ours is 1 ms over retail's, inside the spread of the rounds: the p does not separate them
+    assert known["cache_hit_mean"] == {stage: {"retail_ms": 1.0, "ours_ms": 1.0, "difference_ms": 0.0} for stage in STAGES}
+
+
+def test_the_record_keeps_every_reading_when_only_one_shows_the_difference(monkeypatch):
+    monkeypatch.setattr(twin, "SYSTEM", "linux", raising=False)
+    known = twin._known_difference(_record(), _ours(ys=RETAIL_YS, diffs=RETAIL_DIFFS))        # load_SMALL longer; y and x as retail's
+    load = known["load_median"]
+    assert load["load_SMALL"]["difference_ms"] == SMALL_OVER and load["load_SMALL"]["p"] == 1 / 48620 and load["load_SMALL"]["judged"], load
+    assert load["y"] == {"retail_ms": MEDIAN_Y, "ours_ms": MEDIAN_Y, "difference_ms": 0.0, "p": load["y"]["p"], "judged": True} and load["y"]["p"] > twin.ALPHA, load
+    assert load["x"] == {"retail_ms": MEDIAN_X, "ours_ms": MEDIAN_X, "difference_ms": 0.0, "p": load["x"]["p"], "judged": False} and load["x"]["p"] > twin.ALPHA, load
+
+
+class _Generators:
+    """What the two generators of the bodies are asked: a counter on ``_noise`` and on ``_comment`` of the module under test."""
+
+    def __init__(self, monkeypatch):
+        self.calls = []
+        for name in ("_noise", "_comment"):
+            monkeypatch.setattr(twin, name, self._counting(name, getattr(twin, name)))
+
+    def _counting(self, name, original):
+        def counted(*args):
+            self.calls.append(name)
+            return original(*args)
+        return counted
+
+
+def test_the_site_has_every_body_before_the_first_load_and_a_request_makes_none(monkeypatch):
+    generators = _Generators(monkeypatch)
+    site = twin._Site()         # not entered: no server, no browser, no load yet
+    assert sorted(set(generators.calls)) == ["_comment", "_noise"], generators.calls
+    assert generators.calls.count("_noise") == twin.BODIES and generators.calls.count("_comment") == 2 * twin.BODIES, "the site made %d bodies of the 300" % len(generators.calls)
+    made = len(generators.calls)
+    for path in ["/body/0.bin", "/body/%d.bin" % (twin.BODIES - 1), "/script-big/5.js", "/script-big/5.js", "/script-small/5.js", twin.CACHED, "/page-a", "/page-big", "/page-small",
+                 "/script-big/%d.js" % twin.BODIES]:
+        site._answer(path)
+    assert len(generators.calls) == made, "a request called a generator: %s" % generators.calls[made:]
+
+
+#: The bytes the server sent when it made each body as it was asked for (sha256, from the generators of the commit before the bodies were made once), for the first, a middle and the last of each
+#: kind, and for the noise and the cached resource.
+SHA256 = {
+    "/script-big/0.js": "2fd7a599accfecd0f61ceacf8704ddb273b49fef8e849ce33bd558019841e347",
+    "/script-big/7.js": "80f0bbd2dc41be7d29ccde7a14e07c99067ca5063e22f2da5f8cac41e1bbd95c",
+    "/script-big/99.js": "27783c86b2ee2dd7b4c652dcc290d2078d0cb2f824a81a19a620f3b3f8477ba4",
+    "/script-small/0.js": "55d0282734d79fe0b71287e61752eabcaf3512d59e27f54c062a75bf327ba5e1",
+    "/script-small/7.js": "ec98902d3d538fd6ca189b480bfefbf5139d3a6c3cff2c414bd8b9b09f7e7cd6",
+    "/script-small/99.js": "0e8dd677cb4de6765d62134c2796dd64588b16fe618d0674a7c1ce4590fb8445",
+    "/body/7.bin": "7fec2cf901ba99c7efba2d994bdf70be81bc5fe645dca13ae8e66960518f3301",
+    "/cached.bin": "b95c08a0573bd8ed1ed881662c61e4e9ef7c23d117975881033c266793eadd34",
+}
+SIZES = {"/script-big": twin.MIB, "/script-small": twin.SMALL_BYTES, "/body": twin.MIB, "/cached.bin": twin.CACHED_BYTES}
+
+
+@pytest.fixture(scope="module")
+def site():
+    return twin._Site()
+
+
+@pytest.mark.parametrize("path", sorted(SHA256))
+def test_the_bytes_the_server_sends_are_the_bytes_of_before(site, path):
+    status, ctype, cache, body = site._answer(path)
+    assert status == 200 and len(body) == SIZES[path.rsplit("/", 1)[0] or path], (path, status, len(body))
+    assert hashlib.sha256(body).hexdigest() == SHA256[path], path
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------
+#  The verdict on the load, over the rounds of each browser (exact one-sided rank-sum p), by system
+# ---------------------------------------------------------------------------------------------------------------------------------------------------------
+def _fixture(name):
+    """The records of a real run (``tests/data/bodies_twin/SOURCES.md``), with the statistics that the test computes from their rounds and hits."""
+    records = json.loads((DATA / (name + ".json")).read_text(encoding="utf-8"))
+    for record in records.values():
+        record["statistics"] = twin._statistics(record["rounds"], record["cache_hit"])
+    return records
+
+
+GATE_RUNS = [("49535381093", "linux"), ("49535381093", "windows"), ("49589094287", "linux"), ("49589094287", "windows"), ("49603772095", "linux"), ("49603772095", "windows"),
+             ("49629372938", "linux"), ("49629372938", "windows")]
+
+
+@pytest.mark.parametrize("run,system", GATE_RUNS, ids=["%s-%s" % pair for pair in GATE_RUNS])
+def test_the_records_of_a_published_gate_run_are_green_on_their_system(run, system, monkeypatch):
+    """The regression row: on Windows the run 49629372938 was red ("the difference is closed") by the verdict of either ``x`` or ``y``, with ``load_SMALL`` at p 0.00002."""
+    monkeypatch.setattr(twin, "SYSTEM", system, raising=False)
+    records = _fixture("gate-%s-%s" % (run, system))
+    message = twin._verdict(CASE, records["retail"], records["ours"])
+    assert message == "", message
+
+
+@pytest.mark.parametrize("number", [1, 2, 3])
+@pytest.mark.parametrize("system", ["linux", "windows"])
+def test_retail_against_retail_is_red_on_each_judged_reading_and_only_on_it(system, number, monkeypatch):
+    """The same browser launched twice (an A/A, Windows 11 desktop): ours is not longer than retail on any reading, so each judged one says the difference is closed, and no other does."""
+    monkeypatch.setattr(twin, "SYSTEM", system, raising=False)
+    records = _fixture("desktop-windows11-%d" % number)
+    message = twin._verdict(CASE, records["retail"], records["retail2"])
+    assert _closed(message) == list(twin.JUDGED[system]), message
+    assert "the load, every reading of (b), ours against retail: " in message and [reading[0] for reading in _readings_in(message)] == ["load_SMALL", "y", "x"], message
+
+
+@pytest.mark.parametrize("system", ["linux", "windows"])
+def test_the_desktop_where_only_y_separates_the_browsers_is_red_on_load_small_alone(system, monkeypatch):
+    """Windows 11 desktop, run 1: ``load_SMALL`` p 0.60 (ours equal to retail), ``y`` p 0.0002 (ours longer). On Windows ``y`` is not judged; on Linux it is, and it passes."""
+    monkeypatch.setattr(twin, "SYSTEM", system, raising=False)
+    records = _fixture("desktop-windows11-1")
+    message = twin._verdict(CASE, records["retail"], records["ours"])
+    assert _closed(message) == ["load_SMALL"], message
+
+
+@pytest.mark.parametrize("system", ["linux", "windows"])
+def test_ours_longer_on_the_judged_readings_is_green_whatever_x_reads(system, monkeypatch):
+    monkeypatch.setattr(twin, "SYSTEM", system, raising=False)
+    message = _problems(_record(), _ours())
+    assert message == "", message
+    shorter = _ours(diffs=[diff - 2 * max(RETAIL_DIFFS) for diff in RETAIL_DIFFS])      # x of ours shorter than every round of retail's
+    assert shorter["statistics"]["x"] < MEDIAN_X
+    message = _problems(_record(), shorter)
+    assert message == "", message
+
+
+@pytest.mark.parametrize("system", ["linux", "windows"])
+def test_load_small_not_longer_than_retails_is_red_and_names_it(system, monkeypatch):
+    monkeypatch.setattr(twin, "SYSTEM", system, raising=False)
+    message = _problems(_record(), _ours(smalls=RETAIL_SMALLS))
+    assert _closed(message) == ["load_SMALL"], message
+    assert "load_SMALL, the load (loadEventStart) of the SMALL page of 100 scripts of 1 KiB, the median of 9 rounds: ours 104.0 ms, retail 104.0 ms, ours less retail 0.0 ms" in message, message
+
+
+def test_y_not_longer_than_retails_is_red_on_linux_and_recorded_on_windows(monkeypatch):
+    ours = _ours(ys=RETAIL_YS)
+    monkeypatch.setattr(twin, "SYSTEM", "linux", raising=False)
+    message = _problems(_record(), ours)
+    assert _closed(message) == ["y"], message
+    assert "y, the median of responseEnd - responseStart of the 100 scripts of 1 MiB of the LARGE page, the median of 9 rounds: ours 5.0 ms, retail 5.0 ms" in message, message
+    monkeypatch.setattr(twin, "SYSTEM", "windows", raising=False)
+    message = _problems(_record(), ours)
+    assert message == "", message
+
+
+def _brute(retail, ours):
+    """The one-sided p by enumeration: the share of the ways to pick ``len(ours)`` of the pooled values whose U (pairs with the chosen value above, ties half) is at least the observed U."""
+    pool = list(retail) + list(ours)
+
+    def u(chosen):
+        mine = [pool[i] for i in chosen]
+        rest = [pool[i] for i in range(len(pool)) if i not in chosen]
+        return sum((a > b) + 0.5 * (a == b) for a in mine for b in rest)
+
+    observed = u(set(range(len(retail), len(pool))))
+    splits = [u(set(chosen)) for chosen in itertools.combinations(range(len(pool)), len(ours))]
+    return sum(value >= observed for value in splits) / len(splits)
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_the_rank_sum_p_is_the_enumeration_of_every_split_with_ties(seed):
+    rng = random.Random(seed)
+    retail = [float(rng.randint(0, 5)) for _ in range(rng.randint(1, 6))]
+    ours = [float(rng.randint(0, 5)) for _ in range(rng.randint(1, 6))]
+    assert twin._rank_sum_p(retail, ours) == pytest.approx(_brute(retail, ours), abs=1e-12), (retail, ours)
+
+
+def test_the_rank_sum_p_at_its_ends():
+    nine = [float(n) for n in range(9)]
+    assert twin._rank_sum_p(nine, [value + 100 for value in nine]) == 1 / 48620          # every one of ours above every one of retail's: one split in C(18, 9)
+    assert twin._rank_sum_p([value + 100 for value in nine], nine) == 1.0                  # every one of ours below
+    assert twin._rank_sum_p([3.0] * 9, [3.0] * 9) == 1.0                                   # every value tied: every split has the observed sum
+    assert twin._rank_sum_p(nine, nine) > 0.5                                              # the same values in both: ours is not longer, and the p says so
+    assert twin._rank_sum_p(nine[:6], nine[:6]) == pytest.approx(_brute(nine[:6], nine[:6]), abs=1e-12)
+
+
+#: The p of the records of real runs, from the proof table of the docstring of the twin: (fixture, browser against retail, reading, p to five decimals).
+PROOF = [("gate-49629372938-windows", "ours", "load_SMALL", 0.00002), ("gate-49629372938-windows", "ours", "y", 0.58552), ("gate-49629372938-windows", "ours", "x", 0.47528),
+         ("gate-49589094287-windows", "ours", "x", 0.00889), ("gate-49589094287-windows", "ours", "load_SMALL", 0.00004),
+         ("gate-49535381093-linux", "ours", "y", 0.00002), ("gate-49535381093-linux", "ours", "x", 0.85134),
+         ("desktop-windows11-1", "ours", "load_SMALL", 0.60191), ("desktop-windows11-1", "ours", "y", 0.00023),
+         ("desktop-windows11-2", "retail2", "x", 0.00508)]
+
+
+@pytest.mark.parametrize("name,browser,reading,expected", PROOF, ids=["%s-%s-%s" % row[:3] for row in PROOF])
+def test_the_rank_sum_p_of_a_real_record_is_the_published_one(name, browser, reading, expected):
+    records = _fixture(name)
+    p = twin._rank_sum_p(twin._rounds_of(records["retail"], reading), twin._rounds_of(records[browser], reading))
+    assert round(p, 5) == expected, p

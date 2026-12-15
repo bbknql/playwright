@@ -1,0 +1,277 @@
+"""A dual-stack run that hangs is cut by its own deadline before the job of its leg is cancelled, and what it wrote is kept in the report folder the workflows upload.
+
+THE KNOWN-BAD INPUT. ``CASE_DEADLINE_S`` was 1500 s for a run, and every dual-stack row of ``ci/required-suites.json`` has ``timeout_minutes`` 15 (900 s): a run that hung was never cut by its own
+deadline, GitHub cancelled the job first, and nothing named the run. The stderr of each run was kept in the work folder of the lab, which no workflow uploads.
+
+What is held, with no browser and no lab:
+
+* ``CASE_DEADLINE_S`` is below the timeout of every ``wrapper.e2e.dualstack.*`` row of ``ci/required-suites.json``;
+* ``execute`` cuts a run that hangs at ``CASE_DEADLINE_S`` and its record names the run;
+* the stderr and the record (``out.json``) of a run are in ``DUALSTACK_REPORT_DIR/runs`` when that variable is set (the folder the workflows upload with ``if: always()``), and in the work folder of the
+  lab when it is not;
+* the record of a run that wrote none (a run that was cut, or that died) is written to its ``out.json`` at the moment it is born, and a run that failed or was cut leaves the slices of the servers' records
+  (``<run>.servers.json``) beside it: a job cancelled later (run 49135577921, leg windows.2) loses neither;
+* the executor writes one line to ``<run>.phase.txt`` BEFORE each phase starts (``_dualstack_phases``), so the file is there while the run is executed, and the record of a cut run names the last phase.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import threading
+import time
+import types
+from pathlib import Path
+from typing import Any, Dict, List
+
+import pytest
+
+import _dualstack_cells as cells
+import _dualstack_matrix as matrix
+import _dualstack_phases as phases
+import test_dualstack_matrix_e2e as e2e
+from _waits import wait_until
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parent.parent
+SUITES: List[Dict[str, Any]] = json.loads((ROOT / "ci" / "required-suites.json").read_text(encoding="utf-8"))
+LEG_ROWS = [r for r in SUITES if str(r["id"]).startswith("wrapper.e2e.dualstack.")]
+
+
+def test_the_deadline_of_a_run_is_below_the_timeout_of_every_dualstack_job():
+    assert LEG_ROWS, "the file has the rows of the dual-stack legs"
+    for row in LEG_ROWS:
+        assert e2e.CASE_DEADLINE_S < row["timeout_minutes"] * 60, "%s: a run may last %.0f s and its job %d s: a hung run is cut by GitHub before it is cut here" % (
+            row["id"], e2e.CASE_DEADLINE_S, row["timeout_minutes"] * 60)
+
+
+def _world(tmp_path: Path) -> e2e.World:
+    log = tmp_path / "services.jsonl"
+    log.write_text("", encoding="utf-8")
+    ports = matrix.Ports(site=1, hint=2, stun=3, echo=4, proxies={})
+    return e2e.World(platform="linux", work=tmp_path / "work", ports=ports, ca_bundle=tmp_path / "ca.pem", geoip=tmp_path / "geoip.mmdb", prefix=lambda net: [], services_log=log, proxy_logs=[],
+                     trap_log=None, description={})
+
+
+def _child(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
+    monkeypatch.setattr(e2e, "_command", lambda executor, side, case, out, world: [sys.executable, "-c", code, str(out)])
+
+
+def test_a_run_that_hangs_is_a_record_that_names_it_and_its_stderr_is_in_the_report_folder(tmp_path, monkeypatch):
+    _child(monkeypatch, "import sys, time; sys.stderr.write('the run is here\\n'); sys.stderr.flush(); time.sleep(120)")
+    monkeypatch.setattr(e2e, "CASE_DEADLINE_S", 2.0)
+    report = tmp_path / "report"
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(report))
+    world = _world(tmp_path)
+    began = time.monotonic()
+    data = e2e.execute(world, "ours-hung", matrix.EXECUTOR_CELLS, "ours", {"name": "hung"}, "cli46", [], watch=False)
+    assert time.monotonic() - began < 60, "the run was cut at its deadline of 2 s, not left to run its 120 s"
+    message = data.record["launch"]["error"]["message"]
+    assert "the run ours-hung did not end in 2 s" in message, message
+    assert "the run is here" in (report / "runs" / "ours-hung.stderr.txt").read_text(encoding="utf-8"), "the stderr of the run is in the folder the workflows upload"
+    assert not (world.work / "runs" / "ours-hung.stderr.txt").exists()
+
+
+def test_the_record_of_a_run_is_in_the_report_folder_with_its_stderr(tmp_path, monkeypatch):
+    _child(monkeypatch, "import json, sys; sys.stderr.write('done\\n'); open(sys.argv[1], 'w').write(json.dumps({'side': 'ours', 'name': 'ok', 'launch': {'ok': True}, 'errors': []}))")
+    report = tmp_path / "report"
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(report))
+    data = e2e.execute(_world(tmp_path), "ours-ok", matrix.EXECUTOR_CELLS, "ours", {"name": "ok"}, "cli46", [], watch=False)
+    assert data.record["name"] == "ok"
+    assert json.loads((report / "runs" / "ours-ok.out.json").read_text(encoding="utf-8"))["name"] == "ok"
+    assert (report / "runs" / "ours-ok.stderr.txt").read_text(encoding="utf-8") == "done\n"
+
+
+def test_without_a_report_folder_the_stderr_and_the_record_of_a_run_stay_in_the_work_folder_of_the_lab(tmp_path, monkeypatch):
+    monkeypatch.delenv(matrix.REPORT_VARIABLE, raising=False)
+    _child(monkeypatch, "import sys; sys.stderr.write('quick\\n')")
+    world = _world(tmp_path)
+    data = e2e.execute(world, "ours-quick", matrix.EXECUTOR_CELLS, "ours", {"name": "quick"}, "cli46", [], watch=False)
+    assert "exited 0 and wrote no record: quick" in data.record["launch"]["error"]["message"]
+    assert (world.work / "runs" / "ours-quick.stderr.txt").read_text(encoding="utf-8") == "quick\n"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- what is kept of a run that is cut, and where it was
+
+TESTS = str(Path(__file__).resolve().parent)
+ROAD = matrix.Road("http", "plain")
+
+
+@pytest.fixture(autouse=True)
+def _no_run_is_followed_after_a_test():
+    yield
+    phases.stop()
+
+
+def _lab(tmp_path: Path) -> e2e.World:
+    world = _world(tmp_path)
+    world.proxy_logs = [tmp_path / "proxies-log.jsonl"]
+    return world
+
+
+def _child_with_phases(monkeypatch: pytest.MonkeyPatch, world: e2e.World, then: str) -> None:
+    """A child that writes to the servers' records the way the servers do, follows its own phases the way the executor does, and then ``then``."""
+    code = ("import json, os, sys, time\nsys.path.insert(0, %r)\nimport _dualstack_phases as p\nfrom pathlib import Path\n"
+            "p.start(Path(sys.argv[1]))\n"
+            "open(%r, 'a').write(json.dumps({'service': 'site', 'event': 'request'}) + '\\n')\n"
+            "open(%r, 'a').write(json.dumps({'proxy': %r, 'target': 'dual'}) + '\\n' + json.dumps({'proxy': 'another', 'target': 'x'}) + '\\n')\n"
+            "p.phase('launching')\np.phase('visit default/dual/2')\n"      # the phases come last: a test that waits for them has the servers' records in the logs already
+            % (TESTS, str(world.services_log), str(world.proxy_logs[0]), ROAD.name)) + then
+    _child(monkeypatch, code)
+
+
+def _cut_when_the_child_has_written_its_phases(monkeypatch: pytest.MonkeyPatch) -> List[Any]:
+    """The cut is bound to an event, not to a pace: the FIRST ``communicate(timeout=...)`` of the run waits until the phase file of the run has its two lines (a bound of 60 s that is a failed assertion, not a
+    pace) and then raises ``TimeoutExpired`` with the timeout it was given (the real ``CASE_DEADLINE_S``); every other call goes to the real ``Popen``. The child is killed for real by ``execute``. Returns the processes."""
+    real = subprocess.Popen
+    made: List[Any] = []
+
+    class Cut(real):      # type: ignore[valid-type, misc]
+        first = True
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+        def communicate(self, input: Any = None, timeout: Any = None) -> Any:
+            if Cut.first and timeout is not None:
+                Cut.first = False
+                seen = phases.phase_path(Path(self.args[-1]))      # the out file of the run is the last argument of the child
+                assert wait_until(lambda: len(phases.lines(seen)) >= 2, 60.0, lambda: time.sleep(0.05)), "the child wrote %r of its two phases in 60 s" % phases.lines(seen)
+                raise subprocess.TimeoutExpired(self.args, timeout)
+            return super().communicate(input, timeout)
+
+    monkeypatch.setattr(e2e, "subprocess", types.SimpleNamespace(Popen=Cut, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired))
+    return made
+
+
+def test_a_run_that_is_cut_leaves_its_record_its_servers_and_its_phase_as_files_and_the_error_names_the_phase(tmp_path, monkeypatch):
+    world = _lab(tmp_path)
+    _child_with_phases(monkeypatch, world, "time.sleep(120)")
+    processes = _cut_when_the_child_has_written_its_phases(monkeypatch)
+    report = tmp_path / "report"
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(report))
+    data = e2e.execute(world, "ours-cut", matrix.EXECUTOR_CELLS, "ours", {"name": "cut"}, "cli46", [ROAD], watch=False)
+    runs = report / "runs"
+    message = data.record["launch"]["error"]["message"]
+    assert len(processes) == 1 and processes[0].poll() is not None, "the child of the cut run must be dead when execute returns"
+    assert "did not end in 600 s" in message and "the last phase it wrote: " in message and message.endswith("visit default/dual/2"), message
+    record = json.loads((runs / "ours-cut.out.json").read_text(encoding="utf-8"))
+    assert record == data.record and record["launch"]["error"]["class"] == "CellDidNotRun", "the record of a run that wrote none is a file as soon as execute returns"
+    assert [line.split(" ", 1)[1] for line in phases.lines(runs / "ours-cut.phase.txt")] == ["launching", "visit default/dual/2"]
+    servers = json.loads((runs / "ours-cut.servers.json").read_text(encoding="utf-8"))
+    assert servers["servers"]["site"] == [{"service": "site", "event": "request"}], servers
+    assert servers["servers"]["proxy"] == [{"proxy": ROAD.name, "target": "dual"}], "only the proxies of the roads of the run: %r" % servers["servers"]["proxy"]
+    assert servers["earlier_records_dropped"] == {}
+
+
+def test_a_run_that_dies_without_a_record_leaves_the_same_files(tmp_path, monkeypatch):
+    world = _lab(tmp_path)
+    _child_with_phases(monkeypatch, world, "sys.stderr.write('crashed\\n')")
+    report = tmp_path / "report"
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(report))
+    data = e2e.execute(world, "ours-died", matrix.EXECUTOR_CELLS, "ours", {"name": "died"}, "cli46", [ROAD], watch=False)
+    assert "exited 0 and wrote no record: crashed" in data.record["launch"]["error"]["message"] and data.record["launch"]["error"]["message"].endswith("visit default/dual/2")
+    for name in ("ours-died.out.json", "ours-died.phase.txt", "ours-died.servers.json"):
+        assert (report / "runs" / name).is_file(), name
+
+
+def test_a_run_that_was_measured_cleanly_leaves_no_servers_file(tmp_path, monkeypatch):
+    _child(monkeypatch, "import json, sys; open(sys.argv[1], 'w').write(json.dumps({'side': 'ours', 'name': 'ok', 'launch': {'ok': True}, 'errors': []}))")
+    report = tmp_path / "report"
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(report))
+    e2e.execute(_world(tmp_path), "ours-clean", matrix.EXECUTOR_CELLS, "ours", {"name": "ok"}, "cli46", [], watch=False)
+    assert (report / "runs" / "ours-clean.out.json").is_file() and not (report / "runs" / "ours-clean.servers.json").exists()
+
+
+def test_the_servers_file_keeps_the_last_records_and_says_how_many_it_dropped(tmp_path, monkeypatch):
+    monkeypatch.setattr(e2e, "SERVERS_ROWS_KEPT", 3)
+    data = matrix.RunData(record={}, site_log=[{"n": n} for n in range(5)])
+    e2e._keep_servers(tmp_path / "x.servers.json", data)
+    written = json.loads((tmp_path / "x.servers.json").read_text(encoding="utf-8"))
+    assert written["servers"]["site"] == [{"n": 2}, {"n": 3}, {"n": 4}] and written["earlier_records_dropped"] == {"site": 2}
+
+
+def test_the_phase_file_of_a_run_is_there_while_the_run_is_executed(tmp_path, monkeypatch):
+    world = _lab(tmp_path)
+    go = tmp_path / "go"
+    _child_with_phases(monkeypatch, world, "\nfor _ in range(1200):\n    if os.path.exists(%r):\n        break\n    time.sleep(0.05)\n" % str(go))
+    monkeypatch.setattr(e2e, "CASE_DEADLINE_S", 90.0)
+    report = tmp_path / "report"
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(report))
+    outcome: Dict[str, Any] = {}
+    thread = threading.Thread(target=lambda: outcome.update(data=e2e.execute(world, "ours-live", matrix.EXECUTOR_CELLS, "ours", {"name": "live"}, "cli46", [ROAD], watch=False)), daemon=True)
+    thread.start()
+    try:
+        phase_file = report / "runs" / "ours-live.phase.txt"
+        assert wait_until(lambda: len(phases.lines(phase_file)) >= 2, 60.0, lambda: time.sleep(0.05)), "the phases the run wrote before it ends are in the file while it runs: %r" % phases.lines(phase_file)
+        assert thread.is_alive(), "the run is still being executed"
+        assert [line.split(" ", 1)[1] for line in phases.lines(phase_file)] == ["launching", "visit default/dual/2"]
+        assert not (report / "runs" / "ours-live.out.json").exists()
+    finally:
+        go.write_text("go", encoding="utf-8")
+        thread.join(60)
+    assert "data" in outcome, "execute returned"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the phases the executor writes
+
+def test_the_phase_file_is_derived_from_the_out_file():
+    assert phases.phase_path(Path("a/ours-x.out.json")) == Path("a/ours-x.phase.txt")
+    assert phases.phase_path(Path("a/other.json")) == Path("a/other.phase.txt")
+
+
+def test_no_run_is_followed_until_it_is_started(tmp_path):
+    phases.stop()
+    phases.phase("launching")
+    assert not list(tmp_path.iterdir())
+    clock = iter([10.0, 12.5, 14.0])
+    path = phases.start(tmp_path / "r.out.json", clock=lambda: next(clock))
+    phases.phase("launching")
+    phases.phase("closing")
+    assert phases.lines(path) == ["2.5 launching", "4.0 closing"] and phases.last(path) == "4.0 closing"
+    assert phases.last(tmp_path / "no-such-file.txt") is None
+
+
+def _fake_opener(monkeypatch: pytest.MonkeyPatch, path_of: Dict[str, Path], seen: Dict[str, Any], fails: bool = False) -> None:
+    def opener(stack, case):
+        if fails:
+            raise RuntimeError("no binary")
+        stack.callback(lambda: seen.setdefault("lines_when_the_browser_closed", phases.lines(path_of["phase"])))
+        return cells.Opened(object())
+
+    monkeypatch.setitem(cells.OPENERS, "ours", opener)
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: phases.phase("visit default/dual/1"))
+
+
+def _case() -> Dict[str, Any]:
+    return cells.parse_case({"name": "unit", "destinations": ["dual"], "site_port": 40001}, "ours")
+
+
+def test_run_side_writes_launching_before_the_launch_closing_before_the_browser_closes_and_closed_after(tmp_path, monkeypatch):
+    path = {"phase": phases.start(tmp_path / "r.out.json")}
+    seen: Dict[str, Any] = {}
+    _fake_opener(monkeypatch, path, seen)
+    cells.run_side("ours", _case(), cells.new_record("ours", "unit"))
+    names = [line.split(" ", 1)[1] for line in phases.lines(path["phase"])]
+    assert names == ["launching", "visit default/dual/1", "closing", "closed"], names
+    assert [line.split(" ", 1)[1] for line in seen["lines_when_the_browser_closed"]] == ["launching", "visit default/dual/1", "closing"], "closing is written before the browser is closed, closed after"
+
+
+def test_run_side_writes_the_phases_of_a_launch_that_fails(tmp_path, monkeypatch):
+    path = {"phase": phases.start(tmp_path / "r.out.json")}
+    _fake_opener(monkeypatch, path, {}, fails=True)
+    record = cells.new_record("ours", "unit")
+    cells.run_side("ours", _case(), record)
+    assert record["launch"]["ok"] is False
+    assert [line.split(" ", 1)[1] for line in phases.lines(path["phase"])] == ["launching", "closing", "closed"]
+
+
+def test_the_executor_follows_its_phases_in_a_file_next_to_its_out_file(tmp_path, monkeypatch):
+    case_file = tmp_path / "case.json"
+    case_file.write_text(json.dumps({"name": "unit", "destinations": ["dual"], "site_port": 40001}), encoding="utf-8")
+    monkeypatch.setattr(cells, "run_side", lambda side, case, record: phases.phase("launching"))
+    out = tmp_path / "runs" / "ours-main.out.json"
+    assert cells.main(["run", "--side", "ours", "--case", str(case_file), "--out", str(out)]) == 0
+    assert phases.lines(tmp_path / "runs" / "ours-main.phase.txt")[0].endswith(" launching") and out.is_file()

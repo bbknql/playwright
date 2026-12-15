@@ -104,13 +104,35 @@
    "tests/test_doh_under_stress_e2e.py",
    "tests/test_context_proxy_only_resolves_by_doh_e2e.py",
    "tests/test_doh_through_the_proxy_e2e.py",
-   "tests/test_ice_names_by_the_context_proxy_e2e.py"
+   "tests/test_ice_names_by_the_context_proxy_e2e.py",
+   "tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py",
+   "tests/test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py",
+   "tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py",
+   "tests/test_a_refused_first_doh_connect_is_retried_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": [
    "linux"
   ],
   "note": "Linux needs root: the resolver trap of the file (ResolverTrap) points /etc/resolv.conf at a counting resolver on port 53. Su Windows il resolver trap non gira: l'asserzione sul resolver di sistema è l'unica omessa. Run it without xdist (port 53 is one per host). On the Linux leg the gate exports INVPW_REQUIRE_TRAP=1: a trap that cannot run or bind port 53 is a failure, not a skipped assertion."
+ },
+ {
+  "id": "wrapper.e2e.doh_native",
+  "giro": "G2",
+  "os": [
+   "linux"
+  ],
+  "min_tests": 1,
+  "exact": true,
+  "tests": [
+   "tests/test_a_new_name_costs_dns_time_with_no_proxy_linux_e2e.py"
+  ],
+  "marker": "e2e",
+  "needs_root": [
+   "linux"
+  ],
+  "linux_only": "The test holds the answers of the resolver of the machine, which a Linux process reads from /etc/resolv.conf (the resolver trap rewrites that file as root and puts it back). Windows has no way to delay its system resolver without changing the machine: the DNS client service takes its servers from the adapter or from a policy of the machine, and a hold needs one of them to point at a resolver of the lab. The same two numbers behind a proxy, where the lookups are DoH lookups to the lab, are judged on both systems by wrapper.e2e.doh.",
+  "note": "The fifth arm of the DNS-time e2e of wrapper.e2e.doh, ours launched with no proxy and no TRR pref (it resolves every lookup with the resolver of the machine, as in retail: netwerk/dns/StealthSessionResolver.h), and retail Firefox 159 connected directly with no TRR pref, both resolving with the resolver trap, which answers the zone of the lab and holds each answer 60 ms. Each of the 8 visits of ours gives one of the two outcomes nsHttpChannel::OnStopRequest allows (the times of the DNS prefetch, or the times of the connection with the lookup in the gap), and at least one of the 8 gives the prefetch's times; retail must meet the same criterion, as the control of the lab. A DoH request seen by the lab is a lab failure. Linux needs root for the trap; run it without xdist (port 53 is one per host) and with INVPW_REQUIRE_TRAP=1 (a trap that cannot run or bind port 53 is a failure, not a skip). Not collected on Windows: it is a named exclusion of the whole-suite rows."
  },
  {
   "id": "wrapper.e2e.context.egress",
@@ -368,6 +390,22 @@
   "stock_firefox": true
  },
  {
+  "id": "wrapper.e2e.stock_twin.bodies",
+  "giro": "G2",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "min_tests": 1,
+  "exact": true,
+  "tests": [
+   "tests/test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e.py"
+  ],
+  "marker": "e2e",
+  "needs_root": false,
+  "note": "One file, one leg. The twin of what a page reads while the client holds the bodies of its responses (one display case), measured against RETAIL Firefox 159 driven by Marionette alone, headed (the leg sets INVPW_RETAIL_FIREFOX to its firefox.exe), the reference first and ours second, one browser at a time, on a local server of the test: storage.estimate() and the cache hit of a resource before and after the page takes 100 responses of 1 MiB must read as on the reference (the duration of the hit too: the mean of the lowest 90% of 200 hits the page makes alone must be less than the reference's plus one tick of the page's clock, 1 ms), and the load of the SMALL page of 100 scripts of 1 KiB (load_SMALL) on Linux and Windows, and the median time a body of 1 MiB takes to arrive (y) on Linux, must be longer on ours than on the reference over the 9 rounds by an exact one-sided rank-sum p of at most 1/1000, as the difference of the engine's network observer is declared (closes in 75); x, what 100 MiB of bodies add to a load, and, on Windows, y are recorded, not judged; a judged reading with p above 1/1000 is red, naming it, \"the difference is closed, take its declaration out of this test\"; the server makes every body before the browsers are launched. The verdict is 'the same as the reference' (tests/_stock_twin.py, tests/_retail_reference.py); the two records, with every raw time, are kept in invpw-evidence. The file is in no whole-suite row: the reference is installed only for this row's legs."
+ },
+ {
   "id": "wrapper.e2e.fontconfig",
   "giro": "G2",
   "os": [
@@ -407,7 +445,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 4821,
+  "min_tests": 5620,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -418,10 +456,13 @@
    "tests/test_a_commit_at_any_point_of_the_hand_over_reaches_the_client_once.py",
    "tests/test_a_context_proxy_carries_its_measured_udp_exit.py",
    "tests/test_a_context_route_leaves_the_cache_on.py",
+   "tests/test_a_context_with_a_proxy_of_its_own_follows_the_exit_of_that_proxy.py",
    "tests/test_a_detached_frame_answers_detached.py",
    "tests/test_a_dialog_is_a_protocol_object.py",
    "tests/test_a_dialog_is_answered_after_a_pause.py",
+   "tests/test_a_direct_session_on_a_dual_stack_exit_declares_ipv6_to_the_engine.py",
    "tests/test_a_download_finished_before_it_was_announced_is_finished.py",
+   "tests/test_a_dualstack_run_that_hangs_is_a_record_with_its_stderr_in_the_report.py",
    "tests/test_a_failed_expect_carries_its_call_log.py",
    "tests/test_a_failed_generation_of_the_security_state_keeps_its_evidence.py",
    "tests/test_a_failed_launch_stops_the_display.py",
@@ -429,6 +470,7 @@
    "tests/test_a_file_chooser_is_never_dropped_in_silence.py",
    "tests/test_a_frame_tap_needs_a_context_with_touch.py",
    "tests/test_a_gil_free_thread_dump_kills_a_busy_process_and_the_stack_watchdog_does_not.py",
+   "tests/test_a_goto_is_red_when_nothing_moves_not_when_it_is_slow.py",
    "tests/test_a_handle_action_walks_like_a_selector_action.py",
    "tests/test_a_launch_asks_nobody_on_the_internet_where_it_leaves_from.py",
    "tests/test_a_launch_gives_the_core_its_engine_for_the_security_state.py",
@@ -451,6 +493,7 @@
    "tests/test_a_screenshot_sends_its_scale_to_the_engine.py",
    "tests/test_a_served_browser_keeps_the_udp_verdicts_of_its_proxies.py",
    "tests/test_a_session_ends_before_the_next_test_starts.py",
+   "tests/test_a_stop_during_a_start_stops_the_engine_screencast.py",
    "tests/test_a_streamed_upload_is_staged_in_the_session.py",
    "tests/test_a_stroke_is_judged_by_its_shape_not_its_length.py",
    "tests/test_a_tar_in_a_workflow_is_given_no_path.py",
@@ -504,10 +547,16 @@
    "tests/test_docs_name_the_mcp_repo_as_it_is.py",
    "tests/test_doh_session_prefs_unit.py",
    "tests/test_drag_motion.py",
+   "tests/test_dualstack_cells.py",
+   "tests/test_dualstack_lab_names.py",
+   "tests/test_dualstack_matrix_verdict.py",
+   "tests/test_dualstack_proxies.py",
+   "tests/test_dualstack_services.py",
    "tests/test_e2e_hermetic.py",
    "tests/test_element_handle_actions.py",
    "tests/test_every_action_is_pinned_by_commit_sha.py",
    "tests/test_every_argument_reaches_the_page_as_playwright_sends_it.py",
+   "tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py",
    "tests/test_every_fixture_a_test_pins_is_checked_out_byte_for_byte.py",
    "tests/test_every_held_request_of_the_journey_starts_after_the_load.py",
    "tests/test_every_job_that_runs_the_suite_has_the_core_main_checker.py",
@@ -591,6 +640,7 @@
    "tests/test_set_input_files_payloads.py",
    "tests/test_strict_and_force.py",
    "tests/test_the_argument_does_not_rewrite_the_expression.py",
+   "tests/test_the_bodies_twin_verdicts_see_the_defects.py",
    "tests/test_the_callers_code_runs_once.py",
    "tests/test_the_capture_poll_asks_the_stream_for_a_frame.py",
    "tests/test_the_census_needs_no_package.py",
@@ -601,17 +651,22 @@
    "tests/test_the_consecutive_port_tests_run_serially.py",
    "tests/test_the_content_process_watch_tells_an_exit_from_a_lost_message.py",
    "tests/test_the_core_of_a_crash_is_read_by_gdb_after_a_failed_test.py",
+   "tests/test_the_declared_network_follows_the_exit_the_session_measured.py",
+   "tests/test_the_dns_timing_lab_holds.py",
    "tests/test_the_doh_e2e_launch_on_a_virtual_display.py",
    "tests/test_the_drag_twin_records_every_event_the_page_reads.py",
+   "tests/test_the_e2e_memory_guard.py",
    "tests/test_the_e2e_run_stops_at_the_first_engine_refusal.py",
    "tests/test_the_e2e_suite_is_accounted_for.py",
    "tests/test_the_e2e_tests_do_not_wait_on_clocks.py",
    "tests/test_the_egress_sink_helpers.py",
    "tests/test_the_engine_processes_of_a_test_come_from_its_tree.py",
+   "tests/test_the_exit_check_compares_the_exit_the_core_measures.py",
    "tests/test_the_exit_of_a_context_is_discovered_through_its_own_gateway.py",
    "tests/test_the_extractor_of_the_chrome_names_reads_idl_and_webidl.py",
    "tests/test_the_fake_doh_answers.py",
    "tests/test_the_fake_doh_delays_and_refuses.py",
+   "tests/test_the_fake_doh_holds_an_answer_for_the_whole_delay.py",
    "tests/test_the_fake_doh_tells_a_refused_certificate_from_a_dropped_connection.py",
    "tests/test_the_fake_web_asks_nothing_of_the_internet.py",
    "tests/test_the_far_away_probes_say_where_the_time_went.py",
@@ -626,13 +681,21 @@
    "tests/test_the_host_address_helper.py",
    "tests/test_the_host_gate_system_colors_are_extracted_from_the_retail_captures_not_typed.py",
    "tests/test_the_http_proxy_helper_asks_for_credentials.py",
+   "tests/test_the_idle_window_leaves_out_the_https_question_of_the_sentinel.py",
    "tests/test_the_install_job_has_every_module_its_tests_import.py",
    "tests/test_the_install_job_waits_for_the_index.py",
    "tests/test_the_journey_waits_have_a_hang_guard.py",
+   "tests/test_the_json_files_are_in_english.py",
    "tests/test_the_keyboard_follows_the_session_language.py",
    "tests/test_the_lab_ca_and_its_ocsp_leaf.py",
+   "tests/test_the_lab_egress_answers_the_echoes_of_the_published_core.py",
+   "tests/test_the_lab_gateway_carries_an_ipv6_exit.py",
    "tests/test_the_lab_places_the_redirecting_add_on.py",
+   "tests/test_the_lab_proxy_relays_one_way_while_the_other_waits.py",
+   "tests/test_the_lab_server_queues_every_connection_a_page_opens.py",
+   "tests/test_the_launch_writes_the_stun_list_of_its_session_as_the_pref_of_the_engine.py",
    "tests/test_the_leak_watcher_sees_a_direct_connection.py",
+   "tests/test_the_links_of_a_page_are_judged_against_retail.py",
    "tests/test_the_marionette_helpers.py",
    "tests/test_the_names_of_a_permission_are_the_engines.py",
    "tests/test_the_network_declaration_reaches_the_engine.py",
@@ -640,14 +703,17 @@
    "tests/test_the_os_cursor_is_parked_outside_the_window.py",
    "tests/test_the_p2_open_requests_history.py",
    "tests/test_the_page_bytes_reference_compares_decoded_pixels.py",
+   "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py",
    "tests/test_the_playwright_browsers_pin_follows_the_pin.py",
    "tests/test_the_popups_test_helpers.py",
    "tests/test_the_ports_are_one_sequence.py",
    "tests/test_the_post_publication_files_run_only_in_their_own_round.py",
    "tests/test_the_process_sampler_cannot_miss_a_short_lived_probe.py",
+   "tests/test_the_proxy_env_leaves_the_site_threads_to_the_site.py",
    "tests/test_the_real_sites_runner_imports_its_own_package.py",
    "tests/test_the_real_sites_workflow.py",
    "tests/test_the_realness_helpers.py",
+   "tests/test_the_records_of_a_connection_leave_out_a_failed_one.py",
    "tests/test_the_registry_collects_the_oldest_like_playwright.py",
    "tests/test_the_registry_rows_carry_the_leg_fields.py",
    "tests/test_the_regression_registry_is_checked_in_the_pr_round.py",
@@ -670,6 +736,7 @@
    "tests/test_the_server_says_nothing_about_the_launch_counter.py",
    "tests/test_the_session_files_go_to_the_reaper.py",
    "tests/test_the_session_position_reaches_every_context.py",
+   "tests/test_the_split_by_top_level_site_is_judged.py",
    "tests/test_the_stack_watchdog_log_lands_in_the_uploaded_evidence.py",
    "tests/test_the_stack_watchdog_writes_every_thread_after_its_threshold.py",
    "tests/test_the_stock_and_retail_browsers_get_a_display_from_the_wrapper.py",
@@ -722,7 +789,7 @@
   "os": [
    "windows"
   ],
-  "min_tests": 4833,
+  "min_tests": 5632,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -733,10 +800,13 @@
    "tests/test_a_commit_at_any_point_of_the_hand_over_reaches_the_client_once.py",
    "tests/test_a_context_proxy_carries_its_measured_udp_exit.py",
    "tests/test_a_context_route_leaves_the_cache_on.py",
+   "tests/test_a_context_with_a_proxy_of_its_own_follows_the_exit_of_that_proxy.py",
    "tests/test_a_detached_frame_answers_detached.py",
    "tests/test_a_dialog_is_a_protocol_object.py",
    "tests/test_a_dialog_is_answered_after_a_pause.py",
+   "tests/test_a_direct_session_on_a_dual_stack_exit_declares_ipv6_to_the_engine.py",
    "tests/test_a_download_finished_before_it_was_announced_is_finished.py",
+   "tests/test_a_dualstack_run_that_hangs_is_a_record_with_its_stderr_in_the_report.py",
    "tests/test_a_failed_expect_carries_its_call_log.py",
    "tests/test_a_failed_generation_of_the_security_state_keeps_its_evidence.py",
    "tests/test_a_failed_launch_stops_the_display.py",
@@ -744,6 +814,7 @@
    "tests/test_a_file_chooser_is_never_dropped_in_silence.py",
    "tests/test_a_frame_tap_needs_a_context_with_touch.py",
    "tests/test_a_gil_free_thread_dump_kills_a_busy_process_and_the_stack_watchdog_does_not.py",
+   "tests/test_a_goto_is_red_when_nothing_moves_not_when_it_is_slow.py",
    "tests/test_a_handle_action_walks_like_a_selector_action.py",
    "tests/test_a_launch_asks_nobody_on_the_internet_where_it_leaves_from.py",
    "tests/test_a_launch_gives_the_core_its_engine_for_the_security_state.py",
@@ -766,6 +837,7 @@
    "tests/test_a_screenshot_sends_its_scale_to_the_engine.py",
    "tests/test_a_served_browser_keeps_the_udp_verdicts_of_its_proxies.py",
    "tests/test_a_session_ends_before_the_next_test_starts.py",
+   "tests/test_a_stop_during_a_start_stops_the_engine_screencast.py",
    "tests/test_a_streamed_upload_is_staged_in_the_session.py",
    "tests/test_a_stroke_is_judged_by_its_shape_not_its_length.py",
    "tests/test_a_tar_in_a_workflow_is_given_no_path.py",
@@ -819,10 +891,16 @@
    "tests/test_docs_name_the_mcp_repo_as_it_is.py",
    "tests/test_doh_session_prefs_unit.py",
    "tests/test_drag_motion.py",
+   "tests/test_dualstack_cells.py",
+   "tests/test_dualstack_lab_names.py",
+   "tests/test_dualstack_matrix_verdict.py",
+   "tests/test_dualstack_proxies.py",
+   "tests/test_dualstack_services.py",
    "tests/test_e2e_hermetic.py",
    "tests/test_element_handle_actions.py",
    "tests/test_every_action_is_pinned_by_commit_sha.py",
    "tests/test_every_argument_reaches_the_page_as_playwright_sends_it.py",
+   "tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py",
    "tests/test_every_fixture_a_test_pins_is_checked_out_byte_for_byte.py",
    "tests/test_every_held_request_of_the_journey_starts_after_the_load.py",
    "tests/test_every_job_that_runs_the_suite_has_the_core_main_checker.py",
@@ -908,6 +986,7 @@
    "tests/test_set_input_files_payloads.py",
    "tests/test_strict_and_force.py",
    "tests/test_the_argument_does_not_rewrite_the_expression.py",
+   "tests/test_the_bodies_twin_verdicts_see_the_defects.py",
    "tests/test_the_callers_code_runs_once.py",
    "tests/test_the_capture_poll_asks_the_stream_for_a_frame.py",
    "tests/test_the_census_needs_no_package.py",
@@ -918,17 +997,22 @@
    "tests/test_the_consecutive_port_tests_run_serially.py",
    "tests/test_the_content_process_watch_tells_an_exit_from_a_lost_message.py",
    "tests/test_the_core_of_a_crash_is_read_by_gdb_after_a_failed_test.py",
+   "tests/test_the_declared_network_follows_the_exit_the_session_measured.py",
+   "tests/test_the_dns_timing_lab_holds.py",
    "tests/test_the_doh_e2e_launch_on_a_virtual_display.py",
    "tests/test_the_drag_twin_records_every_event_the_page_reads.py",
+   "tests/test_the_e2e_memory_guard.py",
    "tests/test_the_e2e_run_stops_at_the_first_engine_refusal.py",
    "tests/test_the_e2e_suite_is_accounted_for.py",
    "tests/test_the_e2e_tests_do_not_wait_on_clocks.py",
    "tests/test_the_egress_sink_helpers.py",
    "tests/test_the_engine_processes_of_a_test_come_from_its_tree.py",
+   "tests/test_the_exit_check_compares_the_exit_the_core_measures.py",
    "tests/test_the_exit_of_a_context_is_discovered_through_its_own_gateway.py",
    "tests/test_the_extractor_of_the_chrome_names_reads_idl_and_webidl.py",
    "tests/test_the_fake_doh_answers.py",
    "tests/test_the_fake_doh_delays_and_refuses.py",
+   "tests/test_the_fake_doh_holds_an_answer_for_the_whole_delay.py",
    "tests/test_the_fake_doh_tells_a_refused_certificate_from_a_dropped_connection.py",
    "tests/test_the_fake_web_asks_nothing_of_the_internet.py",
    "tests/test_the_far_away_probes_say_where_the_time_went.py",
@@ -943,13 +1027,21 @@
    "tests/test_the_host_address_helper.py",
    "tests/test_the_host_gate_system_colors_are_extracted_from_the_retail_captures_not_typed.py",
    "tests/test_the_http_proxy_helper_asks_for_credentials.py",
+   "tests/test_the_idle_window_leaves_out_the_https_question_of_the_sentinel.py",
    "tests/test_the_install_job_has_every_module_its_tests_import.py",
    "tests/test_the_install_job_waits_for_the_index.py",
    "tests/test_the_journey_waits_have_a_hang_guard.py",
+   "tests/test_the_json_files_are_in_english.py",
    "tests/test_the_keyboard_follows_the_session_language.py",
    "tests/test_the_lab_ca_and_its_ocsp_leaf.py",
+   "tests/test_the_lab_egress_answers_the_echoes_of_the_published_core.py",
+   "tests/test_the_lab_gateway_carries_an_ipv6_exit.py",
    "tests/test_the_lab_places_the_redirecting_add_on.py",
+   "tests/test_the_lab_proxy_relays_one_way_while_the_other_waits.py",
+   "tests/test_the_lab_server_queues_every_connection_a_page_opens.py",
+   "tests/test_the_launch_writes_the_stun_list_of_its_session_as_the_pref_of_the_engine.py",
    "tests/test_the_leak_watcher_sees_a_direct_connection.py",
+   "tests/test_the_links_of_a_page_are_judged_against_retail.py",
    "tests/test_the_marionette_helpers.py",
    "tests/test_the_names_of_a_permission_are_the_engines.py",
    "tests/test_the_network_declaration_reaches_the_engine.py",
@@ -957,14 +1049,17 @@
    "tests/test_the_os_cursor_is_parked_outside_the_window.py",
    "tests/test_the_p2_open_requests_history.py",
    "tests/test_the_page_bytes_reference_compares_decoded_pixels.py",
+   "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py",
    "tests/test_the_playwright_browsers_pin_follows_the_pin.py",
    "tests/test_the_popups_test_helpers.py",
    "tests/test_the_ports_are_one_sequence.py",
    "tests/test_the_post_publication_files_run_only_in_their_own_round.py",
    "tests/test_the_process_sampler_cannot_miss_a_short_lived_probe.py",
+   "tests/test_the_proxy_env_leaves_the_site_threads_to_the_site.py",
    "tests/test_the_real_sites_runner_imports_its_own_package.py",
    "tests/test_the_real_sites_workflow.py",
    "tests/test_the_realness_helpers.py",
+   "tests/test_the_records_of_a_connection_leave_out_a_failed_one.py",
    "tests/test_the_registry_collects_the_oldest_like_playwright.py",
    "tests/test_the_registry_rows_carry_the_leg_fields.py",
    "tests/test_the_regression_registry_is_checked_in_the_pr_round.py",
@@ -987,6 +1082,7 @@
    "tests/test_the_server_says_nothing_about_the_launch_counter.py",
    "tests/test_the_session_files_go_to_the_reaper.py",
    "tests/test_the_session_position_reaches_every_context.py",
+   "tests/test_the_split_by_top_level_site_is_judged.py",
    "tests/test_the_stack_watchdog_log_lands_in_the_uploaded_evidence.py",
    "tests/test_the_stack_watchdog_writes_every_thread_after_its_threshold.py",
    "tests/test_the_stock_and_retail_browsers_get_a_display_from_the_wrapper.py",
@@ -1130,6 +1226,7 @@
    "tests/test_the_engine_is_born_in_the_job_e2e.py::test_a_launch_scans_no_process_of_the_machine",
    "tests/test_the_engine_is_born_in_the_job_e2e.py::test_after_close_no_process_of_the_session_is_left",
    "tests/test_the_hosts_file_of_the_host_is_never_read_e2e.py",
+   "tests/test_the_webgl_renderer_is_one_in_the_page_a_worker_and_a_frame_of_another_site_e2e.py",
    "tests/test_trial_does_not_act.py",
    "tests/test_turn_over_tcp_is_tried_for_real_e2e.py",
    "tests/test_ua_widget_not_selectable.py",
@@ -1169,6 +1266,7 @@
    "tests/test_a_context_route_leaves_the_cache_on_e2e.py",
    "tests/test_a_drag_keeps_its_buttons_pressed_e2e.py",
    "tests/test_a_field_is_typed_after_a_pause.py",
+   "tests/test_a_frame_of_another_site_answers_after_its_top_page_held_its_thread_e2e.py",
    "tests/test_a_goto_to_a_response_with_no_document_ends_e2e.py",
    "tests/test_a_keepalive_request_reaches_the_client_e2e.py",
    "tests/test_a_latin_letter_on_a_cyrillic_persona_e2e.py",
@@ -1394,6 +1492,7 @@
    "tests/test_the_engine_is_born_in_the_job_e2e.py",
    "tests/test_the_hosts_file_of_the_host_is_never_read_e2e.py",
    "tests/test_the_shutdown_ping_leaves_by_the_background_task_e2e.py",
+   "tests/test_the_webgl_renderer_is_one_in_the_page_a_worker_and_a_frame_of_another_site_e2e.py",
    "tests/test_trial_does_not_act.py",
    "tests/test_ua_widget_not_selectable.py",
    "tests/test_webgpu_canvas_readback_is_noised_e2e.py"
@@ -1419,6 +1518,7 @@
    "tests/test_a_click_under_the_login_autocomplete_list_reaches_the_page_e2e.py",
    "tests/test_a_context_route_leaves_the_cache_on_e2e.py",
    "tests/test_a_file_chooser_reaches_every_client_e2e.py",
+   "tests/test_a_frame_of_another_site_answers_after_its_top_page_held_its_thread_e2e.py",
    "tests/test_a_goto_to_a_response_with_no_document_ends_e2e.py",
    "tests/test_a_latin_letter_on_a_cyrillic_persona_e2e.py",
    "tests/test_a_navigation_that_moved_is_told_by_the_engine_e2e.py",
@@ -1754,5 +1854,148 @@
   "extra_steps": [
    "keep_oracle_files"
   ]
+ },
+ {
+  "id": "wrapper.e2e.dualstack.linux.1",
+  "giro": "G2",
+  "os": [
+   "linux"
+  ],
+  "min_tests": 6,
+  "exact": true,
+  "tests": [
+   "tests/test_dualstack_matrix_e2e.py"
+  ],
+  "marker": "e2e",
+  "needs_root": [
+   "linux"
+  ],
+  "stock_test": "tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",
+  "note": "The network matrix of the dual-stack lab: our browser and RETAIL Firefox 159 run the same cells in the same lab (tests/_dualstack_lab.py: direct roads in four networks, roads through fake HTTP, HTTPS, SOCKS5 and SOCKS4 proxies under four resolution policies, the contexts, the remote client, WebRTC, Happy Eyeballs) and the verdict is 'the same outcome as retail' or a difference declared in tests/gates/dualstack_known_differences.json (a difference nobody declares is red, a declared one no longer seen is red, the file only shortens against main). The file is split by DUALSTACK_PART (i/n: the cells of part i of n, each part running the references its own cells need), so every part is three tests (the control of the lab, the file of known differences, the cells), run without xdist and without a rerun. It has jobs of its own in e2e.yml and the shared e2e jobs leave it out. Needs the engine under test (INVPW_BINARY_PATH) and the retail build (INVPW_RETAIL_FIREFOX, fetched and verified by the core's scripts/retail/firefox_build.py, then scripts/dualstack_probe.py retail-env); a missing one is red, never a skip. DUALSTACK_REPORT_DIR names the folder of the report (JSON and Markdown per part), uploaded as an artifact. origin/main of the wrapper must be readable for the file of differences (DUALSTACK_MAIN_KNOWN names a copy of main's file, or 'absent'). Parts 1 and 2 of 8, on Linux, run in one job as two root processes at the same time, each with a lab of its own (its own prefix of the namespaces, DUALSTACK_NS_PREFIX, its own folders of work and report and its own junit; nothing of a lab is in the root namespace, so the two do not meet), which makes the 6 tests of the row the 3 of each part: the step of the job reads both junits and is red when either part is, when a test is skipped, or when the two do not make the 6 of this row. It needs root (network namespaces, ip netns, nft), and the engine and the retail build copied or fetched where root reads them.",
+  "windows_twin": "wrapper.e2e.dualstack.windows.1",
+  "timeout_minutes": 15
+ },
+ {
+  "id": "wrapper.e2e.dualstack.linux.2",
+  "giro": "G2",
+  "os": [
+   "linux"
+  ],
+  "min_tests": 6,
+  "exact": true,
+  "tests": [
+   "tests/test_dualstack_matrix_e2e.py"
+  ],
+  "marker": "e2e",
+  "needs_root": [
+   "linux"
+  ],
+  "stock_test": "tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",
+  "note": "The network matrix of the dual-stack lab: our browser and RETAIL Firefox 159 run the same cells in the same lab (tests/_dualstack_lab.py: direct roads in four networks, roads through fake HTTP, HTTPS, SOCKS5 and SOCKS4 proxies under four resolution policies, the contexts, the remote client, WebRTC, Happy Eyeballs) and the verdict is 'the same outcome as retail' or a difference declared in tests/gates/dualstack_known_differences.json (a difference nobody declares is red, a declared one no longer seen is red, the file only shortens against main). The file is split by DUALSTACK_PART (i/n: the cells of part i of n, each part running the references its own cells need), so every part is three tests (the control of the lab, the file of known differences, the cells), run without xdist and without a rerun. It has jobs of its own in e2e.yml and the shared e2e jobs leave it out. Needs the engine under test (INVPW_BINARY_PATH) and the retail build (INVPW_RETAIL_FIREFOX, fetched and verified by the core's scripts/retail/firefox_build.py, then scripts/dualstack_probe.py retail-env); a missing one is red, never a skip. DUALSTACK_REPORT_DIR names the folder of the report (JSON and Markdown per part), uploaded as an artifact. origin/main of the wrapper must be readable for the file of differences (DUALSTACK_MAIN_KNOWN names a copy of main's file, or 'absent'). Parts 3 and 4 of 8, on Linux, run in one job as two root processes at the same time, each with a lab of its own (its own prefix of the namespaces, DUALSTACK_NS_PREFIX, its own folders of work and report and its own junit; nothing of a lab is in the root namespace, so the two do not meet), which makes the 6 tests of the row the 3 of each part: the step of the job reads both junits and is red when either part is, when a test is skipped, or when the two do not make the 6 of this row. It needs root (network namespaces, ip netns, nft), and the engine and the retail build copied or fetched where root reads them.",
+  "windows_twin": "wrapper.e2e.dualstack.windows.2",
+  "timeout_minutes": 15
+ },
+ {
+  "id": "wrapper.e2e.dualstack.linux.3",
+  "giro": "G2",
+  "os": [
+   "linux"
+  ],
+  "min_tests": 6,
+  "exact": true,
+  "tests": [
+   "tests/test_dualstack_matrix_e2e.py"
+  ],
+  "marker": "e2e",
+  "needs_root": [
+   "linux"
+  ],
+  "stock_test": "tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",
+  "note": "The network matrix of the dual-stack lab: our browser and RETAIL Firefox 159 run the same cells in the same lab (tests/_dualstack_lab.py: direct roads in four networks, roads through fake HTTP, HTTPS, SOCKS5 and SOCKS4 proxies under four resolution policies, the contexts, the remote client, WebRTC, Happy Eyeballs) and the verdict is 'the same outcome as retail' or a difference declared in tests/gates/dualstack_known_differences.json (a difference nobody declares is red, a declared one no longer seen is red, the file only shortens against main). The file is split by DUALSTACK_PART (i/n: the cells of part i of n, each part running the references its own cells need), so every part is three tests (the control of the lab, the file of known differences, the cells), run without xdist and without a rerun. It has jobs of its own in e2e.yml and the shared e2e jobs leave it out. Needs the engine under test (INVPW_BINARY_PATH) and the retail build (INVPW_RETAIL_FIREFOX, fetched and verified by the core's scripts/retail/firefox_build.py, then scripts/dualstack_probe.py retail-env); a missing one is red, never a skip. DUALSTACK_REPORT_DIR names the folder of the report (JSON and Markdown per part), uploaded as an artifact. origin/main of the wrapper must be readable for the file of differences (DUALSTACK_MAIN_KNOWN names a copy of main's file, or 'absent'). Parts 5 and 6 of 8, on Linux, run in one job as two root processes at the same time, each with a lab of its own (its own prefix of the namespaces, DUALSTACK_NS_PREFIX, its own folders of work and report and its own junit; nothing of a lab is in the root namespace, so the two do not meet), which makes the 6 tests of the row the 3 of each part: the step of the job reads both junits and is red when either part is, when a test is skipped, or when the two do not make the 6 of this row. It needs root (network namespaces, ip netns, nft), and the engine and the retail build copied or fetched where root reads them.",
+  "windows_twin": "wrapper.e2e.dualstack.windows.3",
+  "timeout_minutes": 15
+ },
+ {
+  "id": "wrapper.e2e.dualstack.linux.4",
+  "giro": "G2",
+  "os": [
+   "linux"
+  ],
+  "min_tests": 6,
+  "exact": true,
+  "tests": [
+   "tests/test_dualstack_matrix_e2e.py"
+  ],
+  "marker": "e2e",
+  "needs_root": [
+   "linux"
+  ],
+  "stock_test": "tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",
+  "note": "The network matrix of the dual-stack lab: our browser and RETAIL Firefox 159 run the same cells in the same lab (tests/_dualstack_lab.py: direct roads in four networks, roads through fake HTTP, HTTPS, SOCKS5 and SOCKS4 proxies under four resolution policies, the contexts, the remote client, WebRTC, Happy Eyeballs) and the verdict is 'the same outcome as retail' or a difference declared in tests/gates/dualstack_known_differences.json (a difference nobody declares is red, a declared one no longer seen is red, the file only shortens against main). The file is split by DUALSTACK_PART (i/n: the cells of part i of n, each part running the references its own cells need), so every part is three tests (the control of the lab, the file of known differences, the cells), run without xdist and without a rerun. It has jobs of its own in e2e.yml and the shared e2e jobs leave it out. Needs the engine under test (INVPW_BINARY_PATH) and the retail build (INVPW_RETAIL_FIREFOX, fetched and verified by the core's scripts/retail/firefox_build.py, then scripts/dualstack_probe.py retail-env); a missing one is red, never a skip. DUALSTACK_REPORT_DIR names the folder of the report (JSON and Markdown per part), uploaded as an artifact. origin/main of the wrapper must be readable for the file of differences (DUALSTACK_MAIN_KNOWN names a copy of main's file, or 'absent'). Parts 7 and 8 of 8, on Linux, run in one job as two root processes at the same time, each with a lab of its own (its own prefix of the namespaces, DUALSTACK_NS_PREFIX, its own folders of work and report and its own junit; nothing of a lab is in the root namespace, so the two do not meet), which makes the 6 tests of the row the 3 of each part: the step of the job reads both junits and is red when either part is, when a test is skipped, or when the two do not make the 6 of this row. It needs root (network namespaces, ip netns, nft), and the engine and the retail build copied or fetched where root reads them.",
+  "windows_twin": "wrapper.e2e.dualstack.windows.1",
+  "timeout_minutes": 15
+ },
+ {
+  "id": "wrapper.e2e.dualstack.windows.1",
+  "giro": "G2",
+  "os": [
+   "windows"
+  ],
+  "min_tests": 3,
+  "exact": true,
+  "tests": [
+   "tests/test_dualstack_matrix_e2e.py"
+  ],
+  "marker": "e2e",
+  "needs_root": false,
+  "runner_image": {
+   "windows": "windows-2022"
+  },
+  "stock_test": "tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",
+  "note": "The network matrix of the dual-stack lab: our browser and RETAIL Firefox 159 run the same cells in the same lab (tests/_dualstack_lab.py: direct roads in four networks, roads through fake HTTP, HTTPS, SOCKS5 and SOCKS4 proxies under four resolution policies, the contexts, the remote client, WebRTC, Happy Eyeballs) and the verdict is 'the same outcome as retail' or a difference declared in tests/gates/dualstack_known_differences.json (a difference nobody declares is red, a declared one no longer seen is red, the file only shortens against main). The file is split by DUALSTACK_PART (i/n: the cells of part i of n, each part running the references its own cells need), so every part of a system is one row of three tests (the control of the lab, the file of known differences, the cells), run alone on the machine, without xdist and without a rerun. It has jobs of its own in e2e.yml and the shared e2e jobs leave it out. Needs the engine under test (INVPW_BINARY_PATH) and the retail build (INVPW_RETAIL_FIREFOX, fetched and verified by the core's scripts/retail/firefox_build.py, then scripts/dualstack_probe.py retail-env); a missing one is red, never a skip. DUALSTACK_REPORT_DIR names the folder of the report (JSON and Markdown per part), uploaded as an artifact. origin/main of the wrapper must be readable for the file of differences (DUALSTACK_MAIN_KNOWN names a copy of main's file, or 'absent'). Part 1 of 3, on Windows: administrator (a Microsoft KM-TEST loopback adapter made with devcon, a name-resolution policy rule): the cells the one adapter can make, and tests/_dualstack_lab.py WINDOWS_WHY_OS says why each other one is not here.",
+  "linux_twin": "wrapper.e2e.dualstack.linux.1",
+  "timeout_minutes": 15
+ },
+ {
+  "id": "wrapper.e2e.dualstack.windows.2",
+  "giro": "G2",
+  "os": [
+   "windows"
+  ],
+  "min_tests": 3,
+  "exact": true,
+  "tests": [
+   "tests/test_dualstack_matrix_e2e.py"
+  ],
+  "marker": "e2e",
+  "needs_root": false,
+  "runner_image": {
+   "windows": "windows-2022"
+  },
+  "stock_test": "tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",
+  "note": "The network matrix of the dual-stack lab: our browser and RETAIL Firefox 159 run the same cells in the same lab (tests/_dualstack_lab.py: direct roads in four networks, roads through fake HTTP, HTTPS, SOCKS5 and SOCKS4 proxies under four resolution policies, the contexts, the remote client, WebRTC, Happy Eyeballs) and the verdict is 'the same outcome as retail' or a difference declared in tests/gates/dualstack_known_differences.json (a difference nobody declares is red, a declared one no longer seen is red, the file only shortens against main). The file is split by DUALSTACK_PART (i/n: the cells of part i of n, each part running the references its own cells need), so every part of a system is one row of three tests (the control of the lab, the file of known differences, the cells), run alone on the machine, without xdist and without a rerun. It has jobs of its own in e2e.yml and the shared e2e jobs leave it out. Needs the engine under test (INVPW_BINARY_PATH) and the retail build (INVPW_RETAIL_FIREFOX, fetched and verified by the core's scripts/retail/firefox_build.py, then scripts/dualstack_probe.py retail-env); a missing one is red, never a skip. DUALSTACK_REPORT_DIR names the folder of the report (JSON and Markdown per part), uploaded as an artifact. origin/main of the wrapper must be readable for the file of differences (DUALSTACK_MAIN_KNOWN names a copy of main's file, or 'absent'). Part 2 of 3, on Windows: administrator (a Microsoft KM-TEST loopback adapter made with devcon, a name-resolution policy rule): the cells the one adapter can make, and tests/_dualstack_lab.py WINDOWS_WHY_OS says why each other one is not here.",
+  "linux_twin": "wrapper.e2e.dualstack.linux.2",
+  "timeout_minutes": 15
+ },
+ {
+  "id": "wrapper.e2e.dualstack.windows.3",
+  "giro": "G2",
+  "os": [
+   "windows"
+  ],
+  "min_tests": 3,
+  "exact": true,
+  "tests": [
+   "tests/test_dualstack_matrix_e2e.py"
+  ],
+  "marker": "e2e",
+  "needs_root": false,
+  "runner_image": {
+   "windows": "windows-2022"
+  },
+  "stock_test": "tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",
+  "note": "The network matrix of the dual-stack lab: our browser and RETAIL Firefox 159 run the same cells in the same lab (tests/_dualstack_lab.py: direct roads in four networks, roads through fake HTTP, HTTPS, SOCKS5 and SOCKS4 proxies under four resolution policies, the contexts, the remote client, WebRTC, Happy Eyeballs) and the verdict is 'the same outcome as retail' or a difference declared in tests/gates/dualstack_known_differences.json (a difference nobody declares is red, a declared one no longer seen is red, the file only shortens against main). The file is split by DUALSTACK_PART (i/n: the cells of part i of n, each part running the references its own cells need), so every part of a system is one row of three tests (the control of the lab, the file of known differences, the cells), run alone on the machine, without xdist and without a rerun. It has jobs of its own in e2e.yml and the shared e2e jobs leave it out. Needs the engine under test (INVPW_BINARY_PATH) and the retail build (INVPW_RETAIL_FIREFOX, fetched and verified by the core's scripts/retail/firefox_build.py, then scripts/dualstack_probe.py retail-env); a missing one is red, never a skip. DUALSTACK_REPORT_DIR names the folder of the report (JSON and Markdown per part), uploaded as an artifact. origin/main of the wrapper must be readable for the file of differences (DUALSTACK_MAIN_KNOWN names a copy of main's file, or 'absent'). Part 3 of 3, on Windows: administrator (a Microsoft KM-TEST loopback adapter made with devcon, a name-resolution policy rule): the cells the one adapter can make, and tests/_dualstack_lab.py WINDOWS_WHY_OS says why each other one is not here.",
+  "linux_twin": "wrapper.e2e.dualstack.linux.3",
+  "timeout_minutes": 15
  }
 ]

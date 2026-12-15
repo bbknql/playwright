@@ -16,7 +16,7 @@ import threading
 import pytest
 
 import _doh_servers as ds
-from _doh_servers import (DOH_BOOTSTRAP, DOH_HOST, DOH_PATH, DohGateway, FakeDoh, QTYPE_A, QTYPE_AAAA,
+from _doh_servers import (DOH_BOOTSTRAP, DOH_HOST, DOH_PATH, DohGateway, FakeDoh, QTYPE_A, QTYPE_AAAA, QTYPE_HTTPS,
                           encode_query, parse_query)
 
 pytestmark = pytest.mark.unit
@@ -168,6 +168,51 @@ def test_http1_keeps_the_connection_for_the_next_query(doh_h1_only):
     finally:
         tls.close()
     assert len(doh_h1_only.connections) == 1 and len(doh_h1_only.queries) == 2
+
+
+
+# ---------------------------------------------------------------------------------------------- an HTTPS record with data
+HTTPS_RDATA = b"\x00\x01\x00\x00\x01\x00\x06\x02h3\x02h2"      # "1 . alpn=h3,h2"
+
+
+def _ask_h1(server, name, qtype):
+    tls = _tls(("127.0.0.1", server.port), alpn=["http/1.1"])
+    try:
+        status, _h, body = _h1_request(tls, "POST", DOH_PATH, encode_query(name, qtype), "application/dns-message")
+    finally:
+        tls.close()
+    assert status == 200
+    return read_response(body)
+
+
+@pytest.mark.parametrize("name", ["page-a.test", "only-https.test"])
+def test_a_name_in_https_records_gets_that_record_with_those_bytes(name):
+    with FakeDoh(NAMES, h2=False) as server:
+        server.https_records["only-https.test"] = HTTPS_RDATA
+        server.https_records["page-a.test"] = HTTPS_RDATA
+        _i, _f, rcode, asked, answers = _ask_h1(server, name, QTYPE_HTTPS)
+        assert (rcode, asked, answers) == (0, name, [(QTYPE_HTTPS, ds.DOH_TTL, HTTPS_RDATA)]), "NOERROR with the one record, whether or not the name is in names"
+        assert server.https_served == [name]
+        # the same name asked for its address is answered as before
+        _i, _f, rcode, _n, answers = _ask_h1(server, name, QTYPE_A)
+        assert (rcode, answers) == ((0, [(QTYPE_A, 30, bytes([127, 0, 0, 1]))]) if name in NAMES else (3, []))
+
+
+def test_a_name_not_in_https_records_gets_the_old_answer_for_a_type_65_question():
+    with FakeDoh(NAMES, h2=False) as server:
+        server.https_records["other-name.test"] = HTTPS_RDATA
+        _i, _f, rcode, _n, answers = _ask_h1(server, "page-a.test", QTYPE_HTTPS)
+        assert (rcode, answers) == (0, []), "a known name: NOERROR with no answer, as it was"
+        _i, _f, rcode, _n, answers = _ask_h1(server, "nobody.test", QTYPE_HTTPS)
+        assert (rcode, answers) == (3, []), "an unknown name: NXDOMAIN, as it was"
+        assert server.https_served == []
+
+
+def test_a_server_with_no_https_records_serves_none():
+    with FakeDoh(NAMES, h2=False) as server:
+        assert server.https_records == {}
+        _ask_h1(server, "page-a.test", QTYPE_HTTPS)
+        assert server.https_served == []
 
 
 @pytest.mark.parametrize("request_, status", [

@@ -12,11 +12,22 @@ question put to the resolver of the machine.
   at it for as long as it runs, restoring the file byte for byte at the end, so every question that reaches the
   resolver of the machine is counted as ``(name, qtype)``. It needs Linux, root and a writable resolv.conf:
   ``ResolverTrap.available`` says so and ``ResolverTrap.reason`` says why not. The trap answers from ``answers``
-  (name -> IPv4) and REFUSES everything else at once, so nothing waits for it. Anything on the machine that resolves
+  (name -> IPv4) and REFUSES everything else at once, so nothing waits for it, except the questions of Firefox's connectivity
+  service (``_doh_servers.CONNECTIVITY_ANSWERS``: the HTTPS record of ``cloudflare-dns.com``, the A and the AAAA of ``example.org``),
+  which it answers with a record at once, as a real network does: a refused HTTPS record of the check makes the service call DNS_HTTPS
+  not available, and ``canUseHTTPSRRonNetwork`` then stops the HTTPS question of every later channel of the browser. Those questions
+  are counted like any other. Anything on the machine that resolves
   a name while it runs is counted too, the test process included: a test must not resolve names itself.
 
   ``ResolverTrap(port=0, rewrite_resolv_conf=False)`` is the same trap on a free port with no file touched, for the
   unit tests of the trap itself and for a client that is told where to ask.
+
+  Two options make it the resolver of a lab, both off by default (a trap made with neither answers and refuses exactly as before):
+  ``zones`` (zone -> IPv4) answers every name under the zone with that address, as a wildcard record does, so a lab whose names are
+  made at random needs no entry per name; ``delay_names`` (zone -> seconds) holds every answer for a name under the zone, whatever
+  it is (A, AAAA, HTTPS, or a refusal) for that long before it is sent, each answer on its own, so the A and the AAAA of one lookup
+  come back together after the delay and not one after the other. The hold is a stimulus of the lab, never a wait of the test
+  (``ResolverTrap._hold_for``).
 """
 from __future__ import annotations
 
@@ -30,7 +41,7 @@ import time
 from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
-from _doh_servers import RCODE_REFUSED, DohQuery, answer_for, build_response, parse_query
+from _doh_servers import CONNECTIVITY_ANSWERS, RCODE_OK, RCODE_REFUSED, DohQuery, answer_for, build_response, parse_query
 from _ports import candidates
 from _ports import who_holds as _who_holds
 
@@ -331,8 +342,15 @@ class ResolverTrap:
 
     def __init__(self, answers: Optional[Dict[str, str]] = None, *, port: int = 53,
                  rewrite_resolv_conf: bool = True, only_uid: Optional[int] = None, owner_of=None,
-                 root_pid: Optional[int] = None, parent_of_pid=None, is_browser=None):
+                 root_pid: Optional[int] = None, parent_of_pid=None, is_browser=None,
+                 zones: Optional[Dict[str, str]] = None, delay_names: Optional[Dict[str, float]] = None):
         self.answers = {k.lower(): v for k, v in (answers or {}).items()}
+        #: ``{zone: IPv4}``: every name under the zone (or the zone itself) that is not in ``answers`` is answered as a known name at that
+        #: address (A with it, any other type NOERROR with no data, as ``answer_for`` does). Empty by default.
+        self.zones = {k.lower().rstrip("."): v for k, v in (zones or {}).items()}
+        #: ``{zone: seconds}``: every answer for a name under the zone (or the zone itself) is held that long before it is sent, as
+        #: ``FakeDoh.delay_names`` holds a DoH answer. Empty by default: no answer is held.
+        self.delay_names = {k.lower().rstrip("."): v for k, v in (delay_names or {}).items()}
         self.port = port
         #: The loopback address the trap listens on once it is bound (see TRAP_ADDRESSES).
         self.address = "127.0.0.1"
@@ -481,10 +499,31 @@ class ResolverTrap:
 
     # --- answering -----------------------------------------------------------------------------------------------
     def _respond(self, message: bytes, protocol: str, peer=None) -> Optional[bytes]:
+        return self._answer(message, protocol, peer)[0]
+
+    def _delay_of(self, name: str) -> float:
+        """The seconds an answer for ``name`` is held: those of the first zone of ``delay_names`` it is under, else none."""
+        for zone, seconds in self.delay_names.items():
+            if name == zone or name.endswith("." + zone):
+                return seconds
+        return 0.0
+
+    def _zone_address(self, name: str) -> Optional[str]:
+        for zone, address in self.zones.items():
+            if name == zone or name.endswith("." + zone):
+                return address
+        return None
+
+    def _hold_for(self, seconds: float) -> None:
+        """The hold itself: the stimulus of the lab (an answer that is slow on purpose). The unit tests replace it by a gate they open."""
+        time.sleep(seconds)
+
+    def _answer(self, message: bytes, protocol: str, peer=None) -> Tuple[Optional[bytes], float]:
+        """``(the response or None, the seconds it is to be held before it is sent)``."""
         try:
             query = parse_query(message)
         except ValueError:
-            return None
+            return None, 0.0
         asker = self._owner_of(protocol, peer) if peer is not None else None
         if isinstance(asker, int):    # an owner given as a bare uid
             asker = Asker(asker, None, "")
@@ -499,9 +538,27 @@ class ResolverTrap:
                 self.queries.append(DohQuery(query.name, query.qtype, protocol))
             else:
                 self.foreign.append((DohQuery(query.name, query.qtype, protocol), asker))
+        delay = self._delay_of(query.name)
         if query.name in self.answers:
-            return answer_for(self.answers, query)
-        return build_response(query, RCODE_REFUSED)
+            return answer_for(self.answers, query), delay
+        # a question of the connectivity service of Firefox is answered as a real network answers it, at once and never held (see the module docstring)
+        connectivity = CONNECTIVITY_ANSWERS.get((query.name, query.qtype))
+        if connectivity is not None:
+            return build_response(query, RCODE_OK, ((query.qtype, connectivity),)), 0.0
+        address = self._zone_address(query.name)
+        if address is not None:
+            return answer_for({query.name: address}, query), delay
+        return build_response(query, RCODE_REFUSED), delay
+
+    def _send_held(self, sock: socket.socket, response: bytes, peer, seconds: float) -> None:
+        """One UDP answer, sent after its hold, on a thread of its own so that the answers of one lookup are held together; nothing is sent once the trap ends."""
+        self._hold_for(seconds)
+        if self._ending.is_set():
+            return
+        try:
+            sock.sendto(response, peer)
+        except OSError:
+            pass
 
     def _serve_udp(self, sock: socket.socket) -> None:
         while not self._ending.is_set():
@@ -511,12 +568,16 @@ class ResolverTrap:
                 continue
             except OSError:
                 return
-            response = self._respond(data, "udp", peer)
-            if response is not None:
-                try:
-                    sock.sendto(response, peer)
-                except OSError:
-                    pass
+            response, delay = self._answer(data, "udp", peer)
+            if response is None:
+                continue
+            if delay:
+                threading.Thread(target=self._send_held, args=(sock, response, peer, delay), daemon=True).start()
+                continue
+            try:
+                sock.sendto(response, peer)
+            except OSError:
+                pass
 
     def _serve_tcp(self, listener: socket.socket) -> None:
         while not self._ending.is_set():
@@ -542,9 +603,13 @@ class ResolverTrap:
                     if not chunk:
                         return
                     message += chunk
-                response = self._respond(message, "tcp", peer)
+                response, delay = self._answer(message, "tcp", peer)
                 if response is None:
                     return
+                if delay:
+                    self._hold_for(delay)
+                    if self._ending.is_set():
+                        return
                 conn.sendall(struct.pack("!H", len(response)) + response)
         except OSError:
             pass

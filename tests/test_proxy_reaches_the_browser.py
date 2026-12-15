@@ -36,6 +36,8 @@ import pytest
 
 from invisible_core import parse_proxy
 
+from _socks_servers import EXIT, declare_exit, forget_exit
+
 
 def _endpoint(proxy):
     """The engine-command form of what the caller wrote.
@@ -121,6 +123,17 @@ def counting_proxy():
         yield proxy
     finally:
         proxy.close()
+
+
+@pytest.fixture
+def the_exit_of_the_counting_proxy_is_declared(counting_proxy):
+    """The exit the proxy leaves from, declared for the length of the test: a context proxy is measured by the wrapper (its exit is asked
+    through it), and the lab answers that question for a proxy that declared its exit, with no request to the internet."""
+    declare_exit(counting_proxy.url, EXIT)
+    try:
+        yield
+    finally:
+        forget_exit(counting_proxy.url)
 
 
 # ── what the caller wrote, in the shape the engine declares ──────────────────
@@ -215,7 +228,8 @@ def test_what_the_page_receives_came_through_the_proxy(firefox_binary, counting_
 
 @pytest.mark.e2e
 def test_a_context_proxy_is_the_road_that_context_goes_out_on(firefox_binary,
-                                                              counting_proxy):
+                                                              counting_proxy,
+                                                              the_exit_of_the_counting_proxy_is_declared):
     """A per-context proxy has its own command and its own place to be lost."""
     from invisible_playwright import InvisiblePlaywright
 
@@ -257,11 +271,13 @@ def _geo_declared(monkeypatch):
     from invisible_playwright import InvisiblePlaywright
     from _socks_servers import EXIT
 
-    geo = SessionGeo("America/New_York", EXIT, latitude=40.7128, longitude=-74.0060,
+    import _lab_egress
+
+    geo = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060,
                      locale=decide_session_locale("en-US"))
     monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: geo)
     monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None)
-    monkeypatch.setattr("invisible_core._geo.discover_egress_ip", lambda *_a, **_k: geo.egress_ip)
+    monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(geo.exit.v4))
 
 
 @pytest.mark.e2e

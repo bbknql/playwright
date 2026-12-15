@@ -27,6 +27,17 @@ stays in flight for ever and holds `networkidle` back. Our client closes such a 
 it is (the correction of a standard API); the noise avoids the case (its aborts cannot race: the server has sent the headers
 before the page aborts), so the verdict does not depend on it.
 
+## A stock client that loses its networkidle event
+
+On a step declared idle the stock client sometimes does not report `networkidle` although nothing is open and nothing happens (a fault
+of the control, kept in `tests/fakeweb/p4_stock_lost_networkidle.json`). `profile_p4.judge` is the one function that decides, and
+`run_fakeweb.py` and `fakeweb_p4_report.py` both call it. Our browser is always compared with the state pages.json declares. A round of
+stock is a lost event, counted and printed as `stock lost its networkidle event` and not red, only when ALL hold, from the evidence of that
+round: the step is declared idle; stock was busy; no request of the stock client was open at the limit; no client event in the last N
+seconds before the limit, N being how long the stock client itself waits for networkidle (`read_stock_idle_quiet_s`, read from its driver);
+stock has at least one other round on the step and every other round idled. Two such rounds on a step, a run of a single round, or evidence
+that is missing or not whole, stay a broken control.
+
 ## The workflow
 
 `.github/workflows/fakeweb.yml` runs the journey (profile P4) and the hard pages (profile P2) as four legs, a profile on a system each

@@ -24,6 +24,7 @@ import pytest
 from invisible_playwright._juggler import remote
 from invisible_playwright._juggler.server import FrameDispatcher, LocalUtilsDispatcher
 
+from _waits import wait_until
 from test_a_closed_context_leaves_nothing_in_the_registry import ScriptedJuggler
 
 pytestmark = pytest.mark.unit
@@ -180,8 +181,9 @@ def test_a_popup_exists_and_listens_while_it_waits_for_its_ready(late_browser):
         except StopIteration:
             time.sleep(0.01)
     assert page is not None, "the popup was not built while the engine had not said Page.ready: nothing answers its first request"
-    time.sleep(0.2)
-    assert page._held is None, "the popup is built but does not listen: the events of its birth are held"
+    # A condition with a deadline: the page listens once its first round of held events has been delivered, whenever the machine gets there.
+    assert wait_until(lambda: page._held is None, 30, lambda: time.sleep(0.01)), (
+        "the popup is built but does not listen: the events of its birth are held")
     assert len(context.pages) == 1, "and it was announced before it was ready"
 
 
@@ -259,6 +261,8 @@ def test_a_popup_that_never_gets_its_ready_ends_with_its_context_and_says_nothin
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         conn.popup_born(opener_target, context.context_id, 1)
+        # The state "waiting" is reached when the page is built, whenever the machine gets there; the window after it is the one in which an announcement would show.
+        assert wait_until(lambda: any(a.state == "waiting" for a in list(late_browser._adoptions.values())), 30, lambda: time.sleep(0.01)), "the popup is not waiting"
         time.sleep(0.5)
         assert not announced, "a popup with no ready was announced"
         assert any(a.state == "waiting" for a in late_browser._adoptions.values()), "the popup is not waiting"
@@ -372,9 +376,8 @@ def test_the_load_of_a_popup_said_before_its_announcement_is_said_again_right_af
     conn.dispatch_event("Page.eventFired", {"frameId": frame_id, "name": "load"}, session)
     del trace[:]            # what is said from here on: the ready, the announcement, the replay
     conn.say_ready(session)
-    deadline = time.monotonic() + 5
-    while trace.count("load") < 1 and time.monotonic() < deadline:
-        time.sleep(0.01)
+    # The announcement and, after it, the replay of the two states: wait for them as a condition, then leave the window in which a duplicate would show.
+    wait_until(lambda: "page" in trace and "load" in trace[trace.index("page") + 1:], 30, lambda: time.sleep(0.01))
     time.sleep(0.2)
     assert "page" in trace, trace
     after = trace[trace.index("page") + 1:]
@@ -538,6 +541,14 @@ def test_a_download_that_comes_while_the_adoption_fails_is_said_once_on_the_open
         def release(self):
             return self.inner.release()
 
+        def locked(self):
+            # The whole protocol of the lock it stands for (Python 3.14's threading.Condition reads `locked` of its lock).
+            return self.inner.locked()
+
+        acquire_lock = acquire
+        release_lock = release
+        locked_lock = locked
+
     def boom(self, *args, **kwargs):
         state["failing"] = True
         raise ValueError("boom")
@@ -550,6 +561,8 @@ def test_a_download_that_comes_while_the_adoption_fails_is_said_once_on_the_open
         deadline = time.monotonic() + 5
         while not state["delivered"] and time.monotonic() < deadline:
             time.sleep(0.01)
+        # The download is said when the failed adoption has handed it over; the window after it is the one in which a second copy would show.
+        wait_until(lambda: said.count("download") >= 1, 30, lambda: time.sleep(0.01))
         time.sleep(0.2)
     assert state["delivered"], "the adoption never failed"
     assert said.count("download") == 1, "the download that came while the adoption failed was said %d times: %r" % (said.count("download"), said)

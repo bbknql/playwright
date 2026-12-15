@@ -20,6 +20,7 @@ import _far_away_probes as probes
 import test_the_far_away_watch_never_breaks_the_gateway as watched
 import test_webrtc_realness as realness
 from _socks_servers import coherent
+from _waits import wait_until
 
 pytestmark = pytest.mark.unit
 
@@ -86,11 +87,13 @@ def test_a_stall_of_the_whole_process_is_seen_by_the_thread_that_beats():
     witness = probes.StallWitness(records, epoch)
     witness.start()
     try:
-        time.sleep(0.2)
+        # The thread has beaten before the stall and beats again after it: wait for the beats as a condition, whatever the machine's pace.
+        assert wait_until(lambda: witness.beats >= 3, 30, lambda: time.sleep(0.01)), witness.beats
+        beats_before = witness.beats
         before = time.monotonic() - epoch
         _hold_the_gil(0.6)
         after = time.monotonic() - epoch
-        time.sleep(0.2)
+        assert wait_until(lambda: witness.beats >= beats_before + 3, 30, lambda: time.sleep(0.01)), witness.beats
     finally:
         witness.stop()
     stalls = _stalls(records)
@@ -167,7 +170,7 @@ def test_the_real_psutil_gives_a_percentage_and_a_load_average():
     records = probes.Records()
     sampler = probes.LoadSampler(records, epoch=time.monotonic())
     sampler.start()
-    time.sleep(0.6)
+    assert wait_until(lambda: sampler.samples(), 30, lambda: time.sleep(0.01)), "the thread of the sampler took no sample"
     sampler.stop()
     samples = sampler.samples()
     assert samples and all(0.0 <= s["cpu_percent"] <= 100.0 for s in samples), records.all()

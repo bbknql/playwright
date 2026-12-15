@@ -30,6 +30,13 @@ plus EXACTLY these trailing headers (in this order), and whose published header 
 extra names of the order) leave the red; they are counted and reported as ``declared``, by id. Everything else stays red: a header value, another header, another order, the same pair on
 a step or an os the entry does not name. The entries apply to the A/B only, never to the A/A (the engine against itself has no intended difference). An entry that explains nothing in an A/B
 that walked its os and one of its steps is STALE and red, "remove it": when the published set carries the change the two sides agree and the entry goes.
+A second kind of entry has ``candidate_https_questions`` (names) in the place of ``steps`` and ``published_trailing_headers``. It explains, in ``seeds/*/journey/dns/types`` and on its os, exactly
+this: for each of its names the candidate asks the type 65 (HTTPS) that the published set does not ask, the types of that name being otherwise the same, and the name ``_<role>._https.<name>``
+(the prefetch of the channel asks the HTTPS record there; the port of the lab in it is its role, as every port is) is asked with the type 65 alone and is not in the published set. Another type,
+another name, a 65 that the candidate does not ask, a role name whose own name has no 65 and any other phase stay red, and the entry is stale when it explains nothing.
+
+THE DNS QUESTIONS. ``types`` keeps every question of a name, ``_<role>._https.<name>`` included. ``order`` is the order of the names by their first ADDRESS question (A or AAAA): the HTTPS
+question of a lookup leaves together with the address one and which of the two arrives first is a race of the resolver.
 
 THE POOL. What a connection and a request SAY is the engine's and is compared; how many connections there are, which one a request rode, its stream, the frames after the first
 request, a connection opened and never used, how many datagrams QUIC sent, and where in the journey a connection landed are the pool's and the timers', and are not compared as such
@@ -44,7 +51,9 @@ Marionette in chrome scope (tests/webfont_probe.py, ``-marionette -remote-allow-
 that is measured (an extra remote agent, extra arguments and environment); it is not used. The window of an idle launch ends instead at an EVENT THE LAB DRIVES, with no
 clock: ``c1`` ends at the first completed round trip of a sentinel request the lab asked of the browser (everything the lab saw before it is the idle traffic); ``c2``
 repeats the round trip until two consecutive rounds leave the lab's count of what is not the sentinel unchanged (at most MAX_ROUNDS rounds; ``converged`` says
-whether it stopped by itself). Both record the destinations they saw; the A/A says which one is stable.
+whether it stopped by itself). What is the sentinel's is not idle traffic: its CONNECTs to the page server, its name, and the HTTPS record of its origin
+(``_<port of the page server>._https.page.lab.test``, type 65), which the engine asks for the channel of the sentinel (netwerk/protocol/http/nsHttpChannel.cpp:8564-8574 and :1133-1152);
+the same name under another port stays counted. Both record the destinations they saw; the A/A says which one is stable.
 
     python ci_ab_network.py run --binary B --label L --out transcript.json [--seeds 11,12]
     python ci_ab_network.py compare A.json B.json [--floor N] [--out diff.json] [--a-a] [--declared FILE]
@@ -104,6 +113,11 @@ DECLARED_FORMAT = "ab-network-expected/1"
 DECLARED_FILE = ROOT / "ci" / "ab-network-expected.json"
 #: What an entry of the declared file has, and nothing else.
 DECLARED_KEYS = ("id", "os", "steps", "published_trailing_headers", "reason", "source")
+#: What an entry of the declared file that explains the HTTPS questions of the candidate has, and nothing else.
+DECLARED_HTTPS_KEYS = ("id", "os", "candidate_https_questions", "reason", "source")
+#: The DNS type of the HTTPS record, and the two of an address.
+HTTPS_TYPE = 65
+ADDRESS_TYPES = (1, 28)
 #: The os an entry names, and the ``platform`` of a transcript (``sys.platform`` of the run) that is each.
 DECLARED_OS = ("linux", "windows")
 SEEDS_FILE = ROOT / "ci" / "persona-seeds.json"
@@ -204,8 +218,9 @@ def load_volatile(path: Path = VOLATILE_FILE) -> List[Dict[str, str]]:
 
 def load_declared(path: Path = DECLARED_FILE) -> List[Dict[str, Any]]:
     """The entries of ci/ab-network-expected.json (DECLARED_FILE when no path is given). Refused, with the file and the entry: another format or other keys in the file, an entry that
-    does not have exactly DECLARED_KEYS, an empty id, reason or source, an os that is not linux or windows, steps that are not two-digit journey steps, trailing headers that are not
-    a non-empty list of [name, value] pairs, two entries with one id."""
+    does not have exactly DECLARED_KEYS or exactly DECLARED_HTTPS_KEYS, an empty id, reason or source, an os that is not linux or windows, steps that are not two-digit journey steps,
+    trailing headers that are not a non-empty list of [name, value] pairs, candidate_https_questions that are not a non-empty list of names (each once, none of them a ``_<role>._https.``
+    name), two entries with one id."""
     path = Path(path)
     document = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(document, dict) or document.get("format") != DECLARED_FORMAT:
@@ -215,8 +230,9 @@ def load_declared(path: Path = DECLARED_FILE) -> List[Dict[str, Any]]:
     ids = set()
     for entry in document["declared"]:
         name = entry.get("id") if isinstance(entry, dict) else entry
-        if not isinstance(entry, dict) or sorted(entry) != sorted(DECLARED_KEYS):
-            raise SystemExit("%s: the entry %r has the keys %s, it must have exactly %s" % (path, name, sorted(entry) if isinstance(entry, dict) else "none", sorted(DECLARED_KEYS)))
+        if not isinstance(entry, dict) or sorted(entry) not in (sorted(DECLARED_KEYS), sorted(DECLARED_HTTPS_KEYS)):
+            raise SystemExit("%s: the entry %r has the keys %s, it must have exactly %s, or exactly %s"
+                             % (path, name, sorted(entry) if isinstance(entry, dict) else "none", sorted(DECLARED_KEYS), sorted(DECLARED_HTTPS_KEYS)))
         for field in ("id", "reason", "source"):
             if not isinstance(entry[field], str) or not entry[field].strip():
                 raise SystemExit("%s: the entry %r has no %s" % (path, name, field))
@@ -226,6 +242,12 @@ def load_declared(path: Path = DECLARED_FILE) -> List[Dict[str, Any]]:
         systems = entry["os"]
         if not isinstance(systems, list) or not systems or len(set(systems)) != len(systems) or any(o not in DECLARED_OS for o in systems):
             raise SystemExit("%s: the entry %r names the os %r, it is a list of linux and windows, each once" % (path, name, systems))
+        if "candidate_https_questions" in entry:
+            names = entry["candidate_https_questions"]
+            if (not isinstance(names, list) or not names or len(set(map(str, names))) != len(names)
+                    or any(not isinstance(x, str) or not x.strip() or x != x.strip() or _HTTPS_ROLE_NAME.match(x) for x in names)):
+                raise SystemExit("%s: the entry %r names the candidate_https_questions %r, they are a non-empty list of names, each once, none of them a _<role>._https. name" % (path, name, names))
+            continue
         steps = entry["steps"]
         if not isinstance(steps, list) or not steps or len(set(steps)) != len(steps) or any(not isinstance(x, str) or not re.fullmatch(r"\d\d", x) for x in steps):
             raise SystemExit("%s: the entry %r names the steps %r, they are a list of journey steps as the transcript writes them (\"10\"), each once" % (path, name, steps))
@@ -266,13 +288,39 @@ def _explains(entry: Dict[str, Any], published: Dict[str, Any], candidate: Dict[
     return None
 
 
+#: ``_<role>._https.<name>``: the name the HTTPS record of a prefetch is asked under, the port of the lab written as its role (``Normalizer.text``).
+_HTTPS_ROLE_NAME = re.compile(r"^_(?P<role>[A-Za-z][A-Za-z0-9]*)\._https\.(?P<name>.+)$")
+
+
+def _dns_types(transcript: Dict[str, Any], seed: str) -> Optional[Dict[str, Any]]:
+    types = ((((transcript.get("seeds") or {}).get(seed) or {}).get("journey") or {}).get("dns") or {}).get("types")
+    return types if isinstance(types, dict) else None
+
+
+def _https_keys(entry: Dict[str, Any], published: Dict[str, Any], candidate: Dict[str, Any]) -> set:
+    """The names of ``types`` that ``entry`` explains in one seed. A name of the entry is explained when the published set does not ask the type 65 of it and the candidate asks exactly the
+    published types and the 65. A name ``_<role>._https.<name>`` is explained when ``<name>`` is, the published set has no such name and the candidate asks the 65 of it and nothing else."""
+    explained = set()
+    for name in entry["candidate_https_questions"]:
+        before, after = published.get(name), candidate.get(name)
+        if isinstance(before, list) and isinstance(after, list) and HTTPS_TYPE not in before and after == sorted(set(before) | {HTTPS_TYPE}):
+            explained.add(name)
+    keys = set(explained)
+    for key, value in candidate.items():
+        found = _HTTPS_ROLE_NAME.match(key)
+        if found and found.group("name") in explained and key not in published and value == [HTTPS_TYPE]:
+            keys.add(key)
+    return keys
+
+
 def apply_declared(differences: List[Dict[str, Any]], a: Dict[str, Any], b: Dict[str, Any], declared: Optional[List[Dict[str, Any]]],
                    label_a: str = "A", label_b: str = "B") -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[str]]:
     """(the differences no entry explains, what the entries explain as ``{"id", "requests", "leaves"}``, the stale entries, the problems of a request an entry nearly explains).
 
     ``a`` is the published set's transcript and ``b`` the candidate's. An entry is judged only when it names the os of the run (``platform`` of ``b``) and one of its steps is in
     both transcripts; it explains a request of those steps only as ``_explains`` says, and then only the leaves of the extra headers and of the header order leave ``differences``
-    (the count and the body length of that request stay compared). An entry that explains nothing in a run it was judged in is stale."""
+    (the count and the body length of that request stay compared). An entry with ``candidate_https_questions`` is judged when one seed has the DNS types of its journey in both
+    transcripts and explains only the leaves of ``_https_keys`` (reported as ``{"id", "questions", "leaves"}``). An entry that explains nothing in a run it was judged in is stale."""
     left = list(differences)
     os_name = os_of_transcript(b)
     if not declared or os_name is None:
@@ -284,6 +332,22 @@ def apply_declared(differences: List[Dict[str, Any]], a: Dict[str, Any], b: Dict
     gone: set = set()
     for entry in declared:
         if os_name not in entry["os"]:
+            continue
+        if "candidate_https_questions" in entry:
+            judged, questions, leaves = False, 0, 0
+            for seed in sorted(set(a.get("seeds") or {}) & set(b.get("seeds") or {})):
+                published, candidate = _dns_types(a, seed), _dns_types(b, seed)
+                if published is None or candidate is None:
+                    continue
+                judged = True
+                for key in sorted(_https_keys(entry, published, candidate)):
+                    paths = {p for p in differing if p.startswith("seeds/%s/journey/dns/types/%s/" % (seed, _key(key)))}
+                    gone |= paths
+                    questions, leaves = questions + 1, leaves + len(paths)
+            if judged and not leaves:
+                stale.append(entry)
+            elif leaves:
+                covered.append({"id": entry["id"], "questions": questions, "leaves": leaves})
             continue
         judged, requests, leaves = False, 0, 0
         names = {h[0] for h in entry["published_trailing_headers"]}
@@ -544,8 +608,8 @@ def compare_transcripts(a: Dict[str, Any], b: Dict[str, Any], volatile: List[Dic
     problems += overruns
     problems += turn_problems
     problems += ["the volatile entry %r matches no leaf of either transcript: it is stale, drop it" % p for p in stale]
-    problems += ["the declared difference %r (%s) does not show in this run, which walked its os and its steps %s: it is stale, remove it from ci/ab-network-expected.json (the published set carries the change now)"
-                 % (e["id"], e["reason"][:160], "/".join(e["steps"])) for e in stale_declared]
+    problems += ["the declared difference %r (%s) does not show in this run, which walked its os and %s: it is stale, remove it from ci/ab-network-expected.json (the published set carries the change now)"
+                 % (e["id"], e["reason"][:160], "the DNS questions of its journey" if "candidate_https_questions" in e else "its steps " + "/".join(e["steps"])) for e in stale_declared]
     problems += nearly
     problems += ["%s: %s %s | %s %s" % (d["path"], label_a, json.dumps(d["a"], sort_keys=True)[:160], label_b, json.dumps(d["b"], sort_keys=True)[:160])
                  for d in differences]
@@ -572,7 +636,7 @@ def print_report(report: Dict[str, Any], control: bool) -> None:
     print("compared %d leaves (%s); %d leaves excused as volatile" % (report["leaves"], ", ".join("%s %d" % kv for kv in report["by_category"].items()) or "none",
                                                                        report["excused"]))
     for e in report.get("declared") or []:
-        print("DECLARED %s: %d leaves of %d requests, each as ci/ab-network-expected.json says (the A/B only)" % (e["id"], e["leaves"], e["requests"]))
+        print("DECLARED %s: %d leaves of %d %s, each as ci/ab-network-expected.json says (the A/B only)" % (e["id"], e["leaves"], e.get("requests", e.get("questions")), "requests" if "requests" in e else "names"))
     for d in report["differences"][:PRINT_LIMIT]:
         print("DIFF %s: %s %s | %s %s" % (d["path"], report["a"], json.dumps(d["a"], sort_keys=True)[:160], report["b"], json.dumps(d["b"], sort_keys=True)[:160]))
     if n > PRINT_LIMIT:
@@ -595,10 +659,13 @@ _PAGE_ID = re.compile(r"(?P<p>[?&]id=(?:lp|park|kapark))[a-z0-9]{4,8}")
 _FRAME_ID = re.compile(r"(?P<p>[?&]id=sf)[a-z0-9]{1,10}(?P<i>\d)(?![a-z0-9])")
 #: A port written inside a value that is itself a URL parameter: ``a=http%3A%2F%2Fjourney-a.test%3A41039`` (encodeURIComponent of the origin the ad frame is told to open).
 _ENCODED_PORT = re.compile(r"%3[Aa](\d{2,5})(?!\d)")
+#: The port of the lab in the name the HTTPS record of a prefetch is asked under: ``_41039._https.journey-a.test``. It is drawn at every run and becomes the role like any other port.
+_HTTPS_NAME_PORT = re.compile(r"(?<![A-Za-z0-9._-])_(\d{2,5})\._https\.")
 
 
 class Normalizer:
-    """Turns what changes from one run of the lab to the next into what does not: the port of a server of the lab into its role, the random token of a page of the
+    """Turns what changes from one run of the lab to the next into what does not: the port of a server of the lab into its role (written after a colon, after an encoded colon or in the
+    name ``_<port>._https.<name>``; a port that has no role stays as it is), the random token of a page of the
     journey, the value of a cookie. ``roles`` maps a port number to the role of the server that holds it."""
 
     def __init__(self, roles: Optional[Dict[int, str]] = None) -> None:
@@ -613,8 +680,13 @@ class Normalizer:
             role = self.roles.get(int(m.group(1)))
             return "%3A" + role if role else m.group(0)
 
+        def https_name_port(m: "re.Match[str]") -> str:
+            role = self.roles.get(int(m.group(1)))
+            return "_%s._https." % role if role else m.group(0)
+
         value = _PORT.sub(port, value)
         value = _ENCODED_PORT.sub(encoded_port, value)
+        value = _HTTPS_NAME_PORT.sub(https_name_port, value)
         value = _TOKEN.sub(lambda m: m.group("p") + "<TOK>", value)
         value = _FRAME_ID.sub(lambda m: m.group("p") + "<TOK>" + m.group("i"), value)
         return _PAGE_ID.sub(lambda m: m.group("p") + "<TOK>", value)
@@ -675,17 +747,20 @@ def connect_summary(targets: List[str], norm: Normalizer, openers: Optional[List
     return out
 
 
-def dns_summary(queries: List[Tuple[str, int, str]], openers: Optional[List[Optional[str]]] = None) -> Dict[str, Any]:
-    """The DoH questions of one phase: the names in the order they were first asked, and the types asked of each (the order of A, AAAA and HTTPS of one lookup
-    is a race of the resolver)."""
+def dns_summary(queries: List[Tuple[str, int, str]], openers: Optional[List[Optional[str]]] = None, norm: Optional[Normalizer] = None) -> Dict[str, Any]:
+    """The DoH questions of one phase: ``types``, the types asked of each name (the order of A, AAAA and HTTPS of one lookup is a race of the resolver, so they are sorted), and ``order``,
+    the names in the order of their first ADDRESS question (A or AAAA). The HTTPS question of a lookup leaves together with the address one and which of the two arrives first is a race
+    too, so a name that was asked only for HTTPS (``_<role>._https.<name>``, the prefetch of the channel) is in ``types`` and not in ``order``: no question leaves the comparison.
+    With ``norm`` the port of the lab in such a name is written as its role."""
     types: Dict[str, set] = collections.defaultdict(set)
     order: List[str] = []
-    for name, qtype, _via in queries:
-        if name not in types:
-            order.append(name)
+    names = [norm.text(q[0]) if norm is not None else q[0] for q in queries]
+    for name, (_asked, qtype, _via) in zip(names, queries):
         types[name].add(qtype)
+        if qtype in ADDRESS_TYPES and name not in order:
+            order.append(name)
     out: Dict[str, Any] = {"order": order, "types": {n: sorted(types[n]) for n in sorted(types)}}
-    who = _openers([q[0] for q in queries], openers)
+    who = _openers(names, openers)
     if who:
         out["openers"] = who
     return out
@@ -1459,7 +1534,7 @@ def phase_data(lab: Lab, phase: str, skip_connects: Callable[[str], bool] = lamb
     asked_on = [c[2] for c in lab.rec.slice("doh_connections", phase)] if attributing else []
     connects = [e for e in lab.rec.of(phase, "connect") if not skip_connects(e["target"])]
     return {"connects": connect_summary([e["target"] for e in connects], lab.norm, [e.get("opener") for e in connects]),
-            "dns": dns_summary(queries, [gateway.opener_of_connection(i) for i in asked_on] if attributing else None),
+            "dns": dns_summary(queries, [gateway.opener_of_connection(i) for i in asked_on] if attributing else None, lab.norm),
             "udp": udp_summary([e for e in lab.rec.of(phase, "udp") if not skip_udp(e)], lab.norm), "requests": request_summary(lab.rec.of(phase, "http"), lab.norm)}
 
 
@@ -1490,7 +1565,7 @@ def journey_data(lab: Lab) -> Dict[str, Any]:
     # The CONNECTs of the launch stage too: the connection to the DoH that the engine opens at start-up lands before the journey or in its first step (A/A run 44960767715,
     # Windows: one CONNECT in the launch stage of one run and none in the other).
     targets = [e["target"] for e in lab.rec.of("launch", "connect") + lab.rec.of("journey", "connect")]
-    return {"connects": connect_summary(targets, lab.norm), "dns": dns_summary(queries)}
+    return {"connects": connect_summary(targets, lab.norm), "dns": dns_summary(queries, None, lab.norm)}
 
 
 def wire_summary(server: Any, phase: str, norm: Normalizer) -> Dict[str, Any]:
@@ -1653,7 +1728,7 @@ def launch(binary: str, seed: int, lab: Lab, patch: Any) -> Any:
     from _session_end import EndingPlaywright
     from _udp_line import egress_by_proxy, measure_servers
 
-    patch.setattr(_geo, "discover_egress_ip", egress_by_proxy(lab.gateway, direct=LAB_EGRESS_IP))
+    patch.setattr(_geo, "_http_get", egress_by_proxy(lab.gateway, direct=LAB_EGRESS_IP))
     return EndingPlaywright(seed=seed, headless=True, binary_path=binary, proxy=lab.gateway.proxy, udp_stun_servers=measure_servers(lab.gateway),
                             extra_prefs=lab_prefs())
 
@@ -1957,11 +2032,22 @@ def wire_evidence(lab: Lab) -> Dict[str, Any]:
     return {"journey": journey, "https": https, "h3": h3, "webrtc": webrtc_evidence(lab)}
 
 
+def sentinel_questions(lab: Lab) -> frozenset:
+    """The DoH questions that are the sentinel's own, by the raw names the DoH server saw (the port is a number, FakeDoh lowercases the names; the role ``page`` replaces the port
+    only later, in ``lab.norm.walk``): its name ``PAGE_NAME`` and the HTTPS record (type 65) of its origin, ``_<port of the page server>._https.<PAGE_NAME>``, which the engine asks for
+    the channel of the sentinel when it may use the HTTPS record of the network: netwerk/protocol/http/nsHttpChannel.cpp:8564-8574 (MaybeStartDNSPrefetch -> FetchHTTPSSVC) and
+    :1133-1152 (MaybeUseHTTPSRRForUpgrade). That question is the traffic of the sentinel, not idle traffic. The same name under another port, and any other name, is not the sentinel's
+    and stays counted."""
+    return frozenset({PAGE_NAME, "_%d._https.%s" % (lab.site.port, PAGE_NAME)})
+
+
 def sentinel_signature(lab: Lab) -> Dict[str, Any]:
-    """What the lab has seen that is not the sentinel: the destinations, the names, the datagram targets."""
+    """What the lab has seen that is not the sentinel: the destinations, the names, the datagram targets. Left out as the sentinel's: the CONNECTs to the page server (role ``page``)
+    and the DoH questions of ``sentinel_questions``; everything else the lab saw is counted."""
     sentinel = lambda t: lab.norm.text(t).endswith(":page")  # noqa: E731
+    own = sentinel_questions(lab)
     return {"connects": sorted({lab.norm.text(e["target"]) for e in lab.rec.events if e["kind"] == "connect" and not sentinel(e["target"])}),
-            "dns": sorted({q.name for q in lab.doh.queries if q.name != PAGE_NAME}),
+            "dns": sorted({q.name for q in lab.doh.queries if q.name not in own}),
             "udp": sorted({lab.norm.text(e["target"]) for e in lab.rec.events if e["kind"] == "udp"})}
 
 

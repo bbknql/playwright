@@ -10,6 +10,8 @@ red when our engine does not idle where stock does. Profile P4: a user journey o
 (tests/fakeweb/journey_site.py); stock Firefox runs first, then our engine, and the verdict compares every step field by
 field (ok, url, title, marker, cookies, history length, open pages, idle, the step's own values). --repetitions is the
 number of walks (P4: default 1). The stock client drives both.
+A step declared idle on which stock lost its networkidle event (judged by profile_p4.judge, the function the report reader calls too) is
+printed as `stock lost its networkidle event` and is not red; ours is compared with the declared state in every round.
 
 The bound of a P2 wait: a P2 page is finite (MAX_DELAY_MS, 3000 ms, is its longest response) and networkidle needs 500 ms of quiet,
 so the 10 s default is a cap with margin, never to be read as a cause. A stock cell that does not idle is a broken control or, by
@@ -40,7 +42,7 @@ def step_evidence(keys, steps, client_log, site_records):
     never answered, or answered and never heard. Never compared."""
     out = []
     for rec in steps:
-        if (rec["round"], rec["n"]) not in keys or "m_step_start" not in rec or "m_idle_end" not in rec:
+        if (rec["round"], rec["n"]) not in keys or not all(isinstance(rec.get(k), (int, float)) for k in ("m_step_start", "m_idle_end")):
             continue
         lo, hi = rec["m_step_start"], rec["m_idle_end"]
         def within(e):
@@ -67,30 +69,50 @@ def run_p4(args, sync_playwright, not_idle_steps):
         stop()
     if args.no_stock:       # stock is what pages.json says it is
         stock = profile_p4.synthesize_stock(candidate, not_idle_steps)
-    fails, broken = profile_p4.verdict(candidate, stock, not_idle_steps)
-    report = {"profile": "p4", "rounds": rounds, "candidate": candidate, "stock": stock,
-              "fails": fails, "broken_control": broken}
-    keys = {(r, n) for r, n, *_ in fails} | {(r, n) for r, n, *_ in broken}
-    if keys:
-        records = list(stop.state.records)
-        report["evidence"] = {side: step_evidence(keys, logs[side][1], logs[side][0], records) for side in logs}
+    return finish_p4(args, rounds, candidate, stock, logs, list(stop.state.records), not_idle_steps)
+
+
+def finish_p4(args, rounds, candidate, stock, logs, site_records, not_idle_steps, quiet_s=None):
+    """The verdict of a P4 run (`profile_p4.judge`, the one the report reader calls too), the report written to --out, the lines
+    printed, and the exit code: 1 on a fail, a broken control or an engine not as declared. The evidence of the steps that need it is
+    kept first and then judged (a lost networkidle event of stock is proven by it). `quiet_s`: how long the stock client waits for
+    networkidle, default read from the installed client."""
+    if quiet_s is None:
+        quiet_s = profile_p4.read_stock_idle_quiet_s()
+    first = profile_p4.judge(candidate, stock, not_idle_steps)
+    keys = {(r, n) for r, n, *_ in first["fails"] + first["broken_control"] + first["ours_off_declared"]}
+    evidence = {side: step_evidence(keys, logs[side][1], logs[side][0], site_records) for side in logs} if keys else None
+    result = profile_p4.judge(candidate, stock, not_idle_steps, evidence, quiet_s)
+    fails, broken, off, lost = result["fails"], result["broken_control"], result["ours_off_declared"], result["stock_lost_idle"]
+    report = {"profile": "p4", "rounds": rounds, "candidate": candidate, "stock": stock, "not_idle_steps": list(not_idle_steps),
+              "stock_idle_quiet_s": quiet_s, "fails": fails, "broken_control": broken, "ours_off_declared": off,
+              "stock_lost_idle": lost, "stock_lost_idle_count": len(lost)}
+    if evidence:
+        report["evidence"] = evidence
     if args.out:
         pathlib.Path(args.out).write_text(json.dumps(report, indent=1), encoding="utf-8")
     print("%-5s %-42s %-6s %-6s %s" % ("step", "name", "stock", "ours", "idle (stock/ours)"))
     stock_by = {(s["round"], s["n"]): s for s in stock}
+    lost_keys = {(row["round"], row["n"]) for row in lost}
     for c in candidate:
         s = stock_by.get((c["round"], c["n"]), {})
-        diff = [f for r, n, f, _a, _b in fails if (r, n) == (c["round"], c["n"])]
-        print("%-5s %-42s %-6s %-6s %s/%s%s" % (
-            "%d.%d" % (c["round"], c["n"]), c["name"][:42], "ok" if s.get("ok") else "FAIL", "ok" if c["ok"] else "FAIL",
+        key = (c["round"], c["n"])
+        diff = [f for r, n, f, _a, _b in fails if (r, n) == key]
+        print("%-5s %-42s %-6s %-6s %s/%s%s%s" % (
+            "%d.%d" % key, c["name"][:42], "ok" if s.get("ok") else "FAIL", "ok" if c["ok"] else "FAIL",
             "idle" if s.get("idle") else "busy", "idle" if c["idle"] else "busy",
-            ("   DIFF: " + ",".join(diff)) if diff else ""))
+            ("   DIFF: " + ",".join(diff)) if diff else "", "   STOCK LOST NETWORKIDLE" if key in lost_keys else ""))
     for r, n, field, want, got in fails:
         print("FAIL  round %d step %d %s: stock=%r candidate=%r" % (r, n, field, want, got))
+    for r, n, declared, got in off:
+        print("FAIL  round %d step %d idle: declared=%r ours=%r" % (r, n, declared, got))
     for r, n, field, err in broken:
         print("BROKEN CONTROL  stock step %d round %d (%s): %s" % (n, r, field, err))
-    print("steps: %d, fails: %d, broken controls: %d" % (len(candidate), len(fails), len(broken)))
-    return 1 if (fails or broken) else 0
+    for row in lost:
+        print(profile_p4.lost_line(row))
+    print("steps: %d, fails: %d, ours not as declared: %d, broken controls: %d, stock lost its networkidle event: %d" % (
+        len(candidate), len(fails), len(off), len(broken), len(lost)))
+    return 1 if (fails or broken or off) else 0
 
 
 def main(argv=None):

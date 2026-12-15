@@ -54,7 +54,7 @@ pytestmark = pytest.mark.e2e
 #: Loopback goes through the proxy too (as in test_doh_through_the_proxy_e2e.py), so the road of the page is observable.
 PREFS = {"network.proxy.allow_hijacking_localhost": True, "network.proxy.no_proxies_on": ""}
 
-#: ⛔ The variant with the lab's exit on loopback (127.0.0.2). The TURN server tells the browser, in the XOR-MAPPED-ADDRESS of its
+#: ⛔ The variant with the lab's datagrams leaving from loopback (127.0.0.2, the exit the TURN server hears; the exit the gateway declares to the core is 198.51.100.9). The TURN server tells the browser, in the XOR-MAPPED-ADDRESS of its
 #: answer, the address it heard the Allocate from: here a loopback one, and a retail Firefox throws that answer away as "bogus"
 #: (`nr_stun_transport_addr_check` in stun_client_ctx.cpp) unless the ICE context allows loopback, which this pref does. It is the lab's
 #: address, not a behaviour of the product: on the real network the mapped address is the exit's, and the variant above (an exit that
@@ -70,7 +70,7 @@ def _the_core_is_told_the_exit(monkeypatch, chain):
     # is declared ``coherent`` by measurement and the engine sends the page's UDP to the relay.
     try:
         from invisible_core import _geo
-        monkeypatch.setattr(_geo, "discover_egress_ip", egress_by_proxy(chain), raising=False)
+        monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(chain), raising=False)
     except Exception:   # noqa: BLE001
         pass
     try:
@@ -93,7 +93,8 @@ def gateway(monkeypatch):
 
 @pytest.fixture
 def gateway_on_loopback(monkeypatch):
-    with chain_mod.Chain(rtt_ms=130) as chain:     # the exit is chain_mod.EXIT_HOST, 127.0.0.2
+    # The datagrams leave from chain_mod.EXIT_HOST (127.0.0.2); the gateway declares chain_mod.LAB_EXIT, an address the core accepts as an exit.
+    with chain_mod.Chain(rtt_ms=130, declared_exit=chain_mod.LAB_EXIT) as chain:
         _the_core_is_told_the_exit(monkeypatch, chain)
         yield chain
 
@@ -107,7 +108,8 @@ def test_a_turn_srflx_by_name_arrives_through_the_relay_before_the_tick(gateway,
 @pytest.mark.wall_clock
 def test_a_turn_srflx_by_name_arrives_through_the_relay_when_the_exit_of_the_lab_is_loopback(gateway_on_loopback, firefox_binary,
                                                                                           engine_at_least):
-    """The exit of the lab is 127.0.0.2 and the ICE context allows loopback (the pref): the same walk on every system, Windows too."""
+    """The datagrams of the lab leave from 127.0.0.2 (what the TURN server hears) and the gateway declares the documentation exit 198.51.100.9 to the core;
+    the ICE context allows loopback (the pref): the same walk on every system, Windows too."""
     _walk(gateway_on_loopback, firefox_binary, engine_at_least, PREFS_LOOPBACK_EXIT)
 
 

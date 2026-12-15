@@ -37,7 +37,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parent.parent
 
 #: The suites whose tests run a resolver trap or a watcher of direct connections: every session they make ends before the next test starts.
-TRAPPED_SUITES = ("wrapper.e2e.doh", "wrapper.e2e.context.egress", "wrapper.e2e.context.sink", "wrapper.e2e.realness")
+TRAPPED_SUITES = ("wrapper.e2e.doh", "wrapper.e2e.doh_native", "wrapper.e2e.context.egress", "wrapper.e2e.context.sink", "wrapper.e2e.realness")
 
 
 class _Reaper(threading.Thread):

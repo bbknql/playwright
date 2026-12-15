@@ -72,6 +72,24 @@ QTYPE_A, QTYPE_AAAA, QTYPE_HTTPS = 1, 28, 65
 RCODE_OK, RCODE_SERVFAIL, RCODE_NXDOMAIN, RCODE_REFUSED = 0, 2, 3, 5
 DOH_TTL = 30
 
+#: The name the connectivity check of Firefox asks the HTTPS record of. Firefox's pref ``network.connectivity-service.DNS_HTTPS.domain`` defaults to ``cloudflare-dns.com`` (``modules/libpref/init/all.js:3264``);
+#: the connectivity service asks that name's HTTPS record (``NetworkConnectivityService::RecheckDNS``, ``netwerk/base/NetworkConnectivityService.cpp:355-398``, the HTTPS lookup at :390-395), and ``OnLookupComplete`` (same file, :328-352) sets ``DNS_HTTPS``
+#: to NOT_AVAILABLE when the lookup fails. ``canUseHTTPSRRonNetwork`` (``netwerk/protocol/http/nsHttpChannel.cpp:1027``, the NOT_AVAILABLE test at :1062-1068) then stops the HTTPS-record lookup of every channel when the global TRR
+#: mode is not 2 or 3 (ours: global mode 0, the engine applies mode 3 per proxy), so the speculative connection of the channel that waits for that record never opens. An NXDOMAIN or a REFUSED for that name is the lab's artifact:
+#: a real network answers it with a record, so DNS_HTTPS is OK on a real network. Retail in this lab runs with global mode 3 and asks the record anyway.
+CONNECTIVITY_CHECK_NAME = "cloudflare-dns.com"
+#: The rdata of the HTTPS record ``1 . alpn=h3,h2``: SvcPriority 1, TargetName the root, one SvcParam, key 1 (alpn) with the value ``\x02h3\x02h2``.
+CONNECTIVITY_CHECK_RDATA = struct.pack("!HB", 1, 0) + struct.pack("!HH", 1, 6) + b"\x02h3\x02h2"
+#: The name the connectivity check asks the A and the AAAA of: ``network.connectivity-service.DNSv4.domain`` and ``DNSv6.domain`` (``modules/libpref/init/all.js:3262-3263``), looked up by ``RecheckDNS`` (``netwerk/base/NetworkConnectivityService.cpp``, the first two lookups of :355-398).
+CONNECTIVITY_ADDRESS_NAME = "example.org"
+#: What a resolver that stands for a real network answers to the questions of the connectivity check, by ``(name, type)``: the HTTPS record of the check name, and the A and the AAAA of the address name, as addresses of the
+#: documentation ranges (RFC 5737 198.51.100.0/24, RFC 3849 2001:db8::/32): the check only asks them, nothing connects to them.
+CONNECTIVITY_ANSWERS: Dict[Tuple[str, int], bytes] = {
+    (CONNECTIVITY_CHECK_NAME, QTYPE_HTTPS): CONNECTIVITY_CHECK_RDATA,
+    (CONNECTIVITY_ADDRESS_NAME, QTYPE_A): ipaddress.ip_address("198.51.100.81").packed,
+    (CONNECTIVITY_ADDRESS_NAME, QTYPE_AAAA): ipaddress.ip_address("2001:db8::81").packed,
+}
+
 
 # --------------------------------------------------------------------------------------------------------- DNS codec
 class Query(NamedTuple):
@@ -245,9 +263,13 @@ class FakeDoh:
         #: DoH; None for a socket nobody named). It says WHICH connection carried each question, exactly, with no guess from ports.
         self.question_connections: List[Tuple[str, int, Optional[int]]] = []
         self._local = threading.local()
-        #: The names for which this server answered a type 65 (HTTPS) query WITH DATA. It never does: the retail Firefox reads
-        #: h3 at its first visit when the DNS answer carries that record, so a test that expects h2 first (the h3 e2e) asserts
-        #: that this stays empty, and says so if the server learns to serve it.
+        #: ``{name: rdata}``: the one HTTPS record (type 65) this server answers for a name, NOERROR, whether or not the name is in
+        #: ``names``; every other query is answered as ``answer_for`` does. Can be changed while the server runs.
+        self.https_records: Dict[str, bytes] = {}
+        #: The names for which this server answered a type 65 (HTTPS) query WITH DATA. It does so only for a name in
+        #: ``https_records`` (empty by default): the retail Firefox reads h3 at its first visit when the DNS answer carries that
+        #: record, so a test that expects h2 first (the h3 e2e) asserts that this stays empty, which holds as long as its
+        #: FakeDoh has no ``https_records``, and says so if the server learns to serve one by another way.
         self.https_served: List[str] = []
         #: Every TLS connection served: (via, negotiated protocol).
         self.connections: List[Tuple[str, str]] = []
@@ -377,10 +399,10 @@ class FakeDoh:
         return self.delay_s
 
     def _record(self, record: Optional[Tuple[str, int, str, str]], received: float) -> None:
-        """Log that an answer is being sent now (``received`` is the monotonic time its query arrived)."""
+        """Log that an answer is being sent now (``received`` is the time its query arrived on ``time.perf_counter``)."""
         if record is not None:
             with self._lock:
-                self.answers.append(DohAnswer(*record, time.monotonic() - received))
+                self.answers.append(DohAnswer(*record, time.perf_counter() - received))
 
     def _answer(self, via: str, method: str, target: str, content_type: str, body: bytes) -> _Reply:
         """What to send for one HTTP request, recording the DNS query it carries."""
@@ -414,6 +436,7 @@ class FakeDoh:
             self.queries.append(DohQuery(query.name, query.qtype, via))
             self.question_connections.append((query.name, query.qtype, getattr(self._local, "connection", None)))
             names = dict(self.names)
+            https_rdata = self.https_records.get(query.name) if query.qtype == QTYPE_HTTPS else None
             kind = self.fail_first.get(query.name)
             if kind is not None and (query.name, query.qtype) in self._failed:
                 kind = None
@@ -427,7 +450,10 @@ class FakeDoh:
             return _Reply(503, b"", "text/plain", delay, False, record)
         if kind == "servfail":
             return _Reply(200, build_response(query, RCODE_SERVFAIL), "application/dns-message", delay, False, record)
-        message = answer_for(names, query)
+        if https_rdata is not None:
+            message = build_response(query, RCODE_OK, ((QTYPE_HTTPS, https_rdata),))
+        else:
+            message = answer_for(names, query)
         if query.qtype == QTYPE_HTTPS and struct.unpack("!H", message[6:8])[0] > 0:
             with self._lock:
                 self.https_served.append(query.name)
@@ -455,7 +481,7 @@ class FakeDoh:
                     return
                 buffer += chunk
             body, buffer = buffer[:length], buffer[length:]
-            received = time.monotonic()
+            received = time.perf_counter()
             reply = self._answer(via, method, target, headers.get("content-type", ""), body)
             if reply.delay:
                 time.sleep(reply.delay)
@@ -476,12 +502,12 @@ class FakeDoh:
         connection.initiate_connection()
         tls.sendall(connection.data_to_send())
         streams: Dict[int, dict] = {}
-        #: Answers being held back: (due monotonic time, stream id, reply, monotonic time the query arrived). One thread
+        #: Answers being held back: (due time, stream id, reply, time the query arrived, all on ``time.perf_counter``). One thread
         #: reads, holds and writes, so the TLS socket never has a reader and a writer at once, and the answers of one
         #: connection are held independently of each other (the A and the AAAA of a lookup both wait ``delay``).
         held: List[Tuple[float, int, _Reply, float]] = []
         tls.settimeout(0.05)
-        last_activity = time.monotonic()
+        last_activity = time.perf_counter()
 
         def send(stream_id: int, reply: _Reply, received: float) -> None:
             self._record(reply.record, received)
@@ -497,7 +523,7 @@ class FakeDoh:
                 pass
 
         while True:
-            now = time.monotonic()
+            now = time.perf_counter()
             for item in [h for h in held if h[0] <= now]:
                 held.remove(item)
                 send(item[1], item[2], item[3])
@@ -507,12 +533,12 @@ class FakeDoh:
             try:
                 data = tls.recv(65536)
             except (socket.timeout, ssl.SSLWantReadError):
-                if not held and time.monotonic() - last_activity > 60:
+                if not held and time.perf_counter() - last_activity > 60:
                     return
                 continue
             if not data:
                 return
-            last_activity = time.monotonic()
+            last_activity = time.perf_counter()
             for event in connection.receive_data(data):
                 if isinstance(event, h2.events.RequestReceived):
                     streams[event.stream_id] = {"headers": dict(event.headers), "body": b""}
@@ -522,7 +548,7 @@ class FakeDoh:
                 elif isinstance(event, h2.events.StreamEnded):
                     request = streams.pop(event.stream_id)
                     headers = request["headers"]
-                    received = time.monotonic()
+                    received = time.perf_counter()
                     reply = self._answer(
                         via, headers.get(":method", ""), headers.get(":path", ""),
                         headers.get("content-type", ""), request["body"])

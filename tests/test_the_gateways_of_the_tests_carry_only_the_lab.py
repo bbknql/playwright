@@ -39,12 +39,13 @@ import time
 import pytest
 
 import _socks_servers as servers
+from _ipv6_documentation import V6_NOT_THE_LAB
 from _socks_servers import Socks5TcpOnly, coherent, is_lab_destination
 
 pytestmark = pytest.mark.unit
 
 PUBLIC_V4 = "8.8.8.8"
-PUBLIC_V6 = "2606:4700:4700::1111"
+PUBLIC_V6 = V6_NOT_THE_LAB   # an IPv6 destination the lab refuses: of 3fff::/20, and not of ``_socks_servers.LAB_NETWORKS`` nor an echo of the core
 NAME = "detectportal.firefox.com"
 
 #: Address types of a SOCKS5 request (RFC 1928).
@@ -151,6 +152,17 @@ def test_these_are_not_the_labs(host):
     assert not is_lab_destination(host), host
 
 
+def test_the_ipv6_destination_the_tests_refuse_is_a_documentation_address_and_not_the_labs():
+    """``PUBLIC_V6`` names no service that exists (RFC 9637) and is none of the lab's: a gateway refuses it for that and for no other reason."""
+    import ipaddress
+
+    address = ipaddress.ip_address(PUBLIC_V6)
+    assert address in ipaddress.ip_network("3fff::/20"), "%s is not of 3fff::/20, the documentation range of IPv6 the tests use" % PUBLIC_V6
+    assert not any(address in network for network in servers.LAB_NETWORKS), "%s is of the networks of the lab, so the gateway would carry it" % PUBLIC_V6
+    assert not is_lab_destination(PUBLIC_V6)
+    assert is_lab_destination("2001:db8::1"), "the control: a documentation address that IS the lab's is carried"
+
+
 def test_an_address_of_an_interface_of_this_host_is_the_labs_and_no_other_private_one(monkeypatch):
     monkeypatch.setattr(servers, "_own_addresses", lambda: {"10.9.8.7", "fd00::7"})
     assert is_lab_destination("10.9.8.7") and is_lab_destination("fd00::7") and is_lab_destination("::ffff:10.9.8.7")
@@ -194,7 +206,7 @@ def test_a_gateway_with_credentials_refuses_the_same_way():
 
 def test_a_gateway_that_leaves_from_its_exit_refuses_a_public_connect_too():
     """``Gateway(tcp_from_exit=True)``: the connection of the gateway would leave from ``exit_host``; to a public address it is never made."""
-    with servers.Gateway(udp="refuse", tcp_exit="203.0.113.7", udp_exit="203.0.113.7", exit_host="127.0.0.2", tcp_from_exit=True) as gateway:
+    with servers.Gateway(udp="refuse", tcp_exit=servers.EXIT, udp_exit=servers.EXIT, exit_host="127.0.0.2", tcp_from_exit=True) as gateway:
         opened = []
         gateway._open_upstream = lambda target: opened.append(target) or pytest.fail("the gateway opened a connection to %s" % (target,))
         s, code = _connect(gateway.port, PUBLIC_V4, 443, V4)
@@ -202,7 +214,7 @@ def test_a_gateway_that_leaves_from_its_exit_refuses_a_public_connect_too():
         assert code == 2 and opened == [] and gateway.guard.refused("tcp") == [(PUBLIC_V4, 443)]
     echo = _Echo()
     try:
-        with servers.Gateway(udp="refuse", tcp_exit="203.0.113.7", udp_exit="203.0.113.7", exit_host="127.0.0.2", tcp_from_exit=True) as gateway:
+        with servers.Gateway(udp="refuse", tcp_exit=servers.EXIT, udp_exit=servers.EXIT, exit_host="127.0.0.2", tcp_from_exit=True) as gateway:
             _the_echo_is_carried(gateway.port, echo.port)
             assert gateway.guard.records == []
     finally:
@@ -413,7 +425,8 @@ def test_the_record_is_written_when_the_gateway_is_closed_under_the_evidence_fol
     gateway.close()
     gateway.close()
     files = sorted((tmp_path / "invpw-evidence").rglob("*.json"))
-    assert len(files) == 1, files
+    assert sorted(f.name for f in files) == ["refused-destinations.json", "stun-bindings.json"], files   # one folder, once: the record and the STUN bindings next to it
+    files = [f for f in files if f.name == "refused-destinations.json"]
     assert files[0].parent.parent.name == "socks5-gateway" and files[0].name == "refused-destinations.json"
     written = json.loads(files[0].read_text(encoding="utf-8"))
     assert written["gateway"] == "socks5-gateway"

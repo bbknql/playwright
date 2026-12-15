@@ -97,6 +97,30 @@ def _channel_guids(value: Any, depth: int = 4):
             yield from _channel_guids(item, depth - 1)
 
 
+def _without_nulls(value: Any) -> Any:
+    """`value` with every object key whose value is None left out.
+
+    ⛔ A STOCK CLIENT REFUSES A NULL WHERE THIS PACKAGE'S OWN CLIENT DOES NOT.
+    Playwright's protocol has no null: a field it does not carry is ABSENT, and
+    the driver's own server never sends the key. A stock client validates an
+    optional channel with `tOptional(tChannel(...))`, which skips a missing key
+    and refuses a null ("parentFrame: expected channel Frame"): the frame's
+    `__create__` throws inside the client, its connection closes, and the call
+    it was making answers `Cannot find object to "__adopt__": page@N`; the same
+    null is why `elementHandle.contentFrame()` on a non-frame and `page.goBack()`
+    at the start of history answer "expected channel Frame/Response" there.
+    Playwright's own server builds those fields with `undefined`, which is this.
+    A null inside an array stays: JSON has no "absent" for an element, and this
+    server never builds one.
+    """
+    if isinstance(value, dict):
+        return {key: _without_nulls(item) for key, item in value.items()
+                if item is not None}
+    if isinstance(value, (list, tuple)):
+        return [_without_nulls(item) for item in value]
+    return value
+
+
 class RemoteClient:
     """One WebSocket connection."""
 
@@ -123,7 +147,7 @@ class RemoteClient:
 
     def post_message(self, message: Dict) -> None:
         try:
-            self.post(wire.dumps(message))
+            self.post(wire.dumps(_without_nulls(message)))
         except wire.WireError as problem:
             self.endpoint.wire_errors.append(problem)
             msg_id = message.get("id") if isinstance(message, dict) else None
@@ -484,7 +508,7 @@ class RemoteEndpoint:
         if method == "newPage" and "pageNumber" not in params:
             params["pageNumber"] = next(self._pages)
         if message.get("guid") == self.browser.guid:
-            for key, value in context_defaults_for(self.context_defaults, params.get("noDefaultViewport")).items():
+            for key, value in context_defaults_for(self.context_defaults, params.get("noDefaultViewport"), params.get("proxy")).items():
                 if self.context_options_override or key not in params:
                     params[key] = value
         return dict(message, params=params)
@@ -638,7 +662,8 @@ class RemoteServer:
     @property
     def exit_ip(self) -> Optional[str]:
         """The egress address measured at launch (through the proxy, if any)."""
-        return getattr(self._session, "_webrtc_egress_ip", None)
+        exit_ = getattr(self._session, "_exit", None)
+        return exit_.seen if exit_ is not None else None
 
     @property
     def host(self) -> str:
@@ -728,17 +753,14 @@ def _launch_params(session: Any, *, virtual_display: bool, headless: bool,
     hidden display, the prefs, the proxy, the session token and the env."""
     from invisible_core import configure_proxy, prepare_session_geo
     from invisible_core import make_virtual_display
+    from invisible_playwright import _session
     from invisible_playwright._engine import resolve_executable
     from invisible_core.process import SessionToken
 
     geo = prepare_session_geo(session._timezone, session._proxy,
                               session._locale_requested, seed=session.seed,
                               udp_stun_servers=session._udp_stun_servers)
-    session._timezone = geo.timezone
-    session._locale = geo.locale
-    session._webrtc_egress_ip = geo.egress_ip
-    session._geolocation = geo.geolocation_override()
-    session._udp_exit = geo.udp_exit
+    _session.apply_session_geo(session, geo)
     executable = resolve_executable(session._binary_path)
     # The engine is never told `-headless`: the browser always has a real window. `headless=True` puts that window on the hidden
     # display, by the one decision every entry point shares (`_resolve_headless`); `headless=False` keeps the window where the caller
@@ -830,8 +852,8 @@ def launch_server(host: str = DEFAULT_HOST, port: int = 0, *,
                         `context_options_override=True`.
     on_engine_closed    called, from another thread, when the engine dies
                         (not when `close()` ends it).
-    udp_stun_servers    where a SOCKS5 proxy's UDP exit is measured from: "ip:port" IPv4 literals, None for the
-                        two public defaults. Kept on the session, so the launch and every context proxy a client
+    udp_stun_servers    where a SOCKS5 proxy's UDP exit is measured from: "ip:port" for an IPv4 literal, "[ipv6]:port" for an
+                        IPv6 one, None for the defaults of the core (DEFAULT_STUN_SERVERS). Kept on the session, so the launch and every context proxy a client
                         later gives measure from the same list. Python only: nothing reaches the browser.
     The engine is the sealed one (`ensure_binary`, INVISIBLE_PLAYWRIGHT_ENGINE_DIR)
     and the launch FAILS if the version it reports is not the seal's.

@@ -71,6 +71,8 @@ def _bare_page(conn):
     page._screencast_lock = threading.Lock()
     page._screencast_starting = False
     page._screencast_early = None
+    page._screencast_stop_pending = False
+    page._screencast_changed = threading.Condition(page._screencast_lock)
     page.context = SimpleNamespace(browser=SimpleNamespace(conn=conn))
     return page, up
 
@@ -445,3 +447,30 @@ def test_a_dead_stream_is_described_with_the_engine_lines_and_the_clock():
     handler[0]({"data": b"x"})
     assert live.first_after_start() is not None
     assert live.describe().startswith("live: 1 frame(s), first frame +")
+
+
+def test_the_watched_lock_of_the_race_test_has_the_whole_protocol_of_a_lock():
+    """The race test of the screencast (test_screencast_ack_race.py) puts `_WatchedLock` where the page's lock is and builds
+    `threading.Condition` on it, as the server does on the real lock. Python 3.14's `Condition` reads `lock.locked` when it is built:
+    the double lacked it, so the race test failed on 3.14 before it measured anything (an AttributeError in its first lines). Every
+    name of a real lock is on the double, `locked` tells a held lock from a free one, and a Condition built on it waits and wakes.
+    Known-bad input: the double of 9691219c, which lacks `locked` and the old aliases (red on every Python, here by assertion)."""
+    from test_screencast_ack_race import _WatchedLock
+
+    real = threading.Lock()
+    names = sorted(n for n in dir(real) if not n.startswith("_") or n in ("__enter__", "__exit__"))
+    contended = threading.Event()
+    lock = _WatchedLock(contended)
+    missing = [n for n in names if not callable(getattr(lock, n, None))]
+    assert not missing, "the double of the lock lacks %s of the real lock's %s" % (missing, names)
+    assert lock.locked() is False
+    with lock:
+        assert lock.locked() is True
+        assert lock.acquire(False) is False and contended.is_set(), "a try on the held lock fails, and the double says it was waited for"
+    assert lock.locked() is False
+    changed = threading.Condition(lock)
+    with changed:
+        assert lock.locked() is True
+        assert changed.wait(0) is False, "nobody notified: a wait with no time gives the lock back, takes it again and says False"
+        changed.notify_all()
+    assert lock.locked() is False

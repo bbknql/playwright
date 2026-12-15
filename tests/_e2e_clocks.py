@@ -8,7 +8,8 @@ dangerous and not yet corrected are the ``debt`` of that file, which a script re
 
 THE RULES (a stable name each; ``CLASS`` is the letter of the audit of the e2e tests that the rule belongs to):
 
-* ``sleep`` (A): ``time.sleep``, ``asyncio.sleep`` (not ``sleep(0)``), ``.wait_for_timeout(``. A fixed pause and then a read judges the speed of the machine.
+* ``sleep`` (A): ``time.sleep``, ``asyncio.sleep`` (not ``sleep(0)``), ``.wait_for_timeout(``. A fixed pause and then a read judges the speed of the machine. This is the one rule that reads the
+  unit tests too (a test with no ``e2e`` marker, and a file with none): a fixed pause that decides a verdict is as red on a loaded runner in a unit run as in an e2e one.
 * ``js-timer`` (A): ``setTimeout(`` / ``setInterval(`` in a string of the test (a page of the test): when the verdict depends on when it fires, it judges the machine.
 * ``bound`` (B): ``assert <something that is a duration> < <an absolute limit>`` (``<=`` too): an upper bound on a time. An absolute limit is a number, a name in capitals,
   a variable NAMED a limit (``limit_s``, ``max_ms``), or anything an absolute slack is added to (``rtt_ms + 250``, ``control + 0.5``). A bound against a value measured in the
@@ -35,7 +36,7 @@ THE RULES (a stable name each; ``CLASS`` is the letter of the audit of the e2e t
 WHAT IS ACCEPTED WITHOUT A LIST, because it is recognised by its shape: a pause that is the step of a poll with a deadline (a ``while``/``for`` that compares with a clock
 or a deadline and ends with a ``return``, ``break`` or ``raise``); the body of ``pump``/``pause``/``wait_*``/``*_until``/``poll*``, a function handed by name to ``wait_until``/``watch``/``awatch``, and a lambda passed as the ``pump`` of
 those; a ``sleep`` in a method of a ``*Handler``/``*Server`` class (a test server that is slow on purpose); a ``sleep(0)``; a test that
-carries no ``e2e`` marker (it runs in the unit run, with fakes).
+carries no ``e2e`` marker, for every rule but ``sleep`` (it runs in the unit run, with fakes: a fixed pause in it is still a verdict that depends on the machine, so ``sleep`` reads the unit tests too, and the other rules do not).
 
 An occurrence is named by ``(file, scope, rule, nth)``: the file, the qualified name of the function or class that holds it (a module-level constant: ``<module>.NAME``), the rule,
 and its position among the occurrences of that rule in that scope. No line number, so moving code does not break the list.
@@ -299,7 +300,7 @@ class _Reader(ast.NodeVisitor):
         return "<module>." + self.assign if self.assign else "<module>"
 
     def add(self, rule: str, node: ast.AST, text: str = "", line: Optional[int] = None) -> None:
-        if self.exempt:
+        if self.exempt and rule != "sleep":                     # a unit test is read for its fixed pauses only
             return
         self.found.append((self.scope, rule, line or getattr(node, "lineno", 0), text))
 
@@ -713,13 +714,15 @@ def _lab_delays(tree: ast.Module) -> List[Tuple[str, int, str]]:
 
 
 def analyze(source: str, file: str, *, force: bool = False) -> List[Violation]:
-    """The occurrences of ``source`` (the content of ``tests/<file>``). A test file with no ``e2e`` marker is not read, unless ``force`` (the helpers always are)."""
+    """The occurrences of ``source`` (the content of ``tests/<file>``). A test file with no ``e2e`` marker is read for the rule ``sleep`` only (a fixed pause of a unit test), unless ``force`` (the helpers always are, for every rule)."""
     tree = ast.parse(source)
     e2e = _is_e2e_file(tree) or not file.startswith("test_") or force
-    if not e2e or file in SELF:
+    if file in SELF:
         return []
     reader = _Reader(file, tree, e2e)
-    if file.startswith("test_"):
+    if not e2e:
+        reader.found = [item for item in reader.found if item[1] == "sleep"]
+    elif file.startswith("test_"):
         reader.found.extend((scope, "lab-delay", line, text) for scope, line, text in _lab_delays(tree))
     reader.found.sort(key=lambda item: item[2])
     counts: Dict[Tuple[str, str], int] = {}
@@ -773,12 +776,43 @@ GATE_FILE = TESTS / "gates" / "e2e_clock_exceptions.json"
 #: * ``instrument``: a measuring or a test-server tool: the test of ``wait_for_timeout`` itself, the pause that lets a value settle before it is READ back, the teardown of a
 #:   test server's loop.
 #: * ``virtual-port``: a port number that is never bound: the gateway of the test answers for it by name.
+#: * ``protocol-port``: a port number that a protocol imposes and that no address with a port can change (DNS 53, which a resolv.conf and a name-resolution policy rule do not
+#:   name; HTTP 80 and HTTPS 443, which a http URL and an https URL with no port imply, an HTTPS record with no port too). It is bound only inside the network of the lab (a namespace on Linux, the address
+#:   of the lab adapter alone on Windows), so no worker and no other program holds it. The kind is exact: the rule must be ``port`` and the number must be in ``PROTOCOL_PORTS``
+#:   (``protocol_port_problems`` says where, what and how to correct).
 #: * ``post-publication``: the round after a publication (``tests/_post_publication.py``).
 #: * ``hang-detector``: the deadline of a wait for a thing that must happen (a timer, a step or a limit of 30 s or more that ends the wait of a condition), a limit as high as
 #:   the product's own timeout, or a wait with no clock whose end is an event of the test's own server; it ends a hang, it judges no speed.
 #: * ``cpu-budget``: a bound on the CPU seconds of a process (user + kernel), not on a time that passes: a machine that is slow or stops stretches the clock and not the CPU,
 #:   and the bound has a margin measured on the runner (it is not a structure, so the reason says the numbers).
-KINDS = ("negative-window", "stimulus", "instrument", "virtual-port", "post-publication", "hang-detector", "cpu-budget")
+KINDS = ("negative-window", "stimulus", "instrument", "virtual-port", "protocol-port", "post-publication", "hang-detector", "cpu-budget")
+
+#: The ports a protocol fixes, with where the protocol says so: the only numbers a ``protocol-port`` entry may carry.
+PROTOCOL_PORTS = {53: "DNS (RFC 1035 section 4.2)", 80: "HTTP (RFC 9110 section 4.2.1)", 443: "HTTPS (RFC 9110 section 4.2.2)"}
+
+
+def port_of(text: str) -> Optional[int]:
+    """The number of a constant that is written ``NAME = 53`` (the text of a ``port`` occurrence); ``None`` for any other shape (a bind call, a keyword, a dict)."""
+    found = re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]* = (\d+)", text.strip())
+    return int(found.group(1)) if found else None
+
+
+def protocol_port_problems(document: Dict[str, object], found: Iterable[Violation]) -> List[str]:
+    """Why a ``protocol-port`` entry is not one: it is on another rule, or its occurrence is not a port a protocol fixes. One line each: where, what, how to correct."""
+    texts = {v.key: v.text for v in found}
+    out: List[str] = []
+    for item in document["entries"]:  # type: ignore[union-attr]
+        if item.get("kind") != "protocol-port":
+            continue
+        where = "%s %s %s #%s" % (item["file"], item["scope"], item["rule"], item["nth"])
+        if item["rule"] != "port":
+            out.append("%s: kind protocol-port is only for the rule port, and this one is rule %s: give it the kind that says why this %s is deliberate" % (where, item["rule"], item["rule"]))
+            continue
+        number = port_of(texts.get(key_of(item), ""))
+        if number not in PROTOCOL_PORTS:
+            out.append("%s: the port %s (%r) is not one a protocol fixes (%s): bind port 0 and read the port back, or give the entry the kind that is true of it"
+                       % (where, number, texts.get(key_of(item), ""), ", ".join(str(n) for n in sorted(PROTOCOL_PORTS))))
+    return out
 
 #: What a ``debt`` item says, by rule: why the occurrence can be red for a reason that is nobody's fault, and what replaces it.
 DEBT_REASON = {
