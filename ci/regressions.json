@@ -768,5 +768,16 @@
   "fix": "oss-invisible/playwright@d4964b85339341754f63f063bfe338e6e7927b4c",
   "pr": "oss-invisible/playwright#688",
   "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_an_aaaa_behind_an_a_is_answered_while_the_log_of_the_a_is_still_being_written",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the zone server of the dual-stack lab wrote the record of a query, flushed under a lock, before it built the answer, on the one thread that serves a socket, so an AAAA right behind an A waited for the disk write of the A: in e2e run 49696010865 (Windows, dualstack part 2) the retail reference's AAAA came back 28 ms after its A, past the Happy Eyeballs delay, the retail went IPv4 and three proxy cells were red with tcp.h3hint ours=ok/6 retail=ok/4",
+  "fix": "oss-invisible/playwright@a940c5e8a293c6fa58f9666d109c8c6cb26e4c0f",
+  "pr": "oss-invisible/playwright#688",
+  "added": "2026-12-16"
  }
 ]
