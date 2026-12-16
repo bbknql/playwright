@@ -48,6 +48,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from unittest import mock
 
 import _dualstack_cells as cells
+import _dualstack_heorder as heorder
 import _dualstack_lab as lab
 import _dualstack_proxies as proxies
 import _dualstack_services as services
@@ -166,12 +167,16 @@ class Reference:
     road: Optional[Road] = None
     prefs: Tuple[Tuple[str, Any], ...] = ()
     executor: str = EXECUTOR_CELLS
+    #: The type of answer the network of the run holds back for the names that have both families (``_dualstack_latency``): ``A`` is the network of the lab, ``AAAA`` its twin.
+    held: str = heorder.HELD_A
 
     @property
     def id(self) -> str:
         parts = [self.net] + ([self.road.name] if self.road is not None else []) + [self.workload]
         if self.prefs:
             parts.append(",".join("%s=%s" % pair for pair in self.prefs))
+        if self.held != heorder.HELD_A:
+            parts.append("held=%s" % self.held)
         return "/".join(parts)
 
 
@@ -206,6 +211,8 @@ class Cell:
     #: On Windows, a cell that sets this is launched with ``udp_stun_servers`` naming the lab's STUN over IPv4 and over IPv6, so that the engine observes the IPv6 of the exit; the retail browser is given nothing. On Linux every cell is (``build_case``).
     #: Today no cell that runs on Windows sets it: e1-permission is Linux only (``windows_key``) and e1e-permission-no-udp has a reference on the network that filters UDP, which Windows does not make.
     exit_stun: bool = False
+    #: The type of answer the network of the cell holds back (``Reference.held``): its references are given the same network.
+    held: str = heorder.HELD_A
 
     @property
     def references(self) -> Tuple[Reference, ...]:
@@ -251,6 +258,8 @@ class RunData:
     stun_log: List[Dict[str, Any]] = field(default_factory=list)
     proxy_log: List[Dict[str, Any]] = field(default_factory=list)
     extra: Dict[str, Any] = field(default_factory=dict)
+    #: The files of the Firefox log the run was observed by (``he_control``): None for a run that was not observed (nothing is judged), an empty list for one that was and left none.
+    mozlog: Optional[List[Path]] = None
 
 
 @dataclass
@@ -1822,6 +1831,40 @@ def zone_reader(mmdb: Path) -> Callable[[str], Optional[str]]:
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- one cell
 
+#: The destinations whose name has both families and decides its first connection by Happy Eyeballs: the ones the control column reads (``he.control``).
+HE_DESTINATIONS = ("dual", cells.HINT_DESTINATION)
+
+
+def he_hosts(workload: str) -> List[str]:
+    """The names of ``HE_DESTINATIONS`` that ``workload`` reads, as the lab's DNS knows them."""
+    return [destination_host(d) for d in reads_of(workload) if d in HE_DESTINATIONS]
+
+
+def observed_by_the_control(executor: str, road: Optional[Road], workload: str) -> bool:
+    """Whether a run is observed by ``he.control``: its browser resolves the names itself (no road, the executor of the cells) and it reads a name of ``HE_DESTINATIONS``."""
+    return executor == EXECUTOR_CELLS and road is None and bool(he_hosts(workload))
+
+
+def he_control(cell: Cell, ours: RunData, family_run: Optional[RunData]) -> Tuple[List[str], Dict[str, str], Dict[str, str]]:
+    """``(problems, readings of ours, readings of retail)`` of the control column of a cell: each direct run that was observed (``RunData.mozlog``) is judged by ``_dualstack_heorder.control`` with the network of its
+    own (``Cell.held`` for ours, ``Reference.held`` for retail). ``he.control`` reads ``ok``, ``not observed`` (a run that is not direct, or was not logged) or the number of problems, which are listed in ``problems``."""
+    problems: List[str] = []
+    readings: Tuple[Dict[str, str], Dict[str, str]] = ({}, {})
+    if cell.executor != EXECUTOR_CELLS:
+        return problems, readings[0], readings[1]
+    hosts = he_hosts(cell.workload)
+    sides = (("ours", ours, cell.road, cell.held, readings[0]), ("retail", family_run, cell.ref_family.road if cell.ref_family is not None else None,
+                                                                 cell.ref_family.held if cell.ref_family is not None else heorder.HELD_A, readings[1]))
+    for side, run, road, held, reading in sides:
+        if run is None or run.mozlog is None or road is not None or not hosts:
+            continue
+        found = heorder.control(side, held, hosts, run.dns_log, run.mozlog)
+        reading["he.control"] = "ok" if not found else "red (%d)" % len(found)
+        problems += ["he.control %s" % p for p in found]
+    return problems, readings[0], readings[1]
+
+
+
 def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports: Ports, zone_of: Callable[[str], Optional[str]], skip: Sequence[str] = (),
                echo_names: Optional[Sequence[str]] = None) -> CellResult:
     """The differences of ``cell`` against its references (``references`` maps a ``Reference.id`` to its run), and what is wrong with the references themselves."""
@@ -1883,6 +1926,10 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     result.reference_problems += ["the retail reading %s was not measured" % column for column in broken]
     result.readings_ours = dict(mine)
     result.readings_retail = {**{k: v for k, v in udp_ref.items() if slot_of(k.split("/")[-1]) == UDP}, **{k: v for k, v in family_ref.items() if slot_of(k.split("/")[-1]) in (FAMILY, RESOLVER)}}
+    problems, he_ours, he_retail = he_control(cell, ours, family_run)      # the network each browser was given (the control of ``tcp.<dest>``), shown and never compared
+    result.reference_problems += problems
+    result.readings_ours.update(he_ours)
+    result.readings_retail.update(he_retail)
     if cell.executor != EXECUTOR_CONTEXT:      # reported, never compared: the protocol of the first visit to a destination that has an HTTPS record, and where the HTTPS column is not judged, why
         for dest in (d for d in reads_of(cell.workload) if d in HTTPS_DESTINATIONS):
             result.readings_ours["protocol." + dest] = first_protocol(ours.record, dest)

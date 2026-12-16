@@ -33,6 +33,7 @@ import psutil
 import pytest
 
 import _dualstack_cells as cells
+import _dualstack_heorder as heorder
 import _dualstack_lab as lab
 import _dualstack_matrix as matrix
 import _dualstack_mozlog as mozlog
@@ -268,9 +269,10 @@ def _command(executor: str, side: str, case: Path, out: Path, world: World) -> L
     return [sys.executable, str(MATRIX_SCRIPT), matrix.EXECUTOR_CONTEXT, "--case", str(case), "--out", str(out)]
 
 
-def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Sequence[matrix.Road], watch: bool) -> matrix.RunData:
+def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Sequence[matrix.Road], watch: bool, observed: bool = False) -> matrix.RunData:
     """One run, in the network ``net``: the executor as a child process (closed with its tree at the deadline), its record, the declaration its browser carried, and the slices of the servers' records
-    written during it. Never raises: a run that produced nothing is a record that says so."""
+    written during it. ``observed`` (``matrix.observed_by_the_control``): the run's Firefox log is the one of the control column, and the files it left are in ``RunData.mozlog``. Never raises: a run that produced nothing is
+    a record that says so."""
     folder = world.work / "runs"
     folder.mkdir(parents=True, exist_ok=True)
     given = os.environ.get(matrix.REPORT_VARIABLE)
@@ -285,9 +287,9 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     marks = world.marks()
     env = {k: v for k, v in os.environ.items() if k != cells.core_environment.WEBRTC_NETWORK}
     log_folder = world.work / "mozlog"
-    if mozlog.selected(run_id):
+    if mozlog.selected(run_id) or observed:
         log_folder.mkdir(parents=True, exist_ok=True)
-        env.update(mozlog.environment(run_id, log_folder))
+        env.update(mozlog.environment(run_id, log_folder, observed))
     argv = world.prefix(net) + _command(executor, side, case_file, out_file, world)
     value: Optional[str] = None
     why = ""
@@ -305,8 +307,8 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
         finally:
             if watcher is not None:
                 value = watcher.stop()
-    if mozlog.selected(run_id):
-        world.mozlogs[run_id] = mozlog.compress(run_id, log_folder)
+    if mozlog.selected(run_id) or observed:
+        world.mozlogs[run_id] = mozlog.compress(run_id, log_folder, only="" if mozlog.selected(run_id) else heorder.LOG_MARK)
     wrote = out_file.is_file()
     if wrote:
         record = json.loads(out_file.read_text(encoding="utf-8"))
@@ -322,7 +324,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
         proxy_records += [r for r in world.since(marks, path) if r.get("proxy") in names]
     data = matrix.RunData(record=record, declared=value, site_log=[r for r in site if r.get("service") in ("site", "hint", "plain", "plain-page")], echo_log=[r for r in site if r.get("service") == "echo"],
                           doh_log=[r for r in site if r.get("service") == "doh"], stun_log=[r for r in site if r.get("service") == "stun"], dns_log=world.since(marks, world.dns_log) if world.dns_log is not None else [],
-                          proxy_log=proxy_records, extra=dict(record.get("extra") or {}))
+                          proxy_log=proxy_records, extra=dict(record.get("extra") or {}), mozlog=list(world.mozlogs.get(run_id, [])) if observed else None)
     if why or not wrote or process.returncode or not (record.get("launch") or {}).get("ok") or record.get("errors"):
         _keep_servers(servers_file, data)      # a run that failed or was cut: the slices of the servers' records are kept with its record, in the folder the workflows upload
     return data
@@ -369,12 +371,14 @@ def run_matrix(world: World, part: Tuple[int, int]) -> Measured:
     for ref in wanted:
         executor = ref.executor
         roads = [ref.road] if ref.road is not None else []
-        references[ref.id] = execute(world, _run_name("retail-" + ref.id), executor, "retail", matrix.build_reference_case(ref, world.ports, str(world.ca_bundle), str(world.services_log)), _net(world, ref.net), roads, watch=False)
+        references[ref.id] = execute(world, _run_name("retail-" + ref.id), executor, "retail", matrix.build_reference_case(ref, world.ports, str(world.ca_bundle), str(world.services_log)), _net(world, ref.net), roads, watch=False,
+                                    observed=matrix.observed_by_the_control(executor, ref.road, ref.workload))
     ours: Dict[str, matrix.RunData] = {}
     for cell in selected:
         roads = ([cell.road] if cell.road is not None else []) + [c.road for c in cell.contexts]
         case = matrix.build_case(cell, world.ports, str(world.ca_bundle), str(world.geoip), str(world.services_log), platform=world.platform)
-        ours[cell.id] = execute(world, _run_name("ours-" + cell.id), cell.executor, cell.side, case, _net(world, cell.net), roads, watch=True)
+        ours[cell.id] = execute(world, _run_name("ours-" + cell.id), cell.executor, cell.side, case, _net(world, cell.net), roads, watch=True,
+                                observed=matrix.observed_by_the_control(cell.executor, cell.road, cell.workload))
     diagnoses: Dict[str, Tuple[matrix.RunData, matrix.RunData]] = {}
     for diagnosis in matrix.PROXY_DIAGNOSES if plan.diagnostics else ():      # made once, by the part of the division that has them
         theirs = execute(world, _run_name("retail-" + diagnosis.id), matrix.EXECUTOR_CELLS, "retail", matrix.build_reference_case(diagnosis.reference, world.ports, str(world.ca_bundle)),

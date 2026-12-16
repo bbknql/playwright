@@ -20,6 +20,8 @@ import shutil
 from pathlib import Path
 from typing import Dict, FrozenSet, List
 
+import _dualstack_heorder as heorder
+
 #: The modules of the log and its two options (``sync``: written as they happen, ``timestamp``: a time on each line).
 MOZ_LOG = "timestamp,sync,nsHttp:5,nsHostResolver:5,TRR:5"
 #: The modules of the log of the retail browser of ``proxy-socks4-v6`` (see the docstring of the module).
@@ -48,22 +50,29 @@ def file_stem(run_id: str) -> str:
     return LOG_PREFIX + run_id + "."
 
 
-def environment(run_id: str, folder: Path) -> Dict[str, str]:
-    """The variables that give a run its log (its own modules, ``RUN_MODULES``): nothing for a run that is not selected."""
-    if not selected(run_id):
+def environment(run_id: str, folder: Path, observed: bool = False) -> Dict[str, str]:
+    """The variables that give a run its log: its own modules (``RUN_MODULES``) for a run that is selected, those of the control (``heorder.MOZ_LOG``) for an observed run that is not (``observed``: the browser
+    resolves the names itself, see ``_dualstack_matrix.observed_by_the_control``), nothing for any other."""
+    if not selected(run_id) and not observed:
         return {}
-    return {"MOZ_LOG": RUN_MODULES[run_id], "MOZ_LOG_FILE": str(Path(folder) / (file_stem(run_id) + "%PID" + LOG_SUFFIX))}
+    modules = RUN_MODULES[run_id] if selected(run_id) else heorder.MOZ_LOG
+    return {"MOZ_LOG": modules, "MOZ_LOG_FILE": str(Path(folder) / (file_stem(run_id) + "%PID" + LOG_SUFFIX))}
 
 
-def compress(run_id: str, folder: Path) -> List[Path]:
-    """Each file the browser wrote for ``run_id`` in ``folder`` compressed to ``<file>.gz`` (the original removed); the compressed files, sorted. An empty list is a run with no file."""
+def compress(run_id: str, folder: Path, only: str = "") -> List[Path]:
+    """Each file the browser wrote for ``run_id`` in ``folder`` compressed to ``<file>.gz`` (the original removed); the compressed files, sorted. An empty list is a run with no file. With ``only``, the
+    compressed file keeps the lines that hold that text and no other (the log of an observed run is cut to the lines of Happy Eyeballs: the control reads those, and the artifact stays small)."""
     out: List[Path] = []
     for path in sorted(Path(folder).glob(file_stem(run_id) + "*")):
         if path.suffix == ".gz" or not path.is_file():
             continue
         target = path.with_name(path.name + ".gz")
         with open(path, "rb") as source, gzip.open(target, "wb") as sink:
-            shutil.copyfileobj(source, sink)
+            if only:
+                needle = only.encode("utf-8")
+                sink.writelines(line for line in source if needle in line)
+            else:
+                shutil.copyfileobj(source, sink)
         path.unlink()
         out.append(target)
     return out

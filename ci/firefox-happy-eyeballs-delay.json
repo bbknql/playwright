@@ -1,0 +1,13 @@
+{
+  "about": "The resolution delay of Happy Eyeballs of Firefox 159, read from its list of preferences by scripts/extract_happy_eyeballs_delay.py; tests/_dualstack_latency.py holds an answer of the lab for a multiple of it. Never edited by hand.",
+  "pref": "network.http.happy_eyeballs_resolution_delay",
+  "source": {
+    "commit": "9a2dc53c369c7ae5172018b35988e1d2ffeff402",
+    "file": "modules/libpref/init/StaticPrefList.yaml",
+    "line": 17354,
+    "sha256": "d52399cc74e28bb91ec40cc83b57834ce6127452635a8d2a3e3e60a7af2fe330",
+    "tag": "FIREFOX_159_0_RELEASE"
+  },
+  "type": "RelaxedAtomicUint32",
+  "value_ms": 25
+}
