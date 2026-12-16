@@ -138,16 +138,35 @@ LAB_RETAIL_DIFFERENCES = {
 #: captive portal service true for the desktop browser (browser/app/profile/firefox.js:1492). The connectivity check decides whether a channel asks the HTTPS record of its origin (netwerk/protocol/http/nsHttpChannel.cpp:1062-1069).
 #: The profile of the lab reads them from the running browser: a browser on which the recommended prefs were applied has both false.
 LAB_RETAIL_DEFAULTS = {"network.captive-portal-service.enabled": True, "network.connectivity-service.enabled": True}
-#: Chrome script of the control of the profile (``arguments[0]``: the names to read): for each name its value on the branch the browser reads (None where the pref does not exist) and whether the user branch holds it, and
-#: whether Marionette applied its recommended prefs (the pref it sets for that, RecommendedPreferences.sys.mjs:395).
+#: Chrome script of the control of the profile (asynchronous: ``arguments[0]`` is the list of names to read, the last argument is the callback of ``WebDriver:ExecuteAsyncScript``): for each name its value on the branch the
+#: browser reads (None where the pref does not exist) and whether the user branch holds it, whether Marionette applied its recommended prefs (the pref it sets for that, RecommendedPreferences.sys.mjs:395), and the
+#: ``installation`` of the browser: where Firefox keeps a setting per installation (Windows) the value is NOT a pref, so the probe reads each of ``UpdateUtils.PER_INSTALLATION_PREFS`` the way Firefox reads it
+#: (``readUpdateConfigSetting``) and whether the file of the installation (``getConfigFilePath``) holds the key; ``supported`` is ``UpdateUtils.PER_INSTALLATION_PREFS_SUPPORTED``.
 PROFILE_PROBE_JS = """
-const prefs = Services.prefs, out = {values: {}, user: {}, applied: prefs.getBoolPref("remote.prefs.recommended.applied", false)};
-for (const name of arguments[0]) {
-  const type = prefs.getPrefType(name);
-  out.values[name] = type == prefs.PREF_STRING ? prefs.getStringPref(name) : type == prefs.PREF_INT ? prefs.getIntPref(name) : type == prefs.PREF_BOOL ? prefs.getBoolPref(name) : null;
-  out.user[name] = prefs.prefHasUserValue(name);
-}
-return JSON.stringify(out);
+const done = arguments[arguments.length - 1];
+(async () => {
+  const prefs = Services.prefs, out = {values: {}, user: {}, applied: prefs.getBoolPref("remote.prefs.recommended.applied", false)};
+  for (const name of arguments[0]) {
+    const type = prefs.getPrefType(name);
+    out.values[name] = type == prefs.PREF_STRING ? prefs.getStringPref(name) : type == prefs.PREF_INT ? prefs.getIntPref(name) : type == prefs.PREF_BOOL ? prefs.getBoolPref(name) : null;
+    out.user[name] = prefs.prefHasUserValue(name);
+  }
+  const {UpdateUtils} = ChromeUtils.importESModule("resource://gre/modules/UpdateUtils.sys.mjs");
+  out.installation = {supported: !!UpdateUtils.PER_INSTALLATION_PREFS_SUPPORTED, values: {}, in_file: {}};
+  for (const name of Object.keys(UpdateUtils.PER_INSTALLATION_PREFS)) {
+    out.installation.values[name] = await UpdateUtils.readUpdateConfigSetting(name);
+  }
+  let config = {};
+  try {
+    config = await IOUtils.readJSON(UpdateUtils.getConfigFilePath());
+  } catch (failure) {
+    config = {};
+  }
+  for (const name of Object.keys(out.installation.values)) {
+    out.installation.in_file[name] = config != null && typeof config == "object" && name in config;
+  }
+  return JSON.stringify(out);
+})().then(done, (failure) => done(JSON.stringify({error: String(failure)})));
 """
 
 
@@ -157,14 +176,26 @@ MARIONETTE_WRITES = ("marionette.port",)
 
 def retail_profile_problems(report: Dict[str, Any], prefs: Dict[str, Any]) -> List[str]:
     """What is wrong with the profile of the running retail browser (``report`` is what ``PROFILE_PROBE_JS`` read) against what its ``user.js`` was given (``prefs``) and ``LAB_RETAIL_DEFAULTS``: Marionette applied its
-    recommended prefs, a pref of ``user.js`` is not in effect on the user branch with its value, or a default of a user's Firefox is not the one it has."""
+    recommended prefs, a pref of ``user.js`` is not in effect on the user branch with its value, or a default of a user's Firefox is not the one it has.
+
+    ``app.update.auto`` (and the other settings of ``UpdateUtils.PER_INSTALLATION_PREFS``) is read as Firefox reads it. On Windows Firefox keeps it per installation, in the ``update-config.json`` of the update folder
+    (toolkit/modules/UpdateUtils.sys.mjs:14 ``PER_INSTALLATION_PREFS_PLATFORMS = ["win"]``; :176 ``getAppUpdateAutoEnabled`` is ``readUpdateConfigSetting``; :305 ``readUpdateConfigSetting`` reads the policy, then the
+    file on the platforms that keep it per installation and the pref on the others; :572-576 ``app.update.auto`` is migrated, default true; :686-694 ``onMigrationSuccessful`` clears the user pref; :856-880 ``readUpdateConfig``
+    migrates the user pref into the file at the first read; browser/app/profile/firefox.js:152-154 the pref has no default on Windows): the pref is then None and not on the user branch, and what the profile gave it is the value
+    of the installation, kept by the file. Where the report says the platform keeps the setting per installation (``installation.supported``), the value compared is the installation's and "kept" is "in the file of the
+    installation"; on any other platform, and for any other name, it is the pref and the user branch as before."""
     found: List[str] = []
+    installation = report.get("installation") or {}
+    per_installation = (installation.get("values") or {}) if installation.get("supported") else {}
     if report.get("applied"):
         found.append("Marionette applied its recommended prefs (remote.prefs.recommended.applied is true): the browser is not the one a user runs")
     for name, value in sorted(prefs.items()):
         if name in MARIONETTE_WRITES:      # Marionette writes the port it listens on into the pref (0 in ``user.js`` asks for a free one): only that the user branch holds it is read
             if not report["user"].get(name):
                 found.append("%s is not on the user branch" % name)
+        elif name in per_installation:      # the value of the installation, kept by its file: the user.js value migrated there and the user pref was cleared
+            if per_installation[name] != value or not (installation.get("in_file") or {}).get(name):
+                found.append("%s is %r on the installation (kept by the file of the installation: %s), not the %r of the profile" % (name, per_installation[name], bool((installation.get("in_file") or {}).get(name)), value))
         elif report["values"].get(name) != value or not report["user"].get(name):
             found.append("%s is %r (user branch: %s), not the %r of the profile" % (name, report["values"].get(name), report["user"].get(name), value))
     for name, value in sorted(LAB_RETAIL_DEFAULTS.items()):
@@ -700,7 +731,9 @@ class CellRetailSession(retail.RetailSession):
         """``retail_profile_problems`` of the running browser: its profile read from chrome, against what this session gave it."""
         prefs = self.profile_prefs()
         names = sorted(set(prefs) | set(LAB_RETAIL_DEFAULTS))
-        report = json.loads(self.call("chrome", "WebDriver:ExecuteScript", {"script": PROFILE_PROBE_JS, "args": [names]})["value"])
+        report = json.loads(self.call("chrome", "WebDriver:ExecuteAsyncScript", {"script": PROFILE_PROBE_JS, "args": [names]})["value"])
+        if report.get("error"):
+            raise RuntimeError("the control of the profile could not read the browser: %s" % report["error"])
         return retail_profile_problems(report, prefs)
 
     def trust_roots(self, bundle: str) -> None:
@@ -734,14 +767,16 @@ NIMBUS_UPDATE_SECONDS = 300.0
 UPDATE_DONE_JS = "return Services.prefs.getIntPref(arguments[0], 0);"
 
 
-def prepare_nimbus_model(executable: str, model: Path, trust_model: Path, prefs: Optional[Dict[str, Any]] = None, seconds: float = NIMBUS_UPDATE_SECONDS) -> Dict[str, List[str]]:
+def prepare_nimbus_model(executable: str, model: Path, trust_model: Path, prefs: Optional[Dict[str, Any]] = None, seconds: float = NIMBUS_UPDATE_SECONDS,
+                         diagnostics: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
     """The model of a retail profile that comes back: the browser is started on a new profile that trusts the CA of the lab (``trust_model``: the directory ``prepare_trust_model`` made, in the profile before the
     start), with NO pref and NO variable that points it at another server of Remote Settings: it asks the production names, which the lab's DNS answers with the lab's address and the Mozilla of the lab
     (``_dualstack_mozilla``) answers with the record that is pinned. An override of ``services.settings.server`` would make ``Utils.LOAD_DUMPS`` false (services/settings/Utils.sys.mjs:151-155) and the browser
     would no longer be the retail one. It waits for the end of the first update of Nimbus (the pref ``UPDATE_DONE_PREF`` that the loader sets when it has gone through every recipe, read from chrome: an event, never a
     time), ends cleanly (``RetailSession.quit``) and its profile is copied into ``model`` without the files of its process; the preferences its ``user.js`` held are then taken out of the model's ``prefs.js``
     (``_dualstack_nimbus.strip_prefs``). Returns the active enrollments of the two stores. The lab must be up (its DNS and its Mozilla) while this runs.
-    A browser that does not get to the end of the update in ``seconds``, or a model with no enrollment or with two stores that disagree, is a ``RuntimeError``."""
+    A browser that does not get to the end of the update in ``seconds``, or a model with no enrollment or with two stores that disagree, is a ``RuntimeError``. ``diagnostics`` is filled as it goes, whatever the end
+    (data for a report, it decides nothing): ``wait_ended_after_s``, the seconds the wait for the end of the update lasted."""
     if not Path(trust_model).is_dir():
         raise ValueError("prepare_nimbus_model needs the profile files that trust the CA of the lab: %s is not a directory" % trust_model)
     session = CellRetailSession(executable, dict(prefs or {}), {}, trust_model=Path(trust_model))
@@ -751,7 +786,11 @@ def prepare_nimbus_model(executable: str, model: Path, trust_model: Path, prefs:
             value = session.call("chrome", "WebDriver:ExecuteScript", {"script": UPDATE_DONE_JS, "args": [nimbus.UPDATE_DONE_PREF]}).get("value")
             return bool(value)
 
-        if not wait_until(updated, seconds, lambda: time.sleep(0.5)):
+        waited = time.monotonic()
+        ended = wait_until(updated, seconds, lambda: time.sleep(0.5))
+        if diagnostics is not None:
+            diagnostics["wait_ended_after_s"] = round(time.monotonic() - waited, 3)
+        if not ended:
             raise RuntimeError("Nimbus did not end its first update (%s is not set) in %.0f s: the Mozilla of the lab was not reached, or its record was refused" % (nimbus.UPDATE_DONE_PREF, seconds))
         code = session.quit()
         if code != 0:
@@ -824,13 +863,15 @@ def copy_trust_model(model: Path, profile: Path) -> Path:
     return profile
 
 
-def prepare_ours_model(case: Dict[str, Any], model: Path, trust_model: Path, seconds: float = NIMBUS_UPDATE_SECONDS) -> Dict[str, List[str]]:
+def prepare_ours_model(case: Dict[str, Any], model: Path, trust_model: Path, seconds: float = NIMBUS_UPDATE_SECONDS, diagnostics: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
     """The model of a profile of ours that comes back: ours is launched as ``open_ours`` launches it (``ours_session``: the seed and the options of the case) on a new profile made from ``trust_model`` (the files
     ``prepare_trust_model`` made, as ``trusting_profile`` makes it), with no pref and no variable that points it at another server of Remote Settings. Ours runs with ``-silent``: its first window, and so Nimbus, is born
     from the first page of the client (``new_page``). Ours has no Marionette, so the end of the first update is read where the browser leaves it: the profile's ``prefs.js`` on disk holds ``UPDATE_DONE_PREF`` (the browser
     writes ``prefs.js`` itself shortly after a user pref changes, ``Preferences::HandleDirty``; a file that cannot be read yet is not yet). The session is then closed (a clean quit), the profile is copied into ``model`` and
     the prefs the core wrote in the profile's ``user.js`` are taken out of the model's ``prefs.js`` (``strip_prefs``) together with that file: the core writes its own at every launch. Returns the active enrollments of the two
-    stores. A browser that does not get to the end of the update in ``seconds``, or a model with no enrollment or with two stores that disagree, is a ``RuntimeError``."""
+    stores. A browser that does not get to the end of the update in ``seconds``, or a model with no enrollment or with two stores that disagree, is a ``RuntimeError``. ``diagnostics`` is filled as it goes, whatever the
+    end (data for a report, it decides nothing and the condition of the wait is the one above): ``wait_ended_after_s``, ``update_done_value_at_end_of_wait`` (the value of ``UPDATE_DONE_PREF`` in the ``prefs.js`` of the
+    profile when the wait ended) and ``update_done_value_in_model`` (the same in the ``prefs.js`` of the model once copied)."""
     if not Path(trust_model).is_dir():
         raise ValueError("prepare_ours_model needs the profile files that trust the CA of the lab: %s is not a directory" % trust_model)
     model = Path(model)
@@ -840,7 +881,12 @@ def prepare_ours_model(case: Dict[str, Any], model: Path, trust_model: Path, sec
         prefs_js = profile / "prefs.js"
         with ours_session(case, profile) as context:
             context.new_page()
-            if not wait_until(lambda: nimbus.pref_in_prefs_js(prefs_js, nimbus.UPDATE_DONE_PREF), seconds, lambda: time.sleep(0.5)):
+            waited = time.monotonic()
+            ended = wait_until(lambda: nimbus.pref_in_prefs_js(prefs_js, nimbus.UPDATE_DONE_PREF), seconds, lambda: time.sleep(0.5))
+            if diagnostics is not None:
+                diagnostics["wait_ended_after_s"] = round(time.monotonic() - waited, 3)
+                diagnostics["update_done_value_at_end_of_wait"] = nimbus.pref_value_in_prefs_js(prefs_js, nimbus.UPDATE_DONE_PREF)
+            if not ended:
                 raise RuntimeError("Nimbus did not end its first update (%s is not in the prefs.js of the profile) in %.0f s: the Mozilla of the lab was not reached, or its record was refused" % (nimbus.UPDATE_DONE_PREF, seconds))
         written = nimbus.user_pref_names(profile / "user.js")
         nimbus.copy_profile_model(profile, model)
@@ -848,6 +894,8 @@ def prepare_ours_model(case: Dict[str, Any], model: Path, trust_model: Path, sec
         shutil.rmtree(profile, ignore_errors=True)
     (model / "user.js").unlink()
     nimbus.strip_prefs(model / "prefs.js", written)
+    if diagnostics is not None:
+        diagnostics["update_done_value_in_model"] = nimbus.pref_value_in_prefs_js(model / "prefs.js", nimbus.UPDATE_DONE_PREF)
     slugs = nimbus.read_enrolled_slugs(model)
     problems = nimbus.enrolment_problems(slugs)
     if problems:
@@ -860,10 +908,11 @@ def model_result_path(out: Path) -> Path:
     return Path(out).parent / (Path(out).name + ".result.json")
 
 
-def make_model(side: str, case: Dict[str, Any], out: Path) -> Dict[str, Any]:
+def make_model(side: str, case: Dict[str, Any], out: Path, diagnostics: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The model profile of ``side`` (``retail`` or ``ours``) made in the directory ``out``, in the environment of a cell of that side: the files that trust the CA of the case first (``prepare_trust_model``), then launch 1
     (``prepare_nimbus_model`` or ``prepare_ours_model``), then the check that the model holds an active enrollment that sets ``heorder.ENABLED_PREF`` (``nimbus.enrolled_pref``). Returns ``{"side", "ok": True, "enrolled", "rollout_pref"}``;
-    anything that is missing is an exception whose message says what. The case has no prefs of its own: a model is the same for every run that comes back from it."""
+    anything that is missing is an exception whose message says what. The case has no prefs of its own: a model is the same for every run that comes back from it. ``diagnostics`` is filled whatever the end (data for a
+    report, it decides nothing): what ``prepare_nimbus_model`` and ``prepare_ours_model`` put in it, and ``enrollments`` (``_dualstack_nimbus.enrollment_report``) of the model directory when it exists."""
     if side not in ("retail", "ours"):
         raise CaseError("case side: %r has no model (a model is made for retail and for ours in process)" % (side,))
     if case["prefs"]:
@@ -876,7 +925,11 @@ def make_model(side: str, case: Dict[str, Any], out: Path) -> Dict[str, Any]:
         trust = Path(tempfile.mkdtemp(prefix="invpw-model-trust-"))
         stack.callback(shutil.rmtree, trust, ignore_errors=True)
         prepare_trust_model(executable, case["ca_bundle"], trust)
-        slugs = prepare_nimbus_model(executable, out, trust) if side == "retail" else prepare_ours_model(case, out, trust)
+        try:
+            slugs = prepare_nimbus_model(executable, out, trust, diagnostics=diagnostics) if side == "retail" else prepare_ours_model(case, out, trust, diagnostics=diagnostics)
+        finally:
+            if diagnostics is not None and Path(out).is_dir():
+                diagnostics["enrollments"] = nimbus.enrollment_report(out)
         name, branch, value = nimbus.enrolled_pref(out, heorder.ENABLED_PREF)
     return {"side": side, "ok": True, "enrolled": slugs, "rollout_pref": {"name": name, "branch": branch, "value": value}}
 
@@ -1521,16 +1574,18 @@ def write_record(path: Path, record: Dict[str, Any]) -> None:
 def model_main(side: str, case_file: Path, out: Path) -> int:
     """The command ``model``: ``make_model`` and the file ``model_result_path(out)``. Exit code: 0 when the model was made, 1 when it was not (the file says what was missing), 2 when the case could not be read."""
     result: Dict[str, Any] = {"side": side, "ok": False, "error": None}
+    diagnostics: Dict[str, Any] = {}      # filled by ``make_model`` as it goes: the result carries it whatever the end
     code = 1
     model_result_path(out).parent.mkdir(parents=True, exist_ok=True)
     try:
         case = parse_case(json.loads(Path(case_file).read_text(encoding="utf-8")), side)
-        result = make_model(side, case, out)
+        result = make_model(side, case, out, diagnostics)
         code = 0
     except CaseError as failure:
         result["error"], code = error_of(failure), 2
     except BaseException as failure:      # noqa: BLE001  the result is written whatever happened; what the model started was closed by its own stack
         result["error"] = error_of(failure)
+    result["diagnostics"] = diagnostics
     model_result_path(out).write_text(json.dumps(result, indent=2, sort_keys=True, default=list) + "\n", encoding="utf-8")
     return code
 

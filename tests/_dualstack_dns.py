@@ -10,7 +10,7 @@ is NODATA (an answer with no record). Nothing is forwarded and nothing is recurs
 
 The record (``--log``, one JSON object per line) holds the name, the type (as its mnemonic, or ``TYPE<n>``), the family of the client (4 or 6, an IPv4-mapped
 source counts as 4), the label of the client of the plan whose own address it is (``unknown`` for any other, including a source the plan does not name), the namespace given at
-start-up (``--ns``), and when the packet was read and when its answer was sent (``arrived_mono``, ``arrived_wall``, ``sent_mono``, ``sent_wall``: ``time.monotonic()`` and ``time.time()``).
+start-up (``--ns``), the source port of the question (``port``, UDP or TCP) and the identifier of the DNS message (``id``: two questions of one socket are told from two of two sockets by them), and when the packet was read and when its answer was sent (``arrived_mono``, ``arrived_wall``, ``sent_mono``, ``sent_wall``: ``time.monotonic()`` and ``time.time()``).
 The answer path has no disk and no shared lock: the packet is read, the answer built and sent, and only then the record goes to a queue that a thread of its own writes to the log, so that
 the answer to a query never waits for the write of the record of another. The server prints ``READY`` alone on a line once every socket is bound and listening; it then reads its standard
 input, and on the line ``flush`` it prints ``FLUSHED`` once every query it had answered, or was answering, is in the log (``ZoneServer.flush``): a reader of the file that must see what a client
@@ -285,7 +285,7 @@ class ZoneServer:
                 self._inflight.add(exchange.seq)
         return exchange
 
-    def _serve(self, exchange: _Exchange, packet: bytes, source: str, over_tcp: bool, send: Callable[[bytes], None]) -> bool:
+    def _serve(self, exchange: _Exchange, packet: bytes, source: str, over_tcp: bool, send: Callable[[bytes], None], port: int = 0) -> bool:
         """Builds the answer to ``packet`` with ``_handle`` and sends it with ``send``; the record (with the four times) goes to the queue of the writer whatever ``send`` does. False when there is no answer.
         An answer the network of the lab holds (``self.latency``) is sent after its time: over UDP by a thread of its own, so that the loop goes on reading (the other questions are not held up by it), over
         TCP by the thread of the connection, which asks nothing else until it has answered. The record is made when the answer has been sent, so its ``sent_*`` times say how long it was held."""
@@ -293,7 +293,7 @@ class ZoneServer:
         self._local.held = 0.0
         deferred = False
         try:
-            response = self._handle(packet, source, over_tcp)
+            response = self._handle(packet, source, over_tcp, port)
             if response is None:
                 return False
             held = self._local.held
@@ -354,7 +354,7 @@ class ZoneServer:
         """Fields a subclass adds to the record of a query (none here)."""
         return {}
 
-    def _handle(self, packet: bytes, source: str, over_tcp: bool) -> Optional[bytes]:
+    def _handle(self, packet: bytes, source: str, over_tcp: bool, port: int = 0) -> Optional[bytes]:
         query = parse(packet)
         if query is None:
             return None
@@ -362,7 +362,7 @@ class ZoneServer:
         if self.log is not None and exchange is not None:
             mapped = source.split("%", 1)[0].lower().startswith("::ffff:")
             exchange.record = {"name": query.name, "type": query.type_name, "family": 6 if ":" in source and not mapped else 4,
-                               "client": lab.client_of_source(source), "ns": self.namespace, "transport": "tcp" if over_tcp else "udp", **self._tag(query)}
+                               "client": lab.client_of_source(source), "ns": self.namespace, "transport": "tcp" if over_tcp else "udp", "port": port, "id": query.ident, **self._tag(query)}
             if self.latency is not None:
                 exchange.record["held"] = self.latency.delay_of(query.name, query.type_name)
         if self.latency is not None:
@@ -384,7 +384,8 @@ class ZoneServer:
             if self._closing.is_set() or peer is None:      # ``shutdown`` woke the read with nothing in it
                 self._serve_nothing(exchange)
                 return
-            self._serve(exchange, packet, peer[0], False, lambda response: self._send_datagram(sock, response, peer))
+            # the destination is bound now: a held answer is sent by another thread after the loop has read other questions, and ``peer`` is then the source of the last one
+            self._serve(exchange, packet, peer[0], False, lambda response, *, peer=peer: self._send_datagram(sock, response, peer), peer[1])
 
     @staticmethod
     def _send_datagram(sock: socket.socket, response: bytes, peer: Tuple[str, ...]) -> None:
@@ -410,11 +411,11 @@ class ZoneServer:
                 if self._closing.is_set():
                     connection.close()
                     return
-                thread = threading.Thread(target=self._tcp_connection, args=(connection, peer[0]), daemon=True)
+                thread = threading.Thread(target=self._tcp_connection, args=(connection, peer[0], peer[1]), daemon=True)
                 self._connections.append((thread, connection))
             thread.start()
 
-    def _tcp_connection(self, connection: socket.socket, source: str) -> None:
+    def _tcp_connection(self, connection: socket.socket, source: str, port: int = 0) -> None:
         with connection:
             connection.settimeout(30)
             try:
@@ -426,7 +427,7 @@ class ZoneServer:
                     if packet is None:
                         return
                     exchange = self._begin()
-                    if not self._serve(exchange, packet, source, True, lambda response: connection.sendall(struct.pack(">H", len(response)) + response)):
+                    if not self._serve(exchange, packet, source, True, lambda response: connection.sendall(struct.pack(">H", len(response)) + response), port):
                         return
             except OSError:
                 return

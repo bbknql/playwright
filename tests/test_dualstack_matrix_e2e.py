@@ -27,6 +27,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -95,6 +96,8 @@ class World:
     structure: Optional[Dict[str, Any]] = None
     #: The build of the Windows of this host (``matrix.host_windows_build``), None on Linux: the verdict closes an entry with a ``reference`` when it is 22000 or more (a Windows 11 host: the retail of the lab is not below it).
     windows_build: Optional[int] = None
+    #: The capture of the DNS packets in the namespace of the home client (``mozlog.DnsCapture``): Linux, diagnostic run only; None otherwise. Diagnosis only: nothing judges it.
+    capture: Optional[mozlog.DnsCapture] = None
 
     def set_network(self, held: str) -> None:
         """The network the next run is made in: the answers of type ``held`` of the names that have both families are held ``latency.held_seconds()`` by the lab's DNS and DoH, whoever asks (both browsers, the proxies)."""
@@ -216,10 +219,15 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
         _start(stack, name, prefix, argv, work)
         proxy_logs.append(log)
         proxy_ports.update({key: (item["host"], int(item["port"])) for key, item in _read_ports(listed)["ports"].items()})
+    capture: Optional[mozlog.DnsCapture] = None
+    if platform == LINUX:
+        capture = mozlog.DnsCapture(lab.client(lab.DUAL_STACK).ns, work)      # the lab is up and nothing has asked yet: the capture starts before the models and the runs, and stops before the lab comes down
+        stack.callback(capture.stop)
+        capture.start()
     geoip = work / "geoip-aio-all.mmdb"
     geoip.write_bytes(_lab_egress.lab_database_bytes())
     ports = matrix.Ports(site=int(published["site"]), hint=int(published["hint"]), stun=int(published["stun"]), echo=lab.read_echo_port(work / "echo-port.json"), proxies=proxy_ports, plain=int(published["plain"]), plain_page=int(published["plain-page"]))
-    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers, latency=network, windows_build=matrix.host_windows_build())
+    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers, latency=network, windows_build=matrix.host_windows_build(), capture=capture)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- one run
@@ -434,6 +442,54 @@ def model_case(world: World, side: str) -> Dict[str, Any]:
     return matrix.build_case(cell, world.ports, ca, str(world.geoip), platform=world.platform)
 
 
+#: The folders the model profile keeps no copy of in the artifact of the report: caches the browser fills while it runs, which are large and say nothing of Nimbus.
+MODEL_ARTIFACT_SKIPPED_FOLDERS = ("cache2", "startupCache", "safebrowsing")
+
+
+def keep_model_artifacts(side: str, out: Path, result_file: Path, report: Optional[str] = None) -> None:
+    """What is kept of the model of ``side`` in the folder of the report (``report``, by default the variable ``matrix.REPORT_VARIABLE``; nothing when there is none), under ``models/``, whatever the end of the child
+    that made it: ``model-<side>.result.json`` (a copy of the file of result of the child), ``model-<side>.files.txt`` (each file of the directory of the model with its size; a directory that is not there is said, and
+    so is every failure of a copy) and ``model-<side>.tar.gz`` (the directory without the folders of ``MODEL_ARTIFACT_SKIPPED_FOLDERS``). Data for the people who read the report, it decides nothing: no exception leaves it."""
+    given = report if report is not None else os.environ.get(matrix.REPORT_VARIABLE)
+    if not given:
+        return
+    folder = Path(given)
+    name, lines = "model-" + side, []
+    try:
+        target = folder / "models"
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            if Path(result_file).is_file():
+                shutil.copyfile(result_file, target / (name + ".result.json"))
+            else:
+                lines.append("no result file: the child wrote none")
+        except OSError as failure:
+            lines.append("the result file was not copied: %s: %s" % (type(failure).__name__, failure))
+        out = Path(out)
+        if not out.is_dir():
+            lines.append("the directory of the model (%s) is not there" % out.name)
+        else:
+            def _skipped(error: OSError) -> None:
+                lines.append("a folder was not listed: %s: %s" % (type(error).__name__, error))
+
+            for root, _folders, files in os.walk(out, onerror=_skipped):
+                for file in sorted(files):
+                    path = Path(root) / file
+                    try:
+                        lines.append("%d\t%s" % (path.stat().st_size, path.relative_to(out).as_posix()))
+                    except OSError as failure:
+                        lines.append("?\t%s\t%s: %s" % (path.relative_to(out).as_posix(), type(failure).__name__, failure))
+            try:
+                with tarfile.open(target / (name + ".tar.gz"), "w:gz") as archive:
+                    archive.add(out, arcname=name, filter=lambda info: None if Path(info.name).name in MODEL_ARTIFACT_SKIPPED_FOLDERS else info)
+            except (OSError, tarfile.TarError) as failure:
+                lines.append("the archive was not made: %s: %s" % (type(failure).__name__, failure))
+        (target / (name + ".files.txt")).write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    except Exception as failure:      # noqa: BLE001  nothing leaves here: the model is judged by its result, never by the copy of what it left
+        with contextlib.suppress(Exception):
+            (folder / "models" / (name + ".files.txt")).write_text("\n".join(lines + ["the artifacts were not kept: %s: %s" % (type(failure).__name__, failure)]) + "\n", encoding="utf-8")
+
+
 def make_model(world: World, side: str) -> Model:
     """The model of ``side``, made by ``_dualstack_cells.py model`` as a child process like a run (``execute``): the prefix of the network of ``MODEL_NET`` (on Linux the namespace, where the production names of Mozilla resolve to the
     lab: a model made by this process would reach the real Mozilla), its stderr kept in the folder of the report, the tree killed at ``CASE_DEADLINE_S``. Never raises: a model that was not made is ``problem``."""
@@ -458,6 +514,7 @@ def make_model(world: World, side: str) -> Model:
             lab.kill_tree(process.pid)
             process.communicate()
             why = "the child that makes it did not end in %.0f s" % CASE_DEADLINE_S
+    keep_model_artifacts(side, out, result_file)
     result: Dict[str, Any] = json.loads(result_file.read_text(encoding="utf-8")) if result_file.is_file() else {}
     if not why and process.returncode == 0 and result.get("ok") and out.is_dir():
         return Model(side, out, dict(result["rollout_pref"]))
@@ -657,6 +714,11 @@ def write_diagnostic_logs(world: World, folder: Path, stem: str) -> Dict[str, An
             with open(world.dns_log, "rb") as source, gzip.open(target / name, "wb") as sink:
                 shutil.copyfileobj(source, sink)
             dns_copy = stem + ".mozlog/" + name
+    packets: Any = mozlog.NO_FILE
+    if world.capture is not None:
+        written = world.capture.finish(target)      # ends the capture (the part has run), then the file of the packets or the note that says why there is none
+        if written is not None:
+            packets = stem + ".mozlog/" + written
     proxy_logs: Dict[str, Any] = {}
     for path in world.proxy_logs:
         key = path.name[:-len("-log.jsonl")] if path.name.endswith("-log.jsonl") else path.name
@@ -666,7 +728,7 @@ def write_diagnostic_logs(world: World, folder: Path, stem: str) -> Dict[str, An
             with open(path, "rb") as source, gzip.open(target / name, "wb") as sink:
                 shutil.copyfileobj(source, sink)
             proxy_logs[key] = stem + ".mozlog/" + name
-    return {"diagnostic": mozlog.diagnostic(), "modules": dict(sorted(mozlog.RUN_MODULES.items())), "selected": sorted(mozlog.SELECTED_RUNS), "ran": ran, "dns_trap_log": trap, "dns_log": dns_copy, "proxy_logs": proxy_logs}
+    return {"diagnostic": mozlog.diagnostic(), "modules": dict(sorted(mozlog.RUN_MODULES.items())), "selected": sorted(mozlog.SELECTED_RUNS), "ran": ran, "dns_trap_log": trap, "dns_log": dns_copy, "dns_cli46_capture": packets, "proxy_logs": proxy_logs}
 
 
 def timeline_of(cell: matrix.Cell, ours: matrix.RunData, references: Dict[str, matrix.RunData]) -> Optional[Dict[str, Any]]:

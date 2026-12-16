@@ -82,6 +82,58 @@ def pref_in_prefs_js(prefs_js: Path, name: str) -> bool:
         return False
 
 
+_USER_PREF_VALUE = re.compile(r'^user_pref\("((?:[^"\\]|\\.)*)",\s*(.*)\);\s*$')
+
+
+def pref_value_in_prefs_js(prefs_js: Path, name: str) -> Any:
+    """The value of the pref ``name`` in the ``prefs.js`` on disk (the last ``user_pref`` line of that name; the value is read as JSON, and as the text of the line when it is not JSON): None where the file cannot be read now
+    or has no such line. Only data for a report: what decides that a model is done is ``pref_in_prefs_js``."""
+    try:
+        text = Path(prefs_js).read_text(encoding="utf-8")
+    except (OSError, ValueError):      # not readable now (the browser is writing it), or cut in the middle of a character
+        return None
+    found: Any = None
+    for line in text.splitlines():
+        match = _USER_PREF_VALUE.match(line)
+        if not match:
+            continue
+        try:
+            if json.loads('"%s"' % match.group(1)) != name:
+                continue
+        except ValueError:
+            continue
+        try:
+            found = json.loads(match.group(2))
+        except ValueError:
+            found = match.group(2)
+    return found
+
+
+def enrollment_report(profile: Path) -> List[Dict[str, Any]]:
+    """Every enrollment of ``ExperimentStoreData.json`` in ``profile``, active or not, as data for a report: ``slug``, ``active``, ``isRollout``, ``branch_slug``, ``feature_ids`` (the ``featureId`` of each entry of
+    ``branch.features``) and ``prefs`` (``name``, ``branch``, ``featureId``, ``variable`` of each entry, as Nimbus wrote it). No store is ``[]``; a store that cannot be read, or an entry that is not an object, is a
+    line with ``error``. It never raises: it is read to say why a model is not one."""
+    store = Path(profile) / STORE_FILE
+    try:
+        if not store.is_file():
+            return []
+        data = json.loads(store.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return [{"error": "%s is not an object of enrollments" % STORE_FILE}]
+        report: List[Dict[str, Any]] = []
+        for slug, enrollment in sorted(data.items()):
+            if not isinstance(enrollment, dict):
+                report.append({"slug": slug, "error": "the entry is not an object"})
+                continue
+            branch = enrollment.get("branch") if isinstance(enrollment.get("branch"), dict) else {}
+            features = [f.get("featureId") for f in branch.get("features") or [] if isinstance(f, dict)]
+            prefs = [{key: entry.get(key) for key in ("name", "branch", "featureId", "variable")} for entry in enrollment.get("prefs") or [] if isinstance(entry, dict)]
+            report.append({"slug": enrollment.get("slug", slug), "active": enrollment.get("active"), "isRollout": enrollment.get("isRollout"), "branch_slug": branch.get("slug"), "feature_ids": features, "prefs": prefs})
+        return report
+    except (OSError, ValueError, AttributeError, TypeError) as failure:
+        return [{"error": "%s cannot be read: %s: %s" % (STORE_FILE, type(failure).__name__, failure)}]
+
+
 def enrolled_pref(profile: Path, name: str) -> Tuple[str, str, Any]:
     """``(name, branch, value)`` of the pref ``name`` as the ACTIVE enrollment of the model in ``profile`` (``ExperimentStoreData.json``) sets it: the branch is the one the enrollment writes it on (``default`` for a rollout),
     the value is the one of its branch for the feature and variable the pref is bound to (``branch.features[featureId].value[variable]``). A store with no active enrollment that sets ``name``, an entry that does not say

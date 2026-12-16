@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import sys
+import tarfile
 import time
 import types
 from pathlib import Path
@@ -97,6 +98,39 @@ def test_the_prefs_of_a_file_are_read_by_name_and_a_file_that_is_not_readable_ye
     assert nimbus.pref_in_prefs_js(path, "a.b") is False, "a file cut in the middle of a character is not yet"
     with pytest.raises(RuntimeError, match="cannot be read"):
         nimbus.user_pref_names(tmp_path / "user.js")
+
+
+def test_the_value_of_a_pref_of_prefs_js_is_read_and_not_only_its_name(tmp_path: Path) -> None:
+    path = tmp_path / "prefs.js"
+    assert nimbus.pref_value_in_prefs_js(path, "a.b") is None, "no file: no value"
+    path.write_text('user_pref("a.b", 1);\nuser_pref("a.b", 1797400000);\nuser_pref("c.d", true);\nuser_pref("e\\"f", "text, with a comma");\nuser_pref("g.h", not-json);\n', encoding="utf-8")
+    assert nimbus.pref_value_in_prefs_js(path, "a.b") == 1797400000, "the last line of the name is the value"
+    assert nimbus.pref_value_in_prefs_js(path, "c.d") is True and nimbus.pref_value_in_prefs_js(path, 'e"f') == "text, with a comma"
+    assert nimbus.pref_value_in_prefs_js(path, "g.h") == "not-json" and nimbus.pref_value_in_prefs_js(path, "absent") is None
+    path.write_bytes(b'user_pref("\xff\xfe", 1);\n')
+    assert nimbus.pref_value_in_prefs_js(path, "a.b") is None, "a file that cannot be read now has no value yet"
+
+
+def test_the_enrollments_of_a_store_are_listed_active_or_not_with_what_they_set(tmp_path: Path) -> None:
+    ended = dict(HE_ENROLLMENT, slug="ended-experiment", active=False, isRollout=False, branch={"slug": "treatment", "features": [{"featureId": "one", "value": {}}, {"featureId": "two", "value": {}}]}, prefs=[])
+    model = store(tmp_path / "model", {"happy-eyeballs-release-rollout": HE_ENROLLMENT, "ended-experiment": ended, "broken": "not an object"})
+    report = nimbus.enrollment_report(model)
+    assert [entry["slug"] for entry in report] == ["broken", "ended-experiment", "happy-eyeballs-release-rollout"]
+    assert report[0] == {"slug": "broken", "error": "the entry is not an object"}
+    assert report[1] == {"slug": "ended-experiment", "active": False, "isRollout": False, "branch_slug": "treatment", "feature_ids": ["one", "two"], "prefs": []}
+    assert report[2] == {"slug": "happy-eyeballs-release-rollout", "active": True, "isRollout": True, "branch_slug": "control", "feature_ids": ["networkingConnections"],
+                         "prefs": [{"name": PREF, "branch": "default", "featureId": "networkingConnections", "variable": "happyEyeballsEnabled"}]}, "the prefs are as Nimbus wrote them, without the original value"
+
+
+def test_a_store_that_is_not_there_or_not_readable_is_a_report_and_never_an_exception(tmp_path: Path) -> None:
+    assert nimbus.enrollment_report(tmp_path / "nothing") == []
+    folder = tmp_path / "cut"
+    folder.mkdir()
+    (folder / nimbus.STORE_FILE).write_text('{"a": ', encoding="utf-8")
+    report = nimbus.enrollment_report(folder)
+    assert len(report) == 1 and nimbus.STORE_FILE in report[0]["error"], report
+    (folder / nimbus.STORE_FILE).write_text("[1]", encoding="utf-8")
+    assert "not an object of enrollments" in nimbus.enrollment_report(folder)[0]["error"]
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the part: who comes back, and the models before the references
@@ -381,6 +415,21 @@ def test_an_update_that_never_ends_is_an_error_for_ours_and_leaves_no_model(fake
     assert "prefs.js" in str(failure.value) and not (tmp_path / "model").exists() and fake_ours["events"][-1] == "closed", "the browser is closed on the way out"
 
 
+def test_the_model_of_ours_reports_how_long_it_waited_and_the_value_it_waited_for(fake_ours: Dict[str, Any], tmp_path: Path) -> None:
+    found: Dict[str, Any] = {}
+    cells.prepare_ours_model(_ours_case(), tmp_path / "model", _trust(tmp_path), diagnostics=found)
+    assert isinstance(found["wait_ended_after_s"], float) and found["wait_ended_after_s"] >= 0
+    assert found["update_done_value_at_end_of_wait"] == 1797400000 and found["update_done_value_in_model"] == 1797400000, "the value of the pref at the end of the wait and in the prefs.js of the model"
+
+
+def test_the_diagnostics_of_ours_are_there_when_the_update_never_ends_and_the_wait_is_the_same(fake_ours: Dict[str, Any], tmp_path: Path) -> None:
+    fake_ours["writes_after"] = 10 ** 9
+    found: Dict[str, Any] = {}
+    with pytest.raises(RuntimeError, match="did not end its first update"):
+        cells.prepare_ours_model(_ours_case(), tmp_path / "model", _trust(tmp_path), seconds=0.05, diagnostics=found)
+    assert found["wait_ended_after_s"] >= 0 and found["update_done_value_at_end_of_wait"] is None and "update_done_value_in_model" not in found, "no prefs.js with the pref when the wait ended: no value"
+
+
 def test_the_model_of_ours_needs_the_files_that_trust_the_ca_of_the_lab(fake_ours: Dict[str, Any], tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="trust the CA of the lab"):
         cells.prepare_ours_model(_ours_case(), tmp_path / "model", tmp_path / "not-there")
@@ -402,12 +451,12 @@ def stand_in_models(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Dict[str
         seen["called"].append("trust")
         return Path(model)
 
-    def retail_model(executable: str, model: Path, trust_model: Path, prefs: Any = None, seconds: float = 0) -> Dict[str, List[str]]:
+    def retail_model(executable: str, model: Path, trust_model: Path, prefs: Any = None, seconds: float = 0, diagnostics: Any = None) -> Dict[str, List[str]]:
         seen["called"].append("retail")
         store(Path(model), seen["enrol"])
         return {"json": sorted(seen["enrol"]), "sqlite": sorted(seen["enrol"])}
 
-    def ours_model(case: Dict[str, Any], model: Path, trust_model: Path, seconds: float = 0) -> Dict[str, List[str]]:
+    def ours_model(case: Dict[str, Any], model: Path, trust_model: Path, seconds: float = 0, diagnostics: Any = None) -> Dict[str, List[str]]:
         seen["called"].append("ours")
         store(Path(model), seen["enrol"])
         return {"json": sorted(seen["enrol"]), "sqlite": sorted(seen["enrol"])}
@@ -648,3 +697,83 @@ def test_the_report_puts_the_timeline_of_both_browsers_next_to_the_cell_and_in_a
     source = (Path(__file__).resolve().parent / "test_dualstack_matrix_e2e.py").read_text(encoding="utf-8")
     assert '"timeline": timeline_of(cell, ours, measured.references)' in source, "the cell entry of the JSON report carries the timeline"
     assert "+ timeline_markdown(report_cells)" in source, "the Markdown of the part carries the table"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- what a model that was not made leaves for the people who read the report
+
+@pytest.mark.parametrize("side", ["retail", "ours"])
+def test_the_result_of_the_model_command_carries_the_enrollments_even_when_the_model_is_refused(side: str, stand_in_models: Dict[str, Any], tmp_path: Path) -> None:
+    other = {"some-other-rollout": {"slug": "some-other-rollout", "active": True, "isRollout": True, "prefs": [], "branch": {"slug": "b", "features": [{"featureId": "f", "value": {}}]}}}
+    stand_in_models["enrol"] = other
+    case_file = tmp_path / "case.json"
+    case_file.write_text(json.dumps({"name": "model", "ca_bundle": "ca.pem"}), encoding="utf-8")
+    out = tmp_path / "made" / "model"
+    assert cells.main(["model", "--side", side, "--case", str(case_file), "--out", str(out)]) == 1
+    result = json.loads(cells.model_result_path(out).read_text(encoding="utf-8"))
+    assert result["ok"] is False and "no active enrollment that sets" in result["error"]["message"]
+    assert result["diagnostics"]["enrollments"] == [{"slug": "some-other-rollout", "active": True, "isRollout": True, "branch_slug": "b", "feature_ids": ["f"], "prefs": []}]
+
+
+def test_the_result_of_the_model_command_has_diagnostics_whatever_the_end(stand_in_models: Dict[str, Any], tmp_path: Path) -> None:
+    case_file = tmp_path / "case.json"
+    case_file.write_text(json.dumps({"name": "model", "ca_bundle": "ca.pem"}), encoding="utf-8")
+    assert cells.main(["model", "--side", "retail", "--case", str(case_file), "--out", str(tmp_path / "ok")]) == 0
+    assert "enrollments" in json.loads(cells.model_result_path(tmp_path / "ok").read_text(encoding="utf-8"))["diagnostics"]
+    case_file.write_text(json.dumps({"name": "model"}), encoding="utf-8")      # no ca_bundle: the case is refused before anything is made
+    assert cells.main(["model", "--side", "retail", "--case", str(case_file), "--out", str(tmp_path / "no")]) == 2
+    assert json.loads(cells.model_result_path(tmp_path / "no").read_text(encoding="utf-8"))["diagnostics"] == {}
+
+
+def _model_directory(folder: Path) -> Path:
+    folder.mkdir(parents=True)
+    (folder / "prefs.js").write_text("user_pref(\"a.b\", 1);\n", encoding="utf-8")
+    (folder / nimbus.STORE_FILE).write_text("{}", encoding="utf-8")
+    (folder / "storage" / "default").mkdir(parents=True)
+    (folder / "storage" / "default" / "data.sqlite").write_bytes(b"x" * 10)
+    for skipped in e2e.MODEL_ARTIFACT_SKIPPED_FOLDERS:
+        (folder / skipped / "entries").mkdir(parents=True)
+        (folder / skipped / "entries" / "big").write_bytes(b"c" * 100)
+    return folder
+
+
+def test_what_a_model_left_is_kept_in_the_folder_of_the_report(tmp_path: Path) -> None:
+    out = _model_directory(tmp_path / "work" / "model-ours")
+    result = tmp_path / "work" / "model-ours.result.json"
+    result.write_text('{"ok": false}', encoding="utf-8")
+    e2e.keep_model_artifacts("ours", out, result, str(tmp_path / "report"))
+    kept = tmp_path / "report" / "models"
+    assert (kept / "model-ours.result.json").read_text(encoding="utf-8") == '{"ok": false}'
+    listed = dict(reversed(line.split("\t")) for line in (kept / "model-ours.files.txt").read_text(encoding="utf-8").splitlines())
+    assert listed["prefs.js"] == "%d" % (tmp_path / "work" / "model-ours" / "prefs.js").stat().st_size and listed["storage/default/data.sqlite"] == "10"
+    assert all(("%s/entries/big" % skipped) in listed and listed["%s/entries/big" % skipped] == "100" for skipped in e2e.MODEL_ARTIFACT_SKIPPED_FOLDERS), "the list has every file, the caches too"
+    with tarfile.open(kept / "model-ours.tar.gz") as archive:
+        names = archive.getnames()
+    assert "model-ours/prefs.js" in names and "model-ours/storage/default/data.sqlite" in names
+    assert not [n for n in names if any(("/" + skipped) in n for skipped in e2e.MODEL_ARTIFACT_SKIPPED_FOLDERS)], names
+
+
+def test_a_model_directory_that_is_not_there_is_said_in_the_list_and_nothing_is_kept_without_a_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    e2e.keep_model_artifacts("retail", tmp_path / "work" / "model-retail", tmp_path / "work" / "none.result.json", str(tmp_path / "report"))
+    kept = tmp_path / "report" / "models"
+    text = (kept / "model-retail.files.txt").read_text(encoding="utf-8")
+    assert "the directory of the model (model-retail) is not there" in text and "no result file" in text and not (kept / "model-retail.tar.gz").exists() and not (kept / "model-retail.result.json").exists()
+    monkeypatch.delenv(matrix.REPORT_VARIABLE, raising=False)
+    e2e.keep_model_artifacts("retail", tmp_path / "work", tmp_path / "work" / "r.json")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["report"], "no variable of the report: nothing is written"
+
+
+def test_a_failure_to_keep_the_artifacts_is_never_an_exception(tmp_path: Path) -> None:
+    (tmp_path / "report").write_text("a file where the folder of the report should be", encoding="utf-8")
+    e2e.keep_model_artifacts("ours", _model_directory(tmp_path / "work" / "model-ours"), tmp_path / "work" / "model-ours.result.json", str(tmp_path / "report"))
+
+
+@pytest.mark.parametrize("mode", ["ok", "fail", "crash"])
+def test_the_model_of_a_child_leaves_its_artifacts_whatever_the_end_of_the_child(mode: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _child(monkeypatch, tmp_path, mode)
+    report = tmp_path / "report"
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(report))
+    e2e.make_model(_world(tmp_path, _prefix(tmp_path)), "ours")
+    kept = report / "models"
+    assert (kept / "model-ours.files.txt").is_file(), "the list is written whatever the child did"
+    assert (kept / "model-ours.result.json").is_file() == (mode != "crash")
+    assert (kept / "model-ours.tar.gz").is_file() == (mode == "ok"), "the archive is of the directory when the child made one"

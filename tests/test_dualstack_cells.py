@@ -835,10 +835,12 @@ def test_the_retail_session_given_a_trust_model_has_its_files_in_the_profile_bef
 
         def call(self, command: str, params: Dict[str, Any]) -> Dict[str, Any]:
             seen["calls"].append((command, params.get("script")))
-            if params.get("script") == cells.PROFILE_PROBE_JS:      # the control of the profile: the browser that has the prefs of its user.js and the defaults of a user's Firefox
+            if params.get("script") == cells.PROFILE_PROBE_JS:      # the control of the profile: the browser that has the prefs of its user.js and the defaults of a user's Firefox (a platform that keeps no setting per installation)
+                assert command == "WebDriver:ExecuteAsyncScript", "the probe is asynchronous: it reads the settings of the installation with a promise"
                 names = params["args"][0]
                 live = dict(cells.LAB_RETAIL_DEFAULTS, **seen["user_js"])
-                return {"value": json.dumps({"applied": False, "values": {n: live.get(n) for n in names}, "user": {n: n in seen["user_js"] for n in names}})}
+                return {"value": json.dumps({"applied": False, "values": {n: live.get(n) for n in names}, "user": {n: n in seen["user_js"] for n in names},
+                                             "installation": {"supported": False, "values": {}, "in_file": {}}})}
             return {"value": "{}"}
 
     class Session(cells.CellRetailSession):
@@ -1353,6 +1355,49 @@ def test_a_profile_that_is_the_one_it_was_given_has_no_problem():
     assert cells.retail_profile_problems(_report(prefs), prefs) == []
 
 
+def _windows(report: Dict[str, Any], prefs: Dict[str, Any], **installed: Any) -> Dict[str, Any]:
+    """The report of a Windows browser: the settings of ``UpdateUtils.PER_INSTALLATION_PREFS`` are the installation's, kept in its file; Firefox migrated the user pref into the file and cleared it
+    (UpdateUtils.sys.mjs:686-694), so the pref reads None and is not on the user branch. ``installed``: the value of the installation of each name that is in ``prefs``."""
+    for name in installed:
+        report["values"][name] = None
+        report["user"][name] = False
+    report["installation"] = {"supported": True, "values": dict(installed), "in_file": {name: True for name in installed}}
+    return report
+
+
+def test_the_update_setting_that_windows_keeps_per_installation_is_read_from_the_installation():
+    prefs = cells.lab_retail_prefs(1.0)
+    assert prefs["app.update.auto"] is False
+    report = _windows(_report(prefs), prefs, **{"app.update.auto": False})
+    assert report["values"]["app.update.auto"] is None and not report["user"]["app.update.auto"]
+    assert cells.retail_profile_problems(report, prefs) == [], "the value is the one the installation holds, False, as user.js gave it"
+
+
+def test_the_value_of_the_installation_must_still_be_the_one_of_the_profile_and_come_from_its_file():
+    prefs = cells.lab_retail_prefs(1.0)
+    default_only = _windows(_report(prefs), prefs, **{"app.update.auto": True})      # the default of the setting (true), not the False of user.js
+    default_only["installation"]["in_file"]["app.update.auto"] = False
+    found = cells.retail_profile_problems(default_only, prefs)
+    assert len(found) == 1 and "app.update.auto is True on the installation" in found[0] and "file of the installation: False" in found[0], found
+    wrong = _windows(_report(prefs), prefs, **{"app.update.auto": True})      # a value of the file that is not the one of the profile
+    found = cells.retail_profile_problems(wrong, prefs)
+    assert len(found) == 1 and "app.update.auto is True on the installation" in found[0], found
+    not_in_file = _windows(_report(prefs), prefs, **{"app.update.auto": False})      # the right value, but only by default: not kept by the file
+    not_in_file["installation"]["in_file"]["app.update.auto"] = False
+    assert len(cells.retail_profile_problems(not_in_file, prefs)) == 1
+
+
+def test_where_the_platform_keeps_no_setting_per_installation_the_update_pref_is_read_as_a_pref():
+    prefs = cells.lab_retail_prefs(1.0)
+    linux = _report(prefs, installation={"supported": False, "values": {"app.update.auto": False}, "in_file": {"app.update.auto": True}})
+    assert cells.retail_profile_problems(linux, prefs) == []
+    gone = _report(prefs, installation={"supported": False, "values": {"app.update.auto": False}, "in_file": {"app.update.auto": True}})
+    gone["values"]["app.update.auto"] = None
+    gone["user"]["app.update.auto"] = False
+    found = cells.retail_profile_problems(gone, prefs)
+    assert len(found) == 1 and "app.update.auto is None (user branch: False)" in found[0], found
+
+
 def test_a_browser_on_which_marionette_applied_its_recommended_prefs_is_a_problem():
     prefs = cells.lab_retail_prefs(1.0)
     found = cells.retail_profile_problems(_report(prefs, applied=True), prefs)
@@ -1621,3 +1666,145 @@ def test_the_report_keeps_the_record_of_every_proxy_process_and_says_where_it_is
     px.write_text("", encoding="utf-8")
     said = e2e.write_diagnostic_logs(world, report, "dualstack-matrix-linux-2of4")
     assert gzip.open(report / "dualstack-matrix-linux-2of4.mozlog" / "proxies-px-log.jsonl.gz").read() == b"", "a proxy that saw nothing leaves an empty record: that is a reading too"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the packets of the DNS in the namespace of the home client (diagnosis only)
+
+class _Tcpdump:
+    """The process that a test hands in place of ``subprocess.Popen``: it says it listens, writes the file the command names, ends when it is signalled, and counts the signals."""
+
+    def __init__(self, command, stderr, code=0, writes=True, listens=True):
+        self.command, self.signals, self.returncode, self.killed = command, [], None, False
+        self._code = code
+        if listens:
+            stderr.write(b"tcpdump: listening on any, link-type LINUX_SLL2\n")
+            stderr.flush()
+        if code != 0 and listens:
+            self.returncode = code
+        if writes:
+            Path(command[command.index("-w") + 1]).write_bytes(b"\xd4\xc3\xb2\xa1packets")
+
+    def poll(self):
+        return self.returncode
+
+    def send_signal(self, sig):
+        self.signals.append(sig)
+        self.returncode = self._code
+
+    def wait(self, seconds=None):
+        return self.returncode
+
+    def kill(self):
+        self.killed = True
+        self.returncode = -9
+
+
+def _capture(tmp_path, popen, option="1", platform="linux"):
+    import _dualstack_mozlog as mozlog
+
+    return mozlog.DnsCapture("ds-cli46", tmp_path / "work", {mozlog.OPTION: option}, platform, popen)
+
+
+def test_the_capture_command_exists_only_on_linux_with_the_option_on_and_names_the_namespace_it_is_given(tmp_path):
+    import _dualstack_lab as lab
+    import _dualstack_mozlog as mozlog
+
+    target = tmp_path / "dns.pcap"
+    ns = lab.client(lab.DUAL_STACK).ns
+    command = mozlog.capture_command(ns, target, "linux", {mozlog.OPTION: "1"})
+    assert command[:5] == ["ip", "netns", "exec", ns, "tcpdump"] and command[-2:] == ["port", "53"] and str(target) in command and "-U" in command and "any" in command
+    assert command[command.index("-i") + 1] == "any" and command[command.index("-w") + 1] == str(target)
+    assert mozlog.capture_command(ns, target, "linux", {}) is None, "no option, no capture"
+    assert mozlog.capture_command(ns, target, "linux", {mozlog.OPTION: "0"}) is None
+    assert mozlog.capture_command(ns, target, "win32", {mozlog.OPTION: "1"}) is None, "no capture on Windows"
+
+
+def test_a_capture_that_runs_ends_with_sigterm_and_leaves_its_file_gzipped_next_to_the_dns_log(tmp_path):
+    import gzip
+    import signal
+    import _dualstack_mozlog as mozlog
+
+    made = []
+
+    def popen(command, stdin, stdout, stderr):
+        made.append(_Tcpdump(command, stderr))
+        return made[0]
+
+    capture = _capture(tmp_path, popen)
+    capture.start()
+    assert len(made) == 1 and made[0].command[:4] == ["ip", "netns", "exec", "ds-cli46"]
+    assert capture.finish(tmp_path / "report") == mozlog.CAPTURE_NAME
+    assert made[0].signals == [signal.SIGTERM] and not made[0].killed, "the process is closed with SIGTERM"
+    assert gzip.open(tmp_path / "report" / mozlog.CAPTURE_NAME).read().endswith(b"packets") and not (tmp_path / "report" / mozlog.CAPTURE_NOTE).exists()
+    capture.stop()
+    assert made[0].signals == [signal.SIGTERM], "a second stop (the close of the lab) does nothing"
+
+
+def test_a_capture_that_the_part_leaves_by_a_failure_is_still_ended_by_the_stop_of_the_lab(tmp_path):
+    import signal
+
+    made = []
+    capture = _capture(tmp_path, lambda command, stdin, stdout, stderr: made.append(_Tcpdump(command, stderr)) or made[0])
+    capture.start()
+    capture.stop()
+    assert made[0].signals == [signal.SIGTERM]
+
+
+def test_a_tcpdump_that_is_missing_or_fails_is_a_note_that_says_why_and_the_part_goes_on(tmp_path):
+    import _dualstack_mozlog as mozlog
+
+    def missing(command, stdin, stdout, stderr):
+        stderr.write(b"exec of \"tcpdump\" failed: No such file or directory\n")
+        stderr.flush()
+        return _Tcpdump(command, stderr, code=1, writes=False, listens=False)
+
+    capture = _capture(tmp_path, missing)
+    capture.start()
+    assert capture.finish(tmp_path / "report") == mozlog.CAPTURE_NOTE
+    note = (tmp_path / "report" / mozlog.CAPTURE_NOTE).read_text(encoding="utf-8")
+    assert "exit 1" in note and "No such file" in note and not (tmp_path / "report" / mozlog.CAPTURE_NAME).exists()
+
+    def refused(command, stdin, stdout, stderr):
+        raise PermissionError("no ip")
+
+    capture = _capture(tmp_path / "b", refused)
+    capture.start()
+    assert capture.finish(tmp_path / "b" / "report") == mozlog.CAPTURE_NOTE
+    assert "PermissionError: no ip" in (tmp_path / "b" / "report" / mozlog.CAPTURE_NOTE).read_text(encoding="utf-8")
+    capture.stop()
+
+
+def test_a_capture_that_is_off_starts_nothing_and_writes_nothing(tmp_path):
+    def popen(*args, **kwargs):
+        raise AssertionError("the capture started although it is off")
+
+    for option, platform in (("", "linux"), ("1", "win32")):
+        capture = _capture(tmp_path, popen, option, platform)
+        capture.start()
+        assert capture.finish(tmp_path / "report") is None
+        capture.stop()
+    assert not (tmp_path / "report").exists()
+
+
+def test_the_report_says_where_the_packets_of_the_dns_are_or_no_file(tmp_path):
+    import _dualstack_mozlog as mozlog
+    import test_dualstack_matrix_e2e as e2e
+
+    work, report = tmp_path / "work", tmp_path / "report"
+    work.mkdir()
+    world = e2e.World("linux", work, None, work / "ca", work / "geo", lambda net: [], work / "s.jsonl", [], None, {}, None)
+    assert e2e.write_diagnostic_logs(world, report, "dualstack-matrix-linux-1of4")["dns_cli46_capture"] == mozlog.NO_FILE
+    world.capture = _capture(tmp_path, lambda command, stdin, stdout, stderr: _Tcpdump(command, stderr))
+    world.capture.start()
+    said = e2e.write_diagnostic_logs(world, report, "dualstack-matrix-linux-1of4")
+    assert said["dns_cli46_capture"] == "dualstack-matrix-linux-1of4.mozlog/" + mozlog.CAPTURE_NAME
+    assert (report / "dualstack-matrix-linux-1of4.mozlog" / mozlog.CAPTURE_NAME).is_file()
+
+
+def test_the_lab_starts_the_capture_of_the_home_client_when_it_is_up_and_closes_it_before_the_lab():
+    import inspect
+    import test_dualstack_matrix_e2e as e2e
+
+    source = inspect.getsource(e2e.build_world)
+    assert "lab.client(lab.DUAL_STACK).ns" in source, "the namespace comes from the plan of the lab"
+    assert source.index("linux.teardown") < source.index("capture.stop") < source.index("capture.start()") < source.index("geoip"), "the close of the capture is registered after the lab's, so it runs before it; it starts before the runs"
