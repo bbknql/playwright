@@ -1252,3 +1252,147 @@ def test_the_model_of_a_profile_that_trusts_the_ca_is_made_once_for_a_lab(the_la
     assert the_lab.trust_model() == first
     assert model_made == [("firefox", str(the_lab.ca.ca_pem), the_lab.directory / "trust-model")], "the model was made more than once, or from something else than the CA of this lab"
     assert [made["trust_model"] for made in RecordingRetailSession.made] == [first] * 3
+
+
+# ------------------------------------------------------------------------------------------------------------------------------------ the lab of the three TRR-mode-3 columns
+def test_the_h2_site_says_when_it_accepted_each_connection_and_records_nothing_more_in_its_connections(ca, site):
+    name = new_name(site, "accepted")
+    assert site.accepted_at == {} and site.first_accepted_after(0) is None
+    clients = [H2Client(ca, site, name) for _ in range(2)]
+    try:
+        before = time.perf_counter()
+        clients[0].connect()
+        wait_for_connection(site, 1)
+        middle = time.perf_counter()
+        clients[1].connect()
+        wait_for_connection(site, 2)
+        after = time.perf_counter()
+        assert sorted(site.accepted_at) == [1, 2], site.accepted_at
+        assert before <= site.accepted_at[1] <= middle <= site.accepted_at[2] <= after, "the times are the perf_counter of the accepts, in the order of the connections: %s" % site.accepted_at
+        assert site.first_accepted_after(0) == site.accepted_at[1] and site.first_accepted_after(1) == site.accepted_at[2]
+        assert site.first_accepted_after(2) is None, "no connection above the mark: nothing"
+        assert all(set(r) == {"conn", "waited"} for r in site.connections), "the records of the connections are what they were: %s" % site.connections
+    finally:
+        for client in clients:
+            client.close()
+
+
+def test_the_lab_logs_every_request_its_plain_page_and_its_tls_site_answer(the_lab):
+    import http.client
+
+    assert the_lab.requests == []
+    plain = http.client.HTTPConnection("127.0.0.1", the_lab.page_port, timeout=DEADLINE)
+    plain.request("GET", "/", headers={"Host": "one.test:%d" % the_lab.page_port})
+    assert plain.getresponse().status == 200
+    plain.close()
+    context = ssl.create_default_context(cafile=str(the_lab.ca.ca_pem))
+    secure = http.client.HTTPSConnection("127.0.0.1", the_lab.site_port, timeout=DEADLINE, context=context)
+    secure.request("GET", "/x")
+    response = secure.getresponse()
+    assert (response.status, response.read()) == (200, b"x")
+    secure.close()
+    assert the_lab.requests == [{"scheme": "http", "port": the_lab.page_port, "host": "one.test:%d" % the_lab.page_port, "path": "/"},
+                                {"scheme": "https", "port": the_lab.site_port, "host": "127.0.0.1:%d" % the_lab.site_port, "path": "/x"}], the_lab.requests
+
+
+def test_the_provider_prefs_are_the_lab_s_and_a_test_may_put_prefs_on_top(the_lab):
+    base = the_lab.provider_prefs()
+    assert base == {"network.trr.uri": "https://%s:%d/dns-query" % (doh.DOH_HOST, the_lab.doh.port), "network.trr.bootstrapAddr": "127.0.0.1", "network.trr.allow-rfc1918": True}
+    given = {"network.trr.request_timeout_mode_trronly_ms": 1000, "network.trr.allow-rfc1918": False}
+    assert the_lab.provider_prefs(given) == dict(base, **given) and the_lab.provider_prefs() == base and given == {"network.trr.request_timeout_mode_trronly_ms": 1000, "network.trr.allow-rfc1918": False}
+
+
+def test_the_retail_browser_of_the_lab_is_given_the_prefs_of_the_test_on_top_of_its_own_and_none_by_default(the_lab, model_made):
+    with lab._retail_driver(the_lab):
+        pass
+    with lab._retail_driver(the_lab, prefs={"network.trr.request_timeout_mode_trronly_ms": 1000, "dom.security.https_first": True}):
+        pass
+    with lab.retail_tab(the_lab, {"network.http.happy_eyeballs_enabled": True}):
+        pass
+    plain, given, tab = (made["prefs"] for made in RecordingRetailSession.made)
+    assert "network.trr.request_timeout_mode_trronly_ms" not in plain and plain["dom.security.https_first"] is False and plain["network.trr.mode"] == 3
+    assert given == dict(plain, **{"network.trr.request_timeout_mode_trronly_ms": 1000, "dom.security.https_first": True}), "the prefs of the test are put on top of every other"
+    assert tab == dict(plain, **{"network.http.happy_eyeballs_enabled": True}), "retail_tab gives them too"
+
+
+def test_ours_is_given_the_provider_of_the_lab_and_the_prefs_of_the_test_after_it_and_none_by_default(the_lab, tmp_path, monkeypatch):
+    made: List[dict] = []
+
+    class FakePage:
+        def goto(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+        def evaluate(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+        def wait_for_timeout(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+    class FakeSession:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            made.append(kwargs)
+
+        def __enter__(self) -> Any:
+            return SimpleNamespace(browser=SimpleNamespace(new_page=lambda **kw: FakePage()))
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+        def _patch_new_context_defaults(self, root: Any) -> None:
+            return None
+
+    monkeypatch.setattr(lab, "EndingPlaywright", FakeSession)
+    monkeypatch.setattr(lab.cells, "copy_trust_model", lambda model, directory: directory)
+    with lab.ours_page(the_lab, "socks5", tmp_path, tmp_path):
+        pass
+    with lab.ours_page(the_lab, "socks5", tmp_path, tmp_path, extra_prefs={"network.trr.request_timeout_mode_trronly_ms": 1000}):
+        pass
+    plain, given = (kwargs["extra_prefs"] for kwargs in made)
+    assert plain == the_lab.provider_prefs(), "by default ours is given the provider of the lab and nothing else"
+    assert given == the_lab.provider_prefs({"network.trr.request_timeout_mode_trronly_ms": 1000}), given
+
+
+def test_the_name_of_a_new_host_of_the_zone_has_its_a_record_and_its_https_name_exists_with_no_record(the_lab):
+    import _trr_columns as shared
+
+    name = shared.new_name(the_lab)
+    assert name.endswith("." + lab.ZONE) and shared.new_name(the_lab) != name
+    assert answer_of(the_lab, name, doh.QTYPE_A) == (0, [b""]), "the A record answers"
+    question = shared.https_question(the_lab.page_port, name)
+    assert question == "_%d._https.%s" % (the_lab.page_port, name)
+    assert answer_of(the_lab, question, doh.QTYPE_HTTPS)[0] != 0, "before the name exists in the zone it is NXDOMAIN"
+    shared.name_without_https_record(the_lab, the_lab.page_port, name)
+    assert answer_of(the_lab, question, doh.QTYPE_HTTPS) == (0, []), "the name exists and has no HTTPS record: NOERROR with no answer"
+
+
+def test_the_certificate_of_the_tls_site_covers_the_names_of_the_zone_one_label_deep_and_no_other(the_lab):
+    import _trr_columns as shared
+
+    certificate = the_lab.site_certificate[0]
+    assert shared.certificate_covers(certificate, "n0123.%s" % lab.ZONE)
+    assert not shared.certificate_covers(certificate, "a.b.%s" % lab.ZONE), "a wildcard covers one label"
+    assert not shared.certificate_covers(certificate, lab.ZONE), "a wildcard does not cover the zone itself"
+    assert not shared.certificate_covers(certificate, "n0123.other.test")
+
+
+@pytest.mark.parametrize("connected, answered, expected", [(1.0, 2.5, "before"), (3.0, 2.5, "after"), (1.0, None, "before"), (None, 2.5, "no connection"), (None, None, "no connection"), (2.5, 2.5, "after")])
+def test_the_order_of_the_first_connection_and_the_answer_of_the_record_is_before_after_or_no_connection(connected, answered, expected):
+    import _trr_columns as shared
+
+    assert shared.order_of(connected, answered) == expected
+
+
+def test_the_tls_site_selects_no_alpn_by_default_and_the_one_it_is_told_when_made_with_site_alpn(the_lab, tmp_path):
+    def selected(made: lab.Lab) -> Any:
+        context = ssl.create_default_context(cafile=str(made.ca.ca_pem))
+        context.set_alpn_protocols(["h2", "http/1.1"])
+        with socket.create_connection((LOOP, made.site_port), timeout=DEADLINE) as raw, context.wrap_socket(raw, server_hostname="127.0.0.1") as tls:
+            return tls.selected_alpn_protocol()
+
+    assert selected(the_lab) is None, "by default the site selects no protocol, as it always did"
+    (tmp_path / "alpn").mkdir()
+    with_alpn = lab.Lab(tmp_path / "alpn", site_alpn=["http/1.1"])
+    try:
+        assert selected(with_alpn) == "http/1.1"
+    finally:
+        with_alpn.close()
