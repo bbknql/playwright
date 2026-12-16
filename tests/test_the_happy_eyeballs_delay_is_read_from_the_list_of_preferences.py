@@ -18,6 +18,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 import extract_happy_eyeballs_delay as extractor  # noqa: E402
 import _dualstack_heorder as heorder  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 ENTRY = """\
 - name: network.http.happy_eyeballs_enabled
   type: RelaxedAtomicBool

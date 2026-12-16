@@ -7,7 +7,8 @@ of the host does, and ``tcp.<dest>`` is a comparison and not a race (run 4973274
 
 The control reads two things of each run that resolved the names itself (a direct run), both of the run's own records:
 
-* the lab's DNS (``dns_log``): the held answer of the name was sent at least ``MARGIN_FACTOR`` times the resolution delay after the other one was (the input of the run, the same for both browsers);
+* the lab's DNS (``dns_log``): the held answer of the name was sent at least ``MARGIN_FACTOR`` times the resolution delay after the other one was (the input of the run, the same for both browsers). A name the browser
+  asked for one type only (IPv6 off in the browser, or a host that has none) has no two answers to order: it is not judged here, and the family it chose is the difference ``tcp.<dest>`` reads;
 * the Firefox log (``MOZ_LOG`` ``nsHttp``): in the first Happy Eyeballs attempt of the name the answer of the OTHER type reached Happy Eyeballs before the held one (a held answer that never reached it before the
   attempt ended is the same fact), and when both reached it, more than the timer Happy Eyeballs set for its own wait apart.
 
@@ -153,13 +154,23 @@ def _ms(value: Optional[float], origin: float) -> str:
     return "never" if value is None else "%+.0f ms" % ((value - origin) * 1000.0)
 
 
+def answered_after(record: Optional[Dict[str, Any]]) -> Optional[float]:
+    """How long the lab's DNS took to answer a question, from its record: ``answered_after`` (the clock of fine grain) when the server wrote it, else the wall times of the arrival and of the answer."""
+    if record is None:
+        return None
+    if isinstance(record.get("answered_after"), (int, float)):
+        return float(record["answered_after"])
+    if record.get("sent_wall") is None or record.get("arrived_wall") is None:
+        return None
+    return float(record["sent_wall"]) - float(record["arrived_wall"])
+
+
 def _lab_input(record: Optional[Dict[str, Any]], origin: float) -> str:
     """How the lab's DNS saw one question: when it arrived (from the start of the attempt) and how long it held the answer."""
     if record is None:
         return "not asked"
-    sent, arrived = record.get("sent_wall"), record.get("arrived_wall")
-    held = "never answered" if sent is None or arrived is None else "answered after %.0f ms" % ((sent - arrived) * 1000.0)
-    return "asked %s, %s" % (_ms(arrived, origin), held)
+    took = answered_after(record)
+    return "asked %s, %s" % (_ms(record.get("arrived_wall"), origin), "never answered" if took is None else "answered after %.0f ms" % (took * 1000.0))
 
 
 def inputs_of(host: str, held: str, lab: Dict[str, Optional[Dict[str, Any]]], attempt: Optional[Attempt]) -> str:
@@ -196,10 +207,9 @@ def control(side: str, held: str, hosts: Sequence[str], dns_log: Sequence[Dict[s
         inputs = inputs_of(host, held, lab, attempt)
         # the lab's input
         if lab[held] is None or lab[other] is None:
-            problems.append("%s %s: the lab's DNS was not asked for both %s and %s (%s)" % (side, host, other, held, inputs))
+            continue      # the browser asked for one type of this name only (IPv6 off, or a host with no IPv6): there is no race between two answers to control, and what it chose is read by ``tcp.<dest>``
         else:
-            hold = lab[held]["sent_wall"] - lab[held]["arrived_wall"] if lab[held].get("sent_wall") is not None else None
-            quick = lab[other]["sent_wall"] - lab[other]["arrived_wall"] if lab[other].get("sent_wall") is not None else None
+            hold, quick = answered_after(lab[held]), answered_after(lab[other])
             if hold is None or quick is None or hold - quick < MARGIN_FACTOR * delay_s:
                 problems.append("%s %s: the network held the %s answer %s ms behind the %s answer, and %g times the %d ms of Happy Eyeballs (%g ms) was the least (%s)"
                                 % (side, host, held, "?" if hold is None or quick is None else "%.0f" % ((hold - quick) * 1000.0), other, MARGIN_FACTOR, resolution_delay_ms(), MARGIN_FACTOR * resolution_delay_ms(), inputs))

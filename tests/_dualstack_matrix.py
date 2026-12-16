@@ -435,6 +435,11 @@ def _extra_cells() -> List[Cell]:
         Cell("context-c", "context", "clipx", road=LAUNCH_ROAD, workload="contexts", prefs=_ours_proxy_prefs(), contexts=(Context("own", CONTEXT_ROAD_V6, ("dual",)),),
              checks=("context-zone",), executor=EXECUTOR_CONTEXT, windows_key="browser with a proxy and no direct road"),
         Cell("remote-cli46", "remote", "cli46", side="ours-remote", ref_family=Reference("cli46", "standard"), expect_v6=True, checks=("declaration", "zone")),
+        #: The twin network (``_dualstack_latency``): the lab holds the AAAA of the names that have both families and answers the A at once, so both browsers read the A first and connect over IPv4 where Happy Eyeballs
+        #: waits for the preferred family no longer than its own delay. The same dual-stack home, the same name: the first visit of ``dual`` is read against retail in the network of the A first, as it is read
+        #: in the network of the AAAA first by every other cell.
+        Cell("held-aaaa-cli46", "held", "cli46", workload="dual-only", held=heorder.HELD_AAAA, ref_family=Reference("cli46", "dual-only", held=heorder.HELD_AAAA), expect_v6=True,
+             checks=("declaration",)),
         Cell("e4-sym", "e4", "cli46", workload="hint", prefs=HE_PREFS, declaration=declaration_text("cli46", True), ref_family=Reference("cli46", "hint", prefs=HE_PREFS), checks=(), sync=True),
         Cell("e4-v6off", "e4", "cli46", workload="hint", prefs=HE_PREFS, declaration=declaration_text("cli46", False), ref_family=Reference("cli4", "hint", prefs=HE_PREFS), checks=()),
         Cell("e1-permission", "e1", "cli46", workload="permission", ref_family=Reference("cli46", "permission"), expect_v6=True, checks=("declaration",), exit_stun=True,

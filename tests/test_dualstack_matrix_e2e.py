@@ -34,6 +34,7 @@ import pytest
 
 import _dualstack_cells as cells
 import _dualstack_heorder as heorder
+import _dualstack_latency as latency
 import _dualstack_lab as lab
 import _dualstack_matrix as matrix
 import _dualstack_mozlog as mozlog
@@ -82,6 +83,13 @@ class World:
     #: For a log written by a server that queues its records (the DNS of the lab and the trap: ``ServerProcess.flush``), the call that returns once every query the server answered before it is in the file. A reader of
     #: such a log calls it first: a client that has its answer may have it before the record is written.
     flushers: Dict[Path, Callable[[], None]] = field(default_factory=dict)
+    #: The file of the network's latency (``_dualstack_latency``): the lab's DNS and DoH read it at each question; ``set_network`` writes it.
+    latency: Optional[Path] = None
+
+    def set_network(self, held: str) -> None:
+        """The network the next run is made in: the answers of type ``held`` of the names that have both families are held ``latency.held_seconds()`` by the lab's DNS and DoH, whoever asks (both browsers, the proxies)."""
+        if self.latency is not None:
+            latency.write_profile(self.latency, held, [matrix.destination_host(d) for d in matrix.HE_DESTINATIONS], latency.held_seconds())
 
     def read(self, path: Path) -> List[Dict[str, Any]]:
         """The records of ``path``, every one that its server had answered before this call included."""
@@ -167,11 +175,13 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     zone = work / "zone.json"
     lab.run([sys.executable, str(SERVICES_SCRIPT), "zone", "--out", str(zone)])
     dns_log = work / "dns-log.jsonl"
-    dns_server = _start(stack, "dns", server_prefix, lab.dns_argv(server_ns, dns_log) + ["--zone", str(zone)], work, flushable=True)
+    network = work / latency.PROFILE_FILE
+    latency.write_profile(network, heorder.HELD_A, [matrix.destination_host(d) for d in matrix.HE_DESTINATIONS], latency.held_seconds())
+    dns_server = _start(stack, "dns", server_prefix, lab.dns_argv(server_ns, dns_log, network) + ["--zone", str(zone)], work, flushable=True)
     flushers: Dict[Path, Callable[[], None]] = {dns_log: dns_server.flush}
     diagnostic = prove_the_dns(windows, dns_log, description["windows"], say, dns_server.flush) if platform == WINDOWS else {}
     out, ports_file = work / "services", work / "services-ports.json"
-    _start(stack, "services", server_prefix, [sys.executable, str(SERVICES_SCRIPT), "serve", "--out", str(out), "--ports-file", str(ports_file), "--namespace", server_ns] + extra_services, work)
+    _start(stack, "services", server_prefix, [sys.executable, str(SERVICES_SCRIPT), "serve", "--out", str(out), "--ports-file", str(ports_file), "--namespace", server_ns, "--latency", str(network)] + extra_services, work)
     _start(stack, "echo", server_prefix, lab.echo_argv(work / "echo-log.jsonl", work / "echo-port.json"), work)
     published = _read_ports(ports_file)
     trap_log: Optional[Path] = None
@@ -199,7 +209,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     geoip = work / "geoip-aio-all.mmdb"
     geoip.write_bytes(_lab_egress.lab_database_bytes())
     ports = matrix.Ports(site=int(published["site"]), hint=int(published["hint"]), stun=int(published["stun"]), echo=lab.read_echo_port(work / "echo-port.json"), proxies=proxy_ports, plain=int(published["plain"]), plain_page=int(published["plain-page"]))
-    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers)
+    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers, latency=network)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- one run
@@ -269,9 +279,9 @@ def _command(executor: str, side: str, case: Path, out: Path, world: World) -> L
     return [sys.executable, str(MATRIX_SCRIPT), matrix.EXECUTOR_CONTEXT, "--case", str(case), "--out", str(out)]
 
 
-def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Sequence[matrix.Road], watch: bool, observed: bool = False) -> matrix.RunData:
+def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Sequence[matrix.Road], watch: bool, observed: bool = False, held: str = heorder.HELD_A) -> matrix.RunData:
     """One run, in the network ``net``: the executor as a child process (closed with its tree at the deadline), its record, the declaration its browser carried, and the slices of the servers' records
-    written during it. ``observed`` (``matrix.observed_by_the_control``): the run's Firefox log is the one of the control column, and the files it left are in ``RunData.mozlog``. Never raises: a run that produced nothing is
+    written during it. ``observed`` (``matrix.observed_by_the_control``): the run's Firefox log is the one of the control column, and the files it left are in ``RunData.mozlog``. ``held`` is the type of answer the network of the run holds back (``World.set_network``, written before the run starts). Never raises: a run that produced nothing is
     a record that says so."""
     folder = world.work / "runs"
     folder.mkdir(parents=True, exist_ok=True)
@@ -284,6 +294,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     out_file.unlink(missing_ok=True)
     phase_file.unlink(missing_ok=True)
     servers_file.unlink(missing_ok=True)
+    world.set_network(held)
     marks = world.marks()
     env = {k: v for k, v in os.environ.items() if k != cells.core_environment.WEBRTC_NETWORK}
     log_folder = world.work / "mozlog"
@@ -372,13 +383,13 @@ def run_matrix(world: World, part: Tuple[int, int]) -> Measured:
         executor = ref.executor
         roads = [ref.road] if ref.road is not None else []
         references[ref.id] = execute(world, _run_name("retail-" + ref.id), executor, "retail", matrix.build_reference_case(ref, world.ports, str(world.ca_bundle), str(world.services_log)), _net(world, ref.net), roads, watch=False,
-                                    observed=matrix.observed_by_the_control(executor, ref.road, ref.workload))
+                                    observed=matrix.observed_by_the_control(executor, ref.road, ref.workload), held=ref.held)
     ours: Dict[str, matrix.RunData] = {}
     for cell in selected:
         roads = ([cell.road] if cell.road is not None else []) + [c.road for c in cell.contexts]
         case = matrix.build_case(cell, world.ports, str(world.ca_bundle), str(world.geoip), str(world.services_log), platform=world.platform)
         ours[cell.id] = execute(world, _run_name("ours-" + cell.id), cell.executor, cell.side, case, _net(world, cell.net), roads, watch=True,
-                                observed=matrix.observed_by_the_control(cell.executor, cell.road, cell.workload))
+                                observed=matrix.observed_by_the_control(cell.executor, cell.road, cell.workload), held=cell.held)
     diagnoses: Dict[str, Tuple[matrix.RunData, matrix.RunData]] = {}
     for diagnosis in matrix.PROXY_DIAGNOSES if plan.diagnostics else ():      # made once, by the part of the division that has them
         theirs = execute(world, _run_name("retail-" + diagnosis.id), matrix.EXECUTOR_CELLS, "retail", matrix.build_reference_case(diagnosis.reference, world.ports, str(world.ca_bundle)),

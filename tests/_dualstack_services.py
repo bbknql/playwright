@@ -71,6 +71,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _dualstack_dns as dns  # noqa: E402
 import _dualstack_lab as lab  # noqa: E402
+from _dualstack_latency import Profile  # noqa: E402
 from _doh_servers import CONNECTIVITY_ADDRESS_NAME, CONNECTIVITY_CHECK_NAME, DOH_BOOTSTRAP, DOH_HOST, DOH_PORT, FakeDoh  # noqa: E402
 from _dualstack_echo import family_of  # noqa: E402
 from _h3_server import _QuicFirst  # noqa: E402
@@ -926,9 +927,11 @@ class LabDoh(FakeDoh):
     listener (loopback, a port of the system's) is not used and is closed with it; the connections are handed to ``serve`` by the service that listens at the address of the provider, with
     the family of the client as ``via``."""
 
-    def __init__(self, zone: Dict[str, Dict[str, List[str]]], record: Callable[[Dict[str, Any]], None]) -> None:
+    def __init__(self, zone: Dict[str, Dict[str, List[str]]], record: Callable[[Dict[str, Any]], None], latency: Optional[Profile] = None) -> None:
         super().__init__()
         self.lab_zone, self.lab_record = zone, record
+        #: The network of the lab (``_dualstack_latency``): an answer it says to hold is sent that long after its question, as the lab's DNS holds it (``_dualstack_dns.ZoneServer``).
+        self.lab_latency = latency
 
     def _answer(self, via: str, method: str, target: str, content_type: str, body: bytes) -> Any:
         reply = super()._answer(via, method, target, content_type, body)
@@ -937,8 +940,9 @@ class LabDoh(FakeDoh):
         query = dns.parse(_message_of(method, target, body))
         if query is None:
             return reply
-        self.lab_record({"service": "doh", "name": query.name, "type": query.type_name, "family": int(via) if via.isdigit() else 0, "method": method})
-        return reply._replace(body=dns.answer(query, self.lab_zone))
+        held = self.lab_latency.delay_of(query.name, query.type_name) if self.lab_latency is not None else 0.0
+        self.lab_record({"service": "doh", "name": query.name, "type": query.type_name, "family": int(via) if via.isdigit() else 0, "method": method, **({"held": held} if self.lab_latency is not None else {})})
+        return reply._replace(body=dns.answer(query, self.lab_zone), delay=reply.delay + held)
 
     def close(self) -> None:
         try:
@@ -1194,8 +1198,9 @@ class Services:
     before the echo hosts of the core are all known (an unknown one raises before the first socket)."""
 
     def __init__(self, plan: Plan, out: Path, namespace: str = "", zone: Optional[Dict[str, Dict[str, List[str]]]] = None, core: Any = None,
-                 quic_idle_timeout: Optional[float] = None, declared_exits: Optional[Dict[int, str]] = None) -> None:
+                 quic_idle_timeout: Optional[float] = None, declared_exits: Optional[Dict[int, str]] = None, latency: Optional[Profile] = None) -> None:
         self.plan, self.out, self.namespace, self.core, self._idle = plan, out, namespace, core, quic_idle_timeout
+        self.latency = latency
         self.declared_exits = declared_exits
         self.zone = zone
         self.ports: Dict[str, int] = {}
@@ -1257,7 +1262,7 @@ class Services:
                 self.sites[name] = site
                 self._parts.append(site)
                 self.ports[name] = site.port
-            self.doh = LabDoh(zone, self._record)
+            self.doh = LabDoh(zone, self._record, self.latency)
             self.doh.use_certificate(*doh_cert)
             doh_listeners = list(self._open(plan.doh, ("tcp",), plan.doh_port).values())
             self.ports["doh"] = doh_listeners[0].getsockname()[1]
@@ -1323,6 +1328,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     serve.add_argument("--plan", choices=("lab", "loopback"), default="lab", help="lab: the addresses of the lab; loopback: 127.0.0.1 and ::1 (the unit tests)")
     serve.add_argument("--declared-exits", nargs=2, metavar=("V4", "V6"), help="answer the echoes and the STUN with these exits (one IPv4, one IPv6 address) by the family the client arrived "
                        "by, instead of the source address (Windows, where every address of the lab is local)")
+    serve.add_argument("--latency", type=Path, help="the file of the network's latency (``_dualstack_latency.write_profile``): the answers of the DoH it names are held; without it nothing is held")
     zone = sub.add_parser("zone", help="write the complete zone as JSON")
     zone.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -1346,7 +1352,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), on_signal)
     try:
-        services = Services(default_plan() if args.plan == "lab" else loopback_plan(), args.out, args.namespace, declared_exits=exits)
+        services = Services(default_plan() if args.plan == "lab" else loopback_plan(), args.out, args.namespace, declared_exits=exits, latency=Profile(args.latency))
         ports = services.start()
     except UnknownCoreHost as failure:
         print("the services did not start: %s" % failure, file=sys.stderr, flush=True)

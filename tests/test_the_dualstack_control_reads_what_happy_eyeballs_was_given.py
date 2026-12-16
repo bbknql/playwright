@@ -19,6 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _dualstack_heorder as he  # noqa: E402
 import _dualstack_matrix as matrix  # noqa: E402
 
+pytestmark = pytest.mark.unit
+
 DATA = Path(__file__).resolve().parent / "data" / "dualstack_he"
 HOST = "h3hint.test"
 DELAY_S = he.resolution_delay_ms() / 1000.0
@@ -126,10 +128,10 @@ def test_a_network_that_held_nothing_is_red_whatever_the_browser_read(tmp_path):
     assert len(problems) == 1 and "held the A answer" in problems[0] and "was the least" in problems[0]
 
 
-def test_the_name_asked_for_one_type_only_is_red(tmp_path):
+def test_a_name_asked_for_one_type_only_has_no_race_to_control_and_the_family_it_chose_is_read_by_the_column(tmp_path):
     started = 1_800_000_000.0
-    problems = he.control("ours", "A", [HOST], lab_log(started, "A", he.held_seconds())[:1], served(tmp_path, started, {"AAAA": 0.003}))
-    assert any("was not asked for both" in p for p in problems)
+    only_a = [row for row in lab_log(started, "A", he.held_seconds()) if row["type"] == "A"]
+    assert he.control("ours", "A", [HOST], only_a, served(tmp_path, started, {"A": 0.003})) == [], "IPv6 off in the browser: it asked the A alone, nothing to order"
 
 
 def test_a_run_that_was_observed_and_left_no_file_is_red_and_one_that_was_not_observed_is_not(tmp_path):

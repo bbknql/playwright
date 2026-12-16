@@ -547,8 +547,11 @@ class ServerProcess:
             self._stderr = None
 
 
-def dns_argv(namespace: str, log: Path) -> List[str]:
+def dns_argv(namespace: str, log: Path, latency: Optional[Path] = None) -> List[str]:
+    """The lab's DNS server; with ``latency`` it holds the answers the profile in that file names (``_dualstack_latency``)."""
     argv = [sys.executable, str(DNS_SCRIPT), "serve", "--ns", namespace, "--log", str(log), "--port", str(DNS_PORT)]
+    if latency is not None:
+        argv += ["--latency", str(latency)]
     for address in DNS_BINDS:
         argv += ["--bind", address]
     return argv
