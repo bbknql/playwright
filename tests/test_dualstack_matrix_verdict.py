@@ -1185,7 +1185,7 @@ def test_the_slots_main_does_not_judge_are_read_from_the_copy_a_job_without_hist
 def _toy_main(root: Path, matrix_source: Optional[str]) -> None:
     """A repository whose ``origin/main`` has (when ``matrix_source``) a ``tests/_dualstack_matrix.py`` of that text."""
     def git(*argv: str) -> None:
-        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *argv], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com", *argv], check=True, capture_output=True)
     git("init", "-q")
     (root / "scripts").mkdir()
     (root / "scripts" / "keep.txt").write_text("x", encoding="utf-8")
