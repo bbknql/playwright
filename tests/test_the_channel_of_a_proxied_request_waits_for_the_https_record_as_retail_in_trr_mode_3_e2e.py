@@ -1,4 +1,5 @@
 """E2E: the channel of a request behind a SOCKS5 proxy waits for the HTTPS record of its origin before it connects, as retail Firefox 159 in TRR mode 3 does without Happy Eyeballs (the cell "record lento"); a DECLARED difference from retail with Happy Eyeballs on.
+It is measured against retail by this test: stock-test: tests/test_the_channel_of_a_proxied_request_waits_for_the_https_record_as_retail_in_trr_mode_3_e2e.py::test_the_channel_of_a_proxied_request_waits_for_the_https_record_as_retail_in_trr_mode_3_does
 
 What a site can read. The server of ``https://<name>:<port>/`` sees WHEN the browser connects to it, and the authoritative DNS (here the DoH) sees when it asked for the record and when it got the answer. A browser that
 connects before the HTTPS record of the origin has come back, and one that waits for it, are told apart by the order of those two moments: the connection is accepted before the record is sent, or after.
@@ -22,7 +23,7 @@ The controls (``_stock_twin.BrokenControl`` otherwise, with every reading in the
 address is known (``NS_HTTP_USE_HAPPY_EYEBALLS``, which clears the wait, :8381-8384) and takes the record when it comes.
 
 The verdict. (1) Ours reads what ``retail, HE off`` reads, ``after``: behind a proxy the channel waits for the record as retail in TRR mode 3 does without Happy Eyeballs. (2) Ours does NOT read what
-``retail, HE on`` reads: that is the declared difference.
+``retail, HE on`` reads: that is the declared difference, measured against retail by this test: stock-test: tests/test_the_channel_of_a_proxied_request_waits_for_the_https_record_as_retail_in_trr_mode_3_e2e.py::test_the_channel_of_a_proxied_request_waits_for_the_https_record_as_retail_in_trr_mode_3_does
 
 The declared difference. Retail with Happy Eyeballs on connects before the record; ours does not, because Mozilla turns Happy Eyeballs off for a channel with a proxy (``canUseHappyEyeballs`` of
 netwerk/protocol/http/nsHttpChannel.cpp:8351-8379, ``if (mProxyInfo) { return false; }`` at :8360), so behind the proxy the channel waits for the record, which is what retail does with the pref off. This is a difference a page can read,
