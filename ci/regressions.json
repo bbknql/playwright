@@ -790,5 +790,192 @@
   "fix": "oss-invisible/playwright@c525b8ade1e72a4999f88c5dac3748c143560625",
   "pr": "oss-invisible/playwright#688",
   "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_nothing_is_announced_under_a_parent_that_is_gone.py::test_a_child_under_a_disposed_parent_is_refused_and_leaves_nothing",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "Server.announce registered and sent __create__ for a dispatcher whose parent was already disposed (no check under a lock shared with dispose), so the client got a create under a guid it had dropped",
+  "fix": "oss-invisible/playwright@3be2c3db0b3649049afbe582dff7adae733d0586",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_nothing_is_announced_under_a_parent_that_is_gone.py::test_a_grandchild_under_a_parent_whose_own_parent_is_disposed_is_refused_and_leaves_nothing",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "Server.announce checked no ancestor: a dispatcher under a live parent whose own parent was disposed was announced under a dropped subtree",
+  "fix": "oss-invisible/playwright@3be2c3db0b3649049afbe582dff7adae733d0586",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_a_page_built_while_its_context_or_its_opener_closes_names_nothing_that_is_gone.py::test_a_popup_whose_context_closes_while_it_is_built_is_dropped_and_names_nothing_that_is_gone",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a popup built while its context closed was announced (__create__ of Frame and Page) under the disposed BrowserContext",
+  "fix": "oss-invisible/playwright@3be2c3db0b3649049afbe582dff7adae733d0586",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_a_page_built_while_its_context_or_its_opener_closes_names_nothing_that_is_gone.py::test_a_new_page_whose_context_closes_while_it_is_built_fails_as_a_closed_target_and_names_nothing_that_is_gone",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "newPage whose context closed during the build announced the page under the disposed context and did not fail as a closed target",
+  "fix": "oss-invisible/playwright@3be2c3db0b3649049afbe582dff7adae733d0586",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_a_page_built_while_its_context_or_its_opener_closes_names_nothing_that_is_gone.py::test_a_popup_whose_opener_closes_while_it_is_built_is_announced_without_its_opener",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the initializer of a popup built while its opener closed named the opener page already disposed (Playwright's Page.reportAsNew leaves a closed opener out)",
+  "fix": "oss-invisible/playwright@3be2c3db0b3649049afbe582dff7adae733d0586",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_a_context_closed_while_its_popup_is_built_leaves_the_client_whole_e2e.py::test_a_context_closed_while_its_popup_is_built_leaves_the_client_whole",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on the real engine a context closed while a popup was built made the client receive a __create__ under a dropped context or naming a dropped opener (KeyError, AttributeError in the client's dispatch)",
+  "fix": "oss-invisible/playwright@3be2c3db0b3649049afbe582dff7adae733d0586",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_a_context_closed_while_its_popup_is_built_leaves_the_client_whole_e2e.py::test_a_context_closed_as_a_failed_download_opens_its_tab_leaves_the_client_whole",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a navigation answered 500 with Content-Disposition: attachment opens one tab with the page as opener (retail and stock alike); a context closed in the response event made the client receive that tab's __create__ naming the disposed opener (client of tf-fetch down 4 of 4)",
+  "fix": "oss-invisible/playwright@3be2c3db0b3649049afbe582dff7adae733d0586",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_nothing_is_announced_under_a_parent_that_is_gone.py::test_an_event_is_sent_before_the_dispose_of_its_object_or_not_at_all[object]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "Dispatcher.emit read `disposed` and then sent the event with no lock shared with dispose: a dispose of the object between the two put the event on the wire after its __dispose__, naming a guid the client had dropped",
+  "fix": "oss-invisible/playwright@1b61ee0499da03fb949eacc2f54109d7bfc9689c",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_nothing_is_announced_under_a_parent_that_is_gone.py::test_an_event_is_sent_before_the_dispose_of_its_object_or_not_at_all[parent]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "Dispatcher.emit read `disposed` and then sent the event with no lock shared with dispose: a dispose of the parent between the two (the cascade marks the child) put the event after the parent's __dispose__",
+  "fix": "oss-invisible/playwright@1b61ee0499da03fb949eacc2f54109d7bfc9689c",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_nothing_is_announced_under_a_parent_that_is_gone.py::test_a_reply_that_names_an_object_disposed_before_it_is_sent_fails_as_a_closed_target[in-process]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "InProcessTransport.reply sent the result of a command after the command returned, with no check: a channel whose object was disposed in between reached the client in a reply (the client throws on a guid it dropped)",
+  "fix": "oss-invisible/playwright@1b61ee0499da03fb949eacc2f54109d7bfc9689c",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_nothing_is_announced_under_a_parent_that_is_gone.py::test_a_reply_that_names_an_object_disposed_before_it_is_sent_fails_as_a_closed_target[json-wire]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the JSON wire transport (INVPW_WIRE=json) inherited the unchecked reply: a reply named a channel whose object was disposed between the command and the reply",
+  "fix": "oss-invisible/playwright@1b61ee0499da03fb949eacc2f54109d7bfc9689c",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_nothing_is_announced_under_a_parent_that_is_gone.py::test_a_reply_that_names_an_object_disposed_before_it_is_sent_fails_as_a_closed_target[served]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "RemoteEndpoint._reply (launch_server) posted the result of a command with no check: a served client got a reply naming a channel whose object was disposed between the command and the reply",
+  "fix": "oss-invisible/playwright@1b61ee0499da03fb949eacc2f54109d7bfc9689c",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_a_page_built_while_its_context_or_its_opener_closes_names_nothing_that_is_gone.py::test_a_new_page_whose_page_closes_before_its_reply_is_sent_fails_as_a_closed_target_and_names_nothing_that_is_gone",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "newPage answered with the channel of its page after the engine had detached the target and the page had been disposed (close and __dispose__ already sent), instead of failing as a closed target",
+  "fix": "oss-invisible/playwright@1b61ee0499da03fb949eacc2f54109d7bfc9689c",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_a_page_built_while_its_context_or_its_opener_closes_names_nothing_that_is_gone.py::test_a_popup_whose_context_is_closed_before_its_page_is_built_is_dropped_in_silence",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a popup that attached to a context already closed failed its adoption loudly (ProtocolException 'unknown browserContextId', a RuntimeWarning, a handler error): a closed context leaves browser.contexts in released(), so it could not be told from one never created",
+  "fix": "oss-invisible/playwright@1b61ee0499da03fb949eacc2f54109d7bfc9689c",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_a_page_built_while_its_context_or_its_opener_closes_names_nothing_that_is_gone.py::test_a_new_page_whose_context_is_closed_before_its_page_is_built_fails_as_a_closed_target",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a newPage whose context closed before its target was built failed with ProtocolException 'unknown browserContextId' and a warning of a failed adoption, instead of the error of a closed target",
+  "fix": "oss-invisible/playwright@1b61ee0499da03fb949eacc2f54109d7bfc9689c",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_nothing_is_announced_under_a_parent_that_is_gone.py::test_an_event_that_names_an_object_disposed_before_it_is_sent_is_not_sent[named]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "Dispatcher.emit checked only the object of the event: an event of a live context whose params named a page disposed between the decision and the send (the context's request/response/requestFinished/requestFailed/route name the page) reached the wire after the page's __dispose__, naming a guid the client had dropped",
+  "fix": "oss-invisible/playwright@a18ce0aa6d2127c41ab790d31834ca3f8954e569",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_nothing_is_announced_under_a_parent_that_is_gone.py::test_an_event_that_names_an_object_disposed_before_it_is_sent_is_not_sent[dropped-with-its-parent]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "Dispatcher.emit checked only the object of the event: an event of a live context whose params named a request dropped with its page (no __dispose__ of its own) was sent after the page's __dispose__, naming a guid the client had dropped",
+  "fix": "oss-invisible/playwright@a18ce0aa6d2127c41ab790d31834ca3f8954e569",
+  "pr": "oss-invisible/playwright#689",
+  "added": "2026-12-16"
  }
 ]
