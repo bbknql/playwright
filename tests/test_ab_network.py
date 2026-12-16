@@ -577,7 +577,7 @@ def _h3_run(visits, message="quic-short"):
 
     rec = ab.Recorder()
     rec.attach("doh", [])
-    lab = SimpleNamespace(rec=rec, norm=ab.Normalizer({}), h3=SimpleNamespace(port=5, quic=[object()], answered_at=lambda path: 0.5))
+    lab = SimpleNamespace(rec=rec, doh=SimpleNamespace(queries=[]), norm=ab.Normalizer({}), h3=SimpleNamespace(port=5, quic=[object()], answered_at=lambda path: 0.5))
     state = {"visit": 0}
 
     class Page:
@@ -1580,6 +1580,7 @@ def test_the_dns_questions_of_a_stage_say_who_asked_by_the_connection_that_carri
     from _doh_servers import DohQuery
 
     with ab.Lab(host="127.0.0.1") as lab:
+        lab.doh.names["journey-a.test"] = "127.0.0.1"       # the zone of a Lab(journey=True): the road 3 carried a name of the lab, it is a page's; the road 4 was opened by the core, which is not the browser's
         lab.gateway._openers[3] = "browser:socket"
         lab.gateway._openers[4] = "core"
         lab.doh.queries.append(DohQuery("journey-a.test", 1, "lab"))
@@ -1989,6 +1990,8 @@ def _glean_fakes(monkeypatch, tmp_path, waiter):
     monkeypatch.setattr(ab, "launch", lambda binary, seed, lab, patch: Session())
     monkeypatch.setattr(ab, "launch_data", lambda lab: {})
     monkeypatch.setattr(ab, "sentinel_signature", lambda lab: {"connects": [], "dns": [], "udp": []})
+    monkeypatch.setattr(ab, "connectivity_summary", lambda lab: [])
+    monkeypatch.setattr(ab, "road_report", lambda lab: {"browser_dns": [], "page_on_browser_road": []})
     monkeypatch.setattr(ab, "profile_of", lambda token, find=None: order.append("profile of " + token) or profile)
     monkeypatch.setattr(ab.crash, "wait_for_glean", lambda p, *a, **k: order.append("glean waited in %s" % p.name) or waiter(p))
     monkeypatch.setattr(ab, "save_datareporting", lambda session, seed, launch_name: order.append("datareporting listed"))
@@ -2400,7 +2403,7 @@ def _journey_dns(port_a, port_o, questions):
     rec.set_phase("journey.01")
     for name, qtype in questions:
         asked.append(SimpleNamespace(name=name.format(A=port_a, O=port_o), qtype=qtype, via="lab"))
-    return ab.journey_data(SimpleNamespace(rec=rec, norm=ab.Normalizer({port_a: "A", port_o: "O"})))["dns"]
+    return ab.journey_data(SimpleNamespace(rec=rec, doh=SimpleNamespace(queries=asked), norm=ab.Normalizer({port_a: "A", port_o: "O"})))["dns"]
 
 
 def test_the_port_of_the_lab_in_the_name_of_an_https_question_is_its_role_and_a_port_with_no_role_stays_visible():
@@ -2539,3 +2542,150 @@ def test_an_https_entry_with_a_wrong_shape_is_refused_with_the_entry_and_what_to
     assert "exactly" in str(refused.value)
     path.write_text(json.dumps({"format": ab.DECLARED_FORMAT, "declared": [HTTPS_ENTRY]}), encoding="utf-8")
     assert ab.load_declared(path) == [HTTPS_ENTRY], "the entry as it is shipped loads"
+
+
+# ------------------------------------------------------------------------------------------------ the HTTPS question of the channel of a page
+# The candidate's channel to ``http://page.lab.test:<port>/rtc`` asks the HTTPS record of its origin under ``_<port>._https.page.lab.test`` (netwerk/protocol/http/nsHttpChannel.cpp:1133-1152),
+# the port written as its role ``page`` by the Normalizer; the published set does not ask it. The A/B was red on ``seeds/{0,2,6,11}/webrtc/dns/types/_page._https.page.lab.test/0``.
+CHANNEL_QUESTION = "_page._https.page.lab.test"
+CHANNEL_ENTRY = {"id": "the-channel-asks-the-https-record-of-its-origin-as-retail-asks-it", "os": ["linux", "windows"], "phases": ["webrtc"],
+                 "candidate_channel_https_questions": [CHANNEL_QUESTION],
+                 "reason": "the channel of a page asks the HTTPS record of its origin as retail does", "source": "tests/test_x_e2e.py::test_x; oss-invisible/core#407"}
+CHANNEL_KEYS_LITERAL = str(["candidate_channel_https_questions", "id", "os", "phases", "reason", "source"])
+
+
+def _channel_transcript(label, webrtc_types, journey_types, os_name="linux"):
+    """A transcript with the DNS types of the webrtc phase and of the journey set in every seed, and its ``platform``."""
+    t = transcript(label)
+    t["platform"] = {"linux": "linux", "windows": "win32"}[os_name]
+    for seed in t["seeds"].values():
+        seed["webrtc"]["dns"] = {"order": ["page.lab.test"], "types": copy.deepcopy(webrtc_types)}
+        seed["journey"]["dns"] = {"order": ["journey-a.test"], "types": copy.deepcopy(journey_types)}
+    return t
+
+
+def _channel_pair(os_name="linux", published_webrtc=None, candidate_webrtc=None, journey=None):
+    journey = {"journey-a.test": [1]} if journey is None else journey
+    a = _channel_transcript("firefox-73", {"page.lab.test": [1]} if published_webrtc is None else published_webrtc, journey, os_name)
+    b = _channel_transcript("candidate", {CHANNEL_QUESTION: [65], "page.lab.test": [1]} if candidate_webrtc is None else candidate_webrtc, journey, os_name)
+    return a, b
+
+
+def _channel_judge(a, b, declared=(CHANNEL_ENTRY,)):
+    """The A/B verdict of the two transcripts with the declared entries; a judge that cannot read the entry is a red test with what it said."""
+    try:
+        return ab.compare_transcripts(a, b, [], 0, "firefox-73", "candidate", declared=list(declared) if declared is not None else None)
+    except (Exception, SystemExit) as exc:
+        pytest.fail("the judge cannot read the channel entry: %r" % exc)
+
+
+def _channel_loads(path, entry):
+    path.write_text(json.dumps({"format": ab.DECLARED_FORMAT, "declared": [entry]}), encoding="utf-8")
+    try:
+        return ab.load_declared(path)
+    except (Exception, SystemExit) as exc:
+        pytest.fail("the loader refuses the channel entry: %r" % exc)
+
+
+@pytest.mark.parametrize("os_name", ["linux", "windows"])
+def test_the_channel_entry_explains_exactly_the_https_question_of_the_origin_in_webrtc(os_name):
+    a, b = _channel_pair(os_name)
+    without = _channel_judge(a, b, declared=None)
+    assert without["verdict"] == "red"
+    assert [d["path"] for d in without["differences"]] == ["seeds/%s/webrtc/dns/types/%s/0" % (seed, CHANNEL_QUESTION) for seed in ("11", "12")]
+    report = _channel_judge(a, b)
+    assert report["verdict"] == "green", report["problems"]
+    assert report["differences"] == [] and report["stale_declared"] == []
+    assert report["declared"] == [{"id": CHANNEL_ENTRY["id"], "questions": 2, "leaves": 2}]
+    assert report["leaves"] == without["leaves"], "the leaves the entry explains were compared"
+
+
+@pytest.mark.parametrize("change,path", [
+    pytest.param(lambda a, b: b["seeds"]["11"]["journey"]["dns"]["types"].update({CHANNEL_QUESTION: [65]}), "seeds/11/journey/dns/types/%s/0" % CHANNEL_QUESTION, id="the-same-question-in-a-phase-the-entry-does-not-name"),
+    pytest.param(lambda a, b: b["seeds"]["11"]["webrtc"]["dns"]["types"].update({CHANNEL_QUESTION: [1, 65]}), "seeds/11/webrtc/dns/types/%s/0" % CHANNEL_QUESTION, id="the-question-with-the-65-and-another-type"),
+    pytest.param(lambda a, b: b["seeds"]["11"]["webrtc"]["dns"]["types"].update({CHANNEL_QUESTION: [28]}), "seeds/11/webrtc/dns/types/%s/0" % CHANNEL_QUESTION, id="the-question-with-another-type"),
+    pytest.param(lambda a, b: a["seeds"]["11"]["webrtc"]["dns"]["types"].update({CHANNEL_QUESTION: [28]}), "seeds/11/webrtc/dns/types/%s/0" % CHANNEL_QUESTION, id="the-question-the-published-set-already-asks"),
+    pytest.param(lambda a, b: b["seeds"]["11"]["webrtc"]["dns"]["types"].update({"page.lab.test": [1, 28]}), "seeds/11/webrtc/dns/types/%s/0" % CHANNEL_QUESTION, id="the-name-with-other-types-on-the-two-sides"),
+    pytest.param(lambda a, b: b["seeds"]["11"]["webrtc"]["dns"]["types"].update({"_witness._https.page.lab.test": [65]}), "seeds/11/webrtc/dns/types/_witness._https.page.lab.test/0", id="another-role"),
+    pytest.param(lambda a, b: b["seeds"]["11"]["webrtc"]["dns"]["types"].update({"_A._https.journey-a.test": [65]}), "seeds/11/webrtc/dns/types/_A._https.journey-a.test/0", id="another-question-of-the-journey-asked-in-webrtc"),
+])
+def test_what_the_channel_entry_does_not_explain_stays_red(change, path):
+    a, b = _channel_pair()
+    change(a, b)
+    report = _channel_judge(a, b)
+    assert report["verdict"] == "red"
+    assert path in [d["path"] for d in report["differences"]], "the leaf of %s stays a difference" % path
+    assert report["stale_declared"] == [] and report["declared"], "what it does explain, in the other seed, is still explained"
+    assert "seeds/12/webrtc/dns/types/%s/0" % CHANNEL_QUESTION not in [d["path"] for d in report["differences"]]
+
+
+def test_the_channel_entry_that_explains_nothing_in_a_phase_it_was_judged_in_is_stale_and_one_that_was_not_judged_is_not():
+    a, b = _channel_pair(candidate_webrtc={"page.lab.test": [1]})
+    report = _channel_judge(a, b)
+    assert report["verdict"] == "red" and report["differences"] == [] and report["declared"] == [] and report["stale_declared"] == [CHANNEL_ENTRY["id"]]
+    (problem,) = report["problems"]
+    assert "'%s'" % CHANNEL_ENTRY["id"] in problem and "stale, remove it from ci/ab-network-expected.json" in problem and "DNS questions" in problem and "phases webrtc" in problem
+    a, b = _channel_pair()
+    for t in (a, b):
+        for seed in t["seeds"].values():
+            del seed["webrtc"]["dns"]
+    unwalked = _channel_judge(a, b)
+    assert unwalked["verdict"] == "green" and unwalked["stale_declared"] == [], "a run with no DNS types of webrtc does not judge the entry, the journey being there"
+    a, b = _channel_pair()
+    other = _channel_judge(a, b, declared=[dict(CHANNEL_ENTRY, os=["windows"])])
+    assert other["verdict"] == "red" and other["declared"] == [] and other["stale_declared"] == [], "an entry of another os is not judged and explains nothing"
+
+
+def test_the_a_a_never_reads_the_channel_entry(tmp_path):
+    a, b = _channel_pair()
+    b["label"] = "firefox-73-again"
+    pa, pb, declared = tmp_path / "a.json", tmp_path / "b.json", tmp_path / "expected.json"
+    ab.write_json(pa, a)
+    ab.write_json(pb, b)
+    declared.write_text(json.dumps({"format": ab.DECLARED_FORMAT, "declared": [CHANNEL_ENTRY]}), encoding="utf-8")
+    volatile = tmp_path / "volatile.json"
+    volatile.write_text(json.dumps({"format": ab.VOLATILE_FORMAT, "entries": []}), encoding="utf-8")
+    control = ab.compare_files(pa, pb, None, 0, volatile, control=True, declared_path=declared)
+    assert control["verdict"] == "red" and len(control["differences"]) == 2 and control["declared"] == [] and control["stale_declared"] == []
+    try:
+        report = ab.compare_files(pa, pb, None, 0, volatile, control=False, declared_path=declared)
+    except (Exception, SystemExit) as exc:
+        pytest.fail("the A/B cannot read the channel entry: %r" % exc)
+    assert report["verdict"] == "green" and report["declared"] == [{"id": CHANNEL_ENTRY["id"], "questions": 2, "leaves": 2}]
+
+
+@pytest.mark.parametrize("change,word", [
+    pytest.param({"phases": ["journey", "h3"]}, "webrtc", id="an-unknown-phase"),
+    pytest.param({"phases": []}, "webrtc", id="empty-phases"),
+    pytest.param({"phases": "webrtc"}, "webrtc", id="phases-that-are-not-a-list"),
+    pytest.param({"phases": ["webrtc", "webrtc"]}, "webrtc", id="a-duplicate-phase"),
+    pytest.param({"candidate_channel_https_questions": ["page.lab.test"]}, "as its role", id="a-name-instead-of-a-question"),
+    pytest.param({"candidate_channel_https_questions": ["_41039._https.page.lab.test"]}, "as its role", id="a-port-in-digits"),
+    pytest.param({"candidate_channel_https_questions": [CHANNEL_QUESTION, CHANNEL_QUESTION]}, "as its role", id="a-duplicate-question"),
+    pytest.param({"candidate_channel_https_questions": []}, "as its role", id="no-question"),
+    pytest.param({"candidate_channel_https_questions": [65]}, "as its role", id="a-question-that-is-not-a-string"),
+])
+def test_a_channel_entry_with_a_wrong_shape_is_refused_with_the_entry_and_what_to_fix(tmp_path, change, word):
+    path = tmp_path / "expected.json"
+    path.write_text(json.dumps({"format": ab.DECLARED_FORMAT, "declared": [dict(CHANNEL_ENTRY, **change)]}), encoding="utf-8")
+    with pytest.raises(SystemExit) as refused:
+        ab.load_declared(path)
+    message = str(refused.value)
+    assert word in message and str(path) in message and CHANNEL_ENTRY["id"] in message
+    assert _channel_loads(path, CHANNEL_ENTRY) == [CHANNEL_ENTRY], "the entry as it is shipped loads"
+
+
+@pytest.mark.parametrize("entry", [
+    pytest.param({k: v for k, v in CHANNEL_ENTRY.items() if k != "phases"}, id="the-channel-keys-without-phases"),
+    pytest.param(dict(CHANNEL_ENTRY, candidate_https_questions=["journey-a.test"]), id="the-channel-kind-and-the-https-kind"),
+    pytest.param(dict(CHANNEL_ENTRY, steps=["10"]), id="the-channel-kind-and-the-headers-kind"),
+])
+def test_an_entry_with_the_keys_of_two_kinds_or_without_the_phases_is_refused_naming_the_three_sets(tmp_path, entry):
+    path = tmp_path / "expected.json"
+    path.write_text(json.dumps({"format": ab.DECLARED_FORMAT, "declared": [entry]}), encoding="utf-8")
+    with pytest.raises(SystemExit) as refused:
+        ab.load_declared(path)
+    message = str(refused.value)
+    assert "exactly" in message and str(path) in message and CHANNEL_ENTRY["id"] in message
+    assert CHANNEL_KEYS_LITERAL in message, "the message names the keys of the channel kind next to the two others"
+    assert _channel_loads(path, CHANNEL_ENTRY) == [CHANNEL_ENTRY], "the entry as it is shipped loads"

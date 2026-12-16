@@ -302,7 +302,7 @@ def tally_records(records: Sequence[Dict[str, Any]], fields: Sequence[str]) -> D
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the run
 
 def start_servers(prefix: Sequence[str], namespace: str, out: Path) -> List[lab.ServerProcess]:
-    servers = [lab.ServerProcess("dns", list(prefix) + lab.dns_argv(namespace, out / "dns-log.jsonl"), out),
+    servers = [lab.ServerProcess("dns", list(prefix) + lab.dns_argv(namespace, out / "dns-log.jsonl"), out, flushable=True),
                lab.ServerProcess("echo", list(prefix) + lab.echo_argv(out / "echo-log.jsonl", out / ECHO_PORTS), out)]
     started: List[lab.ServerProcess] = []
     try:
@@ -314,6 +314,14 @@ def start_servers(prefix: Sequence[str], namespace: str, out: Path) -> List[lab.
             server.stop()
         raise
     return servers
+
+
+def written_requests(servers: Sequence[lab.ServerProcess], out: Path) -> int:
+    """How many requests the DNS and the echo have recorded: the servers that queue their records (``flushable``) are asked to write them first, so a query that was answered is counted."""
+    for server in servers:
+        if server.flushable:
+            server.flush()
+    return len(lab.read_jsonl(out / "dns-log.jsonl")) + len(lab.read_jsonl(out / "echo-log.jsonl"))
 
 
 def build_and_measure(out: Path, diagnosis: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -328,7 +336,7 @@ def build_and_measure(out: Path, diagnosis: Dict[str, Any]) -> Dict[str, Dict[st
             servers = start_servers(linux.exec_prefix(lab.server_ns()), lab.server_ns(), out)
             proxies = lab.router("px")
             extra: List[lab.ServerProcess] = [
-                lab.ServerProcess("trap", linux.exec_prefix(proxies.ns) + lab.trap_argv(proxies.ns, out / "trap-log.jsonl"), out),
+                lab.ServerProcess("trap", linux.exec_prefix(proxies.ns) + lab.trap_argv(proxies.ns, out / "trap-log.jsonl"), out, flushable=True),
                 lab.ServerProcess("udp", linux.exec_prefix(lab.server_ns()) + [sys.executable, str(Path(__file__).resolve()), "udp-listen", "--log", str(out / "udp-log.jsonl"),
                                                                               "--ports-file", str(out / UDP_PORTS)], out)]
             context = lab.router(lab.CONTEXT_PROXY)
@@ -340,9 +348,9 @@ def build_and_measure(out: Path, diagnosis: Dict[str, Any]) -> Dict[str, Dict[st
             port = lab.read_echo_port(out / ECHO_PORTS)
             rows: List[Dict[str, Any]] = []
             for c in lab.CLIENTS:
-                before = len(lab.read_jsonl(out / "dns-log.jsonl")) + len(lab.read_jsonl(out / "echo-log.jsonl"))
+                before = written_requests(servers, out)
                 cases[c.label] = run_case(c.label, linux.exec_prefix(c.ns), out, port)
-                after = len(lab.read_jsonl(out / "dns-log.jsonl")) + len(lab.read_jsonl(out / "echo-log.jsonl"))
+                after = written_requests(servers, out)      # the trap's log is flushed with it: proxy_rows reads it next
                 if c.label == lab.PROXY_CLIENT:
                     rows += proxy_rows(cases[c.label], out / "trap-log.jsonl", before, after)
                 if c.label == "cli46u":

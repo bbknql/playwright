@@ -49,6 +49,7 @@ import _dualstack_lab as lab
 import _dualstack_phases as phases
 import _dualstack_services as services
 import _retail_reference as retail
+from _lab_pki import TRUST_DATABASE_FILES  # noqa: F401  (also read as ``cells.TRUST_DATABASE_FILES``; defined where the lab CA is)
 from _stock_twin import MARIONETTE_ARGS, OwnDisplay
 from _waits import wait_until
 from invisible_core import environment as core_environment
@@ -74,8 +75,6 @@ TLS_RETAIL_CA = "acceptInsecureCerts+trusted_ca"
 TLS_OURS = "ignore_https_errors"
 #: What the output says of ours when the CA of the lab is also a trusted root of its profile, as it is of the retail one (``TLS_RETAIL_CA``): the browser's own requests (the DoH ones, of the default context) trust it too, not only the pages.
 TLS_OURS_CA = "ignore_https_errors+trusted_ca"
-#: The files of a profile where Firefox keeps the roots a user trusts and the keys beside them (NSS, the ``sql:`` format). ``pkcs11.txt`` is left out on purpose: NSS writes it itself, and the retail one names the directory of the profile it was made in.
-TRUST_DATABASE_FILES = ("cert9.db", "key4.db")
 #: The capability of the retail session that accepts the certificates of the lab's authority.
 RETAIL_CAPABILITIES = {TLS_RETAIL: True}
 

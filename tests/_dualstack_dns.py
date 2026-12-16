@@ -1,6 +1,6 @@
 """The DNS server of the dual-stack lab: authoritative for the test zone, UDP and TCP, with a record of every query.
 
-    python tests/_dualstack_dns.py serve --ns NAME --log FILE [--port 53] --bind ADDRESS [--bind ADDRESS ...] [--zone FILE]
+    python tests/_dualstack_dns.py serve --ns NAME --log FILE [--port 53] --bind ADDRESS [--bind ADDRESS ...] [--zone FILE] [--ports-file FILE]
 
 The zone is ``build_zone(extra)``, the one table: ``_dualstack_lab.ZONE_RECORDS`` (dual.test with A and AAAA, v6only.test with AAAA only, v4only.test with A only) and the names of the services
 (``_dualstack_services.zone_records()``: stun.test, h3hint.test with its HTTPS record, the DoH provider of the tests, the hosts the core asks where it leaves from), which the services hand in:
@@ -8,9 +8,14 @@ this module imports nothing of them. The server of ``ds-srv`` is given the compl
 RFC 9460, written as ``encode_https`` reads it) are answered from the table; any other name is NXDOMAIN, and any other type of a name of the zone (HTTPS of a name with no such record included)
 is NODATA (an answer with no record). Nothing is forwarded and nothing is recursive: a name outside the zone is answered here, never asked elsewhere.
 
-The record (``--log``, one JSON object per line, flushed at every query) holds the name, the type (as its mnemonic, or ``TYPE<n>``), the family of the client (4 or 6, an IPv4-mapped
-source counts as 4), the label of the client of the plan whose own address it is (``unknown`` for any other, including a source the plan does not name) and the namespace given at
-start-up (``--ns``). The server prints ``READY`` alone on a line once every socket is bound and listening.
+The record (``--log``, one JSON object per line) holds the name, the type (as its mnemonic, or ``TYPE<n>``), the family of the client (4 or 6, an IPv4-mapped
+source counts as 4), the label of the client of the plan whose own address it is (``unknown`` for any other, including a source the plan does not name), the namespace given at
+start-up (``--ns``), and when the packet was read and when its answer was sent (``arrived_mono``, ``arrived_wall``, ``sent_mono``, ``sent_wall``: ``time.monotonic()`` and ``time.time()``).
+The answer path has no disk and no shared lock: the packet is read, the answer built and sent, and only then the record goes to a queue that a thread of its own writes to the log, so that
+the answer to a query never waits for the write of the record of another. The server prints ``READY`` alone on a line once every socket is bound and listening; it then reads its standard
+input, and on the line ``flush`` it prints ``FLUSHED`` once every query it had answered, or was answering, is in the log (``ZoneServer.flush``): a reader of the file that must see what a client
+was answered asks for that first. At the end of its standard input it goes on serving. With ``--ports-file`` the server writes the ports it got, ``{"ports": {ADDRESS: {"udp": N, "tcp": N}}}``,
+before it prints ``READY`` (a ``--port`` of 0 is the system's pick).
 
 Reusable by the pieces that follow (a fake proxy that resolves, DoH, STUN by name): :class:`ZoneServer` takes the zone and the log, and ``answer`` is the pure function from a query to
 a response.
@@ -19,12 +24,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import queue
 import socket
 import struct
 import sys
 import threading
+import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -136,8 +143,24 @@ def answer(query: Query, zone: Dict[str, Dict[str, List[str]]]) -> bytes:
     return out
 
 
+class _Exchange:
+    """One packet being served: when it was read, when its answer was sent, and the record its query made (None until ``ZoneServer._handle`` makes it, and for a packet that gets no answer)."""
+
+    def __init__(self, tracked: bool) -> None:
+        self.arrived_mono, self.arrived_wall = time.monotonic(), time.time()
+        self.sent_mono: Optional[float] = None
+        self.sent_wall: Optional[float] = None
+        self.seq, self.tracked = 0, tracked
+        self.record: Optional[Dict[str, object]] = None
+
+
+#: What the writer thread takes off its queue besides records: the end of the queue, and a marker (an ``Event``) that ``flush`` waits on.
+_END = object()
+
+
 class ZoneServer:
-    """UDP and TCP sockets on every address of ``binds`` (port ``port``); ``log`` receives one record per query. ``start`` returns once every socket listens; ``stop`` closes them."""
+    """UDP and TCP sockets on every address of ``binds`` (port ``port``); ``log`` receives one record per query, from a thread of its own and in the order the answers were sent (the answer path never calls it).
+    ``start`` returns once every socket listens; ``flush`` returns once every query read before it is in the log; ``stop`` closes the sockets, then drains the log."""
 
     def __init__(self, binds: Sequence[str], port: int, zone: Dict[str, Dict[str, List[str]]], log: Optional[Callable[[Dict[str, object]], None]], namespace: str) -> None:
         self.binds, self.port, self.zone, self.log, self.namespace = list(binds), port, zone, log, namespace
@@ -146,6 +169,15 @@ class ZoneServer:
         self._connections: List[Tuple[threading.Thread, socket.socket]] = []
         self._lock = threading.Lock()
         self._closing = threading.Event()
+        self._local = threading.local()
+        #: The records of the answers sent, in order, and the thread that passes them to ``log``; no thread and no queue work when ``log`` is None.
+        self._records: "queue.Queue[Union[Dict[str, object], threading.Event, object]]" = queue.Queue()
+        self._writer: Optional[threading.Thread] = None
+        self._log_failure: Optional[BaseException] = None
+        #: The packets read and not yet completed (their record is on the queue, or they have none): ``flush`` waits for those that were read before it.
+        self._settled = threading.Condition()
+        self._inflight: Set[int] = set()
+        self._seq = 0
         #: The port each socket got (a ``port`` of 0 is the system's pick): ``(address, "udp" | "tcp")`` -> port, filled by ``start``.
         self.ports: Dict[Tuple[str, str], int] = {}
 
@@ -153,6 +185,9 @@ class ZoneServer:
         return socket.AF_INET6 if ":" in address else socket.AF_INET
 
     def start(self) -> None:
+        if self.log is not None:
+            self._writer = threading.Thread(target=self._write_records, name="the log writer of the lab DNS", daemon=True)
+            self._writer.start()
         for address in self.binds:
             family = self._family(address)
             udp = socket.socket(family, socket.SOCK_DGRAM)
@@ -187,6 +222,80 @@ class ZoneServer:
         for _thread, connection in connections:
             _release(connection)
         _join_all([thread for thread, _connection in connections], "the connection")
+        writer = self._writer
+        if writer is not None and writer.is_alive():
+            self._records.put(_END)      # nothing enqueues any more: the writer logs what is left and ends
+            _join_all([writer], "the log writer")
+        self._raise_log_failure()
+
+    def flush(self) -> None:
+        """Returns once every record of a query read before the call has been passed to ``log``. A query is in the log when its client has its answer and then asks for this. No-op when there is no log or the server is stopped
+        (``stop`` drained it). A thread that does not answer within ``STOP_DEADLINE`` is an error naming it."""
+        writer = self._writer
+        if writer is None or not writer.is_alive():
+            self._raise_log_failure()
+            return
+        with self._settled:
+            before = set(self._inflight)
+            if not self._settled.wait_for(lambda: not (before & self._inflight), STOP_DEADLINE):
+                raise RuntimeError("%d queries of the lab DNS were read before flush and are not complete after %.0f s" % (len(before & self._inflight), STOP_DEADLINE))
+        marker = threading.Event()
+        self._records.put(marker)      # the queue is in order: when the writer reaches the marker, every record before it is logged
+        if not marker.wait(STOP_DEADLINE):
+            raise RuntimeError("%s did not reach the end of its queue in %.0f s" % (writer.name, STOP_DEADLINE))
+        self._raise_log_failure()
+
+    def _raise_log_failure(self) -> None:
+        if self._log_failure is not None:
+            raise RuntimeError("the log of the lab DNS failed: %s: %s" % (type(self._log_failure).__name__, self._log_failure)) from self._log_failure
+
+    def _write_records(self) -> None:
+        assert self.log is not None
+        while True:
+            item = self._records.get()
+            if item is _END:
+                return
+            if isinstance(item, threading.Event):
+                item.set()
+                continue
+            try:
+                self.log(item)      # type: ignore[arg-type]
+            except Exception as failure:      # noqa: BLE001  the first failure is kept and named by flush and stop; the queue goes on, so no flush waits for ever
+                if self._log_failure is None:
+                    self._log_failure = failure
+
+    def _begin(self) -> _Exchange:
+        """A packet was read: the time it arrived is taken first, then it is counted as being served (when there is a log to keep in step)."""
+        exchange = _Exchange(self.log is not None)
+        if exchange.tracked:
+            with self._settled:
+                self._seq += 1
+                exchange.seq = self._seq
+                self._inflight.add(exchange.seq)
+        return exchange
+
+    def _serve(self, exchange: _Exchange, packet: bytes, source: str, over_tcp: bool, send: Callable[[bytes], None]) -> bool:
+        """Builds the answer to ``packet`` with ``_handle`` and sends it with ``send``; the record (with the four times) goes to the queue of the writer whatever ``send`` does. False when there is no answer."""
+        self._local.exchange = exchange
+        try:
+            response = self._handle(packet, source, over_tcp)
+            if response is None:
+                return False
+            try:
+                send(response)
+            finally:
+                exchange.sent_mono, exchange.sent_wall = time.monotonic(), time.time()
+            return True
+        finally:
+            self._local.exchange = None
+            record = exchange.record
+            if record is not None and self.log is not None:
+                record.update(arrived_mono=exchange.arrived_mono, arrived_wall=exchange.arrived_wall, sent_mono=exchange.sent_mono, sent_wall=exchange.sent_wall)
+                self._records.put(record)
+            if exchange.tracked:
+                with self._settled:
+                    self._inflight.discard(exchange.seq)
+                    self._settled.notify_all()
 
     def _tag(self, query: "Query") -> Dict[str, object]:
         """Fields a subclass adds to the record of a query (none here)."""
@@ -196,10 +305,11 @@ class ZoneServer:
         query = parse(packet)
         if query is None:
             return None
-        if self.log is not None:
+        exchange: Optional[_Exchange] = getattr(self._local, "exchange", None)
+        if self.log is not None and exchange is not None:
             mapped = source.split("%", 1)[0].lower().startswith("::ffff:")
-            self.log({"name": query.name, "type": query.type_name, "family": 6 if ":" in source and not mapped else 4,
-                      "client": lab.client_of_source(source), "ns": self.namespace, "transport": "tcp" if over_tcp else "udp", **self._tag(query)})
+            exchange.record = {"name": query.name, "type": query.type_name, "family": 6 if ":" in source and not mapped else 4,
+                               "client": lab.client_of_source(source), "ns": self.namespace, "transport": "tcp" if over_tcp else "udp", **self._tag(query)}
         response = answer(query, self.zone)
         if not over_tcp and len(response) > UDP_LIMIT:
             response = struct.pack(">HHHHHH", query.ident, 0x8200 | 0x0400 | (query.flags & 0x0100), 1, 0, 0, 0) + query.question
@@ -213,14 +323,25 @@ class ZoneServer:
                 continue
             except OSError:
                 return
+            exchange = self._begin()
             if self._closing.is_set() or peer is None:      # ``shutdown`` woke the read with nothing in it
+                self._serve_nothing(exchange)
                 return
-            response = self._handle(packet, peer[0], False)
-            if response is not None:
-                try:
-                    sock.sendto(response, peer)
-                except OSError:
-                    pass
+            self._serve(exchange, packet, peer[0], False, lambda response: self._send_datagram(sock, response, peer))
+
+    @staticmethod
+    def _send_datagram(sock: socket.socket, response: bytes, peer: Tuple[str, ...]) -> None:
+        try:
+            sock.sendto(response, peer)
+        except OSError:
+            pass
+
+    def _serve_nothing(self, exchange: _Exchange) -> None:
+        """A read that woke with no packet: it is not a query, so it is not waited for."""
+        if exchange.tracked:
+            with self._settled:
+                self._inflight.discard(exchange.seq)
+                self._settled.notify_all()
 
     def _tcp_loop(self, listener: socket.socket) -> None:
         while not self._closing.is_set():
@@ -247,10 +368,9 @@ class ZoneServer:
                     packet = _read_exactly(connection, struct.unpack(">H", head)[0])
                     if packet is None:
                         return
-                    response = self._handle(packet, source, True)
-                    if response is None:
+                    exchange = self._begin()
+                    if not self._serve(exchange, packet, source, True, lambda response: connection.sendall(struct.pack(">H", len(response)) + response)):
                         return
-                    connection.sendall(struct.pack(">H", len(response)) + response)
             except OSError:
                 return
 
@@ -316,6 +436,27 @@ def tally(records: Sequence[Dict[str, object]]) -> Dict[Tuple[str, str, str], in
     return out
 
 
+def serve_until_stopped(server: ZoneServer) -> int:
+    """Prints ``READY`` (the sockets listen), then reads the standard input: the line ``flush`` is answered with ``FLUSHED`` once ``server.flush()`` returns, any other line is ignored, and at the end of the input
+    (or when it cannot be read) the server goes on serving until it is interrupted. Closes the server on the way out. The trap of the proxies' namespace serves with this too."""
+    print(lab.READY_LINE, flush=True)
+    try:
+        try:
+            if sys.stdin is not None:
+                for line in sys.stdin:
+                    if line.strip() == lab.FLUSH_COMMAND:
+                        server.flush()
+                        print(lab.FLUSHED_LINE, flush=True)
+        except (OSError, ValueError):      # a standard input that is closed or not there is an input that ended
+            pass
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.stop()
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -324,18 +465,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     serve.add_argument("--log", type=Path, required=True)
     serve.add_argument("--port", type=int, default=lab.DNS_PORT)
     serve.add_argument("--bind", action="append", required=True)
+    serve.add_argument("--ports-file", type=Path, help="write the ports the sockets got ({\"ports\": {ADDRESS: {\"udp\": N, \"tcp\": N}}}) here before READY")
     serve.add_argument("--zone", type=Path, help="the complete zone as JSON ({name: {type: [values]}}); without it the zone is that of the lab alone (_dualstack_lab.ZONE_RECORDS)")
     args = parser.parse_args(argv)
     server = ZoneServer(args.bind, args.port, load_zone(args.zone) if args.zone is not None else build_zone(), lab.JsonLog(args.log), args.ns)
     server.start()
-    print(lab.READY_LINE, flush=True)
-    try:
-        threading.Event().wait()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.stop()
-    return 0
+    if args.ports_file is not None:
+        ports: Dict[str, Dict[str, int]] = {}
+        for (address, kind), port in server.ports.items():
+            ports.setdefault(address, {})[kind] = port
+        args.ports_file.write_text(json.dumps({"ports": ports}, sort_keys=True) + "\n", encoding="utf-8")
+    return serve_until_stopped(server)
 
 
 if __name__ == "__main__":

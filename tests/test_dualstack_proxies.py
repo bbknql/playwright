@@ -813,13 +813,19 @@ def test_the_same_address_without_the_allow_file_is_refused_and_not_written(env)
 class DnsFixture(NamedTuple):
     port: int
     queries: List[Dict[str, object]]
+    server: "dns.ZoneServer"
+
+    def asked(self) -> List[Dict[str, object]]:
+        """The records of the questions the server was asked, once it has written every one it answered (its log is written by a thread of its own)."""
+        self.server.flush()
+        return self.queries
 
 
 def _serve_zone(zone: Dict[str, Dict[str, List[str]]]):
     queries: List[Dict[str, object]] = []
     server = dns.ZoneServer([LOOP4], 0, zone, queries.append, "unit")
     server.start()
-    return server, DnsFixture(server._sockets[0].getsockname()[1], queries)   # the UDP socket is the first one made
+    return server, DnsFixture(server._sockets[0].getsockname()[1], queries, server)   # the UDP socket is the first one made
 
 
 def test_the_lab_resolver_asks_a_and_aaaa_and_gives_what_the_zone_has():
@@ -832,7 +838,7 @@ def test_the_lab_resolver_asks_a_and_aaaa_and_gives_what_the_zone_has():
         assert resolver("missing.test") == [], "a name the zone does not have must give an empty list"
     finally:
         server.stop()
-    asked = {(q["name"], q["type"]) for q in found.queries}
+    asked = {(q["name"], q["type"]) for q in found.asked()}
     assert {("dual.test", "A"), ("dual.test", "AAAA"), ("missing.test", "A"), ("missing.test", "AAAA")} <= asked, "the lab DNS must have been asked for A and AAAA of each name: %s" % sorted(asked)
 
 
@@ -845,7 +851,7 @@ def test_a_proxy_that_resolves_with_the_lab_dns_reaches_the_site_the_zone_names(
     finally:
         server.stop()
     assert (status, body) == (200, "6"), "a name of both families through the proxy and the lab DNS: status %s, body %r, records %s" % (status, body, env.records.of(proxy))
-    asked = sorted(str(q["type"]) for q in found.queries)
+    asked = sorted(str(q["type"]) for q in found.asked())
     assert asked == ["A", "AAAA"], "the proxy must ask the lab DNS once for each family, it asked %s" % asked
 
 

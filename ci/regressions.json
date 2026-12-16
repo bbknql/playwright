@@ -757,5 +757,38 @@
   "fix": "oss-invisible/playwright@814ca16b5306d2e74eea3e83e7d363658ce68745",
   "pr": "oss-invisible/playwright#687",
   "added": "2026-12-15"
+ },
+ {
+  "test": "tests/test_the_oracle_lab_answers_the_connectivity_check_as_a_real_network.py::test_the_profile_of_a_launch_gets_the_trust_database_once_and_the_doh_serves_a_leaf_of_that_ca",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab of the network oracle served its DoH with a self-signed certificate that only the contexts with ignore_https_errors accepted, so the connectivity check of the engine (parent process, default context) failed at the TLS (804b001e), DNS_HTTPS became NOT_AVAILABLE, and whether a channel asked the HTTPS record of its origin depended on whether it opened before or after the check ended: the network A/A of e2e run 49664633436 (Windows) had seeds/0/journey/dns/types/_O._https.journey-o.test/0 65 in one run of the published engine and missing in the other",
+  "fix": "oss-invisible/playwright@d4964b85339341754f63f063bfe338e6e7927b4c",
+  "pr": "oss-invisible/playwright#688",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_an_aaaa_behind_an_a_is_answered_while_the_log_of_the_a_is_still_being_written",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the zone server of the dual-stack lab wrote the record of a query, flushed under a lock, before it built the answer, on the one thread that serves a socket, so an AAAA right behind an A waited for the disk write of the A: in e2e run 49696010865 (Windows, dualstack part 2) the retail reference's AAAA came back 28 ms after its A, past the Happy Eyeballs delay, the retail went IPv4 and three proxy cells were red with tcp.h3hint ours=ok/6 retail=ok/4",
+  "fix": "oss-invisible/playwright@a940c5e8a293c6fa58f9666d109c8c6cb26e4c0f",
+  "pr": "oss-invisible/playwright#688",
+  "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_ab_network.py::test_the_channel_entry_explains_exactly_the_https_question_of_the_origin_in_webrtc",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the network A/B oracle had no declaration for the HTTPS question a channel asks for its origin outside the journey: with the connectivity check of the lab answered, the candidate firefox-74 asks _<port>._https.page.lab.test (type 65) in the webrtc phase, as retail Firefox 159 does, the published firefox-73 does not, and the A/B of the published gate was red on seeds/{0,2,6,11}/webrtc/dns/types/_page._https.page.lab.test/0; the judge of 6f43bc47 cannot read an entry that explains it (KeyError published_trailing_headers)",
+  "fix": "oss-invisible/playwright@c525b8ade1e72a4999f88c5dac3748c143560625",
+  "pr": "oss-invisible/playwright#688",
+  "added": "2026-12-16"
  }
 ]

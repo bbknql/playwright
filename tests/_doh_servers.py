@@ -266,6 +266,9 @@ class FakeDoh:
         #: ``{name: rdata}``: the one HTTPS record (type 65) this server answers for a name, NOERROR, whether or not the name is in
         #: ``names``; every other query is answered as ``answer_for`` does. Can be changed while the server runs.
         self.https_records: Dict[str, bytes] = {}
+        #: ``{(name, type): rdata}``: the one record this server answers for that name and that type, NOERROR, before ``https_records`` and before ``names``; every other query is
+        #: answered as before. Empty by default. Can be changed while the server runs. A type 65 answered from here with data is in ``https_served`` as any other.
+        self.records: Dict[Tuple[str, int], bytes] = {}
         #: The names for which this server answered a type 65 (HTTPS) query WITH DATA. It does so only for a name in
         #: ``https_records`` (empty by default): the retail Firefox reads h3 at its first visit when the DNS answer carries that
         #: record, so a test that expects h2 first (the h3 e2e) asserts that this stays empty, which holds as long as its
@@ -436,6 +439,7 @@ class FakeDoh:
             self.queries.append(DohQuery(query.name, query.qtype, via))
             self.question_connections.append((query.name, query.qtype, getattr(self._local, "connection", None)))
             names = dict(self.names)
+            record_rdata = self.records.get((query.name, query.qtype))
             https_rdata = self.https_records.get(query.name) if query.qtype == QTYPE_HTTPS else None
             kind = self.fail_first.get(query.name)
             if kind is not None and (query.name, query.qtype) in self._failed:
@@ -450,7 +454,9 @@ class FakeDoh:
             return _Reply(503, b"", "text/plain", delay, False, record)
         if kind == "servfail":
             return _Reply(200, build_response(query, RCODE_SERVFAIL), "application/dns-message", delay, False, record)
-        if https_rdata is not None:
+        if record_rdata is not None:
+            message = build_response(query, RCODE_OK, ((query.qtype, record_rdata),))
+        elif https_rdata is not None:
             message = build_response(query, RCODE_OK, ((QTYPE_HTTPS, https_rdata),))
         else:
             message = answer_for(names, query)
