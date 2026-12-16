@@ -162,11 +162,12 @@ def test_only_the_runs_the_control_observes_get_a_model_and_the_others_are_as_th
         for ref in measured.reference_list:
             run = stood_in["runs"]["retail-" + e2e._run_name(ref.id)]
             observed = matrix.observed_by_the_control(ref.executor, ref.road, ref.workload)
-            assert ("profile_model" in run["case"]) is observed, ref.id
-            if observed:
+            assert run["observed"] is observed, "the control judges the reference that stays on a new profile too: %s" % ref.id
+            assert ("profile_model" in run["case"]) is e2e.returns_reference(ref), ref.id      # a reference started with -first-startup is observed and does not come back
+            if e2e.returns_reference(ref):
                 assert run["case"]["profile_model"] == str(tmp_path / "model-retail")
         sides = [side for kind, side in stood_in["events"] if kind == "model"]
-        wants = {"retail": any(matrix.observed_by_the_control(r.executor, r.road, r.workload) for r in measured.reference_list),
+        wants = {"retail": any(e2e.returns_reference(r) for r in measured.reference_list),
                  "ours": any(e2e.returns_cell(c) for c in measured.selected)}
         assert sides == [side for side in ("retail", "ours") if wants[side]], "one model per side, only where the part has an observed run of the side (part %s)" % (part,)
         runs_at = [i for i, (kind, _) in enumerate(stood_in["events"]) if kind == "run"]

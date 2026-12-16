@@ -160,6 +160,10 @@ def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_P
     return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2)
 
 
+#: The last part of the id of a ``Reference`` that is started with ``-first-startup``.
+FIRST_STARTUP_ID = "first-startup"
+
+
 @dataclass(frozen=True)
 class Reference:
     """One run of retail 159: the network it runs in (a label of the plan; ``clipx`` with a ``road`` is the retail through that proxy), what it visits and the prefs it is given."""
@@ -170,6 +174,9 @@ class Reference:
     executor: str = EXECUTOR_CELLS
     #: The type of answer the network of the run holds back for the names that have both families (``_dualstack_latency``): ``A`` is the network of the lab, ``AAAA`` its twin.
     held: str = heorder.HELD_A
+    #: Retail started on a NEW profile with the command-line flag ``-first-startup`` (``FirstStartup.sys.mjs``: the first window waits for the first Nimbus update). It is part of the id: it is a run of its own, never shared with
+    #: the reference of the same network and workload that comes back from a model, and it never comes back (``test_dualstack_matrix_e2e.returns_reference``).
+    first_startup: bool = False
 
     @property
     def id(self) -> str:
@@ -178,6 +185,8 @@ class Reference:
             parts.append(",".join("%s=%s" % pair for pair in self.prefs))
         if self.held != heorder.HELD_A:
             parts.append("held=%s" % self.held)
+        if self.first_startup:
+            parts.append(FIRST_STARTUP_ID)
         return "/".join(parts)
 
 
@@ -435,7 +444,9 @@ def _extra_cells() -> List[Cell]:
              contexts=(Context("dual", CONTEXT_ROAD_DUAL, ("dual",)),), checks=("declaration",)),
         Cell("context-c", "context", "clipx", road=LAUNCH_ROAD, workload="contexts", prefs=_ours_proxy_prefs(), contexts=(Context("own", CONTEXT_ROAD_V6, ("dual",)),),
              checks=("context-zone",), executor=EXECUTOR_CONTEXT, windows_key="browser with a proxy and no direct road"),
-        Cell("remote-cli46", "remote", "cli46", side="ours-remote", ref_family=Reference("cli46", "standard"), expect_v6=True, checks=("declaration", "zone")),
+        #: ``launch_server`` serves no persistent profile, so ours-remote cannot come back from a model and stays on a NEW profile; the pair is coherent (new with new): its retail reference is retail on a new profile started
+        #: with ``-first-startup``, which holds the first window until the first Nimbus update ends (``FirstStartup.sys.mjs``, ``BrowserContentHandler.sys.mjs`` 706-712), and is no run of ``direct-cli46``'s reference.
+        Cell("remote-cli46", "remote", "cli46", side="ours-remote", ref_family=Reference("cli46", "standard", first_startup=True), expect_v6=True, checks=("declaration", "zone")),
         #: The twin network (``_dualstack_latency``): the lab holds the AAAA of the names that have both families and answers the A at once, so both browsers read the A first and connect over IPv4 where Happy Eyeballs
         #: waits for the preferred family no longer than its own delay. The same dual-stack home, the same name: the first visit of ``dual`` is read against retail in the network of the A first, as it is read
         #: in the network of the AAAA first by every other cell.
@@ -969,6 +980,8 @@ def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log:
     case["road"] = _road_json(ref.road, ports)
     if ref.prefs:
         case["prefs"] = dict(ref.prefs)
+    if ref.first_startup:
+        case["first_startup"] = True
     case["ca_bundle"] = ca_bundle
     if site_log is not None:
         case["site_log"] = site_log
