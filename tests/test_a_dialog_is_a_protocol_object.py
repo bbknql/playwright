@@ -48,6 +48,7 @@ def _opened() -> "tuple[Server, _Wire, PageDispatcher]":
     page.server = server
     page.guid = "page@1"
     page.parent = None
+    page.disposed = False     # a real Dispatcher sets it in __init__; `Server.announce` walks the parents' flags
     page.context = _Context(server, "browsercontext@1")
     page.number = 1
     page._dialogs_open = {}

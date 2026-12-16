@@ -209,8 +209,9 @@ class Dispatcher:
         self.initializer = initializer or {}
         self.guid = guid or server.new_guid(self.TYPE)
         self.disposed = False
-        server.register(self)
-        # ⛔ Announced BEFORE anyone can name it. See the module docstring.
+        # ⛔ Registered and announced BEFORE anyone can name it, in ONE step of the server
+        # (see the module docstring), which refuses an object whose parent is gone: then
+        # the constructor raises and nothing of the object is registered.
         server.announce(self)
         self.announced()
         # And only then, as Playwright does: past the limit of its bucket the oldest are let go.
@@ -220,6 +221,12 @@ class Dispatcher:
         """The `__create__` has gone: where an object lets go of what only the
         announcement needed (a leaf's headers, a POST body). Runs once, from
         the constructor."""
+
+    def initializer_at_create(self) -> Dict:
+        """The initializer to send. Called by `Server.announce` under the tree lock right before the `__create__`: a subclass whose
+        initializer names another object decides there whether that object can still be named, and sets `self.initializer` to what
+        it returns, so the object keeps the initializer it sent."""
+        return self.initializer
 
     def gc_bucket(self) -> str:
         """The bucket this object is counted in (`GC_LIMITS`): its type."""
@@ -234,11 +241,20 @@ class Dispatcher:
     def emit(self, method: str, params: Optional[Dict] = None) -> None:
         """Fire a protocol event on this object. One that is already disposed says
         nothing: the client has dropped the guid, and naming it is an error there
-        (Playwright's server ignores it too, outside its own tests)."""
-        if self.disposed:
-            return
-        self.server.send_up({"guid": self.guid, "method": method,
-                             "params": params or {}})
+        (Playwright's server ignores it too, outside its own tests).
+
+        The check and the send are one step under the tree lock, the lock `dispose` holds for its flag and its `__dispose__`, so an
+        event is sent before the `__dispose__` of its object or of an ancestor, or not at all.
+
+        An event whose params name an object that is gone is not sent either: the `request` of a context that names a page closed
+        between the decision and the send. The client dropped that guid and throws on an event that names it. It is the check of
+        `Server.answer`, in the same step under the tree lock: one place for every event."""
+        server = self.server
+        with server._tree_lock:
+            if self.disposed or server._names_a_gone_object(params):
+                return
+            server.send_up({"guid": self.guid, "method": method,
+                            "params": params or {}})
 
     def dispose(self, reason: Optional[str] = None) -> None:
         """Tell the client this object is gone, and forget its whole subtree.
@@ -257,18 +273,29 @@ class Dispatcher:
         crashed, which is why it outlived the subscriber leak it was found
         beside - and why `test_a_long_session_does_not_accumulate_subscribers`
         now asserts on both registries rather than the noisy one.
+
+        ⛔ THE FLAG, THE MESSAGE AND THE MARKING OF THE SUBTREE HAPPEN UNDER THE
+        SERVER'S TREE LOCK, so a `__create__` under this object or under any
+        descendant is either sent before the `__dispose__` or refused. `released()`
+        runs after the lock, the parent's first while its descendants are still
+        registered, as before - `BrowserContextDispatcher._remove_upload_folders`
+        finds its streams through `descendants_of`.
         """
-        if self.disposed:
-            return
-        self.disposed = True
-        params = {"reason": reason} if reason else {}
-        self.server.send_up({"guid": self.guid, "method": "__dispose__",
-                             "params": params})
-        self.server.unregister(self)
+        server = self.server
+        with server._tree_lock:
+            if self.disposed:
+                return
+            self.disposed = True
+            params = {"reason": reason} if reason else {}
+            server.send_up({"guid": self.guid, "method": "__dispose__",
+                            "params": params})
+            server.unregister(self)
+            descendants = server.descendants_of(self)
+            for child in descendants:
+                child.disposed = True
         self.released()
-        for child in self.server.descendants_of(self):
-            child.disposed = True
-            self.server.unregister(child)
+        for child in descendants:
+            server.unregister(child)
             child.released()
 
     def released(self) -> None:
@@ -328,6 +355,12 @@ class Server:
         self.gc_limits = gc_limits_from_env()
         self.gc_min_age = GC_MIN_AGE_S
         self._lock = threading.Lock()
+        #: ⛔ THE LOCK OF THE GUID TREE. `announce` (the check of the parent, the registration, the `__create__`), `emit` (the check of the
+        #: object and of every channel of its params, and the event), `answer` (the check and the reply) and `dispose` / `dispose_many`
+        #: (the flag, the `__dispose__`, the marking of the subtree) hold it. Under it only leaf locks are taken (`self._lock`; a
+        #: served browser's `RemoteEndpoint._lock` inside `send_up`), and the transport's `emit_message` and a served client's
+        #: `post_message` only queue; nothing under it waits for another thread; `released()` runs after it.
+        self._tree_lock = threading.RLock()
         self._transport: Any = None
         #: Guid "" is the Root the client creates on its own side. Nothing is
         #: registered for it here: it is only ever a PARENT.
@@ -478,45 +511,111 @@ class Server:
         """Dispose objects and their subtrees with ONE walk of the registry (a walk per
         object would be quadratic in a bucket of thousands). A victim under another victim
         is dropped by the cascade and says nothing of its own: the client would have no
-        guid for it."""
+        guid for it. The flags and the messages are under the tree lock (see `dispose`); `released()` runs after it."""
         ids = {id(v) for v in victims}
         params = {"reason": reason} if reason else {}
-        for victim in victims:
-            walker, covered = victim.parent, False
-            while walker is not None:
-                if id(walker) in ids:
-                    covered = True
-                    break
-                walker = walker.parent
-            if covered or victim.disposed:
-                continue
-            victim.disposed = True
-            self.send_up({"guid": victim.guid, "method": "__dispose__", "params": params})
-            self.unregister(victim)
+        told = []
+        cascade = []
+        with self._tree_lock:
+            for victim in victims:
+                walker, covered = victim.parent, False
+                while walker is not None:
+                    if id(walker) in ids:
+                        covered = True
+                        break
+                    walker = walker.parent
+                if covered or victim.disposed:
+                    continue
+                victim.disposed = True
+                self.send_up({"guid": victim.guid, "method": "__dispose__", "params": params})
+                self.unregister(victim)
+                told.append(victim)
+            with self._lock:
+                everything = list(self._objects.values())
+            for candidate in everything:
+                walker, seen = candidate.parent, set()
+                while walker is not None and id(walker) not in seen:
+                    if id(walker) in ids:
+                        candidate.disposed = True
+                        cascade.append(candidate)
+                        break
+                    seen.add(id(walker))
+                    walker = walker.parent
+        for victim in told:
             victim.released()
-        with self._lock:
-            everything = list(self._objects.values())
-        for candidate in everything:
-            walker, seen = candidate.parent, set()
-            while walker is not None and id(walker) not in seen:
-                if id(walker) in ids:
-                    candidate.disposed = True
-                    self.unregister(candidate)
-                    candidate.released()
-                    break
-                seen.add(id(walker))
-                walker = walker.parent
+        for candidate in cascade:
+            self.unregister(candidate)
+            candidate.released()
 
     def announce(self, obj: Dispatcher) -> None:
-        """Emit `__create__` for a new object, parented where the client can
-        already find it."""
-        parent_guid = obj.parent.guid if obj.parent is not None else self.root_guid
-        self.send_up({
-            "guid": parent_guid,
-            "method": "__create__",
-            "params": {"type": obj.TYPE, "guid": obj.guid,
-                       "initializer": obj.initializer},
-        })
+        """Register a new object and emit its `__create__`, parented where the client can already find it.
+
+        ⛔ THE CHECK OF THE PARENT, THE REGISTRATION AND THE `__create__` ARE ONE STEP under the tree lock, the same lock `dispose`
+        holds for its `__dispose__`, so the client never receives a create under a parent it was told is gone (playwright-go and the
+        Python client fail on it). The registration still precedes the message: a client may call the object as soon as it hears of
+        it. Playwright's server does the same by construction: a disposed dispatcher no longer listens for the events that create
+        children.
+
+        A parent, or an ancestor, that is disposed refuses the object with `TargetClosedError`: nothing is registered and nothing is
+        sent."""
+        with self._tree_lock:
+            walker, seen = obj.parent, set()
+            while walker is not None and id(walker) not in seen:
+                if walker.disposed:
+                    raise TargetClosedError("Target page, context or browser has been closed")
+                seen.add(id(walker))
+                walker = walker.parent
+            self.register(obj)
+            initializer = obj.initializer_at_create()
+            parent_guid = obj.parent.guid if obj.parent is not None else self.root_guid
+            self.send_up({
+                "guid": parent_guid,
+                "method": "__create__",
+                "params": {"type": obj.TYPE, "guid": obj.guid,
+                           "initializer": initializer},
+            })
+
+    def answer(self, result: Any, post: Callable[[], None], refuse: Callable[[BaseException], None]) -> None:
+        """Send the reply that carries `result` (`post`), or an error reply instead (`refuse`) when `result` names an object that is gone.
+
+        A call that waited (newPage waits for its page's Page.ready) can return the channel of an object that was disposed
+        meanwhile; the client dropped that guid and throws on a reply that names it. Playwright fails such a call as a closed target.
+
+        ⛔ THE CHECK AND THE SEND ARE ONE STEP under the tree lock, so a reply that names an object is sent before that object's
+        `__dispose__` or refused.
+
+        ⛔ ONE PLACE FOR EVERY TRANSPORT: `InProcessTransport.reply` (the JSON wire inherits it) and `RemoteEndpoint._reply` call it.
+
+        A guid this server never registered is not gone: the served `initialize` reply names "Playwright", which only the client
+        holds."""
+        with self._tree_lock:
+            if not self._names_a_gone_object(result):
+                post()
+                return
+        refuse(TargetClosedError("Target page, context or browser has been closed"))
+
+    def _names_a_gone_object(self, result: Any) -> bool:
+        """Whether a channel (a dict whose only key is "guid", a str) anywhere inside `result` names an object that is gone. Walks with
+        a stack of its own: a result can be deep. It serves the result of a reply and the params of an event."""
+        stack = [result]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, dict):
+                guid = node.get("guid")
+                if len(node) == 1 and isinstance(guid, str):
+                    with self._lock:
+                        obj = self._objects.get(guid)
+                        if obj is not None:
+                            gone = obj.disposed
+                        else:
+                            gone = guid in self._disposed
+                    if gone:
+                        return True
+                    continue
+                stack.extend(node.values())
+            elif isinstance(node, (list, tuple)):
+                stack.extend(node)
+        return False
 
     def on_shutdown(self, hook: Callable[[], None]) -> None:
         self._on_shutdown.append(hook)

@@ -549,7 +549,8 @@ class RemoteEndpoint:
         out: Dict[str, Any] = {"id": msg_id}
         if result is not None:
             out["result"] = result
-        client.post_message(out)
+        self.server.answer(result, lambda: client.post_message(out),
+                           lambda failure: self._reply_error(client, msg_id, failure))
 
     def _reply_error(self, client: RemoteClient, msg_id: Any,
                      failure: BaseException) -> None:

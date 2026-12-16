@@ -69,6 +69,7 @@ def _page(seed: Any, sent: List[Any]) -> PageDispatcher:
     page.server = Server()
     page.guid = "page@1"
     page.parent = None
+    page.disposed = False     # a real Dispatcher sets it in __init__; `Server.announce` walks the parents' flags
     page.context = _Context(seed)
     page.number = 1
     page._dialogs_open = {}
