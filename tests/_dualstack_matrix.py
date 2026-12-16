@@ -1884,9 +1884,21 @@ def he_control_problems(results: Sequence[CellResult]) -> List[str]:
     return ["%s: %s" % (result.cell, problem) for result in results for problem in result.reference_problems if problem.startswith("he.control ")]
 
 
-#: Whether ``names_control_problems`` is read by the verdict. OFF until the lab of Windows is closed (the rule of the name-resolution policy covers the zone and a few names, every other name goes to the DNS of the
-#: runner): a column that judged it today would be red in every observed run of Windows. ``test_the_names_a_browser_resolves_are_the_labs_own.py`` says it is off, and goes with the constant.
-NAMES_CONTROL_ON = False
+#: Whether the names columns are read by the verdict: ``names_asked_problems`` (every name the lab's DNS and its trap were asked that the zone does not have) and ``names_control_problems`` (the diagnostic
+#: runs that have a Firefox log). ON since the lab of Windows is closed: its rule of the name-resolution policy sends every name ("." of ``_dualstack_lab.WindowsLab._nrpt``) to the lab's DNS, as the
+#: ``resolv.conf`` of each namespace does on Linux. ``test_the_names_a_browser_resolves_are_the_labs_own.py`` says it is on, and goes with the constant.
+NAMES_CONTROL_ON = True
+
+
+def names_asked_problems(asked: Iterable[str], zone: Iterable[str]) -> List[str]:
+    """``names.control lab`` when the lab's DNS or its trap were asked for a name the zone does not have: a browser name that leaves the lab, red whatever the run that asked it. ``asked`` is the names of
+    both logs of the session. Empty while ``NAMES_CONTROL_ON`` is off."""
+    if not NAMES_CONTROL_ON:
+        return []
+    outside = lab_names.outside_the_zone(asked, zone)
+    if not outside:
+        return []
+    return ["names.control lab: %d name%s asked of the lab's DNS or its trap that the lab does not know (the lab is not closed): %s" % (len(outside), "" if len(outside) == 1 else "s", ", ".join(outside))]
 
 
 def names_control_problems(runs: Dict[str, RunData], known: Iterable[str]) -> List[str]:

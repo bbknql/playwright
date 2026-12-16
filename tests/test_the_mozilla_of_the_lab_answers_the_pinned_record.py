@@ -52,7 +52,6 @@ def test_the_two_names_are_those_of_the_pinned_record_and_the_zone_gives_them_th
     assert plan.mozilla == (services.MOZILLA4, services.MOZILLA6) and plan.mozilla_port == 443 == services.HTTPS_PORT
     held = {address for _family, address in services.addresses_to_hold()}
     assert {services.MOZILLA4, services.MOZILLA6} <= held, "the lab holds the addresses of its Mozilla (the server namespace on Linux, the adapter on Windows)"
-    assert lab.mozilla_host_names() == list(mozilla.hosts()), "the name-resolution policy of Windows sends them to the lab's DNS"
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- what they answer

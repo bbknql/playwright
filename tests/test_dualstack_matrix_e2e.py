@@ -431,6 +431,15 @@ def names_runs(measured: Measured) -> Dict[str, matrix.RunData]:
     return runs
 
 
+def asked_names(world: World) -> List[str]:
+    """Every name asked of the lab's DNS or its trap in the whole session, with the zone's names too (the judge keeps the ones the zone does not have)."""
+    names: set = set()
+    for path in (world.dns_log, world.trap_log):
+        if path is not None:
+            names |= {str(r["name"]) for r in world.read(path) if r.get("name")}
+    return sorted(names)
+
+
 def known_names(world: World) -> List[str]:
     """Every name the lab answered in the whole session: its DNS log, the trap's log and its zone."""
     names = set(services.build_zone())
@@ -448,8 +457,9 @@ def judge_all(measured: Measured) -> Outcome:
     results += [matrix.judge_diagnosis(d, measured.diagnoses[d.id][0], world.ports) for d in judged]
     controls = matrix.control_problems(measured.references, measured.reference_list, system=world.platform)
     controls += matrix.he_control_problems(results)      # what Happy Eyeballs was given is a control of the lab too
-    if matrix.NAMES_CONTROL_ON:      # a name the lab never answered: the lab is not closed (off until the lab of Windows is)
-        controls += matrix.names_control_problems(names_runs(measured), known_names(world))
+    if matrix.NAMES_CONTROL_ON:      # a name the lab never answered: the lab is not closed
+        controls += matrix.names_asked_problems(asked_names(world), services.build_zone())
+        controls += matrix.names_control_problems(names_runs(measured), known_names(world))      # only the runs observed with a Firefox log
     raw = matrix.read_known()
     status, main = matrix.main_known()
     file_problems = matrix.known_problems(raw, matrix.judged_ids(), main, status)

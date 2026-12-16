@@ -98,6 +98,14 @@ def outside_the_lab(names: Iterable[str], known: Iterable[str]) -> List[str]:
     return sorted({normal(name) for name in names} - inside)
 
 
+def outside_the_zone(asked: Iterable[str], zone: Iterable[str]) -> List[str]:
+    """The names, sorted and normalized, that a client asked of the lab's DNS or its trap and that are not in ``zone`` (the names the lab answers with records): the lab refused them, but a browser asked for them, so
+    on a machine without the lab they would have gone to the internet. Literals and the browser's own names are no names asked."""
+    inside = {normal(name) for name in zone}
+    names = {normal(name) for name in asked}
+    return sorted(n for n in names if n and not is_literal(n) and not is_the_browsers_own(n) and n not in inside)
+
+
 def control(side: str, mozlog: Optional[Sequence[Path]], known: Iterable[str]) -> List[str]:
     """The problems of one run against the closed lab: ``mozlog`` None is a run that was not observed (nothing is judged); an empty list is a run observed that left no file (red: what it resolved is not
     measured); otherwise one problem that lists every name the run resolved that the lab never answered."""

@@ -1,7 +1,7 @@
 """The detector of the names that leave the dual-stack lab (``_dualstack_names.py``) and its column of the matrix (``names.control``).
 
 The cases that were seen are the fragments of run 49732743388 (wrapper#690, cell windows.1), kept in ``tests/data/dualstack_names``: the Firefox log lines of the retail run (``cli46/standard``) and of ours
-(``direct-cli46``) that name a host, and the questions the lab's DNS answered. On Windows the rule of the name-resolution policy covers the zone, the echoes and the connectivity service, so the names of
+(``direct-cli46``) that name a host, and the questions the lab's DNS answered. In that run the rule of the name-resolution policy covered only the zone, the echoes and the connectivity service (today it covers "."), so the names of
 Mozilla's services (Remote Settings, the signature chain, telemetry) went to the DNS of the runner: they are in the log and in no record of the lab. The detector says so; the same name in the lab's DNS log
 is not outside; a literal, ``localhost`` and the HTTPS question are no names asked at all; a run observed with no log file is red, not green.
 """
@@ -91,10 +91,19 @@ def test_a_run_that_was_not_observed_is_not_judged_and_one_that_left_no_log_is_r
     assert len(problems) == 1 and "no file" in problems[0], problems
 
 
-def test_the_column_of_the_matrix_is_off_today(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert matrix.NAMES_CONTROL_ON is False, "the column judges the names only once the lab of Windows is closed: turn it on in the change that closes it, and change this test with it"
+def test_the_column_of_the_matrix_is_on_because_the_lab_of_windows_sends_every_name_to_its_dns() -> None:
+    assert matrix.NAMES_CONTROL_ON is True, "the lab is closed (the rule for \".\" on Windows, resolv.conf on Linux): a name that leaves it is red"
     run = matrix.RunData(record={}, declared=None, site_log=[], echo_log=[], mozlog=[LOG])
-    assert matrix.names_control_problems({"retail-x": run}, lab_names_answered()) == []
+    problems = matrix.names_control_problems({"retail-x": run}, lab_names_answered())
+    assert len(problems) == 1 and "firefox.settings.services.mozilla.com" in problems[0], problems
+
+
+def test_a_name_the_lab_dns_was_asked_and_the_zone_does_not_have_is_red_whatever_run_asked_it() -> None:
+    zone = ["dual.test", "firefox.settings.services.mozilla.com", "example.org"]
+    asked = ["dual.test", "_443._https.firefox.settings.services.mozilla.com", "EXAMPLE.ORG.", "127.0.0.1", "foo.localhost", "incoming.telemetry.mozilla.org", "ads.example.net"]
+    problems = matrix.names_asked_problems(asked, zone)
+    assert problems == ["names.control lab: 2 names asked of the lab's DNS or its trap that the lab does not know (the lab is not closed): ads.example.net, incoming.telemetry.mozilla.org"], problems
+    assert matrix.names_asked_problems(["dual.test"], zone) == []
 
 
 def test_the_column_of_the_matrix_lists_the_names_when_it_is_on(monkeypatch: pytest.MonkeyPatch) -> None:
