@@ -1824,19 +1824,27 @@ def test_the_retail_run_of_the_preconnect_is_a_broken_control_when_its_own_preco
         assert any("no question about pre.test" in p for p in control(m.RunData(trusted, site_log=pre_site_log(plain, HOME_SOURCE), dns_log=[])))
 
 
+PRE_HTTPS_COLUMN_SIGNATURE = "https_rr.pre "
+
+
+def without_the_https_question(red: Sequence[str]) -> List[str]:
+    """The red lines that are not about the HTTPS question of the preconnect: the part C declares ``https_rr.pre`` on these cells until the engine 75, for a reason of its own (a line about that entry is not a line about the connection ahead)."""
+    return [line for line in red if PRE_HTTPS_COLUMN_SIGNATURE not in line]
+
+
 def test_the_class_b_of_the_75_behind_an_http_or_an_https_proxy_nothing_declares_the_plain_preconnect_and_the_cell_that_still_shows_it_is_red_at_every_engine():
     """Behind an HTTP or an HTTPS proxy every request, a plain ``http`` one too, is a CONNECT from the engine 75, so the browser makes the connection ahead of the fence and the site accepts it as it does for retail: the
     entries that declared ``preconnect.accepts ours=0 retail=1`` for the plain cells are gone. A cell of the plain preconnect that still reads no connection ahead of the fence is a difference nobody declares."""
     known = m.read_known()["differences"]
-    assert not [e for e in known if e["cell"] in CLASS_B], "nothing is declared for the plain preconnect behind an HTTP or an HTTPS proxy"
+    assert not [e for e in known if e["cell"] in CLASS_B and not e["signature"].startswith(PRE_HTTPS_COLUMN_SIGNATURE)], "nothing but the HTTPS question of the part C is declared for the plain preconnect behind an HTTP or an HTTPS proxy"
     assert not [e for e in known if e["closes"].endswith("(class b)")], "no entry of the class b is left"
     for cell_id in CLASS_B:
         signatures = judged(cell_id, ours_preconnect(cell_id, ahead=0, late=1, absolute_late=cell_id.startswith("preconnect-http-proxy")), retail_preconnect(True))
         assert signatures == ["preconnect.accepts ours=0 retail=1"], (cell_id, signatures)
         for engine in (74, 75):
-            red = m.judge([result(cell_id, "preconnect.accepts ours=0 retail=1")], known, {}, [cell_id], engine=engine, system="linux").red
+            red = without_the_https_question(m.judge([result(cell_id, "preconnect.accepts ours=0 retail=1")], known, {}, [cell_id], engine=engine, system="linux").red)
             assert len(red) == 1 and "preconnect.accepts ours=0 retail=1" in red[0] and "[differs]" in red[0], (cell_id, engine, red)
-            assert m.judge([result(cell_id)], known, {}, [cell_id], engine=engine, system="linux").red == [], "a cell that reads what retail reads is green"
+            assert without_the_https_question(m.judge([result(cell_id)], known, {}, [cell_id], engine=engine, system="linux").red) == [], "a cell that reads what retail reads is green"
     assert {(c, s) for c, s in {(e["cell"], e["signature"]) for e in known} if c in PRECONNECT_CELLS and c not in ("preconnect-http-proxy", "preconnect-https-proxy", *CLASS_B)} == {
         ("preconnect-socks5-proxy", "https_rr.pre ours=yes retail=no"), ("preconnect-socks5-proxy-plain", "https_rr.pre ours=yes retail=no")}, "of the others only the question for the HTTPS record behind SOCKS5 on Windows, as for h3hint on the same road: behind SOCKS4 ours asks the HTTPS record and the address types as retail does, so nothing is declared there"
     for pre, same in (("preconnect-socks5-proxy", "proxy-socks5-both-v4first"),):
@@ -1877,10 +1885,11 @@ def test_the_preconnect_behind_a_proxy_that_makes_no_connection_ahead_is_red_at_
     known = m.read_known()["differences"]
     once = m.judge([m.judge_cell(m.cell_by_id(cell_id), ours_preconnect(cell_id, ahead=0, late=1), {m.cell_by_id(cell_id).ref_family.id: retail_preconnect()}, fake_ports(), lambda a: None)], known, {}, [cell_id], engine=engine, system="linux")
     assert [(r["column"], r["status"]) for r in once.rows if r["column"].startswith("preconnect.")] == [("preconnect.pre", "differs"), ("preconnect.accepts", "differs")], once.rows
-    assert len(once.red) == 2 and all("[differs]" in line for line in once.red), once.red
+    red = without_the_https_question(once.red)
+    assert len(red) == 2 and all("[differs]" in line for line in red), once.red
     changed = m.judge([result(cell_id, PRE_PROXY_SIGNATURES[0], "preconnect.accepts ours=2 retail=1")], known, {}, [cell_id], engine=engine, system="linux")
     assert any("preconnect.accepts ours=2 retail=1 [differs]" in line for line in changed.red), changed.red
-    assert m.judge([result(cell_id)], known, {}, [cell_id], engine=engine, system="linux").red == []
+    assert without_the_https_question(m.judge([result(cell_id)], known, {}, [cell_id], engine=engine, system="linux").red) == []
 
 
 @pytest.mark.parametrize("other", ["preconnect-socks5-proxy", "preconnect-socks4-proxy", "direct-cli46", "preconnect-http-proxy-plain"])
