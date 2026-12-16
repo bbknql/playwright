@@ -9,7 +9,7 @@ of the origin: a browser that has the record when it chooses its connection (``a
 Why ours reads what it reads (the reasons of the test, not a thing it asserts). A request of a context with a proxy reads TRR mode 3, so the channel waits for the HTTPS record (``NS_HTTP_FORCE_WAIT_HTTP_RR``,
 netwerk/protocol/http/nsHttpChannel.cpp:8336-8352) and its transaction takes the ALPN of the record (``noHttp3`` is ``NS_HTTP_DISALLOW_HTTP3``, netwerk/protocol/http/nsHttpTransaction.cpp:3835); behind a SOCKS5 proxy HTTP/3 is allowed
 (``StealthSocksProxyIsHttp3Capable``, netwerk/protocol/http/HttpBaseChannel.cpp:6752-6756, SOCKS5 only), and the proxy here relays UDP (``udp`` ``both``, the default of the lab). The site of the lab is on the loopback, and the engine sends the QUIC datagrams of a loopback destination directly (the proxy
-records no UDP ASSOCIATE), as retail does: this test reads the protocol of the first visit and the connection the server saw, not the road of the datagrams. An engine that does not wait for the record connects
+records no UDP ASSOCIATE), a property of this loopback lab and not of a real site: this test reads the protocol of the first visit and the connection the server saw, not the road of the datagrams. An engine that does not wait for the record connects
 with TCP at once and reads ``h2`` at the first visit.
 
 The stimulus. One lab (``_proxy_lab.Lab``, loopback only) and an HTTP/3 server of its own (``_h3_server.H3Server``: TCP with HTTP/2 and an Alt-Svc, QUIC with HTTP/3, one port, with the certificate of the lab for ``*.<zone>``, signed by the
