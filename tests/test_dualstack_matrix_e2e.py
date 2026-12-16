@@ -40,6 +40,7 @@ import _dualstack_matrix as matrix
 import _dualstack_mozilla as mozilla
 import _dualstack_mozlog as mozlog
 import _dualstack_services as services
+import _dualstack_structure as structure
 import _dualstack_phases as phases
 import _lab_egress
 import _retail_reference as retail
@@ -86,6 +87,8 @@ class World:
     flushers: Dict[Path, Callable[[], None]] = field(default_factory=dict)
     #: The file of the network's latency (``_dualstack_latency``): the lab's DNS and DoH read it at each question; ``set_network`` writes it.
     latency: Optional[Path] = None
+    #: What the system says of the structure that closes the lab (``_dualstack_structure.read_back``), read at the end of the runs and before the teardown; None while it was not read (the verdict says so, red).
+    structure: Optional[Dict[str, Any]] = None
 
     def set_network(self, held: str) -> None:
         """The network the next run is made in: the answers of type ``held`` of the names that have both families are held ``latency.held_seconds()`` by the lab's DNS and DoH, whoever asks (both browsers, the proxies)."""
@@ -321,6 +324,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
                 value = watcher.stop()
     if mozlog.selected(run_id) or observed:
         world.mozlogs[run_id] = mozlog.compress(run_id, log_folder, only="" if mozlog.selected(run_id) else heorder.LOG_MARK)
+    carried = run_log(world, run_id, observed)
     wrote = out_file.is_file()
     if wrote:
         record = json.loads(out_file.read_text(encoding="utf-8"))
@@ -336,10 +340,18 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
         proxy_records += [r for r in world.since(marks, path) if r.get("proxy") in names]
     data = matrix.RunData(record=record, declared=value, site_log=[r for r in site if r.get("service") in ("site", "hint", "plain", "plain-page")], echo_log=[r for r in site if r.get("service") == "echo"],
                           doh_log=[r for r in site if r.get("service") == "doh"], stun_log=[r for r in site if r.get("service") == "stun"], dns_log=world.since(marks, world.dns_log) if world.dns_log is not None else [],
-                          proxy_log=proxy_records, extra=dict(record.get("extra") or {}), mozlog=list(world.mozlogs.get(run_id, [])) if observed else None)
+                          proxy_log=proxy_records, extra=dict(record.get("extra") or {}), mozlog=carried)
     if why or not wrote or process.returncode or not (record.get("launch") or {}).get("ok") or record.get("errors"):
         _keep_servers(servers_file, data)      # a run that failed or was cut: the slices of the servers' records are kept with its record, in the folder the workflows upload
     return data
+
+
+def run_log(world: World, run_id: str, observed: bool) -> Optional[List[Path]]:
+    """The files of the Firefox log that go to the verdict with the run: those of a run observed by the control (``observed``) and, in a diagnostic run, those of each selected run (``mozlog.selected``), which the names
+    column judges and requires; an empty list is a run that left none, None a run that was not logged at all."""
+    if observed or mozlog.selected(run_id):
+        return list(world.mozlogs.get(run_id, []))
+    return None
 
 
 def _keep_servers(path: Path, data: matrix.RunData) -> None:
@@ -417,6 +429,8 @@ class Outcome:
     verdict: matrix.Verdict
     file_problems: List[str]
     results: List[matrix.CellResult]
+    #: What the report says of the names, never red by itself: the names the lab's DNS and its trap refused (``names_asked_outside_the_zone``) and the structure that closes the lab (``names_structure``: what was read, what sets it, its problems).
+    names_report: Dict[str, Any] = field(default_factory=dict)
 
     @property
     def red(self) -> List[str]:
@@ -450,6 +464,17 @@ def known_names(world: World) -> List[str]:
     return sorted(names)
 
 
+def judge_names(world: World, runs: Dict[str, matrix.RunData], environ: Optional[Dict[str, str]] = None) -> Tuple[List[str], Dict[str, Any]]:
+    """``(the red problems, the fields of the report)`` of the names of one part. Red: a name a Firefox log shows resolved that the lab never answered (only the runs that have a log), in a diagnostic run (``mozlog.diagnostic``)
+    each selected run that was made must have a log with the lines of ``nsHostResolver``, and the structure that closes the lab must read back as the plan says (``_dualstack_structure``, in every run). Not red: the names the lab's DNS
+    and its trap were asked that the zone does not have (``names_asked_outside_the_zone``): the lab refused them, so none left the lab."""
+    problems = matrix.names_control_problems(runs, known_names(world), mozlog.required_logs(runs, environ))
+    rule = (world.description.get("windows") or {}).get("nrpt_rule")
+    closed = structure.judge(world.structure, rule)
+    report = {"names_asked_outside_the_zone": matrix.names_asked_outside_the_zone(asked_names(world), services.build_zone()), "names_structure": structure.report(world.structure, closed)}
+    return problems + closed, report
+
+
 def judge_all(measured: Measured) -> Outcome:
     world = measured.world
     zone_of = matrix.zone_reader(world.geoip)
@@ -458,15 +483,16 @@ def judge_all(measured: Measured) -> Outcome:
     results += [matrix.judge_diagnosis(d, measured.diagnoses[d.id][0], world.ports) for d in judged]
     controls = matrix.control_problems(measured.references, measured.reference_list, system=world.platform)
     controls += matrix.he_control_problems(results)      # what Happy Eyeballs was given is a control of the lab too
-    if matrix.NAMES_CONTROL_ON:      # a name the lab never answered: the lab is not closed
-        controls += matrix.names_asked_problems(asked_names(world), services.build_zone())
-        controls += matrix.names_control_problems(names_runs(measured), known_names(world))      # only the runs observed with a Firefox log
+    names_report: Dict[str, Any] = {}
+    if matrix.NAMES_CONTROL_ON:      # a name a Firefox log shows resolved that the lab never answered, and the structure of the closed lab
+        named, names_report = judge_names(world, names_runs(measured))
+        controls += named
     raw = matrix.read_known()
     status, main = matrix.main_known()
     file_problems = matrix.known_problems(raw, matrix.judged_ids(), main, status)
     verdict = matrix.judge(results, raw.get("differences", []) if isinstance(raw, dict) else [], measured.perimeters,
                            [c.id for c in measured.selected] + [d.id for d in judged], system=world.platform)
-    return Outcome(measured, controls, verdict, file_problems, results)
+    return Outcome(measured, controls, verdict, file_problems, results, names_report)
 
 
 def _file_name(text: str) -> str:
@@ -557,7 +583,7 @@ def write_report(outcome: Outcome, part: Tuple[int, int]) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     stem = "dualstack-matrix-%s-%s" % (measured.world.platform, _label(part))
     diagnosis["mozlog"] = write_diagnostic_logs(measured.world, folder, stem)
-    report = {"part": "%d/%d" % part, "platform": measured.world.platform, "mozilla_unreachable": mozilla.unreachable(), "known_file": matrix.KNOWN_RELATIVE, "red": outcome.red, "known": outcome.verdict.known, "cells": report_cells, "os_perimeter": perimeter,
+    report = {"part": "%d/%d" % part, "platform": measured.world.platform, "mozilla_unreachable": mozilla.unreachable(), "known_file": matrix.KNOWN_RELATIVE, "red": outcome.red, **outcome.names_report, "known": outcome.verdict.known, "cells": report_cells, "os_perimeter": perimeter,
               "diagnosis": diagnosis}
     (folder / (stem + ".json")).write_text(json.dumps(report, indent=2, sort_keys=True, default=list) + "\n", encoding="utf-8")
     write_records(measured, folder / (stem + ".records"))
@@ -607,7 +633,9 @@ def measured(tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRe
             world = build_world(stack, tmp_path_factory.mktemp("dualstack-matrix-" + lab.ns_prefix()), _say_in_the_log(request))
         except Exception as failure:      # noqa: BLE001  the lab that was not built is a red run with its words, and the stack tears down what was made
             pytest.fail("the lab was not built, no finding about ours: %s: %s" % (type(failure).__name__, failure), pytrace=False)
-        yield run_matrix(world, part), part
+        ran = run_matrix(world, part)
+        world.structure = structure.read_back(world.platform)      # the lab is still up: what closes it is read from the system, once the runs are over and before the teardown
+        yield ran, part
 
 
 @pytest.fixture(scope="module")

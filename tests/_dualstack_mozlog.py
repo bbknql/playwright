@@ -23,7 +23,7 @@ import gzip
 import os
 import shutil
 from pathlib import Path
-from typing import Dict, FrozenSet, List, Mapping, Optional
+from typing import Dict, FrozenSet, Iterable, List, Mapping, Optional
 
 import _dualstack_heorder as heorder
 
@@ -59,6 +59,17 @@ def diagnostic(environ: Optional[Mapping[str, str]] = None) -> bool:
 def selected(run_id: str, environ: Optional[Mapping[str, str]] = None) -> bool:
     """Whether ``run_id`` is logged for the diagnosis: it is one of ``SELECTED_RUNS`` and the option is on."""
     return run_id in SELECTED_RUNS and diagnostic(environ)
+
+
+def logs_names(run_id: str) -> bool:
+    """Whether the modules of ``run_id`` include the resolver's (``nsHostResolver``): its log is the one that says which names the browser resolved."""
+    return "nsHostResolver" in RUN_MODULES.get(run_id, "")
+
+
+def required_logs(made: Iterable[str], environ: Optional[Mapping[str, str]] = None) -> Dict[str, bool]:
+    """The runs of ``made`` (the names of the runs a part made) that a diagnostic run requires a Firefox log from: for each one that ``selected`` says is logged, whether that log must also hold the lines of the resolver
+    (``logs_names``). Empty when the option is off: a normal run has no such requirement."""
+    return {run_id: logs_names(run_id) for run_id in sorted(made) if selected(run_id, environ)}
 
 
 def file_stem(run_id: str) -> str:

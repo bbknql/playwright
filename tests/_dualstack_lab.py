@@ -313,6 +313,14 @@ LAB_NAME_AFTER_PREFIX = "-(?:%s)" % "|".join(re.escape(l) for l in (SERVER_LABEL
 TEMP_LINK_AFTER_PREFIX = "-t[ab][0-9]+"
 
 
+def resolver_plan() -> Dict[str, Tuple[str, ...]]:
+    """The namespaces that have a ``/etc/netns/<ns>/resolv.conf`` of their own and the nameservers each one names, in order: each client (its resolver: the lab's DNS of each family it has, or the trap for the browser behind a
+    proxy), and each router that forwards nothing (the proxies' namespaces: the lab's DNS). ``LinuxLab.build`` writes the files from this and ``_dualstack_structure`` reads them back against it."""
+    plan: Dict[str, Tuple[str, ...]] = {c.ns: c.nameservers for c in CLIENTS}
+    plan.update({r.ns: (DNS4, DNS6) for r in ROUTERS if not r.forwards})
+    return plan
+
+
 def client(label: str) -> Client:
     for c in CLIENTS:
         if c.label == label:
@@ -708,11 +716,8 @@ class LinuxLab:
         self.permanent_neighbours()
         for r in ROUTERS:
             self._firewall(r)
-        for c in CLIENTS:
-            self._resolver_files(c.ns, c.nameservers)
-        for r in ROUTERS:
-            if not r.forwards:
-                self._resolver_files(r.ns, (DNS4, DNS6))
+        for ns, nameservers in resolver_plan().items():
+            self._resolver_files(ns, nameservers)
         self.forwarding = {ns: {"ipv4": self.sysctl_read(ns, "net.ipv4.ip_forward"), "ipv6": self.sysctl_read(ns, "net.ipv6.conf.all.forwarding")} for ns in self.namespaces()}
         for ns, seen in self.forwarding.items():
             routes = ns in [r.ns for r in ROUTERS if r.forwards]

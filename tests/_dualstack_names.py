@@ -20,7 +20,7 @@ import gzip
 import ipaddress
 import re
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence, Set
+from typing import Iterable, Iterator, List, Optional, Sequence, Set
 from urllib.parse import urlsplit
 
 #: ``Resolving host [NAME]<PARTITION> type N.`` of nsHostResolver.
@@ -84,12 +84,39 @@ def read_lines(path: Path) -> List[str]:
         return handle.read().splitlines()
 
 
+def _stream(path: Path) -> Iterator[str]:
+    """The lines of one log file, compressed (``.gz``) or not, one at a time (a log of level 5 is read without being held)."""
+    opener = gzip.open if Path(path).suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8", errors="replace") as handle:      # type: ignore[operator]
+        for line in handle:
+            yield line.rstrip("\r\n")
+
+
 def names_in_files(paths: Sequence[Path]) -> Set[str]:
     """The names of every file of a run's log (one file for each process of the browser)."""
     found: Set[str] = set()
     for path in paths:
-        found |= names_in_lines(read_lines(path))
+        found |= names_in_lines(_stream(path))
     return found
+
+
+#: What marks a line of the resolver's module in a Firefox log: a log written with ``nsHostResolver:5`` has them, a log written without the module has none.
+RESOLVER_MODULE = "nsHostResolver"
+
+
+def resolver_lines(paths: Sequence[Path]) -> int:
+    """How many lines of the files are written by the module of the resolver (``nsHostResolver``)."""
+    return sum(1 for path in paths for line in _stream(path) if RESOLVER_MODULE in line)
+
+
+def resolver_log_problem(side: str, mozlog: Optional[Sequence[Path]]) -> List[str]:
+    """The problem of a diagnostic run that was to log the names it resolves (``nsHostResolver:5``): ``mozlog`` None is a log that was not carried to the verdict; an empty list is judged by ``control`` (no file) and is not
+    repeated here; files with no line of the module are a log that was not written as asked, so the names the run resolved are not measured. Empty when the log has lines."""
+    if mozlog is None:
+        return ["%s: the run was made in a diagnostic run and no Firefox log was carried to the verdict: the names it resolved are not measured" % side]
+    if not mozlog or resolver_lines(mozlog):
+        return []
+    return ["%s: its Firefox log (%d file%s) has no %s line: the names it resolved are not measured" % (side, len(mozlog), "" if len(mozlog) == 1 else "s", RESOLVER_MODULE)]
 
 
 def outside_the_lab(names: Iterable[str], known: Iterable[str]) -> List[str]:

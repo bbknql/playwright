@@ -1884,31 +1884,33 @@ def he_control_problems(results: Sequence[CellResult]) -> List[str]:
     return ["%s: %s" % (result.cell, problem) for result in results for problem in result.reference_problems if problem.startswith("he.control ")]
 
 
-#: Whether the names columns are read by the verdict: ``names_asked_problems`` (every name the lab's DNS and its trap were asked that the zone does not have) and ``names_control_problems`` (the diagnostic
-#: runs that have a Firefox log). ON since the lab of Windows is closed: its rule of the name-resolution policy sends every name ("." of ``_dualstack_lab.WindowsLab._nrpt``) to the lab's DNS, as the
-#: ``resolv.conf`` of each namespace does on Linux. ``test_the_names_a_browser_resolves_are_the_labs_own.py`` says it is on, and goes with the constant.
+#: Whether the names column is read by the verdict: ``names_control_problems`` (the runs that have a Firefox log, and the diagnostic runs that must have one) and the structure of the closed lab (``_dualstack_structure``).
+#: ON since the lab of Windows is closed: its rule of the name-resolution policy sends every name ("." of ``_dualstack_lab.WindowsLab._nrpt``) to the lab's DNS, as the ``resolv.conf`` of each namespace does on Linux.
+#: ``test_the_names_a_browser_resolves_are_the_labs_own.py`` says it is on, and goes with the constant.
 NAMES_CONTROL_ON = True
 
 
-def names_asked_problems(asked: Iterable[str], zone: Iterable[str]) -> List[str]:
-    """``names.control lab`` when the lab's DNS or its trap were asked for a name the zone does not have: a browser name that leaves the lab, red whatever the run that asked it. ``asked`` is the names of
-    both logs of the session. Empty while ``NAMES_CONTROL_ON`` is off."""
-    if not NAMES_CONTROL_ON:
-        return []
-    outside = lab_names.outside_the_zone(asked, zone)
-    if not outside:
-        return []
-    return ["names.control lab: %d name%s asked of the lab's DNS or its trap that the lab does not know (the lab is not closed): %s" % (len(outside), "" if len(outside) == 1 else "s", ", ".join(outside))]
+def names_asked_outside_the_zone(asked: Iterable[str], zone: Iterable[str]) -> List[str]:
+    """The names, sorted, that the lab's DNS or its trap were asked and that the zone does not have: the lab refused them, so nothing left the lab. A report field (``names_asked_outside_the_zone``), never red: a browser
+    asks for names the lab does not know (measured: 21 to 37 in a part on Linux) and a refused name is not a leak. ``asked`` is the names of both logs of the session."""
+    return lab_names.outside_the_zone(asked, zone)
 
 
-def names_control_problems(runs: Dict[str, RunData], known: Iterable[str]) -> List[str]:
+def names_control_problems(runs: Dict[str, RunData], known: Iterable[str], diagnostic: Optional[Dict[str, bool]] = None) -> List[str]:
     """``names.control`` for each run in ``runs`` (a run id to its ``RunData``): the names its Firefox log shows resolved that the lab never answered (``_dualstack_names.control``). ``known`` is every name the
     lab answered during the whole session: its DNS log, its trap's log and its zone (a cache of the DNS client of Windows keeps a name from reaching the lab's DNS a second time). A run that was not observed
-    (``RunData.mozlog`` None) is not judged. Never a known difference: a name that leaves the lab is a lab that is not closed. Empty while ``NAMES_CONTROL_ON`` is off."""
+    (``RunData.mozlog`` None) is not judged, except a run of ``diagnostic`` (a run id to whether its log must hold the lines of ``nsHostResolver``: ``_dualstack_mozlog.required_logs``, only in a diagnostic run): it must
+    have a log, and one that was to log the resolver and has no line of it is red as well. Never a known difference: a name that leaves the lab is a lab that is not closed. Empty while ``NAMES_CONTROL_ON`` is off."""
     if not NAMES_CONTROL_ON:
         return []
     names = sorted(set(known))
-    return ["names.control %s" % problem for run_id, run in sorted(runs.items()) for problem in lab_names.control(run_id, run.mozlog, names)]
+    required = diagnostic or {}
+    found = ["names.control %s" % problem for run_id, run in sorted(runs.items()) for problem in lab_names.control(run_id, run.mozlog, names)]
+    for run_id in sorted(required):
+        log = runs[run_id].mozlog if run_id in runs else []      # a run this part did not make is not required
+        if log is None or required[run_id]:
+            found += ["names.control %s" % problem for problem in lab_names.resolver_log_problem(run_id, log)]
+    return found
 
 
 def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports: Ports, zone_of: Callable[[str], Optional[str]], skip: Sequence[str] = (),
@@ -2318,6 +2320,11 @@ def render_markdown(report: Dict[str, Any]) -> str:
     if stun:
         lines += ["", "STUN server of each server-reflexive candidate (reported, never judged):", "", "| cell | ours | retail |", "|---|---|---|"]
         lines += ["| %s | %s | %s |" % (cell_id, both["ours"].replace("|", "\\|"), both["retail"].replace("|", "\\|")) for cell_id, both in stun]
+    if "names_structure" in report:
+        structure = report["names_structure"]
+        outside = report.get("names_asked_outside_the_zone") or []
+        lines += ["", "Names: the structure that closes the lab reads %s (set by %s); %d name%s asked of the lab's DNS or its trap that its zone does not have, refused (reported, never red)." % (
+            "as the plan says" if not structure["problems"] else "RED (%d)" % len(structure["problems"]), structure["set_by"], len(outside), "" if len(outside) == 1 else "s")]
     lines += ["", "Diagnosis (reported, never judged):", "", "```json", json.dumps(report["diagnosis"], indent=2, sort_keys=True), "```", ""]
     return "\n".join(lines)
 

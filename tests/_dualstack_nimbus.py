@@ -9,7 +9,7 @@ The functions here are those of the model that need no browser, so that they are
 * ``copy_profile_model``: the copy, without the files that belong to the process that ran in the profile (its lock, the port of Marionette). A copy that carried the lock would make the next launch think
   another browser is using the profile; a copy that carried the port would make the client connect to a browser that is gone.
 * ``strip_prefs``: the first launch writes the preferences of its ``user.js`` into ``prefs.js`` as every Firefox does; those of the case that is measured are written by its own ``user.js``, and a
-  preference the first launch had and the measured one has not must not stay behind in the model (the address of the lab's server first of all). What Nimbus and the browser wrote stays.
+  preference the first launch had and the measured one has not must not stay behind in the model (the lab answers the production names of Remote Settings itself, so no preference names a server of the lab). What Nimbus and the browser wrote stays.
 * ``read_enrolled_slugs``: the active enrollments of the two stores Nimbus writes (``ExperimentStoreData.json`` and the ``NimbusEnrollments`` table of ``<storeID>.sqlite``), which are the same set in a
   profile that was closed cleanly.
 """
