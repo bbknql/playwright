@@ -118,7 +118,7 @@ jobs:
 
   probe-windows:
     name: probe (windows, loopback adapter)
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 25
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e.yml): on C: the profiles saturate the disk.
     env:
