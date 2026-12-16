@@ -172,8 +172,8 @@ class Reference:
     road: Optional[Road] = None
     prefs: Tuple[Tuple[str, Any], ...] = ()
     executor: str = EXECUTOR_CELLS
-    #: The type of answer the network of the run holds back for the names that have both families (``_dualstack_latency``): ``A`` is the network of the lab, ``AAAA`` its twin.
-    held: str = heorder.HELD_A
+    #: The type of answer the network of the run holds back for the names that have both families (``_dualstack_latency``): None is the network of the lab (nothing is held), ``AAAA`` its twin.
+    held: Optional[str] = None
     #: Retail started on a NEW profile with the command-line flag ``-first-startup`` (``FirstStartup.sys.mjs``: the first window waits for the first Nimbus update). It is part of the id: it is a run of its own, never shared with
     #: the reference of the same network and workload that comes back from a model, and it never comes back (``test_dualstack_matrix_e2e.returns_reference``).
     first_startup: bool = False
@@ -183,7 +183,7 @@ class Reference:
         parts = [self.net] + ([self.road.name] if self.road is not None else []) + [self.workload]
         if self.prefs:
             parts.append(",".join("%s=%s" % pair for pair in self.prefs))
-        if self.held != heorder.HELD_A:
+        if self.held is not None:
             parts.append("held=%s" % self.held)
         if self.first_startup:
             parts.append(FIRST_STARTUP_ID)
@@ -221,8 +221,8 @@ class Cell:
     #: On Windows, a cell that sets this is launched with ``udp_stun_servers`` naming the lab's STUN over IPv4 and over IPv6, so that the engine observes the IPv6 of the exit; the retail browser is given nothing. On Linux every cell is (``build_case``).
     #: Today no cell that runs on Windows sets it: e1-permission is Linux only (``windows_key``) and e1e-permission-no-udp has a reference on the network that filters UDP, which Windows does not make.
     exit_stun: bool = False
-    #: The type of answer the network of the cell holds back (``Reference.held``): its references are given the same network.
-    held: str = heorder.HELD_A
+    #: The type of answer the network of the cell holds back (``Reference.held``): its references are given the same network. None: nothing is held.
+    held: Optional[str] = None
 
     @property
     def references(self) -> Tuple[Reference, ...]:
@@ -447,9 +447,9 @@ def _extra_cells() -> List[Cell]:
         #: ``launch_server`` serves no persistent profile, so ours-remote cannot come back from a model and stays on a NEW profile; the pair is coherent (new with new): its retail reference is retail on a new profile started
         #: with ``-first-startup``, which holds the first window until the first Nimbus update ends (``FirstStartup.sys.mjs``, ``BrowserContentHandler.sys.mjs`` 706-712), and is no run of ``direct-cli46``'s reference.
         Cell("remote-cli46", "remote", "cli46", side="ours-remote", ref_family=Reference("cli46", "standard", first_startup=True), expect_v6=True, checks=("declaration", "zone")),
-        #: The twin network (``_dualstack_latency``): the lab holds the AAAA of the names that have both families and answers the A at once, so both browsers read the A first and connect over IPv4 where Happy Eyeballs
+        #: The twin network (``_dualstack_latency``): the lab holds the AAAA of the names that have both families ``heorder.held_seconds()`` and answers the A at once, so both browsers read the A first and connect over IPv4 where Happy Eyeballs
         #: waits for the preferred family no longer than its own delay. The same dual-stack home, the same name: the first visit of ``dual`` is read against retail in the network of the A first, as it is read
-        #: in the network of the AAAA first by every other cell.
+        #: in the network that holds nothing (the AAAA within the wait of Happy Eyeballs after the A or before it) by every other cell.
         Cell("held-aaaa-cli46", "held", "cli46", workload="dual-only", held=heorder.HELD_AAAA, ref_family=Reference("cli46", "dual-only", held=heorder.HELD_AAAA), expect_v6=True,
              checks=("declaration",)),
         Cell("e4-sym", "e4", "cli46", workload="hint", prefs=HE_PREFS, declaration=declaration_text("cli46", True), ref_family=Reference("cli46", "hint", prefs=HE_PREFS), checks=(), sync=True),
@@ -1874,7 +1874,7 @@ def he_control(cell: Cell, ours: RunData, family_run: Optional[RunData]) -> Tupl
     hosts = he_hosts(cell.workload)
     reference = cell.ref_family
     sides = (("ours", ours, cell.road, cell.held, cell.prefs),
-             ("retail", family_run, reference.road if reference is not None else None, reference.held if reference is not None else heorder.HELD_A, reference.prefs if reference is not None else ()))
+             ("retail", family_run, reference.road if reference is not None else None, reference.held if reference is not None else None, reference.prefs if reference is not None else ()))
     found_by_side: Dict[str, List[str]] = {}
     sourced: Dict[str, Dict[str, Optional[str]]] = {}
     for side, run, road, held, prefs in sides:
@@ -1882,7 +1882,7 @@ def he_control(cell: Cell, ours: RunData, family_run: Optional[RunData]) -> Tupl
             continue
         attempts = heorder.read_files(run.mozlog) if run.mozlog else []
         found_by_side[side] = heorder.control(side, held, hosts, run.dns_log, run.mozlog, attempts, happy_eyeballs=heorder.happy_eyeballs_on(prefs))
-        sourced[side] = heorder.sources(hosts, run.dns_log, run.mozlog, attempts)
+        sourced[side] = heorder.sources(hosts, run.dns_log, run.mozlog, attempts, held)
     if len(sourced) == 2:      # each browser was given the network the lab says; was it given the same facts: the source of the first address is the one of retail
         found_by_side["ours"] += ["ours %s" % p for p in heorder.same_source_as_retail(hosts, sourced["ours"], sourced["retail"])]
     for side, found in found_by_side.items():

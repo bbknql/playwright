@@ -1567,11 +1567,11 @@ def test_a_diagnostic_run_keeps_the_whole_log_of_the_runs_the_control_observes_a
     import _dualstack_mozlog as mozlog
 
     on, off = {mozlog.OPTION: "1"}, {}
-    assert mozlog.observed_cut("ours-direct-cli4", off) == heorder.LOG_MARK, "a normal run: the observed run is cut to the lines of Happy Eyeballs"
+    assert mozlog.observed_cut("ours-direct-cli4", off) == heorder.LOG_MARKS, "a normal run: the observed run is cut to the lines of Happy Eyeballs and to those of a connection set up without it"
     assert mozlog.observed_cut("ours-direct-cli4", on) == "", "a diagnostic run: the observed run keeps every nsHttp line (the prefetch of the channel is one)"
     assert mozlog.observed_cut("ours-direct-cli46", on) == "", "a selected run (the option on) is never cut: its own log is the diagnosis"
-    assert mozlog.observed_cut("ours-direct-cli46", off) == heorder.LOG_MARK, "with the option off a run is not selected, so a selected name that the control observes is cut as today"
-    assert mozlog.observed_cut("ours-direct-cli4", {mozlog.OPTION: "0"}) == heorder.LOG_MARK
+    assert mozlog.observed_cut("ours-direct-cli46", off) == heorder.LOG_MARKS, "with the option off a run is not selected, so a selected name that the control observes is cut as today"
+    assert mozlog.observed_cut("ours-direct-cli4", {mozlog.OPTION: "0"}) == heorder.LOG_MARKS
 
 
 def test_an_uncut_log_keeps_the_lines_of_the_channel_and_a_cut_one_keeps_only_those_of_happy_eyeballs(tmp_path):

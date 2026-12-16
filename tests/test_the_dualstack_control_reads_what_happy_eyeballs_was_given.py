@@ -70,6 +70,11 @@ def lab_log(started: float, held: str, hold: float, quick: float = 0.0001) -> Li
     return rows
 
 
+def unheld_log(started: float, quick: float = 0.0001, **held: float) -> List[Dict[str, Any]]:
+    """The two questions of an attempt as the lab's DNS records them on the network that holds nothing: both answered after ``quick``, each with the ``held`` of 0 the server writes (``held`` names a type to give another value)."""
+    return [{"name": HOST, "type": kind, "arrived_wall": started + 0.001, "sent_wall": started + 0.001 + quick, "client": "unknown", "held": held.get(kind, 0.0)} for kind in ("AAAA", "A")]
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the runs of wrapper#690
 
 def test_the_retail_run_of_the_red_cell_is_red_with_the_a_before_the_aaaa_and_the_inputs_printed():
@@ -190,10 +195,10 @@ def test_a_log_that_has_attempts_and_none_for_the_name_is_red(tmp_path):
     assert any("made no attempt for the name" in p for p in he.control("ours", "A", [HOST], lab_log(started, "A", he.held_seconds()), [path], happy_eyeballs=True))
 
 
-def test_the_delay_is_read_from_the_file_the_extractor_writes_and_the_hold_is_four_times_it():
+def test_the_delay_is_read_from_the_file_the_extractor_writes_and_the_hold_is_four_times_it_and_the_prefetch_of_the_channel():
     data = json.loads((Path(__file__).resolve().parent.parent / "ci" / "firefox-happy-eyeballs-delay.json").read_text(encoding="utf-8"))
     assert data["pref"] == "network.http.happy_eyeballs_resolution_delay" and he.resolution_delay_ms() == data["value_ms"]
-    assert he.held_seconds() == pytest.approx(4 * data["value_ms"] / 1000.0)
+    assert he.held_seconds() == pytest.approx(4 * (he.G_MAX_MS + data["value_ms"]) / 1000.0)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the cell
@@ -263,8 +268,8 @@ def test_a_hint_that_failed_is_no_source_and_a_log_with_no_answer_at_all_is_stil
 def test_ours_and_retail_that_took_their_first_address_from_the_hint_are_the_same_as_each_other(tmp_path):
     started = 1_800_000_000.0
     cell = next(c for c in matrix.cells_catalogue() if c.id == "e4-sym")
-    ours = matrix.RunData({}, dns_log=lab_log(started, "A", he.held_seconds()), mozlog=hint_run(tmp_path, "ours", started, {}, https=0.0001, connected=0.032))
-    retail = matrix.RunData({}, dns_log=lab_log(started, "A", he.held_seconds()), mozlog=hint_run(tmp_path, "retail", started, {}, https=0.0001, connected=0.036))
+    ours = matrix.RunData({}, dns_log=unheld_log(started), mozlog=hint_run(tmp_path, "ours", started, {}, https=0.0001, connected=0.032))
+    retail = matrix.RunData({}, dns_log=unheld_log(started), mozlog=hint_run(tmp_path, "retail", started, {}, https=0.0001, connected=0.036))
     problems, mine, theirs = matrix.he_control(cell, ours, retail)
     assert problems == [] and mine["he.control"] == "ok" and theirs["he.control"] == "ok", problems
 
@@ -272,10 +277,10 @@ def test_ours_and_retail_that_took_their_first_address_from_the_hint_are_the_sam
 def test_ours_from_the_hint_and_retail_from_the_aaaa_are_red_because_ours_is_not_the_same_as_retail(tmp_path):
     started = 1_800_000_000.0
     cell = next(c for c in matrix.cells_catalogue() if c.id == "e4-sym")
-    ours = matrix.RunData({}, dns_log=lab_log(started, "A", he.held_seconds()), mozlog=hint_run(tmp_path, "ours", started, {}, https=0.0001, connected=0.032))
-    retail = matrix.RunData({}, dns_log=lab_log(started, "A", he.held_seconds()), mozlog=hint_run(tmp_path, "retail", started, {"AAAA": 0.003}, https=0.0001, connected=0.032))
+    ours = matrix.RunData({}, dns_log=unheld_log(started), mozlog=hint_run(tmp_path, "ours", started, {}, https=0.0001, connected=0.032))
+    retail = matrix.RunData({}, dns_log=unheld_log(started), mozlog=hint_run(tmp_path, "retail", started, {"AAAA": 0.003}, https=0.0001, connected=0.032))
     problems, mine, theirs = matrix.he_control(cell, ours, retail)
-    assert len(problems) == 1 and problems[0].startswith("he.control ours %s: " % HOST) and "from the HTTPS hint and retail's from the AAAA" in problems[0] and "not the same as retail" in problems[0], problems
+    assert len(problems) == 1 and problems[0].startswith("he.control ours %s: " % HOST) and "from the HTTPS hint and retail's from the address answer" in problems[0] and "not the same as retail" in problems[0], problems
     assert mine["he.control"] == "red (1)" and theirs["he.control"] == "ok"
     assert matrix.he_control_problems([matrix.CellResult("e4-sym", [], problems)]) == ["e4-sym: " + problems[0]], "it is a problem of the control: no finding about ours"
 

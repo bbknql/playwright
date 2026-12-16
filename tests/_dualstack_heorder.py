@@ -1,24 +1,28 @@
 """What Happy Eyeballs was given to decide with: the control column of the dual-stack matrix (``he.control``).
 
 With Happy Eyeballs on, the family of the first connection to a name that has both families is decided by WHEN each answer reaches it (``third_party/rust/happy-eyeballs/src/lib.rs`` ``wait_for_preferred_address``:
-the HTTPS record fails at once, ``network.http.happy_eyeballs_resolution_delay`` is waited for, then the first address wins). The lab gives every browser the same network (``_dualstack_latency``): for
-``dual.test`` and ``h3hint.test`` one type of answer (the HELD one) comes back a multiple of that delay after its question, the other at once. Retail and ours then decide on the same facts whatever the DNS client
-of the host does, and ``tcp.<dest>`` is a comparison and not a race (run 49732743388: Windows sent retail's questions 42-47 ms after the call and ours 1 ms after, and the family differed).
+the HTTPS record fails at once, ``network.http.happy_eyeballs_resolution_delay`` is waited for, then the first address wins). The lab gives every browser the same network (``_dualstack_latency``). The network of every cell holds
+nothing: the lab answers both types at once and the browser reads the AAAA within the wait after the A (or before it), and connects over IPv6. The twin cell (``held-aaaa-cli46``) is given the network that holds the AAAA of
+``dual.test`` ``held_seconds()`` after its question, the A at once: both browsers read the A first and connect over IPv4. Retail and ours then decide on the same facts whatever the DNS client of the host does, and ``tcp.<dest>`` is a
+comparison and not a race (run 49732743388: Windows sent retail's questions 42-47 ms after the call and ours 1 ms after, and the family differed).
 
 The control reads two things of each run that resolved the names itself (a direct run), both of the run's own records:
 
-* the lab's DNS (``dns_log``): the held answer of the name was sent at least ``MARGIN_FACTOR`` times the resolution delay after the other one was (the input of the run, the same for both browsers). A name the browser
-  asked for one type only (IPv6 off in the browser, or a host that has none) has no two answers to order: it is not judged here, and the family it chose is the difference ``tcp.<dest>`` reads;
-* the Firefox log (``MOZ_LOG`` ``nsHttp``): in the first Happy Eyeballs attempt of the name the answer of the OTHER type reached Happy Eyeballs before the held one (a held answer that never reached it before the
-  attempt ended is the same fact), and when both reached it, more than the timer Happy Eyeballs set for its own wait apart.
+* the lab's DNS (``dns_log``): on the network that holds nothing, every record of the name says ``held`` 0 (the lab held neither answer, whatever the load of the machine); on the network that holds a type, the held answer was sent at least
+  ``margin_seconds()`` after the other one (``MARGIN_FACTOR`` times ``wait_ms()``: the time from the prefetch of the channel to the attempt, at most ``G_MAX_MS``, and the delay of Happy Eyeballs), the input of the run, the same for both browsers.
+  A name the browser asked for one type only (IPv6 off in the browser, or a host that has none) has no two answers to order: it is not judged here, and the family it chose is the difference ``tcp.<dest>`` reads;
+* the Firefox log (``MOZ_LOG`` ``nsHttp``): in the first Happy Eyeballs attempt of the name, on the network that holds nothing, the AAAA reached Happy Eyeballs before the A or at most the timer Happy Eyeballs set for its own wait after it; on the
+  network that holds a type, the answer of the OTHER type reached it before the held one (a held answer that never reached it before the attempt ended is the same fact), and when both reached it, more than the timer apart. In a run
+  that has Happy Eyeballs the first connection to the name is made by it: a ``Creating DnsAndConnectSocket`` of the name before the first attempt (or with none) is a connection set up without it, and red (retail writes none).
 
 An attempt whose first connection started from the address hints of the HTTPS record (no address answer had reached Happy Eyeballs: ``connected_from_hint``) is a third source of the address, next to the A and the AAAA: the
-lab's ordering of the two answers decided nothing there, the attempt is not judged by the order, and ``same_source_as_retail`` is red when ours and retail did not take their first address from the same source.
+lab's ordering of the two answers decided nothing there, the attempt is not judged by the order, and ``same_source_as_retail`` is red when ours and retail did not take their first address from the same source. On the network that
+holds nothing the A and the AAAA are one source (``ADDRESS_ANSWER``): which of them came first is the order the DNS client of the host sent them in.
 
 A run where either does not hold is red and the message prints the inputs: the call (the attempt's start), when each question reached the lab and when it was answered, and when each answer reached Happy Eyeballs.
 A log with no Happy Eyeballs line at all is a browser that does not run it (the part of the browser's log is then not applicable); no log file is a run that was not observed, and red.
 
-The module holds nothing of the matrix: ``read_attempts`` and ``control`` take lines and records.
+The module holds nothing of the matrix: ``read_attempts``, ``read_sockets`` and ``control`` take lines and records.
 """
 from __future__ import annotations
 
@@ -32,7 +36,11 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 DELAY_PATH = ROOT / "ci" / "firefox-happy-eyeballs-delay.json"
-#: How many times the resolution delay the held answer is held (``_dualstack_latency.held_seconds``), and how many times it the held answer must be behind the other one for the run to count (half of that).
+#: The longest time between the DNS prefetch of a channel (``nsHttpChannel::MaybeStartDNSPrefetch``) and the attempt of Happy Eyeballs (the ctor of ``HappyEyeballsConnectionAttempt``) of the first channel of a name that uses Happy Eyeballs
+#: (``NS_HTTP_USE_HAPPY_EYEBALLS`` in the log of the channel), in ms: the held answer is sent when the prefetch asks, so it reaches the attempt that much sooner than the hold. Measured in e2e run 49853965544 (dispatch on ba3b05f2,
+#: ``dualstack_mozlog`` on): ours and retail, Linux (at most 9.0 ms) and Windows (at most 16 ms, a coarse clock).
+G_MAX_MS = 16
+#: How many times (the delay of Happy Eyeballs plus ``G_MAX_MS``) the held answer is held (``_dualstack_latency.held_seconds``), and how many times it the held answer must be behind the other one for the run to count (half of that).
 HELD_FACTOR = 4
 MARGIN_FACTOR = HELD_FACTOR / 2
 HELD_A, HELD_AAAA = "A", "AAAA"
@@ -40,8 +48,11 @@ HELD_TYPES = (HELD_A, HELD_AAAA)
 OTHER = {HELD_A: HELD_AAAA, HELD_AAAA: HELD_A}
 #: The id Happy Eyeballs gives each question of an attempt (``HappyEyeballsEvent::Tag::SendDnsQuery id=N``), and the type of each.
 QUERY_IDS = {0: "HTTPS", 1: "AAAA", 2: "A"}
-#: The lines of the Firefox log the control reads all say this: the log of a run kept for the control is cut to them.
+#: The lines of the Firefox log the control reads about Happy Eyeballs all say this, and the line that says a connection to a name was set up WITHOUT it (``nsHttpConnectionMgr``: ``Creating DnsAndConnectSocket [this=.. trans=.. ent=<name> key=..]``)
+#: says the other: the log of a run kept for the control is cut to the lines that hold either (``LOG_MARKS``).
 LOG_MARK = "HappyEyeballs"
+CONNECT_MARK = "Creating DnsAndConnectSocket"
+LOG_MARKS = (LOG_MARK, CONNECT_MARK)
 #: The modules of the Firefox log of a run observed by the control.
 MOZ_LOG = "timestamp,sync,nsHttp:5"
 
@@ -71,8 +82,19 @@ def happy_eyeballs_on(prefs: Optional[Iterable[Tuple[str, Any]]]) -> bool:
     return bool(dict(prefs or ()).get(ENABLED_PREF, happy_eyeballs_default()))
 
 
+def wait_ms() -> int:
+    """What a held answer must outlast to be read after the wait of Happy Eyeballs: the time from the prefetch of the channel to its attempt, at most, and the delay Happy Eyeballs waits for the preferred family."""
+    return G_MAX_MS + resolution_delay_ms()
+
+
 def held_seconds() -> float:
-    return HELD_FACTOR * resolution_delay_ms() / 1000.0
+    """How long the network of the lab holds an answer it holds: ``HELD_FACTOR`` times ``wait_ms``."""
+    return HELD_FACTOR * wait_ms() / 1000.0
+
+
+def margin_seconds() -> float:
+    """How far behind the other answer the held one must have been sent for the run to count: ``MARGIN_FACTOR`` times ``wait_ms``."""
+    return MARGIN_FACTOR * wait_ms() / 1000.0
 
 
 @dataclass
@@ -165,6 +187,50 @@ def read_files(paths: Sequence[Path]) -> List[Attempt]:
     return sorted(out, key=lambda a: a.started)
 
 
+_SOCKET = re.compile(r"Creating DnsAndConnectSocket \[this=\S+ trans=\S+ ent=([^\s\]]+)")
+
+
+def read_sockets(lines: Iterable[str]) -> List[Tuple[float, str]]:
+    """``(time, name)`` of each connection to a name set up without Happy Eyeballs (``Creating DnsAndConnectSocket``) in the lines of one process's log, in the order of the log. A line with no time is ignored."""
+    out: List[Tuple[float, str]] = []
+    for line in lines:
+        if CONNECT_MARK not in line:
+            continue
+        found = _SOCKET.search(line)
+        at = parse_time(line)
+        if found and at is not None:
+            out.append((at, found.group(1)))
+    return out
+
+
+def read_socket_files(paths: Sequence[Path]) -> List[Tuple[float, str]]:
+    """``read_sockets`` of every file of a run's Firefox log (each compressed or not), by time."""
+    out: List[Tuple[float, str]] = []
+    for path in paths:
+        opener = gzip.open if str(path).endswith(".gz") else open
+        with opener(path, "rt", encoding="utf-8", errors="replace") as handle:      # type: ignore[operator]
+            out += read_sockets(handle)
+    return sorted(out)
+
+
+def _clock(at: float) -> str:
+    return datetime.datetime.fromtimestamp(at, tz=datetime.timezone.utc).strftime("%H:%M:%S.%f")[:-3] + " UTC"
+
+
+def connected_without_happy_eyeballs(side: str, host: str, attempts: Sequence[Attempt], sockets: Sequence[Tuple[float, str]]) -> List[str]:
+    """The problem (empty or one message) of the first connection to ``host`` in a run that HAS Happy Eyeballs (``attempts`` is not empty, whichever name they are for): the connection was set up without it when the log has a
+    ``DnsAndConnectSocket`` of the name (``sockets``) before the first attempt of Happy Eyeballs for the name, or has an attempt for no name. Retail never writes one for the names of the lab (39 logs of 39, the diagnostic of run
+    49853965544); a run that has no Happy Eyeballs line at all is not judged here (``control`` says whether that is red)."""
+    if not attempts:
+        return []
+    first = next((a for a in sorted(attempts, key=lambda a: a.started) if a.host == host), None)
+    made = next((at for at, name in sockets if name == host and (first is None or at < first.started)), None)
+    if made is None:
+        return []
+    return ["%s %s: the first connection to the name was set up without Happy Eyeballs (DnsAndConnectSocket at %s, first Happy Eyeballs attempt %s), while the run has Happy Eyeballs (%d attempt%s in its log)"
+            % (side, host, _clock(made), "at " + _clock(first.started) if first is not None else "none", len(attempts), "" if len(attempts) == 1 else "s")]
+
+
 def _first_record(dns_log: Sequence[Dict[str, Any]], host: str, kind: str) -> Optional[Dict[str, Any]]:
     for record in dns_log:
         if record.get("name") == host and record.get("type") == kind:
@@ -192,18 +258,20 @@ def _lab_input(record: Optional[Dict[str, Any]], origin: float) -> str:
     if record is None:
         return "not asked"
     took = answered_after(record)
-    return "asked %s, %s" % (_ms(record.get("arrived_wall"), origin), "never answered" if took is None else "answered after %.0f ms" % (took * 1000.0))
+    return "asked %s, %s%s" % (_ms(record.get("arrived_wall"), origin), "never answered" if took is None else "answered after %.0f ms" % (took * 1000.0),
+                               "" if "held" not in record else ", held %.0f ms" % (float(record["held"]) * 1000.0))
 
 
-def inputs_of(host: str, held: str, lab: Dict[str, Optional[Dict[str, Any]]], attempt: Optional[Attempt]) -> str:
-    """The inputs of one name in a run, as the messages print them: the call (the start of the attempt, 0), each question at the lab (when it arrived, how long it was held) and each answer at Happy Eyeballs."""
-    other = OTHER[held]
-    origin = attempt.started if attempt is not None else ((lab[other] or {}).get("arrived_wall") or 0.0)
-    parts = ["%s %s" % (kind, _lab_input(lab[kind], origin)) for kind in (other, held)]
+def inputs_of(host: str, held: Optional[str], lab: Dict[str, Optional[Dict[str, Any]]], attempt: Optional[Attempt]) -> str:
+    """The inputs of one name in a run, as the messages print them: the call (the start of the attempt, 0), each question at the lab (when it arrived, how long it was held) and each answer at Happy Eyeballs. ``held`` None
+    (the network holds nothing): the A then the AAAA."""
+    kinds = (OTHER[held], held) if held is not None else (HELD_A, HELD_AAAA)
+    origin = attempt.started if attempt is not None else ((lab[kinds[0]] or {}).get("arrived_wall") or 0.0)
+    parts = ["%s %s" % (kind, _lab_input(lab[kind], origin)) for kind in kinds]
     if attempt is None:
         parts.append("no attempt of Happy Eyeballs")
     else:
-        got = ["%s %s%s" % (kind, _ms(attempt.answers[kind][0], origin), "" if attempt.answers[kind][1] else " (failed)") for kind in (other, held) if kind in attempt.answers]
+        got = ["%s %s%s" % (kind, _ms(attempt.answers[kind][0], origin), "" if attempt.answers[kind][1] else " (failed)") for kind in kinds if kind in attempt.answers]
         parts.append("Happy Eyeballs from the call (+0 ms): " + (", ".join(got) if got else "no address answer"))
     return "; ".join(parts)
 
@@ -223,23 +291,29 @@ def connected_from_hint(attempt: Optional[Attempt]) -> bool:
     return not any(at <= attempt.connected for kind, (at, _ok) in attempt.answers.items() if kind in HELD_TYPES)
 
 
-def source_of(attempt: Optional[Attempt]) -> Optional[str]:
+ADDRESS_ANSWER = "address answer"
+
+
+def source_of(attempt: Optional[Attempt], held: Optional[str] = HELD_A) -> Optional[str]:
     """Where the address of the first connection of the attempt came from, as far as the log says: ``HINT`` (``connected_from_hint``), else the type of the first address answer that reached Happy Eyeballs (``A`` or
-    ``AAAA``), else None (no attempt, or no answer reached it)."""
+    ``AAAA``), else None (no attempt, or no answer reached it). On a network that holds nothing (``held`` None) the two answers reach Happy Eyeballs within the same few milliseconds, in the order of the DNS client of the
+    host, and the type of the first one is not what the lab ordered: the source is then ``ADDRESS_ANSWER`` for either (the family the browser chose is read by ``tcp.<dest>``)."""
     if attempt is None:
         return None
     if connected_from_hint(attempt):
         return HINT
     answered = sorted((at, kind) for kind, (at, ok) in attempt.answers.items() if kind in HELD_TYPES and ok)
-    return answered[0][1] if answered else None
+    if not answered:
+        return None
+    return answered[0][1] if held is not None else ADDRESS_ANSWER
 
 
-def sources(hosts: Sequence[str], dns_log: Sequence[Dict[str, Any]], mozlog: Optional[Sequence[Path]], attempts: Optional[Sequence[Attempt]] = None) -> Dict[str, Optional[str]]:
-    """``source_of`` the first attempt of each name of ``hosts`` in the log of a run (the attempts already read from the files, or read here). A name the browser asked the lab for one type only (IPv6 off in the browser)
-    has no two answers to take an address from: it has no source, the same as in ``control``, and the family it chose is the difference ``tcp.<dest>`` reads."""
+def sources(hosts: Sequence[str], dns_log: Sequence[Dict[str, Any]], mozlog: Optional[Sequence[Path]], attempts: Optional[Sequence[Attempt]] = None, held: Optional[str] = HELD_A) -> Dict[str, Optional[str]]:
+    """``source_of`` the first attempt of each name of ``hosts`` in the log of a run (the attempts already read from the files, or read here), on the network that holds ``held``. A name the browser asked the lab for one type only (IPv6 off
+    in the browser) has no two answers to take an address from: it has no source, the same as in ``control``, and the family it chose is the difference ``tcp.<dest>`` reads."""
     found = list(attempts) if attempts is not None else read_files(mozlog or ())
     both = {host: all(_first_record(dns_log, host, kind) is not None for kind in HELD_TYPES) for host in hosts}
-    return {host: source_of(next((a for a in found if a.host == host), None)) if both[host] else None for host in hosts}
+    return {host: source_of(next((a for a in found if a.host == host), None), held) if both[host] else None for host in hosts}
 
 
 def same_source_as_retail(hosts: Sequence[str], ours: Dict[str, Optional[str]], retail: Dict[str, Optional[str]]) -> List[str]:
@@ -253,51 +327,72 @@ def same_source_as_retail(hosts: Sequence[str], ours: Dict[str, Optional[str]], 
     return out
 
 
-def control(side: str, held: str, hosts: Sequence[str], dns_log: Sequence[Dict[str, Any]], mozlog: Optional[Sequence[Path]],
-            attempts: Optional[Sequence[Attempt]] = None, *, happy_eyeballs: bool) -> List[str]:
+def control(side: str, held: Optional[str], hosts: Sequence[str], dns_log: Sequence[Dict[str, Any]], mozlog: Optional[Sequence[Path]],
+            attempts: Optional[Sequence[Attempt]] = None, *, happy_eyeballs: bool, sockets: Optional[Sequence[Tuple[float, str]]] = None) -> List[str]:
     """The problems of one run against the control of this module (empty: the run was given the network the lab says), for each name of ``hosts`` it visited. ``side`` names the run in the messages
-    (``ours``, ``retail``), ``held`` is the type its network holds, ``dns_log`` the questions the lab's DNS answered during the run, ``mozlog`` the files of its Firefox log (None: the run was not observed,
-    nothing is judged; an empty list: observed and no file was written, red), ``attempts`` the attempts already read from those files (read here when None), ``happy_eyeballs`` whether the run has Happy Eyeballs on (``happy_eyeballs_on``): an observed run that has it on and wrote no
-    Happy Eyeballs line is not measured and is red; one that has it off has nothing of it to judge."""
+    (``ours``, ``retail``), ``held`` is the type its network holds (``A`` or ``AAAA``), or None when it holds nothing, ``dns_log`` the questions the lab's DNS answered during the run, ``mozlog`` the files of its Firefox log (None: the run
+    was not observed, nothing is judged; an empty list: observed and no file was written, red), ``attempts`` and ``sockets`` what is already read from those files (read here when None), ``happy_eyeballs`` whether the run has Happy Eyeballs on
+    (``happy_eyeballs_on``): an observed run that has it on and wrote no Happy Eyeballs line is not measured and is red; one that has it off has nothing of it to judge.
+
+    A network that holds nothing is judged by what the lab wrote (every record of the name says ``held`` 0: the lab held neither answer, whatever the load of the machine) and by the browser: the AAAA reached Happy Eyeballs before the A,
+    or at most the timer Happy Eyeballs set (``resolution_delay_ms`` when it set none) after it. A network that holds a type is judged by the order of the two answers, as in the module's docstring."""
     if mozlog is None:
         return []
-    if held not in HELD_TYPES:
-        return ["%s: the network of the run holds %r, one of %s was expected" % (side, held, ", ".join(HELD_TYPES))]
+    if held is not None and held not in HELD_TYPES:
+        return ["%s: the network of the run holds %r, None or one of %s was expected" % (side, held, ", ".join(HELD_TYPES))]
     if not mozlog:
         return ["%s: the run was observed and its Firefox log has no file: what Happy Eyeballs was given is not measured" % side]
     found = list(attempts) if attempts is not None else read_files(mozlog)
-    other = OTHER[held]
-    delay_s = resolution_delay_ms() / 1000.0
+    kinds = (HELD_A, HELD_AAAA) if held is None else (held, OTHER[held])
+    connections = (list(sockets) if sockets is not None else read_socket_files(mozlog)) if found else []
     problems: List[str] = []
     for host in hosts:
-        lab = {kind: _first_record(dns_log, host, kind) for kind in (held, other)}
+        lab = {kind: _first_record(dns_log, host, kind) for kind in kinds}
         attempt = next((a for a in found if a.host == host), None)
         inputs = inputs_of(host, held, lab, attempt)
         # the lab's input
-        if lab[held] is None or lab[other] is None:
+        if lab[kinds[0]] is None or lab[kinds[1]] is None:
             continue      # the browser asked for one type of this name only (IPv6 off, or a host with no IPv6): there is no race between two answers to control, and what it chose is read by ``tcp.<dest>``
+        elif held is None:
+            for kind in HELD_TYPES:
+                record_held = lab[kind].get("held") if lab[kind] is not None else None
+                if not isinstance(record_held, (int, float)):
+                    problems.append("%s %s: the lab's record of the %s question does not say what the lab held, and the network was to hold nothing (%s)" % (side, host, kind, inputs))
+                elif record_held > 0:
+                    problems.append("%s %s: the network held the %s answer %.0f ms, and it was to hold nothing (%s)" % (side, host, kind, record_held * 1000.0, inputs))
         else:
+            other = OTHER[held]
             hold, quick = answered_after(lab[held]), answered_after(lab[other])
-            if hold is None or quick is None or hold - quick < MARGIN_FACTOR * delay_s:
-                problems.append("%s %s: the network held the %s answer %s ms behind the %s answer, and %g times the %d ms of Happy Eyeballs (%g ms) was the least (%s)"
-                                % (side, host, held, "?" if hold is None or quick is None else "%.0f" % ((hold - quick) * 1000.0), other, MARGIN_FACTOR, resolution_delay_ms(), MARGIN_FACTOR * resolution_delay_ms(), inputs))
+            if hold is None or quick is None or hold - quick < margin_seconds():
+                problems.append("%s %s: the network held the %s answer %s ms behind the %s answer, and %.0f ms (%g times the %d ms of the prefetch of the channel and Happy Eyeballs) was the least (%s)"
+                                % (side, host, held, "?" if hold is None or quick is None else "%.0f" % ((hold - quick) * 1000.0), other, margin_seconds() * 1000.0, MARGIN_FACTOR, wait_ms(), inputs))
         # the browser
         if not found:
             if happy_eyeballs:
                 problems.append("%s %s: Happy Eyeballs is on in this run (%s) and its Firefox log has no Happy Eyeballs line: what it was given is not measured (%s)" % (side, host, ENABLED_PREF, inputs))
             continue      # Happy Eyeballs is off in this run (the default of a release build, ci/firefox-happy-eyeballs-delay.json, or the preference of the case): nothing of it to judge
+        problems += connected_without_happy_eyeballs(side, host, found, connections)
         if attempt is None:
             problems.append("%s %s: Happy Eyeballs made no attempt for the name (%s)" % (side, host, inputs))
             continue
         if connected_from_hint(attempt):
             continue      # the first connection came from the hints of the HTTPS record, before any address answer: no answer was ordered by the lab, and ``same_source_as_retail`` reads that retail did the same
-        first, behind = attempt.answers.get(other), attempt.answers.get(held)
         timer = (attempt.timer_ms if attempt.timer_ms is not None else resolution_delay_ms()) / 1000.0
+        if held is None:
+            a, aaaa = attempt.answers.get(HELD_A), attempt.answers.get(HELD_AAAA)
+            if aaaa is None:
+                problems.append("%s %s: the AAAA answer never reached Happy Eyeballs (%s)" % (side, host, inputs))
+            elif not aaaa[1]:
+                problems.append("%s %s: the AAAA answer reached Happy Eyeballs failed (%s)" % (side, host, inputs))
+            elif a is not None and aaaa[0] - a[0] > timer:
+                problems.append("%s %s: the AAAA answer reached Happy Eyeballs %.0f ms after the A answer, beyond the %.0f ms Happy Eyeballs waits (%s)" % (side, host, (aaaa[0] - a[0]) * 1000.0, timer * 1000.0, inputs))
+            continue
+        first, behind = attempt.answers.get(OTHER[held]), attempt.answers.get(held)
         if behind is not None and (first is None or behind[0] <= first[0]):
-            problems.append("%s %s: the %s answer reached Happy Eyeballs before the %s answer (%s)" % (side, host, held, other, inputs))
+            problems.append("%s %s: the %s answer reached Happy Eyeballs before the %s answer (%s)" % (side, host, held, OTHER[held], inputs))
         elif behind is not None and first is not None and behind[0] - first[0] <= timer:
             problems.append("%s %s: the %s answer reached Happy Eyeballs only %.0f ms after the %s answer, within the %.0f ms Happy Eyeballs waits (%s)"
-                            % (side, host, held, (behind[0] - first[0]) * 1000.0, other, timer * 1000.0, inputs))
+                            % (side, host, held, (behind[0] - first[0]) * 1000.0, OTHER[held], timer * 1000.0, inputs))
         elif first is None and behind is None:
             problems.append("%s %s: neither address answer reached Happy Eyeballs (%s)" % (side, host, inputs))
     return problems

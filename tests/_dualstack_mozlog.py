@@ -2,7 +2,7 @@
 
 The log of the selected runs is written ONLY when the option ``DUALSTACK_MOZLOG`` is on (``diagnostic``; the ``dualstack_mozlog`` input of the e2e workflow sets it). A normal run has no log of ``nsHostResolver``
 or ``TRR``: the names it asked are in the lab's DNS and its trap (``_dualstack_names.outside_the_zone``), and a browser that writes a log at level 5 is slower than one that does not. The runs observed by the
-control of Happy Eyeballs (``nsHttp`` only) are not diagnostic and keep their log: cut to the lines of the control (``HappyEyeballs``) in a normal run, whole in a diagnostic one (``observed_cut``).
+control of Happy Eyeballs (``nsHttp`` only) are not diagnostic and keep their log: cut to the lines of the control (``HappyEyeballs``, and ``Creating DnsAndConnectSocket``: a connection set up without it) in a normal run, whole in a diagnostic one (``observed_cut``).
 
 Why these runs: two hypotheses of the report of run 48691380194 are open and the verdict cannot tell them apart, because it sees what the page reads and not what the browser did with the names (the first two runs below), and one fact of the retail browser is open for the same reason (the last).
 
@@ -31,7 +31,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
 import _dualstack_heorder as heorder
 
@@ -95,17 +95,17 @@ def environment(run_id: str, folder: Path, observed: bool = False, environ: Opti
     return {"MOZ_LOG": modules, "MOZ_LOG_FILE": str(Path(folder) / (file_stem(run_id) + "%PID" + LOG_SUFFIX))}
 
 
-def observed_cut(run_id: str, environ: Optional[Mapping[str, str]] = None) -> str:
+def observed_cut(run_id: str, environ: Optional[Mapping[str, str]] = None) -> Union[str, Tuple[str, ...]]:
     """The text a log line must hold to stay in the compressed log of ``run_id`` (the ``only`` of ``compress``): nothing is cut (``""``) for a run that ``selected`` logs, and, with the option on (``diagnostic``), for every run the
-    control observes; ``heorder.LOG_MARK`` (the lines of Happy Eyeballs, the ones the control reads and the artifact stays small with) otherwise, so a normal run is as it was. Why whole: the diagnosis measures, cell by cell, the time between
+    control observes; ``heorder.LOG_MARKS`` (the lines of Happy Eyeballs and the lines of a connection set up without it, the ones the control reads and the artifact stays small with) otherwise. Why whole: the diagnosis measures, cell by cell, the time between
     the DNS prefetch of the channel of ``dual.test`` (``nsHttpChannel::MaybeStartDNSPrefetch``, nsHttpChannel.cpp:8577-8585, with Happy Eyeballs on) and ``BeginConnect`` on one side and the attempt of Happy Eyeballs (``HappyEyeballsConnectionAttempt``
     ctor) on the other; the ``nsHttp`` lines of the channel are not about Happy Eyeballs and a cut log has none of them. The control reads attempts from the lines that hold ``LOG_MARK`` and ignores the rest, so it reads a whole log as it reads a cut one."""
-    return "" if selected(run_id, environ) or diagnostic(environ) else heorder.LOG_MARK
+    return "" if selected(run_id, environ) or diagnostic(environ) else heorder.LOG_MARKS
 
 
-def compress(run_id: str, folder: Path, only: str = "") -> List[Path]:
+def compress(run_id: str, folder: Path, only: Union[str, Sequence[str]] = "") -> List[Path]:
     """Each file the browser wrote for ``run_id`` in ``folder`` compressed to ``<file>.gz`` (the original removed); the compressed files, sorted. An empty list is a run with no file. With ``only``, the
-    compressed file keeps the lines that hold that text and no other (the log of an observed run is cut to the lines of Happy Eyeballs: the control reads those, and the artifact stays small; ``observed_cut`` says when it is not cut)."""
+    compressed file keeps the lines that hold that text (or one of those texts) and no other (the log of an observed run is cut to the lines the control reads: Happy Eyeballs and the connections set up without it, and the artifact stays small; ``observed_cut`` says when it is not cut)."""
     out: List[Path] = []
     for path in sorted(Path(folder).glob(file_stem(run_id) + "*")):
         if path.suffix == ".gz" or not path.is_file():
@@ -113,8 +113,8 @@ def compress(run_id: str, folder: Path, only: str = "") -> List[Path]:
         target = path.with_name(path.name + ".gz")
         with open(path, "rb") as source, gzip.open(target, "wb") as sink:
             if only:
-                needle = only.encode("utf-8")
-                sink.writelines(line for line in source if needle in line)
+                needles = [n.encode("utf-8") for n in ([only] if isinstance(only, str) else only)]
+                sink.writelines(line for line in source if any(n in line for n in needles))
             else:
                 shutil.copyfileobj(source, sink)
         path.unlink()
