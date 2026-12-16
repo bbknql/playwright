@@ -44,6 +44,7 @@ EXPECTED = {
     "wrapper.e2e.suite.windows.3": {"runner_image": WIN2022, "run": "suite_run"},
     "wrapper.e2e.suite.windows.4": {"runner_image": WIN2022, "run": "suite_run"},
     "wrapper.e2e.suite.windows.control_a": {"run": "suite_run"},
+    "wrapper.e2e.host_floor": {"runner_image": WIN2022},
     "wrapper.e2e.dualstack.linux.1": {"timeout_minutes": 15},
     "wrapper.e2e.dualstack.linux.2": {"timeout_minutes": 15},
     "wrapper.e2e.dualstack.linux.3": {"timeout_minutes": 15},
