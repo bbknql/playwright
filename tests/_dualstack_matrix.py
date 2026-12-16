@@ -2296,6 +2296,8 @@ def render_markdown(report: Dict[str, Any]) -> str:
     """The report of a part as Markdown: the verdict, then one line per cell with its references and what differs."""
     lines = ["## Dual-stack matrix: our browser against retail 159 (part %s, %s)" % (report["part"], report["platform"]), "",
              "Verdict: **%s**" % ("same as retail, but for the declared differences" if not report["red"] else "RED (%d)" % len(report["red"])), ""]
+    if report.get("mozilla_unreachable"):
+        lines += ["Mozilla was made unreachable from the runner for this run (the input mozilla_unreachable of the dispatch; the names and addresses blocked: mozilla-unreachable.json).", ""]
     lines += ["The line of issue 651, ours vs retail:", "", "| cell | " + " | ".join(SUMMARY_COLUMNS) + " |", "|---|" + "---|" * len(SUMMARY_COLUMNS)]
     lines += ["| %s | %s |" % (row["cell"], " | ".join(row[c] for c in SUMMARY_COLUMNS)) for row in summary_rows(report)] + [""]
     lines += ["- RED: %s" % text for text in report["red"]] + [""]

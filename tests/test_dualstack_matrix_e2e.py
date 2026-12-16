@@ -37,6 +37,7 @@ import _dualstack_heorder as heorder
 import _dualstack_latency as latency
 import _dualstack_lab as lab
 import _dualstack_matrix as matrix
+import _dualstack_mozilla as mozilla
 import _dualstack_mozlog as mozlog
 import _dualstack_services as services
 import _dualstack_phases as phases
@@ -556,7 +557,7 @@ def write_report(outcome: Outcome, part: Tuple[int, int]) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     stem = "dualstack-matrix-%s-%s" % (measured.world.platform, _label(part))
     diagnosis["mozlog"] = write_diagnostic_logs(measured.world, folder, stem)
-    report = {"part": "%d/%d" % part, "platform": measured.world.platform, "known_file": matrix.KNOWN_RELATIVE, "red": outcome.red, "known": outcome.verdict.known, "cells": report_cells, "os_perimeter": perimeter,
+    report = {"part": "%d/%d" % part, "platform": measured.world.platform, "mozilla_unreachable": mozilla.unreachable(), "known_file": matrix.KNOWN_RELATIVE, "red": outcome.red, "known": outcome.verdict.known, "cells": report_cells, "os_perimeter": perimeter,
               "diagnosis": diagnosis}
     (folder / (stem + ".json")).write_text(json.dumps(report, indent=2, sort_keys=True, default=list) + "\n", encoding="utf-8")
     write_records(measured, folder / (stem + ".records"))

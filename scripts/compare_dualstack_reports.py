@@ -10,7 +10,8 @@ comparison between the report of main and the report of the branch, in the same 
 ``MAIN`` and ``BRANCH`` are each a report file or a folder of them (the files of the two folders, found at any depth, are paired by name). The output lists, for each cell present in both: each reading whose value differs
 (``<cell> <side> <column>: <main> -> <branch>``), each reading present on one side only, each verdict row and each ``red`` entry that one side has and the other has not, and the cells and files that only one
 side has. A reading whose column is in ``--allowed`` is listed apart ("allowed"). The exit status is 0 when nothing differs outside ``--allowed``, 1 otherwise, 2 for a usage error. A report compared with
-itself prints nothing and exits 0.
+itself prints nothing and exits 0. When the two reports are of two dispatches that differ in the input ``mozilla_unreachable`` (proof (a) of the closed lab, ``.github/workflows/e2e.yml``), the first line, ``# the runs differ in the
+input mozilla_unreachable: MAIN reachable, BRANCH unreachable``, says which is which; it is information and never changes the exit status.
 """
 from __future__ import annotations
 
@@ -71,6 +72,15 @@ def compare_reports(main: Dict[str, Any], branch: Dict[str, Any]) -> List[Tuple[
     return found
 
 
+def mozilla_note(main: Dict[str, Any], branch: Dict[str, Any]) -> str:
+    """The line that says which of two reports is the run with Mozilla unreachable from the runner (the field ``mozilla_unreachable`` of the report, absent in an older one: reachable), when they are not the same; "" when they are.
+    It is information for the proof (a) of the closed lab, never a difference."""
+    left, right = bool(main.get("mozilla_unreachable")), bool(branch.get("mozilla_unreachable"))
+    if left == right:
+        return ""
+    return "the runs differ in the input mozilla_unreachable: MAIN %s, BRANCH %s" % ("unreachable" if left else "reachable", "unreachable" if right else "reachable")
+
+
 def run(main: Path, branch: Path, allowed: Iterable[str]) -> Tuple[List[str], List[str], List[str]]:
     """``(the differences outside allowed, the differences in allowed, the notes about files)``."""
     pairs, notes = pair_files(main, branch)
@@ -94,6 +104,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except (OSError, ValueError) as failure:
         print("compare_dualstack_reports: %s" % failure, file=sys.stderr)
         return 2
+    for line in sorted({mozilla_note(load(left), load(right)) for _name, left, right in pair_files(args.main, args.branch)[0]} - {""}):
+        print("# " + line)
     for line in notes + outside:
         print(line)
     if inside:

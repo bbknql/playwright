@@ -22,8 +22,9 @@ from __future__ import annotations
 
 import email.utils
 import json
+import os
 import uuid
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Mapping, Optional, Tuple
 from urllib.parse import parse_qs, urlsplit
 
 import _nimbus_record as record
@@ -41,6 +42,16 @@ NOT_FOUND = {"code": 404, "errno": 111, "error": "Not Found", "message": "The re
 _NAMESPACE = uuid.UUID("8c3f0a4e-5d1b-4a0e-9a57-2f0b6c1d7e11")
 
 Response = Tuple[int, List[Tuple[str, str]], bytes]
+
+#: The variable that says the dispatch made Mozilla unreachable from the runner (the input ``mozilla_unreachable`` of the e2e workflow; ``scripts/dualstack_mozilla_unreachable.py`` does it, before the lab), and the values that mean on.
+UNREACHABLE_OPTION = "DUALSTACK_MOZILLA_UNREACHABLE"
+_ON = ("1", "true", "yes", "on")
+
+
+def unreachable(environ: Optional[Mapping[str, str]] = None) -> bool:
+    """Whether the run is one of the dispatch with Mozilla unreachable from the runner: ``DUALSTACK_MOZILLA_UNREACHABLE`` is ``1``, ``true``, ``yes`` or ``on`` (the environment of the process when ``environ`` is None). The report of
+    the matrix says it, so that the two runs of the proof (a) of the closed lab are told apart; nothing in the lab changes with it."""
+    return (os.environ if environ is None else environ).get(UNREACHABLE_OPTION, "").strip().lower() in _ON
 
 
 def hosts() -> Tuple[str, ...]:
