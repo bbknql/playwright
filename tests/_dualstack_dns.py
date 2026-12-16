@@ -384,7 +384,8 @@ class ZoneServer:
             if self._closing.is_set() or peer is None:      # ``shutdown`` woke the read with nothing in it
                 self._serve_nothing(exchange)
                 return
-            self._serve(exchange, packet, peer[0], False, lambda response: self._send_datagram(sock, response, peer), peer[1])
+            # the destination is bound now: a held answer is sent by another thread after the loop has read other questions, and ``peer`` is then the source of the last one
+            self._serve(exchange, packet, peer[0], False, lambda response, peer=peer: self._send_datagram(sock, response, peer), peer[1])
 
     @staticmethod
     def _send_datagram(sock: socket.socket, response: bytes, peer: Tuple[str, ...]) -> None:

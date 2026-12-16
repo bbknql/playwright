@@ -7,6 +7,7 @@ hold the servers to that, on a loopback socket: the lab's DNS over UDP and TCP, 
 from __future__ import annotations
 
 import json
+import select
 import socket
 import struct
 import sys
@@ -236,3 +237,43 @@ def test_the_record_of_a_question_holds_its_source_port_and_its_message_id_over_
     seen = {(r["transport"], r["id"]): r["port"] for r in rows}
     assert seen == {("udp", 11): ports[0], ("udp", 22): ports[1], ("udp", 33): ports[2], ("udp", 34): ports[2], ("tcp", 44): tcp_port}, seen
     assert seen[("udp", 33)] == seen[("udp", 34)] != seen[("udp", 11)], "the pair of one socket has one port, two sockets two"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- a held answer goes to the client that asked
+
+def test_a_held_answer_goes_to_the_client_that_asked_while_another_asks(tmp_path):
+    """The held answer is sent by a thread of its own after the loop has read other questions: it goes to the source of its own question, not to the source of the last one read."""
+    ids = {"x": 101, "y": 202}
+    with Running(tmp_path) as lab:
+        socks = {name: socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for name in ids}
+        try:
+            for sock in socks.values():
+                sock.bind(("127.0.0.1", 0))
+            ports = {name: sock.getsockname()[1] for name, sock in socks.items()}
+            assert len(set(ports.values())) == 2
+            sent = time.perf_counter()
+            socks["x"].sendto(query(BOTH, "A", ids["x"]), ("127.0.0.1", lab.port))      # held for the hold of the lab
+            socks["y"].sendto(query(BOTH, "AAAA", ids["y"]), ("127.0.0.1", lab.port))      # asked while the answer to x is held
+            received: Dict[str, List[Any]] = {"x": [], "y": []}
+            by_socket = {sock: name for name, sock in socks.items()}
+            limit = time.monotonic() + DEADLINE
+            while not received["x"] and not any(i == ids["x"] for _t, i in received["y"]) and time.monotonic() < limit:
+                ready, _w, _e = select.select(list(socks.values()), [], [], 0.05)
+                for sock in ready:
+                    packet, _source = sock.recvfrom(4096)
+                    received[by_socket[sock]].append((time.perf_counter() - sent, struct.unpack(">H", packet[:2])[0]))
+            while True:      # what the lab sent to y before the answer to x arrived is in its buffer by now: the read ends when the buffer is empty
+                ready, _w, _e = select.select([socks["y"]], [], [], 0)
+                if not ready:
+                    break
+                packet, _source = socks["y"].recvfrom(4096)
+                received["y"].append((time.perf_counter() - sent, struct.unpack(">H", packet[:2])[0]))
+        finally:
+            for sock in socks.values():
+                sock.close()
+        rows = lab.log()
+    assert [i for _t, i in received["x"]] == [ids["x"]], "x asked for the A and got %r: the held answer went to another client" % (received["x"],)
+    assert received["x"][0][0] >= heorder.held_seconds(), "the answer to x came after %.3f s, not after the hold of %.3f s" % (received["x"][0][0], heorder.held_seconds())
+    assert [i for _t, i in received["y"]] == [ids["y"]], "y asked for the AAAA only and got the ids %r" % ([i for _t, i in received["y"]],)
+    seen = {(r["type"], r["id"]): r["port"] for r in rows}
+    assert seen == {("A", ids["x"]): ports["x"], ("AAAA", ids["y"]): ports["y"]}, seen
