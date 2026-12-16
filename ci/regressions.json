@@ -792,7 +792,7 @@
   "added": "2026-12-16"
  },
  {
-  "test": "tests/test_the_lab_network_holds_one_answer_of_a_name.py::test_the_held_type_is_answered_after_the_other_one_though_it_was_asked_first",
+  "test": "tests/test_dualstack_matrix_e2e.py::test_the_lab_is_built_and_retail_reads_what_the_lab_promises",
   "os": [
    "linux",
    "windows"

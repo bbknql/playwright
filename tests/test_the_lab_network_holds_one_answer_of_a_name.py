@@ -48,10 +48,7 @@ class Running:
         self.profile = tmp_path / "latency.json"
         latency.write_profile(self.profile, held, names, seconds)
         self.records: List[Dict[str, Any]] = []
-        try:
-            self.server = dns.ZoneServer(["127.0.0.1"], 0, zone(), self.records.append, "test", latency.Profile(self.profile))
-        except TypeError as failure:
-            raise AssertionError("the zone server of the lab takes no network profile, so it cannot hold an answer: %s" % failure)
+        self.server = dns.ZoneServer(["127.0.0.1"], 0, zone(), self.records.append, "test", latency.Profile(self.profile))
 
     def __enter__(self) -> "Running":
         self.server.start()
