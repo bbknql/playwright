@@ -1692,7 +1692,7 @@ jobs:
   # name of the namespace space of the machine carries the prefix, nothing of a lab is in the root namespace). The step waits for both, and is red when either is.
   # The retail build is the official Firefox 159.0, fetched and verified by the core's scripts/retail/firefox_build.py (signature and sha256), never installed;
   # scripts/dualstack_probe.py retail-env writes where it is. The file of known differences may only shorten against main: origin/main is fetched, and a copy of main's file named by
-  # DUALSTACK_MAIN_KNOWN (a root run has no business reading the runner's checkout through git). The report of each part (JSON and Markdown, DUALSTACK_REPORT_DIR) is uploaded.
+  # DUALSTACK_MAIN_KNOWN, and the slots main does not judge on each cell (computed from main's own code, a new entry on such a column is allowed) in a copy named by DUALSTACK_MAIN_UNJUDGED (a root run has no business reading the runner's checkout through git). The report of each part (JSON and Markdown, DUALSTACK_REPORT_DIR) is uploaded.
   # The number of parts is written in no job: a step counts the rows of its system in ci/required-suites.json (DUALSTACK_PARTS: the rows, times the parts a job runs), and
   # tests/test_the_e2e_suite_is_accounted_for.py holds the `part` (Windows) or `pair` (Linux) list of each job to the numbers of those rows. Both jobs install in every run the commit
   # of oss-invisible/core named by DUALSTACK_CORE_REF (top of the file) in place of the pinned core; the input `core_ref` (a dispatch only) names another, for a proof of the matrix on a core that is not on the index yet.
@@ -1800,7 +1800,7 @@ jobs:
       - name: The GeoIP database (made by the repository, same bytes every run)
         shell: bash
         run: python scripts/ci_lab_geoip.py build
-      - name: origin/main of the wrapper, for tests/gates/dualstack_known_differences.json (DUALSTACK_MAIN_KNOWN)
+      - name: origin/main of the wrapper, for tests/gates/dualstack_known_differences.json and the slots it does not judge (DUALSTACK_MAIN_KNOWN, DUALSTACK_MAIN_UNJUDGED)
         shell: bash
         run: |
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
@@ -1809,6 +1809,8 @@ jobs:
           else
             echo "DUALSTACK_MAIN_KNOWN=absent" >> "$GITHUB_ENV"
           fi
+          (cd tests && python -c "import json, sys, _dualstack_matrix as m; status, table = m.main_unjudged_slots(); assert status != 'unknown', 'origin/main cannot be read'; json.dump(table, open(sys.argv[1], 'w'))" "$RUNNER_TEMP/unjudged-main.json")
+          echo "DUALSTACK_MAIN_UNJUDGED=$RUNNER_TEMP/unjudged-main.json" >> "$GITHUB_ENV"
       - name: The core's retail scripts (firefox_build.py and the release key)
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -2051,7 +2053,7 @@ jobs:
         run: echo "FF=$(cd "$RUNNER_TEMP" && python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
       - name: The GeoIP database (made by the repository, same bytes every run)
         run: python scripts/ci_lab_geoip.py build
-      - name: origin/main of the wrapper, for tests/gates/dualstack_known_differences.json (DUALSTACK_MAIN_KNOWN)
+      - name: origin/main of the wrapper, for tests/gates/dualstack_known_differences.json and the slots it does not judge (DUALSTACK_MAIN_KNOWN, DUALSTACK_MAIN_UNJUDGED)
         run: |
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
           if git show origin/main:tests/gates/dualstack_known_differences.json > "$RUNNER_TEMP/known-main.json" 2>/dev/null; then
@@ -2059,6 +2061,8 @@ jobs:
           else
             echo "DUALSTACK_MAIN_KNOWN=absent" >> "$GITHUB_ENV"
           fi
+          (cd tests && python -c "import json, sys, _dualstack_matrix as m; status, table = m.main_unjudged_slots(); assert status != 'unknown', 'origin/main cannot be read'; json.dump(table, open(sys.argv[1], 'w'))" "$RUNNER_TEMP/unjudged-main.json")
+          echo "DUALSTACK_MAIN_UNJUDGED=$RUNNER_TEMP/unjudged-main.json" >> "$GITHUB_ENV"
       - name: The core's retail scripts (firefox_build.py and the release key)
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:

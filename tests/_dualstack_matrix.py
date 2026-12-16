@@ -25,8 +25,8 @@ address, a page cannot tell and neither does this). A value that was not measure
 THE VISITS. A destination gets the extra visits that look for HTTP/3 (``H3_VISITS``, and one QUIC wait after the first visit) only where UDP reaches the site (``quic_road``: the network of the UDP reference carries UDP and has
 no proxy road). On cli46u and behind a proxy without a UDP relay HTTP/3 cannot arrive and ``tcp.<dest>`` reads the first visit, so a case there visits each destination once (``extra_visits``).
 
-THE KNOWN DIFFERENCES (``tests/gates/dualstack_known_differences.json``): one entry per difference, ``cell``, ``signature`` (the text ``judge`` recomputes from the records), ``why``, ``closes``, ``until_engine`` where an engine closes it (the entry declares nothing from that engine on) and ``os`` (``linux`` or ``windows``) where only one system has the difference (the entry declares nothing on the other). A difference no entry declares
-is red; an entry whose difference is no longer seen is red; the file may only shorten against ``origin/main`` (``known_problems``).
+THE KNOWN DIFFERENCES (``tests/gates/dualstack_known_differences.json``): one entry per difference, ``cell``, ``signature`` (the text ``judge`` recomputes from the records), ``why``, ``closes``, ``until_engine`` where an engine closes it (the entry declares nothing from that engine on) and ``os`` (``linux`` or ``windows``) where only one system has the difference (the entry declares nothing on the other) and, on an entry of Windows that is a difference of the lab's retail only, ``reference`` (``windows-below-22000``: the retail of the lab is Windows Server 2022, build 20348, and the machine declared is Windows 11; the entry is red on a host of build 22000 or more). A difference no entry declares
+is red; an entry whose difference is no longer seen is red; the file may only shorten against ``origin/main``, except for an entry on a column that main did not judge on that cell and an entry with a ``reference`` (``known_problems``, ``main_unjudged_slots``).
 Each known difference is measured against retail in the same run: stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.
 """
 from __future__ import annotations
@@ -64,6 +64,7 @@ KNOWN_PATH = ROOT / KNOWN_RELATIVE
 PART_VARIABLE = "DUALSTACK_PART"
 REPORT_VARIABLE = "DUALSTACK_REPORT_DIR"
 MAIN_FILE_VARIABLE = "DUALSTACK_MAIN_KNOWN"
+MAIN_UNJUDGED_VARIABLE = "DUALSTACK_MAIN_UNJUDGED"
 MAIN_REF = "origin/main"
 
 UNMEASURED = cells.UNMEASURED
@@ -2161,8 +2162,13 @@ KNOWN_KEYS = ("cell", "signature", "why", "closes")
 #: the entry is not "no longer seen"); an entry without it holds for every engine. It is explicit, never read from the text of ``closes``.
 #: ``os`` is the one system the entry holds on, ``linux`` or ``windows`` (``OS_VALUES``): on the other system the entry declares nothing (the difference is red there if it is seen, and the entry is not "no
 #: longer seen"); an entry without it holds on every system. It is explicit, and a difference that one system has and the other does not is declared with it.
-OPTIONAL_KEYS = ("until_engine", "os")
+#: ``reference`` marks a difference that exists only because the retail of the lab is not the machine declared: its one value is ``windows-below-22000`` (the retail runs on Windows Server 2022, build 20348, ``IsWin11OrLater``
+#: false; the machine declared is Windows 11), and it needs ``os`` ``windows``. ``known_problems`` admits such an entry although main lacks it, and ``judge`` makes it red on a host of build ``WINDOWS_11_BUILD`` or more
+#: (the reference moved to a newer Windows: delete the entry). It is not part of the identity (cell, signature, os).
+OPTIONAL_KEYS = ("until_engine", "os", "reference")
 OS_VALUES = ("linux", "windows")
+REFERENCE_VALUES = ("windows-below-22000",)
+WINDOWS_11_BUILD = 22000
 FIRST_UNTIL_ENGINE = 74
 #: The form of ``closes``: the number of the engine that closes the difference, a colon, one space, the line.
 CLOSES_FORM = re.compile(r"([0-9]+): (.*\S.*)", re.DOTALL)
@@ -2177,6 +2183,20 @@ def system_name() -> str:
     return "windows" if sys.platform == "win32" else "linux"
 
 
+def host_windows_build() -> Optional[int]:
+    """The build of the Windows this process runs on (``sys.getwindowsversion().build``, the real one), None on another system. Only the leg that launches the retail asks it (``World.windows_build``): the judge
+    reads the build from the result of the leg, never from its own process."""
+    return sys.getwindowsversion().build if sys.platform == "win32" else None
+
+
+def leg_problems(platform: str, windows_build: Optional[int]) -> List[str]:
+    """What is wrong with the result of a leg itself: a Windows leg that did not record the build of its host cannot say whether the entries with a ``reference`` still hold, which is a fault of the lab."""
+    if platform == "windows" and windows_build is None:
+        return ["the Windows leg did not record the build of its host (World.windows_build, tests/test_dualstack_matrix_e2e.py): the entries with a reference cannot be judged; "
+                "correct the lab so that the leg reads it with host_windows_build"]
+    return []
+
+
 def entry_applies(entry: Dict[str, Any], engine: Optional[int] = None, system: Optional[str] = None) -> bool:
     """Whether ``entry`` declares its difference for ``engine`` (the one the installed core is sealed to when None, ``engine_number``) on ``system`` (this one when None, ``system_name``): an entry with
     ``until_engine`` does not, from that engine on, and an entry with ``os`` does not on the other system."""
@@ -2187,10 +2207,13 @@ def entry_applies(entry: Dict[str, Any], engine: Optional[int] = None, system: O
     return only is None or only == (system_name() if system is None else system)
 
 
-def known_problems(raw: Any, cell_ids: Sequence[str], main: Optional[Dict[str, Any]], main_status: str = "present") -> List[str]:
+def known_problems(raw: Any, cell_ids: Sequence[str], main: Optional[Dict[str, Any]], main_status: str = "present",
+                   main_unjudged: Optional[Dict[str, Tuple[str, ...]]] = None) -> List[str]:
     """What is wrong with the file of known differences ``raw``: its shape, an entry without a reason, a cell the catalogue lacks, a difference nobody can declare (one that was not measured), a duplicate,
     and (``main`` is the file of ``origin/main``, None when main has none) an entry main does not have: the file may only shorten, and the pull request that introduces it is free. An entry is
-    (cell, signature, os): one that adds, drops or changes ``os`` against main's is not main's, so it is a new entry, never a shortening.
+    (cell, signature, os): one that adds, drops or changes ``os`` against main's is not main's, so it is a new entry, never a shortening. Two exceptions: an entry on a column that main did not judge on
+    that cell (``main_unjudged``, from ``main_unjudged_slots``: the slots main does not judge for each cell or diagnosis of its catalogue; a cell it lacks has none judged; None admits nothing), and an entry with
+    a valid ``reference`` (a difference of the lab's retail, closed by ``judge`` when the host is Windows 11).
     stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
     """
     if main_status == "unknown":
@@ -2200,6 +2223,7 @@ def known_problems(raw: Any, cell_ids: Sequence[str], main: Optional[Dict[str, A
     if not isinstance(entries, list):
         return ["%s must be {\"differences\": [...]}, one entry (%s) per difference" % (KNOWN_RELATIVE, ", ".join(KNOWN_KEYS))]
     seen: List[Tuple[str, str, Optional[str]]] = []
+    of_the_lab: set = set()      # (cell, signature, os) of the entries with a valid ``reference``
     for index, entry in enumerate(entries):
         where = "%s entry %d" % (KNOWN_RELATIVE, index)
         if not isinstance(entry, dict) or not set(KNOWN_KEYS) <= set(entry) <= set(KNOWN_KEYS + OPTIONAL_KEYS):
@@ -2209,6 +2233,12 @@ def known_problems(raw: Any, cell_ids: Sequence[str], main: Optional[Dict[str, A
             problems.append("%s: until_engine must be an integer of at least %d (the number of the engine that closes the difference), not %r" % (where, FIRST_UNTIL_ENGINE, entry["until_engine"]))
         if "os" in entry and entry["os"] not in OS_VALUES:
             problems.append("%s: os must be one of %s (the one system the entry holds on; without it the entry holds on both), not %r" % (where, " or ".join(OS_VALUES), entry["os"]))
+        if "reference" in entry:
+            if entry["reference"] not in REFERENCE_VALUES or entry.get("os") != "windows":
+                problems.append("%s: reference must be one of %s and only on an entry with os windows (a difference of the retail of the lab, Windows Server 2022, that Windows 11 does not have), not %r with os %r: "
+                                "write one of them with os windows, or take the key out" % (where, " or ".join(REFERENCE_VALUES), entry["reference"], entry.get("os")))
+            else:
+                of_the_lab.add((entry["cell"], entry["signature"], "windows"))
         for key in KNOWN_KEYS:
             if not isinstance(entry[key], str) or not entry[key].strip():
                 problems.append("%s: %s is empty: say why the difference is known and which line of the list of 74 closes it" % (where, key))
@@ -2231,6 +2261,10 @@ def known_problems(raw: Any, cell_ids: Sequence[str], main: Optional[Dict[str, A
         theirs = {(e.get("cell"), e.get("signature"), e.get("os")) for e in main.get("differences", []) if isinstance(e, dict)}
         for cell_id, signature, only in seen:
             if (cell_id, signature, only) not in theirs:
+                if (cell_id, signature, only) in of_the_lab:
+                    continue      # a difference of the retail of the lab: ``judge`` closes it when the host is Windows 11
+                if main_unjudged is not None and (cell_id not in main_unjudged or slot_of(signature.split(" ", 1)[0].split("/")[-1]) in main_unjudged[cell_id]):
+                    continue      # main did not judge this column on this cell: the entry shortens nothing
                 problems.append("%s: (%s, %s%s) is not in the file of main: this file may only shorten, a new difference (or one that adds, drops or changes its os) is fixed in the product, not declared"
                                 % (KNOWN_RELATIVE, cell_id, signature, "" if only is None else ", os %s" % only))
     return problems
@@ -2252,6 +2286,45 @@ def main_known(run: Callable[..., "subprocess.CompletedProcess[str]"] = subproce
     return "present", json.loads(shown.stdout)
 
 
+#: Run in a process of its own, in the tree of main's tests: the slots main does not judge for each id of its catalogue (``unjudged_slots``; none where main has no such function: it judges everything).
+_MAIN_UNJUDGED_SCRIPT = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import _dualstack_matrix as main
+cells = main.cells_catalogue()
+slots = {c.id: list(main.unjudged_slots(c)) if hasattr(main, "unjudged_slots") else [] for c in cells}
+ids = main.judged_ids() if hasattr(main, "judged_ids") else [c.id for c in cells]
+print(json.dumps({i: slots.get(i, []) for i in ids}))
+"""
+
+
+def main_unjudged_slots(run: Callable[..., "subprocess.CompletedProcess"] = subprocess.run, root: Path = ROOT, environ: Optional[Dict[str, str]] = None) -> Tuple[str, Optional[Dict[str, Tuple[str, ...]]]]:
+    """``(status, {id: the slots main does not judge there})``, computed from the code of ``origin/main`` (its tests and scripts are extracted to a temporary folder and its ``_dualstack_matrix`` is asked in a process of its own),
+    never from a list: ``present``, ``absent`` (main has no matrix: every cell is new, the table is empty) or ``unknown`` (``origin/main`` is not in this checkout, or its matrix cannot be read). The variable
+    ``DUALSTACK_MAIN_UNJUDGED`` names a copy of the table as JSON, or ``absent``, for a job that has no git history."""
+    env = os.environ if environ is None else environ
+    given = env.get(MAIN_UNJUDGED_VARIABLE)
+    if given:
+        return ("absent", {}) if given == "absent" else ("present", {k: tuple(v) for k, v in json.loads(Path(given).read_text(encoding="utf-8")).items()})
+    if run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", MAIN_REF], capture_output=True).returncode != 0:
+        return "unknown", None
+    if run(["git", "-C", str(root), "cat-file", "-e", "%s:tests/_dualstack_matrix.py" % MAIN_REF], capture_output=True).returncode != 0:
+        return "absent", {}
+    archive = run(["git", "-C", str(root), "archive", "--format=tar", MAIN_REF, "tests", "scripts"], capture_output=True)
+    if archive.returncode != 0:
+        return "unknown", None
+    import io
+    import tarfile
+    import tempfile
+    with tempfile.TemporaryDirectory() as folder:
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tree:
+            tree.extractall(folder, filter="data")
+        asked = run([sys.executable, "-c", _MAIN_UNJUDGED_SCRIPT, str(Path(folder) / "tests")], capture_output=True, text=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+    if asked.returncode != 0 or not asked.stdout.strip():
+        return "unknown", None
+    return "present", {k: tuple(v) for k, v in json.loads(asked.stdout.strip().splitlines()[-1]).items()}
+
+
 @dataclass
 class Verdict:
     rows: List[Dict[str, Any]] = field(default_factory=list)
@@ -2260,12 +2333,18 @@ class Verdict:
     known: List[Dict[str, Any]] = field(default_factory=list)
 
 
-def judge(results: Sequence[CellResult], known: Sequence[Dict[str, Any]], perimeters: Dict[str, Perimeter], executed: Sequence[str], engine: Optional[int] = None, system: Optional[str] = None) -> Verdict:
+def judge(results: Sequence[CellResult], known: Sequence[Dict[str, Any]], perimeters: Dict[str, Perimeter], executed: Sequence[str], engine: Optional[int] = None, system: Optional[str] = None,
+          host_build: Optional[int] = None) -> Verdict:
     """The one verdict "same outcome as retail": red for a difference no entry declares, a difference that cannot be declared (not measured), a reference that was not measured, and an entry of a cell
     that ran whose difference is no longer seen. ``perimeters`` says which slots a system could not read (an entry of such a column is not judged there). An entry the engine under test has closed
-    (``until_engine``, see ``entry_applies``; ``engine`` is ``engine_number`` when None) and an entry of the other system (``os``; ``system`` is ``system_name`` when None) declare nothing."""
+    (``until_engine``, see ``entry_applies``; ``engine`` is ``engine_number`` when None) and an entry of the other system (``os``; ``system`` is ``system_name`` when None) declare nothing. An entry that applies and has a ``reference`` is red, seen or not, on a host of Windows build ``WINDOWS_11_BUILD`` or more (``host_build``, the build of the Windows of the leg that
+    ran, None where there is none: nothing is read from this process): the retail of the lab is no longer below it, so the entry goes."""
     verdict = Verdict()
     known = [e for e in known if entry_applies(e, engine, system)]
+    for entry in known:
+        if "reference" in entry and host_build is not None and host_build >= WINDOWS_11_BUILD:
+            verdict.red.append("cell %s: the entry %r has the reference %s, and the build of Windows of this host is %d, at or above %d. Where: %s. How: delete the entry, the reference of the lab is not below %d anymore"
+                               % (entry["cell"], entry["signature"], entry["reference"], host_build, WINDOWS_11_BUILD, KNOWN_RELATIVE, WINDOWS_11_BUILD))
     index = {(e["cell"], e["signature"]): e for e in known}
     used: set = set()
     seen: set = set()

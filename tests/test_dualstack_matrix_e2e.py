@@ -93,6 +93,8 @@ class World:
     latency: Optional[Path] = None
     #: What the system says of the structure that closes the lab (``_dualstack_structure.read_back``), read at the end of the runs and before the teardown; None while it was not read (the verdict says so, red).
     structure: Optional[Dict[str, Any]] = None
+    #: The build of the Windows of this host (``matrix.host_windows_build``), None on Linux: the verdict closes an entry with a ``reference`` when it is 22000 or more (a Windows 11 host: the retail of the lab is not below it).
+    windows_build: Optional[int] = None
 
     def set_network(self, held: str) -> None:
         """The network the next run is made in: the answers of type ``held`` of the names that have both families are held ``latency.held_seconds()`` by the lab's DNS and DoH, whoever asks (both browsers, the proxies)."""
@@ -217,7 +219,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     geoip = work / "geoip-aio-all.mmdb"
     geoip.write_bytes(_lab_egress.lab_database_bytes())
     ports = matrix.Ports(site=int(published["site"]), hint=int(published["hint"]), stun=int(published["stun"]), echo=lab.read_echo_port(work / "echo-port.json"), proxies=proxy_ports, plain=int(published["plain"]), plain_page=int(published["plain-page"]))
-    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers, latency=network)
+    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers, latency=network, windows_build=matrix.host_windows_build())
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- one run
@@ -597,6 +599,7 @@ def judge_all(measured: Measured) -> Outcome:
     results += [matrix.judge_diagnosis(d, measured.diagnoses[d.id][0], world.ports) for d in judged]
     controls = matrix.control_problems(measured.references, measured.reference_list, system=world.platform)
     controls += matrix.he_control_problems(results)      # what Happy Eyeballs was given is a control of the lab too
+    controls += matrix.leg_problems(world.platform, world.windows_build)      # a Windows leg that did not record its build cannot judge the entries with a reference
     controls += measured.model_problems      # a model profile that was not made is a lab error, and the runs that come back from it were not launched
     names_report: Dict[str, Any] = {}
     if matrix.NAMES_CONTROL_ON:      # a name a Firefox log shows resolved that the lab never answered, and the structure of the closed lab
@@ -604,9 +607,12 @@ def judge_all(measured: Measured) -> Outcome:
         controls += named
     raw = matrix.read_known()
     status, main = matrix.main_known()
-    file_problems = matrix.known_problems(raw, matrix.judged_ids(), main, status)
+    table_status, unjudged = matrix.main_unjudged_slots()      # the slots main does not judge on each cell, computed from the code of main
+    file_problems = matrix.known_problems(raw, matrix.judged_ids(), main, status, unjudged)
+    if table_status == "unknown" and status != "unknown":
+        file_problems.append("the catalogue of main cannot be read (the slots it does not judge): fetch %s, or name a copy of the table in %s" % (matrix.MAIN_REF, matrix.MAIN_UNJUDGED_VARIABLE))
     verdict = matrix.judge(results, raw.get("differences", []) if isinstance(raw, dict) else [], measured.perimeters,
-                           [c.id for c in measured.selected] + [d.id for d in judged], system=world.platform)
+                           [c.id for c in measured.selected] + [d.id for d in judged], system=world.platform, host_build=world.windows_build)
     return Outcome(measured, controls, verdict, file_problems, results, names_report)
 
 
@@ -727,7 +733,7 @@ def write_report(outcome: Outcome, part: Tuple[int, int]) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     stem = "dualstack-matrix-%s-%s" % (measured.world.platform, _label(part))
     diagnosis["mozlog"] = write_diagnostic_logs(measured.world, folder, stem)
-    report = {"part": "%d/%d" % part, "platform": measured.world.platform, "mozilla_unreachable": mozilla.unreachable(), "known_file": matrix.KNOWN_RELATIVE, "red": outcome.red, **outcome.names_report, "known": outcome.verdict.known, "cells": report_cells, "os_perimeter": perimeter,
+    report = {"part": "%d/%d" % part, "platform": measured.world.platform, "windows_build": measured.world.windows_build, "mozilla_unreachable": mozilla.unreachable(), "known_file": matrix.KNOWN_RELATIVE, "red": outcome.red, **outcome.names_report, "known": outcome.verdict.known, "cells": report_cells, "os_perimeter": perimeter,
               "models": {side: {"made": model.directory is not None, "rollout_pref": model.rollout_pref, "problem": model.problem or None} for side, model in sorted(measured.models.items())},
               "diagnosis": diagnosis}
     (folder / (stem + ".json")).write_text(json.dumps(report, indent=2, sort_keys=True, default=list) + "\n", encoding="utf-8")

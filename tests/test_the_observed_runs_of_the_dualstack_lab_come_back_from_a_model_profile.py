@@ -196,7 +196,7 @@ def test_a_model_that_was_not_made_is_a_line_of_the_controls_and_its_observed_ru
     assert all("ours-" + e2e._run_name(c.id) in stood_in["runs"] for c in others), "a run that does not come back is launched as it was"
     # the line is a line of the controls of the judgement
     for attribute, value in (("zone_reader", lambda mmdb: None), ("judge_cell", lambda *a, **k: None), ("control_problems", lambda *a, **k: []), ("he_control_problems", lambda results: []),
-                             ("NAMES_CONTROL_ON", False), ("read_known", lambda: {}), ("main_known", lambda: (None, None)), ("known_problems", lambda *a, **k: []), ("judged_ids", lambda: []),
+                             ("NAMES_CONTROL_ON", False), ("read_known", lambda: {}), ("main_known", lambda: (None, None)), ("main_unjudged_slots", lambda: ("absent", {})), ("known_problems", lambda *a, **k: []), ("judged_ids", lambda: []),
                              ("judge", lambda *a, **k: types.SimpleNamespace(red=[], rows=[], known=[]))):
         monkeypatch.setattr(matrix, attribute, value)
     measured.selected, measured.diagnoses = [], {}

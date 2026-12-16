@@ -10,7 +10,7 @@ What is held:
 * THE CHECKS beside the columns, each with its negative and its positive: the v6 the core wrote, the ATYP against the family the core's own requests arrived by, the A and AAAA of the DoH, the order of the
   refusal and the grant at the proxy, the leak of the home's address, the zone of the GeoIP of the lab, the zone of a context;
 * THE CONTROLS: retail not reaching IPv6 on cli46 and cli6, or reaching it on cli4, or a run that did not launch or read something, is red whatever ours does;
-* THE FILE of known differences: its shape, a reason and a line for every entry, only cells of the catalogue, no duplicate, no difference that was not measured, only a shortening against ``origin/main`` (and a
+* THE FILE of known differences: its shape, a reason and a line for every entry, only cells of the catalogue, no duplicate, no difference that was not measured, only a shortening against ``origin/main`` (except an entry on a column main did not judge on that cell, computed from main's code; a
   pull request that introduces the file is free); and the verdict: undeclared is red, declared is not, a declared difference no longer seen is red, a slot a system cannot read is not judged;
 * Each known difference is measured against retail in the same run: stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.
 * WINDOWS' PERIMETER: each cell that does not run there says which configuration of ``lab.WINDOWS_WHY_OS`` it lacks.
@@ -1144,6 +1144,162 @@ def test_the_file_of_main_is_read_from_git_or_from_the_copy_a_job_without_histor
     copy_of_main.write_text(body, encoding="utf-8")
     assert m.main_known(environ={m.MAIN_FILE_VARIABLE: str(copy_of_main)}) == ("present", file_of(entry()))
     assert m.main_known(environ={m.MAIN_FILE_VARIABLE: "absent"}) == ("absent", None)
+
+
+HTTPS_RR = "https_rr.dual ours=no retail=yes"
+UNJUDGED = {"proxy-http-v4first": ("resolver",), "proxy-http-v6first": ("resolver",), "proxy-socks5-both-v4first": ()}
+
+
+def test_a_new_entry_on_a_column_main_judged_on_that_cell_is_red_and_one_on_a_column_main_did_not_judge_there_is_free():
+    """The rule: main's file may only shorten, unless main did not judge the column of the entry on that cell (the slot of the column is in what main does not judge there)."""
+    main = file_of(entry())
+    free = entry(signature=HTTPS_RR)
+    assert m.known_problems(file_of(entry(), free), IDS, main, "present", UNJUDGED) == []
+    assert any("may only shorten" in p for p in m.known_problems(file_of(entry(), free), IDS, main, "present", None)), "no table, nothing is admitted"
+    judged_there = entry(cell="proxy-socks5-both-v4first", signature=HTTPS_RR)      # main judged https_rr there: the slot is not in its tuple
+    problems = m.known_problems(file_of(entry(), judged_there), IDS, main, "present", UNJUDGED)
+    assert len(problems) == 1 and "proxy-socks5-both-v4first" in problems[0] and "may only shorten" in problems[0]
+    other_column = entry(signature="tcp.dual ours=ok/6/h2 retail=ok/4/h2")      # the slot of tcp.* is the families', which main judged on the cell of the table
+    problems = m.known_problems(file_of(entry(), other_column), IDS, main, "present", UNJUDGED)
+    assert len(problems) == 1 and "tcp.dual" in problems[0]
+    assert m.known_problems(file_of(entry(), entry(signature="https_rr.pre ours=no retail=yes", os="windows")), IDS, main, "present", UNJUDGED) == [], "the os of an entry does not decide it"
+
+
+def test_a_new_entry_on_a_cell_main_has_no_catalogue_entry_for_is_free_and_a_prefix_of_the_column_does_not_hide_its_slot():
+    main = file_of(entry())
+    on_new_cell = entry(cell="e2-https-connect-allowed", signature="tcp.dual ours=ok/6/h2 retail=ok/4/h2")
+    assert "e2-https-connect-allowed" not in UNJUDGED
+    assert m.known_problems(file_of(entry(), on_new_cell), IDS, main, "present", UNJUDGED) == []
+    prefixed = entry(signature="ctx/" + HTTPS_RR)      # the slot is read from the column after the last slash, as ``judge`` reads it
+    assert m.known_problems(file_of(entry(), prefixed), IDS, main, "present", UNJUDGED) == []
+    assert m.known_problems(file_of(entry(), on_new_cell), IDS, None, "absent", UNJUDGED) == []
+
+
+def test_the_slots_main_does_not_judge_are_read_from_the_copy_a_job_without_history_names(tmp_path):
+    copy = tmp_path / "unjudged.json"
+    copy.write_text(json.dumps({"proxy-http-v4": ["resolver"], "proxy-socks5-both-v4first": []}), encoding="utf-8")
+    assert m.main_unjudged_slots(environ={m.MAIN_UNJUDGED_VARIABLE: str(copy)}) == ("present", {"proxy-http-v4": ("resolver",), "proxy-socks5-both-v4first": ()})
+    assert m.main_unjudged_slots(environ={m.MAIN_UNJUDGED_VARIABLE: "absent"}) == ("absent", {})
+
+
+def _toy_main(root: Path, matrix_source: Optional[str]) -> None:
+    """A repository whose ``origin/main`` has (when ``matrix_source``) a ``tests/_dualstack_matrix.py`` of that text."""
+    def git(*argv: str) -> None:
+        subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *argv], check=True, capture_output=True)
+    git("init", "-q")
+    (root / "scripts").mkdir()
+    (root / "scripts" / "keep.txt").write_text("x", encoding="utf-8")
+    (root / "tests").mkdir()
+    (root / "tests" / "other.py").write_text("", encoding="utf-8")
+    if matrix_source is not None:
+        (root / "tests" / "_dualstack_matrix.py").write_text(matrix_source, encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "main")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+
+TOY_MATRIX = """
+class _Cell:
+    def __init__(self, id): self.id = id
+def cells_catalogue(): return [_Cell("a"), _Cell("b")]
+def unjudged_slots(cell): return ("resolver",) if cell.id == "a" else ()
+def judged_ids(): return ["a", "b", "diagnosis"]
+"""
+TOY_OLD_MATRIX = """
+class _Cell:
+    def __init__(self, id): self.id = id
+def cells_catalogue(): return [_Cell("a")]
+"""
+
+
+@pytest.mark.parametrize("source, expected", [
+    (TOY_MATRIX, ("present", {"a": ("resolver",), "b": (), "diagnosis": ()})),      # computed by the code of main, a diagnosis judges everything
+    (TOY_OLD_MATRIX, ("present", {"a": ()})),      # a main that has no such function judges everything
+    (None, ("absent", {})),      # a main with no matrix: every cell is new
+])
+def test_the_slots_main_does_not_judge_are_computed_from_the_code_of_origin_main_never_from_a_list(tmp_path, monkeypatch, source, expected):
+    for name in [n for n in os.environ if n.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    _toy_main(tmp_path, source)
+    assert m.main_unjudged_slots(root=tmp_path, environ={}) == expected
+
+
+def test_the_slots_main_does_not_judge_are_unknown_where_origin_main_is_not_in_the_checkout(tmp_path, monkeypatch):
+    for name in [n for n in os.environ if n.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    subprocess.run(["git", "-C", str(tmp_path), "init", "-q"], check=True, capture_output=True)
+    assert m.main_unjudged_slots(root=tmp_path, environ={}) == ("unknown", None)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the entries with a reference (a difference of the retail of the lab)
+
+LAB_REFERENCE = "windows-below-22000"
+
+
+def of_the_lab(**changes: str) -> Dict[str, str]:
+    """An entry of Windows that is a difference of the lab's retail (Windows Server 2022, build 20348): it carries ``reference``."""
+    return entry(os="windows", reference=LAB_REFERENCE, **changes)
+
+
+def test_a_new_entry_with_the_reference_of_the_lab_is_admitted_against_a_main_that_lacks_it_and_the_same_entry_without_it_is_red():
+    main = file_of(entry(cell="proxy-https-v4first"))
+    assert m.known_problems(file_of(entry(cell="proxy-https-v4first"), of_the_lab()), IDS, main, "present") == []
+    bare = entry(os="windows")
+    problems = m.known_problems(file_of(entry(cell="proxy-https-v4first"), bare), IDS, main, "present")
+    assert len(problems) == 1 and "may only shorten" in problems[0] and "os windows" in problems[0], problems
+
+
+def test_the_reference_is_not_part_of_the_identity_of_an_entry():
+    main = file_of(entry(os="windows"))
+    assert m.known_problems(file_of(of_the_lab()), IDS, main, "present") == [], "the same (cell, signature, os) with the key is main's entry"
+    assert m.known_problems(file_of(of_the_lab(), of_the_lab()), IDS, None, "absent") != [], "and it is declared twice"
+
+
+@pytest.mark.parametrize("changes", [{"os": "linux"}, {"os": None}, {"reference": "windows-below-20000"}])
+def test_the_reference_is_only_the_one_value_and_only_on_an_entry_of_windows_and_says_where_what_and_how(changes):
+    wrong = {**of_the_lab(), **changes}
+    wrong = {k: v for k, v in wrong.items() if v is not None}
+    problems = m.known_problems(file_of(wrong), IDS, None, "absent")
+    assert len(problems) == 1, problems
+    for word in (m.KNOWN_RELATIVE, "entry 0", "reference must be one of", LAB_REFERENCE, "os windows", "or take the key out"):
+        assert word in problems[0], (word, problems)
+    assert m.known_problems(file_of(wrong), IDS, file_of(), "present") != [], "and a wrong reference admits nothing against main"
+
+
+def test_an_entry_with_the_reference_is_red_on_a_host_of_build_22000_or_more_seen_or_not_and_declared_below_it():
+    known = [of_the_lab()]
+    cell = "proxy-http-v4first"
+    seen = [result(cell, SIG)]
+    below = m.judge(seen, known, {}, [cell], engine=75, system="windows", host_build=20348)
+    assert below.red == [] and below.rows[0]["status"] == "declared", below
+    for build in (22000, 26100):
+        above = m.judge(seen, known, {}, [cell], engine=75, system="windows", host_build=build)
+        assert len(above.red) == 1 and cell in above.red[0] and SIG in above.red[0] and str(build) in above.red[0] and "22000" in above.red[0] and "Where:" in above.red[0] and "How: delete the entry" in above.red[0], above.red
+        assert above.rows[0]["status"] == "declared", "the difference is declared; the entry is what is red"
+    gone = m.judge([result(cell)], known, {}, [cell], engine=75, system="windows", host_build=26100).red
+    assert len(gone) == 2 and any("22000" in r for r in gone) and any("no longer seen" in r for r in gone), gone
+    below_gone = m.judge([result(cell)], known, {}, [cell], engine=75, system="windows", host_build=20348).red
+    assert len(below_gone) == 1 and "no longer seen" in below_gone[0], "below 22000 the entry is the ordinary one"
+    assert m.judge(seen, known, {}, [cell], engine=75, system="windows").red == [], "no build in the result of the leg: nothing is read from this process"
+    assert m.judge([result(cell)], known, {}, [cell], engine=75, system="linux", host_build=26100).red == [], "an entry of Windows declares nothing on Linux"
+    bare = [entry(os="windows")]
+    assert m.judge(seen, bare, {}, [cell], engine=75, system="windows", host_build=26100).red == [], "an entry without the reference does not depend on the build"
+
+
+@pytest.mark.parametrize("platform, build, red", [("windows", None, True), ("windows", 20348, False), ("linux", None, False)])
+def test_a_windows_leg_that_did_not_record_its_build_is_a_problem_of_the_lab(platform, build, red):
+    problems = m.leg_problems(platform, build)
+    assert bool(problems) is red, problems
+    if red:
+        assert "windows_build" in problems[0] and "tests/test_dualstack_matrix_e2e.py" in problems[0] and "correct the lab" in problems[0]
+
+
+def test_the_build_of_the_host_is_the_real_build_on_windows_and_none_elsewhere(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert m.host_windows_build() is None
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "getwindowsversion", lambda: SimpleNamespace(build=26100, platform_version=(10, 0, 20348)), raising=False)
+    assert m.host_windows_build() == 26100, "the build of the system, never platform_version (which a manifest can change)"
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the verdict
