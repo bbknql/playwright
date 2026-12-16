@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.64.1] - 2026-12-16
+
+### Fixed
+- Closing a context or a page while the browser still reports objects under it no longer breaks the client. Before, a popup that opened
+  while its context was closing could be announced under the context after the context was disposed, an event or a reply could name an
+  object the client had already dropped, and a popup could name an opener page that was already gone: the Python client raised `KeyError`
+  or `AttributeError` in `Connection.dispatch`, and the Go client panicked. Now nothing the server sends names an object after its disposal:
+  an event that names one is not sent, and a reply that names one fails with the error of a closed target.
+- A page that attaches to a context that has already closed is a closed target: a popup is dropped, and `new_page()` fails with the error of
+  a closed target. Before, it logged a warning and a handler error about an unknown context.
+
 ## [0.64.0] - 2026-12-16
 
 ### Changed
