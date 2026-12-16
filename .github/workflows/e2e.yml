@@ -44,7 +44,7 @@ on:
           - windows-control-a
           - dualstack
       core_ref:
-        description: "a commit of oss-invisible/core to install instead of the pinned core, for a proof of the matrix on a core not yet on the index; the dual-stack jobs only"
+        description: "a commit of oss-invisible/core to install in the dual-stack jobs instead of the core of the lab (DUALSTACK_CORE_REF, the env of this file), for a proof of the matrix on a core not yet on the index; empty: the core of the lab"
         required: false
         default: ""
         type: string
@@ -81,6 +81,9 @@ concurrency:
 # anonymous on purpose: it is the user's path.
 env:
   GITHUB_TOKEN: ${{ github.token }}
+  # The core of the "ours" leg of the dual-stack lab: the commit of oss-invisible/core (74.88.0) that the two dual-stack jobs install in every run, whatever the event. The input core_ref of a dispatch
+  # replaces it. tests/test_the_dualstack_jobs_take_their_options_from_the_dispatch.py holds both jobs to it.
+  DUALSTACK_CORE_REF: 018713f235a52c398b44030529147af44c794645
 
 jobs:
   # The install below resolves `invisible-core==N.M.0` from the package index,
@@ -1686,8 +1689,8 @@ jobs:
   # scripts/dualstack_probe.py retail-env writes where it is. The file of known differences may only shorten against main: origin/main is fetched, and a copy of main's file named by
   # DUALSTACK_MAIN_KNOWN (a root run has no business reading the runner's checkout through git). The report of each part (JSON and Markdown, DUALSTACK_REPORT_DIR) is uploaded.
   # The number of parts is written in no job: a step counts the rows of its system in ci/required-suites.json (DUALSTACK_PARTS: the rows, times the parts a job runs), and
-  # tests/test_the_e2e_suite_is_accounted_for.py holds the `part` (Windows) or `pair` (Linux) list of each job to the numbers of those rows. The input `core_ref` (a dispatch only) installs a commit
-  # of oss-invisible/core in place of the pinned core, for a proof of the matrix on a core that is not on the index yet.
+  # tests/test_the_e2e_suite_is_accounted_for.py holds the `part` (Windows) or `pair` (Linux) list of each job to the numbers of those rows. Both jobs install in every run the commit
+  # of oss-invisible/core named by DUALSTACK_CORE_REF (top of the file) in place of the pinned core; the input `core_ref` (a dispatch only) names another, for a proof of the matrix on a core that is not on the index yet.
   # Each known difference is measured against retail in the same run: stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
   e2e-dualstack-linux:
     name: e2e (dualstack, linux, pair ${{ matrix.pair }})
@@ -1713,11 +1716,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install ".[dev]"
-      - name: The core of the commit given as core_ref, instead of the pinned core (dispatch only)
-        if: inputs.core_ref != ''
+      - name: The core of the lab, the commit of DUALSTACK_CORE_REF or the one given as core_ref (dispatch), instead of the pinned core
         shell: bash
         env:
-          CORE_REF: ${{ inputs.core_ref }}
+          CORE_REF: ${{ inputs.core_ref || env.DUALSTACK_CORE_REF }}
         run: |
           set -euo pipefail
           if ! printf '%s' "$CORE_REF" | grep -Eq '^[0-9a-f]{7,40}$'; then
@@ -1974,11 +1976,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install ".[dev]"
-      - name: The core of the commit given as core_ref, instead of the pinned core (dispatch only)
-        if: inputs.core_ref != ''
+      - name: The core of the lab, the commit of DUALSTACK_CORE_REF or the one given as core_ref (dispatch), instead of the pinned core
         shell: bash
         env:
-          CORE_REF: ${{ inputs.core_ref }}
+          CORE_REF: ${{ inputs.core_ref || env.DUALSTACK_CORE_REF }}
         run: |
           set -euo pipefail
           if ! printf '%s' "$CORE_REF" | grep -Eq '^[0-9a-f]{7,40}$'; then
