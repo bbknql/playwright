@@ -866,8 +866,9 @@ def copy_trust_model(model: Path, profile: Path) -> Path:
 def prepare_ours_model(case: Dict[str, Any], model: Path, trust_model: Path, seconds: float = NIMBUS_UPDATE_SECONDS, diagnostics: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
     """The model of a profile of ours that comes back: ours is launched as ``open_ours`` launches it (``ours_session``: the seed and the options of the case) on a new profile made from ``trust_model`` (the files
     ``prepare_trust_model`` made, as ``trusting_profile`` makes it), with no pref and no variable that points it at another server of Remote Settings. Ours runs with ``-silent``: its first window, and so Nimbus, is born
-    from the first page of the client (``new_page``). Ours has no Marionette, so the end of the first update is read where the browser leaves it: the profile's ``prefs.js`` on disk holds ``UPDATE_DONE_PREF`` (the browser
-    writes ``prefs.js`` itself shortly after a user pref changes, ``Preferences::HandleDirty``; a file that cannot be read yet is not yet). The session is then closed (a clean quit), the profile is copied into ``model`` and
+    from the first page of the client (``new_page``). Ours has no Marionette, so the end of the first update is read where the browser leaves it: the profile's ``prefs.js`` on disk holds ``UPDATE_DONE_PREF`` as an integer above 0, the state retail waits for in
+    ``prepare_nimbus_model`` (``getIntPref(name, 0)``); its presence is not enough, Firefox writes it at 0 when the timer is registered (UpdateTimerManager.sys.mjs:400-404) and sets it to the time only when the update has
+    ended (RemoteSettingsExperimentLoader.sys.mjs:587-590). The browser writes ``prefs.js`` itself shortly after a user pref changes, ``Preferences::HandleDirty``; a file that cannot be read yet is not yet. The session is then closed (a clean quit), the profile is copied into ``model`` and
     the prefs the core wrote in the profile's ``user.js`` are taken out of the model's ``prefs.js`` (``strip_prefs``) together with that file: the core writes its own at every launch. Returns the active enrollments of the two
     stores. A browser that does not get to the end of the update in ``seconds``, or a model with no enrollment or with two stores that disagree, is a ``RuntimeError``. ``diagnostics`` is filled as it goes, whatever the
     end (data for a report, it decides nothing and the condition of the wait is the one above): ``wait_ended_after_s``, ``update_done_value_at_end_of_wait`` (the value of ``UPDATE_DONE_PREF`` in the ``prefs.js`` of the
@@ -882,12 +883,13 @@ def prepare_ours_model(case: Dict[str, Any], model: Path, trust_model: Path, sec
         with ours_session(case, profile) as context:
             context.new_page()
             waited = time.monotonic()
-            ended = wait_until(lambda: nimbus.pref_in_prefs_js(prefs_js, nimbus.UPDATE_DONE_PREF), seconds, lambda: time.sleep(0.5))
+            ended = wait_until(lambda: nimbus.update_done_in_prefs_js(prefs_js), seconds, lambda: time.sleep(0.5))
             if diagnostics is not None:
                 diagnostics["wait_ended_after_s"] = round(time.monotonic() - waited, 3)
                 diagnostics["update_done_value_at_end_of_wait"] = nimbus.pref_value_in_prefs_js(prefs_js, nimbus.UPDATE_DONE_PREF)
             if not ended:
-                raise RuntimeError("Nimbus did not end its first update (%s is not in the prefs.js of the profile) in %.0f s: the Mozilla of the lab was not reached, or its record was refused" % (nimbus.UPDATE_DONE_PREF, seconds))
+                seen = nimbus.pref_value_in_prefs_js(prefs_js, nimbus.UPDATE_DONE_PREF)
+                raise RuntimeError("Nimbus did not end its first update (%s is not an integer above 0 in the prefs.js of the profile: it is %r) in %.0f s: the Mozilla of the lab was not reached, or its record was refused" % (nimbus.UPDATE_DONE_PREF, seen, seconds))
         written = nimbus.user_pref_names(profile / "user.js")
         nimbus.copy_profile_model(profile, model)
     finally:

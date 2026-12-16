@@ -337,7 +337,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
             if watcher is not None:
                 value = watcher.stop()
     if mozlog.selected(run_id) or observed:
-        world.mozlogs[run_id] = mozlog.compress(run_id, log_folder, only="" if mozlog.selected(run_id) else heorder.LOG_MARK)
+        world.mozlogs[run_id] = mozlog.compress(run_id, log_folder, only=mozlog.observed_cut(run_id))
     carried = run_log(world, run_id, observed)
     wrote = out_file.is_file()
     if wrote:

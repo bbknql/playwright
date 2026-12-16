@@ -87,7 +87,7 @@ _USER_PREF_VALUE = re.compile(r'^user_pref\("((?:[^"\\]|\\.)*)",\s*(.*)\);\s*$')
 
 def pref_value_in_prefs_js(prefs_js: Path, name: str) -> Any:
     """The value of the pref ``name`` in the ``prefs.js`` on disk (the last ``user_pref`` line of that name; the value is read as JSON, and as the text of the line when it is not JSON): None where the file cannot be read now
-    or has no such line. Only data for a report: what decides that a model is done is ``pref_in_prefs_js``."""
+    or has no such line. Data for a report, and what ``update_done_in_prefs_js`` reads to decide that a model of ours is done."""
     try:
         text = Path(prefs_js).read_text(encoding="utf-8")
     except (OSError, ValueError):      # not readable now (the browser is writing it), or cut in the middle of a character
@@ -107,6 +107,14 @@ def pref_value_in_prefs_js(prefs_js: Path, name: str) -> Any:
         except ValueError:
             found = match.group(2)
     return found
+
+
+def update_done_in_prefs_js(prefs_js: Path) -> bool:
+    """Whether the ``prefs.js`` on disk says that the first update of Nimbus is over: ``UPDATE_DONE_PREF`` is an integer above 0, the state retail waits for (``getIntPref(name, 0)`` is true, ``prepare_nimbus_model``). The
+    presence of the pref is not that: Firefox writes it at 0 when the timer is registered (``UpdateTimerManager.registerTimer``, UpdateTimerManager.sys.mjs:400-404) and sets it to ``Date.now() / 1000`` only when the
+    update has ended (``RemoteSettingsExperimentLoader.sys.mjs:587-590``). A bool is not an integer here (in Python ``True`` is an ``int``), and a file that cannot be read now is False: not yet."""
+    value = pref_value_in_prefs_js(prefs_js, UPDATE_DONE_PREF)
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
 def enrollment_report(profile: Path) -> List[Dict[str, Any]]:
