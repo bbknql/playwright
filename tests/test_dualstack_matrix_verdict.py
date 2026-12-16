@@ -33,6 +33,7 @@ import _dualstack_cells as cells
 import _dualstack_lab as lab
 import _dualstack_matrix as m
 import _dualstack_proxies as proxies
+import _dualstack_proxydns as proxydns
 import _dualstack_services as services
 from _engine_tag import engine_number_of_tag
 
@@ -2770,3 +2771,169 @@ def test_the_only_name_visited_at_the_port_of_the_hint_site_is_the_hint_name():
     case = {"hint_port": m.services.HTTPS_PORT, "site_port": SITE_PORT}
     at_443 = [d for d in cells.DESTINATIONS if cells.destination_netloc(case, d).rpartition(":")[2] == str(m.services.HTTPS_PORT) or ":" not in cells.destination_netloc(case, d)]
     assert at_443 == [cells.HINT_DESTINATION]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- what a proxy road asks of the DNS, read from the Firefox log (``_dualstack_proxydns``)
+
+def moz_line(stamp: str, thread: str, module: str, text: str, level: str = "D", pid: int = 8178) -> str:
+    """A line of a log written with ``timestamp,sync``, as Firefox writes it."""
+    return "2026-12-16 %s UTC - [Parent %d: %s]: %s/%s %s" % (stamp, pid, thread, level, module, text)
+
+
+#: The lines of three real logs of the preconnect cell (matrix run 49759982406, part 3 and 5 of the Linux legs), cut to what the column reads, in the order of their files. Retail run directly asks the HTTPS record
+#: of ``pre.test`` when it makes the speculative connection (``mFetchHTTPSRR=1``), before the fence; ours behind SOCKS5 asked it after the real request, and behind SOCKS4 never.
+RETAIL_PRE_BEFORE = [
+    moz_line("09:08:21.632052", "Main Thread", "nsHttp", "nsHttpConnectionMgr::SpeculativeConnect [ci=.S.........[tlsflags0x00000000]pre.test:38823^partitionKey=%28https%2Cdual.test%29]", "V"),
+    moz_line("09:08:21.632101", "Socket Thread", "nsHttp", "nsHttpConnectionMgr::OnMsgSpeculativeConnect [ci=.S.........[tlsflags0x00000000]pre.test:38823^partitionKey=%28https%2Cdual.test%29, mFetchHTTPSRR=1]", "V"),
+    moz_line("09:08:21.632141", "Socket Thread", "nsHostResolver", "Resolving host [pre.test]<^partitionKey=%28https%2Cdual.test%29> type 65. [this=7f54da127d00]"),
+    moz_line("09:08:21.632147", "Socket Thread", "nsHostResolver", "  Using port prefixed host name [_38823._https.pre.test]"),
+    moz_line("09:08:21.705036", "Main Thread", "nsHttp", "HttpChannelParent RecvAsyncOpen [this=7f54c75b0b00 uri=https://dual.test:38823/family?v=99, gid=17179869187 browserid=9]"),
+    moz_line("09:08:21.925572", "Main Thread", "nsHttp", "HttpChannelParent RecvAsyncOpen [this=7f54c75b0b00 uri=https://pre.test:38823/family?v=98, gid=17179869188 browserid=9]"),
+]
+OURS_SOCKS5_PRE_AFTER = [
+    moz_line("09:12:44.968985", "Main Thread", "nsHttp", "nsHttpConnectionMgr::SpeculativeConnect [ci=.S.........[tlsflags0x00000000]pre.test:38823 (socks:192.168.200.1:45841)[:]^userContextId=6]", "V", 18217),
+    moz_line("09:12:44.969032", "Socket Thread", "nsHttp", "nsHttpConnectionMgr::OnMsgSpeculativeConnect [ci=.S.........[tlsflags0x00000000]pre.test:38823 (socks:192.168.200.1:45841)[:]^userContextId=6, mFetchHTTPSRR=0]", "V", 18217),
+    moz_line("09:12:44.969151", "Socket Thread", "nsHostResolver", "Resolving host [pre.test]<^userContextId=6&partitionKey=%28https%2Cdual.test%29> type 0. [this=7f2ab7526560]", pid=18217),
+    moz_line("09:12:45.360948", "Main Thread", "nsHttp", "HttpChannelParent RecvAsyncOpen [this=7f2aa2520f80 uri=https://dual.test:38823/family?v=99, gid=12884901891 browserid=9]", pid=18217),
+    moz_line("09:12:45.583549", "Main Thread", "nsHttp", "HttpChannelParent RecvAsyncOpen [this=7f2aa7ab5940 uri=https://pre.test:38823/family?v=98, gid=12884901892 browserid=9]", pid=18217),
+    moz_line("09:12:45.585302", "Main Thread", "nsHostResolver", "Resolving host [pre.test]<^userContextId=6&partitionKey=%28https%2Cdual.test%29> type 65. [this=7f2ab7526560]", pid=18217),
+]
+OURS_SOCKS4_PRE_NEVER = [
+    moz_line("09:12:00.073548", "Main Thread", "nsHttp", "nsHttpConnectionMgr::SpeculativeConnect [ci=.S.........[tlsflags0x00000000]pre.test:40559 (socks4:192.168.200.1:38721)[:][!h3]^userContextId=6]", "V", 14527),
+    moz_line("09:12:00.073813", "Socket Thread", "nsHostResolver", "Resolving host [pre.test]<^userContextId=6&partitionKey=%28https%2Cdual.test%29> type 0. [this=7fbd0416ca00]", pid=14527),
+    moz_line("09:12:00.392329", "Main Thread", "nsHttp", "HttpChannelParent RecvAsyncOpen [this=7fbd0416ca80 uri=https://dual.test:40559/family?v=99, gid=12884901891 browserid=9]", pid=14527),
+    moz_line("09:12:00.606684", "Main Thread", "nsHttp", "HttpChannelParent RecvAsyncOpen [this=7fbd119a77c0 uri=https://pre.test:40559/family?v=98, gid=12884901892 browserid=9]", pid=14527),
+]
+FENCE = 99      # ``_dualstack_matrix.FENCE_VISIT``
+
+
+def entries_of(lines: Sequence[str]) -> List[proxydns.Entry]:
+    return proxydns.parse_log(lines)
+
+
+def test_the_lines_of_a_log_are_read_with_their_place_their_module_and_their_text_and_a_line_that_is_not_one_is_dropped():
+    lines = RETAIL_PRE_BEFORE[:3] + ["a continuation line of a message that holds a line break", ""]
+    found = entries_of(lines)
+    assert [e.number for e in found] == [1, 2, 3] and [(e.process, e.thread, e.module) for e in found][2] == ("Parent", "Socket Thread", "nsHostResolver")
+    assert found[2].text.startswith("Resolving host [pre.test]") and found[0].stamp == "2026-12-16 09:08:21.632052"
+    assert proxydns.main_logs([Path("mozlog-ours-x.-child.12.moz.log.child-1.moz_log.gz")]) == [], "the content processes hold no network: only the files of the main process are read"
+
+
+@pytest.mark.parametrize("lines, reading", [(RETAIL_PRE_BEFORE, "before"), (OURS_SOCKS5_PRE_AFTER, "after"), (OURS_SOCKS4_PRE_NEVER, "never")])
+def test_the_question_for_the_https_record_of_the_preconnect_is_read_against_the_fence(lines, reading):
+    assert proxydns.pre_https_order(entries_of(lines), services.PRE_HOST, FENCE) == reading
+
+
+def test_a_log_without_the_fence_says_nothing_of_the_order_and_a_question_for_another_name_is_not_the_one_asked():
+    assert proxydns.pre_https_order(entries_of(RETAIL_PRE_BEFORE[:4]), services.PRE_HOST, FENCE) == proxydns.UNMEASURED, "the fence request is not in the log: not measured, never `before`"
+    other = [line.replace("[pre.test]", "[dual.test]") for line in RETAIL_PRE_BEFORE]
+    assert proxydns.pre_https_order(entries_of(other), services.PRE_HOST, FENCE) == "never", "a question of type 65 for another name is not the question of pre.test"
+    only_a = [line.replace("type 65", "type 0") for line in RETAIL_PRE_BEFORE]
+    assert proxydns.pre_https_order(entries_of(only_a), services.PRE_HOST, FENCE) == "never", "the question for the addresses is not the question for the HTTPS record"
+    assert proxydns.pre_https_order(entries_of(RETAIL_PRE_BEFORE), services.PRE_HOST, 98) == "before", "the fence is the visit the caller names"
+
+
+def test_the_column_pre_https_first_is_red_where_ours_asks_after_the_fence_or_never_and_green_where_it_asks_before():
+    retail = [entries_of(RETAIL_PRE_BEFORE)]
+    for lines, reading in ((OURS_SOCKS5_PRE_AFTER, "after"), (OURS_SOCKS4_PRE_NEVER, "never")):      # the old engine: the speculative connection is made without the question (mFetchHTTPSRR=0)
+        findings, broken = proxydns.check_pre_https_first([entries_of(lines)], retail, services.PRE_HOST, FENCE)
+        assert [(f.column, f.signature, f.unmeasured) for f in findings] == [("pre.https_first", "pre.https_first ours=%s retail=before" % reading, False)] and broken == []
+    assert proxydns.check_pre_https_first(retail, retail, services.PRE_HOST, FENCE) == ([], []), "ours asks it before the fence as retail does: nothing is red"
+    both_never = [entries_of(OURS_SOCKS4_PRE_NEVER)]
+    assert proxydns.check_pre_https_first(both_never, both_never, services.PRE_HOST, FENCE) == ([], []), "retail that never asks it (the question is not asked with Happy Eyeballs on) is the reference, whatever it reads"
+
+
+def test_a_preconnect_run_that_was_not_logged_or_that_never_reached_the_fence_is_not_measured_and_a_retail_that_was_not_is_a_broken_control():
+    retail = [entries_of(RETAIL_PRE_BEFORE)]
+    findings, broken = proxydns.check_pre_https_first(None, retail, services.PRE_HOST, FENCE)
+    assert [(f.signature, f.unmeasured) for f in findings] == [("pre.https_first ours=%s retail=before" % proxydns.UNMEASURED, True)] and broken == []
+    findings, broken = proxydns.check_pre_https_first([entries_of(RETAIL_PRE_BEFORE[:4])], retail, services.PRE_HOST, FENCE)
+    assert [f.unmeasured for f in findings] == [True] and broken == []
+    findings, broken = proxydns.check_pre_https_first([entries_of(OURS_SOCKS5_PRE_AFTER)], None, services.PRE_HOST, FENCE)
+    assert findings == [] and broken == ["pre.https_first"], "no reading of retail: the control is broken, nothing is said about ours"
+
+
+def test_the_process_of_the_run_that_holds_the_page_is_the_one_read_among_the_launches_of_a_run():
+    """A run logs the launch of the browser more than once (a probe, the page): the first process whose log has the reading gives it."""
+    probe = entries_of([moz_line("09:12:00.000001", "Main Thread", "nsHttp", "nsHttpHandler::NewProxiedChannel [proxyInfo=0]")])
+    assert proxydns.run_reading([probe, entries_of(OURS_SOCKS5_PRE_AFTER)], lambda e: proxydns.pre_https_order(e, services.PRE_HOST, FENCE)) == "after"
+    assert proxydns.run_reading([probe], lambda e: proxydns.pre_https_order(e, services.PRE_HOST, FENCE)) == proxydns.UNMEASURED
+
+
+# the first page of ``dual.test`` as the log of a real run writes it (matrix run 49759982406, part 5 of the Linux legs): the channel is told by its Init and its uri, the prefetch line names it
+def channel_lines(channel: str, host: str, port: int, strategy: Optional[int], lookups: Sequence[str], before: Sequence[str] = ()) -> List[str]:
+    lines = [moz_line("09:07:18.900000", "Main Thread", "nsHttp", "HttpBaseChannel::Init [this=%s]" % channel, "E"),
+             moz_line("09:07:18.900001", "Main Thread", "nsHttp", "host=%s port=%d" % (host, port), "E"),
+             moz_line("09:07:18.900002", "Main Thread", "nsHttp", "uri=https://%s:%d/family?v=1" % (host, port), "E")]
+    lines += list(before)
+    if strategy is not None:
+        lines.append(moz_line("09:07:18.937026", "Main Thread", "nsHttp", "nsHttpChannel::MaybeStartDNSPrefetch [this=%s, strategy=%d] prefetching" % (channel, strategy)))
+    lines += list(lookups)
+    return lines
+
+
+def resolving(host: str, kind: int, thread: str = "Main Thread") -> str:
+    return moz_line("09:07:18.937036", thread, "nsHostResolver", "Resolving host [%s]<^partitionKey=%%28https%%2Cdual.test%%29> type %d. [this=7fd5eb528be0]" % (host, kind))
+
+
+RETAIL_FIRST_PAGE = channel_lines("7fd5cf1bcf00", "dual.test", 35723, 1, [resolving("dual.test", 65), resolving("dual.test", 0)])
+OURS_HTTP_PROXY_OLD = channel_lines("7fdc749d6600", "dual.test", 40559, 2, [resolving("dual.test", 0, "Socket Thread")])      # strategy 2: the proxy resolves; the lookup that follows is not the channel's prefetch
+
+
+@pytest.mark.parametrize("lines, reading", [
+    (RETAIL_FIRST_PAGE, "origin"),
+    (OURS_HTTP_PROXY_OLD, "proxy"),
+    (channel_lines("7fd5cf1bcf00", "dual.test", 35723, 1, [resolving("dual.test", 0)], before=[resolving("dual.test", 0, "Socket Thread")]), "late"),
+    (channel_lines("7fd5cf1bcf00", "dual.test", 35723, 1, []), "unresolved"),
+    (channel_lines("7fd5cf1bcf00", "dual.test", 35723, None, [resolving("dual.test", 0)]), "none"),
+    (channel_lines("7fd5cf1bcf00", "v4only.test", 35723, 1, [resolving("v4only.test", 65)]), proxydns.UNMEASURED),
+])
+def test_the_dns_strategy_of_the_first_channel_of_a_name_is_read_with_the_lookup_that_follows_its_prefetch(lines, reading):
+    assert proxydns.prefetch_reading(entries_of(lines), "dual.test") == reading
+
+
+def test_the_prefetch_of_another_channel_is_not_the_prefetch_of_the_channel_of_the_name():
+    other = [moz_line("09:07:18.800000", "Main Thread", "nsHttp", "nsHttpChannel::MaybeStartDNSPrefetch [this=7fffffffffff, strategy=1] prefetching")]
+    lines = channel_lines("7fdc749d6600", "dual.test", 40559, None, [resolving("dual.test", 0)], before=other)
+    assert proxydns.prefetch_reading(entries_of(lines), "dual.test") == "none"
+    assert proxydns.prefetch_reading(entries_of(lines + channel_lines("7fdc749d7000", "dual.test", 40559, 1, [resolving("dual.test", 65)])), "dual.test") == "none", "the first channel of the name is the one read"
+
+
+def test_the_column_dns_prefetch_is_red_behind_a_proxy_whose_channel_does_not_prefetch_the_origin_and_green_where_it_does():
+    retail = [entries_of(RETAIL_FIRST_PAGE)]
+    findings, broken = proxydns.check_prefetch([entries_of(OURS_HTTP_PROXY_OLD)], retail, {"dual": "dual.test"})
+    assert [(f.column, f.signature) for f in findings] == [("dns.prefetch.dual", "dns.prefetch.dual ours=proxy retail=origin")] and broken == []
+    assert proxydns.check_prefetch(retail, retail, {"dual": "dual.test"}) == ([], []), "the strategy of the origin, a lookup after the prefetch line: as retail"
+    findings, broken = proxydns.check_prefetch(None, retail, {"dual": "dual.test"})
+    assert [(f.signature, f.unmeasured) for f in findings] == [("dns.prefetch.dual ours=%s retail=origin" % proxydns.UNMEASURED, True)]
+    findings, broken = proxydns.check_prefetch([entries_of(OURS_HTTP_PROXY_OLD)], [entries_of(OURS_HTTP_PROXY_OLD[:2])], {"dual": "dual.test"})
+    assert findings == [] and broken == ["dns.prefetch.dual"], "a retail log that holds no channel of the name is a broken control"
+    both = {"dual": "dual.test", "v4only": "v4only.test"}
+    findings, _ = proxydns.check_prefetch([entries_of(OURS_HTTP_PROXY_OLD)], [entries_of(RETAIL_FIRST_PAGE + channel_lines("7fd5cf1bd000", "v4only.test", 35723, 1, [resolving("v4only.test", 65)]))], both)
+    assert [f.column for f in findings] == ["dns.prefetch.dual", "dns.prefetch.v4only"], "one finding per name, in the order of the destinations"
+
+
+TIMING = {"fetchStart": 100.0, "domainLookupStart": 104.25, "domainLookupEnd": 105.5, "connectStart": 105.5, "requestStart": 110.0}
+
+
+def visits(*rows: Dict[str, Any]) -> Dict[str, Any]:
+    return {"visits": [dict({"context": "default", "dest": "dual", "n": 1, "outcome": "ok"}, **row) for row in rows]}
+
+
+def test_the_lookup_time_the_page_read_is_reported_in_milliseconds_with_no_threshold_and_a_visit_that_read_none_is_not_measured():
+    reported = proxydns.timing_readings(visits({"timing": {"navigation": TIMING, "resources": []}}), ["dual", "v4only"])
+    assert reported == {"timing.dual": "domainLookupStart 4.2 ms after fetchStart, domainLookup 1.2 ms long; no resource"}, "a name with no visit has no reading"
+    with_resource = proxydns.timing_readings(visits({"timing": {"navigation": TIMING, "resources": [{**TIMING, "name": "u", "domainLookupStart": 100.0, "domainLookupEnd": 100.0}]}}), ["dual"])
+    assert with_resource["timing.dual"].endswith("; first resource: domainLookupStart 0.0 ms after fetchStart, domainLookup 0.0 ms long")
+    for row in ({}, {"timing": None}, {"timing": {"navigation": None, "resources": []}}, {"timing": {"navigation": {"fetchStart": 1.0}, "resources": []}}):
+        assert proxydns.timing_readings(visits(row), ["dual"]) == {"timing.dual": proxydns.UNMEASURED}, row
+    slower = {**TIMING, "domainLookupStart": 180.0, "domainLookupEnd": 190.0}
+    ours = proxydns.timing_reading(visits({"timing": {"navigation": slower, "resources": []}})["visits"][0])
+    retail = proxydns.timing_reading(visits({"timing": {"navigation": TIMING, "resources": []}})["visits"][0])
+    assert ours != retail and not [name for name in dir(proxydns) if name.startswith("check_timing")], "the milliseconds are shown beside the other reading of each side and nothing judges them"
+
+
+def test_the_first_visit_of_a_name_is_the_one_whose_timing_is_read():
+    record = visits({"n": 2, "timing": {"navigation": {**TIMING, "domainLookupStart": 150.0}, "resources": []}}, {"n": 1, "timing": {"navigation": TIMING, "resources": []}})
+    assert proxydns.timing_readings(record, ["dual"])["timing.dual"].startswith("domainLookupStart 4.2 ms after fetchStart")
+    assert proxydns.timing_readings(record, ["dual"], "other") == {}

@@ -509,9 +509,14 @@ document.documentElement.removeAttribute(attribute);
 return out;
 """
 
-#: What a visit reads: the body of the document (the echo answers JSON as text/plain), the address of the document, and the protocol the browser says it used for the navigation.
+#: What a visit reads: the body of the document (the echo answers JSON as text/plain), the address of the document, the protocol the browser says it used for the navigation, and the time of its lookup as the page
+#: reads it (Navigation Timing of the document and Resource Timing of the subresources it loaded: ``fetchStart``, ``domainLookupStart``, ``domainLookupEnd``, ``connectStart``, ``requestStart``). The timing is
+#: reported and never judged (``_dualstack_proxydns.timing_reading``): the same two reads, in the same page, for ours and for retail.
 READ_JS = ("({uri: document.documentURI, text: document.body ? document.body.innerText : '', "
-           "hop: (function () { var entry = performance.getEntriesByType('navigation')[0]; return entry ? entry.nextHopProtocol : null; })()})")
+           "hop: (function () { var entry = performance.getEntriesByType('navigation')[0]; return entry ? entry.nextHopProtocol : null; })(), "
+           "timing: (function () { var pick = function (e) { return {fetchStart: e.fetchStart, domainLookupStart: e.domainLookupStart, domainLookupEnd: e.domainLookupEnd, connectStart: e.connectStart, requestStart: e.requestStart}; }; "
+           "var navigation = performance.getEntriesByType('navigation')[0]; "
+           "return {navigation: navigation ? pick(navigation) : null, resources: performance.getEntriesByType('resource').map(function (e) { var read = pick(e); read.name = e.name; return read; })}; })()})")
 SESSION_JS = "({timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, language: navigator.language, languages: Array.from(navigator.languages)})"
 WEBRTC_READ_JS = "window.__cellRtc || null"
 
@@ -907,7 +912,7 @@ class RetailTab(Tab):
 # ---------------------------------------------------------------------------------------------------------------------------------------------- what a visit reads
 
 def read_page(state: Any) -> Dict[str, Any]:
-    """From what ``READ_JS`` answered: ``family`` (4 or 6), ``protocol`` (the echo's own word) and ``next_hop``; a field the page did not give is ``unmeasured``. Raises ``ValueError`` when the
+    """From what ``READ_JS`` answered: ``family`` (4 or 6), ``protocol`` (the echo's own word), ``next_hop`` and, when the page gave it, ``timing`` (as the page read it); a field the page did not give is ``unmeasured``. Raises ``ValueError`` when the
     body of the document is not the echo's answer."""
     state = state if isinstance(state, dict) else {}
     body = json.loads(str(state.get("text") or ""))
@@ -916,13 +921,20 @@ def read_page(state: Any) -> Dict[str, Any]:
         raise ValueError("the body of the document has no family")
     protocol = body.get("protocol")
     hop = state.get("hop")
-    return {"family": family, "protocol": protocol if isinstance(protocol, str) and protocol else UNMEASURED, "next_hop": hop if isinstance(hop, str) and hop else UNMEASURED}
+    read: Dict[str, Any] = {"family": family, "protocol": protocol if isinstance(protocol, str) and protocol else UNMEASURED, "next_hop": hop if isinstance(hop, str) and hop else UNMEASURED}
+    timing = state.get("timing")
+    if isinstance(timing, dict):      # only when the page gave it: a reading that is not there is not a field of ``None``
+        read["timing"] = timing
+    return read
 
 
 def visit_row(context: str, dest: str, n: int, outcome: str, read: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """A visit of the output. ``quic`` is None unless the visit was made by ``visit_until_quic``: then what the log of the sites says of it (``quic_reading``)."""
     read = read or {}
-    return {"context": context, "dest": dest, "n": n, "outcome": outcome, "family": read.get("family"), "protocol": read.get("protocol"), "next_hop": read.get("next_hop"), "quic": None}
+    row = {"context": context, "dest": dest, "n": n, "outcome": outcome, "family": read.get("family"), "protocol": read.get("protocol"), "next_hop": read.get("next_hop"), "quic": None}
+    if "timing" in read:
+        row["timing"] = read["timing"]
+    return row
 
 
 def settle(tab: Tab) -> None:

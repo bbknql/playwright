@@ -217,6 +217,21 @@ def test_what_a_document_says():
             cells.read_page(bad)
 
 
+def test_a_visit_carries_the_timing_the_page_read_and_nothing_when_it_read_none():
+    """The page reads the Navigation Timing of its document and the Resource Timing of what it loaded (``fetchStart``, ``domainLookupStart``, ``domainLookupEnd``): the same two reads for ours and for retail, kept in the
+    row of the visit for ``_dualstack_proxydns.timing_reading``. A page that gave none leaves the row as it was."""
+    for field in ("fetchStart", "domainLookupStart", "domainLookupEnd", "connectStart", "requestStart", "getEntriesByType('navigation')", "getEntriesByType('resource')"):
+        assert field in cells.READ_JS, field
+    timing = {"navigation": {"fetchStart": 10.0, "domainLookupStart": 14.0, "domainLookupEnd": 15.5, "connectStart": 15.5, "requestStart": 20.0}, "resources": []}
+    state = {"uri": "u", "text": json.dumps({"family": 4, "protocol": "h2"}), "hop": "h2", "timing": timing}
+    read = cells.read_page(state)
+    assert read["timing"] == timing and {k: read[k] for k in ("family", "protocol", "next_hop")} == {"family": 4, "protocol": "h2", "next_hop": "h2"}
+    assert cells.visit_row("default", "dual", 1, "ok", read)["timing"] == timing
+    for absent in ({k: v for k, v in state.items() if k != "timing"}, {**state, "timing": None}, {**state, "timing": "not an object"}):
+        assert "timing" not in cells.read_page(absent), absent
+    assert "timing" not in cells.visit_row("default", "dual", 1, "error:connectionFailure"), "a visit that failed read no timing"
+
+
 @pytest.mark.parametrize("seen, budget, more", [
     ([("ok", "h2")], 1, False),                                     # the budget is the number of visits it may have
     ([("ok", "h2")], 4, True),
