@@ -358,7 +358,7 @@ def control(side: str, held: Optional[str], hosts: Sequence[str], dns_log: Seque
                 record_held = lab[kind].get("held") if lab[kind] is not None else None
                 if not isinstance(record_held, (int, float)):
                     problems.append("%s %s: the lab's record of the %s question does not say what the lab held, and the network was to hold nothing (%s)" % (side, host, kind, inputs))
-                elif record_held > 0:
+                elif record_held != 0:
                     problems.append("%s %s: the network held the %s answer %.0f ms, and it was to hold nothing (%s)" % (side, host, kind, record_held * 1000.0, inputs))
         else:
             other = OTHER[held]
