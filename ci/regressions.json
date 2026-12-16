@@ -779,5 +779,16 @@
   "fix": "oss-invisible/playwright@a940c5e8a293c6fa58f9666d109c8c6cb26e4c0f",
   "pr": "oss-invisible/playwright#688",
   "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_ab_network.py::test_the_channel_entry_explains_exactly_the_https_question_of_the_origin_in_webrtc",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the network A/B oracle had no declaration for the HTTPS question a channel asks for its origin outside the journey: with the connectivity check of the lab answered, the candidate firefox-74 asks _<port>._https.page.lab.test (type 65) in the webrtc phase, as retail Firefox 159 does, the published firefox-73 does not, and the A/B of the published gate was red on seeds/{0,2,6,11}/webrtc/dns/types/_page._https.page.lab.test/0; the judge of 6f43bc47 cannot read an entry that explains it (KeyError published_trailing_headers)",
+  "fix": "oss-invisible/playwright@c525b8ade1e72a4999f88c5dac3748c143560625",
+  "pr": "oss-invisible/playwright#688",
+  "added": "2026-12-16"
  }
 ]
