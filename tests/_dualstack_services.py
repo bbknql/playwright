@@ -16,7 +16,7 @@ exit of the core.
   query (``?v=3``, empty with none). Every TCP connection accepted is recorded too, before anything is read from it (``event`` ``accept``, with a ``conn`` number and the ``source`` address it came from), and again when its TLS handshake
   ends (``event`` ``handshake``, the server name the client sent as ``host``): a connection the browser opens ahead of any request is in the record with no request after it. A QUIC connection has the same ``handshake`` record
   (``transport`` ``quic``, ``alpn`` ``h3``, ``host`` the SNI) when aioquic says the handshake is completed, before any request of it, and a QUIC connection is recorded when it begins too (``event`` ``attempt``: the first datagram of a peer, with the family and the SNI if the hello is whole), so a handshake that never completes leaves a record. Every record of every
-  service carries ``seq``, the number of the event in the order the log was written (no check reads a time). ``GET /preconnect`` answers a page whose only content is
+  service carries ``seq``, the number of the event in the order the log was written (no check reads a time). The record of a ``request`` also keeps ``accept_encoding`` and ``available_dictionary`` as the server saw them (None when absent), and ``GET /model/dictionary`` answers with ``Use-As-Dictionary`` for ``/model/use`` (the matrix reads what the browser offers that path, ``MODEL_DICTIONARY_PATH``). ``GET /preconnect`` answers a page whose only content is
   ``<link rel="preconnect" href="https://pre.test:<port>">``, and ``pre.test`` is a name of the site (A and AAAA) that nothing else names. The same site is also served on the port 443 (the
   ``hint`` site): the HTTPS record of ``h3hint.test`` carries no port, and a record with no port means 443.
 * THE TWO PLAIN SITES (:class:`PlainSiteServer`): plain HTTP/1.1 at the addresses of the site, each at a port of its own. ``"plain"`` in the ports is the origin ``pre.test`` has over ``http``; ``"plain-page"`` is where the page
@@ -139,6 +139,13 @@ LEAVES = "leaves"
 TRACE_PATH = "/cdn-cgi/trace"
 FAMILY_PATH = "/family"
 PRECONNECT_PATH = "/preconnect"
+#: The two paths of the reading of the Nimbus rollouts (``model.*`` of the matrix, ``cells.measure_model``). The first answers with ``Use-As-Dictionary`` for the second (nsHttpChannel.cpp:3812: Firefox saves a dictionary from an HTTPS response
+#: that has it); the second is what the saved dictionary is offered to: with ``network.http.dictionaries.enable`` on, its request carries ``Available-Dictionary`` and an ``Accept-Encoding`` with ``dcb, dcz`` (nsHttpHandler.cpp:685-745), and
+#: only then. Neither is ever answered with a ``Content-Encoding`` of ``dcb`` or ``dcz``: the lab reads what the browser offers, not what it does with a compressed answer.
+MODEL_DICTIONARY_PATH = "/model/dictionary"
+MODEL_USE_PATH = "/model/use"
+#: The body of the dictionary: fixed, a few hundred bytes.
+MODEL_DICTIONARY_BODY = ("dictionary of the lab, the same bytes in every answer. " * 8).encode("ascii")
 #: The page of the plain-HTTP preconnect, served over ``http`` by the plain site ``plain-page``: the same page, whose link names ``pre.test`` over ``http`` at the port of the plain site ``plain`` (``PlainSiteServer``).
 PRECONNECT_PLAIN_PATH = "/preconnect-plain"
 
@@ -703,13 +710,21 @@ class SiteServer:
         self._thread: Optional[threading.Thread] = None
 
     # --- what a request gets --------------------------------------------------------------------------------------------------------------------
-    def _answer(self, target: str, family: int, protocol: str, peer: str, transport: str, alpn: str, host: str, conn: Optional[int] = None) -> Tuple[int, bytes, List[Tuple[str, str]]]:
+    def _answer(self, target: str, family: int, protocol: str, peer: str, transport: str, alpn: str, host: str, conn: Optional[int] = None,
+                request_headers: Optional[Dict[str, str]] = None) -> Tuple[int, bytes, List[Tuple[str, str]]]:
+        """``request_headers`` are the headers of the request with their names in lower case (h1, h2 and h3 each hand them over as they read them); the record keeps ``accept_encoding`` and ``available_dictionary`` as the server sees them (None when absent)."""
         path, mark, query = target.partition("?")
+        seen = request_headers or {}
         self._record({"service": self.name, "event": "request", "transport": transport, "family": family, "alpn": alpn, "host": host, "path": path, "query": mark + query, "conn": conn,
-                      "port": self.port, "client": lab.client_of_source(peer)})
+                      "port": self.port, "client": lab.client_of_source(peer), "accept_encoding": seen.get("accept-encoding"), "available_dictionary": seen.get("available-dictionary")})
         if path == PRECONNECT_PATH:
             body = ('<!doctype html><meta charset="utf-8"><title>preconnect</title><link rel="preconnect" href="https://%s:%d"><p>preconnect</p>' % (PRE_HOST, self.port)).encode("utf-8")
             return 200, body, [("content-type", "text/html; charset=utf-8"), ("content-length", str(len(body))), ("alt-svc", self.alt_svc), ("cache-control", "no-store")]
+        if path == MODEL_DICTIONARY_PATH:
+            return 200, MODEL_DICTIONARY_BODY, [("content-type", "text/plain; charset=utf-8"), ("content-length", str(len(MODEL_DICTIONARY_BODY))), ("use-as-dictionary", 'match="%s"' % MODEL_USE_PATH),
+                                                ("cache-control", "max-age=86400"), ("alt-svc", self.alt_svc)]
+        if path == MODEL_USE_PATH:
+            return 200, b"", [("content-type", "text/plain; charset=utf-8"), ("content-length", "0"), ("cache-control", "no-store"), ("alt-svc", self.alt_svc)]
         if path != FAMILY_PATH:
             return 404, b"", [("content-length", "0")]
         body = json.dumps({"family": family, "protocol": protocol}).encode("utf-8")
@@ -751,7 +766,7 @@ class SiteServer:
         if head is None:
             return
         _method, target, request_headers = _request_of(head)
-        status, body, headers = self._answer(target, family, "h1", source, "tcp", "http/1.1", request_headers.get("host", ""), conn)
+        status, body, headers = self._answer(target, family, "h1", source, "tcp", "http/1.1", request_headers.get("host", ""), conn, request_headers)
         lines = "".join("%s: %s\r\n" % (k, v) for k, v in headers)
         tls.sendall(("HTTP/1.1 %d %s\r\n%sConnection: close\r\n\r\n" % (status, _REASONS[status], lines)).encode("latin-1") + body)
 
@@ -776,7 +791,8 @@ class SiteServer:
             for event in events:
                 if isinstance(event, h2.events.RequestReceived):
                     request = dict(event.headers)
-                    status, body, headers = self._answer(request.get(":path", "/"), family, "h2", source, "tcp", "h2", request.get(":authority", ""), conn)
+                    status, body, headers = self._answer(request.get(":path", "/"), family, "h2", source, "tcp", "h2", request.get(":authority", ""), conn,
+                                                         {str(k).lower(): str(v) for k, v in event.headers})
                     connection.send_headers(event.stream_id, [(":status", str(status))] + headers)
                     connection.send_data(event.stream_id, body, end_stream=True)
                 elif isinstance(event, h2.events.DataReceived):
@@ -843,7 +859,8 @@ class SiteServer:
                         request = dict(http_event.headers)
                         target = request.get(b":path", b"/").decode("latin-1")
                         peer = _unmapped(self._quic._network_paths[0].addr[0])
-                        status, body, headers = site._answer(target, family_of(peer), "h3", peer, "quic", "h3", request.get(b":authority", b"").decode("latin-1"))
+                        status, body, headers = site._answer(target, family_of(peer), "h3", peer, "quic", "h3", request.get(b":authority", b"").decode("latin-1"),
+                                                             request_headers={k.decode("latin-1").lower(): v.decode("latin-1") for k, v in http_event.headers})
                         self._http.send_headers(http_event.stream_id, [(b":status", str(status).encode())] + [(k.encode(), v.encode()) for k, v in headers])
                         self._http.send_data(http_event.stream_id, body, end_stream=True)
                         self.transmit()

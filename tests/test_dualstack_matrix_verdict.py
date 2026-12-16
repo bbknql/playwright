@@ -1087,7 +1087,7 @@ def test_every_difference_the_file_declares_is_one_the_comparison_can_write():
         column = e["signature"].split(" ", 1)[0]
         base = column.split("/")[-1]
         names = {"tcp", "h3", "webrtc"}
-        assert base.split(".")[0] in names | {"declaration", "atyp", "doh", "zone", "order", "leak", "connect", "h2", "preconnect", "https_rr"}, e
+        assert base.split(".")[0] in names | {"declaration", "atyp", "doh", "zone", "order", "leak", "connect", "h2", "preconnect", "https_rr", "model"}, e
         if base.startswith("https_rr."):
             dest = base.split(".", 1)[1]
             read = "preconnect" in cell.checks if base == m.PRE_HTTPS_COLUMN else dest in m.HTTPS_DESTINATIONS and dest in m.reads_of(cell.workload)
@@ -1102,6 +1102,8 @@ def test_every_difference_the_file_declares_is_one_the_comparison_can_write():
             assert "preconnect" in cell.checks, e
         if base.startswith("connect."):
             assert "connect-target" in cell.checks, e
+        if base.startswith("model."):
+            assert "model" in cell.checks, e
         if base.startswith("h2."):
             assert diagnosis, e
 

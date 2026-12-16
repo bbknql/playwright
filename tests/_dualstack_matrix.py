@@ -447,7 +447,7 @@ def _extra_cells() -> List[Cell]:
              checks=("context-zone",), executor=EXECUTOR_CONTEXT, windows_key="browser with a proxy and no direct road"),
         #: ``launch_server`` serves no persistent profile, so ours-remote cannot come back from a model and stays on a NEW profile; the pair is coherent (new with new): its retail reference is retail on a new profile started
         #: with ``-first-startup``, which holds the first window until the first Nimbus update ends (``FirstStartup.sys.mjs``, ``BrowserContentHandler.sys.mjs`` 706-712), and is no run of ``direct-cli46``'s reference.
-        Cell("remote-cli46", "remote", "cli46", side="ours-remote", ref_family=Reference("cli46", "standard", first_startup=True), expect_v6=True, checks=("declaration", "zone")),
+        Cell("remote-cli46", "remote", "cli46", side="ours-remote", ref_family=Reference("cli46", "standard", first_startup=True), expect_v6=True, checks=("declaration", "zone", "model")),
         #: The twin network (``_dualstack_latency``): the lab holds the AAAA of the names that have both families ``heorder.held_seconds()`` and answers the A at once, so both browsers read the A first and connect over IPv4 where Happy Eyeballs
         #: waits for the preferred family no longer than its own delay. The same dual-stack home, the same name: the first visit of ``dual`` is read against retail in the network of the A first, as it is read
         #: in the network that holds nothing (the AAAA within the wait of Happy Eyeballs after the A or before it) by every other cell.
@@ -972,6 +972,8 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     elif cell.exit_stun and number >= ENGINE_WITH_STUN6:
         case["udp_stun"] = cells.exit_stun_servers(ports.stun)
     case.update({"ca_bundle": ca_bundle, "geoip_mmdb": geoip_mmdb, "seed": SEED})
+    if MODEL_CHECK in cell.checks:
+        case["model_reads"] = True
     if site_log is not None:
         case["site_log"] = site_log
     return case
@@ -986,6 +988,7 @@ def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log:
         case["prefs"] = dict(ref.prefs)
     if ref.first_startup:
         case["first_startup"] = True
+        case["model_reads"] = True      # the run a cell with the check ``model`` is read against (``MODEL_CHECK``): the same reads, on the same visit
     case["ca_bundle"] = ca_bundle
     if site_log is not None:
         case["site_log"] = site_log
@@ -1264,6 +1267,66 @@ def declared_v6(value: Optional[str]) -> Optional[int]:
 
 def _unmeasured(column: str, what: str) -> Difference:
     return Difference(column, "%s ours=%s expected=%s" % (column, UNMEASURED, what), unmeasured=True)
+
+
+#: The check of the reads of what the rollouts of Nimbus change for a page, in a cell whose retail reference starts on a new profile with ``-first-startup`` (``Reference.first_startup``): its browser and ours are both enrolled after they start.
+MODEL_CHECK = "model"
+MODEL_COLUMNS = ("model.accept_encoding.first", "model.dictionary", "model.upload")
+
+
+def _site_requests(site_log: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    return [r for r in site_log if r.get("service") == "site" and r.get("event") == "request"]
+
+
+def _offered(value: Any) -> str:
+    return "none" if value is None else str(value)
+
+
+def model_accept_encoding_first(site_log: Sequence[Dict[str, Any]]) -> str:
+    """The ``Accept-Encoding`` of the first request the site of the run answered (the document of the first visit), as the server saw it; ``unmeasured`` when the log has no request or the record carries no such key."""
+    requests = _site_requests(site_log)
+    if not requests or "accept_encoding" not in requests[0]:
+        return UNMEASURED
+    return _offered(requests[0]["accept_encoding"])
+
+
+def model_dictionary(site_log: Sequence[Dict[str, Any]]) -> str:
+    """What the browser offered the path the dictionary is for (``services.MODEL_USE_PATH``), the first time it asked: ``accept-encoding=<value>; available-dictionary=<value or none>``; ``unmeasured`` when it never asked."""
+    asked = [r for r in _site_requests(site_log) if r.get("path") == services.MODEL_USE_PATH and "accept_encoding" in r and "available_dictionary" in r]
+    if not asked:
+        return UNMEASURED
+    return "accept-encoding=%s; available-dictionary=%s" % (_offered(asked[0]["accept_encoding"]), _offered(asked[0]["available_dictionary"]))
+
+
+def model_upload(record: Dict[str, Any]) -> str:
+    """What the page read of a ``ReadableStream`` body (``cells.measure_model``) as one stable text: whether ``duplex`` was read, the ``Content-Type`` the request says (``none`` for no header), whether the interface has ``duplex``, and the
+    name of the error where the constructor threw; ``unmeasured`` when the reads were not made."""
+    model = record.get("model")
+    upload = model.get("upload") if isinstance(model, dict) else None
+    if not isinstance(upload, dict):
+        return UNMEASURED
+    text = "duplex_read=%s; content_type=%s; duplex_in_prototype=%s" % ("yes" if upload.get("duplex_read") else "no", _offered(upload.get("content_type")), "yes" if upload.get("duplex_in_prototype") else "no")
+    return text + ("; error=%s" % upload["error"] if upload.get("error") else "")
+
+
+def model_readings(run: RunData) -> Dict[str, str]:
+    return {"model.accept_encoding.first": model_accept_encoding_first(run.site_log), "model.dictionary": model_dictionary(run.site_log), "model.upload": model_upload(run.record)}
+
+
+def check_model(ours: RunData, retail: RunData) -> Tuple[List[Difference], List[str], Dict[str, str], Dict[str, str]]:
+    """``(the differences, the problems of the reference, the readings of ours, the readings of retail)`` of the three columns of ``MODEL_COLUMNS``: each is equal to the retail reading or a difference. A reading of ours that is absent
+    or ``unmeasured`` is a difference that cannot be declared (never a pass); one of retail that is, a problem of the reference."""
+    mine, theirs = model_readings(ours), model_readings(retail)
+    differences: List[Difference] = []
+    problems: List[str] = []
+    for column in MODEL_COLUMNS:
+        if theirs[column] == UNMEASURED:
+            problems.append("the retail reading %s was not measured" % column)
+        if mine[column] == UNMEASURED:
+            differences.append(_unmeasured(column, "a reading equal to retail's" if theirs[column] == UNMEASURED else theirs[column]))
+        elif theirs[column] != UNMEASURED and mine[column] != theirs[column]:
+            differences.append(difference_of(column, mine[column], theirs[column]))
+    return differences, problems, mine, theirs
 
 
 def check_declaration(expected: Optional[bool], value: Optional[str]) -> Optional[Difference]:
@@ -2072,6 +2135,11 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             found = [check_connect_allowed(ours.proxy_log, ports.site)]
         elif check == "context-zone":
             found = [check_context_zone(ours.extra, zone_of, cell.contexts[0].road)]
+        elif check == MODEL_CHECK and family_run is not None:
+            found, problems, read_ours, read_retail = check_model(ours, family_run)
+            result.reference_problems += problems
+            result.readings_ours.update(read_ours)
+            result.readings_retail.update(read_retail)
         result.differences += [d for d in found if d is not None]
     return result
 
@@ -2474,7 +2542,7 @@ def _launch(side: str, case: Dict[str, Any], record: Dict[str, Any], stack: cont
     record["road"] = cells.road_record(case["road"])
     record["declaration"] = case["declaration"]
     if case["ca_bundle"]:
-        record["tls"] = {"retail": cells.TLS_RETAIL_CA, "ours": cells.TLS_OURS_CA}.get(side, record["tls"])
+        record["tls"] = cells.TLS_WITH_CA.get(side, record["tls"])
     stack.enter_context(mock.patch.dict(os.environ, cells.cell_environment(case, side), clear=True))
     try:
         opened = cells.OPENERS[side](stack, case)
