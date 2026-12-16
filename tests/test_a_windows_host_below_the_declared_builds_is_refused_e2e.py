@@ -1,8 +1,8 @@
 """A Windows host below the lowest build the core declares is refused at the launch, with a line that names both builds (Windows only).
 
 The core draws one ``10.0.<build>.<ubr>`` per seed (``invisible_core.windows_version_to_declare``), with a build of 26100, 26200 or 26300 (Windows 11 24H2, 25H2, 26H2), and the engine writes it
-into the process environment block at the start of ``wmain``. Windows chooses what a process runs from that build, so on a host whose real build is below 26100 (Windows 10, Windows Server 2022,
-Windows 11 up to 23H2) the process would run with a version it was not made for. The engine refuses that host at the launch: the client raises while it launches, with
+into the process environment block at the start of ``wmain``. Firefox, and the Windows libraries it loads, choose what to call in Windows from that build: at the first window, a build of 22621 or more makes Firefox load the Windows App SDK, which a
+Windows Server 2022 host cannot run, and the process ends with 0xE0464645. So on a host whose real build is below 26100 (Windows 10, Windows Server 2022, Windows 11 up to 23H2) the process would run with a version it was not made for. The engine refuses that host at the launch: the client raises while it launches, with
 ``stealth: STEALTHFOX_WINDOWS_VERSION declares 10.0.<declared>, but this host runs Windows 10.0.<host>, below 10.0.26100, the lowest build the core declares``, and no browser is left running.
 
 What the test does. With the precondition asserted (the real build of the machine, ``sys.getwindowsversion().build``, which Python reads from the system and the engine does not touch, is below 26100:
