@@ -108,7 +108,8 @@
    "tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py",
    "tests/test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py",
    "tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py",
-   "tests/test_a_refused_first_doh_connect_is_retried_e2e.py"
+   "tests/test_a_refused_first_doh_connect_is_retried_e2e.py",
+   "tests/test_the_channel_asks_the_https_record_of_its_origin_as_retail_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": [
