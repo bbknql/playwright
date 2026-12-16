@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import pytest
 
@@ -31,8 +31,9 @@ def lab_rows(side: str) -> List[Dict[str, Any]]:
     return [json.loads(line) for line in (DATA / (side + ".dns-log.jsonl")).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def attempt_lines(started: float, answers: Dict[str, float], timer_ms: int = 24, pointer: str = "20abc") -> str:
-    """The lines of Happy Eyeballs of one attempt of ``HOST`` as Firefox writes them, from ``started`` (epoch seconds): the call, the three questions, each answer at its offset (in seconds) and the end."""
+def attempt_lines(started: float, answers: Dict[str, float], timer_ms: int = 24, pointer: str = "20abc", https: Optional[float] = None, connected: Optional[float] = None) -> str:
+    """The lines of Happy Eyeballs of one attempt of ``HOST`` as Firefox writes them, from ``started`` (epoch seconds): the call, the three questions, each answer at its offset (in seconds) and the end.
+    ``https`` is the offset of the answer of the HTTPS record (``OnHTTPSRecord ... status=0``, the hints of the record) and ``connected`` that of the first connection result, as Firefox writes them."""
     def stamp(at: float) -> str:
         import datetime
         return datetime.datetime.fromtimestamp(at, tz=datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f") + " UTC"
@@ -46,13 +47,17 @@ def attempt_lines(started: float, answers: Dict[str, float], timer_ms: int = 24,
     for kind, offset in sorted(answers.items(), key=lambda item: item[1]):
         tag = "[Parent 1: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::On%sRecord: this=%s status 0 id=%d\n" % (kind, pointer, 1 if kind == "AAAA" else 2)
         out.append("%s - %s" % (stamp(started + offset), tag))
+    if https is not None:
+        out.append("%s - [Parent 1: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::OnHTTPSRecord %s status=0 id=0\n" % (stamp(started + https), pointer))
+    if connected is not None:
+        out.append("%s - [Parent 1: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::HandleConnectionResult %s addr=[2001:db8:651::65] family=[10] id=3 isUDP=1\n" % (stamp(started + connected), pointer))
     out.append(head + "HappyEyeballsConnectionAttempt dtor %s\n" % pointer)
     return "".join(out)
 
 
-def served(tmp_path: Path, started: float, answers: Dict[str, float], timer_ms: int = 24) -> List[Path]:
+def served(tmp_path: Path, started: float, answers: Dict[str, float], timer_ms: int = 24, **hint: float) -> List[Path]:
     path = tmp_path / "run.moz.log"
-    path.write_text(attempt_lines(started, answers, timer_ms), encoding="utf-8")
+    path.write_text(attempt_lines(started, answers, timer_ms, **hint), encoding="utf-8")
     return [path]
 
 
@@ -214,3 +219,70 @@ def test_a_run_behind_a_road_resolves_nothing_itself_and_is_not_observed():
     assert not matrix.observed_by_the_control(proxy.executor, proxy.road, proxy.workload)
     direct = next(c for c in matrix.cells_catalogue() if c.id == "direct-cli46")
     assert matrix.observed_by_the_control(direct.executor, direct.road, direct.workload)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the hint of the HTTPS record
+
+def hint_run(tmp_path: Path, name: str, started: float, answers: Dict[str, float], **hint: float) -> List[Path]:
+    folder = tmp_path / name
+    folder.mkdir()
+    return served(folder, started, answers, **hint)
+
+
+def test_a_connection_started_from_the_hint_of_the_https_record_is_a_third_source_and_is_not_judged_by_the_order_of_the_answers(tmp_path):
+    """Run 49763501227, Linux pair 2: ``OnHTTPSRecord status=0`` at +0.1 ms and ``HandleConnectionResult addr=[2001:db8:651::65] isUDP=1`` at +32 ms, with no ``OnARecord`` or ``OnAAAARecord`` before it, in the Firefox log of
+    ours (e4-sym) and of retail (``mozlog-retail-cli46_hint_network.http.happy_eyeballs_enabled_True``). The control said ``neither address answer reached Happy Eyeballs`` for both."""
+    started = 1_800_000_000.0
+    log = hint_run(tmp_path, "hint", started, {}, https=0.0001, connected=0.032)
+    lab = lab_log(started, "A", he.held_seconds())
+    assert he.control("ours", "A", [HOST], lab, log, happy_eyeballs=True) == []
+    assert he.control("retail", "A", [HOST], lab, log, happy_eyeballs=True) == []
+    assert he.sources([HOST], lab, log) == {HOST: he.HINT}
+
+
+def test_an_address_answer_before_the_connection_is_the_source_whatever_the_hint_says(tmp_path):
+    started = 1_800_000_000.0
+    lab = lab_log(started, "A", he.held_seconds())
+    log = hint_run(tmp_path, "aaaa", started, {"AAAA": 0.003}, https=0.0001, connected=0.032)
+    assert he.control("ours", "A", [HOST], lab, log, happy_eyeballs=True) == []
+    assert he.sources([HOST], lab, log) == {HOST: "AAAA"}
+    # the held answer first is red whether or not the hint is there to be had
+    late = hint_run(tmp_path, "held-first", started, {"A": 0.002, "AAAA": 0.060}, https=0.0001, connected=0.080)
+    assert any("the A answer reached Happy Eyeballs before the AAAA answer" in p for p in he.control("ours", "A", [HOST], lab, late, happy_eyeballs=True))
+
+
+def test_a_hint_that_failed_is_no_source_and_a_log_with_no_answer_at_all_is_still_red(tmp_path):
+    started = 1_800_000_000.0
+    lab = lab_log(started, "A", he.held_seconds())
+    log = hint_run(tmp_path, "failed", started, {}, connected=0.032)
+    problems = he.control("ours", "A", [HOST], lab, log, happy_eyeballs=True)
+    assert len(problems) == 1 and "neither address answer reached Happy Eyeballs" in problems[0]
+    assert he.sources([HOST], lab, log) == {HOST: None}
+
+
+def test_ours_and_retail_that_took_their_first_address_from_the_hint_are_the_same_as_each_other(tmp_path):
+    started = 1_800_000_000.0
+    cell = next(c for c in matrix.cells_catalogue() if c.id == "e4-sym")
+    ours = matrix.RunData({}, dns_log=lab_log(started, "A", he.held_seconds()), mozlog=hint_run(tmp_path, "ours", started, {}, https=0.0001, connected=0.032))
+    retail = matrix.RunData({}, dns_log=lab_log(started, "A", he.held_seconds()), mozlog=hint_run(tmp_path, "retail", started, {}, https=0.0001, connected=0.036))
+    problems, mine, theirs = matrix.he_control(cell, ours, retail)
+    assert problems == [] and mine["he.control"] == "ok" and theirs["he.control"] == "ok", problems
+
+
+def test_ours_from_the_hint_and_retail_from_the_aaaa_are_red_because_ours_is_not_the_same_as_retail(tmp_path):
+    started = 1_800_000_000.0
+    cell = next(c for c in matrix.cells_catalogue() if c.id == "e4-sym")
+    ours = matrix.RunData({}, dns_log=lab_log(started, "A", he.held_seconds()), mozlog=hint_run(tmp_path, "ours", started, {}, https=0.0001, connected=0.032))
+    retail = matrix.RunData({}, dns_log=lab_log(started, "A", he.held_seconds()), mozlog=hint_run(tmp_path, "retail", started, {"AAAA": 0.003}, https=0.0001, connected=0.032))
+    problems, mine, theirs = matrix.he_control(cell, ours, retail)
+    assert len(problems) == 1 and problems[0].startswith("he.control ours %s: " % HOST) and "from the HTTPS hint and retail's from the AAAA" in problems[0] and "not the same as retail" in problems[0], problems
+    assert mine["he.control"] == "red (1)" and theirs["he.control"] == "ok"
+    assert matrix.he_control_problems([matrix.CellResult("e4-sym", [], problems)]) == ["e4-sym: " + problems[0]], "it is a problem of the control: no finding about ours"
+
+
+def test_a_name_ours_asked_for_one_type_only_has_no_source_to_compare_with_retail_s(tmp_path):
+    """IPv6 off in the browser (e4-v6off): the A alone was asked, and its family is the difference ``tcp.<dest>`` reads."""
+    started = 1_800_000_000.0
+    only_a = [row for row in lab_log(started, "A", he.held_seconds()) if row["type"] == "A"]
+    assert he.sources([HOST], only_a, hint_run(tmp_path, "v6off", started, {"A": 0.003})) == {HOST: None}
+    assert he.same_source_as_retail([HOST], {HOST: None}, {HOST: he.HINT}) == []

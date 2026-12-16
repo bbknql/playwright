@@ -1859,13 +1859,20 @@ def he_control(cell: Cell, ours: RunData, family_run: Optional[RunData]) -> Tupl
         return problems, readings[0], readings[1]
     hosts = he_hosts(cell.workload)
     reference = cell.ref_family
-    sides = (("ours", ours, cell.road, cell.held, cell.prefs, readings[0]),
-             ("retail", family_run, reference.road if reference is not None else None, reference.held if reference is not None else heorder.HELD_A, reference.prefs if reference is not None else (), readings[1]))
-    for side, run, road, held, prefs, reading in sides:
+    sides = (("ours", ours, cell.road, cell.held, cell.prefs),
+             ("retail", family_run, reference.road if reference is not None else None, reference.held if reference is not None else heorder.HELD_A, reference.prefs if reference is not None else ()))
+    found_by_side: Dict[str, List[str]] = {}
+    sourced: Dict[str, Dict[str, Optional[str]]] = {}
+    for side, run, road, held, prefs in sides:
         if run is None or run.mozlog is None or road is not None or not hosts:
             continue
-        found = heorder.control(side, held, hosts, run.dns_log, run.mozlog, happy_eyeballs=heorder.happy_eyeballs_on(prefs))
-        reading["he.control"] = "ok" if not found else "red (%d)" % len(found)
+        attempts = heorder.read_files(run.mozlog) if run.mozlog else []
+        found_by_side[side] = heorder.control(side, held, hosts, run.dns_log, run.mozlog, attempts, happy_eyeballs=heorder.happy_eyeballs_on(prefs))
+        sourced[side] = heorder.sources(hosts, run.dns_log, run.mozlog, attempts)
+    if len(sourced) == 2:      # each browser was given the network the lab says; was it given the same facts: the source of the first address is the one of retail
+        found_by_side["ours"] += ["ours %s" % p for p in heorder.same_source_as_retail(hosts, sourced["ours"], sourced["retail"])]
+    for side, found in found_by_side.items():
+        (readings[0] if side == "ours" else readings[1])["he.control"] = "ok" if not found else "red (%d)" % len(found)
         problems += ["he.control %s" % p for p in found]
     return problems, readings[0], readings[1]
 

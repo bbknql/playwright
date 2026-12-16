@@ -12,6 +12,9 @@ The control reads two things of each run that resolved the names itself (a direc
 * the Firefox log (``MOZ_LOG`` ``nsHttp``): in the first Happy Eyeballs attempt of the name the answer of the OTHER type reached Happy Eyeballs before the held one (a held answer that never reached it before the
   attempt ended is the same fact), and when both reached it, more than the timer Happy Eyeballs set for its own wait apart.
 
+An attempt whose first connection started from the address hints of the HTTPS record (no address answer had reached Happy Eyeballs: ``connected_from_hint``) is a third source of the address, next to the A and the AAAA: the
+lab's ordering of the two answers decided nothing there, the attempt is not judged by the order, and ``same_source_as_retail`` is red when ours and retail did not take their first address from the same source.
+
 A run where either does not hold is red and the message prints the inputs: the call (the attempt's start), when each question reached the lab and when it was answered, and when each answer reached Happy Eyeballs.
 A log with no Happy Eyeballs line at all is a browser that does not run it (the part of the browser's log is then not applicable); no log file is a run that was not observed, and red.
 
@@ -74,13 +77,15 @@ def held_seconds() -> float:
 
 @dataclass
 class Attempt:
-    """One ``HappyEyeballsConnectionAttempt`` of the log: when it started (the call), the name, the timer it set first, when each answer reached it (type -> (time, ok)) and the family of its first connection."""
+    """One ``HappyEyeballsConnectionAttempt`` of the log: when it started (the call), the name, the timer it set first, when each answer reached it (type -> (time, ok); ``HTTPS`` is the record whose hints can start a
+    connection), when its first connection result came and the family of that connection."""
     pointer: str
     started: float
     host: Optional[str] = None
     timer_ms: Optional[int] = None
     answers: Dict[str, Tuple[float, bool]] = field(default_factory=dict)
     family: Optional[int] = None
+    connected: Optional[float] = None
 
 
 _TIME = re.compile(r"^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\.(\d{6}) UTC")
@@ -88,7 +93,7 @@ _CTOR = re.compile(r"HappyEyeballsConnectionAttempt ctor (\S+)")
 _DTOR = re.compile(r"HappyEyeballsConnectionAttempt dtor (\S+)")
 _SEND = re.compile(r"HappyEyeballsEvent::Tag::SendDnsQuery id=(\d+) hostname=(\S+)")
 _FLAGS = re.compile(r"HappyEyeballsConnectionAttempt::SetupDnsFlags \[this=(\S+) aType=(\d+)\]")
-_ANSWER = re.compile(r"HappyEyeballsConnectionAttempt::On(A|AAAA|HTTPS)Record:? (?:this=)?(\S+) status (\S+) id=(\d+)")
+_ANSWER = re.compile(r"HappyEyeballsConnectionAttempt::On(A|AAAA|HTTPS)Record:? (?:this=)?(\S+) status[ =](\S+) id=(\d+)")
 _TIMER = re.compile(r"HappyEyeballsConnectionAttempt::SetupTimer to (\d+)ms \[this=(\S+)\]")
 _RESULT = re.compile(r"HappyEyeballsConnectionAttempt::HandleConnectionResult (\S+) addr=\S+ family=\[(\d+)\]")
 
@@ -141,6 +146,7 @@ def read_attempts(lines: Iterable[str]) -> List[Attempt]:
         found = _RESULT.search(line)
         if found and found.group(1) in live:
             attempt = live[found.group(1)]
+            attempt.connected = attempt.connected if attempt.connected is not None else at
             attempt.family = attempt.family if attempt.family is not None else (6 if found.group(2) == "23" else 4 if found.group(2) == "2" else None)
             continue
         found = _DTOR.search(line)
@@ -202,6 +208,51 @@ def inputs_of(host: str, held: str, lab: Dict[str, Optional[Dict[str, Any]]], at
     return "; ".join(parts)
 
 
+HINT = "HTTPS hint"
+
+
+def connected_from_hint(attempt: Optional[Attempt]) -> bool:
+    """Whether the first connection of the attempt was started from the address hints of the HTTPS record (``ipv4hint``, ``ipv6hint``): the record answered ok, and no address answer (A, AAAA) had reached Happy Eyeballs
+    when the first connection result came. Firefox does the same in the retail build (run 49763501227, Linux pair 2, ``mozlog-retail-cli46_hint_network.http.happy_eyeballs_enabled_True.-main.7092``: ``OnHTTPSRecord status=0`` at
+    +0.1 ms, ``HandleConnectionResult addr=[2001:db8:651::65] isUDP=1`` at +32 ms, no ``OnARecord`` or ``OnAAAARecord`` before it)."""
+    if attempt is None or attempt.connected is None:
+        return False
+    https = attempt.answers.get("HTTPS")
+    if https is None or not https[1] or https[0] > attempt.connected:
+        return False
+    return not any(at <= attempt.connected for kind, (at, _ok) in attempt.answers.items() if kind in HELD_TYPES)
+
+
+def source_of(attempt: Optional[Attempt]) -> Optional[str]:
+    """Where the address of the first connection of the attempt came from, as far as the log says: ``HINT`` (``connected_from_hint``), else the type of the first address answer that reached Happy Eyeballs (``A`` or
+    ``AAAA``), else None (no attempt, or no answer reached it)."""
+    if attempt is None:
+        return None
+    if connected_from_hint(attempt):
+        return HINT
+    answered = sorted((at, kind) for kind, (at, ok) in attempt.answers.items() if kind in HELD_TYPES and ok)
+    return answered[0][1] if answered else None
+
+
+def sources(hosts: Sequence[str], dns_log: Sequence[Dict[str, Any]], mozlog: Optional[Sequence[Path]], attempts: Optional[Sequence[Attempt]] = None) -> Dict[str, Optional[str]]:
+    """``source_of`` the first attempt of each name of ``hosts`` in the log of a run (the attempts already read from the files, or read here). A name the browser asked the lab for one type only (IPv6 off in the browser)
+    has no two answers to take an address from: it has no source, the same as in ``control``, and the family it chose is the difference ``tcp.<dest>`` reads."""
+    found = list(attempts) if attempts is not None else read_files(mozlog or ())
+    both = {host: all(_first_record(dns_log, host, kind) is not None for kind in HELD_TYPES) for host in hosts}
+    return {host: source_of(next((a for a in found if a.host == host), None)) if both[host] else None for host in hosts}
+
+
+def same_source_as_retail(hosts: Sequence[str], ours: Dict[str, Optional[str]], retail: Dict[str, Optional[str]]) -> List[str]:
+    """The names for which Happy Eyeballs of ours took its first address from another source than retail's did (the hint of the HTTPS record against an answer, or the A against the AAAA): the two browsers were not
+    given the same facts, whatever each of them is judged to have been given. A name for which either side has no source is not compared here (``control`` says why)."""
+    out: List[str] = []
+    for host in hosts:
+        mine, theirs = ours.get(host), retail.get(host)
+        if mine is not None and theirs is not None and mine != theirs:
+            out.append("%s: Happy Eyeballs of ours took its first address from the %s and retail's from the %s: ours is not the same as retail" % (host, mine, theirs))
+    return out
+
+
 def control(side: str, held: str, hosts: Sequence[str], dns_log: Sequence[Dict[str, Any]], mozlog: Optional[Sequence[Path]],
             attempts: Optional[Sequence[Attempt]] = None, *, happy_eyeballs: bool) -> List[str]:
     """The problems of one run against the control of this module (empty: the run was given the network the lab says), for each name of ``hosts`` it visited. ``side`` names the run in the messages
@@ -238,6 +289,8 @@ def control(side: str, held: str, hosts: Sequence[str], dns_log: Sequence[Dict[s
         if attempt is None:
             problems.append("%s %s: Happy Eyeballs made no attempt for the name (%s)" % (side, host, inputs))
             continue
+        if connected_from_hint(attempt):
+            continue      # the first connection came from the hints of the HTTPS record, before any address answer: no answer was ordered by the lab, and ``same_source_as_retail`` reads that retail did the same
         first, behind = attempt.answers.get(other), attempt.answers.get(held)
         timer = (attempt.timer_ms if attempt.timer_ms is not None else resolution_delay_ms()) / 1000.0
         if behind is not None and (first is None or behind[0] <= first[0]):
