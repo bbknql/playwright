@@ -475,12 +475,26 @@
       "os": "linux"
     },
     {
+      "cell": "proxy-http-v4first",
+      "signature": "https_rr.h3hint ours=yes retail=no",
+      "why": "On Windows retail decides whether to ask for the HTTPS record of a name through the native resolver with IsWin11OrLater, which it reads from the host (netwerk/dns/nsHostResolver.cpp:171-177), and on the runner it does not ask for it: retail does not ask. Ours resolves through the DoH of the core and asks for it. Measured on Windows only: on Linux the same cell reads the same on both sides.",
+      "closes": "75: the seed declares the build of Windows where it is born and IsWin*OrLater derives from it",
+      "os": "windows"
+    },
+    {
       "cell": "proxy-http-v6first",
       "signature": "https_rr.h3hint ours=no retail=yes",
       "why": "Behind an HTTP or an HTTPS proxy every request of the browser is a CONNECT, and a channel that goes through a CONNECT does not ask for the HTTPS record of its name (netwerk/protocol/http/nsHttpChannel.cpp:8334-8344: `httpsRRAllowed` needs `!mConnectionInfo->UsingConnect()`) until the engine 75 asks it inside the tunnel: the lab's DNS sees the A and AAAA questions of the proxy for the name of the site and no HTTPS question, where retail run directly asks it. Declared on Linux; the retail of a Windows Server 2022 does not ask the question either (`IsWin11OrLater`, as for the SOCKS5 cells), so before the engine 75 the two sides agree there. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
       "closes": "75: the HTTPS record is asked inside the tunnel of a CONNECT behind an HTTP or an HTTPS proxy (part C)",
       "until_engine": 75,
       "os": "linux"
+    },
+    {
+      "cell": "proxy-http-v6first",
+      "signature": "https_rr.h3hint ours=yes retail=no",
+      "why": "On Windows retail decides whether to ask for the HTTPS record of a name through the native resolver with IsWin11OrLater, which it reads from the host (netwerk/dns/nsHostResolver.cpp:171-177), and on the runner it does not ask for it: retail does not ask. Ours resolves through the DoH of the core and asks for it. Measured on Windows only: on Linux the same cell reads the same on both sides.",
+      "closes": "75: the seed declares the build of Windows where it is born and IsWin*OrLater derives from it",
+      "os": "windows"
     },
     {
       "cell": "proxy-https-v4",
@@ -499,12 +513,26 @@
       "os": "linux"
     },
     {
+      "cell": "proxy-https-v4first",
+      "signature": "https_rr.h3hint ours=yes retail=no",
+      "why": "On Windows retail decides whether to ask for the HTTPS record of a name through the native resolver with IsWin11OrLater, which it reads from the host (netwerk/dns/nsHostResolver.cpp:171-177), and on the runner it does not ask for it: retail does not ask. Ours resolves through the DoH of the core and asks for it. Measured on Windows only: on Linux the same cell reads the same on both sides.",
+      "closes": "75: the seed declares the build of Windows where it is born and IsWin*OrLater derives from it",
+      "os": "windows"
+    },
+    {
       "cell": "proxy-https-v6first",
       "signature": "https_rr.h3hint ours=no retail=yes",
       "why": "Behind an HTTP or an HTTPS proxy every request of the browser is a CONNECT, and a channel that goes through a CONNECT does not ask for the HTTPS record of its name (netwerk/protocol/http/nsHttpChannel.cpp:8334-8344: `httpsRRAllowed` needs `!mConnectionInfo->UsingConnect()`) until the engine 75 asks it inside the tunnel: the lab's DNS sees the A and AAAA questions of the proxy for the name of the site and no HTTPS question, where retail run directly asks it. Declared on Linux; the retail of a Windows Server 2022 does not ask the question either (`IsWin11OrLater`, as for the SOCKS5 cells), so before the engine 75 the two sides agree there. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
       "closes": "75: the HTTPS record is asked inside the tunnel of a CONNECT behind an HTTP or an HTTPS proxy (part C)",
       "until_engine": 75,
       "os": "linux"
+    },
+    {
+      "cell": "proxy-https-v6first",
+      "signature": "https_rr.h3hint ours=yes retail=no",
+      "why": "On Windows retail decides whether to ask for the HTTPS record of a name through the native resolver with IsWin11OrLater, which it reads from the host (netwerk/dns/nsHostResolver.cpp:171-177), and on the runner it does not ask for it: retail does not ask. Ours resolves through the DoH of the core and asks for it. Measured on Windows only: on Linux the same cell reads the same on both sides.",
+      "closes": "75: the seed declares the build of Windows where it is born and IsWin*OrLater derives from it",
+      "os": "windows"
     },
     {
       "cell": "preconnect-http-proxy",
@@ -515,12 +543,26 @@
       "os": "linux"
     },
     {
+      "cell": "preconnect-http-proxy",
+      "signature": "https_rr.pre ours=yes retail=no",
+      "why": "On Windows retail decides whether to ask for the HTTPS record of a name through the native resolver with IsWin11OrLater, which it reads from the host (netwerk/dns/nsHostResolver.cpp:171-177), and on the runner it does not ask for it: retail does not ask. Ours resolves through the DoH of the core and asks for it. The same fact as https_rr.h3hint on the same road (proxy-http-v4first). Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the seed declares the build of Windows where it is born and IsWin*OrLater derives from it",
+      "os": "windows"
+    },
+    {
       "cell": "preconnect-https-proxy",
       "signature": "https_rr.pre ours=no retail=yes",
       "why": "Behind an HTTP or an HTTPS proxy every request of the browser is a CONNECT, and a channel that goes through a CONNECT does not ask for the HTTPS record of its name (netwerk/protocol/http/nsHttpChannel.cpp:8334-8344: `httpsRRAllowed` needs `!mConnectionInfo->UsingConnect()`) until the engine 75 asks it inside the tunnel: the lab's DNS sees the A and AAAA questions of the proxy for pre.test and no HTTPS question, where retail run directly asks it. Declared on Linux; the retail of a Windows Server 2022 does not ask the question either (`IsWin11OrLater`, as for the SOCKS5 cells), so before the engine 75 the two sides agree there. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
       "closes": "75: the HTTPS record is asked inside the tunnel of a CONNECT behind an HTTP or an HTTPS proxy (part C)",
       "until_engine": 75,
       "os": "linux"
+    },
+    {
+      "cell": "preconnect-https-proxy",
+      "signature": "https_rr.pre ours=yes retail=no",
+      "why": "On Windows retail decides whether to ask for the HTTPS record of a name through the native resolver with IsWin11OrLater, which it reads from the host (netwerk/dns/nsHostResolver.cpp:171-177), and on the runner it does not ask for it: retail does not ask. Ours resolves through the DoH of the core and asks for it. The same fact as https_rr.h3hint on the same road (proxy-https-v4first). Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the seed declares the build of Windows where it is born and IsWin*OrLater derives from it",
+      "os": "windows"
     },
     {
       "cell": "preconnect-http-proxy-plain",
@@ -531,12 +573,26 @@
       "os": "linux"
     },
     {
+      "cell": "preconnect-http-proxy-plain",
+      "signature": "https_rr.pre ours=yes retail=no",
+      "why": "On Windows retail decides whether to ask for the HTTPS record of a name through the native resolver with IsWin11OrLater, which it reads from the host (netwerk/dns/nsHostResolver.cpp:171-177), and on the runner it does not ask for it: retail does not ask. Ours resolves through the DoH of the core and asks for it. For an http address the question comes from the DNS prefetch of the channel (MaybeStartDNSPrefetch in netwerk/protocol/http/nsHttpChannel.cpp), which the core turns on behind a proxy (oss-invisible/core#407). Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the seed declares the build of Windows where it is born and IsWin*OrLater derives from it",
+      "os": "windows"
+    },
+    {
       "cell": "preconnect-https-proxy-plain",
       "signature": "https_rr.pre ours=no retail=yes",
       "why": "Behind an HTTP or an HTTPS proxy every request of the browser is a CONNECT, and a channel that goes through a CONNECT does not ask for the HTTPS record of its name (netwerk/protocol/http/nsHttpChannel.cpp:8334-8344: `httpsRRAllowed` needs `!mConnectionInfo->UsingConnect()`) until the engine 75 asks it inside the tunnel: the lab's DNS sees the A and AAAA questions of the proxy for pre.test served over http and no HTTPS question, where retail run directly asks it. Declared on Linux; the retail of a Windows Server 2022 does not ask the question either (`IsWin11OrLater`, as for the SOCKS5 cells), so before the engine 75 the two sides agree there. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
       "closes": "75: the HTTPS record is asked inside the tunnel of a CONNECT behind an HTTP or an HTTPS proxy (part C)",
       "until_engine": 75,
       "os": "linux"
+    },
+    {
+      "cell": "preconnect-https-proxy-plain",
+      "signature": "https_rr.pre ours=yes retail=no",
+      "why": "On Windows retail decides whether to ask for the HTTPS record of a name through the native resolver with IsWin11OrLater, which it reads from the host (netwerk/dns/nsHostResolver.cpp:171-177), and on the runner it does not ask for it: retail does not ask. Ours resolves through the DoH of the core and asks for it. For an http address the question comes from the DNS prefetch of the channel (MaybeStartDNSPrefetch in netwerk/protocol/http/nsHttpChannel.cpp), which the core turns on behind a proxy (oss-invisible/core#407). Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
+      "closes": "75: the seed declares the build of Windows where it is born and IsWin*OrLater derives from it",
+      "os": "windows"
     },
     {
       "cell": "e2-plain-http-connect-refused",

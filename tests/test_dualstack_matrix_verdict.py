@@ -1423,6 +1423,7 @@ def test_an_entry_that_adds_drops_or_changes_its_os_against_main_is_a_new_entry_
 
 
 HTTPS_QUESTION_PROXY_CELLS = tuple("proxy-%s-%s" % (kind, policy) for kind in ("http", "https") for policy in ("v4", "v4first", "v6first"))
+HTTPS_QUESTION_PROXY_CELLS_ON_WINDOWS = ("proxy-http-v4first", "proxy-http-v6first", "proxy-https-v4first", "proxy-https-v6first")      # the cells that run on Windows (proxy-http-v4, proxy-http-v6 and the https ones need the NAT44 home or the IPv6-only network, which the one adapter of Windows lacks)
 PRE_HTTPS_QUESTION_PROXY_CELLS = ("preconnect-http-proxy", "preconnect-https-proxy", "preconnect-http-proxy-plain", "preconnect-https-proxy-plain")
 
 
@@ -1436,7 +1437,9 @@ def test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_wr
         | {("preconnect-socks5-proxy-plain", "https_rr.pre ours=yes retail=no", "windows")}      # Windows retail (Server 2022) does not ask the HTTPS question, ours does (the DNS prefetch of the channel is on behind a proxy): the same fact as the cell without -plain
         | {("direct-cli46", "webrtc.ports ours=consecutive retail=apart", "linux"), ("e1-permission", "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True", "linux")}
         | {(c, m.difference_of("https_rr.h3hint", "no", "yes").signature, "linux") for c in HTTPS_QUESTION_PROXY_CELLS}      # behind an HTTP or an HTTPS proxy ours asks no HTTPS question until the engine 75 (the entries have until_engine 75)
-        | {(c, m.difference_of("https_rr.pre", "no", "yes").signature, "linux") for c in PRE_HTTPS_QUESTION_PROXY_CELLS})
+        | {(c, m.difference_of("https_rr.pre", "no", "yes").signature, "linux") for c in PRE_HTTPS_QUESTION_PROXY_CELLS}
+        | {(c, m.difference_of("https_rr.h3hint", "yes", "no").signature, "windows") for c in HTTPS_QUESTION_PROXY_CELLS_ON_WINDOWS}      # from the engine 75 ours asks the question there, as behind SOCKS5; the retail of Windows Server 2022 does not
+        | {(c, m.difference_of("https_rr.pre", "yes", "no").signature, "windows") for c in PRE_HTTPS_QUESTION_PROXY_CELLS})
     for e in named:
         assert m.perimeter(m.cell_by_id(e["cell"]), e["os"]).runs, e
         until_75 = e.get("until_engine") == 75 and e["os"] == "linux"
