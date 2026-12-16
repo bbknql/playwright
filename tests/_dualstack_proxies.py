@@ -4,7 +4,9 @@
 
 ``FILE`` (``--config``) is a JSON list with one object per proxy: ``name``, ``type`` (``http`` | ``https`` | ``socks5`` | ``socks4``), ``host`` and ``port`` to listen on (port 0: an
 ephemeral one), and optionally ``policy`` (default ``v6first``), ``udp`` (SOCKS5 only, default ``both``), ``user`` and ``password`` (HTTP Basic, SOCKS5 RFC 1929), ``cert`` and ``key``
-(PEM paths, required by ``https``), ``h2`` (``https`` only: offer HTTP/2 by ALPN and accept CONNECT inside a stream). The server prints one JSON line with the ports it got (``{"ports": {name: {"host": ..., "port": ...}}}``), then ``READY`` alone on a line once every
+(PEM paths, required by ``https``), ``h2`` (``https`` only: offer HTTP/2 by ALPN and accept CONNECT inside a stream), ``connect_ports`` (``http`` and ``https`` only: the list of destination ports the proxy accepts in a CONNECT,
+HTTP/1.1 or h2; absent or null: every port. A CONNECT to another port gets 403 and the outcome ``connect_port_not_allowed``; an absolute-form request is not limited by it. Its source is the default rule of Squid,
+``http_access deny CONNECT !SSL_ports``, which many real proxies keep: the CONNECT is served to 443 only, and refused to 80. A SOCKS proxy has no such rule and a config that gives it the key is refused). The server prints one JSON line with the ports it got (``{"ports": {name: {"host": ..., "port": ...}}}``), then ``READY`` alone on a line once every
 socket listens. SIGTERM, SIGINT and CTRL_BREAK close everything: the listeners, the connections, the UDP relays and every thread (the exit code is 1 if a thread outlived the close).
 
 THE EXIT POLICY (``policy``): which family the proxy uses towards the sites.
@@ -36,7 +38,7 @@ brackets, RFC 3986; the proxy never corrects it), ``no_address`` (502: a name th
 
 THE RECORD (``--log``, one JSON object per line, flushed at every request): ``proxy``, ``type``, ``policy``, ``udp`` (SOCKS5, else null), ``command`` (``CONNECT``, a method such as ``GET``,
 ``UDP_ASSOCIATE``, ``UDP``, ``AUTH``, ``BIND``...), ``target_kind`` (``name`` | ``lit4`` | ``lit6``), ``target`` (the name, or a literal that is in the lab), ``port``, ``atyp`` (SOCKS5), ``family``
-(the family used towards the site, 4, 6 or null), ``outcome`` (``ok``, ``family_not_allowed``, ``no_address``, ``connect_failed``, ``refused_outside_lab``, ``auth_failed``, ...). A datagram
+(the family used towards the site, 4, 6 or null), ``outcome`` (``ok``, ``family_not_allowed``, ``no_address``, ``connect_failed``, ``refused_outside_lab``, ``connect_port_not_allowed``, ``auth_failed``, ...). A datagram
 adds ``direction`` (``out`` towards the site, ``in`` back to the client) and ``size``; an HTTP request adds ``form`` (``connect``, ``absolute`` or ``h2``).
 
 Reusable by the pieces that follow: :class:`Proxy` (one proxy: ``start``, ``stop``, ``port``), :class:`ProxyConfig`, :class:`DnsResolver`, and the pure helpers ``preference``,
@@ -91,6 +93,7 @@ FAMILY_NOT_ALLOWED = "family_not_allowed"
 NO_ADDRESS = "no_address"
 CONNECT_FAILED = "connect_failed"
 OUTSIDE_LAB = "refused_outside_lab"
+PORT_NOT_ALLOWED = "connect_port_not_allowed"
 AUTH_FAILED = "auth_failed"
 NO_METHOD = "no_method"
 BAD_REQUEST = "bad_request"
@@ -213,6 +216,7 @@ class ProxyConfig:
     cert: Optional[str] = None
     key: Optional[str] = None
     h2: bool = False
+    connect_ports: Optional[Tuple[int, ...]] = None
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -227,19 +231,28 @@ class ProxyConfig:
             raise ValueError("proxy %r: an https proxy needs cert and key" % self.name)
         if self.h2 and self.kind != HTTPS:
             raise ValueError("proxy %r: h2 is an option of an https proxy, not of %s" % (self.name, self.kind))
+        if self.connect_ports is not None:
+            if self.kind not in (HTTP, HTTPS):
+                raise ValueError("proxy %r: connect_ports is an option of an http or https proxy, not of %s" % (self.name, self.kind))
+            if not all(isinstance(p, int) and not isinstance(p, bool) and 0 < p < 65536 for p in self.connect_ports):
+                raise ValueError("proxy %r: connect_ports must be port numbers (1-65535), got %r" % (self.name, list(self.connect_ports)))
         if (self.user is None) != (self.password is None):
             raise ValueError("proxy %r: user and password go together" % self.name)
 
     @classmethod
     def from_dict(cls, raw: Dict[str, Any]) -> "ProxyConfig":
-        known = {"name", "type", "host", "port", "policy", "udp", "user", "password", "cert", "key", "h2"}
+        known = {"name", "type", "host", "port", "policy", "udp", "user", "password", "cert", "key", "h2", "connect_ports"}
         extra = sorted(set(raw) - known)
         if extra:
             raise ValueError("proxy %r: unknown keys %s (known: %s)" % (raw.get("name"), ", ".join(extra), ", ".join(sorted(known))))
         if "host" not in raw or "type" not in raw:
             raise ValueError("proxy %r: host and type are required" % raw.get("name"))
+        ports = raw.get("connect_ports")
+        if ports is not None and not isinstance(ports, (list, tuple)):
+            raise ValueError("proxy %r: connect_ports must be a list of ports or null, got %r" % (raw.get("name"), ports))
         return cls(name=str(raw.get("name", "")), kind=raw["type"], host=raw["host"], port=int(raw.get("port", 0)), policy=raw.get("policy", V6FIRST),
-                   udp=raw.get("udp", UDP_BOTH), user=raw.get("user"), password=raw.get("password"), cert=raw.get("cert"), key=raw.get("key"), h2=bool(raw.get("h2", False)))
+                   udp=raw.get("udp", UDP_BOTH), user=raw.get("user"), password=raw.get("password"), cert=raw.get("cert"), key=raw.get("key"), h2=bool(raw.get("h2", False)),
+                   connect_ports=None if ports is None else tuple(ports))
 
 
 def load_configs(path: Path) -> List[ProxyConfig]:
@@ -739,6 +752,17 @@ class Proxy:
             extra["error"] = dial.detail
         self._record(command, dial.outcome, kind=dial.kind, target=dial.target, port=port, atyp=atyp, family=dial.family, **extra)
 
+    def _connect_port_refused(self, command: str, host: str, port: int, **extra: Any) -> bool:
+        """True (and the refusal recorded, with the address only when it is in the lab) when this proxy limits the ports of a CONNECT and ``port`` is not one of them."""
+        if self.config.connect_ports is None or port in self.config.connect_ports:
+            return False
+        literal = address_of(host)
+        hidden = literal is not None and not self._inside(host)
+        if hidden and "authority" in extra:
+            extra["authority"] = None
+        self._record(command, PORT_NOT_ALLOWED, kind=kind_of(literal[0]) if literal else KIND_NAME, target=None if hidden else host, port=port, status=403, **extra)
+        return True
+
     # ---- one connection --------------------------------------------------------------------------------------------------------------------------
     def _serve(self, conn: socket.socket) -> None:
         self._track(conn)
@@ -855,6 +879,9 @@ class Proxy:
                 self._status(conn, 400, "Bad Request")
                 raise ProtocolError("a request target that is neither CONNECT host:port nor an absolute http URL")
             host, port, form = split.hostname, split.port or 80, "absolute"
+        if method == "CONNECT" and self._connect_port_refused(method, host, port, form=form):       # Squid checks the port before the credentials
+            self._status(conn, 403, "Forbidden")
+            return
         if self.config.user is not None:
             expected = "Basic " + b64encode(("%s:%s" % (self.config.user, self.config.password)).encode("utf-8")).decode("ascii")
             if by_name.get("proxy-authorization") != expected:
@@ -1056,13 +1083,16 @@ class Proxy:
             self._record(method or "?", BAD_REQUEST, form="h2", authority=authority, status=405)
             refuse(405)
             return
+        parsed = parse_authority(authority or "")
+        if parsed is not None and self._connect_port_refused("CONNECT", parsed[0], parsed[1], form="h2", authority=authority):        # before the credentials, as in HTTP/1.1
+            refuse(403)
+            return
         if self.config.user is not None:
             expected = "Basic " + b64encode(("%s:%s" % (self.config.user, self.config.password)).encode("utf-8")).decode("ascii")
             if first.get("proxy-authorization") != expected:
                 self._record("CONNECT", AUTH_FAILED, form="h2", authority=authority, status=407)
                 conn.send_headers(stream_id, [(":status", "407"), ("proxy-authenticate", 'Basic realm="lab"')], end_stream=True)
                 return
-        parsed = parse_authority(authority or "")
         if parsed is None:
             self._record("CONNECT", BAD_AUTHORITY, form="h2", authority=authority, status=400)
             refuse(400)
