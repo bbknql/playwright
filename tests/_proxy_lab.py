@@ -715,7 +715,7 @@ def _retail_driver(lab: Lab, native: bool = False) -> Iterator[Tuple[Any, Callab
     It starts on a profile that already trusts the CA of the lab (``Lab.trust_model``), never on one that imports the CA after the start: with DoH the browser connects to the FakeDoh at start, and an import made
     meanwhile can lose against the trust cache (see ``cells.CellRetailSession``), which leaves the CA refused for the whole session."""
     prefs = dict(RETAIL_PREFS) if native else dict(RETAIL_PREFS, **{"network.trr.mode": 3}, **lab.provider_prefs())
-    with cells.CellRetailSession(retail.retail_executable(), prefs, {}, trust_model=lab.trust_model()) as session:
+    with cells.CellRetailSession(retail.retail_executable(), prefs, {}, trust_model=lab.trust_model(), marionette_recommended=True) as session:
         driver = retail.RetailDriver(session)
 
         def pause() -> None:

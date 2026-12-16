@@ -100,13 +100,80 @@ MEDIA_PREFS = {"media.navigator.permission.disabled": True, "media.navigator.per
 #: built-in one, so with the default no browser would ever reach HTTP/3 here and the server would never see a QUIC handshake. A user whose site has a certificate of a built-in root has HTTP/3.
 HTTP3_PREFS = {"network.http.http3.disable_when_third_party_roots_found": False}
 
-#: The prefs of the RETAIL profile only, put back to the value a user's Firefox has. Marionette sets its recommended prefs on the default branch (remote/shared/RecommendedPreferences.sys.mjs), among them
-#: ``network.captive-portal-service.enabled`` false (:372) and ``network.connectivity-service.enabled`` false (:375): a Firefox that is not driven by Marionette has both ON, so the retail side would not ask what
-#: a user's Firefox asks, and with ``DNS_HTTPS`` of the connectivity service never checked it would not decide the way a user's Firefox decides (netwerk/protocol/http/nsHttpChannel.cpp:1062-1069,
-#: ``canUseHTTPSRRonNetwork``: with that check NOT_AVAILABLE and Happy Eyeballs off the browser does not ask the HTTPS record of a site, and with it OK it asks it; the first visit to ``h3hint.test`` is HTTP/3 or HTTP/2 by it). The
-#: values are the defaults of Firefox 159: connectivity service true (modules/libpref/init/all.js:3261), captive portal service true for the desktop browser (browser/app/profile/firefox.js:1492; all.js:3259 says false for
-#: the apps that have no such line). A pref of the user branch (``user.js``) shadows the one Marionette sets on the default branch. Ours is not driven by Marionette and keeps its own defaults.
+#: For a session that keeps Marionette's recommended prefs (``marionette_recommended`` True: the oracle lab's twins, not the dual-stack lab): the prefs put back to the value a user's Firefox has. Marionette sets
+#: its recommended prefs on the default branch, among them ``network.captive-portal-service.enabled`` false (RecommendedPreferences.sys.mjs:372) and ``network.connectivity-service.enabled`` false (:375): a Firefox that
+#: is not driven by Marionette has both ON (modules/libpref/init/all.js:3261; browser/app/profile/firefox.js:1492), and the connectivity check decides whether a channel asks the HTTPS record of its origin
+#: (netwerk/protocol/http/nsHttpChannel.cpp:1062-1069). A pref of the user branch shadows the one Marionette sets.
 RETAIL_RESTORED_PREFS = {"network.captive-portal-service.enabled": True, "network.connectivity-service.enabled": True}
+#: The retail browser of the lab is launched with ``remote.prefs.recommended`` false (``LAB_RETAIL_PREFS``): Marionette then applies none of its recommended prefs
+#: (``RecommendedPreferences.applyPreferences``, remote/shared/RecommendedPreferences.sys.mjs:528), which would otherwise change many defaults of a user's Firefox on the default branch (the connectivity and
+#: captive portal services off, Safe Browsing, telemetry, Normandy, the update of search and of add-ons, ``dom.disable_open_during_load``...). What is left in the profile is the state the core declares for ours
+#: (``LAB_DECLARED_STATE``, read from the core, never typed here) and ``LAB_RETAIL_DIFFERENCES``: every pref the retail profile holds that a Firefox of a user does not, with the reason; a test reads the profile of the
+#: running browser against the two (``retail_profile_problems``, in the control of the matrix).
+#: The declared state is the one the core writes into the profile of ours before the window exists: the first-run pages and the default-browser check off, the launch-on-login decision taken, the terms of use
+#: accepted (``browser.preonboarding.enabled`` false, ``termsofuse.accepted*``), and the updater off. The newtab is not declared by the core (``browser.newtab.preload`` stays the default unless the caller asks), so the
+#: retail profile holds nothing of it.
+LAB_DECLARED_STATE = ("app.update.auto", "browser.aboutwelcome.enabled", "browser.preonboarding.enabled", "browser.shell.checkDefaultBrowser", "browser.startup.upgradeDialog.enabled",
+                      "browser.startup.windowsLaunchOnLogin.alreadyApplied", "startup.homepage_welcome_url", "termsofuse.acceptedDate", "termsofuse.acceptedVersion")
+#: The prefs of the retail profile of the lab that no user's Firefox has, each with why it is there and what a page can read of it (nothing: none of them is read by a page).
+LAB_RETAIL_DIFFERENCES = {
+    "remote.prefs.recommended": "false: it is what keeps Marionette from changing the defaults of the browser; the pref is read by the remote agent alone, no page API reads it",
+    "marionette.port": "0: Marionette listens on a free port that it writes to MarionetteActivePort, so that several labs run on one machine; the pref is read by Marionette alone",
+    "layout.css.devPixelsPerPx": "the scale of the display of the case (1.0): ours declares its screen, and the retail browser must not take the scale of the machine that runs the lab (a page reads it as devicePixelRatio, and ours reads the same)",
+}
+
+
+#: What a user's Firefox 159 has on the default branch of the two prefs that Marionette's recommended prefs turn off (RecommendedPreferences.sys.mjs:372 and :375): connectivity service true (modules/libpref/init/all.js:3261),
+#: captive portal service true for the desktop browser (browser/app/profile/firefox.js:1492). The connectivity check decides whether a channel asks the HTTPS record of its origin (netwerk/protocol/http/nsHttpChannel.cpp:1062-1069).
+#: The profile of the lab reads them from the running browser: a browser on which the recommended prefs were applied has both false.
+LAB_RETAIL_DEFAULTS = {"network.captive-portal-service.enabled": True, "network.connectivity-service.enabled": True}
+#: Chrome script of the control of the profile (``arguments[0]``: the names to read): for each name its value on the branch the browser reads (None where the pref does not exist) and whether the user branch holds it, and
+#: whether Marionette applied its recommended prefs (the pref it sets for that, RecommendedPreferences.sys.mjs:395).
+PROFILE_PROBE_JS = """
+const prefs = Services.prefs, out = {values: {}, user: {}, applied: prefs.getBoolPref("remote.prefs.recommended.applied", false)};
+for (const name of arguments[0]) {
+  const type = prefs.getPrefType(name);
+  out.values[name] = type == prefs.PREF_STRING ? prefs.getStringPref(name) : type == prefs.PREF_INT ? prefs.getIntPref(name) : type == prefs.PREF_BOOL ? prefs.getBoolPref(name) : null;
+  out.user[name] = prefs.prefHasUserValue(name);
+}
+return JSON.stringify(out);
+"""
+
+
+#: The prefs of the profile whose value Marionette rewrites once it listens (``marionette.port`` 0 asks for a free port; the pref then holds the one it got).
+MARIONETTE_WRITES = ("marionette.port",)
+
+
+def retail_profile_problems(report: Dict[str, Any], prefs: Dict[str, Any]) -> List[str]:
+    """What is wrong with the profile of the running retail browser (``report`` is what ``PROFILE_PROBE_JS`` read) against what its ``user.js`` was given (``prefs``) and ``LAB_RETAIL_DEFAULTS``: Marionette applied its
+    recommended prefs, a pref of ``user.js`` is not in effect on the user branch with its value, or a default of a user's Firefox is not the one it has."""
+    found: List[str] = []
+    if report.get("applied"):
+        found.append("Marionette applied its recommended prefs (remote.prefs.recommended.applied is true): the browser is not the one a user runs")
+    for name, value in sorted(prefs.items()):
+        if name in MARIONETTE_WRITES:      # Marionette writes the port it listens on into the pref (0 in ``user.js`` asks for a free one): only that the user branch holds it is read
+            if not report["user"].get(name):
+                found.append("%s is not on the user branch" % name)
+        elif report["values"].get(name) != value or not report["user"].get(name):
+            found.append("%s is %r (user branch: %s), not the %r of the profile" % (name, report["values"].get(name), report["user"].get(name), value))
+    for name, value in sorted(LAB_RETAIL_DEFAULTS.items()):
+        if name not in prefs and report["values"].get(name) != value:
+            found.append("%s is %r, not the %r a user's Firefox has" % (name, report["values"].get(name), value))
+    return found
+
+
+def lab_declared_state() -> Dict[str, Any]:
+    """The values of ``LAB_DECLARED_STATE`` as the core declares them for ours (``invisible_core.prefs._BASELINE``): a name the core no longer declares is a ``KeyError``, never a default made up here."""
+    from invisible_core.prefs import _BASELINE
+
+    return {name: _BASELINE[name] for name in LAB_DECLARED_STATE}
+
+
+def lab_retail_prefs(dpr: float) -> Dict[str, Any]:
+    """The whole ``user.js`` of the retail profile of the lab before the prefs of the case: the declared state and ``LAB_RETAIL_DIFFERENCES``."""
+    prefs = lab_declared_state()
+    prefs.update({"remote.prefs.recommended": False, "marionette.port": 0, "layout.css.devPixelsPerPx": str(dpr)})
+    return prefs
 
 #: The environment variables of the core's process that a case puts in (names from the core, ``REQUESTS_CA_BUNDLE`` is the one of ``requests``).
 CA_BUNDLE_VARIABLE = "REQUESTS_CA_BUNDLE"
@@ -274,12 +341,8 @@ def effective_prefs(case: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def side_prefs(side: str, case: Dict[str, Any]) -> Dict[str, Any]:
-    """The prefs set on ``side`` beyond the defaults of the retail build: ``effective_prefs`` for both, and for the retail one also ``RETAIL_RESTORED_PREFS`` (what Marionette's recommended prefs changed, put back; a pref of the case wins)."""
-    prefs = dict(effective_prefs(case))
-    if side == "retail":
-        for name, value in RETAIL_RESTORED_PREFS.items():
-            prefs.setdefault(name, value)
-    return dict(sorted(prefs.items()))
+    """The prefs set on ``side`` beyond the defaults of the retail build: ``effective_prefs``, the same for both. What the retail profile holds besides them is ``lab_retail_prefs`` (the declared state and the named differences)."""
+    return dict(effective_prefs(case))
 
 
 def cell_environment(case: Dict[str, Any], side: str, base: Optional[Dict[str, str]] = None) -> Dict[str, str]:
@@ -543,7 +606,7 @@ class CellRetailSession(retail.RetailSession):
     cache for the whole session. ``trust_model`` is the directory ``prepare_trust_model`` made: its files are in the profile before the process starts, as for a user who installed the root earlier. Not both."""
 
     def __init__(self, executable: str, prefs: Dict[str, Any], capabilities: Dict[str, Any], trusted_ca: Optional[str] = None, trust_model: Optional[Path] = None,
-                 profile_model: Optional[Path] = None, environment: Optional[Dict[str, str]] = None) -> None:
+                 profile_model: Optional[Path] = None, environment: Optional[Dict[str, str]] = None, marionette_recommended: bool = False) -> None:
         if trusted_ca and trust_model is not None:
             raise ValueError("a retail session trusts the lab CA by trusted_ca (imported after the start) or by trust_model (in the profile before it), not both")
         super().__init__(executable, 1.0)
@@ -551,11 +614,17 @@ class CellRetailSession(retail.RetailSession):
         #: ``profile_model``: a profile that has run before (``prepare_nimbus_model``), copied into the new profile before anything else (``_dualstack_nimbus.copy_profile_model``). ``environment``: variables added to the
         #: environment of the browser (the override of the server of Remote Settings).
         self.profile_model, self.environment = profile_model, dict(environment or {})
+        #: ``marionette_recommended`` False (the default: the retail browser of the dual-stack lab) launches with ``remote.prefs.recommended`` false and the profile of ``lab_retail_prefs``. True is the launch of
+        #: the chrome-scope twins (``retail.PROFILE_PREFS``, with the recommended prefs of Marionette applied), for the one lab that still is that (``_proxy_lab``).
+        self.marionette_recommended = marionette_recommended
 
     def profile_prefs(self) -> Dict[str, Any]:
-        """The preferences the ``user.js`` of this session holds: those of the first-run pages and the updater, the scale, and the prefs of the case."""
-        prefs = dict(retail.PROFILE_PREFS)
-        prefs["layout.css.devPixelsPerPx"] = str(self.dpr)
+        """The preferences the ``user.js`` of this session holds, and the prefs of the case on top."""
+        if self.marionette_recommended:
+            prefs = dict(retail.PROFILE_PREFS)
+            prefs["layout.css.devPixelsPerPx"] = str(self.dpr)
+        else:
+            prefs = lab_retail_prefs(self.dpr)
         prefs.update(self.prefs)
         return prefs
 
@@ -577,6 +646,10 @@ class CellRetailSession(retail.RetailSession):
             port = webfont_probe.marionette_active_port(Path(self._profile), timeout=120)
             self._marionette = webfont_probe._Marionette(port)
             self._marionette.call("WebDriver:NewSession", {"capabilities": {"alwaysMatch": self.capabilities}})
+            if not self.marionette_recommended:
+                problems = self.profile_problems()
+                if problems:
+                    raise RuntimeError("the retail profile of the lab is not the one it was given, no finding about ours: " + "; ".join(problems))
             if self.trusted_ca:
                 self.trust_roots(self.trusted_ca)
         except BaseException:
@@ -584,6 +657,13 @@ class CellRetailSession(retail.RetailSession):
             raise
         return self
 
+
+    def profile_problems(self) -> List[str]:
+        """``retail_profile_problems`` of the running browser: its profile read from chrome, against what this session gave it."""
+        prefs = self.profile_prefs()
+        names = sorted(set(prefs) | set(LAB_RETAIL_DEFAULTS))
+        report = json.loads(self.call("chrome", "WebDriver:ExecuteScript", {"script": PROFILE_PROBE_JS, "args": [names]})["value"])
+        return retail_profile_problems(report, prefs)
 
     def trust_roots(self, bundle: str) -> None:
         """Imports each certificate of the PEM file ``bundle`` as a trusted root of the profile (trust ``C,,``), from chrome scope, before the first visit: the browser of a user who installed a root."""
@@ -626,7 +706,7 @@ def prepare_nimbus_model(executable: str, server_url: str, model: Path, prefs: O
         raise ValueError("prepare_nimbus_model needs the URL of the server of Remote Settings")
     wanted = dict(prefs or {})
     wanted[nimbus.SERVER_PREF] = server_url
-    session = CellRetailSession(executable, {**RETAIL_RESTORED_PREFS, **wanted}, {}, environment={nimbus.SERVER_OVERRIDE_VARIABLE: "1"})
+    session = CellRetailSession(executable, wanted, {}, environment={nimbus.SERVER_OVERRIDE_VARIABLE: "1"})
     model = Path(model)
     with session:
         def updated() -> bool:

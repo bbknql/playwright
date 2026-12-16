@@ -218,7 +218,7 @@ def test_the_model_is_made_after_the_update_ended_and_the_browser_was_ended(tmp_
     assert session.looks == 3, "it looked until the pref was set, and no longer"
     assert session.events == ["started", "quit", "closed"]
     assert session.prefs[nimbus.SERVER_PREF] == SERVER and session.environment == {nimbus.SERVER_OVERRIDE_VARIABLE: "1"}
-    assert session.prefs["network.captive-portal-service.enabled"] is True      # what a user's Firefox has (``RETAIL_RESTORED_PREFS``)
+    assert "network.captive-portal-service.enabled" not in session.prefs and session.profile_prefs()["remote.prefs.recommended"] is False      # the defaults of a user's Firefox, as Marionette applies none of its own
     model = tmp_path / "model"
     assert (model / nimbus.STORE_FILE).is_file() and not any(p.name in nimbus.PROFILE_RUNTIME_FILES for p in model.rglob("*"))
     text = (model / "prefs.js").read_text(encoding="utf-8")

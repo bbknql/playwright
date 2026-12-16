@@ -820,6 +820,10 @@ def test_the_retail_session_given_a_trust_model_has_its_files_in_the_profile_bef
 
         def call(self, command: str, params: Dict[str, Any]) -> Dict[str, Any]:
             seen["calls"].append((command, params.get("script")))
+            if params.get("script") == cells.PROFILE_PROBE_JS:      # the control of the profile: the browser that has the prefs of its user.js and the defaults of a user's Firefox
+                names = params["args"][0]
+                live = dict(cells.LAB_RETAIL_DEFAULTS, **seen["user_js"])
+                return {"value": json.dumps({"applied": False, "values": {n: live.get(n) for n in names}, "user": {n: n in seen["user_js"] for n in names}})}
             return {"value": "{}"}
 
     class Session(cells.CellRetailSession):
@@ -831,7 +835,9 @@ def test_the_retail_session_given_a_trust_model_has_its_files_in_the_profile_bef
     monkeypatch.setattr(cells, "subprocess", type("Subprocess", (), {"Popen": staticmethod(popen), "DEVNULL": -3}))
     monkeypatch.setattr(webfont_probe, "marionette_active_port", lambda profile, timeout: 4242)
     monkeypatch.setattr(webfont_probe, "_Marionette", Marionette)
-    with Session("firefox", {"network.trr.mode": 3}, cells.RETAIL_CAPABILITIES, trust_model=model):
+    session = Session("firefox", {"network.trr.mode": 3}, cells.RETAIL_CAPABILITIES, trust_model=model)
+    seen["user_js"] = session.profile_prefs()
+    with session:
         pass
     assert seen["at_start"]["cert9.db"] == b"model cert9.db" and seen["at_start"]["key4.db"] == b"model key4.db", "the files of the model were not in the profile when the process started"
     assert sorted(seen["at_start"]) == sorted(["user.js"] + list(cells.TRUST_DATABASE_FILES)), "the profile has the prefs and the files of the model and nothing else"
@@ -1272,28 +1278,122 @@ def test_the_case_carries_the_log_of_the_sites():
         parsed(site_log=3)
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------- the connectivity service of the retail side
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the profile of the retail side
 
 CONNECTIVITY_PREF, CAPTIVE_PREF = "network.connectivity-service.enabled", "network.captive-portal-service.enabled"
 
 
-def test_the_retail_profile_has_the_connectivity_and_captive_portal_services_on_as_a_user_firefox_has_them():
-    """Marionette's recommended prefs turn both off (remote/shared/RecommendedPreferences.sys.mjs:372 and :375); the defaults of Firefox 159 are connectivity-service true (modules/libpref/init/all.js:3261) and
-    captive-portal-service true for the desktop browser (browser/app/profile/firefox.js:1492)."""
-    assert cells.RETAIL_RESTORED_PREFS == {CAPTIVE_PREF: True, CONNECTIVITY_PREF: True}
-    retail_prefs = cells.side_prefs("retail", parsed("retail"))
-    assert retail_prefs[CONNECTIVITY_PREF] is True and retail_prefs[CAPTIVE_PREF] is True
-    ours = cells.side_prefs("ours", parsed("ours"))
-    assert CONNECTIVITY_PREF not in ours and CAPTIVE_PREF not in ours, "ours is not driven by Marionette: it keeps its own defaults, and the two prefs are not set in its profile"
-    assert cells.effective_prefs(parsed("retail")).keys() == ours.keys(), "the prefs of both browsers are the same; the two of the retail side are on top of them"
+def test_the_retail_browser_of_the_lab_is_launched_with_marionette_recommended_prefs_off():
+    """Marionette's recommended prefs turn the connectivity and captive portal services off, and many more, on the default branch (remote/shared/RecommendedPreferences.sys.mjs:372, :375); with
+    ``remote.prefs.recommended`` false it applies none of them (:528), so the defaults are those of a user's Firefox (modules/libpref/init/all.js:3261, browser/app/profile/firefox.js:1492) and nothing is put back by a pref."""
+    session = cells.CellRetailSession("firefox", {}, {})
+    assert session.marionette_recommended is False
+    prefs = session.profile_prefs()
+    assert prefs["remote.prefs.recommended"] is False
+    assert CONNECTIVITY_PREF not in prefs and CAPTIVE_PREF not in prefs, "a user.js that set them would be a pref that a user's Firefox does not have"
+    assert cells.side_prefs("retail", parsed("retail")) == cells.side_prefs("ours", parsed("ours")), "the prefs of the case are the same for both sides; the retail profile has no pref put back"
 
 
-def test_the_retail_session_is_launched_with_the_two_prefs_and_the_record_lists_them(monkeypatch):
+def test_the_profile_of_the_retail_browser_of_the_lab_is_the_declared_state_and_the_named_differences_and_nothing_else():
+    prefs = cells.lab_retail_prefs(1.0)
+    assert set(prefs) == set(cells.LAB_DECLARED_STATE) | set(cells.LAB_RETAIL_DIFFERENCES)
+    assert all(reason.strip() for reason in cells.LAB_RETAIL_DIFFERENCES.values()), "a pref that a user's Firefox does not have is written with its reason"
+    from invisible_core.prefs import _BASELINE
+
+    for name in cells.LAB_DECLARED_STATE:
+        assert prefs[name] == _BASELINE[name], "%s is the state the core declares for ours" % name
+    assert prefs["termsofuse.acceptedVersion"] == _BASELINE["termsofuse.acceptedVersion"] and prefs["browser.preonboarding.enabled"] is False
+    assert cells.lab_retail_prefs(1.25)["layout.css.devPixelsPerPx"] == "1.25"
+    assert cells.CellRetailSession("firefox", {"a.b": 1}, {}).profile_prefs() == dict(prefs, **{"a.b": 1}), "the prefs of the case are on top, nothing else"
+
+
+def test_a_name_the_core_does_not_declare_any_more_is_an_error_and_not_a_value_made_up(monkeypatch):
+    from invisible_core import prefs as core_prefs
+
+    monkeypatch.setattr(core_prefs, "_BASELINE", {k: v for k, v in core_prefs._BASELINE.items() if k != "termsofuse.acceptedVersion"})
+    with pytest.raises(KeyError, match="termsofuse.acceptedVersion"):
+        cells.lab_declared_state()
+
+
+def test_the_chrome_twins_keep_the_recommended_prefs_and_their_profile():
+    session = cells.CellRetailSession("firefox", {"a.b": 1}, {}, marionette_recommended=True)
+    prefs = session.profile_prefs()
+    assert prefs["browser.startup.page"] == 0 and prefs["layout.css.devPixelsPerPx"] == "1.0" and prefs["a.b"] == 1 and "remote.prefs.recommended" not in prefs
+
+
+def _report(prefs: Dict[str, Any], **changes: Any) -> Dict[str, Any]:
+    """What ``PROFILE_PROBE_JS`` reads of a browser that has the prefs of its user.js and the defaults of a user's Firefox."""
+    live = dict(cells.LAB_RETAIL_DEFAULTS, **prefs)
+    report = {"applied": False, "values": dict(live), "user": {name: True for name in prefs}}
+    report["values"]["marionette.port"] = 49919      # Marionette writes the port it got
+    report.update(changes)
+    return report
+
+
+def test_a_profile_that_is_the_one_it_was_given_has_no_problem():
+    prefs = cells.lab_retail_prefs(1.0)
+    assert cells.retail_profile_problems(_report(prefs), prefs) == []
+
+
+def test_a_browser_on_which_marionette_applied_its_recommended_prefs_is_a_problem():
+    prefs = cells.lab_retail_prefs(1.0)
+    found = cells.retail_profile_problems(_report(prefs, applied=True), prefs)
+    assert len(found) == 1 and "recommended prefs" in found[0], found
+    report = _report(prefs)
+    report["values"][CONNECTIVITY_PREF] = False      # what Marionette sets on the default branch
+    found = cells.retail_profile_problems(report, prefs)
+    assert len(found) == 1 and CONNECTIVITY_PREF in found[0] and "a user's Firefox has" in found[0], found
+
+
+def test_a_pref_of_the_profile_that_is_not_in_effect_is_a_problem_and_a_case_that_names_a_default_is_not():
+    prefs = cells.lab_retail_prefs(1.0)
+    report = _report(prefs)
+    report["values"]["termsofuse.acceptedVersion"] = 3
+    del report["user"]["browser.preonboarding.enabled"]
+    found = cells.retail_profile_problems(report, prefs)
+    assert len(found) == 2 and any("termsofuse.acceptedVersion" in f for f in found) and any("browser.preonboarding.enabled" in f for f in found), found
+    ask = dict(prefs, **{CONNECTIVITY_PREF: False})      # the case says so itself: the pref is in user.js and in effect
+    assert cells.retail_profile_problems(_report(ask), ask) == []
+
+
+def test_the_retail_session_refuses_to_go_on_with_a_profile_that_is_not_the_one_it_was_given(monkeypatch):
+    class Quiet(cells.CellRetailSession):
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+    seen: Dict[str, Any] = {}
+
+    def broken(self) -> List[str]:
+        seen["asked"] = True
+        return ["Marionette applied its recommended prefs"]
+
+    import webfont_probe
+
+    class Marionette:
+        def __init__(self, port: int) -> None:
+            pass
+
+        def call(self, command: str, params: Dict[str, Any]) -> Dict[str, Any]:
+            return {"value": "{}"}
+
+    monkeypatch.setattr(webfont_probe, "marionette_active_port", lambda profile, timeout: 1)
+    monkeypatch.setattr(webfont_probe, "_Marionette", Marionette)
+    monkeypatch.setattr(cells, "OwnDisplay", type("Display", (), {"__enter__": lambda self: self, "__exit__": lambda self, *a: None, "environ": lambda self, base: base}))
+    monkeypatch.setattr(cells, "subprocess", type("Subprocess", (), {"Popen": staticmethod(lambda command, **kw: type("P", (), {"pid": 0})()), "DEVNULL": -3}))
+    monkeypatch.setattr(cells.CellRetailSession, "profile_problems", broken)
+    with pytest.raises(RuntimeError, match="not the one it was given.*Marionette applied"):
+        with Quiet("firefox", {}, {}):
+            pass
+    assert seen["asked"]
+
+
+def test_the_retail_session_is_launched_with_the_prefs_of_the_case_and_the_record_lists_them(monkeypatch):
     made: Dict[str, Any] = {}
 
     class Fake(cells.CellRetailSession):
         def __enter__(self) -> "Fake":
             made["prefs"] = self.prefs
+            made["recommended"] = self.marionette_recommended
             return self
 
         def __exit__(self, *exc: Any) -> None:
@@ -1304,8 +1404,8 @@ def test_the_retail_session_is_launched_with_the_two_prefs_and_the_record_lists_
     monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
     record = cells.new_record("retail", "unit")
     cells.run_side("retail", parsed("retail"), record)
-    assert made["prefs"][CONNECTIVITY_PREF] is True and made["prefs"][CAPTIVE_PREF] is True
-    assert record["prefs_that_differ"][CONNECTIVITY_PREF] is True and record["prefs_that_differ"][CAPTIVE_PREF] is True
+    assert made["recommended"] is False and CONNECTIVITY_PREF not in made["prefs"] and CAPTIVE_PREF not in made["prefs"]
+    assert CONNECTIVITY_PREF not in record["prefs_that_differ"] and CAPTIVE_PREF not in record["prefs_that_differ"]
 
 
 def test_ours_is_launched_without_the_two_prefs(monkeypatch):
@@ -1329,7 +1429,7 @@ def test_ours_is_launched_without_the_two_prefs(monkeypatch):
     assert CONNECTIVITY_PREF not in made["extra_prefs"] and CAPTIVE_PREF not in made["extra_prefs"] and CONNECTIVITY_PREF not in record["prefs_that_differ"]
 
 
-def test_a_pref_of_the_case_wins_over_the_restored_one():
+def test_a_pref_of_the_case_is_in_the_profile_of_the_retail_browser():
     assert cells.side_prefs("retail", parsed("retail", prefs={CONNECTIVITY_PREF: False}))[CONNECTIVITY_PREF] is False
 
 
