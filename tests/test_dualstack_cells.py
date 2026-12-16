@@ -1453,22 +1453,40 @@ def test_the_selected_runs_of_the_firefox_log_are_five_and_named_as_the_runs_are
     assert mozlog.RUN_MODULES["retail-clipx_socks4-v6_standard"] == mozlog.SOCKS4_V6_MOZ_LOG
 
 
-def test_a_run_that_is_not_selected_gets_no_log_variable_and_a_selected_one_a_file_of_its_own(tmp_path):
+def test_a_run_that_is_not_selected_gets_no_log_variable_and_a_selected_one_a_file_of_its_own_when_the_option_is_on(tmp_path):
     import _dualstack_mozlog as mozlog
 
-    assert mozlog.environment("ours-direct-cli4", tmp_path) == {} and mozlog.environment("retail-cli46_hint", tmp_path) == {}
-    env = mozlog.environment("ours-direct-cli46", tmp_path)
+    on = {mozlog.OPTION: "1"}
+
+    assert mozlog.environment("ours-direct-cli4", tmp_path, environ=on) == {} and mozlog.environment("retail-cli46_hint", tmp_path, environ=on) == {}
+    env = mozlog.environment("ours-direct-cli46", tmp_path, environ=on)
     assert env["MOZ_LOG"] == mozlog.MOZ_LOG
     name = Path(env["MOZ_LOG_FILE"]).name
     assert name == "mozlog-ours-direct-cli46.%PID.moz.log", "the side and the cell are in the name, and Firefox puts the id of each process where %PID is"
     assert Path(env["MOZ_LOG_FILE"]).parent == tmp_path
-    assert mozlog.environment("retail-cli46_standard", tmp_path)["MOZ_LOG_FILE"].endswith("mozlog-retail-cli46_standard.%PID.moz.log")
+    assert mozlog.environment("retail-cli46_standard", tmp_path, environ=on)["MOZ_LOG_FILE"].endswith("mozlog-retail-cli46_standard.%PID.moz.log")
     for run in ("ours-proxy-socks5-both-v4", "ours-direct-cli46", "ours-remote-cli46", "retail-cli46_standard"):
-        assert mozlog.environment(run, tmp_path)["MOZ_LOG"] == mozlog.MOZ_LOG, run
-    socks4 = mozlog.environment("retail-clipx_socks4-v6_standard", tmp_path)
+        assert mozlog.environment(run, tmp_path, environ=on)["MOZ_LOG"] == mozlog.MOZ_LOG, run
+    socks4 = mozlog.environment("retail-clipx_socks4-v6_standard", tmp_path, environ=on)
     modules = socks4["MOZ_LOG"].split(",")
     assert "signaling:5" in modules and "mtransport:5" in modules and socks4["MOZ_LOG"] == mozlog.SOCKS4_V6_MOZ_LOG
     assert Path(socks4["MOZ_LOG_FILE"]).name == "mozlog-retail-clipx_socks4-v6_standard.%PID.moz.log"
+
+
+def test_with_the_option_off_no_selected_run_has_a_log_and_the_run_the_control_observes_keeps_its_own(tmp_path, monkeypatch):
+    import _dualstack_heorder as heorder
+    import _dualstack_mozlog as mozlog
+
+    monkeypatch.delenv(mozlog.OPTION, raising=False)
+    assert mozlog.diagnostic() is False and mozlog.diagnostic({}) is False and mozlog.diagnostic({mozlog.OPTION: ""}) is False and mozlog.diagnostic({mozlog.OPTION: "0"}) is False
+    assert {mozlog.diagnostic({mozlog.OPTION: v}) for v in ("1", "true", "True", "yes", "on")} == {True}
+    for run in sorted(mozlog.SELECTED_RUNS):
+        assert mozlog.selected(run) is False and mozlog.environment(run, tmp_path) == {}, "a normal run has no MOZ_LOG: %s" % run
+        assert mozlog.selected(run, {mozlog.OPTION: "true"}) is True
+    observed = mozlog.environment("ours-direct-cli46", tmp_path, observed=True)
+    assert observed["MOZ_LOG"] == heorder.MOZ_LOG and "nsHostResolver" not in observed["MOZ_LOG"] and "TRR" not in observed["MOZ_LOG"], "the control of Happy Eyeballs logs nsHttp only"
+    monkeypatch.setenv(mozlog.OPTION, "1")
+    assert mozlog.selected("ours-direct-cli46") is True and mozlog.environment("ours-direct-cli46", tmp_path)["MOZ_LOG"] == mozlog.MOZ_LOG, "the process environment is the option's default source"
 
 
 def test_the_core_lets_the_log_variables_through_to_the_engine():

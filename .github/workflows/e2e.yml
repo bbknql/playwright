@@ -48,6 +48,11 @@ on:
         required: false
         default: ""
         type: string
+      dualstack_mozlog:
+        description: "write the Firefox log (nsHttp, nsHostResolver, TRR; signaling and mtransport for one retail run) of the five runs that a diagnosis of the dual-stack matrix reads (tests/_dualstack_mozlog.py); the dual-stack jobs only. Off in every other run: a normal run has no MOZ_LOG."
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -1693,6 +1698,8 @@ jobs:
     env:
       # The prefixes of the labs a job runs at the same time, one per part (the number of them is the number of parts of a job): [a-z0-9]{1,4}, tests/_dualstack_lab.py PREFIX_PATTERN.
       DUALSTACK_PREFIXES: "d1 d2"
+      # The Firefox log of the diagnostic runs, only when the dispatch asks for it (the input dualstack_mozlog): tests/_dualstack_mozlog.py diagnostic().
+      DUALSTACK_MOZLOG: ${{ inputs.dualstack_mozlog && '1' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1917,6 +1924,8 @@ jobs:
     env:
       TEMP: 'D:\a\_temp'
       TMP: 'D:\a\_temp'
+      # The Firefox log of the diagnostic runs, only when the dispatch asks for it (the input dualstack_mozlog): tests/_dualstack_mozlog.py diagnostic().
+      DUALSTACK_MOZLOG: ${{ inputs.dualstack_mozlog && '1' || '' }}
     strategy:
       fail-fast: false
       matrix:

@@ -1,5 +1,9 @@
 """The Firefox log (``MOZ_LOG``) of the few runs of the dual-stack matrix that a diagnosis reads. Diagnosis only: a run with no log file is never red, and nothing here judges.
 
+The log of the selected runs is written ONLY when the option ``DUALSTACK_MOZLOG`` is on (``diagnostic``; the ``dualstack_mozlog`` input of the e2e workflow sets it). A normal run has no log of ``nsHostResolver``
+or ``TRR``: the names it asked are in the lab's DNS and its trap (``_dualstack_names.outside_the_zone``), and a browser that writes a log at level 5 is slower than one that does not. The runs observed by the
+control of Happy Eyeballs (``nsHttp`` only, cut to the lines of the control) are not diagnostic and keep their log.
+
 Why these runs: two hypotheses of the report of run 48691380194 are open and the verdict cannot tell them apart, because it sees what the page reads and not what the browser did with the names (the first two runs below), and one fact of the retail browser is open for the same reason (the last).
 
 * A/B, the HTTPS record behind SOCKS5 (``proxy-socks5-both-v4``): whether the browser asks for the HTTPS record at all when the proxy resolves the name (A) or asks and does not use the answer (B);
@@ -16,9 +20,10 @@ The log reaches the browser through the environment: the core keeps ``MOZ_LOG`` 
 from __future__ import annotations
 
 import gzip
+import os
 import shutil
 from pathlib import Path
-from typing import Dict, FrozenSet, List
+from typing import Dict, FrozenSet, List, Mapping, Optional
 
 import _dualstack_heorder as heorder
 
@@ -41,8 +46,19 @@ LOG_SUFFIX = ".moz.log"
 NO_FILE = "no file"
 
 
-def selected(run_id: str) -> bool:
-    return run_id in SELECTED_RUNS
+#: The variable that turns the diagnostic logs on, and the values that mean on.
+OPTION = "DUALSTACK_MOZLOG"
+_ON = ("1", "true", "yes", "on")
+
+
+def diagnostic(environ: Optional[Mapping[str, str]] = None) -> bool:
+    """Whether the diagnostic logs are on: ``DUALSTACK_MOZLOG`` is ``1``, ``true``, ``yes`` or ``on`` (the environment of the process when ``environ`` is None). Anything else, or nothing, is off."""
+    return (os.environ if environ is None else environ).get(OPTION, "").strip().lower() in _ON
+
+
+def selected(run_id: str, environ: Optional[Mapping[str, str]] = None) -> bool:
+    """Whether ``run_id`` is logged for the diagnosis: it is one of ``SELECTED_RUNS`` and the option is on."""
+    return run_id in SELECTED_RUNS and diagnostic(environ)
 
 
 def file_stem(run_id: str) -> str:
@@ -50,12 +66,13 @@ def file_stem(run_id: str) -> str:
     return LOG_PREFIX + run_id + "."
 
 
-def environment(run_id: str, folder: Path, observed: bool = False) -> Dict[str, str]:
-    """The variables that give a run its log: its own modules (``RUN_MODULES``) for a run that is selected, those of the control (``heorder.MOZ_LOG``) for an observed run that is not (``observed``: the browser
+def environment(run_id: str, folder: Path, observed: bool = False, environ: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
+    """The variables that give a run its log: its own modules (``RUN_MODULES``) for a run that is selected (with the option on, see ``selected``), those of the control (``heorder.MOZ_LOG``) for an observed run that is not (``observed``: the browser
     resolves the names itself, see ``_dualstack_matrix.observed_by_the_control``), nothing for any other."""
-    if not selected(run_id) and not observed:
+    chosen = selected(run_id, environ)
+    if not chosen and not observed:
         return {}
-    modules = RUN_MODULES[run_id] if selected(run_id) else heorder.MOZ_LOG
+    modules = RUN_MODULES[run_id] if chosen else heorder.MOZ_LOG
     return {"MOZ_LOG": modules, "MOZ_LOG_FILE": str(Path(folder) / (file_stem(run_id) + "%PID" + LOG_SUFFIX))}
 
 
