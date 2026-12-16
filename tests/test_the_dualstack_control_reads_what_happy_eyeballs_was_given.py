@@ -83,6 +83,16 @@ def test_the_ours_run_of_the_red_cell_is_red_because_its_answers_came_within_the
     assert any("before the AAAA answer" in p or "within the" in p for p in problems), "both answers reached Happy Eyeballs at +0 ms: nothing separated them"
 
 
+def test_the_lines_of_happy_eyeballs_a_log_holds_are_judged_whatever_the_preferences_of_the_case_say(tmp_path):
+    """On a direct cell of Windows Happy Eyeballs comes from the live rollout, not from a preference: ``happy_eyeballs_on`` of the case is false, and the log of wrapper#690 has the lines all the same."""
+    for side, name in (("retail", "retail.moz.log"), ("ours", "ours.moz.log")):
+        rows = lab_rows(side)
+        on = he.control(side, "A", [HOST], rows, [DATA / name], happy_eyeballs=True)
+        off = he.control(side, "A", [HOST], rows, [DATA / name], happy_eyeballs=False)
+        assert on and off == on, "%s: the same problems with the preference off as with it on, the lines are there and are judged" % side
+        assert any("before the AAAA answer" in p or "within the" in p for p in off)
+
+
 def test_the_two_runs_of_the_red_cell_were_not_given_the_same_input_as_each_other_either():
     ours = he.control("ours", "A", [HOST], lab_rows("ours"), [DATA / "ours.moz.log"], happy_eyeballs=True)
     retail = he.control("retail", "A", [HOST], lab_rows("retail"), [DATA / "retail.moz.log"], happy_eyeballs=True)
