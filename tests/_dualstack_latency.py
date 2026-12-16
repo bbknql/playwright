@@ -2,16 +2,17 @@
 
 A browser that has both families of a name and Happy Eyeballs on connects over the family whose answer reaches it first (``third_party/rust/happy-eyeballs`` ``wait_for_preferred_address``: after the HTTPS
 record has failed it waits ``network.http.happy_eyeballs_resolution_delay`` for the preferred family, then the first address wins). On Windows the DNS client sends the A and the AAAA of one lookup
-apart by a time that is the machine's (retail: 42-47 ms after the call, ours: 1 ms, run 49732743388), so left alone the first family of a visit is a race between the two answers. The lab gives both browsers the
-same network instead: for the names the profile lists (the ones that have both families and are visited: ``dual.test`` and ``h3hint.test``) the answer of ONE type (``held``) comes back ``held_seconds()`` after its question, the other at once. Every road a name is resolved by uses the same
-profile (``Profile.delay_of``): the lab's DNS over UDP and TCP (``_dualstack_dns.ZoneServer``), its DoH (``_dualstack_services.LabDoh``), and the resolver of the fake proxies, which asks the lab's DNS.
+apart by a time that is the machine's (retail: 42-47 ms after the call, ours: 1 ms, run 49732743388). The network of a cell holds nothing: both answers come back at once, and the browser reads the AAAA within the wait of Happy
+Eyeballs after the A or before it, as ``he.control`` reads. The twin network gives both browsers the same facts the other way round: for the names the profile lists (the ones that have both families and are visited: ``dual.test``
+and ``h3hint.test``) the answer of ONE type (``held``) comes back ``held_seconds()`` after its question, the other at once. Every road a name is resolved by uses the same profile (``Profile.delay_of``): the lab's DNS over
+UDP and TCP (``_dualstack_dns.ZoneServer``), its DoH (``_dualstack_services.LabDoh``), and the resolver of the fake proxies, which asks the lab's DNS.
 
-The delay is a multiple of the delay of Firefox: ``HELD_FACTOR`` times ``network.http.happy_eyeballs_resolution_delay``, whose value is read from ``ci/firefox-happy-eyeballs-delay.json``
-(``scripts/extract_happy_eyeballs_delay.py`` writes it from the list of preferences of the retail tag): the held answer arrives far later than the other one and than the wait of Happy Eyeballs, whatever the
-DNS client of the host does within that.
+The delay is a multiple of what the held answer must outlast: ``HELD_FACTOR`` times ``wait_ms()`` (the time from the prefetch of the channel to the attempt of Happy Eyeballs, ``G_MAX_MS`` at most, and
+``network.http.happy_eyeballs_resolution_delay``, whose value is read from ``ci/firefox-happy-eyeballs-delay.json``: ``scripts/extract_happy_eyeballs_delay.py`` writes it from the list of preferences of the retail tag).
 
 The profile is a file in the work folder of the lab, written by the harness before each run (``write_profile``) and read by the servers at each question (``Profile``): it is the network the run is made in,
-not an expectation of a test. A server without a profile (or whose file is not there) holds nothing.
+not an expectation of a test. A profile that holds nothing (``held`` None) is a network the lab says so of: its records say ``held`` 0. A server without a profile (or whose file is not there) holds nothing and its records do not
+say ``held`` at all.
 """
 from __future__ import annotations
 
@@ -25,14 +26,23 @@ from _dualstack_heorder import HELD_A, HELD_AAAA, HELD_FACTOR, HELD_TYPES, held_
 PROFILE_FILE = "latency.json"
 
 
-def write_profile(path: Path, held: str, names: Sequence[str], seconds: float) -> None:
-    """The network of the next runs: the answers of ``held`` (``A`` or ``AAAA``) of ``names`` are held ``seconds``. The file is replaced as a whole, so a server never reads half of it."""
-    if held not in HELD_TYPES:
+def write_profile(path: Path, held: Optional[str], names: Sequence[str], seconds: float) -> None:
+    """The network of the next runs: the answers of ``held`` (``A`` or ``AAAA``) of ``names`` are held ``seconds``; ``held`` None is the network that holds nothing (no name, no second: a server that reads it answers all at once and
+    its records say ``held`` 0). The file is replaced as a whole, so a server never reads half of it."""
+    if held is None:
+        if names or seconds:
+            raise ValueError("a network that holds nothing has no names and no seconds, not %r and %r" % (list(names), seconds))
+    elif held not in HELD_TYPES:
         raise ValueError("a held type is one of %s, not %r" % (", ".join(HELD_TYPES), held))
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".new")
     temporary.write_text(json.dumps({"held": held, "names": sorted(n.lower() for n in names), "seconds": seconds}, sort_keys=True) + "\n", encoding="utf-8")
     os.replace(temporary, path)
+
+
+def write_network(path: Path, held: Optional[str], names: Sequence[str]) -> None:
+    """The network of a cell (``Cell.held``): nothing is held (``held`` None), or the answers of ``held`` of ``names`` are held ``held_seconds()``."""
+    write_profile(path, held, names if held is not None else (), held_seconds() if held is not None else 0.0)
 
 
 class Profile:

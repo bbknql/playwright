@@ -99,10 +99,11 @@ class World:
     #: The capture of the DNS packets in the namespace of the home client (``mozlog.DnsCapture``): Linux, diagnostic run only; None otherwise. Diagnosis only: nothing judges it.
     capture: Optional[mozlog.DnsCapture] = None
 
-    def set_network(self, held: str) -> None:
-        """The network the next run is made in: the answers of type ``held`` of the names that have both families are held ``latency.held_seconds()`` by the lab's DNS and DoH, whoever asks (both browsers, the proxies)."""
+    def set_network(self, held: Optional[str]) -> None:
+        """The network the next run is made in: the answers of type ``held`` of the names that have both families are held ``latency.held_seconds()`` by the lab's DNS and DoH, whoever asks (both browsers, the proxies); ``held`` None
+        holds nothing (``Cell.held`` of every cell but the twin)."""
         if self.latency is not None:
-            latency.write_profile(self.latency, held, [matrix.destination_host(d) for d in matrix.HE_DESTINATIONS], latency.held_seconds())
+            latency.write_network(self.latency, held, [matrix.destination_host(d) for d in matrix.HE_DESTINATIONS])
 
     def read(self, path: Path) -> List[Dict[str, Any]]:
         """The records of ``path``, every one that its server had answered before this call included."""
@@ -189,7 +190,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     lab.run([sys.executable, str(SERVICES_SCRIPT), "zone", "--out", str(zone)])
     dns_log = work / "dns-log.jsonl"
     network = work / latency.PROFILE_FILE
-    latency.write_profile(network, heorder.HELD_A, [matrix.destination_host(d) for d in matrix.HE_DESTINATIONS], latency.held_seconds())
+    latency.write_network(network, None, [matrix.destination_host(d) for d in matrix.HE_DESTINATIONS])
     dns_server = _start(stack, "dns", server_prefix, lab.dns_argv(server_ns, dns_log, network) + ["--zone", str(zone)], work, flushable=True)
     flushers: Dict[Path, Callable[[], None]] = {dns_log: dns_server.flush}
     diagnostic = prove_the_dns(windows, dns_log, description["windows"], say, dns_server.flush) if platform == WINDOWS else {}
@@ -297,7 +298,7 @@ def _command(executor: str, side: str, case: Path, out: Path, world: World) -> L
     return [sys.executable, str(MATRIX_SCRIPT), matrix.EXECUTOR_CONTEXT, "--case", str(case), "--out", str(out)]
 
 
-def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Sequence[matrix.Road], watch: bool, observed: bool = False, held: str = heorder.HELD_A) -> matrix.RunData:
+def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Sequence[matrix.Road], watch: bool, observed: bool = False, held: Optional[str] = None) -> matrix.RunData:
     """One run, in the network ``net``: the executor as a child process (closed with its tree at the deadline), its record, the declaration its browser carried, and the slices of the servers' records
     written during it. ``observed`` (``matrix.observed_by_the_control``): the run's Firefox log is the one of the control column, and the files it left are in ``RunData.mozlog``. ``held`` is the type of answer the network of the run holds back (``World.set_network``, written before the run starts). Never raises: a run that produced nothing is
     a record that says so."""
@@ -502,7 +503,7 @@ def make_model(world: World, side: str) -> Model:
     case_file, stderr_file, result_file = folder / ("model-%s.case.json" % side), kept / ("model-%s.stderr.txt" % side), cells.model_result_path(out)
     case_file.write_text(json.dumps(model_case(world, side), indent=2, sort_keys=True), encoding="utf-8")
     result_file.unlink(missing_ok=True)
-    world.set_network(heorder.HELD_A)
+    world.set_network(None)
     env = {k: v for k, v in os.environ.items() if k != cells.core_environment.WEBRTC_NETWORK}
     argv = world.prefix(_net(world, MODEL_NET)) + [sys.executable, str(CELLS_SCRIPT), "model", "--side", side, "--case", str(case_file), "--out", str(out)]
     why = ""

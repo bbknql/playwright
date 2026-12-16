@@ -95,12 +95,12 @@ def test_the_held_type_is_answered_after_the_other_one_though_it_was_asked_first
     assert next(r for r in rows if r["type"] == "A")["held"] == heorder.held_seconds() and next(r for r in rows if r["type"] == "AAAA")["held"] == 0.0
 
 
-def test_the_hold_is_four_times_the_resolution_delay_of_happy_eyeballs_and_beyond_what_it_waits(tmp_path):
-    assert heorder.held_seconds() == pytest.approx(4 * heorder.resolution_delay_ms() / 1000.0)
+def test_the_hold_is_four_times_the_prefetch_of_the_channel_and_the_resolution_delay_of_happy_eyeballs_and_beyond_what_it_waits(tmp_path):
+    assert heorder.held_seconds() == pytest.approx(4 * (heorder.G_MAX_MS + heorder.resolution_delay_ms()) / 1000.0)
     with Running(tmp_path) as lab:
         lab.ask_together(BOTH)
         rows = lab.log()
-    assert hold_of(rows, BOTH, "A") - hold_of(rows, BOTH, "AAAA") > heorder.MARGIN_FACTOR * heorder.resolution_delay_ms() / 1000.0, "the control's own margin holds for what the server did"
+    assert hold_of(rows, BOTH, "A") - hold_of(rows, BOTH, "AAAA") > heorder.margin_seconds(), "the control's own margin holds for what the server did"
 
 
 def test_the_twin_network_holds_the_aaaa_and_the_profile_is_read_again_at_the_next_question(tmp_path):
@@ -194,8 +194,8 @@ def test_the_twin_cell_and_its_reference_are_given_the_network_of_the_aaaa_held_
     assert twin.held == heorder.HELD_AAAA and twin.ref_family.held == heorder.HELD_AAAA and twin.ref_family.id.endswith("/held=AAAA")
     assert twin.ref_family.id != matrix.Reference("cli46", "dual-only").id, "the references of the two networks are two runs: each is read against the retail run of its own network"
     others = [c for c in matrix.cells_catalogue() if c.id != twin.id]
-    assert all(c.held == heorder.HELD_A for c in others)
-    assert all(r.held == heorder.HELD_A for c in others for r in c.references)
+    assert all(c.held is None for c in others)
+    assert all(r.held is None for c in others for r in c.references)
 
 
 def test_the_names_the_profile_lists_are_the_destinations_that_have_both_families():
