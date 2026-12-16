@@ -1,4 +1,4 @@
-"""The record of Nimbus the dual-stack lab serves (``tests/data/nimbus_rs``, ``_nimbus_record.py``) is the one that was pinned: every byte, and the day its signature stops verifying is known."""
+"""The record of Nimbus the dual-stack lab serves (``tests/data/nimbus_rs``, ``_nimbus_record.py``) is the one that was pinned: every byte, and the day its signature stops verifying is known and the suite is red from 14 days before it."""
 from __future__ import annotations
 
 import datetime
@@ -86,3 +86,34 @@ def test_a_chain_with_no_certificate_is_refused() -> None:
 
 def test_the_pinned_file_is_json_the_function_reads_back() -> None:
     assert json.loads(record.PINNED_FILE.read_text(encoding="utf-8"))["format"] == "nimbus-rs-record/1"
+
+
+def test_the_pinned_record_has_more_than_14_days_before_its_signature_stops_verifying() -> None:
+    """Red from 14 days before the day the leaf stops being valid (2027-01-23): the message says how the record is pinned again."""
+    assert record.expiry_problem() is None, record.expiry_problem()
+
+
+def test_the_day_that_is_15_days_before_is_green_and_the_14th_is_red() -> None:
+    assert record.REFIX_DAYS == 14
+    assert record.expiry_problem(datetime.date(2027, 1, 8)) is None
+    found = record.expiry_problem(datetime.date(2027, 1, 9))
+    assert found is not None and "has 14 days left" in found, found
+
+
+def test_the_message_names_the_script_and_where_the_new_sha256_go() -> None:
+    found = record.expiry_problem(datetime.date(2027, 1, 20))
+    assert found is not None
+    assert "scripts/pin_nimbus_record.py" in found and "PINNED.json" in found and "sha256" in found and "2027-01-23" in found, found
+
+
+def test_a_leaf_that_has_stopped_being_valid_is_red_and_says_so() -> None:
+    found = record.expiry_problem(datetime.date(2027, 1, 25))
+    assert found is not None and "stopped being valid 2 days ago" in found, found
+
+
+def test_the_script_that_pins_the_record_again_writes_the_pinned_file_that_is_in_the_repository() -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import pin_nimbus_record as script
+
+    bodies = {c: record.changeset_bytes(c) for c in record.COLLECTIONS}
+    assert script.build_pinned(bodies, record.chain_bytes(), record.pinned()["read_date"]) == record.pinned()

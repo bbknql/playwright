@@ -7,7 +7,7 @@ holds, for each file, the timestamp, the number of records, the sha256 of the by
 separators ``,`` and ``:``, no ASCII escapes, UTF-8: the form the core's selection test of the rollouts is pinned to), and for the chain its sha256 and the day its leaf certificate stops being valid.
 
 The signature is verified at the time the browser runs, with the certificate of the chain: once the leaf is past its ``notAfter`` the record no longer verifies and Nimbus enrols nothing. ``leaf_days_left`` says how
-many days remain; what to do with the number is not decided here.
+many days remain, and ``expiry_problem`` is what a unit test says of it: a sentence from ``REFIX_DAYS`` (14) days before the day, with how the record is pinned again (``scripts/pin_nimbus_record.py``).
 """
 from __future__ import annotations
 
@@ -24,6 +24,8 @@ DATA = Path(__file__).resolve().parent / "data" / "nimbus_rs"
 PINNED_FILE = DATA / "PINNED.json"
 #: The collections in the order the loader reads them.
 COLLECTIONS = ("nimbus-desktop-experiments", "nimbus-secure-experiments")
+#: From this many days before the day its leaf stops being valid the pinned record is a problem: time to pin it again before the signature stops verifying.
+REFIX_DAYS = 14
 
 
 def pinned() -> Dict[str, Any]:
@@ -85,3 +87,17 @@ def leaf_days_left(today: Optional[datetime.date] = None, chain: Optional[bytes]
     """How many days remain from ``today`` (the day of the machine by default, UTC) until the leaf of the chain stops being valid; negative once it has."""
     day = today if today is not None else datetime.datetime.now(datetime.timezone.utc).date()
     return (leaf_not_after(chain) - day).days
+
+
+def expiry_problem(today: Optional[datetime.date] = None, chain: Optional[bytes] = None) -> Optional[str]:
+    """``None`` while the leaf of the chain has more than ``REFIX_DAYS`` days left; from then on the sentence that says what to do."""
+    left = leaf_days_left(today, chain)
+    if left > REFIX_DAYS:
+        return None
+    day = leaf_not_after(chain).isoformat()
+    state = "has %d days left" % left if left >= 0 else "stopped being valid %d days ago" % -left
+    return (
+        "the certificate that signs the pinned record of Nimbus (tests/data/nimbus_rs/chain.pem) is valid until %s and %s: from %d days before that day the record no longer verifies in the browser and Nimbus enrols nothing. "
+        "Pin the record again: run `python scripts/pin_nimbus_record.py` (it reads the two changesets and the chain from the production server and rewrites tests/data/nimbus_rs, PINNED.json with the new sha256 among them), "
+        "put the new sha256, timestamps and counts in tests/test_the_pinned_nimbus_record_is_the_one_that_was_signed.py, and commit the files together." % (day, state, REFIX_DAYS)
+    )
