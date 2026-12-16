@@ -1562,6 +1562,31 @@ def test_every_file_of_a_run_is_compressed_and_only_that_runs(tmp_path):
     assert mozlog.compress("retail-cli46_standard", tmp_path) == [], "a run with no file is an empty list, not an error"
 
 
+def test_a_diagnostic_run_keeps_the_whole_log_of_the_runs_the_control_observes_a_normal_run_cuts_it():
+    import _dualstack_heorder as heorder
+    import _dualstack_mozlog as mozlog
+
+    on, off = {mozlog.OPTION: "1"}, {}
+    assert mozlog.observed_cut("ours-direct-cli4", off) == heorder.LOG_MARK, "a normal run: the observed run is cut to the lines of Happy Eyeballs"
+    assert mozlog.observed_cut("ours-direct-cli4", on) == "", "a diagnostic run: the observed run keeps every nsHttp line (the prefetch of the channel is one)"
+    assert mozlog.observed_cut("ours-direct-cli46", on) == "", "a selected run (the option on) is never cut: its own log is the diagnosis"
+    assert mozlog.observed_cut("ours-direct-cli46", off) == heorder.LOG_MARK, "with the option off a run is not selected, so a selected name that the control observes is cut as today"
+    assert mozlog.observed_cut("ours-direct-cli4", {mozlog.OPTION: "0"}) == heorder.LOG_MARK
+
+
+def test_an_uncut_log_keeps_the_lines_of_the_channel_and_a_cut_one_keeps_only_those_of_happy_eyeballs(tmp_path):
+    import gzip
+    import _dualstack_heorder as heorder
+    import _dualstack_mozlog as mozlog
+
+    prefetch = b"2026-12-16 10:00:00.000000 UTC - [Parent 1: Main Thread]: D/nsHttp nsHttpChannel::MaybeStartDNSPrefetch [this=1]\n"
+    attempt = b"2026-12-16 10:00:00.010000 UTC - [Parent 1: Main Thread]: D/nsHttp HappyEyeballsConnectionAttempt ctor [this=2]\n"
+    for run, only, kept in (("ours-direct-cli4", heorder.LOG_MARK, attempt), ("ours-remote-cli4", "", prefetch + attempt)):
+        (tmp_path / ("mozlog-%s.5.moz.log" % run)).write_bytes(prefetch + attempt)
+        (made,) = mozlog.compress(run, tmp_path, only=only)
+        assert gzip.open(made).read() == kept, run
+
+
 def test_the_report_says_which_file_each_selected_run_made_or_no_file_and_keeps_the_raw_trap_log(tmp_path):
     import gzip
     import json
