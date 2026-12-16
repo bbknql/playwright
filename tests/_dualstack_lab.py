@@ -593,6 +593,17 @@ def connectivity_host_names() -> List[str]:
         raise LabError("the names of the connectivity service: %s: %s" % (type(failure).__name__, failure)) from failure
 
 
+def mozilla_host_names() -> List[str]:
+    """The two production names of Mozilla that Nimbus needs (``_dualstack_mozilla.hosts``): the zone answers them with the lab's address, so on Windows the name-resolution policy sends them to the lab's DNS too;
+    ``LabError`` when they cannot be read."""
+    try:
+        import _dualstack_mozilla as mozilla
+
+        return list(mozilla.hosts())
+    except (ImportError, AttributeError, KeyError, ValueError, OSError) as failure:
+        raise LabError("the names of the Mozilla of the lab: %s: %s" % (type(failure).__name__, failure)) from failure
+
+
 def trap_argv(namespace: str, log: Path) -> List[str]:
     """The DNS trap of the proxies' namespace: it listens on the LAN addresses of the proxies, records every query that arrives and refuses it (a leak of the system resolver), except the four names of Firefox's connectivity
     service, which it answers and marks (``trap_queries`` tells them apart)."""
@@ -1252,9 +1263,10 @@ class WindowsLab:
             raise LabError("the addresses of the adapter were not all preferred in %.0f s (last: %s)" % (seconds, state[-1] if state else ""))
 
     def _nrpt(self) -> None:
-        # The rule sends the names of the zone (.test), the hosts the core asks where it leaves from and the names of the connectivity service of Firefox (example.org, cloudflare-dns.com, firefox-portal-detection.com,
-        # ipv4only.arpa) to the lab's DNS (IPv4 address): without a name in it the runner would ask the internet for that name. The DNS client cache is cleared so nothing answered before the rule is served after it.
-        namespaces = ",".join("'%s'" % n for n in [ZONE_SUFFIX] + echo_host_names() + connectivity_host_names())
+        # The rule sends the names of the zone (.test), the hosts the core asks where it leaves from, the names of the connectivity service of Firefox (example.org, cloudflare-dns.com, firefox-portal-detection.com,
+        # ipv4only.arpa) and the two production names of Mozilla that Nimbus needs to the lab's DNS (IPv4 address): without a name in it the runner would ask the internet for that name. The DNS client cache is cleared
+        # so nothing answered before the rule is served after it.
+        namespaces = ",".join("'%s'" % n for n in [ZONE_SUFFIX] + echo_host_names() + connectivity_host_names() + mozilla_host_names())
         out = powershell("(Add-DnsClientNrptRule -Namespace %s -NameServers '%s' -PassThru).Name" % (namespaces, DNS4)).stdout.strip()
         if not out:
             raise LabError("Add-DnsClientNrptRule returned no rule name")

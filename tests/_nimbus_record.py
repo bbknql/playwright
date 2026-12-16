@@ -19,6 +19,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
 
 DATA = Path(__file__).resolve().parent / "data" / "nimbus_rs"
 PINNED_FILE = DATA / "PINNED.json"
@@ -101,3 +102,40 @@ def expiry_problem(today: Optional[datetime.date] = None, chain: Optional[bytes]
         "Pin the record again: run `python scripts/pin_nimbus_record.py` (it reads the two changesets and the chain from the production server and rewrites tests/data/nimbus_rs, PINNED.json with the new sha256 among them), "
         "put the new sha256, timestamps and counts in tests/test_the_pinned_nimbus_record_is_the_one_that_was_signed.py, and commit the files together." % (day, state, REFIX_DAYS)
     )
+
+
+def settings_url() -> str:
+    """The server of Remote Settings the record was read from, without its path: ``https://<host>`` (the form of ``PINNED.json``'s ``source``)."""
+    parts = urlsplit(pinned()["source"])
+    return "%s://%s" % (parts.scheme, parts.netloc)
+
+
+def settings_host() -> str:
+    """The name of the production server of Remote Settings, from ``PINNED.json``: what a browser that is not given another server asks for the record."""
+    return urlsplit(pinned()["source"]).hostname or ""
+
+
+#: The versions of the API of the server of Remote Settings the lab answers. ``v1`` is the one ``PINNED.json`` was read from; ``v2`` is the one Firefox 159 asks (``AppConstants.REMOTE_SETTINGS_SERVER_URLS``,
+#: ``https://firefox.settings.services.mozilla.com/v2``, toolkit/modules/AppConstants.sys.mjs:211-216). The production server answered the same bytes at both on the day the record was pinned.
+API_VERSIONS = ("v1", "v2")
+
+
+def server_path(collection: str, version: str = "v1") -> str:
+    """The path at which the production server answers the changeset of ``collection`` (``/<version>/buckets/main/collections/<collection>/changeset``), from ``PINNED.json``'s ``source``."""
+    return urlsplit(pinned()["source"]).path.replace("<collection>", collection).replace("/v1/", "/%s/" % version, 1)
+
+
+def x5u() -> str:
+    """The one URL the signatures of the two collections name for their certificate chain (a record whose collections name two is refused)."""
+    urls = {url for collection in COLLECTIONS for url in pinned()["collections"][collection]["x5u"]}
+    if len(urls) != 1:
+        raise ValueError("the signatures of the pinned record name %d chains, not one" % len(urls))
+    return urls.pop()
+
+
+def x5u_host() -> str:
+    return urlsplit(x5u()).hostname or ""
+
+
+def x5u_path() -> str:
+    return urlsplit(x5u()).path

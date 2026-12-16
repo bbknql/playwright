@@ -25,10 +25,8 @@ from typing import Any, Dict, Iterable, List
 
 #: What a profile holds of the process that ran in it: ``parent.lock`` (Windows), ``lock`` and ``.parentlock`` (Linux), and the port Marionette wrote when it listened.
 PROFILE_RUNTIME_FILES = ("lock", "parent.lock", ".parentlock", "MarionetteActivePort")
-#: The environment variable that lets a release build use another Remote Settings server than Mozilla's (``services/settings/Utils.sys.mjs``).
-SERVER_OVERRIDE_VARIABLE = "MOZ_REMOTE_SETTINGS_DEVTOOLS"
-#: The preference of the server, and the one Nimbus's loader sets when its update has ended (``RemoteSettingsExperimentLoader.sys.mjs``: set once ``updateRecipes`` has gone through every recipe).
-SERVER_PREF = "services.settings.server"
+#: The preference the loader of Nimbus sets when its update has ended (``RemoteSettingsExperimentLoader.sys.mjs``: set once ``updateRecipes`` has gone through every recipe). There is no pref and no variable here that
+#: names a server of Remote Settings: the browser of the model asks the production names, which the lab's DNS answers (``_dualstack_mozilla``).
 UPDATE_DONE_PREF = "app.update.lastUpdateTime.rs-experiment-loader-timer"
 STORE_FILE = "ExperimentStoreData.json"
 _STORE_DATABASE = re.compile(r"[0-9a-f]{8}\.sqlite")

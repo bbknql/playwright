@@ -696,17 +696,17 @@ NIMBUS_UPDATE_SECONDS = 300.0
 UPDATE_DONE_JS = "return Services.prefs.getIntPref(arguments[0], 0);"
 
 
-def prepare_nimbus_model(executable: str, server_url: str, model: Path, prefs: Optional[Dict[str, Any]] = None, seconds: float = NIMBUS_UPDATE_SECONDS) -> Dict[str, List[str]]:
-    """The model of a retail profile that comes back: the browser is started on a new profile that points at ``server_url`` (``services.settings.server``, valid in a release build because the process has
-    ``MOZ_REMOTE_SETTINGS_DEVTOOLS``), waits for the end of the first update of Nimbus (the pref ``UPDATE_DONE_PREF`` that the loader sets when it has gone through every recipe, read from chrome: an event, never a time),
-    ends cleanly (``RetailSession.quit``) and its profile is copied into ``model`` without the files of its process; the preferences its ``user.js`` held are then taken out of the model's ``prefs.js``
-    (``_dualstack_nimbus.strip_prefs``). Returns the active enrollments of the two stores. ``server_url`` has no default: the caller names the server (nothing here points at Mozilla or at a name of the lab).
+def prepare_nimbus_model(executable: str, model: Path, trust_model: Path, prefs: Optional[Dict[str, Any]] = None, seconds: float = NIMBUS_UPDATE_SECONDS) -> Dict[str, List[str]]:
+    """The model of a retail profile that comes back: the browser is started on a new profile that trusts the CA of the lab (``trust_model``: the directory ``prepare_trust_model`` made, in the profile before the
+    start), with NO pref and NO variable that points it at another server of Remote Settings: it asks the production names, which the lab's DNS answers with the lab's address and the Mozilla of the lab
+    (``_dualstack_mozilla``) answers with the record that is pinned. An override of ``services.settings.server`` would make ``Utils.LOAD_DUMPS`` false (services/settings/Utils.sys.mjs:151-155) and the browser
+    would no longer be the retail one. It waits for the end of the first update of Nimbus (the pref ``UPDATE_DONE_PREF`` that the loader sets when it has gone through every recipe, read from chrome: an event, never a
+    time), ends cleanly (``RetailSession.quit``) and its profile is copied into ``model`` without the files of its process; the preferences its ``user.js`` held are then taken out of the model's ``prefs.js``
+    (``_dualstack_nimbus.strip_prefs``). Returns the active enrollments of the two stores. The lab must be up (its DNS and its Mozilla) while this runs.
     A browser that does not get to the end of the update in ``seconds``, or a model with no enrollment or with two stores that disagree, is a ``RuntimeError``."""
-    if not server_url:
-        raise ValueError("prepare_nimbus_model needs the URL of the server of Remote Settings")
-    wanted = dict(prefs or {})
-    wanted[nimbus.SERVER_PREF] = server_url
-    session = CellRetailSession(executable, wanted, {}, environment={nimbus.SERVER_OVERRIDE_VARIABLE: "1"})
+    if not Path(trust_model).is_dir():
+        raise ValueError("prepare_nimbus_model needs the profile files that trust the CA of the lab: %s is not a directory" % trust_model)
+    session = CellRetailSession(executable, dict(prefs or {}), {}, trust_model=Path(trust_model))
     model = Path(model)
     with session:
         def updated() -> bool:
@@ -714,7 +714,7 @@ def prepare_nimbus_model(executable: str, server_url: str, model: Path, prefs: O
             return bool(value)
 
         if not wait_until(updated, seconds, lambda: time.sleep(0.5)):
-            raise RuntimeError("Nimbus did not end its first update (%s is not set) in %.0f s: the server %s was not reached, or its record was refused" % (nimbus.UPDATE_DONE_PREF, seconds, server_url))
+            raise RuntimeError("Nimbus did not end its first update (%s is not set) in %.0f s: the Mozilla of the lab was not reached, or its record was refused" % (nimbus.UPDATE_DONE_PREF, seconds))
         code = session.quit()
         if code != 0:
             raise RuntimeError("the retail browser of the model ended with code %s" % code)
