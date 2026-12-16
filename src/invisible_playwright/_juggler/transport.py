@@ -261,7 +261,8 @@ class InProcessTransport(Transport):
         out: Dict[str, Any] = {"id": msg_id}
         if result is not None:
             out["result"] = result
-        self.emit_message(out)
+        self._server.answer(result, lambda: self.emit_message(out),
+                            lambda failure: self.reply_error(msg_id, failure))
 
     def reply_error(self, msg_id: Optional[int], failure: BaseException) -> None:
         """⛔ The shape matters: `Connection.dispatch` reads
