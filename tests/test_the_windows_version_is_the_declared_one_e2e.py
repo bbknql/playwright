@@ -7,7 +7,8 @@ given no version, or one that is not ``10.0.<build>.<ubr>``, refuses to start: a
 does not read the variable there), so these tests are for Windows and are not collected in a row of Linux.
 
 * the refusal, through the core's own launch (``build_launch_plan`` and ``connection.launch``, the road of ``tests/test_juggler_connection.py``): with no version the launch or the first page fails
-  and the text says ``STEALTHFOX_WINDOWS_VERSION is not declared``; with a version that has no build and no revision the text says what it was given; with the version of the seed a page opens
+  and the text says ``STEALTHFOX_WINDOWS_VERSION is not declared``; with a version that has no build and no revision (the core refuses it before the launch, so the test hands it to the binary
+  after the core has composed the environment, as a hand launch does) the text says what it was given; with the version of the seed a page opens
   (the positive control: the refusals are not a launch that fails for another reason). No crash reporter is left on the desktop after a refusal.
 * what Mozilla reads, through the wrapper (the road of a user): ``Services.sysinfo`` says ``10.0`` and the declared build, the registry reading that ``TelemetryEnvironment`` makes of ``CurrentBuild``
   and ``UBR`` (``TelemetryEnvironment.sys.mjs`` ``_getOSData``) gives the declared build and revision, and the environment's own ``windowsBuildNumber`` is the declared one when Telemetry has built it.
@@ -50,8 +51,12 @@ def _reporters():
     return found
 
 
-def _through_the_core(binary, seed, windows_version):
+def _through_the_core(binary, seed, windows_version, hand_launched_version=None):
     """Launches the engine as the core does for a plan of `seed`, with `windows_version` handed to `launch` (None hands none), and asks for a page.
+
+    `hand_launched_version` (None: not used) is a value the core would refuse before the launch (`invisible_core/windows_version.py` `gfx_spoof_value` raises ValueError, called by
+    `_engine_env.compose`). The core then composes the environment with the version of the seed, and this value overwrites `STEALTHFOX_WINDOWS_VERSION` in the environment of the process at
+    the last step before it starts (`connection._spawn_windows`), as someone who starts firefox.exe by hand with that environment does. `MOZ_GFX_SPOOF_WINDOWS_VERSION` stays the valid one.
 
     -> (the text of the failure, or None when a page opened). The engine's refusal is an abort, so it shows as a failed launch or as the pipe closing on the first command: either is the failure."""
     from invisible_core.juggler import connection as conn
@@ -59,10 +64,18 @@ def _through_the_core(binary, seed, windows_version):
 
     profile = tempfile.mkdtemp(prefix="windows_version_")
     connection = None
+    spawn = conn._spawn_windows
+
+    def spawn_with_the_hand_launched_version(executable, argv, env):
+        return spawn(executable, argv, {**env, NAME: hand_launched_version})
+
     try:
         plan = build_launch_plan(seed, profile_dir=profile, binary_path=binary, timezone="UTC", locale="en-US")
         try:
-            connection = conn.launch(binary, profile, headless=True, env=plan.env, ready_timeout=60.0, windows_version=windows_version)
+            with pytest.MonkeyPatch.context() as patch:
+                if hand_launched_version is not None:
+                    patch.setattr(conn, "_spawn_windows", spawn_with_the_hand_launched_version)
+                connection = conn.launch(binary, profile, headless=True, env=plan.env, ready_timeout=60.0, windows_version=windows_version)
             connection.send("Browser.enable", {"attachToDefaultContext": True})
             connection.send("Browser.newPage", {})
             return None
@@ -103,7 +116,12 @@ def test_the_engine_refuses_to_start_with_no_windows_version_and_leaves_no_crash
 
 
 def test_the_engine_refuses_to_start_with_a_windows_version_that_has_no_build_and_no_revision(firefox_binary):
-    refusal, reporters = _no_reporter_is_started_by(lambda: _through_the_core(firefox_binary, REFUSAL_SEED, "10.0.26200"))
+    # Not through the core's `windows_version` argument: the core refuses a malformed value before the launch (`invisible_core/windows_version.py` `gfx_spoof_value`, called by
+    # `_engine_env.compose`), so the engine would never be reached. The core composes with the version of the seed and the binary is handed the malformed one after that, as a hand launch is.
+    from invisible_core import windows_version_to_declare
+
+    refusal, reporters = _no_reporter_is_started_by(
+        lambda: _through_the_core(firefox_binary, REFUSAL_SEED, windows_version_to_declare(REFUSAL_SEED), hand_launched_version="10.0.26200"))
     assert refusal is not None, "the engine started and opened a page with %s=10.0.26200: it accepts a version it cannot declare whole" % NAME
     assert 'STEALTHFOX_WINDOWS_VERSION is "10.0.26200", not 10.0.<build>.<ubr>' in refusal, "the refusal does not say what it was given: %s" % refusal
     assert not reporters, "the refusal opened %d crash reporter process(es)" % len(reporters)
