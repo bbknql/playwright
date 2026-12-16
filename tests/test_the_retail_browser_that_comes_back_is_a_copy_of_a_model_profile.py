@@ -266,3 +266,17 @@ def test_the_session_copies_the_model_before_the_prefs_of_the_launch_and_adds_wh
     assert session.profile_model == model and session.environment == {"SOME_VARIABLE": "1"}
     prefs = session.profile_prefs()
     assert prefs["x.y"] == 1 and prefs["layout.css.devPixelsPerPx"] == "1.0" and prefs["marionette.port"] == 0
+
+
+def test_the_model_of_retail_reports_how_long_it_waited(tmp_path: Path, fake_session: type) -> None:
+    found: Dict[str, Any] = {}
+    cells.prepare_nimbus_model("firefox", tmp_path / "model", _trust(tmp_path), diagnostics=found)
+    assert isinstance(found["wait_ended_after_s"], float) and found["wait_ended_after_s"] >= 0
+
+
+def test_the_model_of_retail_reports_how_long_it_waited_when_the_update_never_ends(tmp_path: Path, fake_session: type) -> None:
+    fake_session.updated_after = 10 ** 9
+    found: Dict[str, Any] = {}
+    with pytest.raises(RuntimeError, match="did not end its first update"):
+        cells.prepare_nimbus_model("firefox", tmp_path / "model", _trust(tmp_path), seconds=0.05, diagnostics=found)
+    assert found["wait_ended_after_s"] >= 0

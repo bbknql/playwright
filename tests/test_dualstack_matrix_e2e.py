@@ -27,6 +27,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -432,6 +433,54 @@ def model_case(world: World, side: str) -> Dict[str, Any]:
     return matrix.build_case(cell, world.ports, ca, str(world.geoip), platform=world.platform)
 
 
+#: The folders the model profile keeps no copy of in the artifact of the report: caches the browser fills while it runs, which are large and say nothing of Nimbus.
+MODEL_ARTIFACT_SKIPPED_FOLDERS = ("cache2", "startupCache", "safebrowsing")
+
+
+def keep_model_artifacts(side: str, out: Path, result_file: Path, report: Optional[str] = None) -> None:
+    """What is kept of the model of ``side`` in the folder of the report (``report``, by default the variable ``matrix.REPORT_VARIABLE``; nothing when there is none), under ``models/``, whatever the end of the child
+    that made it: ``model-<side>.result.json`` (a copy of the file of result of the child), ``model-<side>.files.txt`` (each file of the directory of the model with its size; a directory that is not there is said, and
+    so is every failure of a copy) and ``model-<side>.tar.gz`` (the directory without the folders of ``MODEL_ARTIFACT_SKIPPED_FOLDERS``). Data for the people who read the report, it decides nothing: no exception leaves it."""
+    given = report if report is not None else os.environ.get(matrix.REPORT_VARIABLE)
+    if not given:
+        return
+    folder = Path(given)
+    name, lines = "model-" + side, []
+    try:
+        target = folder / "models"
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            if Path(result_file).is_file():
+                shutil.copyfile(result_file, target / (name + ".result.json"))
+            else:
+                lines.append("no result file: the child wrote none")
+        except OSError as failure:
+            lines.append("the result file was not copied: %s: %s" % (type(failure).__name__, failure))
+        out = Path(out)
+        if not out.is_dir():
+            lines.append("the directory of the model (%s) is not there" % out.name)
+        else:
+            def _skipped(error: OSError) -> None:
+                lines.append("a folder was not listed: %s: %s" % (type(error).__name__, error))
+
+            for root, _folders, files in os.walk(out, onerror=_skipped):
+                for file in sorted(files):
+                    path = Path(root) / file
+                    try:
+                        lines.append("%d\t%s" % (path.stat().st_size, path.relative_to(out).as_posix()))
+                    except OSError as failure:
+                        lines.append("?\t%s\t%s: %s" % (path.relative_to(out).as_posix(), type(failure).__name__, failure))
+            try:
+                with tarfile.open(target / (name + ".tar.gz"), "w:gz") as archive:
+                    archive.add(out, arcname=name, filter=lambda info: None if Path(info.name).name in MODEL_ARTIFACT_SKIPPED_FOLDERS else info)
+            except (OSError, tarfile.TarError) as failure:
+                lines.append("the archive was not made: %s: %s" % (type(failure).__name__, failure))
+        (target / (name + ".files.txt")).write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    except Exception as failure:      # noqa: BLE001  nothing leaves here: the model is judged by its result, never by the copy of what it left
+        with contextlib.suppress(Exception):
+            (folder / "models" / (name + ".files.txt")).write_text("\n".join(lines + ["the artifacts were not kept: %s: %s" % (type(failure).__name__, failure)]) + "\n", encoding="utf-8")
+
+
 def make_model(world: World, side: str) -> Model:
     """The model of ``side``, made by ``_dualstack_cells.py model`` as a child process like a run (``execute``): the prefix of the network of ``MODEL_NET`` (on Linux the namespace, where the production names of Mozilla resolve to the
     lab: a model made by this process would reach the real Mozilla), its stderr kept in the folder of the report, the tree killed at ``CASE_DEADLINE_S``. Never raises: a model that was not made is ``problem``."""
@@ -456,6 +505,7 @@ def make_model(world: World, side: str) -> Model:
             lab.kill_tree(process.pid)
             process.communicate()
             why = "the child that makes it did not end in %.0f s" % CASE_DEADLINE_S
+    keep_model_artifacts(side, out, result_file)
     result: Dict[str, Any] = json.loads(result_file.read_text(encoding="utf-8")) if result_file.is_file() else {}
     if not why and process.returncode == 0 and result.get("ok") and out.is_dir():
         return Model(side, out, dict(result["rollout_pref"]))

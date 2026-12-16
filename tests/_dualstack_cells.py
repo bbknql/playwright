@@ -762,14 +762,16 @@ NIMBUS_UPDATE_SECONDS = 300.0
 UPDATE_DONE_JS = "return Services.prefs.getIntPref(arguments[0], 0);"
 
 
-def prepare_nimbus_model(executable: str, model: Path, trust_model: Path, prefs: Optional[Dict[str, Any]] = None, seconds: float = NIMBUS_UPDATE_SECONDS) -> Dict[str, List[str]]:
+def prepare_nimbus_model(executable: str, model: Path, trust_model: Path, prefs: Optional[Dict[str, Any]] = None, seconds: float = NIMBUS_UPDATE_SECONDS,
+                         diagnostics: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
     """The model of a retail profile that comes back: the browser is started on a new profile that trusts the CA of the lab (``trust_model``: the directory ``prepare_trust_model`` made, in the profile before the
     start), with NO pref and NO variable that points it at another server of Remote Settings: it asks the production names, which the lab's DNS answers with the lab's address and the Mozilla of the lab
     (``_dualstack_mozilla``) answers with the record that is pinned. An override of ``services.settings.server`` would make ``Utils.LOAD_DUMPS`` false (services/settings/Utils.sys.mjs:151-155) and the browser
     would no longer be the retail one. It waits for the end of the first update of Nimbus (the pref ``UPDATE_DONE_PREF`` that the loader sets when it has gone through every recipe, read from chrome: an event, never a
     time), ends cleanly (``RetailSession.quit``) and its profile is copied into ``model`` without the files of its process; the preferences its ``user.js`` held are then taken out of the model's ``prefs.js``
     (``_dualstack_nimbus.strip_prefs``). Returns the active enrollments of the two stores. The lab must be up (its DNS and its Mozilla) while this runs.
-    A browser that does not get to the end of the update in ``seconds``, or a model with no enrollment or with two stores that disagree, is a ``RuntimeError``."""
+    A browser that does not get to the end of the update in ``seconds``, or a model with no enrollment or with two stores that disagree, is a ``RuntimeError``. ``diagnostics`` is filled as it goes, whatever the end
+    (data for a report, it decides nothing): ``wait_ended_after_s``, the seconds the wait for the end of the update lasted."""
     if not Path(trust_model).is_dir():
         raise ValueError("prepare_nimbus_model needs the profile files that trust the CA of the lab: %s is not a directory" % trust_model)
     session = CellRetailSession(executable, dict(prefs or {}), {}, trust_model=Path(trust_model))
@@ -779,7 +781,11 @@ def prepare_nimbus_model(executable: str, model: Path, trust_model: Path, prefs:
             value = session.call("chrome", "WebDriver:ExecuteScript", {"script": UPDATE_DONE_JS, "args": [nimbus.UPDATE_DONE_PREF]}).get("value")
             return bool(value)
 
-        if not wait_until(updated, seconds, lambda: time.sleep(0.5)):
+        waited = time.monotonic()
+        ended = wait_until(updated, seconds, lambda: time.sleep(0.5))
+        if diagnostics is not None:
+            diagnostics["wait_ended_after_s"] = round(time.monotonic() - waited, 3)
+        if not ended:
             raise RuntimeError("Nimbus did not end its first update (%s is not set) in %.0f s: the Mozilla of the lab was not reached, or its record was refused" % (nimbus.UPDATE_DONE_PREF, seconds))
         code = session.quit()
         if code != 0:
@@ -852,13 +858,15 @@ def copy_trust_model(model: Path, profile: Path) -> Path:
     return profile
 
 
-def prepare_ours_model(case: Dict[str, Any], model: Path, trust_model: Path, seconds: float = NIMBUS_UPDATE_SECONDS) -> Dict[str, List[str]]:
+def prepare_ours_model(case: Dict[str, Any], model: Path, trust_model: Path, seconds: float = NIMBUS_UPDATE_SECONDS, diagnostics: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
     """The model of a profile of ours that comes back: ours is launched as ``open_ours`` launches it (``ours_session``: the seed and the options of the case) on a new profile made from ``trust_model`` (the files
     ``prepare_trust_model`` made, as ``trusting_profile`` makes it), with no pref and no variable that points it at another server of Remote Settings. Ours runs with ``-silent``: its first window, and so Nimbus, is born
     from the first page of the client (``new_page``). Ours has no Marionette, so the end of the first update is read where the browser leaves it: the profile's ``prefs.js`` on disk holds ``UPDATE_DONE_PREF`` (the browser
     writes ``prefs.js`` itself shortly after a user pref changes, ``Preferences::HandleDirty``; a file that cannot be read yet is not yet). The session is then closed (a clean quit), the profile is copied into ``model`` and
     the prefs the core wrote in the profile's ``user.js`` are taken out of the model's ``prefs.js`` (``strip_prefs``) together with that file: the core writes its own at every launch. Returns the active enrollments of the two
-    stores. A browser that does not get to the end of the update in ``seconds``, or a model with no enrollment or with two stores that disagree, is a ``RuntimeError``."""
+    stores. A browser that does not get to the end of the update in ``seconds``, or a model with no enrollment or with two stores that disagree, is a ``RuntimeError``. ``diagnostics`` is filled as it goes, whatever the
+    end (data for a report, it decides nothing and the condition of the wait is the one above): ``wait_ended_after_s``, ``update_done_value_at_end_of_wait`` (the value of ``UPDATE_DONE_PREF`` in the ``prefs.js`` of the
+    profile when the wait ended) and ``update_done_value_in_model`` (the same in the ``prefs.js`` of the model once copied)."""
     if not Path(trust_model).is_dir():
         raise ValueError("prepare_ours_model needs the profile files that trust the CA of the lab: %s is not a directory" % trust_model)
     model = Path(model)
@@ -868,7 +876,12 @@ def prepare_ours_model(case: Dict[str, Any], model: Path, trust_model: Path, sec
         prefs_js = profile / "prefs.js"
         with ours_session(case, profile) as context:
             context.new_page()
-            if not wait_until(lambda: nimbus.pref_in_prefs_js(prefs_js, nimbus.UPDATE_DONE_PREF), seconds, lambda: time.sleep(0.5)):
+            waited = time.monotonic()
+            ended = wait_until(lambda: nimbus.pref_in_prefs_js(prefs_js, nimbus.UPDATE_DONE_PREF), seconds, lambda: time.sleep(0.5))
+            if diagnostics is not None:
+                diagnostics["wait_ended_after_s"] = round(time.monotonic() - waited, 3)
+                diagnostics["update_done_value_at_end_of_wait"] = nimbus.pref_value_in_prefs_js(prefs_js, nimbus.UPDATE_DONE_PREF)
+            if not ended:
                 raise RuntimeError("Nimbus did not end its first update (%s is not in the prefs.js of the profile) in %.0f s: the Mozilla of the lab was not reached, or its record was refused" % (nimbus.UPDATE_DONE_PREF, seconds))
         written = nimbus.user_pref_names(profile / "user.js")
         nimbus.copy_profile_model(profile, model)
@@ -876,6 +889,8 @@ def prepare_ours_model(case: Dict[str, Any], model: Path, trust_model: Path, sec
         shutil.rmtree(profile, ignore_errors=True)
     (model / "user.js").unlink()
     nimbus.strip_prefs(model / "prefs.js", written)
+    if diagnostics is not None:
+        diagnostics["update_done_value_in_model"] = nimbus.pref_value_in_prefs_js(model / "prefs.js", nimbus.UPDATE_DONE_PREF)
     slugs = nimbus.read_enrolled_slugs(model)
     problems = nimbus.enrolment_problems(slugs)
     if problems:
@@ -888,10 +903,11 @@ def model_result_path(out: Path) -> Path:
     return Path(out).parent / (Path(out).name + ".result.json")
 
 
-def make_model(side: str, case: Dict[str, Any], out: Path) -> Dict[str, Any]:
+def make_model(side: str, case: Dict[str, Any], out: Path, diagnostics: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The model profile of ``side`` (``retail`` or ``ours``) made in the directory ``out``, in the environment of a cell of that side: the files that trust the CA of the case first (``prepare_trust_model``), then launch 1
     (``prepare_nimbus_model`` or ``prepare_ours_model``), then the check that the model holds an active enrollment that sets ``heorder.ENABLED_PREF`` (``nimbus.enrolled_pref``). Returns ``{"side", "ok": True, "enrolled", "rollout_pref"}``;
-    anything that is missing is an exception whose message says what. The case has no prefs of its own: a model is the same for every run that comes back from it."""
+    anything that is missing is an exception whose message says what. The case has no prefs of its own: a model is the same for every run that comes back from it. ``diagnostics`` is filled whatever the end (data for a
+    report, it decides nothing): what ``prepare_nimbus_model`` and ``prepare_ours_model`` put in it, and ``enrollments`` (``_dualstack_nimbus.enrollment_report``) of the model directory when it exists."""
     if side not in ("retail", "ours"):
         raise CaseError("case side: %r has no model (a model is made for retail and for ours in process)" % (side,))
     if case["prefs"]:
@@ -904,7 +920,11 @@ def make_model(side: str, case: Dict[str, Any], out: Path) -> Dict[str, Any]:
         trust = Path(tempfile.mkdtemp(prefix="invpw-model-trust-"))
         stack.callback(shutil.rmtree, trust, ignore_errors=True)
         prepare_trust_model(executable, case["ca_bundle"], trust)
-        slugs = prepare_nimbus_model(executable, out, trust) if side == "retail" else prepare_ours_model(case, out, trust)
+        try:
+            slugs = prepare_nimbus_model(executable, out, trust, diagnostics=diagnostics) if side == "retail" else prepare_ours_model(case, out, trust, diagnostics=diagnostics)
+        finally:
+            if diagnostics is not None and Path(out).is_dir():
+                diagnostics["enrollments"] = nimbus.enrollment_report(out)
         name, branch, value = nimbus.enrolled_pref(out, heorder.ENABLED_PREF)
     return {"side": side, "ok": True, "enrolled": slugs, "rollout_pref": {"name": name, "branch": branch, "value": value}}
 
@@ -1542,16 +1562,18 @@ def write_record(path: Path, record: Dict[str, Any]) -> None:
 def model_main(side: str, case_file: Path, out: Path) -> int:
     """The command ``model``: ``make_model`` and the file ``model_result_path(out)``. Exit code: 0 when the model was made, 1 when it was not (the file says what was missing), 2 when the case could not be read."""
     result: Dict[str, Any] = {"side": side, "ok": False, "error": None}
+    diagnostics: Dict[str, Any] = {}      # filled by ``make_model`` as it goes: the result carries it whatever the end
     code = 1
     model_result_path(out).parent.mkdir(parents=True, exist_ok=True)
     try:
         case = parse_case(json.loads(Path(case_file).read_text(encoding="utf-8")), side)
-        result = make_model(side, case, out)
+        result = make_model(side, case, out, diagnostics)
         code = 0
     except CaseError as failure:
         result["error"], code = error_of(failure), 2
     except BaseException as failure:      # noqa: BLE001  the result is written whatever happened; what the model started was closed by its own stack
         result["error"] = error_of(failure)
+    result["diagnostics"] = diagnostics
     model_result_path(out).write_text(json.dumps(result, indent=2, sort_keys=True, default=list) + "\n", encoding="utf-8")
     return code
 
