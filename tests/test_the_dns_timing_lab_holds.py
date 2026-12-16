@@ -1199,8 +1199,8 @@ class RecordingRetailSession:
 
     made: List[dict] = []
 
-    def __init__(self, executable: str, prefs: dict, capabilities: dict, trusted_ca: Any = None, trust_model: Any = None) -> None:
-        self.made.append({"executable": executable, "prefs": prefs, "capabilities": capabilities, "trusted_ca": trusted_ca, "trust_model": trust_model})
+    def __init__(self, executable: str, prefs: dict, capabilities: dict, trusted_ca: Any = None, trust_model: Any = None, marionette_recommended: bool = False) -> None:
+        self.made.append({"executable": executable, "prefs": prefs, "capabilities": capabilities, "trusted_ca": trusted_ca, "trust_model": trust_model, "marionette_recommended": marionette_recommended})
 
     def __enter__(self) -> "RecordingRetailSession":
         return self
