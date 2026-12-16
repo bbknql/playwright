@@ -1396,3 +1396,95 @@ def test_the_tls_site_selects_no_alpn_by_default_and_the_one_it_is_told_when_mad
         assert selected(with_alpn) == "http/1.1"
     finally:
         with_alpn.close()
+
+
+# ------------------------------------------------------------------------------------------------------------------------------------ the lab of the first visit to an h3 site
+def _quic_handshake(server: Any, ca: Any, name: str) -> Tuple[bool, str]:
+    """A QUIC client by hand that verifies the certificate of the server against the CA of the lab for ``name``: ``(handshake completed, why not)``."""
+    from aioquic.h3.connection import H3_ALPN
+    from aioquic.quic.configuration import QuicConfiguration
+    from aioquic.quic.connection import QuicConnection
+    from aioquic.quic.events import ConnectionTerminated, HandshakeCompleted
+
+    quic = QuicConnection(configuration=QuicConfiguration(is_client=True, alpn_protocols=H3_ALPN, cafile=str(ca.ca_pem), server_name=name))
+    address = (server.address, server.port)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(DEADLINE)
+    try:
+        quic.connect(address, now=time.monotonic())
+        while True:
+            for data, peer in quic.datagrams_to_send(now=time.monotonic()):
+                sock.sendto(data, peer)
+            try:
+                quic.receive_datagram(sock.recv(65536), address, now=time.monotonic())
+            except socket.timeout:
+                return False, "no answer of the server within %s s" % DEADLINE
+            while True:
+                event = quic.next_event()
+                if event is None:
+                    break
+                if isinstance(event, HandshakeCompleted):
+                    return True, ""
+                if isinstance(event, ConnectionTerminated):
+                    return False, event.reason_phrase
+    finally:
+        sock.close()
+
+
+def _tcp_handshake(server: Any, ca: Any, name: str) -> Tuple[bool, str]:
+    """A TLS client that verifies the certificate of the server against the CA of the lab for ``name``: ``(handshake completed, why not)``."""
+    context = ssl.create_default_context(cafile=str(ca.ca_pem))
+    try:
+        with socket.create_connection((server.address, server.port), timeout=DEADLINE) as raw, context.wrap_socket(raw, server_hostname=name):
+            return True, ""
+    except (ssl.SSLError, OSError) as exc:
+        return False, str(exc)
+
+
+def test_the_h3_server_is_given_the_certificate_of_a_name_for_tcp_and_for_quic_and_keeps_its_self_signed_one_by_default(the_lab):
+    import _h3_server
+
+    name = "n0123.%s" % lab.ZONE
+    named = _h3_server.H3Server(LOOP, certificate=the_lab.site_certificate)
+    default = _h3_server.H3Server(LOOP)
+    try:
+        assert _tcp_handshake(named, the_lab.ca, name) == (True, ""), "TCP: the certificate of the lab covers the name and its CA is the one the client trusts"
+        assert _quic_handshake(named, the_lab.ca, name) == (True, ""), "QUIC: the same certificate"
+        tcp, why = _tcp_handshake(default, the_lab.ca, name)
+        assert not tcp and "certificate" in why.lower(), "by default the server has the self-signed certificate of its address, which names no zone name and no CA of the lab signed: %s" % why
+        quic, why = _quic_handshake(default, the_lab.ca, name)
+        assert not quic, "by default QUIC has the self-signed certificate too: %s" % why
+    finally:
+        named.close()
+        default.close()
+
+
+def test_ours_on_no_page_is_given_the_provider_of_the_lab_and_the_prefs_of_the_test_after_it_and_none_by_default(the_lab, tmp_path, monkeypatch):
+    made: List[dict] = []
+
+    class FakePage:
+        def goto(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+    class FakeSession:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            made.append(kwargs)
+
+        def __enter__(self) -> Any:
+            return SimpleNamespace(browser=SimpleNamespace(new_page=lambda **kw: FakePage()))
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+        def _patch_new_context_defaults(self, root: Any) -> None:
+            return None
+
+    monkeypatch.setattr(lab, "EndingPlaywright", FakeSession)
+    monkeypatch.setattr(lab.cells, "copy_trust_model", lambda model, directory: directory)
+    with lab.ours_tab(the_lab, "socks5", tmp_path, tmp_path):
+        pass
+    with lab.ours_tab(the_lab, "socks5", tmp_path, tmp_path, extra_prefs={"network.http.http3.disable_when_third_party_roots_found": False}):
+        pass
+    plain, given = (kwargs["extra_prefs"] for kwargs in made)
+    assert plain == the_lab.provider_prefs(), "by default ours is given the provider of the lab and nothing else"
+    assert given == the_lab.provider_prefs({"network.http.http3.disable_when_third_party_roots_found": False}), given

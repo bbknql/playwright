@@ -823,9 +823,9 @@ def ours_page(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Op
 
 
 @contextlib.contextmanager
-def ours_tab(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any], LabProxy]]:
-    """Ours as in :func:`ours_page`, on no page of the lab yet: ``(evaluate, pause, goto, proxy)``, ``goto(url)`` loads a top-level page in the one tab."""
-    with _ours(lab, kind, model, directory, own_context=False, start=False) as (evaluate, pause, proxy, _page_proxy, goto):
+def ours_tab(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any], LabProxy]]:
+    """Ours as in :func:`ours_page`, on no page of the lab yet: ``(evaluate, pause, goto, proxy)``, ``goto(url)`` loads a top-level page in the one tab. ``extra_prefs`` as in :func:`ours_page`: none by default."""
+    with _ours(lab, kind, model, directory, own_context=False, start=False, extra_prefs=extra_prefs) as (evaluate, pause, proxy, _page_proxy, goto):
         yield evaluate, pause, goto, proxy
 
 
