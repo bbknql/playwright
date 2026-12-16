@@ -241,11 +241,16 @@ class Dispatcher:
     def emit(self, method: str, params: Optional[Dict] = None) -> None:
         """Fire a protocol event on this object. One that is already disposed says
         nothing: the client has dropped the guid, and naming it is an error there
-        (Playwright's server ignores it too, outside its own tests)."""
-        if self.disposed:
-            return
-        self.server.send_up({"guid": self.guid, "method": method,
-                             "params": params or {}})
+        (Playwright's server ignores it too, outside its own tests).
+
+        The check and the send are one step under the tree lock, the lock `dispose` holds for its flag and its `__dispose__`, so an
+        event is sent before the `__dispose__` of its object or of an ancestor, or not at all."""
+        server = self.server
+        with server._tree_lock:
+            if self.disposed:
+                return
+            server.send_up({"guid": self.guid, "method": method,
+                            "params": params or {}})
 
     def dispose(self, reason: Optional[str] = None) -> None:
         """Tell the client this object is gone, and forget its whole subtree.
@@ -346,10 +351,11 @@ class Server:
         self.gc_limits = gc_limits_from_env()
         self.gc_min_age = GC_MIN_AGE_S
         self._lock = threading.Lock()
-        #: ⛔ THE LOCK OF THE GUID TREE. `announce` (the check of the parent, the registration, the `__create__`) and
-        #: `dispose` / `dispose_many` (the flag, the `__dispose__`, the marking of the subtree) hold it. Under it only leaf locks are
-        #: taken (`self._lock`; a served browser's `RemoteEndpoint._lock` inside `send_up`) and the transport's `emit_message`, which
-        #: only queues; nothing under it waits for another thread; `released()` runs after it.
+        #: ⛔ THE LOCK OF THE GUID TREE. `announce` (the check of the parent, the registration, the `__create__`), `emit` (the check
+        #: and the event), `answer` (the check and the reply) and `dispose` / `dispose_many` (the flag, the `__dispose__`, the marking
+        #: of the subtree) hold it. Under it only leaf locks are taken (`self._lock`; a served browser's `RemoteEndpoint._lock` inside
+        #: `send_up`), and the transport's `emit_message` and a served client's `post_message` only queue; nothing under it waits for
+        #: another thread; `released()` runs after it.
         self._tree_lock = threading.RLock()
         self._transport: Any = None
         #: Guid "" is the Root the client creates on its own side. Nothing is
@@ -564,6 +570,48 @@ class Server:
                 "params": {"type": obj.TYPE, "guid": obj.guid,
                            "initializer": initializer},
             })
+
+    def answer(self, result: Any, post: Callable[[], None], refuse: Callable[[BaseException], None]) -> None:
+        """Send the reply that carries `result` (`post`), or an error reply instead (`refuse`) when `result` names an object that is gone.
+
+        A call that waited (newPage waits for its page's Page.ready) can return the channel of an object that was disposed
+        meanwhile; the client dropped that guid and throws on a reply that names it. Playwright fails such a call as a closed target.
+
+        ⛔ THE CHECK AND THE SEND ARE ONE STEP under the tree lock, so a reply that names an object is sent before that object's
+        `__dispose__` or refused.
+
+        ⛔ ONE PLACE FOR EVERY TRANSPORT: `InProcessTransport.reply` (the JSON wire inherits it) and `RemoteEndpoint._reply` call it.
+
+        A guid this server never registered is not gone: the served `initialize` reply names "Playwright", which only the client
+        holds."""
+        with self._tree_lock:
+            if not self._names_a_gone_object(result):
+                post()
+                return
+        refuse(TargetClosedError("Target page, context or browser has been closed"))
+
+    def _names_a_gone_object(self, result: Any) -> bool:
+        """Whether a channel (a dict whose only key is "guid", a str) anywhere inside `result` names an object that is gone. Walks with
+        a stack of its own: a result can be deep."""
+        stack = [result]
+        while stack:
+            node = stack.pop()
+            if isinstance(node, dict):
+                guid = node.get("guid")
+                if len(node) == 1 and isinstance(guid, str):
+                    with self._lock:
+                        obj = self._objects.get(guid)
+                        if obj is not None:
+                            gone = obj.disposed
+                        else:
+                            gone = guid in self._disposed
+                    if gone:
+                        return True
+                    continue
+                stack.extend(node.values())
+            elif isinstance(node, (list, tuple)):
+                stack.extend(node)
+        return False
 
     def on_shutdown(self, hook: Callable[[], None]) -> None:
         self._on_shutdown.append(hook)

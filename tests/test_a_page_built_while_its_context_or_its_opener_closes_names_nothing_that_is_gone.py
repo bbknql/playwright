@@ -12,6 +12,16 @@ thread is parked there. Then the gate opens and the build goes on:
   adoption, no handler error, no recorded failure;
 - a `newPage` whose context closed meanwhile fails with the error of a closed target;
 - a popup whose opener was closed meanwhile is announced, and its `Page` initializer does not name the opener.
+
+TWO MORE WINDOWS, one for each of the other ends of a build:
+
+- the reply of a `newPage`: the page is built, announced and returned by the command, and the engine takes the target away before
+  the reply is sent (the window is held by the server's `handle`, which detaches the target after the command returns its result).
+  The page is disposed by then, so the reply must be the error of a closed target and not a channel the client dropped;
+- the first state of the build, held by a second gate on `BrowserDispatcher._enter_building` (the first gate keeps its place): a
+  target that attaches to a context that EXISTS and closes before its page is built is taken the same way as one whose page was
+  refused under the disposed context: a popup is dropped in silence and a `newPage` fails with the error of a closed target. A
+  context id that was never created stays a loud failure (`ProtocolException`, a warning, a handler error).
 """
 from __future__ import annotations
 
@@ -25,6 +35,7 @@ import pytest
 from _wire_oracle import wire_problems
 from invisible_playwright._juggler import remote
 from invisible_playwright._juggler import server as server_mod
+from invisible_playwright._juggler.dispatcher import ProtocolException
 from invisible_playwright._juggler.server import LocalUtilsDispatcher
 from test_a_closed_context_leaves_nothing_in_the_registry import ScriptedJuggler
 
@@ -283,3 +294,169 @@ def test_a_popup_whose_opener_closes_while_it_is_built_is_announced_without_its_
         seen.append("the adoption thread of the popup did not end in %.0f s" % WAIT_S)
     seen.extend(wire_problems(wire))
     assert not seen, "a popup whose opener closed during its build: " + "; ".join(seen)
+
+
+CLOSED = "Target page, context or browser has been closed"
+
+
+class _Client:
+    """What a served endpoint hands its replies to: the same record as the server's own messages."""
+
+    alive = True
+
+    def __init__(self, world):
+        self._world = world
+
+    def post_message(self, message):
+        self._world._record(message)
+
+
+def test_a_new_page_whose_page_closes_before_its_reply_is_sent_fails_as_a_closed_target_and_names_nothing_that_is_gone(world):
+    """The page is built, announced and returned by `newPage`; the engine detaches its target in the window between the end of the
+    command and the sending of the reply, so the page is disposed when the reply that names it is sent."""
+    context = world.new_context()
+    world.new_page(context, 1)
+    window = {}
+    original = world.server.handle
+
+    def handle(message):
+        result = original(message)
+        if message.get("method") == "newPage" and (message.get("params") or {}).get("pageNumber") == 2:
+            window["guid"] = result["page"]["guid"]
+            world.conn.dispatch_event("Browser.detachedFromTarget", {"targetId": "t2", "sessionId": "s2"}, None)
+            window["disposed"] = wait_for(lambda: window["guid"] in world.server._disposed)
+        return result
+
+    world.server.handle = handle
+    try:
+        endpoint = remote.RemoteEndpoint.__new__(remote.RemoteEndpoint)
+        endpoint.server = world.server
+        endpoint.browser = world.browser
+        endpoint._answer(_Client(world), {"id": 99, "guid": context.guid, "method": "newPage", "params": {"pageNumber": 2}})
+    finally:
+        del world.server.handle
+
+    wire = world.wire()
+    seen = []
+    if not window.get("disposed"):
+        seen.append("the page %r was not disposed in %.0f s after its target was detached" % (window.get("guid"), WAIT_S))
+    replies = [m for m in wire if m.get("id") == 99]
+    if len(replies) != 1:
+        seen.append("%d replies with id 99" % len(replies))
+    elif "error" not in replies[0]:
+        seen.append("the reply is not an error: %r" % (replies[0],))
+    elif CLOSED not in replies[0]["error"]["error"]["message"]:
+        seen.append("the error says %r, not %r" % (replies[0]["error"]["error"]["message"], CLOSED))
+    seen.extend(wire_problems(wire))
+    if _adoption_warnings(world):
+        seen.append("a warning of a failed adoption: %s" % _adoption_warnings(world))
+    if world.conn.handler_errors:
+        seen.append("conn.handler_errors: %s" % world.conn.handler_errors)
+    assert not seen, "a newPage whose page closed before its reply was sent: " + "; ".join(seen)
+
+
+@pytest.fixture
+def building_gate(world, monkeypatch):
+    """A second gate, on the first state of an adoption (`_enter_building`, after the record is `building`): the target of the gate
+    is parked there. The gate of the `world` fixture, on `_main_frame_unless_gone`, keeps no target and pauses nobody."""
+    gate = Gate()
+    original = server_mod.BrowserDispatcher._enter_building
+
+    def gated(self_browser, adoption, requested):
+        original(self_browser, adoption, requested)
+        gate.pause()
+
+    monkeypatch.setattr(server_mod.BrowserDispatcher, "_enter_building", gated)
+    yield gate
+    gate.release.set()
+
+
+def test_a_popup_whose_context_is_closed_before_its_page_is_built_is_dropped_in_silence(world, building_gate):
+    context = world.new_context()
+    opener = world.new_page(context, 1)
+    building_gate.target = POPUP
+    world.conn.attach_popup(opener.target_id, context.context_id)
+    assert building_gate.reached.wait(WAIT_S), "the adoption thread of the popup never reached the gate of its first state"
+
+    world.call(context.guid, "close")
+    building_gate.release.set()
+    ended = wait_for(lambda: world.adoption_thread(POPUP) is None)
+
+    seen = []
+    if not ended:
+        seen.append("the adoption thread of the popup did not end in %.0f s" % WAIT_S)
+    seen.extend(wire_problems(world.wire()))
+    dropped = [trace for target, trace in world.browser._dropped if target == POPUP]
+    if not dropped:
+        seen.append("the popup is not in browser._dropped")
+    elif "dropped: its context closed" not in dropped[0]:
+        seen.append("its trace does not say 'dropped: its context closed': %r" % dropped[0])
+    if _adoption_warnings(world):
+        seen.append("a warning of a failed adoption: %s" % _adoption_warnings(world))
+    if world.conn.handler_errors:
+        seen.append("conn.handler_errors: %s" % world.conn.handler_errors)
+    if POPUP in world.browser._adopt_errors:
+        seen.append("browser._adopt_errors holds %r" % (world.browser._adopt_errors[POPUP],))
+    assert not seen, "a popup whose context closed before its page was built: " + "; ".join(seen)
+
+
+def test_a_new_page_whose_context_is_closed_before_its_page_is_built_fails_as_a_closed_target(world, building_gate):
+    context = world.new_context()
+    world.new_page(context, 1)
+    building_gate.target = "t2"                   # the second page the scripted engine makes
+    outcome = {}
+
+    def second_new_page():
+        try:
+            outcome["result"] = world.call(context.guid, "newPage", {"pageNumber": 2})
+        except BaseException as failure:  # noqa: BLE001 - what was raised is asserted on
+            outcome["failure"] = failure
+
+    caller = threading.Thread(target=second_new_page, name="test-new-page", daemon=True)
+    caller.start()
+    assert building_gate.reached.wait(WAIT_S), "the adoption thread of the second page never reached the gate of its first state"
+
+    world.call(context.guid, "close")
+    building_gate.release.set()
+    caller.join(WAIT_S)
+    ended = wait_for(lambda: world.adoption_thread("t2") is None)
+
+    seen = []
+    if caller.is_alive():
+        seen.append("newPage did not return in %.0f s" % WAIT_S)
+    elif "failure" not in outcome:
+        seen.append("newPage returned %r instead of failing" % (outcome.get("result"),))
+    elif CLOSED not in str(outcome["failure"]):
+        seen.append("newPage failed with %s: %s" % (type(outcome["failure"]).__name__, outcome["failure"]))
+    if not ended:
+        seen.append("the adoption thread of the second page did not end in %.0f s" % WAIT_S)
+    seen.extend(wire_problems(world.wire()))
+    if _adoption_warnings(world):
+        seen.append("a warning of a failed adoption: %s" % _adoption_warnings(world))
+    if world.conn.handler_errors:
+        seen.append("conn.handler_errors: %s" % world.conn.handler_errors)
+    assert not seen, "a newPage whose context closed before its page was built: " + "; ".join(seen)
+
+
+def test_a_popup_of_a_context_that_never_existed_here_fails_loudly(world, building_gate):
+    """The control: only a context that existed and is gone is a silent drop; an id nobody created is a defect that is said."""
+    context = world.new_context()
+    opener = world.new_page(context, 1)
+    world.conn.attach_popup(opener.target_id, "c-never")
+    failed = wait_for(lambda: POPUP in world.browser._adopt_errors)
+    ended = wait_for(lambda: world.adoption_thread(POPUP) is None)
+
+    seen = []
+    if not failed:
+        seen.append("the adoption of the popup did not fail in %.0f s" % WAIT_S)
+    if not ended:
+        seen.append("the adoption thread of the popup did not end in %.0f s" % WAIT_S)
+    if not [w for w in _adoption_warnings(world) if POPUP in w]:
+        seen.append("no warning of a failed adoption names the popup: %s" % _adoption_warnings(world))
+    if not [e for e in world.conn.handler_errors if POPUP in e]:
+        seen.append("no handler error names the popup: %s" % world.conn.handler_errors)
+    failure = world.browser._adopt_errors.get(POPUP)
+    if not isinstance(failure, ProtocolException):
+        seen.append("browser._adopt_errors holds %r, not a ProtocolException" % (failure,))
+    seen.extend(wire_problems(world.wire()))
+    assert not seen, "a popup of a context that never existed: " + "; ".join(seen)
