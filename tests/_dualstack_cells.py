@@ -8,7 +8,7 @@ judges reads the output; nothing here compares a side with the other, and a valu
 
 THE SIDES. ``retail``: Firefox 159 through Marionette on a display of its own (``_retail_reference``: ``RetailSession`` with the capability ``acceptInsecureCerts`` and the prefs of the case in its
 profile; with a ``ca_bundle`` its profile trusts the CA of the lab through files put in it before it starts, ``open_retail``, as ours does). ``ours``: the wrapper in process (``InvisiblePlaywright``, ``ignore_https_errors=True``; with a ``ca_bundle`` it starts on a profile whose database of roots the retail browser prepared with the same ``trust_roots``, ``open_ours``). ``ours-remote``: ``launch_server`` of the wrapper and a stock Playwright client that connects to it over
-the WebSocket, the road of the clients in production. The same JavaScript runs in the loaded document of each side; the retail side reaches the page's own world through a script element (a Marionette
+the WebSocket, the road of the clients in production (with a ``ca_bundle`` it starts on a NEW profile that trusts the CA of the lab as ours does, ``open_ours_remote``). The same JavaScript runs in the loaded document of each side; the retail side reaches the page's own world through a script element (a Marionette
 script runs in a sandbox, where what a page keeps in ``window`` is not kept).
 
 THE CASE (a JSON object; ``parse_case`` is the one place that reads it and refuses what it does not know):
@@ -87,6 +87,9 @@ TLS_RETAIL_CA = "acceptInsecureCerts+trusted_ca"
 TLS_OURS = "ignore_https_errors"
 #: What the output says of ours when the CA of the lab is also a trusted root of its profile, as it is of the retail one (``TLS_RETAIL_CA``): the browser's own requests (the DoH ones, of the default context) trust it too, not only the pages.
 TLS_OURS_CA = "ignore_https_errors+trusted_ca"
+#: What the record of each side says of its TLS when the case has a ``ca_bundle``: every side starts on a profile that trusts the CA of the lab (retail ``trusting_retail_model``, ours and ours-remote ``trusting_profile``). One table, read by
+#: ``run_side`` and by ``_dualstack_matrix._launch``.
+TLS_WITH_CA = {"retail": TLS_RETAIL_CA, "ours": TLS_OURS_CA, "ours-remote": TLS_OURS_CA}
 #: The capability of the retail session that accepts the certificates of the lab's authority.
 RETAIL_CAPABILITIES = {TLS_RETAIL: True}
 
@@ -1464,7 +1467,7 @@ def trusting_retail_model(stack: contextlib.ExitStack, executable: str, case: Di
 
 
 def trusting_profile(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Optional[Path]:
-    """The profile directory of ours for a case that has a CA to trust: the model is prepared by the retail browser (``prepare_trust_model``, the executable of ``retail_executable``) and copied into a directory of this
+    """The profile directory of ours (in process and served, ``open_ours_remote``) for a case that has a CA to trust: the model is prepared by the retail browser (``prepare_trust_model``, the executable of ``retail_executable``) and copied into a directory of this
     session; both are removed when ``stack`` closes. None for a case with no ``ca_bundle``: ours then starts as it always did."""
     if not case["ca_bundle"]:
         return None
@@ -1510,13 +1513,27 @@ def open_ours(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
 
 
 def open_ours_remote(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
-    """The road of the clients in production: ``launch_server`` of the wrapper, and the stock Playwright client that connects to its WebSocket (as ``test_networkidle_through_a_served_browser_with_routes_e2e.py``)."""
+    """The road of the clients in production: ``launch_server`` of the wrapper, and the stock Playwright client that connects to its WebSocket (as ``test_networkidle_through_a_served_browser_with_routes_e2e.py``).
+    With a ``ca_bundle`` the served browser starts on the profile of ``trusting_profile`` too, as ours in process does: the lab answers the production names of Mozilla (Remote Settings among them) with a certificate of its
+    CA, and a browser that does not trust it reads SEC_ERROR_UNKNOWN_ISSUER where retail does not (mozlog main.18628:10271 of run 49853965544). ``launch_server`` has no option for the directory of the profile: its launch goes
+    through ``remote._launch_params`` to ``op_launch``, which takes ``userDataDir`` (a directory of the caller, which ``SessionFiles`` does not remove: ``trusting_profile`` registers its removal in ``stack``), so the lab puts it
+    in the params of that one call. The profile is new (only the files of ``TRUST_DATABASE_FILES``): the served browser does not come back from a model."""
     import importlib
 
-    from invisible_playwright._juggler.remote import launch_server
+    from invisible_playwright._juggler import remote as remote_module
 
-    server = launch_server(headless=True, binary_path=os.environ.get("INVPW_BINARY_PATH") or None, seed=case["seed"], proxy=ours_proxy(case["road"]), humanize=False, show_cursor=False,
-                           extra_prefs=_extra_prefs_of(effective_prefs(case)), udp_stun_servers=case["udp_stun"] or None)
+    profile = trusting_profile(stack, case)
+    launch_params = remote_module._launch_params
+
+    def with_the_profile(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+        params = launch_params(*args, **kwargs)
+        params["userDataDir"] = str(profile)
+        return params
+
+    # The patch lasts for this one call: the launch of this cell and no other.
+    with (mock.patch.object(remote_module, "_launch_params", with_the_profile) if profile is not None else contextlib.nullcontext()):
+        server = remote_module.launch_server(headless=True, binary_path=os.environ.get("INVPW_BINARY_PATH") or None, seed=case["seed"], proxy=ours_proxy(case["road"]), humanize=False, show_cursor=False,
+                                             extra_prefs=_extra_prefs_of(effective_prefs(case)), udp_stun_servers=case["udp_stun"] or None)
     stack.callback(server.close)
     client = stack.enter_context(importlib.import_module("playwright.sync_api").sync_playwright())
     browser = client.firefox.connect(server.ws_endpoint)
@@ -1534,7 +1551,7 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
     record["road"] = road_record(case["road"])
     record["declaration"] = case["declaration"]
     if case["ca_bundle"]:
-        record["tls"] = {"retail": TLS_RETAIL_CA, "ours": TLS_OURS_CA}.get(side, record["tls"])
+        record["tls"] = TLS_WITH_CA.get(side, record["tls"])
     with contextlib.ExitStack() as stack:
         stack.callback(phases.phase, "closed")      # the first callback registered is the last to run: after the browser and everything it opened are closed
         try:

@@ -974,6 +974,108 @@ def test_ours_starts_on_a_profile_whose_database_of_roots_the_retail_function_pr
     assert record["tls"] == cells.TLS_OURS_CA == "ignore_https_errors+trusted_ca"
 
 
+def remote_fakes(monkeypatch, seen: Dict[str, Any]) -> None:
+    """``launch_server`` that makes the call the real one makes (``remote._launch_params`` read by the module's name, so what the lab patched is what runs) and reads the directory of ``userDataDir`` at that moment (the stack removes
+    it afterwards), and a client of Playwright that is a fake with nothing to connect to."""
+    import sys
+    import types
+
+    from invisible_playwright._juggler import remote
+
+    monkeypatch.setattr(remote, "_launch_params", lambda *args, **kwargs: {"firefoxUserPrefs": {}, "args": []})
+
+    class Server:
+        ws_endpoint = "ws://unit"
+
+        def close(self) -> None:
+            seen["server_closed"] = True
+
+    def launch_server(*args: Any, **kwargs: Any) -> Server:
+        params = remote._launch_params(object(), virtual_display=True, headless=True, timeout_ms=1000, notes=[])
+        seen["params"], seen["kwargs"] = params, kwargs
+        seen["retail_closed_at_launch"] = seen.get("retail_closed", False)
+        directory = params.get("userDataDir")
+        if directory is not None:
+            seen["profile_files"] = sorted(path.name for path in Path(directory).iterdir())
+            seen["cert9"] = Path(directory, "cert9.db").read_bytes()
+            seen["profile"] = Path(directory)
+        return Server()
+
+    class Context:
+        def new_page(self) -> object:
+            return object()
+
+        def close(self) -> None:
+            return None
+
+    class Browser:
+        def new_context(self, **options: Any) -> Context:
+            return Context()
+
+        def close(self) -> None:
+            return None
+
+    class Client:
+        firefox = types.SimpleNamespace(connect=lambda endpoint: Browser())
+
+        def __enter__(self) -> "Client":
+            return self
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+    monkeypatch.setattr(remote, "launch_server", launch_server)
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", types.SimpleNamespace(sync_playwright=lambda: Client()))
+
+
+def test_ours_remote_starts_on_the_profile_that_ours_starts_on(monkeypatch, tmp_path):
+    """RED on the code that gives ``launch_server`` no profile: the served browser started with no roots of the lab, and the Remote Settings of the lab answered it with SEC_ERROR_UNKNOWN_ISSUER (mozlog main.18628:10271 of run
+    49853965544) where ours in process, on the profile of ``trusting_profile``, and retail did not. ``launch_server`` has no option for it: the lab puts ``userDataDir`` in the params of that one launch (``remote._launch_params``,
+    which ``op_launch`` of server.py reads), and the patch does not outlive the call."""
+    bundle = tmp_path / "ca.pem"
+    bundle.write_text(pem_of("QUJD", "REVG"), encoding="ascii")
+    case = dict(ca_bundle=str(bundle), seed=7)
+    in_process: Dict[str, Any] = {}
+    (tmp_path / "one").mkdir()
+    trusting_fakes(monkeypatch, tmp_path / "one", in_process)
+    cells.run_side("ours", parsed("ours", **case), cells.new_record("ours", "unit"))
+
+    served: Dict[str, Any] = {}
+    (tmp_path / "two").mkdir()
+    trusting_fakes(monkeypatch, tmp_path / "two", served)
+    remote_fakes(monkeypatch, served)
+    from invisible_playwright._juggler import remote
+    original = remote._launch_params
+    record = cells.new_record("ours-remote", "unit")
+    cells.run_side("ours-remote", parsed("ours-remote", **case), record)
+    assert record["launch"] == {"ok": True, "error": None}, record["launch"]
+    assert "profile_files" in served, "ours-remote was launched with no userDataDir: %s" % sorted(served.get("params", {}))
+    assert served["profile_files"] == in_process["profile_files"] == ["cert9.db", "key4.db"], "the same files, and nothing else"
+    assert served["cert9"] == in_process["cert9"] == b"roots:QUJD;REVG;", "the same roots, imported by the retail function, in the same order"
+    assert served["retail_closed_at_launch"] is True, "the retail browser that made the model is closed before the served browser starts"
+    assert served["params"]["firefoxUserPrefs"] == {} and served["params"]["args"] == [], "what the launch built is kept; only the directory is added"
+    assert not served["profile"].exists(), "the directory is the stack's: removed when the session ends"
+    assert served["server_closed"] is True
+    assert remote._launch_params is original, "the patch lasts for the one launch"
+    assert record["tls"] == cells.TLS_OURS_CA
+
+
+def test_ours_remote_with_no_ca_is_launched_with_no_profile(monkeypatch, tmp_path):
+    served: Dict[str, Any] = {}
+    (tmp_path / "two").mkdir()
+    trusting_fakes(monkeypatch, tmp_path / "two", served)
+    remote_fakes(monkeypatch, served)
+
+    class NoRetail(cells.CellRetailSession):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            raise AssertionError("a retail browser was started to prepare a profile for a case that has no CA")
+
+    monkeypatch.setattr(cells, "CellRetailSession", NoRetail)
+    record = cells.new_record("ours-remote", "unit")
+    cells.run_side("ours-remote", parsed("ours-remote"), record)
+    assert record["launch"]["ok"] is True and "userDataDir" not in served["params"] and record["tls"] == cells.TLS_OURS
+
+
 def test_the_pages_of_ours_stay_in_new_contexts_of_the_browser_that_owns_the_profile(monkeypatch, tmp_path):
     bundle = tmp_path / "ca.pem"
     bundle.write_text(pem_of("QUJD"), encoding="ascii")
@@ -1025,15 +1127,31 @@ def test_the_model_is_copied_into_a_new_directory_for_each_session(tmp_path):
     assert (two / "cert9.db").read_bytes() == b"cert9.db" and (model / "cert9.db").read_bytes() == b"cert9.db"
 
 
-def test_the_remote_side_is_left_as_it_is(monkeypatch):
-    """``launch_server`` serves no persistent profile (remote.py: ``launchPersistentContext`` and ``profile_dir`` are not served): its record keeps saying ``ignore_https_errors``, and no model is prepared for it."""
+def test_the_remote_side_records_that_it_trusts_the_ca_of_the_lab(monkeypatch):
+    """RED on the code that leaves ours-remote on a profile with no roots: the record said ``ignore_https_errors`` for it, as for a browser that does not trust the CA. The Remote Settings of the lab answers the browser's own
+    request with the certificate of its CA, and a served browser that does not trust it reads SEC_ERROR_UNKNOWN_ISSUER where retail does not (mozlog main.18628:10271 of run 49853965544, SEC_ERROR_UNKNOWN_ISSUER from the Remote
+    Settings of the lab). It still has no model (``launch_server`` serves no persistent profile: the profile is new, with only the roots)."""
     opened: List[Any] = []
-    monkeypatch.setitem(cells.OPENERS, "ours-remote", lambda stack, case: opened.append(case["ca_bundle"]) or cells.Opened(object()))
+    monkeypatch.setitem(cells.OPENERS, "ours-remote", lambda stack, case: opened.append((case["ca_bundle"], case["profile_model"])) or cells.Opened(object()))
     monkeypatch.setattr(cells, "measure_tabs", lambda opened_, case, record: None)
     monkeypatch.setattr(cells, "CellRetailSession", None)
     remote = cells.new_record("ours-remote", "unit")
     cells.run_side("ours-remote", parsed("ours-remote", ca_bundle="ca.pem"), remote)
-    assert opened == ["ca.pem"] and remote["tls"] == cells.TLS_OURS
+    assert opened == [("ca.pem", None)] and remote["tls"] == cells.TLS_OURS_CA == "ignore_https_errors+trusted_ca"
+    plain = cells.new_record("ours-remote", "unit")
+    cells.run_side("ours-remote", parsed("ours-remote"), plain)
+    assert plain["tls"] == cells.TLS_OURS, "a case with no CA to trust says what it always said"
+
+
+def test_every_side_has_its_test_that_it_trusts_the_ca_of_the_lab():
+    """A side of the lab that is added without a test of its trust is red: ours-remote was started on a profile with no roots for as long as nothing asked it (run 49853965544)."""
+    tests_of_the_trust = {"retail": "test_the_retail_output_says_when_it_trusts_the_ca_of_the_lab",
+                          "ours": "test_ours_starts_on_a_profile_whose_database_of_roots_the_retail_function_prepared",
+                          "ours-remote": "test_ours_remote_starts_on_the_profile_that_ours_starts_on"}
+    assert sorted(tests_of_the_trust) == sorted(cells.SIDES), "a side with no test of its trust, or a test of a side that is gone"
+    missing = [name for name in tests_of_the_trust.values() if not callable(globals().get(name))]
+    assert not missing, "the tests of the trust that are not in this file: %s" % missing
+    assert sorted(cells.TLS_WITH_CA) == sorted(cells.SIDES), "every side says in its record what it trusts"
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the matrix keeps the raw records and one trust file for the whole lab
