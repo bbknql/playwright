@@ -1428,7 +1428,6 @@ PRE_HTTPS_QUESTION_PROXY_CELLS = ("preconnect-http-proxy", "preconnect-https-pro
 HTTPS_QUESTION_DIRECT_CELLS_ON_WINDOWS = ("direct-cli46", "remote-cli46", "e4-sym")      # the direct cells where the declared Windows 11 asks the HTTPS question and the retail of Windows Server 2022 (build 20348) does not
 HTTPS_QUESTION_SOCKS5_CELLS_ON_WINDOWS = (("proxy-socks5-none-v4first", "proxy-socks5-none-v6first", "proxy-socks5-both-v4first", "proxy-socks5-both-v6first", "proxy-socks5-v4-v4first", "proxy-socks5-v4-v6first")
                                           + ("preconnect-socks5-proxy", "preconnect-socks5-proxy-plain"))
-CLOSES_75_WINDOWS = "75: the seed declares the build of Windows where it is born and IsWin*OrLater derives from it"
 CLOSES_76_WINDOWS = "76: the Windows reference of the matrix runs on a host of build 26100"      # the entries of the HTTPS question that exist because the reference of the matrix runs on a Windows below 22000 close when it runs on build 26100
 
 
@@ -1446,15 +1445,17 @@ def test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_wr
         | {(c, m.difference_of("https_rr.h3hint", "yes", "no").signature, "windows") for c in HTTPS_QUESTION_PROXY_CELLS_ON_WINDOWS}      # from the engine 75 ours asks the question there, as behind SOCKS5; the retail of Windows Server 2022 does not
         | {(c, m.difference_of("https_rr.pre", "yes", "no").signature, "windows") for c in PRE_HTTPS_QUESTION_PROXY_CELLS}
         | {(c, m.difference_of("https_rr.h3hint", "yes", "no").signature, "windows") for c in HTTPS_QUESTION_DIRECT_CELLS_ON_WINDOWS})      # the retail of the lab (Windows Server 2022, build 20348) does not ask the HTTPS question the declared Windows 11 asks: nsHostResolver.cpp:173-177
-    closes_76 = set(HTTPS_QUESTION_DIRECT_CELLS_ON_WINDOWS) | set(HTTPS_QUESTION_SOCKS5_CELLS_ON_WINDOWS)
+    closes_76 = set(HTTPS_QUESTION_DIRECT_CELLS_ON_WINDOWS) | set(HTTPS_QUESTION_SOCKS5_CELLS_ON_WINDOWS) | set(HTTPS_QUESTION_PROXY_CELLS_ON_WINDOWS) | set(PRE_HTTPS_QUESTION_PROXY_CELLS)      # the three direct cells, the eight of SOCKS5 and the eight behind an HTTP or an HTTPS proxy
     for e in named:
         assert m.perimeter(m.cell_by_id(e["cell"]), e["os"]).runs, e
         until_75 = e.get("until_engine") == 75 and e["os"] == "linux"
         if e["os"] == "windows" and e["signature"].startswith("https_rr."):
-            assert e["closes"] == (CLOSES_76_WINDOWS if e["cell"] in closes_76 else CLOSES_75_WINDOWS) and e["why"].strip(), e      # exact, cell by cell: no entry may close with either text
+            assert e["closes"] == CLOSES_76_WINDOWS and e["cell"] in closes_76 and e["why"].strip(), e      # the entries of the HTTPS question of Windows all exist because of the reference of the matrix
         else:
             assert e["closes"].startswith("75: " if e["os"] == "windows" or until_75 else "74: E1, intended difference") and e["why"].strip(), e
         assert until_75 == (e["signature"].startswith(("https_rr.h3hint ours=no", "https_rr.pre ours=no"))), e
+    assert all(e["closes"] == CLOSES_76_WINDOWS for e in named if e["signature"].startswith("https_rr.") and e.get("reference") == LAB_REFERENCE), "every entry with the reference of the lab closes with the 76"
+    assert {e["cell"] for e in named if e["closes"] == CLOSES_76_WINDOWS} == closes_76 and len([e for e in named if e["closes"] == CLOSES_76_WINDOWS]) == len(closes_76) == 19, "the cells that close with the 76 are exactly the named union, once each"
     assert [e for e in named if e["signature"].startswith("h3.lit6")][0]["closes"] == "75: Happy Eyeballs through our proxy"
     assert all("IsWin11OrLater" in e["why"] for e in named if e["signature"].startswith("https_rr.") and e["os"] == "windows")
     assert all("nsHttpChannel.cpp:8359-8361" in e["why"] for e in named if e["signature"].startswith("h3.lit6"))
