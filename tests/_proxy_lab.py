@@ -134,6 +134,16 @@ class _Hold:
         self.recorded = threading.Event()
 
 
+class _Field:
+    """The state of one arming of :meth:`LabProxy.answer_after`: the port, the two latencies, the rule of the burst, and ``first_answer_at``, the ``time.perf_counter()`` at which the proxy sent its first answer
+    to a CONNECT to that port (None before)."""
+
+    def __init__(self, port: int, accept_s: float, refuse_s: float, refuse_until_first_answer: bool) -> None:
+        self.port, self.accept_s, self.refuse_s = port, accept_s, refuse_s
+        self.refuse_until_first_answer = refuse_until_first_answer
+        self.first_answer_at: Optional[float] = None
+
+
 class LabProxy(dsp.Proxy):
     """A proxy of the lab that counts the connections it accepted and can be told to refuse the next connections to one port (``arm``): HTTP 502 for the HTTP and HTTPS proxies, SOCKS5 reply 1
     (general failure) for the SOCKS5 one. Every other connection is served as the lab proxy serves it; the refusal is in the record (``outcome`` :data:`REFUSED`). Every record carries ``at``,
@@ -169,6 +179,17 @@ class LabProxy(dsp.Proxy):
         self._hold: Optional[_Hold] = None
         #: The latest arming, kept after ``disarm_hold`` so that the count of its visit can still wait for the records of its pair.
         self._last_hold: Optional[_Hold] = None
+        #: The latest arming of ``answer_after`` (None: no latency, the default).
+        self._field: Optional[_Field] = None
+
+    def answer_after(self, port: int, accept_s: float, refuse_s: float, refuse_until_first_answer: bool = False) -> _Field:
+        """The latencies of a real proxy, for the CONNECTs to ``port`` that arrive from now on (SOCKS5: the reply follows the record). A CONNECT the proxy serves is answered ``accept_s`` after it arrived
+        and one it refuses (SOCKS5 reply 1) ``refuse_s`` after it arrived. With ``refuse_until_first_answer`` the proxy refuses every CONNECT to ``port`` that arrives before it has sent its first answer to a
+        CONNECT to ``port`` (an event, never a time window: the answer that opens the burst is the refusal of the first CONNECT, ``refuse_s`` after it); a CONNECT that arrives after it is served. Every record of
+        such a CONNECT carries ``arrival`` and ``answered`` (``time.perf_counter()``), and the returned object has ``first_answer_at``. No call, no change: the lab proxy answers at once."""
+        with self._guard:
+            self._field = _Field(port, accept_s, refuse_s, refuse_until_first_answer)
+            return self._field
 
     def hold_first_accepted(self, port: int, hold_s: float) -> None:
         """From now on, of the first two successful CONNECTs to ``port`` the one of the connection accepted FIRST is held ``hold_s`` seconds before its reply, and only when the second one has
@@ -234,6 +255,20 @@ class LabProxy(dsp.Proxy):
             began = time.perf_counter()
             self._hold_for(seconds)
             self._local.record["held_ms"] = (time.perf_counter() - began) * 1000
+        field, arrival = getattr(self._local, "field", None), getattr(self._local, "arrival", None)
+        self._local.field = None
+        if command == "CONNECT" and field is not None:
+            self._answer_at_the_field_latency(field, arrival, dial.outcome == REFUSED)
+
+    def _answer_at_the_field_latency(self, field: _Field, arrival: float, refused: bool) -> None:
+        """Hold the reply of a CONNECT of the arming of ``answer_after`` until its latency has passed since it arrived; the first answer of the burst sets ``field.first_answer_at`` as it is sent."""
+        record = self._local.record
+        record["arrival"] = arrival
+        self._hold_for(max(0.0, (field.refuse_s if refused else field.accept_s) - (time.perf_counter() - arrival)))
+        with self._guard:
+            record["answered"] = time.perf_counter()
+            if field.first_answer_at is None:
+                field.first_answer_at = record["answered"]
 
     def wait_for_both_connects_recorded(self) -> bool:
         """Wait, at most :data:`HOLD_GUARD_S`, for the event that the records of both CONNECTs of the latest arming are written (the held one writes its record before its hold, but only after the second CONNECT has
@@ -270,8 +305,12 @@ class LabProxy(dsp.Proxy):
 
     def _dial(self, host: str, port: int, declared_name: bool = False) -> dsp.Dial:
         with self._guard:
-            refuse = self._refuse_port is not None and port == self._refuse_port and self._refuse_left > 0
-            if refuse:
+            field = self._field if self._field is not None and port == self._field.port else None
+            self._local.field, self._local.arrival = field, time.perf_counter()
+            # the burst of the field is decided at the arrival, under the lock that the first answer takes to set its moment
+            burst = field is not None and field.refuse_until_first_answer and field.first_answer_at is None
+            refuse = burst or (self._refuse_port is not None and port == self._refuse_port and self._refuse_left > 0)
+            if refuse and not burst:
                 self._refuse_left -= 1
                 if self._refuse_left == 0:
                     self._refuse_port = None
@@ -806,6 +845,13 @@ def ours_tab(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tupl
     """Ours as in :func:`ours_page`, on no page of the lab yet: ``(evaluate, pause, goto, proxy)``, ``goto(url)`` loads a top-level page in the one tab."""
     with _ours(lab, kind, model, directory, own_context=False, start=False) as (evaluate, pause, proxy, _page_proxy, goto):
         yield evaluate, pause, goto, proxy
+
+
+@contextlib.contextmanager
+def ours_tab_in_a_context_of_its_own(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
+    """Ours as in :func:`ours_page_in_a_context_of_its_own`, on no page of the lab yet: ``(evaluate, pause, P2, P1, goto)``, ``goto(url)`` loads a top-level page in the tab of the new context."""
+    with _ours(lab, kind, model, directory, own_context=True, start=False) as (evaluate, pause, launch_proxy, page_proxy, goto):
+        yield evaluate, pause, page_proxy, launch_proxy, goto
 
 
 @contextlib.contextmanager

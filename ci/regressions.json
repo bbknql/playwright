@@ -583,6 +583,17 @@
   "added": "2026-12-14"
  },
  {
+  "test": "tests/test_a_refused_first_doh_connect_is_retried_e2e.py::test_a_burst_of_refused_doh_connects_on_a_slow_proxy_is_retried[socks5]",
+  "os": [
+   "windows"
+  ],
+  "why_os": "red on the old engine measured on Windows only: the engine of candidate 49174639260 (Firefox 159.0 build 20261213225126) was run with this test on a Windows machine and the page failed; no run of the old engine on Linux was read",
+  "defect": "behind a SOCKS5 proxy of the page's context that answers a DoH CONNECT 2.42 s after it arrives when it serves it and 2.66 s after when it refuses it, and refuses every DoH CONNECT that arrives before its first DoH answer, the lookup of the page's https navigation was appended to the record of the DNS prefetch still in flight; the A request failed with NS_ERROR_CONNECTION_REFUSED, the AAAA check found no record, the record went negative and the engine did not retry the lookup, so the navigation failed with NS_ERROR_UNKNOWN_HOST, where retail Firefox 159 connected directly loads the page; engine of candidate 49174639260, in a run on a Windows machine (MOZ_LOG nsHostResolver:5: \"is being resolved. Appending callback\", then \"has NO address\" and no new TRR request of the name)",
+  "fix": "oss-invisible/firefox_antidetect_patch@1152c1c678174be52f76b161e6c19d9c511e1ceb",
+  "pr": "oss-invisible/firefox_antidetect_patch#119",
+  "added": "2026-12-16"
+ },
+ {
   "test": "tests/test_the_fake_doh_holds_an_answer_for_the_whole_delay.py::test_an_answer_held_over_h2_is_never_released_before_its_delay",
   "os": [
    "windows"
