@@ -35,6 +35,7 @@ The verdict. In every run of ours the reading equals the reading of retail, ``[6
 
 Source of a declared difference. This test is the source of the entry ``the-channel-asks-the-https-record-of-its-origin-as-retail-asks-it`` of ci/ab-network-expected.json: the question the network
 oracle sees from the published engine and from the candidate under that name is the question retail asks.
+It measures the entry against retail: stock-test: tests/test_the_channel_asks_the_https_record_of_its_origin_as_retail_e2e.py::test_the_channel_asks_the_https_record_of_its_origin_as_retail_does
 
 Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail) and the jobs ``e2e-network`` and ``e2e-network-windows`` of
 .github/workflows/e2e.yml, after the network oracle, with the retail build they fetch.
