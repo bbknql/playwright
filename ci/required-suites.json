@@ -109,7 +109,10 @@
    "tests/test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py",
    "tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py",
    "tests/test_a_refused_first_doh_connect_is_retried_e2e.py",
-   "tests/test_the_channel_asks_the_https_record_of_its_origin_as_retail_e2e.py"
+   "tests/test_the_channel_asks_the_https_record_of_its_origin_as_retail_e2e.py",
+   "tests/test_a_proxied_request_is_upgraded_by_the_https_record_as_retail_in_trr_mode_3_e2e.py",
+   "tests/test_a_slow_doh_ends_a_lookup_at_the_trr_only_timeout_as_retail_in_trr_mode_3_e2e.py",
+   "tests/test_the_channel_of_a_proxied_request_waits_for_the_https_record_as_retail_in_trr_mode_3_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": [
