@@ -21,7 +21,7 @@ import shutil
 import sqlite3
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Iterable, List
+from typing import Any, Dict, Iterable, List, Tuple
 
 #: What a profile holds of the process that ran in it: ``parent.lock`` (Windows), ``lock`` and ``.parentlock`` (Linux), and the port Marionette wrote when it listened.
 PROFILE_RUNTIME_FILES = ("lock", "parent.lock", ".parentlock", "MarionetteActivePort")
@@ -56,6 +56,58 @@ def strip_prefs(prefs_js: Path, names: Iterable[str]) -> List[str]:
         kept.append(line)
     Path(prefs_js).write_text("".join(kept), encoding="utf-8", newline="")
     return sorted(removed)
+
+
+def user_pref_names(prefs_file: Path) -> List[str]:
+    """The names of the ``user_pref`` lines of a ``user.js`` or ``prefs.js``, in the order of the file (each once). A file that is not there is a ``RuntimeError``: the names a launch wrote are then not known."""
+    try:
+        text = Path(prefs_file).read_text(encoding="utf-8")
+    except OSError as failure:
+        raise RuntimeError("the prefs file %s of the launch cannot be read (%s): the names of the prefs it wrote are not known" % (prefs_file, failure)) from failure
+    names: List[str] = []
+    for line in text.splitlines():
+        found = _USER_PREF.match(line)
+        if found:
+            name = json.loads('"%s"' % found.group(1))
+            if name not in names:
+                names.append(name)
+    return names
+
+
+def pref_in_prefs_js(prefs_js: Path, name: str) -> bool:
+    """Whether the ``prefs.js`` on disk holds the pref ``name``. A file that cannot be read now (the browser is writing it, or it is not there yet) is False: not yet."""
+    try:
+        return name in user_pref_names(prefs_js)
+    except (RuntimeError, ValueError):
+        return False
+
+
+def enrolled_pref(profile: Path, name: str) -> Tuple[str, str, Any]:
+    """``(name, branch, value)`` of the pref ``name`` as the ACTIVE enrollment of the model in ``profile`` (``ExperimentStoreData.json``) sets it: the branch is the one the enrollment writes it on (``default`` for a rollout),
+    the value is the one of its branch for the feature and variable the pref is bound to (``branch.features[featureId].value[variable]``). A store with no active enrollment that sets ``name``, an entry that does not say
+    its feature, or two enrollments that give it different values are a ``RuntimeError``: a model that cannot say what the browser that comes back will be given is no model."""
+    store = Path(profile) / STORE_FILE
+    if not store.is_file():
+        raise RuntimeError("the model profile has no %s: no enrollment of Nimbus sets %s" % (STORE_FILE, name))
+    data = json.loads(store.read_text(encoding="utf-8"))
+    found: Dict[str, Tuple[str, str, Any]] = {}
+    for slug, enrollment in sorted(data.items()):
+        if not isinstance(enrollment, dict) or not enrollment.get("active"):
+            continue
+        for entry in enrollment.get("prefs") or []:
+            if not isinstance(entry, dict) or entry.get("name") != name:
+                continue
+            feature_id, variable, branch = entry.get("featureId"), entry.get("variable"), entry.get("branch")
+            features = (enrollment.get("branch") or {}).get("features") or []
+            values = [f.get("value") for f in features if isinstance(f, dict) and f.get("featureId") == feature_id and isinstance(f.get("value"), dict) and variable in f["value"]]
+            if not branch or not values:
+                raise RuntimeError("the enrollment %s of the model sets %s but its store entry does not say the value (branch %r, feature %r, variable %r)" % (slug, name, branch, feature_id, variable))
+            found[slug] = (name, str(branch), values[0][variable])
+    if not found:
+        raise RuntimeError("the model profile holds no active enrollment that sets %s: the browser that comes back would not be given it" % name)
+    if len({json.dumps(item, sort_keys=True) for item in found.values()}) > 1:
+        raise RuntimeError("active enrollments of the model set %s to different values: %s" % (name, "; ".join("%s: %r on %s" % (slug, item[2], item[1]) for slug, item in sorted(found.items()))))
+    return next(iter(found.values()))
 
 
 def read_enrolled_slugs(profile: Path) -> Dict[str, List[str]]:

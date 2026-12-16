@@ -1,6 +1,7 @@
 """The executor of one cell of the network matrix "our browser against retail Firefox 159" in the dual-stack lab: it opens a browser, visits the destinations of the lab, reads what a page reads and writes a JSON. It judges nothing.
 
     python tests/_dualstack_cells.py run --side retail|ours|ours-remote --case FILE --out FILE
+    python tests/_dualstack_cells.py model --side retail|ours --case FILE --out DIR
 
 It runs INSIDE the network of a case: on Linux as ``ip netns exec <namespace> python tests/_dualstack_cells.py run ...`` (the namespaces of ``_dualstack_lab``), on Windows directly. The file that
 judges reads the output; nothing here compares a side with the other, and a value that could not be read is the word ``unmeasured``, never a value.
@@ -19,12 +20,17 @@ THE CASE (a JSON object; ``parse_case`` is the one place that reads it and refus
 * ``udp_stun`` (ours only): the ``udp_stun_servers`` of the launch of ours, ``"ip:port"`` for IPv4 and ``"[ip]:port"`` for IPv6 (``exit_stun_servers``; the lab's STUN: in every cell of ours on Linux, in the e1 cells on Windows), where the core writes the STUN servers the engine observes the exit from; the retail browser is given nothing;
 * ``webrtc``: null or ``{"permission": bool, "stun": ["name", "lit4", "lit6"], "stun_port": N}``; ``session``: read the zone and the language; ``prefs``: prefs set in BOTH browsers (the retail's profile,
   the ``extra_prefs`` of ours) and recorded in the output; ``declaration``: a value of ``STEALTHFOX_WEBRTC_NETWORK`` for the launch of ours; ``contexts``: more contexts of ours, each with a road of
-  its own and its destinations; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours.
+  its own and its destinations; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process).
 
 THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok`` and, when it failed, the class and message of the error: no visit is made), ``visits`` (context, destination,
 n, outcome ``ok`` | ``error:<code of the error page>`` | ``unmeasured``, family, protocol, next hop), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for). A candidate of
 WebRTC is written as type, protocol, family, port, related port and the CLASS of its address: ``mdns`` (a ``.local`` name), ``<client>.lan4`` / ``<client>.lan6`` and ``<router>.wan4`` / ``<router>.wan6`` (the
 addresses of the plan of ``_dualstack_lab``), ``private`` (any other private address), ``other``. The address itself is never written, in the record or in an error (``redact``).
+
+THE MODEL (``model``): a browser that has run before is enrolled by Nimbus in the rollouts of the record of the day (Happy Eyeballs among them) when it starts, while one on a new profile receives them seconds after it starts, racing its
+first page. The runs that ``he.control`` judges come back: ``model`` runs launch 1 on a new profile that trusts the CA of the lab, lets Nimbus enrol from the record the lab pins, ends the browser cleanly and leaves its profile in ``--out``
+(``prepare_nimbus_model`` for retail, ``prepare_ours_model`` for ours); the file ``<out>.result.json`` says what was made. A model with no active enrollment that sets ``network.http.happy_eyeballs_enabled`` is refused. A run with a
+``profile_model`` is launch 2, on a copy of it, and its record has a ``timeline`` (``start_timeline``).
 
 No address is written as text here: the classes are built from the plan of the lab, the STUN servers from ``_dualstack_services``.
 """
@@ -45,6 +51,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from unittest import mock
 
+import _dualstack_heorder as heorder
 import _dualstack_lab as lab
 import _dualstack_nimbus as nimbus
 import _dualstack_phases as phases
@@ -178,7 +185,7 @@ def lab_retail_prefs(dpr: float) -> Dict[str, Any]:
 #: The environment variables of the core's process that a case puts in (names from the core, ``REQUESTS_CA_BUNDLE`` is the one of ``requests``).
 CA_BUNDLE_VARIABLE = "REQUESTS_CA_BUNDLE"
 
-CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log")
+CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model")
 WEBRTC_KEYS = ("permission", "stun", "stun_port")
 CONTEXT_KEYS = ("name", "road", "destinations")
 ROAD_KEYS = ("kind", "host", "port", "user", "password")
@@ -279,7 +286,7 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
     destinations = parse_destinations("destinations", case.get("destinations", []))
     out: Dict[str, Any] = {"name": name, "road": parse_road("road", case.get("road", {"kind": ROAD_DIRECT})), "destinations": destinations,
                            "h3_visits": 0, "quic_road": False, "webrtc": None, "session": bool(case.get("session", False)), "prefs": {}, "declaration": None, "contexts": [],
-                           "ca_bundle": None, "geoip_mmdb": None, "seed": DEFAULT_SEED, "site_log": None, "udp_stun": []}
+                           "ca_bundle": None, "geoip_mmdb": None, "seed": DEFAULT_SEED, "site_log": None, "udp_stun": [], "profile_model": None}
     out["contexts"] = parse_contexts(case.get("contexts", []), side)
     used = set(destinations).union(*[set(c["destinations"]) for c in out["contexts"]])
     if used & set(SITE_DESTINATIONS):
@@ -322,6 +329,12 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
     if case.get("site_log") is not None and not isinstance(case["site_log"], str):
         raise _refuse("site_log", "is %r" % (case["site_log"],), "write the path of the log of the lab's sites, or leave it out")
     out["site_log"] = case.get("site_log")
+    if case.get("profile_model") is not None:
+        if not isinstance(case["profile_model"], str) or not case["profile_model"]:
+            raise _refuse("profile_model", "is %r" % (case["profile_model"],), "write the directory of a model profile (``model`` made it), or leave it out")
+        if side == "ours-remote":
+            raise _refuse("profile_model", "is for the retail side and for ours in process (``launch_server`` serves no persistent profile: a model could not come back)", "leave it out of the case of ours-remote")
+        out["profile_model"] = case["profile_model"]
     if side == "retail" and out["declaration"] is not None:
         raise _refuse("declaration", "is for ours only (retail has no declaration)", "leave it out of the retail case")
     if side == "retail" and out["udp_stun"]:
@@ -729,12 +742,120 @@ def prepare_nimbus_model(executable: str, model: Path, trust_model: Path, prefs:
     return slugs
 
 
+#: How long the launch of a browser that comes back waits for its rollout pref (the script timeout of Marionette, ``WebDriver:SetTimeouts``): a bound for a browser that never restores it, never the pace of one that does.
+ROLLOUT_RESTORE_SECONDS = 120.0
+#: The script timeout Marionette has by default, put back once the wait ended.
+MARIONETTE_SCRIPT_TIMEOUT_MS = 30000
+#: The chrome script of the launch of a browser that comes back (``arguments``: the name, the branch the enrollment writes it on and the value it gives it): it answers at once when the pref already has that value on that branch, and
+#: otherwise when the observer of the pref sees it. The answer is the time (``Date.now()``) at which the browser saw the value and whether it was there already when the script ran. Nimbus restores the enrollment's prefs at
+#: ``ExperimentManager._restoreEnrollmentPrefs``, with ``PrefUtils.setPref`` on the default branch for a rollout whose branch is ``default``; a user value set by the case does not stop it.
+ROLLOUT_RESTORED_JS = """
+const [name, branchName, expected] = arguments;
+const done = arguments[arguments.length - 1];
+const branch = branchName == "default" ? Services.prefs.getDefaultBranch("") : Services.prefs;
+const read = () => {
+  try {
+    const type = branch.getPrefType(name);
+    return type == branch.PREF_BOOL ? branch.getBoolPref(name) : type == branch.PREF_INT ? branch.getIntPref(name) : type == branch.PREF_STRING ? branch.getStringPref(name) : null;
+  } catch (failure) {
+    return null;
+  }
+};
+if (read() === expected) {
+  done(JSON.stringify({at_ms: Date.now(), already: true}));
+} else {
+  const observer = {
+    observe() {
+      if (read() === expected) {
+        Services.prefs.removeObserver(name, observer);
+        done(JSON.stringify({at_ms: Date.now(), already: false}));
+      }
+    },
+  };
+  Services.prefs.addObserver(name, observer);
+}
+"""
+
+
+def wait_for_rollout(session: Any, rollout: Tuple[str, str, Any], seconds: float = ROLLOUT_RESTORE_SECONDS) -> Dict[str, Any]:
+    """Until the browser of ``session`` has the pref of ``rollout`` (``(name, branch, value)``: ``_dualstack_nimbus.enrolled_pref``) with its value on its branch: the event is the pref changing (``ROLLOUT_RESTORED_JS``), never a
+    fixed pause. ``seconds`` is the script timeout of Marionette; a pref that is not restored by then is a ``RuntimeError`` that names it. Returns ``{"name", "branch", "value", "at", "already"}``: ``at`` is the wall clock
+    (epoch seconds) at which the browser saw the value; with ``already`` the value was there when the script ran, so ``at`` is when it was looked for, not when it came."""
+    name, branch, value = rollout
+    session.call("chrome", "WebDriver:SetTimeouts", {"script": int(seconds * 1000)})
+    try:
+        answer = session.call("chrome", "WebDriver:ExecuteAsyncScript", {"script": ROLLOUT_RESTORED_JS, "args": [name, branch, value]})
+    except (RuntimeError, OSError) as failure:
+        raise RuntimeError("the rollout pref %s was not restored to %r on the %s branch within %.0f s of the start of the browser that came back (the enrollment of its model did not set it again): %s"
+                           % (name, value, branch, seconds, redact(str(failure)))) from failure
+    session.call("chrome", "WebDriver:SetTimeouts", {"script": MARIONETTE_SCRIPT_TIMEOUT_MS})
+    seen = json.loads(answer["value"])
+    return {"name": name, "branch": branch, "value": value, "at": float(seen["at_ms"]) / 1000.0, "already": bool(seen["already"])}
+
+
 def copy_trust_model(model: Path, profile: Path) -> Path:
     """A new profile directory of ours: the files of the model, and nothing else (the core writes the rest, and the seed of the case stays the one given: the directory has no record of another)."""
     profile.mkdir(parents=True, exist_ok=True)
     for name in TRUST_DATABASE_FILES:
         shutil.copyfile(model / name, profile / name)
     return profile
+
+
+def prepare_ours_model(case: Dict[str, Any], model: Path, trust_model: Path, seconds: float = NIMBUS_UPDATE_SECONDS) -> Dict[str, List[str]]:
+    """The model of a profile of ours that comes back: ours is launched as ``open_ours`` launches it (``ours_session``: the seed and the options of the case) on a new profile made from ``trust_model`` (the files
+    ``prepare_trust_model`` made, as ``trusting_profile`` makes it), with no pref and no variable that points it at another server of Remote Settings. Ours runs with ``-silent``: its first window, and so Nimbus, is born
+    from the first page of the client (``new_page``). Ours has no Marionette, so the end of the first update is read where the browser leaves it: the profile's ``prefs.js`` on disk holds ``UPDATE_DONE_PREF`` (the browser
+    writes ``prefs.js`` itself shortly after a user pref changes, ``Preferences::HandleDirty``; a file that cannot be read yet is not yet). The session is then closed (a clean quit), the profile is copied into ``model`` and
+    the prefs the core wrote in the profile's ``user.js`` are taken out of the model's ``prefs.js`` (``strip_prefs``) together with that file: the core writes its own at every launch. Returns the active enrollments of the two
+    stores. A browser that does not get to the end of the update in ``seconds``, or a model with no enrollment or with two stores that disagree, is a ``RuntimeError``."""
+    if not Path(trust_model).is_dir():
+        raise ValueError("prepare_ours_model needs the profile files that trust the CA of the lab: %s is not a directory" % trust_model)
+    model = Path(model)
+    profile = Path(tempfile.mkdtemp(prefix="invpw-ours-model-"))
+    try:
+        copy_trust_model(Path(trust_model), profile)
+        prefs_js = profile / "prefs.js"
+        with ours_session(case, profile) as context:
+            context.new_page()
+            if not wait_until(lambda: nimbus.pref_in_prefs_js(prefs_js, nimbus.UPDATE_DONE_PREF), seconds, lambda: time.sleep(0.5)):
+                raise RuntimeError("Nimbus did not end its first update (%s is not in the prefs.js of the profile) in %.0f s: the Mozilla of the lab was not reached, or its record was refused" % (nimbus.UPDATE_DONE_PREF, seconds))
+        written = nimbus.user_pref_names(profile / "user.js")
+        nimbus.copy_profile_model(profile, model)
+    finally:
+        shutil.rmtree(profile, ignore_errors=True)
+    (model / "user.js").unlink()
+    nimbus.strip_prefs(model / "prefs.js", written)
+    slugs = nimbus.read_enrolled_slugs(model)
+    problems = nimbus.enrolment_problems(slugs)
+    if problems:
+        raise RuntimeError("; ".join(problems))
+    return slugs
+
+
+def model_result_path(out: Path) -> Path:
+    """Where ``model`` writes what it made of the model in the directory ``out``: ``<out>.result.json``, beside it."""
+    return Path(out).parent / (Path(out).name + ".result.json")
+
+
+def make_model(side: str, case: Dict[str, Any], out: Path) -> Dict[str, Any]:
+    """The model profile of ``side`` (``retail`` or ``ours``) made in the directory ``out``, in the environment of a cell of that side: the files that trust the CA of the case first (``prepare_trust_model``), then launch 1
+    (``prepare_nimbus_model`` or ``prepare_ours_model``), then the check that the model holds an active enrollment that sets ``heorder.ENABLED_PREF`` (``nimbus.enrolled_pref``). Returns ``{"side", "ok": True, "enrolled", "rollout_pref"}``;
+    anything that is missing is an exception whose message says what. The case has no prefs of its own: a model is the same for every run that comes back from it."""
+    if side not in ("retail", "ours"):
+        raise CaseError("case side: %r has no model (a model is made for retail and for ours in process)" % (side,))
+    if case["prefs"]:
+        raise CaseError("case prefs: the model is made with none (%s): a pref of a case is set by the launch that comes back, never by the model" % sorted(case["prefs"]))
+    if not case["ca_bundle"]:
+        raise CaseError("case ca_bundle: a model trusts the CA of the lab, and the case names none")
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(mock.patch.dict(os.environ, cell_environment(case, side), clear=True))
+        executable = retail.retail_executable()
+        trust = Path(tempfile.mkdtemp(prefix="invpw-model-trust-"))
+        stack.callback(shutil.rmtree, trust, ignore_errors=True)
+        prepare_trust_model(executable, case["ca_bundle"], trust)
+        slugs = prepare_nimbus_model(executable, out, trust) if side == "retail" else prepare_ours_model(case, out, trust)
+        name, branch, value = nimbus.enrolled_pref(out, heorder.ENABLED_PREF)
+    return {"side": side, "ok": True, "enrolled": slugs, "rollout_pref": {"name": name, "branch": branch, "value": value}}
 
 
 class RetailTab(Tab):
@@ -917,6 +1038,7 @@ def visit_until_quic(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], con
 def visit_destination(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], context: str, dest: str, clock: Callable[[], float] = time.monotonic) -> None:
     """The visits of one destination. Where UDP reaches the site (``quic_road``), the log of the sites is there and the workload looks for HTTP/3 (``h3_visits`` > 0): ``visit_until_quic``, the event decides.
     Otherwise (a network that carries no UDP: the event cannot come) the visits of the budget ``1 + h3_visits``, the confirmation after the first h3 being ``another_visit``."""
+    note_navigation(record, WALL())
     if case["site_log"] and case["quic_road"] and case["h3_visits"] > 0:
         visit_until_quic(tab, case, record, context, dest, clock)
         return
@@ -1135,6 +1257,31 @@ def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any]) -> No
         record["errors"].append(not_complete_error(result["gathering"]))
 
 
+#: The wall clock (epoch seconds) the ``timeline`` is made from: the browser's own ``Date.now()`` of the observer is on the same clock, and a test puts its own here.
+WALL: Callable[[], float] = time.time
+#: What the ``timeline`` says of the rollout pref of ours: ours has no Marionette, so the arrival of a pref in it is not read, and no estimate stands in its place.
+ROLLOUT_NOT_READABLE = "not readable without Marionette"
+#: What the ``timeline`` says where the first request of the run starts: the lab's records of the sites carry no time (``seq`` only), so the start of the first navigation, noted by the executor, is the time.
+FIRST_REQUEST_SOURCE = "executor navigation start (the lab's records of the sites carry no time)"
+
+
+def start_timeline(started: float, returned: float, opened: "Opened") -> Dict[str, Any]:
+    """The ``timeline`` of a run that is a browser that came back (a case with a ``profile_model``), at the moment its launch returned: ``started`` is the wall clock (epoch seconds) just before the launch, every time of it is
+    in seconds from there. ``rollout_pref_seconds`` is when the browser saw the rollout pref (retail: the observer of ``wait_for_rollout``) or ``ROLLOUT_NOT_READABLE``; ``first_request_seconds`` is filled by ``note_navigation``."""
+    rollout = opened.rollout
+    return {"launch_started": started, "launch_returned_seconds": round(returned - started, 3), "rollout_pref": heorder.ENABLED_PREF,
+            "rollout_pref_seconds": ROLLOUT_NOT_READABLE if rollout is None else round(rollout["at"] - started, 3),
+            "rollout_pref_already_set_when_read": None if rollout is None else rollout["already"],
+            "first_request_seconds": UNMEASURED, "first_request_source": FIRST_REQUEST_SOURCE}
+
+
+def note_navigation(record: Dict[str, Any], now: float) -> None:
+    """The first navigation of a run with a ``timeline`` starts at ``now`` (epoch seconds): the time of its first request (``FIRST_REQUEST_SOURCE``). Later ones change nothing."""
+    line = record.get("timeline")
+    if line is not None and line["first_request_seconds"] == UNMEASURED:
+        line["first_request_seconds"] = round(now - line["launch_started"], 3)
+
+
 def measure_tabs(opened: "Opened", case: Dict[str, Any], record: Dict[str, Any]) -> None:
     if case["session"]:
         measure_session(opened.default, record)
@@ -1154,6 +1301,8 @@ class Opened:
     def __init__(self, default: Tab, new_tab: Optional[Callable[[Dict[str, Any]], Tab]] = None) -> None:
         self.default = default
         self._new_tab = new_tab
+        #: A browser that came back and was asked when its rollout pref arrived (``wait_for_rollout``): what it answered; None where nothing can be read (ours has no Marionette).
+        self.rollout: Optional[Dict[str, Any]] = None
 
     def new_tab(self, road: Dict[str, Any]) -> Tab:
         if self._new_tab is None:
@@ -1180,8 +1329,16 @@ def open_retail(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     executable = retail.retail_executable()
     prefs = side_prefs("retail", case)
     prefs.update(retail_road_prefs(case["road"]))
-    session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trusting_retail_model(stack, executable, case)))
-    return Opened(RetailTab(session))
+    if case["profile_model"] is None:
+        session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trusting_retail_model(stack, executable, case)))
+        return Opened(RetailTab(session))
+    # A browser that comes back: the profile is a copy of the model, whose database of roots already trusts the CA of the lab. The tab is handed back once the rollout that the enrollment of the model sets again is in the browser.
+    model = Path(case["profile_model"])
+    rollout = nimbus.enrolled_pref(model, heorder.ENABLED_PREF)
+    session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, profile_model=model))
+    opened = Opened(RetailTab(session))
+    opened.rollout = wait_for_rollout(session, rollout)
+    return opened
 
 
 def trusting_retail_model(stack: contextlib.ExitStack, executable: str, case: Dict[str, Any]) -> Optional[Path]:
@@ -1208,14 +1365,26 @@ def trusting_profile(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Optio
     return copy_trust_model(model, profile)
 
 
+def returning_profile(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Path:
+    """The profile directory of ours for a case that has a ``profile_model``: a copy of the model (made by ``prepare_ours_model``: it trusts the CA of the lab and holds the enrollments of Nimbus), removed when ``stack`` closes."""
+    profile = Path(tempfile.mkdtemp(prefix="invpw-ours-profile-"))
+    stack.callback(shutil.rmtree, profile, ignore_errors=True)
+    return nimbus.copy_profile_model(Path(case["profile_model"]), profile)
+
+
+def ours_session(case: Dict[str, Any], profile: Optional[Path]) -> Any:
+    """The wrapper in process for ``case``, as every cell of ours launches it (``profile`` None: no persistent profile)."""
+    from invisible_playwright import InvisiblePlaywright
+
+    return InvisiblePlaywright(case["seed"], headless=True, proxy=ours_proxy(case["road"]), humanize=False, show_cursor=False, extra_prefs=_extra_prefs_of(effective_prefs(case)),
+                               udp_stun_servers=case["udp_stun"] or None, binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
+
+
 def open_ours(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     """The wrapper in process: ``InvisiblePlaywright``, a page of a new context with ``ignore_https_errors``, and a context for each road a case adds. With a ``ca_bundle`` the launch is persistent, on a profile that
     trusts the CA (``trusting_profile``): the root is the browser's, so its own requests trust it too; the pages stay in new contexts of the browser, as they are without a profile."""
-    from invisible_playwright import InvisiblePlaywright
-
-    profile = trusting_profile(stack, case)
-    session = InvisiblePlaywright(case["seed"], headless=True, proxy=ours_proxy(case["road"]), humanize=False, show_cursor=False, extra_prefs=_extra_prefs_of(effective_prefs(case)),
-                                  udp_stun_servers=case["udp_stun"] or None, binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
+    profile = returning_profile(stack, case) if case["profile_model"] is not None else trusting_profile(stack, case)
+    session = ours_session(case, profile)
     browser = stack.enter_context(session)
     if profile is not None:
         # A persistent launch gives back its default context; the contexts of the cell are made by the browser that owns it, and ``new_context`` / ``new_page`` of that browser get the defaults of the profile (viewport, locale,
@@ -1260,12 +1429,15 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
         try:
             stack.enter_context(mock.patch.dict(os.environ, cell_environment(case, side), clear=True))
             phases.phase("launching")
+            started = WALL()
             try:
                 opened = OPENERS[side](stack, case)
             except Exception as failure:      # noqa: BLE001  a refusal of the core, a missing binary, a road the side cannot be given: the cell says so and measures nothing
                 record["launch"] = {"ok": False, "error": error_of(failure)}
                 return
             record["launch"] = {"ok": True, "error": None}
+            if case["profile_model"] is not None:
+                record["timeline"] = start_timeline(started, WALL(), opened)
             measure_tabs(opened, case, record)
         finally:
             phases.phase("closing")
@@ -1276,6 +1448,23 @@ def write_record(path: Path, record: Dict[str, Any]) -> None:
     path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def model_main(side: str, case_file: Path, out: Path) -> int:
+    """The command ``model``: ``make_model`` and the file ``model_result_path(out)``. Exit code: 0 when the model was made, 1 when it was not (the file says what was missing), 2 when the case could not be read."""
+    result: Dict[str, Any] = {"side": side, "ok": False, "error": None}
+    code = 1
+    model_result_path(out).parent.mkdir(parents=True, exist_ok=True)
+    try:
+        case = parse_case(json.loads(Path(case_file).read_text(encoding="utf-8")), side)
+        result = make_model(side, case, out)
+        code = 0
+    except CaseError as failure:
+        result["error"], code = error_of(failure), 2
+    except BaseException as failure:      # noqa: BLE001  the result is written whatever happened; what the model started was closed by its own stack
+        result["error"] = error_of(failure)
+    model_result_path(out).write_text(json.dumps(result, indent=2, sort_keys=True, default=list) + "\n", encoding="utf-8")
+    return code
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Exit code: 0 when the record was written (a launch that failed is a record), 1 when the measurement crashed (the record has the crash in ``errors``), 2 when the case could not be read."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1284,7 +1473,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     run.add_argument("--side", choices=SIDES, required=True)
     run.add_argument("--case", type=Path, required=True)
     run.add_argument("--out", type=Path, required=True)
+    model = sub.add_parser("model")
+    model.add_argument("--side", choices=("retail", "ours"), required=True)
+    model.add_argument("--case", type=Path, required=True)
+    model.add_argument("--out", type=Path, required=True, help="the directory the model profile is made in; what was made is written beside it, %s" % model_result_path(Path("<out>")).name)
     args = parser.parse_args(argv)
+    if args.command == "model":
+        return model_main(args.side, args.case, args.out)
     phases.start(args.out)      # the phase file is derived from --out: a case has no key for it (parse_case refuses an unknown one)
     raw = json.loads(args.case.read_text(encoding="utf-8"))
     record = new_record(args.side, str(raw.get("name")) if isinstance(raw, dict) else "unreadable")

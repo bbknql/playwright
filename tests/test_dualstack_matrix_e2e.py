@@ -8,6 +8,10 @@ writes a report (JSON and Markdown, one pair for each part) in the folder ``DUAL
 * ``DUALSTACK_PART`` (``i/n``): the cells of part ``i`` of ``n`` (``matrix.plan_parts``: a fixed division that keeps together the cells that ask the same retail references; ``python tests/_dualstack_matrix.py plan
   --parts N --platform linux|windows`` prints it); each part runs the references its own cells need, and one part of the division also runs the diagnoses.
 * ``INVPW_BINARY_PATH`` is the engine under test and ``INVPW_RETAIL_FIREFOX`` the retail 159; either one missing is red, never a skip.
+* The runs that ``he.control`` judges (``matrix.observed_by_the_control``) are browsers that COME BACK: a browser that has run before is enrolled by Nimbus in the rollouts of the record the lab pins (Happy Eyeballs among them) when it
+  starts, while one on a new profile receives them seconds after it starts, racing its first page. Once per part and per side, before the references, ``make_model`` runs ``_dualstack_cells.py model`` (launch 1: a new profile that
+  trusts the CA of the lab, Nimbus enrols, a clean quit) as a child process in the network of ``cli46``; each observed run of the side is then launch 2, on a copy of that model (``case["profile_model"]``). A model that was not made is a
+  line of the controls and the observed runs of its side are not launched. The report puts the ``timeline`` of each of those runs (when the rollout pref arrived, when the first request started) next to its cell.
 * The v6 the core declares is read from the environment of the browser's own process (``STEALTHFOX_WEBRTC_NETWORK``) while the cell runs: what the core wrote, never a comment.
 * The known differences are ``tests/gates/dualstack_known_differences.json``: a difference nobody declares is red, and a declared one that is no longer seen is red.
 * Each known difference is measured against retail in the same run: stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.
@@ -378,29 +382,138 @@ class Measured:
     world: World
     #: D<n>: for each proxy diagnosis, the run of ours and the run of retail (reported, never judged).
     diagnoses: Dict[str, Tuple[matrix.RunData, matrix.RunData]]
+    #: The model profiles of the part by side (``make_model``), the observed runs' browsers that come back start from; empty where the part has no observed run.
+    models: Dict[str, "Model"] = field(default_factory=dict)
+
+    @property
+    def model_problems(self) -> List[str]:
+        """The lines of the controls for each model that was not made (a lab error, never a finding about ours)."""
+        return [model.problem for _side, model in sorted(self.models.items()) if model.problem]
 
 
 def _net(world: World, label: str) -> str:
     return lab.LABEL_ON_WINDOWS if world.platform == WINDOWS else label
 
 
+#: The network, the reference and the cell whose browsers make the models: the direct run on the dual-stack network, with no pref of the case (the model is the same for every run that comes back from it).
+MODEL_NET = "cli46"
+MODEL_REFERENCE = matrix.Reference(MODEL_NET, "standard")
+MODEL_CELL = "direct-cli46"
+#: ``ours`` in process comes back from a profile; ``ours-remote`` (``launch_server``) serves no persistent profile and stays on a new one.
+RETURNING_CELL_SIDE = "ours"
+
+
+@dataclass
+class Model:
+    """The model profile of one side: its directory and the rollout pref its store holds, or ``problem`` (what was not made, and the runs of the side that were not launched)."""
+    side: str
+    directory: Optional[Path] = None
+    rollout_pref: Optional[Dict[str, Any]] = None
+    problem: str = ""
+
+
+def returns_reference(ref: matrix.Reference) -> bool:
+    """Whether the retail run of ``ref`` is observed by ``he.control``, so it comes back from the model."""
+    return matrix.observed_by_the_control(ref.executor, ref.road, ref.workload)
+
+
+def returns_cell(cell: matrix.Cell) -> bool:
+    """Whether ours runs ``cell`` as a browser that comes back: the control observes it and the side is ours in process (``RETURNING_CELL_SIDE``)."""
+    return cell.side == RETURNING_CELL_SIDE and matrix.observed_by_the_control(cell.executor, cell.road, cell.workload)
+
+
+def model_case(world: World, side: str) -> Dict[str, Any]:
+    """The case file of the model of ``side``: the reference ``MODEL_REFERENCE`` for retail, the cell ``MODEL_CELL`` for ours, both with no pref of a case."""
+    ca = str(world.ca_bundle)
+    if side == "retail":
+        return matrix.build_reference_case(MODEL_REFERENCE, world.ports, ca)
+    cell = next(c for c in matrix.cells_catalogue() if c.id == MODEL_CELL)
+    return matrix.build_case(cell, world.ports, ca, str(world.geoip), platform=world.platform)
+
+
+def make_model(world: World, side: str) -> Model:
+    """The model of ``side``, made by ``_dualstack_cells.py model`` as a child process like a run (``execute``): the prefix of the network of ``MODEL_NET`` (on Linux the namespace, where the production names of Mozilla resolve to the
+    lab: a model made by this process would reach the real Mozilla), its stderr kept in the folder of the report, the tree killed at ``CASE_DEADLINE_S``. Never raises: a model that was not made is ``problem``."""
+    folder = world.work / "models"
+    folder.mkdir(parents=True, exist_ok=True)
+    given = os.environ.get(matrix.REPORT_VARIABLE)
+    kept = Path(given) / "runs" if given else folder
+    kept.mkdir(parents=True, exist_ok=True)
+    out = folder / ("model-" + side)
+    case_file, stderr_file, result_file = folder / ("model-%s.case.json" % side), kept / ("model-%s.stderr.txt" % side), cells.model_result_path(out)
+    case_file.write_text(json.dumps(model_case(world, side), indent=2, sort_keys=True), encoding="utf-8")
+    result_file.unlink(missing_ok=True)
+    world.set_network(heorder.HELD_A)
+    env = {k: v for k, v in os.environ.items() if k != cells.core_environment.WEBRTC_NETWORK}
+    argv = world.prefix(_net(world, MODEL_NET)) + [sys.executable, str(CELLS_SCRIPT), "model", "--side", side, "--case", str(case_file), "--out", str(out)]
+    why = ""
+    with open(stderr_file, "w", encoding="utf-8") as stderr:
+        process = subprocess.Popen(argv, env=env, stdout=subprocess.DEVNULL, stderr=stderr, text=True)
+        try:
+            process.communicate(timeout=CASE_DEADLINE_S)
+        except subprocess.TimeoutExpired:
+            lab.kill_tree(process.pid)
+            process.communicate()
+            why = "the child that makes it did not end in %.0f s" % CASE_DEADLINE_S
+    result: Dict[str, Any] = json.loads(result_file.read_text(encoding="utf-8")) if result_file.is_file() else {}
+    if not why and process.returncode == 0 and result.get("ok") and out.is_dir():
+        return Model(side, out, dict(result["rollout_pref"]))
+    if not why:
+        error = result.get("error") or {}
+        why = ("%s: %s" % (error.get("class"), error.get("message"))) if error else "the child exited %s and wrote no result: %s" % (process.returncode, stderr_file.read_text(encoding="utf-8", errors="replace")[-600:])
+    return Model(side, problem=why)
+
+
+def _model_problem(side: str, why: str, runs: Sequence[str]) -> str:
+    return ("lab error, no finding about ours: the model profile of %s (the browser that comes back for the runs the control observes) was not made: %s; its runs were not launched: %s"
+            % (side, why, ", ".join(runs) or "none"))
+
+
+def _not_launched(world: World, run_id: str, side: str, why: str) -> matrix.RunData:
+    """The record of a run that was not launched because its model was not made: the failed record of a run that did not run (``_failed_record``), kept in the report folder like every run's."""
+    given = os.environ.get(matrix.REPORT_VARIABLE)
+    kept = Path(given) / "runs" if given else world.work / "runs"
+    kept.mkdir(parents=True, exist_ok=True)
+    record = _failed_record(side, run_id, "not launched: " + why)
+    (kept / (run_id + ".out.json")).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return matrix.RunData(record=record)
+
+
 def run_matrix(world: World, part: Tuple[int, int]) -> Measured:
-    """The references first (retail, one at a time), then each cell of the part (ours, one at a time): the order the lab is shared in. The part is the one ``matrix.plan_parts`` gives this system: its cells,
-    the references they need (once each) and, in one part only, the diagnoses."""
+    """The models first (once per side, only for a part that has an observed run), then the references (retail, one at a time), then each cell of the part (ours, one at a time): the order the lab is shared in. The part is the one
+    ``matrix.plan_parts`` gives this system: its cells, the references they need (once each) and, in one part only, the diagnoses. The runs that the control observes come back from the model of their side."""
     perimeters = {cell.id: matrix.perimeter(cell, world.platform) for cell in matrix.cells_catalogue()}
     plan = matrix.part_plan(matrix.cells_catalogue(), part, world.platform)
     selected = list(plan.cells)
     wanted: List[matrix.Reference] = list(plan.references) + (list(matrix.DIAGNOSTICS) if plan.diagnostics else [])
+    coming_back = {"retail": [_run_name("retail-" + ref.id) for ref in wanted if returns_reference(ref)], "ours": [_run_name("ours-" + cell.id) for cell in selected if returns_cell(cell)]}
+    models: Dict[str, Model] = {}
+    for side in ("retail", "ours"):
+        if coming_back[side]:
+            models[side] = make_model(world, side)
+            if models[side].problem:
+                models[side].problem = _model_problem(side, models[side].problem, coming_back[side])
     references: Dict[str, matrix.RunData] = {}
     for ref in wanted:
         executor = ref.executor
         roads = [ref.road] if ref.road is not None else []
-        references[ref.id] = execute(world, _run_name("retail-" + ref.id), executor, "retail", matrix.build_reference_case(ref, world.ports, str(world.ca_bundle), str(world.services_log)), _net(world, ref.net), roads, watch=False,
+        case = matrix.build_reference_case(ref, world.ports, str(world.ca_bundle), str(world.services_log))
+        if returns_reference(ref):
+            if models["retail"].problem:
+                references[ref.id] = _not_launched(world, _run_name("retail-" + ref.id), "retail", models["retail"].problem)
+                continue
+            case["profile_model"] = str(models["retail"].directory)
+        references[ref.id] = execute(world, _run_name("retail-" + ref.id), executor, "retail", case, _net(world, ref.net), roads, watch=False,
                                     observed=matrix.observed_by_the_control(executor, ref.road, ref.workload), held=ref.held)
     ours: Dict[str, matrix.RunData] = {}
     for cell in selected:
         roads = ([cell.road] if cell.road is not None else []) + [c.road for c in cell.contexts]
         case = matrix.build_case(cell, world.ports, str(world.ca_bundle), str(world.geoip), str(world.services_log), platform=world.platform)
+        if returns_cell(cell):
+            if models["ours"].problem:
+                ours[cell.id] = _not_launched(world, _run_name("ours-" + cell.id), cell.side, models["ours"].problem)
+                continue
+            case["profile_model"] = str(models["ours"].directory)
         ours[cell.id] = execute(world, _run_name("ours-" + cell.id), cell.executor, cell.side, case, _net(world, cell.net), roads, watch=True,
                                 observed=matrix.observed_by_the_control(cell.executor, cell.road, cell.workload), held=cell.held)
     diagnoses: Dict[str, Tuple[matrix.RunData, matrix.RunData]] = {}
@@ -410,7 +523,7 @@ def run_matrix(world: World, part: Tuple[int, int]) -> Measured:
         mine = execute(world, _run_name("ours-" + diagnosis.id), matrix.EXECUTOR_CELLS, "ours", matrix.build_case(diagnosis.cell, world.ports, str(world.ca_bundle), str(world.geoip), platform=world.platform),
                        _net(world, diagnosis.net), [diagnosis.road], watch=False)
         diagnoses[diagnosis.id] = (mine, theirs)
-    return Measured(selected, perimeters, references, wanted, ours, world, diagnoses)
+    return Measured(selected, perimeters, references, wanted, ours, world, diagnoses, models)
 
 
 def _report_folder() -> Path:
@@ -483,6 +596,7 @@ def judge_all(measured: Measured) -> Outcome:
     results += [matrix.judge_diagnosis(d, measured.diagnoses[d.id][0], world.ports) for d in judged]
     controls = matrix.control_problems(measured.references, measured.reference_list, system=world.platform)
     controls += matrix.he_control_problems(results)      # what Happy Eyeballs was given is a control of the lab too
+    controls += measured.model_problems      # a model profile that was not made is a lab error, and the runs that come back from it were not launched
     names_report: Dict[str, Any] = {}
     if matrix.NAMES_CONTROL_ON:      # a name a Firefox log shows resolved that the lab never answered, and the structure of the closed lab
         named, names_report = judge_names(world, names_runs(measured))
@@ -548,6 +662,27 @@ def write_diagnostic_logs(world: World, folder: Path, stem: str) -> Dict[str, An
     return {"diagnostic": mozlog.diagnostic(), "modules": dict(sorted(mozlog.RUN_MODULES.items())), "selected": sorted(mozlog.SELECTED_RUNS), "ran": ran, "dns_trap_log": trap, "dns_log": dns_copy, "proxy_logs": proxy_logs}
 
 
+def timeline_of(cell: matrix.Cell, ours: matrix.RunData, references: Dict[str, matrix.RunData]) -> Optional[Dict[str, Any]]:
+    """What the report says, next to the cell, of when the rollout pref arrived and when the first request started in its run of ours and in the run of the retail reference the control compares it with (``ref_family``): the
+    ``timeline`` of each record (``_dualstack_cells.start_timeline``), None for a side that did not come back. None when neither did."""
+    theirs = references.get(cell.ref_family.id) if cell.ref_family is not None else None
+    found = {"ours": ours.record.get("timeline"), "retail": theirs.record.get("timeline") if theirs is not None else None}
+    return found if any(found.values()) else None
+
+
+def timeline_markdown(report_cells: Dict[str, Any]) -> str:
+    """The table of the times of the runs that came back (the report's ``cells[...]["timeline"]``), in seconds from the start of each launch; "" when no cell has one. The rollout pref of ours is the sentence ``not readable without Marionette``."""
+    rows: List[str] = []
+    for cell_id, item in report_cells.items():
+        for side, line in sorted((item.get("timeline") or {}).items()):
+            if line:
+                rows.append("| %s | %s | %s | %s | %s | %s |" % (cell_id, side, line["rollout_pref_seconds"], line["rollout_pref_already_set_when_read"], line["first_request_seconds"], line["first_request_source"]))
+    if not rows:
+        return ""
+    return "\n".join(["", "Browsers that came back from their model (seconds from the start of the launch; reported, never judged):", "",
+                      "| cell | side | rollout pref arrived | was already set when read | first request started | first request time from |", "|---|---|---|---|---|---|"] + rows) + "\n"
+
+
 def write_report(outcome: Outcome, part: Tuple[int, int]) -> Path:
     measured = outcome.measured
     results = {r.cell: r for r in outcome.results}
@@ -560,7 +695,8 @@ def write_report(outcome: Outcome, part: Tuple[int, int]) -> Path:
         report_cells[cell.id] = {"references": [r.id for r in cell.references] or ["(none: measured against the plan of the lab)"], "status": "RED" if bad else "declared" if rows else "same",
                                  "rows": rows, "readings_ours": result.readings_ours, "readings_retail": result.readings_retail, "declared_v6": matrix.declared_v6(ours.declared),
                                  "webrtc.stun": matrix.stun_report(cell, ours, measured.references, measured.perimeters[cell.id].skip_slots),      # reported, never judged
-                                 "prefs_that_differ": ours.record.get("prefs_that_differ"), "launch": ours.record.get("launch"), "errors": ours.record.get("errors")}
+                                 "prefs_that_differ": ours.record.get("prefs_that_differ"), "launch": ours.record.get("launch"), "errors": ours.record.get("errors"),
+                                 "timeline": timeline_of(cell, ours, measured.references)}
     diagnosis: Dict[str, Any] = {"lab": measured.world.description, "diagnostic_runs": {}, "references": {}}
     for ref in measured.reference_list:
         data = measured.references[ref.id]
@@ -584,11 +720,12 @@ def write_report(outcome: Outcome, part: Tuple[int, int]) -> Path:
     stem = "dualstack-matrix-%s-%s" % (measured.world.platform, _label(part))
     diagnosis["mozlog"] = write_diagnostic_logs(measured.world, folder, stem)
     report = {"part": "%d/%d" % part, "platform": measured.world.platform, "mozilla_unreachable": mozilla.unreachable(), "known_file": matrix.KNOWN_RELATIVE, "red": outcome.red, **outcome.names_report, "known": outcome.verdict.known, "cells": report_cells, "os_perimeter": perimeter,
+              "models": {side: {"made": model.directory is not None, "rollout_pref": model.rollout_pref, "problem": model.problem or None} for side, model in sorted(measured.models.items())},
               "diagnosis": diagnosis}
     (folder / (stem + ".json")).write_text(json.dumps(report, indent=2, sort_keys=True, default=list) + "\n", encoding="utf-8")
     write_records(measured, folder / (stem + ".records"))
     path = folder / (stem + ".md")
-    path.write_text(matrix.render_markdown({**report, "os_perimeter": {k: [tuple(i) for i in v] for k, v in perimeter.items()}}), encoding="utf-8")
+    path.write_text(matrix.render_markdown({**report, "os_perimeter": {k: [tuple(i) for i in v] for k, v in perimeter.items()}}) + timeline_markdown(report_cells), encoding="utf-8")
     return path
 
 
