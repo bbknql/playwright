@@ -6,7 +6,7 @@ It runs INSIDE the network of a case: on Linux as ``ip netns exec <namespace> py
 judges reads the output; nothing here compares a side with the other, and a value that could not be read is the word ``unmeasured``, never a value.
 
 THE SIDES. ``retail``: Firefox 159 through Marionette on a display of its own (``_retail_reference``: ``RetailSession`` with the capability ``acceptInsecureCerts`` and the prefs of the case in its
-profile). ``ours``: the wrapper in process (``InvisiblePlaywright``, ``ignore_https_errors=True``; with a ``ca_bundle`` it starts on a profile whose database of roots the retail browser prepared with the same ``trust_roots``, ``open_ours``). ``ours-remote``: ``launch_server`` of the wrapper and a stock Playwright client that connects to it over
+profile; with a ``ca_bundle`` its profile trusts the CA of the lab through files put in it before it starts, ``open_retail``, as ours does). ``ours``: the wrapper in process (``InvisiblePlaywright``, ``ignore_https_errors=True``; with a ``ca_bundle`` it starts on a profile whose database of roots the retail browser prepared with the same ``trust_roots``, ``open_ours``). ``ours-remote``: ``launch_server`` of the wrapper and a stock Playwright client that connects to it over
 the WebSocket, the road of the clients in production. The same JavaScript runs in the loaded document of each side; the retail side reaches the page's own world through a script element (a Marionette
 script runs in a sandbox, where what a page keeps in ``window`` is not kept).
 
@@ -603,7 +603,9 @@ class CellRetailSession(retail.RetailSession):
     A browser whose prefs make it connect to a server of the lab CA at start (DoH, ``network.trr.mode`` 3) must not import that way: ``NSSCertDBTrustDomain::GetCertTrust`` reads the trust on the socket thread and
     inserts it into the trust cache afterwards, on the verifying thread (``trust_cache_insert``, ``security/certverifier/NSSCertDBTrustDomain.cpp``), while ``ChangeCertTrustWithPossibleAuthentication`` changes the
     database and then calls ``ClearTrustCache`` (``security/manager/ssl/nsNSSCertificateDB.cpp``); a verification that read ``InheritsTrust`` before the change and inserts after the clear leaves the old value in the
-    cache for the whole session. ``trust_model`` is the directory ``prepare_trust_model`` made: its files are in the profile before the process starts, as for a user who installed the root earlier. Not both."""
+    cache for the whole session. ``trust_model`` is the directory ``prepare_trust_model`` made: its files are in the profile before the process starts, as for a user who installed the root earlier. Not both.
+    Every retail run of the dual-stack lab is given ``trust_model`` (``trusting_retail_model``): the lab answers the production names of Mozilla, so each retail browser connects to it at start. ``trusted_ca`` stays
+    only for the browser that makes the model itself (``prepare_trust_model``), whose files are what is copied."""
 
     def __init__(self, executable: str, prefs: Dict[str, Any], capabilities: Dict[str, Any], trusted_ca: Optional[str] = None, trust_model: Optional[Path] = None,
                  profile_model: Optional[Path] = None, environment: Optional[Dict[str, str]] = None, marionette_recommended: bool = False) -> None:
@@ -1178,8 +1180,19 @@ def open_retail(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     executable = retail.retail_executable()
     prefs = side_prefs("retail", case)
     prefs.update(retail_road_prefs(case["road"]))
-    session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, case["ca_bundle"]))
+    session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trusting_retail_model(stack, executable, case)))
     return Opened(RetailTab(session))
+
+
+def trusting_retail_model(stack: contextlib.ExitStack, executable: str, case: Dict[str, Any]) -> Optional[Path]:
+    """The files that make a retail profile trust the CA of the case, in the profile before the browser starts, for every retail run of the lab (never ``trusted_ca``, the import after the start: ``CellRetailSession``
+    says why it races the trust cache, and the lab answers the production names of Mozilla, so every retail browser opens a TLS connection to the lab at start). Made as ``trusting_profile`` makes ours: by
+    ``prepare_trust_model``, in the process that runs the cell (on Linux inside the namespace of its network), and removed when ``stack`` closes. None for a case with no ``ca_bundle``."""
+    if not case["ca_bundle"]:
+        return None
+    model = Path(tempfile.mkdtemp(prefix="invpw-retail-trust-model-"))
+    stack.callback(shutil.rmtree, model, ignore_errors=True)
+    return prepare_trust_model(executable, case["ca_bundle"], model)
 
 
 def trusting_profile(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Optional[Path]:

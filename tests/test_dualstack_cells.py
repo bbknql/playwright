@@ -857,21 +857,24 @@ def test_the_retail_output_says_when_it_trusts_the_ca_of_the_lab(monkeypatch):
 
     class Fake(cells.CellRetailSession):
         def __enter__(self) -> "Fake":
-            made["trusted_ca"] = self.trusted_ca
+            made["trusted_ca"], made["trust_model"] = self.trusted_ca, self.trust_model
             return self
 
         def __exit__(self, *exc: Any) -> None:
             return None
 
     monkeypatch.setattr(cells, "CellRetailSession", Fake)
+    monkeypatch.setattr(cells, "prepare_trust_model", lambda executable, bundle, model: made.setdefault("prepared", (executable, bundle, model)) and model)
     monkeypatch.setattr(cells.retail, "retail_executable", lambda: "firefox")
     monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
     with_ca = cells.new_record("retail", "unit")
     cells.run_side("retail", parsed("retail", ca_bundle="lab-ca.pem"), with_ca)
-    assert with_ca["tls"] == "acceptInsecureCerts+trusted_ca" and made["trusted_ca"] == "lab-ca.pem"
+    assert with_ca["tls"] == "acceptInsecureCerts+trusted_ca" and made["trusted_ca"] is None, "the roots are not imported after the start"
+    assert made["prepared"][:2] == ("firefox", "lab-ca.pem") and made["trust_model"] == made["prepared"][2], "the files that trust the CA of the case are in the profile before the start"
+    made.clear()
     without = cells.new_record("retail", "unit")
     cells.run_side("retail", parsed("retail"), without)
-    assert without["tls"] == "acceptInsecureCerts" and made["trusted_ca"] is None
+    assert without["tls"] == "acceptInsecureCerts" and made["trusted_ca"] is None and made["trust_model"] is None and "prepared" not in made
     assert cells.new_record("ours", "unit")["tls"] == "ignore_https_errors"
 
 
