@@ -55,6 +55,16 @@ whether it stopped by itself). What is the sentinel's is not idle traffic: its C
 (``_<port of the page server>._https.page.lab.test``, type 65), which the engine asks for the channel of the sentinel (netwerk/protocol/http/nsHttpChannel.cpp:8564-8574 and :1133-1152);
 the same name under another port stays counted. Both record the destinations they saw; the A/A says which one is stable.
 
+THE CONNECTIVITY CHECK. The engine checks the connectivity of the network in its parent process (``NetworkConnectivityService``, user context 0): the HTTPS record of ``cloudflare-dns.com`` and the
+A and the AAAA of ``example.org``, looked up through the DoH of the lab. (1) Why it is in the lab's hands: the DoH certificate was self-signed and only a context with ``ignore_https_errors`` accepted it, so
+the lookups of the parent failed at the TLS (status 804b001e), ``DNS_HTTPS`` became NOT_AVAILABLE, and a channel opened after the end of the check no longer asked the HTTPS record of its origin
+(netwerk/protocol/http/nsHttpChannel.cpp:1025-1066 and :8564-8574) while one opened before it did: ``_O._https.journey-o.test`` was in one launch of the A/A run 49664633436 (Windows) and not in the other,
+and on a real network the check succeeds. (2) The lab CA (``LabTrust``) is in the NSS database of the profile the wrapper writes, before the engine starts (``launch``); the DoH serves a leaf that CA signs, and
+the contexts keep ``ignore_https_errors`` for the self-signed HTTPS servers of the lab. (3) The DoH answers ``CONNECTIVITY_ANSWERS`` as a real network does (``FakeDoh.records``), so ``DNS_HTTPS`` is OK and every
+channel may ask the record. (4) The questions of the check are the lab's, not the page's: they are left out of the DNS of every stage, of the journey and of the idle destinations, and are compared as a
+set per launch, ``lab/connectivity`` and ``idle/<c>/connectivity`` (``connectivity_summary``). (5) Only those (name, type) pairs leave (``CONNECTIVITY_QUESTIONS``): the same name with another type, and
+every other name, stay counted.
+
     python ci_ab_network.py run --binary B --label L --out transcript.json [--seeds 11,12]
     python ci_ab_network.py compare A.json B.json [--floor N] [--out diff.json] [--a-a] [--declared FILE]
     python ci_ab_network.py ab --out DIR [--candidate BIN --candidate-seal SEAL] [--published-binary B] [--a-a] [--floor N] [--declared FILE]
@@ -75,6 +85,7 @@ Exit codes: 0 green, 1 red (a finding), 2 broken control (the A/A is red) or a r
 from __future__ import annotations
 
 import argparse
+import atexit
 import collections
 import fnmatch
 import hashlib
@@ -96,6 +107,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "tests"))
 import ci_crash_evidence as crash  # noqa: E402  (how each launch's parent ended: a code other than 0 is red, and what it left is saved)
+from _doh_servers import CONNECTIVITY_ANSWERS  # noqa: E402  (what a real network answers to the connectivity check of the engine)
 
 FORMAT = "ab-network/1"
 DIFF_FORMAT = "ab-network-diff/1"
@@ -150,6 +162,9 @@ FAVICON = "/favicon.ico"
 MAX_LAB_TRIES = 50
 #: Whose categories a transcript holds under each seed.
 CATEGORIES = ("journey", "https", "h3", "webrtc", "idle", "lab")
+#: The DoH questions of the connectivity check of the engine (THE CONNECTIVITY CHECK in the docstring of this file) as exactly the (name, type) pairs the lab answers (``CONNECTIVITY_ANSWERS``): the
+#: same name with another type is not the check's.
+CONNECTIVITY_QUESTIONS = frozenset(CONNECTIVITY_ANSWERS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -1402,9 +1417,59 @@ def open_lab(**options: Any) -> "Lab":
     raise RuntimeError("%d labs in a row had two servers on the same port number" % MAX_LAB_TRIES)
 
 
+class LabTrust:
+    """What makes the engine trust the lab's DoH, ONE per process (``lab_trust``): a lab CA, the leaf of the DoH it signs, and, for each engine binary, the profile model whose NSS database
+    has the root of that CA (made once, by the engine's own xpcshell: ``_lab_pki.add_ca_to_profile``). A launch gets its profile's database from that model (``launch``); a lab gets the leaf."""
+
+    def __init__(self) -> None:
+        import _lab_pki
+        from _doh_servers import DOH_HOST
+
+        self.directory = Path(tempfile.mkdtemp(prefix="ab-network-trust-"))
+        atexit.register(shutil.rmtree, str(self.directory), True)
+        self.ca = _lab_pki.LabCa(self.directory, "ab network lab CA")
+        #: (certificate, key) of the DoH: the name the engine's TRR uri carries and the address of the server, no OCSP.
+        self.doh_leaf = self.ca.leaf("doh", [DOH_HOST], ["127.0.0.1"], None)
+        self._models: Dict[str, Path] = {}
+        self._lock = threading.Lock()
+
+    def model_for(self, binary: str) -> Path:
+        """The profile model of ``binary`` (its resolved path): the directory ``add_ca_to_profile`` made once, with the NSS database that trusts the CA. A model with no ``cert9.db`` is a
+        ``RuntimeError`` with the evidence the xpcshell gave; those lines are printed once per binary."""
+        import _lab_pki
+
+        key = str(Path(binary).resolve())
+        with self._lock:
+            if key not in self._models:
+                model, work = (self.directory / ("%s-%d" % (kind, len(self._models))) for kind in ("model", "work"))
+                evidence = _lab_pki.add_ca_to_profile(key, model, self.ca.ca_b64, work)
+                if not (model / "cert9.db").is_file():
+                    raise RuntimeError("the engine's xpcshell wrote no cert9.db in the model profile of %s:\n  %s" % (key, "\n  ".join(evidence)))
+                print("the lab CA is in the profile model of %s:\n  %s" % (Path(key).name, "\n  ".join(evidence)))
+                sys.stdout.flush()
+                self._models[key] = model
+            return self._models[key]
+
+
+_LAB_TRUST: Optional[LabTrust] = None
+_LAB_TRUST_LOCK = threading.Lock()
+
+
+def lab_trust() -> LabTrust:
+    """The one :class:`LabTrust` of this process, made when it is first needed."""
+    global _LAB_TRUST
+    with _LAB_TRUST_LOCK:
+        if _LAB_TRUST is None:
+            _LAB_TRUST = LabTrust()
+        return _LAB_TRUST
+
+
 class Lab:
     """Everything the lab is, for ONE launch of the browser: the fake DoH, the gateway, the witness, the servers that write down what they are sent, and the
-    recorder that says which stage of the run each thing belongs to. ``journey`` adds the P4 site behind its tees, ``wire`` the HTTPS and HTTP/3 servers."""
+    recorder that says which stage of the run each thing belongs to. ``journey`` adds the P4 site behind its tees, ``wire`` the HTTPS and HTTP/3 servers.
+
+    The DoH serves the leaf of ``lab_trust()`` and answers the questions of the connectivity check (``CONNECTIVITY_ANSWERS``) as a real network does. ``trusted_profiles`` are the profiles
+    of the launches that got the CA (``launch``)."""
 
     def __init__(self, *, journey: bool = False, wire: bool = False, host: Optional[str] = None, attribute_in: Tuple[str, ...] = ("launch",)) -> None:
         from _doh_servers import FakeDoh
@@ -1428,7 +1493,11 @@ class Lab:
             zone.update({JOURNEY_A: "127.0.0.1", JOURNEY_O: "127.0.0.1"})
         if wire:
             zone.update({H1_NAME: self.host, H2_NAME: self.host, H3_NAME: self.host})
+        doh_leaf = lab_trust().doh_leaf
         self.doh = FakeDoh(zone)
+        self.doh.use_certificate(*doh_leaf)
+        self.doh.records.update(CONNECTIVITY_ANSWERS)
+        self.trusted_profiles: List[Path] = []
         self._closers.append(self.doh.close)
         self.rec.attach("doh", self.doh.queries)
         self.rec.attach("doh_connections", self.doh.question_connections)
@@ -1524,14 +1593,25 @@ def guarded(fn: Callable[[], Any]) -> Any:
         return {"error": _first_line(exc)}
 
 
+def asked_by_the_check(name: str, qtype: int) -> bool:
+    """True of the DoH questions of the connectivity check of the engine (``CONNECTIVITY_QUESTIONS``: those (name, type) pairs and no other), which are the lab's and not the page's."""
+    return (name, qtype) in CONNECTIVITY_QUESTIONS
+
+
+def connectivity_summary(lab: Lab) -> List[List[Any]]:
+    """The questions of the connectivity check the lab's DoH saw in the whole launch, as the sorted, distinct [name, type] pairs: the check is the engine's own traffic, so it is compared
+    as a set per launch (``lab/connectivity``, ``idle/<c>/connectivity``) and is not counted in the stage where it happened to land."""
+    return [[name, qtype] for name, qtype in sorted({(q.name, q.qtype) for q in list(lab.doh.queries) if asked_by_the_check(q.name, q.qtype)})]
+
+
 def phase_data(lab: Lab, phase: str, skip_connects: Callable[[str], bool] = lambda target: False,
                skip_udp: Callable[[Dict[str, Any]], bool] = lambda event: False) -> Dict[str, Any]:
     """What the lab saw in a stage and the stages under it: the CONNECTs, the DoH questions, the datagrams, the HTTP requests of the tees. Where the lab looked who opened an entry
-    (``Lab(attribute_in=...)``), each summary says so: ``openers``. ``skip_connects`` leaves out the CONNECTs it is true of, ``skip_udp`` the datagrams (events) it is true of."""
-    queries = [(q.name, q.qtype, q.via) for q in lab.rec.slice("doh", phase)]
+    (``Lab(attribute_in=...)``), each summary says so: ``openers``. ``skip_connects`` leaves out the CONNECTs it is true of, ``skip_udp`` the datagrams (events) it is true of. The DoH questions of the connectivity check are left out of ``dns`` (``connectivity_summary``)."""
+    queries = [(q.name, q.qtype, q.via) for q in lab.rec.slice("doh", phase) if not asked_by_the_check(q.name, q.qtype)]
     gateway = getattr(lab, "gateway", None)
     attributing = bool(gateway is not None and gateway.attribute_in)
-    asked_on = [c[2] for c in lab.rec.slice("doh_connections", phase)] if attributing else []
+    asked_on = [c[2] for c in lab.rec.slice("doh_connections", phase) if not asked_by_the_check(c[0], c[1])] if attributing else []
     connects = [e for e in lab.rec.of(phase, "connect") if not skip_connects(e["target"])]
     return {"connects": connect_summary([e["target"] for e in connects], lab.norm, [e.get("opener") for e in connects]),
             "dns": dns_summary(queries, [gateway.opener_of_connection(i) for i in asked_on] if attributing else None, lab.norm),
@@ -1560,8 +1640,8 @@ def step_data(lab: Lab, phase: str) -> Dict[str, Any]:
 def journey_data(lab: Lab) -> Dict[str, Any]:
     """The CONNECTs and the DNS questions of the whole journey (every stage ``journey.*``): the destinations in the order they were first reached and the names in the order they
     were first asked, which the engine orders (a name is resolved before its first connection), and how many connections each destination got (a count is the pool's, see
-    ci/ab-network-volatile.json)."""
-    queries = [(q.name, q.qtype, q.via) for q in lab.rec.slice("doh", "journey")]
+    ci/ab-network-volatile.json). The questions of the connectivity check are not among the names (``connectivity_summary``)."""
+    queries = [(q.name, q.qtype, q.via) for q in lab.rec.slice("doh", "journey") if not asked_by_the_check(q.name, q.qtype)]
     # The CONNECTs of the launch stage too: the connection to the DoH that the engine opens at start-up lands before the journey or in its first step (A/A run 44960767715,
     # Windows: one CONNECT in the launch stage of one run and none in the other).
     targets = [e["target"] for e in lab.rec.of("launch", "connect") + lab.rec.of("journey", "connect")]
@@ -1707,8 +1787,9 @@ def fold_wire(summary: Dict[str, Any], transport_race: bool = False) -> Dict[str
 
 
 class Trusting:
-    """A browser whose every new context accepts the certificate of the lab's DoH (``ignore_https_errors``): the lookups of a context carry its user context, and a lookup
-    of a context without the exception cannot reach the fake DoH (tests/test_doh_through_the_proxy_e2e.py says why). The journey makes its contexts with ``new_context()``."""
+    """A browser whose every new context accepts the certificates of the lab's own HTTPS servers (``ignore_https_errors``), which are self-signed. The certificate of the lab's DoH is not
+    one of those: the lab CA signs it and the profile of the launch trusts that CA (``launch``), so the lookups of the parent process and of every context reach the DoH with or without the
+    exception (THE CONNECTIVITY CHECK in the docstring of this file). The journey makes its contexts with ``new_context()``."""
 
     def __init__(self, browser: Any) -> None:
         self._browser = browser
@@ -1720,17 +1801,62 @@ class Trusting:
         return getattr(self._browser, name)
 
 
+class TrustedSession:
+    """The session of a launch, which says at its entry whether the lab CA reached the profile: the writer of the wrapper (``write_user_js``) is called once per launch, and a session that
+    never called it has a profile that does not trust the DoH, which is a failure of the lab and not a finding about the engine. Everything else is the session's."""
+
+    def __init__(self, session: Any, lab: Lab) -> None:
+        self._session = session
+        self._lab = lab
+
+    def __enter__(self) -> Any:
+        entered = self._session.__enter__()
+        if not self._lab.trusted_profiles:
+            self._session.__exit__(None, None, None)
+            raise RuntimeError("the launch wrote no profile through write_user_js of the wrapper: the lab CA is not in its profile, and the engine would not trust the DoH of the lab")
+        return entered
+
+    def __exit__(self, *exc: Any) -> Any:
+        return self._session.__exit__(*exc)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._session, name)
+
+
 def launch(binary: str, seed: int, lab: Lab, patch: Any) -> Any:
     """The browser of a launch behind the gateway of ``lab``, as the realness suite launches it (the exit is declared, nothing asks the internet). The caller names the launch
-    for the probe that sees how its parent ends (``crash.mark``: ``main``, ``idle-c1``, ``exit-pings``)."""
+    for the probe that sees how its parent ends (``crash.mark``: ``main``, ``idle-c1``, ``exit-pings``).
+
+    The profile trusts the lab CA before the engine starts: the wrapper writes it in ``write_user_js`` (``invisible_playwright._juggler.server``, once per launch, with the engine's binary), and
+    the one this launch puts in its place calls the wrapper's own and then copies ``cert9.db`` (and ``key4.db``, when the model has it; never ``pkcs11.txt``) from the profile model of the
+    binary (``LabTrust.model_for``). The profile is in ``lab.trusted_profiles``; the session that never writes one is a ``RuntimeError`` at its entry (``TrustedSession``). Nothing of the
+    engine, the core or the wrapper is changed: the launch is the same, and the profile is the one a person who installed a root would have."""
     from invisible_core import _geo
+    from invisible_playwright._juggler import server
+    from _lab_pki import TRUST_DATABASE_FILES
     from _lab_egress import LAB_EGRESS_IP
     from _session_end import EndingPlaywright
     from _udp_line import egress_by_proxy, measure_servers
 
+    model = lab_trust().model_for(binary)
+    # The wrapper's own writer, never the one an earlier launch of this run put in its place (that one carries ``_lab_original``).
+    real = getattr(server.write_user_js, "_lab_original", server.write_user_js)
+
+    def write_user_js(profile: Any, prefs: Dict[str, Any], **options: Any) -> Any:
+        written = real(profile, prefs, **options)
+        for name in TRUST_DATABASE_FILES:
+            if (model / name).is_file():
+                shutil.copyfile(model / name, Path(profile) / name)
+            elif name == "cert9.db":
+                raise RuntimeError("the profile model %s has no cert9.db" % model)
+        lab.trusted_profiles.append(Path(profile))
+        return written
+
+    write_user_js._lab_original = real  # type: ignore[attr-defined]
+    patch.setattr(server, "write_user_js", write_user_js)
     patch.setattr(_geo, "_http_get", egress_by_proxy(lab.gateway, direct=LAB_EGRESS_IP))
-    return EndingPlaywright(seed=seed, headless=True, binary_path=binary, proxy=lab.gateway.proxy, udp_stun_servers=measure_servers(lab.gateway),
-                            extra_prefs=lab_prefs())
+    return TrustedSession(EndingPlaywright(seed=seed, headless=True, binary_path=binary, proxy=lab.gateway.proxy, udp_stun_servers=measure_servers(lab.gateway),
+                                           extra_prefs=lab_prefs()), lab)
 
 
 # --- the phases of the main launch -----------------------------------------------------------------------------------------------
@@ -1990,7 +2116,7 @@ def run_main(binary: str, seed: int, patch: Any) -> Dict[str, Any]:
             if trap is not None:
                 trap.__exit__(None, None, None)
         out["lab"] = {"direct": direct_report(lab, watcher, trap), "resolver_trap_ran": trap is not None,
-                      "launch": lab.norm.walk(launch_data(lab))}
+                      "launch": lab.norm.walk(launch_data(lab)), "connectivity": connectivity_summary(lab)}
         EVIDENCE[str(seed)] = guarded(lambda: wire_evidence(lab))
     return out
 
@@ -2043,11 +2169,11 @@ def sentinel_questions(lab: Lab) -> frozenset:
 
 def sentinel_signature(lab: Lab) -> Dict[str, Any]:
     """What the lab has seen that is not the sentinel: the destinations, the names, the datagram targets. Left out as the sentinel's: the CONNECTs to the page server (role ``page``)
-    and the DoH questions of ``sentinel_questions``; everything else the lab saw is counted."""
+    and the DoH questions of ``sentinel_questions``; left out as the lab's: the questions of the connectivity check (``connectivity_summary``); everything else the lab saw is counted."""
     sentinel = lambda t: lab.norm.text(t).endswith(":page")  # noqa: E731
     own = sentinel_questions(lab)
     return {"connects": sorted({lab.norm.text(e["target"]) for e in lab.rec.events if e["kind"] == "connect" and not sentinel(e["target"])}),
-            "dns": sorted({q.name for q in lab.doh.queries if q.name not in own}),
+            "dns": sorted({q.name for q in lab.doh.queries if q.name not in own and not asked_by_the_check(q.name, q.qtype)}),
             "udp": sorted({lab.norm.text(e["target"]) for e in lab.rec.events if e["kind"] == "udp"})}
 
 
@@ -2077,7 +2203,7 @@ def run_idle(binary: str, seed: int, condition: str, patch: Any) -> Dict[str, An
                         break
                     previous = now
             save_datareporting(session, seed, "idle-" + condition)
-        out.update(destinations=lab.norm.walk(sentinel_signature(lab)))
+        out.update(destinations=lab.norm.walk(sentinel_signature(lab)), connectivity=connectivity_summary(lab))
         if condition == "c2":
             out.update(rounds=rounds, converged=converged)
     return out

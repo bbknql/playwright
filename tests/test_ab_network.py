@@ -1989,6 +1989,7 @@ def _glean_fakes(monkeypatch, tmp_path, waiter):
     monkeypatch.setattr(ab, "launch", lambda binary, seed, lab, patch: Session())
     monkeypatch.setattr(ab, "launch_data", lambda lab: {})
     monkeypatch.setattr(ab, "sentinel_signature", lambda lab: {"connects": [], "dns": [], "udp": []})
+    monkeypatch.setattr(ab, "connectivity_summary", lambda lab: [])
     monkeypatch.setattr(ab, "profile_of", lambda token, find=None: order.append("profile of " + token) or profile)
     monkeypatch.setattr(ab.crash, "wait_for_glean", lambda p, *a, **k: order.append("glean waited in %s" % p.name) or waiter(p))
     monkeypatch.setattr(ab, "save_datareporting", lambda session, seed, launch_name: order.append("datareporting listed"))
