@@ -1,5 +1,6 @@
 """E2E: the FIRST visit of a request behind a SOCKS5 proxy to a site that has an HTTP/3 HTTPS record is HTTP/3, as retail Firefox 159 in TRR mode 3 does without Happy Eyeballs (the cells "first visit, https" and "first visit, http");
 the first visit of retail with Happy Eyeballs on is HTTP/2, and that is a DECLARED difference from retail.
+It is measured against retail by this test: stock-test: tests/test_the_first_visit_of_a_proxied_request_to_an_h3_site_is_h3_as_retail_in_trr_mode_3_e2e.py::test_the_first_visit_of_a_proxied_request_to_an_h3_site_is_h3_as_retail_in_trr_mode_3_does
 
 What a site can read. ``performance.getEntriesByType('navigation')[0].nextHopProtocol`` of the page (``h3``, ``h2``, ``http/1.1``) and ``location.protocol`` (``https:`` or ``http:``), and, at the server of the origin, whether the
 request of the page came over QUIC or over TCP (the server sees the connection and its first datagram). The protocol of a FIRST visit is decided before the browser has seen an Alt-Svc from the site, so it is read from the HTTPS record
