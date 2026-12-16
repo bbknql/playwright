@@ -10,7 +10,8 @@ What is proved here, with no engine and no xpcshell (their steps are faked at th
 * the profile of a launch gets the NSS database of the model that trusts the lab CA, once per profile, and the DoH serves a leaf that CA signed (``ab.launch``, ``ab.Lab``);
 * a session that never writes its profile through the wrapper's ``write_user_js`` is refused at its entry, and is closed; a name of the wrapper that is gone is an error;
 * the DoH answers the three questions of the check with the rdata of ``CONNECTIVITY_ANSWERS``, over TLS, to a client that verifies the chain against the lab CA;
-* those questions, and only those (name, type) pairs, are left out of the DNS of a stage, of the journey and of the idle destinations, and are listed per launch (``connectivity_summary``);
+* those questions, and only those (name, type) pairs, when they travel on the browser's own road (tests/test_the_oracle_counts_the_browser_s_own_road_apart.py), are left out of the DNS of a stage, of the journey and of the idle destinations,
+  and are listed per launch (``connectivity_summary``);
 * a difference in that list is red in the comparison: the reading is compared, not dropped.
 
 Known-bad input: ab_network.py of a8cdb2f4 (the DoH of the lab self-signed, the questions of the check counted in the stage where they land): every test here is red on it, by its assertion.
@@ -217,11 +218,20 @@ def _ask(lab, name: str, qtype: int, connection: int) -> None:
     lab.doh.question_connections.append((name, qtype, connection))
 
 
+def _zone(lab) -> None:
+    """The names of the journey in the zone of the DoH, as a lab made with ``journey=True`` has them (these labs run no journey site)."""
+    lab.doh.names.update({ab.JOURNEY_A: "127.0.0.1", ab.JOURNEY_O: "127.0.0.1"})
+
+
 def _launch_stage(lab) -> None:
-    """In the stage ``launch``: the three questions of the check (on the connections 3 and 4), a name of the lab, and the other types of the two names of the check."""
+    """In the stage ``launch``: the three questions of the check on the road of the browser (the connections 5 and 6, which carried no name of the lab), a name of the lab, and the other types of the two
+    names of the check, on the roads of a page (the connections 3 and 4: each also carried a name of the lab, asked in a stage after the launch)."""
+    _zone(lab)
     lab.gateway._openers[3], lab.gateway._openers[4] = "browser:socket", "core"
-    for name, qtype, connection in (("cloudflare-dns.com", 65, 3), ("example.org", 1, 4), ("example.org", 28, 3), ("journey-a.test", 1, 3), ("cloudflare-dns.com", 1, 4), ("example.org", 65, 3)):
+    for name, qtype, connection in (("cloudflare-dns.com", 65, 5), ("example.org", 1, 6), ("example.org", 28, 5), ("journey-a.test", 1, 3), ("cloudflare-dns.com", 1, 4), ("example.org", 65, 3)):
         _ask(lab, name, qtype, connection)
+    lab.rec.set_phase("journey.00")
+    _ask(lab, "journey-a.test", 28, 4)      # the road 4 is a page's: it carried a name of the lab (in another stage, so the stage ``launch`` is as it was)
 
 
 def test_the_questions_of_the_check_are_not_in_the_dns_of_a_stage_and_the_openers_stay_aligned():
@@ -235,16 +245,20 @@ def test_the_questions_of_the_check_are_not_in_the_dns_of_a_stage_and_the_opener
 
 def test_the_questions_of_the_check_are_not_in_the_dns_of_the_journey():
     with ab.Lab(host="127.0.0.1") as lab:
+        _zone(lab)
         lab.rec.set_phase("journey.03")
-        for name, qtype in CHECK + (("journey-o.test", 1), ("cloudflare-dns.com", 1), ("example.org", 65)):
-            _ask(lab, name, qtype, 0)
+        for name, qtype in CHECK:
+            _ask(lab, name, qtype, 0)       # the road of the browser
+        for name, qtype in (("journey-o.test", 1), ("cloudflare-dns.com", 1), ("example.org", 65)):
+            _ask(lab, name, qtype, 1)       # the road of a page: it carried a name of the lab
         assert ab.journey_data(lab)["dns"] == {"order": ["journey-o.test", "cloudflare-dns.com"], "types": {"cloudflare-dns.com": [1], "example.org": [65], "journey-o.test": [1]}}
 
 
 def test_the_questions_of_the_check_are_not_in_the_idle_destinations_and_every_other_name_is():
-    lab = SimpleNamespace(doh=SimpleNamespace(queries=[]), rec=SimpleNamespace(events=[]), norm=ab.Normalizer({}), site=SimpleNamespace(port=41039))
-    for name, qtype in CHECK + (("background.test", 1), ("cloudflare-dns.com", 1)):
+    lab = SimpleNamespace(doh=SimpleNamespace(queries=[], question_connections=[], names={ab.PAGE_NAME: "127.0.0.1"}), rec=SimpleNamespace(events=[]), norm=ab.Normalizer({}), site=SimpleNamespace(port=41039))
+    for name, qtype, connection in (CHECK[0] + (0,), CHECK[1] + (0,), CHECK[2] + (0,), ("background.test", 1, 1), ("cloudflare-dns.com", 1, 1), (ab.PAGE_NAME, 1, 1)):
         lab.doh.queries.append(SimpleNamespace(name=name, qtype=qtype, via="doh"))
+        lab.doh.question_connections.append((name, qtype, connection))      # the road 1 is the page's (the sentinel's name is the lab's), the road 0 the browser's
     assert ab.sentinel_signature(lab)["dns"] == ["background.test", "cloudflare-dns.com"], \
         "the three pairs of the check are left out (example.org is only in them); the same name with another type (cloudflare-dns.com type 1) and any other name are counted"
 
@@ -268,7 +282,8 @@ def _transcript(lab) -> Dict[str, Any]:
 def test_two_transcripts_that_differ_only_in_the_check_of_the_launch_are_red():
     with ab.Lab(host="127.0.0.1") as one, ab.Lab(host="127.0.0.1") as other:
         for lab in (one, other):
-            _ask(lab, "journey-a.test", 1, 0)
+            _zone(lab)
+            _ask(lab, "journey-a.test", 1, 1)
         for name, qtype in CHECK:
             _ask(one, name, qtype, 0)
         _ask(other, *CHECK[0], 0)

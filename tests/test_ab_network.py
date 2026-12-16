@@ -577,7 +577,7 @@ def _h3_run(visits, message="quic-short"):
 
     rec = ab.Recorder()
     rec.attach("doh", [])
-    lab = SimpleNamespace(rec=rec, norm=ab.Normalizer({}), h3=SimpleNamespace(port=5, quic=[object()], answered_at=lambda path: 0.5))
+    lab = SimpleNamespace(rec=rec, doh=SimpleNamespace(queries=[]), norm=ab.Normalizer({}), h3=SimpleNamespace(port=5, quic=[object()], answered_at=lambda path: 0.5))
     state = {"visit": 0}
 
     class Page:
@@ -1580,6 +1580,7 @@ def test_the_dns_questions_of_a_stage_say_who_asked_by_the_connection_that_carri
     from _doh_servers import DohQuery
 
     with ab.Lab(host="127.0.0.1") as lab:
+        lab.doh.names["journey-a.test"] = "127.0.0.1"       # the zone of a Lab(journey=True): the road 3 carried a name of the lab, it is a page's; the road 4 was opened by the core, which is not the browser's
         lab.gateway._openers[3] = "browser:socket"
         lab.gateway._openers[4] = "core"
         lab.doh.queries.append(DohQuery("journey-a.test", 1, "lab"))
@@ -1990,6 +1991,7 @@ def _glean_fakes(monkeypatch, tmp_path, waiter):
     monkeypatch.setattr(ab, "launch_data", lambda lab: {})
     monkeypatch.setattr(ab, "sentinel_signature", lambda lab: {"connects": [], "dns": [], "udp": []})
     monkeypatch.setattr(ab, "connectivity_summary", lambda lab: [])
+    monkeypatch.setattr(ab, "road_report", lambda lab: {"browser_dns": [], "page_on_browser_road": []})
     monkeypatch.setattr(ab, "profile_of", lambda token, find=None: order.append("profile of " + token) or profile)
     monkeypatch.setattr(ab.crash, "wait_for_glean", lambda p, *a, **k: order.append("glean waited in %s" % p.name) or waiter(p))
     monkeypatch.setattr(ab, "save_datareporting", lambda session, seed, launch_name: order.append("datareporting listed"))
@@ -2401,7 +2403,7 @@ def _journey_dns(port_a, port_o, questions):
     rec.set_phase("journey.01")
     for name, qtype in questions:
         asked.append(SimpleNamespace(name=name.format(A=port_a, O=port_o), qtype=qtype, via="lab"))
-    return ab.journey_data(SimpleNamespace(rec=rec, norm=ab.Normalizer({port_a: "A", port_o: "O"})))["dns"]
+    return ab.journey_data(SimpleNamespace(rec=rec, doh=SimpleNamespace(queries=asked), norm=ab.Normalizer({port_a: "A", port_o: "O"})))["dns"]
 
 
 def test_the_port_of_the_lab_in_the_name_of_an_https_question_is_its_role_and_a_port_with_no_role_stays_visible():

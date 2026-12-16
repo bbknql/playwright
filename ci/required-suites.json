@@ -445,7 +445,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 5629,
+  "min_tests": 5651,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -700,6 +700,7 @@
    "tests/test_the_names_of_a_permission_are_the_engines.py",
    "tests/test_the_network_declaration_reaches_the_engine.py",
    "tests/test_the_network_oracle_declares_an_intended_difference.py",
+   "tests/test_the_oracle_counts_the_browser_s_own_road_apart.py",
    "tests/test_the_oracle_lab_answers_the_connectivity_check_as_a_real_network.py",
    "tests/test_the_os_cursor_is_parked_outside_the_window.py",
    "tests/test_the_p2_open_requests_history.py",
@@ -790,7 +791,7 @@
   "os": [
    "windows"
   ],
-  "min_tests": 5641,
+  "min_tests": 5663,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -1047,6 +1048,7 @@
    "tests/test_the_names_of_a_permission_are_the_engines.py",
    "tests/test_the_network_declaration_reaches_the_engine.py",
    "tests/test_the_network_oracle_declares_an_intended_difference.py",
+   "tests/test_the_oracle_counts_the_browser_s_own_road_apart.py",
    "tests/test_the_oracle_lab_answers_the_connectivity_check_as_a_real_network.py",
    "tests/test_the_os_cursor_is_parked_outside_the_window.py",
    "tests/test_the_p2_open_requests_history.py",
