@@ -1451,6 +1451,7 @@ def test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_wr
         until_75 = e.get("until_engine") == 75 and e["os"] == "linux"
         if e["os"] == "windows" and e["signature"].startswith("https_rr."):
             assert e["closes"] == CLOSES_76_WINDOWS and e["cell"] in closes_76 and e["why"].strip(), e      # the entries of the HTTPS question of Windows all exist because of the reference of the matrix
+            assert e.get("reference") == LAB_REFERENCE, e      # and are red only on the reference of the lab (Windows Server 2022, build 20348, below 22000): _dualstack_matrix.py:2344-2347
         else:
             assert e["closes"].startswith("75: " if e["os"] == "windows" or until_75 else "74: E1, intended difference") and e["why"].strip(), e
         assert until_75 == (e["signature"].startswith(("https_rr.h3hint ours=no", "https_rr.pre ours=no"))), e
