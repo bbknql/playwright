@@ -28,7 +28,7 @@ WHAT IS READ, in the same way on both (standard APIs of the page, nothing of the
 
     The size, the phases of zero length and the one request are judged on every one of the 200 hits of each stage.
 
-    Known difference, closes in 75: the work per request of the engine's network observer on the main thread of the parent makes a cache hit longer than retail's by less than one tick of the page's clock.
+    Known difference, closes in 76: the work per request of the engine's network observer on the main thread of the parent makes a cache hit longer than retail's by less than one tick of the page's clock.
     It is the expected outcome of the verdict on the time of a hit: the limit above lets it pass and no more, a hit that is one tick longer or more is red, and the record keeps the two means and
     their difference (``known_difference`` in the record of the run).
     stock-test: tests/test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e.py::test_the_bodies_the_client_holds_leave_what_a_page_reads_as_on_retail
@@ -62,7 +62,7 @@ WHAT IS READ, in the same way on both (standard APIs of the page, nothing of the
     * ``x`` is recorded, never judged: it does not tell ours from retail on any machine. Between two launches of the same retail on the desktop its median moves by -40, +59 and -74 ms
       (A/A p 0.92, 0.005 and 0.88); the gate p are 0.24, 0.009, 0.23 and 0.48 on Windows and 0.85, 0.25, 0.39 and 0.05 on Linux.
 
-    Known difference, closes in 75: the engine's network observer works on the main thread of the parent for every request and for every chunk of a response body, so a page of 100
+    Known difference, closes in 76: the engine's network observer works on the main thread of the parent for every request and for every chunk of a response body, so a page of 100
     small scripts loads more slowly than on retail (``load_SMALL``, judged on Linux and Windows) and the body of a script of 1 MiB arrives more slowly (``y``, judged on Linux). It is
     the expected outcome of the verdict on the judged readings.
     stock-test: tests/test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e.py::test_the_bodies_the_client_holds_leave_what_a_page_reads_as_on_retail
@@ -152,11 +152,11 @@ LOW_PERCENT = 90
 TICK_MS = 1.0
 #: The sentence of the module docstring, kept in the record of the run.
 #: stock-test: tests/test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e.py::test_the_bodies_the_client_holds_leave_what_a_page_reads_as_on_retail
-KNOWN_DIFFERENCE = ("known difference, closes in 75: the work per request of the engine's network observer on the main thread of the parent makes a cache hit longer than retail's "
+KNOWN_DIFFERENCE = ("known difference, closes in 76: the work per request of the engine's network observer on the main thread of the parent makes a cache hit longer than retail's "
                     "by less than one tick of the page's clock")
 #: The sentence of the module docstring on the time of a load (``load_SMALL``) and of a body (``y``), kept in the record of the run.
 #: stock-test: tests/test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e.py::test_the_bodies_the_client_holds_leave_what_a_page_reads_as_on_retail
-KNOWN_LOAD_DIFFERENCE = ("known difference, closes in 75: the engine's network observer works on the main thread of the parent for every request and for every chunk of a response body, so a page of "
+KNOWN_LOAD_DIFFERENCE = ("known difference, closes in 76: the engine's network observer works on the main thread of the parent for every request and for every chunk of a response body, so a page of "
                          "100 small scripts loads more slowly than on retail (load_SMALL, judged on Linux and Windows) and the body of a script of 1 MiB arrives more slowly (y, judged on Linux; "
                          "on the GitHub Windows runner a body's time does not separate two browsers, so there it is recorded only); x, what 100 MiB of bodies add to a load, moves as much between "
                          "two launches of retail and is recorded only; the published firefox-73 has the same difference")
