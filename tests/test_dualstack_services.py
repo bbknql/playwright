@@ -409,7 +409,7 @@ def test_the_site_answers_family_over_h2_with_cors_and_alt_svc(running, address)
     seen = requests_since(running, before)
     assert [{k: v for k, v in r.items() if k != "conn"} for r in seen] == [
         {"service": "site", "event": "request", "transport": "tcp", "family": FAMILY_OF[address], "alpn": "h2", "host": lab.NAMES["dual"], "path": "/family", "query": "", "port": port,
-         "client": "unknown", "ns": "unit"}], \
+         "client": "unknown", "ns": "unit", "accept_encoding": None, "available_dictionary": None}], \
         "the record of the site must hold the family, the ALPN, the host and the path of the request: %s" % new_records(running, before)
     assert h2_request(address, port, running.bundle, "GET", "/other")[0] == 404, "any other path is a 404"
 

@@ -20,7 +20,7 @@ THE CASE (a JSON object; ``parse_case`` is the one place that reads it and refus
 * ``udp_stun`` (ours only): the ``udp_stun_servers`` of the launch of ours, ``"ip:port"`` for IPv4 and ``"[ip]:port"`` for IPv6 (``exit_stun_servers``; the lab's STUN: in every cell of ours on Linux, in the e1 cells on Windows), where the core writes the STUN servers the engine observes the exit from; the retail browser is given nothing;
 * ``webrtc``: null or ``{"permission": bool, "stun": ["name", "lit4", "lit6"], "stun_port": N}``; ``session``: read the zone and the language; ``prefs``: prefs set in BOTH browsers (the retail's profile,
   the ``extra_prefs`` of ours) and recorded in the output; ``declaration``: a value of ``STEALTHFOX_WEBRTC_NETWORK`` for the launch of ours; ``contexts``: more contexts of ours, each with a road of
-  its own and its destinations; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process); ``first_startup`` (retail only, never with a ``profile_model``): the run is retail on a NEW profile started with the command-line flag ``-first-startup`` (see below).
+  its own and its destinations; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process); ``first_startup`` (retail only, never with a ``profile_model``): the run is retail on a NEW profile started with the command-line flag ``-first-startup`` (see below).; ``model_reads``: the reads of what the rollouts of Nimbus change for a page, made once on the document of the first visit of the first destination (``measure_model``; the output has the key ``model`` only for a case that asked).
 
 THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok`` and, when it failed, the class and message of the error: no visit is made), ``visits`` (context, destination,
 n, outcome ``ok`` | ``error:<code of the error page>`` | ``unmeasured``, family, protocol, next hop), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for). A candidate of
@@ -97,6 +97,8 @@ RETAIL_CAPABILITIES = {TLS_RETAIL: True}
 GOTO_MS = 60000
 WEBRTC_DEADLINE_S = 90.0
 SETTLE_DEADLINE_S = 30.0
+#: The end of the reads of the Nimbus rollouts (``measure_model``): the state of the page says ``done`` when the last promise settled (no timer of the page); the deadline only ends a hang.
+MODEL_DEADLINE_S = 60.0
 #: The deadline of the repeated visits that look for the use of QUIC after an Alt-Svc: the event is a request over QUIC in the log of the lab, the deadline only ends a hang.
 QUIC_DEADLINE_S = 30.0
 PAUSE_MS = 200
@@ -223,7 +225,7 @@ def lab_retail_prefs(dpr: float) -> Dict[str, Any]:
 #: The environment variables of the core's process that a case puts in (names from the core, ``REQUESTS_CA_BUNDLE`` is the one of ``requests``).
 CA_BUNDLE_VARIABLE = "REQUESTS_CA_BUNDLE"
 
-CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model", "first_startup")
+CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model", "first_startup", "model_reads")
 WEBRTC_KEYS = ("permission", "stun", "stun_port")
 CONTEXT_KEYS = ("name", "road", "destinations")
 ROAD_KEYS = ("kind", "host", "port", "user", "password")
@@ -324,7 +326,7 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
     destinations = parse_destinations("destinations", case.get("destinations", []))
     out: Dict[str, Any] = {"name": name, "road": parse_road("road", case.get("road", {"kind": ROAD_DIRECT})), "destinations": destinations,
                            "h3_visits": 0, "quic_road": False, "webrtc": None, "session": bool(case.get("session", False)), "prefs": {}, "declaration": None, "contexts": [],
-                           "ca_bundle": None, "geoip_mmdb": None, "seed": DEFAULT_SEED, "site_log": None, "udp_stun": [], "profile_model": None, "first_startup": False}
+                           "ca_bundle": None, "geoip_mmdb": None, "seed": DEFAULT_SEED, "site_log": None, "udp_stun": [], "profile_model": None, "first_startup": False, "model_reads": False}
     out["contexts"] = parse_contexts(case.get("contexts", []), side)
     used = set(destinations).union(*[set(c["destinations"]) for c in out["contexts"]])
     if used & set(SITE_DESTINATIONS):
@@ -381,6 +383,12 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
         if case["first_startup"] and out["profile_model"] is not None:
             raise _refuse("first_startup", "is a new profile and the case also has a profile_model, a profile that has run before", "write one of the two")
         out["first_startup"] = case["first_startup"]
+    if "model_reads" in case:
+        if not isinstance(case["model_reads"], bool):
+            raise _refuse("model_reads", "is %r" % (case["model_reads"],), "write true or false")
+        if case["model_reads"] and not destinations:
+            raise _refuse("model_reads", "is true and the case visits no destination (the reads are made on the document of the first visit of the first destination of the default context)", "name a destination, or leave it out")
+        out["model_reads"] = case["model_reads"]
     if side == "retail" and out["declaration"] is not None:
         raise _refuse("declaration", "is for ours only (retail has no declaration)", "leave it out of the retail case")
     if side == "retail" and out["udp_stun"]:
@@ -582,6 +590,43 @@ def webrtc_start_js(servers: Sequence[str], permission: bool) -> str:
     """The script that starts the measurement: with ``permission``, ``getUserMedia({audio: true})`` first; then an ``RTCPeerConnection`` with the ICE servers, a data channel, an offer, and the gathering
     that ends at the event ``icegatheringstatechange`` to ``complete`` (no timer of the page). The state is kept in ``window.__cellRtc`` and read by ``WEBRTC_READ_JS``."""
     return _WEBRTC_START % json.dumps({"servers": list(servers), "permission": bool(permission)})
+
+
+MODEL_READ_JS = "window.__cellModel || null"
+
+#: The reads of what the rollouts of Nimbus change for a page, on the document of the first visit (``measure_model``), the same text on every side, only promises (no timer):
+#: ``upload``: what ``dom.fetch.streaming_upload`` changes. With the pref off a ``ReadableStream`` body becomes the text ``[object ReadableStream]`` with a ``Content-Type`` of ``text/plain`` (Request.cpp:451-458, 481-495) and ``duplex`` is not
+#: read (a ``[Pref]`` member of the dictionary, Request.webidl:51, and of the interface, :117): ``duplex_read`` is whether the constructor read it, ``content_type`` what the request says, ``duplex_in_prototype`` whether the interface has it;
+#: an error is kept with its name. ``dictionary`` then ``use``: the page fetches the path that answers ``Use-As-Dictionary`` and then the path the dictionary is for; what the browser offered the second is in the lab's record of the request
+#: (``accept_encoding``, ``available_dictionary``), read by the matrix, not here.
+_MODEL_START = """(function (cfg) {
+  var state = {done: false, upload: null, error: null};
+  window.__cellModel = state;
+  var origin = window.location.origin;
+  var read = false;
+  var upload = {duplex_read: false, content_type: null, duplex_in_prototype: 'duplex' in Request.prototype, error: null};
+  try {
+    var request = new Request(origin + cfg.use, {method: 'POST', body: new ReadableStream(), get duplex() { read = true; return 'half'; }});
+    upload.content_type = request.headers.get('content-type');
+  } catch (failure) {
+    upload.error = String(failure && failure.name ? failure.name : failure);
+  }
+  upload.duplex_read = read;
+  state.upload = upload;
+  fetch(origin + cfg.dictionary).then(function (answer) { return answer.text(); })
+    .then(function () { return fetch(origin + cfg.use); })
+    .then(function (answer) { return answer.text(); })
+    .then(function () { state.done = true; }, function (failure) {
+      state.error = String(failure && failure.name ? failure.name : failure);
+      state.done = true;
+    });
+  return null;
+})(%s)"""
+
+
+def model_start_js() -> str:
+    """The script that starts the reads of ``_MODEL_START``: the state is kept in ``window.__cellModel`` and read by ``MODEL_READ_JS``."""
+    return _MODEL_START % json.dumps({"dictionary": services.MODEL_DICTIONARY_PATH, "use": services.MODEL_USE_PATH})
 
 
 def unwrap(raw: Optional[str]) -> Any:
@@ -1077,11 +1122,13 @@ def quic_reading(records: Sequence[Dict[str, Any]], first_mark: int, mark: int, 
     return {"request": served is not None, "family": served.get("family") if served else None, "handshake": quic_handshake(records, first_mark, host, port) is not None, "deadline": False}
 
 
-def visit_until_quic(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], context: str, dest: str, clock: Callable[[], float] = time.monotonic) -> None:
+def visit_until_quic(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], context: str, dest: str, clock: Callable[[], float] = time.monotonic,
+                     after_first: Optional[Callable[[], None]] = None) -> None:
     """The visits of a destination on a network that carries UDP: after the first, one more visit, again and again, until the log of the sites records a REQUEST of the page of the visit over QUIC (the
     browser uses QUIC for a destination only once it has the Alt-Svc in its map and the background QUIC connection is up: the event is the use of QUIC, not the handshake of the connection), then one visit more to confirm.
     A visit is the stimulus, no pause between two visits, and the visits are not counted (``h3_visits`` only says that the workload looks for HTTP/3). ``QUIC_DEADLINE_S`` from the end of the first visit ends only a hang:
-    the last visit then says ``deadline`` and the destination reads ``no-h3``. A visit that is not ``ok`` ends it at once (a refusal does not change by itself)."""
+    the last visit then says ``deadline`` and the destination reads ``no-h3``. A visit that is not ``ok`` ends it at once (a refusal does not change by itself).
+    ``after_first`` is called once, after the first visit and before the second (``measure_model``)."""
     host, port = quic_target(case, dest)
     path = Path(case["site_log"])
     first_mark = log_mark(path)
@@ -1094,6 +1141,8 @@ def visit_until_quic(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], con
         row["quic"] = quic_reading(lab.read_jsonl(path), first_mark, mark, host, port, n) if row["outcome"] == OUTCOME_OK else None
         rows.append(row)
         record["visits"].append(row)
+        if n == 1 and after_first is not None:
+            after_first()
         return row
 
     def over() -> bool:
@@ -1111,12 +1160,14 @@ def visit_until_quic(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], con
         last["quic"]["deadline"] = True
 
 
-def visit_destination(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], context: str, dest: str, clock: Callable[[], float] = time.monotonic) -> None:
+def visit_destination(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], context: str, dest: str, clock: Callable[[], float] = time.monotonic,
+                      after_first: Optional[Callable[[], None]] = None) -> None:
     """The visits of one destination. Where UDP reaches the site (``quic_road``), the log of the sites is there and the workload looks for HTTP/3 (``h3_visits`` > 0): ``visit_until_quic``, the event decides.
-    Otherwise (a network that carries no UDP: the event cannot come) the visits of the budget ``1 + h3_visits``, the confirmation after the first h3 being ``another_visit``."""
+    Otherwise (a network that carries no UDP: the event cannot come) the visits of the budget ``1 + h3_visits``, the confirmation after the first h3 being ``another_visit``.
+    ``after_first`` is called once, after the first visit and before the second, in both ways."""
     note_navigation(record, WALL())
     if case["site_log"] and case["quic_road"] and case["h3_visits"] > 0:
-        visit_until_quic(tab, case, record, context, dest, clock)
+        visit_until_quic(tab, case, record, context, dest, clock, after_first)
         return
     seen: List[Tuple[str, Optional[str]]] = []
     budget = 1 + case["h3_visits"]
@@ -1125,6 +1176,8 @@ def visit_destination(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], co
         row = read_visit(tab, context, dest, n, visit_url(case, dest, n), record["errors"])
         seen.append((row["outcome"], row["protocol"]))
         record["visits"].append(row)
+        if n == 1 and after_first is not None:
+            after_first()
         if not another_visit(seen, budget):
             return
 
@@ -1333,6 +1386,44 @@ def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any]) -> No
         record["errors"].append(not_complete_error(result["gathering"]))
 
 
+def model_unmeasured(why: str, record: Dict[str, Any]) -> None:
+    """The reads of the rollouts are ``unmeasured``, with the reason, in the output and in ``errors``."""
+    record["model"] = {"upload": UNMEASURED, "error": UNMEASURED, "reason": why}
+    record["errors"].append("model: not read: %s" % why)
+
+
+def measure_model(tab: Tab, case: Dict[str, Any], record: Dict[str, Any]) -> None:
+    """The reads of what the rollouts of Nimbus change for a page (``_MODEL_START``), on the document of the first visit of the first destination, made right after that visit and before the next one: the browser that is enrolled
+    later (retail on a new profile receives the rollouts seconds after it starts) reads the same page as the one that is not. ``record["model"]`` is ``{"upload": {...}, "error": ...}``: ``error`` is the name of the failure of the two
+    fetches, None when they ended. A first visit that was not ``ok`` has no document to read on, and the reads are ``unmeasured`` with the reason."""
+    phases.phase("model")
+    first = record["visits"][-1] if record["visits"] else None
+    if first is None or first["outcome"] != OUTCOME_OK:
+        model_unmeasured("the first visit was %s, so there is no document to read on" % (first["outcome"] if first else "not made"), record)
+        return
+    _, problem = safe_eval(tab, model_start_js())
+    if problem is not None:
+        model_unmeasured("the reads did not start: %s" % problem, record)
+        return
+    seen: Dict[str, Any] = {}
+
+    def ended() -> bool:
+        state, failure = safe_eval(tab, MODEL_READ_JS)
+        seen["state"], seen["failure"] = state, failure
+        return isinstance(state, dict) and bool(state.get("done"))
+
+    finished = wait_until(ended, MODEL_DEADLINE_S, tab.pause)
+    state = seen.get("state")
+    if not isinstance(state, dict):
+        model_unmeasured("the state of the reads could not be read: %s" % (seen.get("failure") or "the page kept none"), record)
+        return
+    if not finished:
+        model_unmeasured("the two fetches did not end before the deadline", record)
+        return
+    upload = state.get("upload")
+    record["model"] = {"upload": upload if isinstance(upload, dict) else UNMEASURED, "error": state.get("error")}
+
+
 #: The wall clock (epoch seconds) the ``timeline`` is made from: the browser's own ``Date.now()`` of the observer is on the same clock, and a test puts its own here.
 WALL: Callable[[], float] = time.time
 #: What the ``timeline`` says of the rollout pref of ours: ours has no Marionette, so the arrival of a pref in it is not read, and no estimate stands in its place.
@@ -1391,8 +1482,10 @@ def note_navigation(record: Dict[str, Any], now: float) -> None:
 def measure_tabs(opened: "Opened", case: Dict[str, Any], record: Dict[str, Any]) -> None:
     if case["session"]:
         measure_session(opened.default, record)
-    for dest in case["destinations"]:
-        visit_destination(opened.default, case, record, DEFAULT_CONTEXT, dest)
+    for index, dest in enumerate(case["destinations"]):
+        # The reads of the rollouts are made once, on the first visit of the first destination of the default context.
+        reads = (lambda: measure_model(opened.default, case, record)) if case["model_reads"] and index == 0 else None
+        visit_destination(opened.default, case, record, DEFAULT_CONTEXT, dest, after_first=reads)
     for context in case["contexts"]:
         tab = opened.new_tab(context["road"])
         for dest in context["destinations"]:
