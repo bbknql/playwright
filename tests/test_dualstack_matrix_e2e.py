@@ -204,7 +204,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     configs_of: Dict[str, List[Dict[str, Any]]] = {}
     for name, namespace, wheres, host in _proxy_places(platform):
         certificate = authority.issue(name, [], [host])
-        configs_of[name] = [item for where in wheres for item in matrix.proxy_configs(where, host, (str(certificate[0]), str(certificate[1])))]
+        configs_of[name] = [item for where in wheres for item in matrix.proxy_configs(where, host, (str(certificate[0]), str(certificate[1])), int(published["site"]))]
     for name, namespace, _wheres, _host in _proxy_places(platform):
         config, log, listed = work / (name + "-config.json"), work / (name + "-log.jsonl"), work / (name + "-ports.json")
         config.write_text(json.dumps(configs_of[name]), encoding="utf-8")

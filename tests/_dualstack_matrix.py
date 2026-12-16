@@ -139,10 +139,13 @@ class Road:
     where: str = WHERE_PX
     #: An ``https`` proxy that offers HTTP/2 and takes CONNECT inside a stream.
     h2: bool = False
+    #: An ``http`` or ``https`` proxy that serves a CONNECT to the port of the lab's https site only and refuses any other port with 403 (``connect_ports`` of ``_dualstack_proxies``): the rule of Squid that
+    #: many real proxies keep (``http_access deny CONNECT !SSL_ports``: 443 only). The sites of the lab are at ports the system picks, so the one allowed is the site's (``proxy_configs``), the lab's 443.
+    ssl_ports_only: bool = False
 
     @property
     def name(self) -> str:
-        parts = ([] if self.where == WHERE_PX else [self.where]) + [self.kind] + (["h2"] if self.h2 else []) + ([self.udp] if self.kind == proxies.SOCKS5 else []) + [self.policy]
+        parts = ([] if self.where == WHERE_PX else [self.where]) + [self.kind] + (["h2"] if self.h2 else []) + ([self.udp] if self.kind == proxies.SOCKS5 else []) + [self.policy] + (["ssl-ports"] if self.ssl_ports_only else [])
         return "-".join(parts)
 
     @property
@@ -151,8 +154,8 @@ class Road:
         return self.kind != proxies.SOCKS4
 
 
-def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_PX, h2: bool = False) -> Road:
-    return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2)
+def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_PX, h2: bool = False, ssl_ports_only: bool = False) -> Road:
+    return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2, ssl_ports_only)
 
 
 #: The last part of the id of a ``Reference`` that is started with ``-first-startup``.
@@ -393,6 +396,8 @@ HOME_HTTP_V4 = road(proxies.HTTP, proxies.V4, where=WHERE_CTX)
 STRICT_ROAD = road(proxies.SOCKS5, proxies.V4, proxies.UDP_STRICT)
 H2_ROAD = road(proxies.HTTPS, proxies.V6FIRST, h2=True)
 PLAIN_ROAD = road(proxies.HTTP, proxies.V4FIRST)
+#: An HTTP proxy that refuses a CONNECT to any port but the one of the https site (the lab's 443): the road of the two cells of the CONNECT to a port the proxy does not allow.
+SSL_PORTS_ROAD = road(proxies.HTTP, proxies.V6FIRST, ssl_ports_only=True)
 #: A SOCKS5 relay that carries IPv6 although the exit has only IPv4 (the core's rule: coherent only when the relay carries none of the families the exit lacks): no UDP is expected.
 EXTRA_ROAD = road(proxies.SOCKS5, proxies.V4, proxies.UDP_EXTRA)
 NO_UDP_V6_ROAD = road(proxies.SOCKS5, proxies.V6FIRST, proxies.UDP_NONE)
@@ -455,6 +460,9 @@ def _extra_cells() -> List[Cell]:
              checks=("declaration",), exit_stun=True),
         Cell("e2-plain-http", "e2", "clipx", road=PLAIN_ROAD, workload="plain", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "plain", executor=EXECUTOR_PLAIN),
              executor=EXECUTOR_PLAIN),
+        Cell("e2-plain-http-connect-refused", "e2", "clipx", road=SSL_PORTS_ROAD, workload="plain", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "plain", executor=EXECUTOR_PLAIN),
+             checks=("connect-refused",), executor=EXECUTOR_PLAIN),
+        Cell("e2-https-connect-allowed", "e2", "clipx", road=SSL_PORTS_ROAD, workload="dual-only", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "dual-only"), checks=("connect-allowed",)),
         Cell("proxy-socks5-strict-v4", "strict", "clipx", road=STRICT_ROAD, ref_family=road_references(STRICT_ROAD)[0], prefs=_ours_proxy_prefs(), expect_v6=False,
              checks=("declaration", "atyp", "doh")),
         Cell("proxy-socks5-extra-v4", "extra", "clipx", road=EXTRA_ROAD, ref_family=road_references(EXTRA_ROAD)[0], ref_udp=road_references(EXTRA_ROAD)[1], prefs=_ours_proxy_prefs(),
@@ -983,8 +991,9 @@ def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log:
     return case
 
 
-def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]]) -> List[Dict[str, Any]]:
-    """The ``--config`` of the proxies hosted at ``where``: one object per road, listening on ``host`` at a port of the system's pick (``certificate``: ``(cert, key)`` for the ``https`` roads)."""
+def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]], site_port: Optional[int] = None) -> List[Dict[str, Any]]:
+    """The ``--config`` of the proxies hosted at ``where``: one object per road, listening on ``host`` at a port of the system's pick (``certificate``: ``(cert, key)`` for the ``https`` roads; ``site_port``: the port
+    of the lab's https site, the only one a road with ``ssl_ports_only`` serves a CONNECT to)."""
     out: List[Dict[str, Any]] = []
     for r in all_roads():
         if r.where != where:
@@ -994,6 +1003,10 @@ def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]])
             item["udp"] = r.udp
         if r.h2:
             item["h2"] = True
+        if r.ssl_ports_only:
+            if site_port is None:
+                raise ValueError("a road that serves a CONNECT to the port of the site only needs that port")
+            item["connect_ports"] = [site_port]
         if r.kind == proxies.HTTPS:
             if certificate is None:
                 raise ValueError("an https proxy needs a certificate and its key")
@@ -1762,6 +1775,46 @@ def check_connect_target(proxy_log: Sequence[Dict[str, Any]], site_port: int) ->
     return Difference(CONNECT_COLUMN, "%s ours=%s expected=%s" % (CONNECT_COLUMN, reading, TARGET_LITERAL))
 
 
+CONNECT_REFUSED_COLUMN, CONNECT_ABSOLUTE_COLUMN, CONNECT_ERROR_COLUMN, CONNECT_ALLOWED_COLUMN = "connect.refused", "connect.absolute", "connect.error", "connect.allowed"
+#: What the page of an http:// address that went through a CONNECT the proxy refused with 403 shows: the error page ``proxyConnectFailure`` (``NS_ERROR_PROXY_FORBIDDEN``, netwerk/protocol/http/nsHttp.cpp:866-872 maps the
+#: status 403 to it; 405 is ``NS_ERROR_PROXY_METHOD_NOT_ALLOWED``, 404, 400 and 500 are ``NS_ERROR_UNKNOWN_HOST``), or the name of the error when the navigation has no page.
+PROXY_FORBIDDEN_OUTCOMES = ("error:proxyConnectFailure", "error:NS_ERROR_PROXY_FORBIDDEN")
+
+
+def check_connect_refused(ours: RunData, ports: Ports) -> List[Difference]:
+    """The http:// page behind a proxy that serves a CONNECT to the port of the https site only (``Road.ssl_ports_only``), as ours does it: the browser sent a CONNECT to the port of the page and the proxy refused it
+    (``connect.refused``: the record of the proxy holds it, outcome ``connect_port_not_allowed``), it sent no request in absolute form (``connect.absolute``: never a fallback to the form that needs no tunnel), and the
+    page failed with the error of Mozilla for a 403 (``connect.error``, ``PROXY_FORBIDDEN_OUTCOMES``). A reading the record does not hold is not measured, never an agreement."""
+    log = ours.proxy_log
+    out: List[Optional[Difference]] = []
+    if not log:
+        out.append(_unmeasured(CONNECT_REFUSED_COLUMN, "refused"))
+    else:
+        refused = any(r.get("command") == "CONNECT" and r.get("form") == "connect" and r.get("outcome") == proxies.PORT_NOT_ALLOWED and r.get("port") == ports.echo and r.get("status") == 403 for r in log)
+        out.append(None if refused else Difference(CONNECT_REFUSED_COLUMN, "%s ours=none expected=refused" % CONNECT_REFUSED_COLUMN))
+        absolute = any(r.get("form") == "absolute" for r in log)
+        out.append(Difference(CONNECT_ABSOLUTE_COLUMN, "%s ours=absolute expected=none" % CONNECT_ABSOLUTE_COLUMN) if absolute else None)
+    visits = [r for r in ours.record.get("visits") or [] if r.get("dest") == "dual"]
+    outcome = visits[0].get("outcome") if visits else None
+    if outcome in PROXY_FORBIDDEN_OUTCOMES:
+        out.append(None)
+    elif not isinstance(outcome, str) or outcome == UNMEASURED:
+        out.append(_unmeasured(CONNECT_ERROR_COLUMN, "proxy-forbidden"))
+    else:
+        out.append(Difference(CONNECT_ERROR_COLUMN, "%s ours=%s expected=proxy-forbidden" % (CONNECT_ERROR_COLUMN, "loaded" if outcome == cells.OUTCOME_OK else outcome.split(":", 1)[-1])))
+    return [d for d in out if d is not None]
+
+
+def check_connect_allowed(proxy_log: Sequence[Dict[str, Any]], site_port: int) -> Optional[Difference]:
+    """The control of the cell of the refused CONNECT: the https page behind the same proxy goes through a CONNECT to the port of the site, and the proxy served it (no CONNECT of it was refused)."""
+    connects = [r for r in proxy_log if r.get("command") == "CONNECT" and r.get("port") == site_port]
+    if not connects:
+        return _unmeasured(CONNECT_ALLOWED_COLUMN, "ok")
+    if all(r.get("outcome") == proxies.OK for r in connects):
+        return None
+    return Difference(CONNECT_ALLOWED_COLUMN, "%s ours=%s expected=ok" % (CONNECT_ALLOWED_COLUMN, sorted({str(r.get("outcome")) for r in connects} - {proxies.OK})[0]))
+
+
 def address_seen(label: str, family: int) -> str:
     """The address a server of the lab sees of the client ``label`` over ``family`` (its router's exit when the router translates IPv4)."""
     home = lab.client(label)
@@ -2012,6 +2065,10 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             result.reference_problems += reference_resolution_problems(cell, family_run)
         elif check == "connect-target":
             found = [check_connect_target(ours.proxy_log, ports.site)]
+        elif check == "connect-refused":
+            found = check_connect_refused(ours, ports)
+        elif check == "connect-allowed":
+            found = [check_connect_allowed(ours.proxy_log, ports.site)]
         elif check == "context-zone":
             found = [check_context_zone(ours.extra, zone_of, cell.contexts[0].road)]
         result.differences += [d for d in found if d is not None]

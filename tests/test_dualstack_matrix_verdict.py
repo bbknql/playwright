@@ -180,14 +180,14 @@ def test_the_workloads_that_need_webrtc_ask_for_the_permission_or_not_as_their_n
 
 
 def test_the_configs_make_every_road_of_the_catalogue_once_and_what_each_kind_needs():
-    configs = m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("cert.pem", "key.pem")) + m.proxy_configs(m.WHERE_CTX, FAKE_HOST, ("cert.pem", "key.pem"))
+    configs = m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("cert.pem", "key.pem"), SITE_PORT) + m.proxy_configs(m.WHERE_CTX, FAKE_HOST, ("cert.pem", "key.pem"), SITE_PORT)
     assert sorted(c["name"] for c in configs) == sorted(r.name for r in m.all_roads())
     for config in configs:
         parsed = proxies.ProxyConfig.from_dict(config)
         assert parsed.port == 0 and (parsed.kind == "https") == (parsed.cert is not None)
         assert (parsed.kind == "socks5") == ("udp" in config)
     with pytest.raises(ValueError, match="certificate"):
-        m.proxy_configs(m.WHERE_PX, FAKE_HOST, None)
+        m.proxy_configs(m.WHERE_PX, FAKE_HOST, None, SITE_PORT)
     assert {r.where for r in m.all_roads()} == {m.WHERE_PX, m.WHERE_CTX}
 
 
@@ -1450,7 +1450,7 @@ def test_the_socks5_relay_that_carries_a_family_the_exit_lacks_expects_no_udp_an
     assert cell.udp_reference == m.Reference("cli46u", "standard")
     assert cell.checks == ("declaration", "atyp", "doh")
     assert m.quic_road(cell.udp_reference) is False and m.build_case(cell, fake_ports(), "ca.pem", "geoip.mmdb")["quic_road"] is False
-    config = [c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k")) if c["name"] == "socks5-extra-v4"]
+    config = [c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT) if c["name"] == "socks5-extra-v4"]
     assert len(config) == 1 and config[0]["policy"] == "v4" and proxies.ProxyConfig.from_dict(config[0]).udp == proxies.UDP_EXTRA
 
 
@@ -1475,7 +1475,7 @@ def test_the_strict_socks5_relay_is_read_like_socks5_both_and_its_ice_must_succe
     assert cell.road.udp == proxies.UDP_STRICT and cell.road.name == "socks5-strict-v4" and cell.expect_v6 is False
     assert (cell.ref_family, cell.ref_udp) == (m.Reference("cli4", "standard"), None) and cell.workload == "standard"
     assert m.road_references(m.road("socks5", "v6first", "strict")) == (m.Reference("cli46", "standard"), None)
-    config = [c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k")) if c["name"] == "socks5-strict-v4"]
+    config = [c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT) if c["name"] == "socks5-strict-v4"]
     assert len(config) == 1 and config[0]["udp"] == "strict" and proxies.ProxyConfig.from_dict(config[0]).udp == proxies.UDP_STRICT
     # a srflx born through the relay is the column that says the ICE succeeded: when it is lost, the comparison on cli4 finds the column missing on ours
     retail = record(rtc=webrtc([candidate("host", None, "mdns"), candidate("srflx", 4, "rt4.wan4")], [{"family": 4, "protocol": "udp", "matches_host": False}]))
@@ -1899,6 +1899,89 @@ def test_four_more_entries_than_main_has_are_red_where_the_file_is_checked_again
     assert m.known_problems(raw, m.judged_ids(), None, "absent") == [], "the pull request that introduces the file is free"
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the CONNECT to a port the proxy does not allow
+
+REFUSED_CELL, ALLOWED_CELL = "e2-plain-http-connect-refused", "e2-https-connect-allowed"
+REFUSED_ROW = {**http_connect("name", ECHO_PORT), "outcome": "connect_port_not_allowed", "status": 403, "target": "dual.test"}
+REFUSED_PLAIN_ENTRIES = {"tcp.dual ours=error retail=ok/6/h1", "h3.dual ours=n/a retail=no-h3"}
+
+
+def refused_run(proxy_log: Sequence[Dict[str, Any]] = (REFUSED_ROW,), outcome: str = "error:proxyConnectFailure") -> m.RunData:
+    return m.RunData(record([visit("dual", 4, "h1", outcome=outcome)]), proxy_log=list(proxy_log))
+
+
+def test_the_two_cells_of_the_connect_to_a_port_the_proxy_does_not_allow_share_a_road_that_lists_only_the_port_of_the_site():
+    """A proxy that serves a CONNECT to 443 only (the default rule of Squid) is, in the lab, one that serves the port of the https site only: the sites are at ports the system picks, so 443 is the site's."""
+    refused, allowed = m.cell_by_id(REFUSED_CELL), m.cell_by_id(ALLOWED_CELL)
+    assert refused.road == allowed.road == m.SSL_PORTS_ROAD and m.SSL_PORTS_ROAD.kind == proxies.HTTP and m.SSL_PORTS_ROAD.ssl_ports_only and m.SSL_PORTS_ROAD.name == "http-v6first-ssl-ports"
+    assert (refused.workload, refused.executor, refused.ref_family, refused.checks) == ("plain", m.EXECUTOR_PLAIN, m.cell_by_id("e2-plain-http").ref_family, ("connect-refused",))
+    assert (allowed.workload, allowed.executor, allowed.ref_family, allowed.checks) == ("dual-only", m.EXECUTOR_CELLS, m.Reference("cli46", "dual-only"), ("connect-allowed",))
+    assert [r.name for r in m.all_roads() if r.ssl_ports_only] == [m.SSL_PORTS_ROAD.name]
+    configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT)}
+    assert proxies.ProxyConfig.from_dict(configs[m.SSL_PORTS_ROAD.name]).connect_ports == (SITE_PORT,)
+    assert [name for name, config in configs.items() if "connect_ports" in config] == [m.SSL_PORTS_ROAD.name], "no other road limits the ports of a CONNECT"
+    with pytest.raises(ValueError, match="needs that port"):
+        m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"))
+
+
+@pytest.mark.parametrize("log, outcome, columns", [
+    ([REFUSED_ROW], "error:proxyConnectFailure", []),
+    ([REFUSED_ROW], "error:NS_ERROR_PROXY_FORBIDDEN", []),
+    ([http_connect("name", ECHO_PORT)], "error:proxyConnectFailure", ["connect.refused ours=none expected=refused"]),
+    ([REFUSED_ROW, http_connect(None, ECHO_PORT, form="absolute", command="GET")], "error:proxyConnectFailure", ["connect.absolute ours=absolute expected=none"]),
+    ([REFUSED_ROW], "ok", ["connect.error ours=loaded expected=proxy-forbidden"]),
+    ([REFUSED_ROW], "error:dnsNotFound", ["connect.error ours=dnsNotFound expected=proxy-forbidden"]),
+    ([{**REFUSED_ROW, "port": 80}], "error:proxyConnectFailure", ["connect.refused ours=none expected=refused"]),
+    ([], "error:proxyConnectFailure", ["connect.refused ours=%s expected=refused" % m.UNMEASURED]),
+])
+def test_the_refused_connect_is_read_from_the_proxy_and_the_page_and_a_fallback_to_the_absolute_form_is_a_difference(log, outcome, columns):
+    found = m.check_connect_refused(refused_run(log, outcome), fake_ports())
+    assert [d.signature for d in found] == columns, found
+    assert [d.unmeasured for d in found] == [log == []] * len(found), "only the record that holds no row of the proxy is not measured"
+
+
+def test_a_page_that_has_no_visit_is_not_measured_and_never_an_agreement_for_the_error_of_the_refused_connect():
+    found = m.check_connect_refused(m.RunData(record(), proxy_log=[REFUSED_ROW]), fake_ports())
+    assert [(d.signature, d.unmeasured) for d in found] == [("connect.error ours=%s expected=proxy-forbidden" % m.UNMEASURED, True)]
+
+
+@pytest.mark.parametrize("engine", [74, 75])
+def test_the_plain_page_behind_a_proxy_that_refuses_the_connect_to_its_port_is_declared_for_every_engine_and_red_when_it_changes_or_goes(engine):
+    known = m.read_known()["differences"]
+    mine = [e for e in known if e["cell"] == REFUSED_CELL]
+    assert {e["signature"] for e in mine} == REFUSED_PLAIN_ENTRIES, "the failure of the page and the reading of HTTP/3 that goes with it"
+    for e in mine:
+        assert "until_engine" not in e and "os" not in e and e["closes"].startswith("75: intended difference"), e
+    tcp = [e for e in mine if e["signature"].startswith("tcp.dual")][0]
+    for word in ("CONNECT, also to port 80", "SSL_ports", "NS_ERROR_PROXY_FORBIDDEN", "proxyConnectFailure", "nsHttp.cpp:866-872", "absolute form", "never a fallback", "connect.refused", "e2-https-connect-allowed",
+                 "test_every_cell_reads_what_retail_reads_or_its_difference_is_declared"):
+        assert word in tcp["why"], word
+    seen = [result(REFUSED_CELL, *sorted(REFUSED_PLAIN_ENTRIES))]
+    assert m.judge(seen, known, {}, [REFUSED_CELL], engine=engine, system="linux").red == []
+    gone = m.judge([result(REFUSED_CELL)], known, {}, [REFUSED_CELL], engine=engine, system="linux").red
+    assert len(gone) == 2 and all("no longer seen" in line for line in gone), gone
+    changed = m.judge([result(REFUSED_CELL, "tcp.dual ours=ok/4/h1 retail=ok/6/h1", "h3.dual ours=n/a retail=no-h3")], known, {}, [REFUSED_CELL], engine=engine, system="windows").red
+    assert any("tcp.dual ours=ok/4/h1 retail=ok/6/h1 [differs]" in line for line in changed) and any("no longer seen" in line and "tcp.dual ours=error" in line for line in changed), changed
+
+
+def test_the_cell_of_the_refused_connect_reads_the_failure_of_the_page_against_retail_and_the_cell_beside_it_reads_that_https_goes_through_the_same_proxy():
+    cell = m.cell_by_id(REFUSED_CELL)
+    retail = {cell.ref_family.id: m.RunData(record([visit("dual", 6, "h1")]))}
+    found = m.judge_cell(cell, refused_run(), retail, fake_ports(), lambda a: None)
+    assert sorted(d.signature for d in found.differences) == sorted(REFUSED_PLAIN_ENTRIES) and found.reference_problems == []
+    assert m.judge([found], m.read_known()["differences"], {}, [REFUSED_CELL], engine=75, system="linux").red == []
+    beside = m.cell_by_id(ALLOWED_CELL)
+    both = {beside.ref_family.id: m.RunData(record([visit("dual", 6, "h2")]))}
+    served = m.RunData(record([visit("dual", 6, "h2")]), proxy_log=[http_connect("lit6", SITE_PORT)])
+    assert m.judge_cell(beside, served, both, fake_ports(), lambda a: None).differences == []
+    refused = m.RunData(record([visit("dual", outcome="error:proxyConnectFailure")]), proxy_log=[{**http_connect("lit6", SITE_PORT), "outcome": "connect_port_not_allowed"}])
+    got = m.judge_cell(beside, refused, both, fake_ports(), lambda a: None).differences
+    assert "connect.allowed ours=connect_port_not_allowed expected=ok" in [d.signature for d in got], got
+    silent = m.judge_cell(beside, m.RunData(record([visit("dual", 6, "h2")])), both, fake_ports(), lambda a: None).differences
+    assert [(d.signature, d.unmeasured) for d in silent] == [("connect.allowed ours=%s expected=ok" % m.UNMEASURED, True)]
+    assert m.known_problems(m.read_known(), m.judged_ids(), None, "absent") == [], "the entries of the cell name cells of the catalogue"
+
+
 def test_the_case_of_the_preconnect_and_of_the_diagnosis_are_ones_the_executor_reads():
     cell = m.cell_by_id("preconnect-http-proxy")
     parsed = cells.parse_case(m.build_case(cell, fake_ports(), "ca.pem", "g.mmdb"), "ours")
@@ -1916,9 +1999,9 @@ def test_the_case_of_the_preconnect_and_of_the_diagnosis_are_ones_the_executor_r
 def test_the_https_proxy_of_the_diagnosis_offers_http2_and_its_raw_authority_is_reported_as_the_proxy_recorded_it():
     road_h2 = m.H2_ROAD
     assert road_h2.h2 and road_h2.name == "https-h2-v6first" and road_h2 in m.all_roads()
-    config = [c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k")) if c["name"] == road_h2.name]
+    config = [c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT) if c["name"] == road_h2.name]
     assert len(config) == 1 and config[0]["h2"] is True and proxies.ProxyConfig.from_dict(config[0]).h2
-    assert all("h2" not in c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k")) if c["name"] != road_h2.name)
+    assert all("h2" not in c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT) if c["name"] != road_h2.name)
     data = m.RunData(record(), proxy_log=[{"form": "h2", "authority": "[2001:db8::1]:443", "outcome": "ok", "status": 200, "target_kind": "lit6"},
                                           {"form": "h2", "authority": "2001:db8::1:443", "outcome": "bad_authority", "status": 400, "target_kind": None},
                                           {"form": "connect", "authority": None, "outcome": "ok"}])
