@@ -201,3 +201,38 @@ def test_the_names_the_profile_lists_are_the_destinations_that_have_both_familie
     both = {name for name, records in {**zone()}.items() if records.get("A") and records.get("AAAA")}
     listed = {matrix.destination_host(d) for d in matrix.HE_DESTINATIONS}
     assert listed <= both and listed == {"dual.test", "h3hint.test"}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the record holds the source port and the id of the question
+
+def test_the_record_of_a_question_holds_its_source_port_and_its_message_id_over_udp_and_tcp(tmp_path):
+    with Running(tmp_path) as lab:
+        socks = [socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in range(3)]
+        try:
+            for sock in socks:
+                sock.settimeout(DEADLINE)
+                sock.bind(("127.0.0.1", 0))
+            ports = [sock.getsockname()[1] for sock in socks]
+            assert len(set(ports)) == 3
+            socks[0].sendto(query(OTHER, "A", 11), ("127.0.0.1", lab.port))      # one socket of its own
+            socks[1].sendto(query(OTHER, "A", 22), ("127.0.0.1", lab.port))      # a second one
+            socks[2].sendto(query(OTHER, "A", 33), ("127.0.0.1", lab.port))      # a pair from one socket, as a resolver of a host sends it
+            socks[2].sendto(query(OTHER, "AAAA", 34), ("127.0.0.1", lab.port))
+            for sock, count in zip(socks, (1, 1, 2)):
+                for _ in range(count):
+                    sock.recvfrom(4096)
+        finally:
+            for sock in socks:
+                sock.close()
+        stream = socket.create_connection(("127.0.0.1", lab.server.ports[("127.0.0.1", "tcp")]), timeout=DEADLINE)
+        try:
+            packet = query(OTHER, "A", 44)
+            stream.sendall(struct.pack(">H", len(packet)) + packet)
+            stream.recv(4096)
+            tcp_port = stream.getsockname()[1]
+        finally:
+            stream.close()
+        rows = lab.log()
+    seen = {(r["transport"], r["id"]): r["port"] for r in rows}
+    assert seen == {("udp", 11): ports[0], ("udp", 22): ports[1], ("udp", 33): ports[2], ("udp", 34): ports[2], ("tcp", 44): tcp_port}, seen
+    assert seen[("udp", 33)] == seen[("udp", 34)] != seen[("udp", 11)], "the pair of one socket has one port, two sockets two"

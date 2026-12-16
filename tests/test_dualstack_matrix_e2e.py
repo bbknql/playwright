@@ -94,6 +94,8 @@ class World:
     latency: Optional[Path] = None
     #: What the system says of the structure that closes the lab (``_dualstack_structure.read_back``), read at the end of the runs and before the teardown; None while it was not read (the verdict says so, red).
     structure: Optional[Dict[str, Any]] = None
+    #: The capture of the DNS packets in the namespace of the home client (``mozlog.DnsCapture``): Linux, diagnostic run only; None otherwise. Diagnosis only: nothing judges it.
+    capture: Optional[mozlog.DnsCapture] = None
 
     def set_network(self, held: str) -> None:
         """The network the next run is made in: the answers of type ``held`` of the names that have both families are held ``latency.held_seconds()`` by the lab's DNS and DoH, whoever asks (both browsers, the proxies)."""
@@ -215,10 +217,15 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
         _start(stack, name, prefix, argv, work)
         proxy_logs.append(log)
         proxy_ports.update({key: (item["host"], int(item["port"])) for key, item in _read_ports(listed)["ports"].items()})
+    capture: Optional[mozlog.DnsCapture] = None
+    if platform == LINUX:
+        capture = mozlog.DnsCapture(lab.client(lab.DUAL_STACK).ns, work)      # the lab is up and nothing has asked yet: the capture starts before the models and the runs, and stops before the lab comes down
+        stack.callback(capture.stop)
+        capture.start()
     geoip = work / "geoip-aio-all.mmdb"
     geoip.write_bytes(_lab_egress.lab_database_bytes())
     ports = matrix.Ports(site=int(published["site"]), hint=int(published["hint"]), stun=int(published["stun"]), echo=lab.read_echo_port(work / "echo-port.json"), proxies=proxy_ports, plain=int(published["plain"]), plain_page=int(published["plain-page"]))
-    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers, latency=network)
+    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers, latency=network, capture=capture)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- one run
@@ -701,6 +708,11 @@ def write_diagnostic_logs(world: World, folder: Path, stem: str) -> Dict[str, An
             with open(world.dns_log, "rb") as source, gzip.open(target / name, "wb") as sink:
                 shutil.copyfileobj(source, sink)
             dns_copy = stem + ".mozlog/" + name
+    packets: Any = mozlog.NO_FILE
+    if world.capture is not None:
+        written = world.capture.finish(target)      # ends the capture (the part has run), then the file of the packets or the note that says why there is none
+        if written is not None:
+            packets = stem + ".mozlog/" + written
     proxy_logs: Dict[str, Any] = {}
     for path in world.proxy_logs:
         key = path.name[:-len("-log.jsonl")] if path.name.endswith("-log.jsonl") else path.name
@@ -710,7 +722,7 @@ def write_diagnostic_logs(world: World, folder: Path, stem: str) -> Dict[str, An
             with open(path, "rb") as source, gzip.open(target / name, "wb") as sink:
                 shutil.copyfileobj(source, sink)
             proxy_logs[key] = stem + ".mozlog/" + name
-    return {"diagnostic": mozlog.diagnostic(), "modules": dict(sorted(mozlog.RUN_MODULES.items())), "selected": sorted(mozlog.SELECTED_RUNS), "ran": ran, "dns_trap_log": trap, "dns_log": dns_copy, "proxy_logs": proxy_logs}
+    return {"diagnostic": mozlog.diagnostic(), "modules": dict(sorted(mozlog.RUN_MODULES.items())), "selected": sorted(mozlog.SELECTED_RUNS), "ran": ran, "dns_trap_log": trap, "dns_log": dns_copy, "dns_cli46_capture": packets, "proxy_logs": proxy_logs}
 
 
 def timeline_of(cell: matrix.Cell, ours: matrix.RunData, references: Dict[str, matrix.RunData]) -> Optional[Dict[str, Any]]:
