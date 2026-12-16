@@ -1,20 +1,4 @@
 {
   "format": "ab-network-expected/1",
-  "declared": [
-    {
-      "id": "the-https-record-is-asked-as-retail-asks-it",
-      "os": ["linux", "windows"],
-      "candidate_https_questions": ["journey-a.test", "journey-o.test"],
-      "reason": "the candidate asks the HTTPS record (type 65) of the names the links of a page and its prefetches name, and under _<role>._https.<name> for the prefetch of a channel, as Firefox retail does; the published set never asks it, and the entry goes when the published set does",
-      "source": "oss-invisible/core#407; tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py::test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy"
-    },
-    {
-      "id": "the-channel-asks-the-https-record-of-its-origin-as-retail-asks-it",
-      "os": ["linux", "windows"],
-      "phases": ["webrtc"],
-      "candidate_channel_https_questions": ["_page._https.page.lab.test"],
-      "reason": "a channel to an http origin of the lab with a port asks the HTTPS record (type 65) of its origin under _<role>._https.<name>, the port written as its role, as Firefox retail does; the published set does not ask it, and the entry goes when the published set does",
-      "source": "tests/test_the_channel_asks_the_https_record_of_its_origin_as_retail_e2e.py::test_the_channel_asks_the_https_record_of_its_origin_as_retail_does; netwerk/protocol/http/nsHttpChannel.cpp:1133-1152; oss-invisible/core#407"
-    }
-  ]
+  "declared": []
 }
