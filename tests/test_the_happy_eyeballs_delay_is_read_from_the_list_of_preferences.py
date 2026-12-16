@@ -53,8 +53,19 @@ def test_a_list_with_no_entry_or_no_number_is_an_error_that_names_the_pref():
 
 def test_the_file_holds_what_the_script_writes_for_the_tag_of_the_retail_build():
     held = json.loads((ROOT / "ci" / "firefox-happy-eyeballs-delay.json").read_text(encoding="utf-8"))
-    assert set(held) == {"about", "pref", "source", "type", "value_ms"}
+    assert set(held) == {"about", "enabled_by_default", "pref", "source", "type", "value_ms"}
     assert held["pref"] == extractor.PREF and held["source"]["file"] == extractor.SOURCE
     assert held["source"]["tag"] == "FIREFOX_159_0_RELEASE" and len(held["source"]["commit"]) == 40 and len(held["source"]["sha256"]) == 64
     assert held["value_ms"] == heorder.resolution_delay_ms() and isinstance(held["source"]["line"], int)
     assert extractor.record(ENTRY, held["source"]["tag"], held["source"]["commit"])["pref"] == held["pref"]
+    assert held["enabled_by_default"]["pref"] == extractor.ENABLED_PREF and held["enabled_by_default"]["value"] in ("true", "false", "@IS_NIGHTLY_BUILD@") and isinstance(held["enabled_by_default"]["line"], int)
+
+
+def test_whether_happy_eyeballs_is_on_by_default_is_read_from_its_own_entry_and_a_value_the_script_cannot_read_is_an_error():
+    assert extractor.extract_enabled(ENTRY) == {"pref": "network.http.happy_eyeballs_enabled", "value": "false", "line": 1}
+    nightly = ENTRY.replace("value: false", "value: @IS_NIGHTLY_BUILD@", 1)
+    assert extractor.extract_enabled(nightly)["value"] == "@IS_NIGHTLY_BUILD@"
+    with pytest.raises(extractor.ExtractError, match="does not know how to read"):
+        extractor.extract_enabled(ENTRY.replace("value: false", "value: @IS_EARLY_BETA_OR_EARLIER@", 1))
+    with pytest.raises(extractor.ExtractError, match="happy_eyeballs_enabled"):
+        extractor.extract_enabled("- name: something.else\n  value: true\n")

@@ -21,6 +21,7 @@ import _dualstack_matrix as matrix  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
+ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(__file__).resolve().parent / "data" / "dualstack_he"
 HOST = "h3hint.test"
 DELAY_S = he.resolution_delay_ms() / 1000.0
@@ -67,7 +68,7 @@ def lab_log(started: float, held: str, hold: float, quick: float = 0.0001) -> Li
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the runs of wrapper#690
 
 def test_the_retail_run_of_the_red_cell_is_red_with_the_a_before_the_aaaa_and_the_inputs_printed():
-    problems = he.control("retail", "A", [HOST], lab_rows("retail"), [DATA / "retail.moz.log"])
+    problems = he.control("retail", "A", [HOST], lab_rows("retail"), [DATA / "retail.moz.log"], happy_eyeballs=True)
     assert problems, "the retail run of run 49732743388 got its A 37 ms and its AAAA 42 ms after the call: it was not given the network of the lab"
     text = "\n".join(problems)
     assert "the A answer reached Happy Eyeballs before the AAAA answer" in text
@@ -77,14 +78,14 @@ def test_the_retail_run_of_the_red_cell_is_red_with_the_a_before_the_aaaa_and_th
 
 
 def test_the_ours_run_of_the_red_cell_is_red_because_its_answers_came_within_the_same_millisecond():
-    problems = he.control("ours", "A", [HOST], lab_rows("ours"), [DATA / "ours.moz.log"])
+    problems = he.control("ours", "A", [HOST], lab_rows("ours"), [DATA / "ours.moz.log"], happy_eyeballs=True)
     assert problems and any("held the A answer" in p for p in problems)
     assert any("before the AAAA answer" in p or "within the" in p for p in problems), "both answers reached Happy Eyeballs at +0 ms: nothing separated them"
 
 
 def test_the_two_runs_of_the_red_cell_were_not_given_the_same_input_as_each_other_either():
-    ours = he.control("ours", "A", [HOST], lab_rows("ours"), [DATA / "ours.moz.log"])
-    retail = he.control("retail", "A", [HOST], lab_rows("retail"), [DATA / "retail.moz.log"])
+    ours = he.control("ours", "A", [HOST], lab_rows("ours"), [DATA / "ours.moz.log"], happy_eyeballs=True)
+    retail = he.control("retail", "A", [HOST], lab_rows("retail"), [DATA / "retail.moz.log"], happy_eyeballs=True)
     assert ours and retail, "neither run of the cell was the network of the lab: the family of the first visit was the machine's DNS client, as run 49732743388 read it (ok/4 against ok/6)"
 
 
@@ -94,64 +95,84 @@ def test_a_run_whose_a_was_held_and_whose_aaaa_came_first_is_given_the_network(t
     started = 1_800_000_000.0
     hold = he.held_seconds()
     # the AAAA reaches Happy Eyeballs at once and the A is held 100 ms behind it; the connection over IPv6 ends the attempt before the A comes
-    assert he.control("ours", "A", [HOST], lab_log(started, "A", hold), served(tmp_path, started, {"AAAA": 0.003})) == []
+    assert he.control("ours", "A", [HOST], lab_log(started, "A", hold), served(tmp_path, started, {"AAAA": 0.003}), happy_eyeballs=True) == []
     # the A came too, long after the AAAA: the same fact
-    assert he.control("retail", "A", [HOST], lab_log(started, "A", hold), served(tmp_path, started, {"AAAA": 0.003, "A": 0.003 + hold})) == []
+    assert he.control("retail", "A", [HOST], lab_log(started, "A", hold), served(tmp_path, started, {"AAAA": 0.003, "A": 0.003 + hold}), happy_eyeballs=True) == []
 
 
 def test_the_twin_network_holds_the_aaaa_and_a_run_given_it_reads_the_a_first(tmp_path):
     started = 1_800_000_000.0
     hold = he.held_seconds()
-    assert he.control("retail", "AAAA", [HOST], lab_log(started, "AAAA", hold), served(tmp_path, started, {"A": 0.003, "AAAA": 0.003 + hold})) == []
-    assert he.control("retail", "A", [HOST], lab_log(started, "AAAA", hold), served(tmp_path, started, {"A": 0.003, "AAAA": 0.003 + hold})), "the run was given the twin network and judged by the first one: red"
+    assert he.control("retail", "AAAA", [HOST], lab_log(started, "AAAA", hold), served(tmp_path, started, {"A": 0.003, "AAAA": 0.003 + hold}), happy_eyeballs=True) == []
+    assert he.control("retail", "A", [HOST], lab_log(started, "AAAA", hold), served(tmp_path, started, {"A": 0.003, "AAAA": 0.003 + hold}), happy_eyeballs=True), "the run was given the twin network and judged by the first one: red"
 
 
 def test_the_held_answer_first_is_red(tmp_path):
     started = 1_800_000_000.0
-    problems = he.control("ours", "A", [HOST], lab_log(started, "A", he.held_seconds()), served(tmp_path, started, {"A": 0.002, "AAAA": 0.060}))
+    problems = he.control("ours", "A", [HOST], lab_log(started, "A", he.held_seconds()), served(tmp_path, started, {"A": 0.002, "AAAA": 0.060}), happy_eyeballs=True)
     assert any("the A answer reached Happy Eyeballs before the AAAA answer" in p for p in problems)
 
 
 def test_a_gap_within_the_wait_of_happy_eyeballs_is_red_and_one_beyond_it_is_not(tmp_path):
     started = 1_800_000_000.0
     hold = he.held_seconds()
-    inside = he.control("ours", "A", [HOST], lab_log(started, "A", hold), served(tmp_path, started, {"AAAA": 0.003, "A": 0.003 + DELAY_S - 0.005}))
+    inside = he.control("ours", "A", [HOST], lab_log(started, "A", hold), served(tmp_path, started, {"AAAA": 0.003, "A": 0.003 + DELAY_S - 0.005}), happy_eyeballs=True)
     assert any("within the 24 ms Happy Eyeballs waits" in p for p in inside)
-    beyond = he.control("ours", "A", [HOST], lab_log(started, "A", hold), served(tmp_path, started, {"AAAA": 0.003, "A": 0.003 + DELAY_S + 0.005}))
+    beyond = he.control("ours", "A", [HOST], lab_log(started, "A", hold), served(tmp_path, started, {"AAAA": 0.003, "A": 0.003 + DELAY_S + 0.005}), happy_eyeballs=True)
     assert beyond == []
 
 
 def test_a_network_that_held_nothing_is_red_whatever_the_browser_read(tmp_path):
     """The old lab: both answers within a few ms. A run that happens to read the AAAA first is red all the same, because the input was not the network: the control does not depend on the race it controls."""
     started = 1_800_000_000.0
-    problems = he.control("ours", "A", [HOST], lab_log(started, "A", 0.003), served(tmp_path, started, {"AAAA": 0.003}))
+    problems = he.control("ours", "A", [HOST], lab_log(started, "A", 0.003), served(tmp_path, started, {"AAAA": 0.003}), happy_eyeballs=True)
     assert len(problems) == 1 and "held the A answer" in problems[0] and "was the least" in problems[0]
 
 
 def test_a_name_asked_for_one_type_only_has_no_race_to_control_and_the_family_it_chose_is_read_by_the_column(tmp_path):
     started = 1_800_000_000.0
     only_a = [row for row in lab_log(started, "A", he.held_seconds()) if row["type"] == "A"]
-    assert he.control("ours", "A", [HOST], only_a, served(tmp_path, started, {"A": 0.003})) == [], "IPv6 off in the browser: it asked the A alone, nothing to order"
+    assert he.control("ours", "A", [HOST], only_a, served(tmp_path, started, {"A": 0.003}), happy_eyeballs=True) == [], "IPv6 off in the browser: it asked the A alone, nothing to order"
 
 
 def test_a_run_that_was_observed_and_left_no_file_is_red_and_one_that_was_not_observed_is_not(tmp_path):
-    assert he.control("ours", "A", [HOST], [], []) and "no file" in he.control("ours", "A", [HOST], [], [])[0]
-    assert he.control("ours", "A", [HOST], [], None) == []
+    assert he.control("ours", "A", [HOST], [], [], happy_eyeballs=True) and "no file" in he.control("ours", "A", [HOST], [], [], happy_eyeballs=True)[0]
+    assert he.control("ours", "A", [HOST], [], None, happy_eyeballs=True) == []
 
 
-def test_a_log_with_no_line_of_happy_eyeballs_is_a_browser_that_does_not_run_it(tmp_path):
+def test_a_log_with_no_line_of_happy_eyeballs_is_red_where_it_is_on_and_not_judged_where_it_is_off(tmp_path):
     path = tmp_path / "plain.moz.log"
     path.write_text("2026-12-16 06:28:51.742000 UTC - [Parent 1: Main Thread]: V/nsHttp nothing of it\n", encoding="utf-8")
     started = 1_800_000_000.0
-    assert he.control("ours", "A", [HOST], lab_log(started, "A", he.held_seconds()), [path]) == []
-    assert he.control("ours", "A", [HOST], lab_log(started, "A", 0.001), [path]), "the lab's input is judged all the same"
+    held = lab_log(started, "A", he.held_seconds())
+    on = he.control("ours", "A", [HOST], held, [path], happy_eyeballs=True)
+    assert len(on) == 1 and "Happy Eyeballs is on in this run" in on[0] and "has no Happy Eyeballs line" in on[0] and "not measured" in on[0], on
+    assert he.control("ours", "A", [HOST], held, [path], happy_eyeballs=False) == [], "Happy Eyeballs is off in the run: nothing of it to judge"
+    assert he.control("ours", "A", [HOST], lab_log(started, "A", 0.001), [path], happy_eyeballs=False), "the lab's input is judged all the same"
+
+
+def test_the_state_of_happy_eyeballs_is_the_preference_of_the_case_else_the_default_of_the_release_build():
+    data = json.loads((ROOT / "ci" / "firefox-happy-eyeballs-delay.json").read_text(encoding="utf-8"))
+    assert data["enabled_by_default"]["value"] == "@IS_NIGHTLY_BUILD@" and he.happy_eyeballs_default() is False
+    assert he.happy_eyeballs_on(()) is False and he.happy_eyeballs_on(None) is False
+    assert he.happy_eyeballs_on(matrix.HAPPY_EYEBALLS) is True and he.happy_eyeballs_on(matrix.HAPPY_EYEBALLS_OFF) is False
+
+
+def test_a_cell_that_sets_happy_eyeballs_on_is_red_when_its_runs_wrote_no_line_of_it_and_one_that_does_not_is_not(tmp_path):
+    path = tmp_path / "plain.moz.log"
+    path.write_text("2026-12-16 06:28:51.742000 UTC - [Parent 1: Main Thread]: V/nsHttp nothing of it\n", encoding="utf-8")
+    quiet = [matrix.he_control(cell, matrix.RunData({}, dns_log=lab_rows("ours"), mozlog=[path]), matrix.RunData({}, dns_log=lab_rows("retail"), mozlog=[path]))
+             for cell in (next(c for c in matrix.cells_catalogue() if c.id == "e4-sym"), next(c for c in matrix.cells_catalogue() if c.id == "direct-cli46"))]
+    on_problems = [p for p in quiet[0][0] if "has no Happy Eyeballs line" in p]
+    assert len(on_problems) == 2 and quiet[0][1]["he.control"].startswith("red") and quiet[0][2]["he.control"].startswith("red"), "e4-sym sets the preference on, for ours and for retail"
+    assert not [p for p in quiet[1][0] if "has no Happy Eyeballs line" in p], "direct-cli46 sets no preference: the default of the release build is off"
 
 
 def test_a_log_that_has_attempts_and_none_for_the_name_is_red(tmp_path):
     started = 1_800_000_000.0
     path = tmp_path / "run.moz.log"
     path.write_text(attempt_lines(started, {"AAAA": 0.003}).replace(HOST, "other.test"), encoding="utf-8")
-    assert any("made no attempt for the name" in p for p in he.control("ours", "A", [HOST], lab_log(started, "A", he.held_seconds()), [path]))
+    assert any("made no attempt for the name" in p for p in he.control("ours", "A", [HOST], lab_log(started, "A", he.held_seconds()), [path], happy_eyeballs=True))
 
 
 def test_the_delay_is_read_from_the_file_the_extractor_writes_and_the_hold_is_four_times_it():
@@ -171,6 +192,11 @@ def test_a_direct_cell_that_was_observed_is_red_through_its_references_and_one_t
     assert mine["he.control"].startswith("red") and theirs["he.control"].startswith("red")
     quiet = matrix.he_control(cell, matrix.RunData({}), matrix.RunData({}))
     assert quiet == ([], {}, {}), "a run the harness did not observe is not judged"
+
+
+def test_the_problems_of_the_control_column_are_controls_of_the_lab_with_their_cell_and_other_problems_are_not():
+    mine = matrix.CellResult("direct-cli46", [], ["he.control ours dual.test: the network held nothing", "the retail reading tcp.dual was not measured"])
+    assert matrix.he_control_problems([mine, matrix.CellResult("e4-sym", [])]) == ["direct-cli46: he.control ours dual.test: the network held nothing"]
 
 
 def test_a_run_behind_a_road_resolves_nothing_itself_and_is_not_observed():

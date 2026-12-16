@@ -52,6 +52,22 @@ def resolution_delay_ms() -> int:
     return value
 
 
+ENABLED_PREF = "network.http.happy_eyeballs_enabled"
+
+
+def happy_eyeballs_default() -> bool:
+    """Whether Happy Eyeballs is on in a release build of Firefox 159 that nobody set the preference on, as ``ci/firefox-happy-eyeballs-delay.json`` holds it (``@IS_NIGHTLY_BUILD@`` of the list is false in a release build)."""
+    value = json.loads(DELAY_PATH.read_text(encoding="utf-8"))["enabled_by_default"]["value"]
+    if value not in ("true", "false", "@IS_NIGHTLY_BUILD@"):
+        raise ValueError("%s: enabled_by_default is %r, which is not a value the list of preferences gives" % (DELAY_PATH, value))
+    return value == "true"
+
+
+def happy_eyeballs_on(prefs: Optional[Iterable[Tuple[str, Any]]]) -> bool:
+    """Whether the run has Happy Eyeballs on: the preference its case (or its reference) sets, else the default of the release build."""
+    return bool(dict(prefs or ()).get(ENABLED_PREF, happy_eyeballs_default()))
+
+
 def held_seconds() -> float:
     return HELD_FACTOR * resolution_delay_ms() / 1000.0
 
@@ -187,10 +203,11 @@ def inputs_of(host: str, held: str, lab: Dict[str, Optional[Dict[str, Any]]], at
 
 
 def control(side: str, held: str, hosts: Sequence[str], dns_log: Sequence[Dict[str, Any]], mozlog: Optional[Sequence[Path]],
-            attempts: Optional[Sequence[Attempt]] = None) -> List[str]:
+            attempts: Optional[Sequence[Attempt]] = None, *, happy_eyeballs: bool) -> List[str]:
     """The problems of one run against the control of this module (empty: the run was given the network the lab says), for each name of ``hosts`` it visited. ``side`` names the run in the messages
     (``ours``, ``retail``), ``held`` is the type its network holds, ``dns_log`` the questions the lab's DNS answered during the run, ``mozlog`` the files of its Firefox log (None: the run was not observed,
-    nothing is judged; an empty list: observed and no file was written, red), ``attempts`` the attempts already read from those files (read here when None)."""
+    nothing is judged; an empty list: observed and no file was written, red), ``attempts`` the attempts already read from those files (read here when None), ``happy_eyeballs`` whether the run has Happy Eyeballs on (``happy_eyeballs_on``): an observed run that has it on and wrote no
+    Happy Eyeballs line is not measured and is red; one that has it off has nothing of it to judge."""
     if mozlog is None:
         return []
     if held not in HELD_TYPES:
@@ -215,7 +232,9 @@ def control(side: str, held: str, hosts: Sequence[str], dns_log: Sequence[Dict[s
                                 % (side, host, held, "?" if hold is None or quick is None else "%.0f" % ((hold - quick) * 1000.0), other, MARGIN_FACTOR, resolution_delay_ms(), MARGIN_FACTOR * resolution_delay_ms(), inputs))
         # the browser
         if not found:
-            continue      # no Happy Eyeballs in this run's log: the browser does not run it, nothing of it to judge
+            if happy_eyeballs:
+                problems.append("%s %s: Happy Eyeballs is on in this run (%s) and its Firefox log has no Happy Eyeballs line: what it was given is not measured (%s)" % (side, host, ENABLED_PREF, inputs))
+            continue      # Happy Eyeballs is off in this run (the default of a release build, ci/firefox-happy-eyeballs-delay.json, or the preference of the case): nothing of it to judge
         if attempt is None:
             problems.append("%s %s: Happy Eyeballs made no attempt for the name (%s)" % (side, host, inputs))
             continue

@@ -1858,12 +1858,13 @@ def he_control(cell: Cell, ours: RunData, family_run: Optional[RunData]) -> Tupl
     if cell.executor != EXECUTOR_CELLS:
         return problems, readings[0], readings[1]
     hosts = he_hosts(cell.workload)
-    sides = (("ours", ours, cell.road, cell.held, readings[0]), ("retail", family_run, cell.ref_family.road if cell.ref_family is not None else None,
-                                                                 cell.ref_family.held if cell.ref_family is not None else heorder.HELD_A, readings[1]))
-    for side, run, road, held, reading in sides:
+    reference = cell.ref_family
+    sides = (("ours", ours, cell.road, cell.held, cell.prefs, readings[0]),
+             ("retail", family_run, reference.road if reference is not None else None, reference.held if reference is not None else heorder.HELD_A, reference.prefs if reference is not None else (), readings[1]))
+    for side, run, road, held, prefs, reading in sides:
         if run is None or run.mozlog is None or road is not None or not hosts:
             continue
-        found = heorder.control(side, held, hosts, run.dns_log, run.mozlog)
+        found = heorder.control(side, held, hosts, run.dns_log, run.mozlog, happy_eyeballs=heorder.happy_eyeballs_on(prefs))
         reading["he.control"] = "ok" if not found else "red (%d)" % len(found)
         problems += ["he.control %s" % p for p in found]
     return problems, readings[0], readings[1]
