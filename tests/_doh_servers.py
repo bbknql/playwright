@@ -388,7 +388,7 @@ class FakeDoh:
         with self._lock:
             victims = [s for v, s in self._open if via is None or v == via]
         for s in victims:
-            for action in (lambda: s.shutdown(socket.SHUT_RDWR), s.close):
+            for action in (lambda *, s=s: s.shutdown(socket.SHUT_RDWR), s.close):
                 try:
                     action()
                 except OSError:
@@ -765,7 +765,7 @@ class DohGateway(Gateway):
         with self._live_lock:
             sockets, self._live = self._live, []
         for s in sockets:
-            for action in (lambda: s.shutdown(socket.SHUT_RDWR), s.close):
+            for action in (lambda *, s=s: s.shutdown(socket.SHUT_RDWR), s.close):
                 try:
                     action()
                 except OSError:

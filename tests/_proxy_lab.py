@@ -682,7 +682,7 @@ def top_level_round(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[]
         evaluate("window.__visit(%s)" % json.dumps(url))
         seen: List[Any] = []
 
-        def done() -> bool:
+        def done(*, url=url, seen=seen) -> bool:
             seen[:] = [evaluate("window.__read(%s)" % json.dumps(url))]
             return seen[0] is not None
 
