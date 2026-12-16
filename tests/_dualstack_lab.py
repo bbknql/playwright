@@ -56,6 +56,12 @@ TRAP_SCRIPT = HERE / "_dualstack_trap.py"
 
 #: What a server prints, alone on a line, once its sockets are bound and it is listening: the probe waits for this line, never for a time.
 READY_LINE = "READY"
+#: The line a server of DNS (the zone server and the trap) reads on its standard input to write every record it owes to its log, and the line it prints, alone, when that is done. A reader of the log asks first
+#: (``ServerProcess.flush``) so that every query a client was answered is in the file; it waits for the line, never for a time.
+FLUSH_COMMAND = "flush"
+FLUSHED_LINE = "FLUSHED"
+#: How long ``ServerProcess.flush`` and ``stop`` wait for ``FLUSHED``: a bound for a server that is stuck, never the pace of a server that works.
+FLUSH_DEADLINE = 60.0
 #: How many characters of the end of a failed server's stderr go into the message of the error.
 STDERR_TAIL = 1500
 
@@ -419,45 +425,79 @@ def kill_tree(pid: int) -> None:
     psutil.wait_procs(victims, timeout=30)
 
 
-def wait_for_line(process: "subprocess.Popen[str]", wanted: str, seconds: float) -> bool:
-    """True once ``process`` has printed ``wanted`` alone on a line; False when it ends or ``seconds`` pass first. A thread reads the pipe, so the wait is on the line."""
-    lines: "queue.Queue[Optional[str]]" = queue.Queue()
+class LineReader:
+    """The lines a child process prints, read by ONE thread for as long as the process lives, so that every wait for a line (``READY``, then ``FLUSHED``, again and again) takes its line from the same queue: a thread
+    per wait would leave the earlier ones reading the pipe, and the line a later wait is for could be taken by a thread nobody asks."""
 
-    def pump() -> None:
+    def __init__(self, process: "subprocess.Popen[str]") -> None:
+        self._lines: "queue.Queue[Optional[str]]" = queue.Queue()
+        self._ended = False
+        threading.Thread(target=self._pump, args=(process,), daemon=True).start()
+
+    def _pump(self, process: "subprocess.Popen[str]") -> None:
         assert process.stdout is not None
         for line in process.stdout:
-            lines.put(line.strip())
-        lines.put(None)
+            self._lines.put(line.strip())
+        self._lines.put(None)
 
-    threading.Thread(target=pump, daemon=True).start()
-    end = time.monotonic() + seconds
-    while True:
-        try:
-            line = lines.get(timeout=max(0.0, end - time.monotonic()))
-        except queue.Empty:
-            return False
-        if line is None:
-            return False
-        if line == wanted:
-            return True
+    def wait(self, wanted: str, seconds: float) -> bool:
+        """True once ``wanted`` is on a line alone; False when the process's output ends or ``seconds`` pass first."""
+        end = time.monotonic() + seconds
+        while not self._ended:
+            try:
+                line = self._lines.get(timeout=max(0.0, end - time.monotonic()))
+            except queue.Empty:
+                return False
+            if line is None:
+                self._ended = True
+                return False
+            if line == wanted:
+                return True
+        return False
+
+
+def wait_for_line(process: "subprocess.Popen[str]", wanted: str, seconds: float) -> bool:
+    """True once ``process`` has printed ``wanted`` alone on a line; False when it ends or ``seconds`` pass first. A thread reads the pipe, so the wait is on the line. For a process that is waited on more than once
+    (``ServerProcess``) the reader is a ``LineReader`` kept for the process's life."""
+    return LineReader(process).wait(wanted, seconds)
 
 
 class ServerProcess:
-    """A server of the lab (DNS or echo) as a child process: started with a prefix (``ip netns exec ds-srv`` on Linux), ready when it prints ``READY``, closed with its tree."""
+    """A server of the lab (DNS or echo) as a child process: started with a prefix (``ip netns exec ds-srv`` on Linux), ready when it prints ``READY``, closed with its tree. A server of DNS (``flushable``) is given a pipe
+    for its standard input: ``flush`` asks it to write its log and waits for ``FLUSHED``, ``stop`` asks first, so that the file holds every query the server answered."""
 
-    def __init__(self, name: str, argv: Sequence[str], folder: Path) -> None:
-        self.name, self.argv, self.folder = name, list(argv), folder
+    def __init__(self, name: str, argv: Sequence[str], folder: Path, flushable: bool = False) -> None:
+        self.name, self.argv, self.folder, self.flushable = name, list(argv), folder, flushable
         self.process: Optional["subprocess.Popen[str]"] = None
         self._stderr = None
+        self._lines: Optional[LineReader] = None
+        self._ready = False
 
     def start(self, seconds: float = 60.0) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         self._stderr = open(self.stderr_path, "w", encoding="utf-8")
-        self.process = subprocess.Popen(self.argv, stdout=subprocess.PIPE, stderr=self._stderr, text=True)
-        if not wait_for_line(self.process, READY_LINE, seconds):
+        self.process = subprocess.Popen(self.argv, stdin=subprocess.PIPE if self.flushable else None, stdout=subprocess.PIPE, stderr=self._stderr, text=True)
+        self._lines = LineReader(self.process)
+        if not self._lines.wait(READY_LINE, seconds):
             code = self._exit_code()
             self.stop()
             raise LabError(self.failure(code))
+        self._ready = True
+
+    def flush(self, seconds: float = FLUSH_DEADLINE) -> None:
+        """Returns once the server has written to its log every query it had answered before the call. ``LabError`` when the server is not one that flushes, is gone, or does not say ``FLUSHED``."""
+        if not self.flushable:
+            raise LabError("the %s server was not started to flush its log" % self.name)
+        process = self.process
+        if process is None or process.stdin is None or self._lines is None:
+            raise LabError("the %s server is not running: its log cannot be flushed" % self.name)
+        try:
+            process.stdin.write(FLUSH_COMMAND + "\n")
+            process.stdin.flush()
+        except (OSError, ValueError) as failure:
+            raise LabError("the %s server does not read its standard input (exit %r): %s: %s" % (self.name, process.poll(), type(failure).__name__, failure)) from failure
+        if not self._lines.wait(FLUSHED_LINE, seconds):
+            raise LabError("the %s server did not print %s after %s (exit %r); its log may lack queries it answered" % (self.name, FLUSHED_LINE, FLUSH_COMMAND, process.poll()))
 
     def _exit_code(self, seconds: float = 10.0) -> Optional[int]:
         """The exit code of a server whose output ended (the process may be a moment from being reaped), None if it still runs after ``seconds`` (a bound, never a pace)."""
@@ -485,12 +525,23 @@ class ServerProcess:
 
     def stop(self) -> None:
         if self.process is not None:
+            if self.flushable and self._ready and self.process.poll() is None:
+                try:
+                    self.flush(FLUSH_DEADLINE)      # the tree is killed next: what the server had answered is in its file first
+                except LabError:
+                    pass
+            if self.process.stdin is not None:
+                try:
+                    self.process.stdin.close()
+                except OSError:
+                    pass
             kill_tree(self.process.pid)
             try:
                 self.process.wait(30)
             except Exception:       # the process is gone already
                 pass
             self.process = None
+            self._ready = False
         if self._stderr is not None:
             self._stderr.close()
             self._stderr = None

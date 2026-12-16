@@ -9,14 +9,13 @@ with native lookups, whatever the road of the pages is) and gets the answers of 
 site (nsHttpChannel.cpp ``canUseHTTPSRRonNetwork``). The trap answers those names as the zone of the lab does (``_dualstack_services.connectivity_zone``) and marks their record
 (``lab.TRAP_CONNECTIVITY_FIELD``), so that the report tells them from the leaks. Every other name is a leak. The record is the one of the zone server: the name, the type, the family and the client of the
 plan, the namespace given at start-up.
-The server prints ``READY`` alone on a line once every socket is bound and listening.
+The server prints ``READY`` alone on a line once every socket is bound and listening, and answers the line ``flush`` of its standard input with ``FLUSHED`` once its log holds every query answered (``_dualstack_dns.serve_until_stopped``).
 """
 from __future__ import annotations
 
 import argparse
 import struct
 import sys
-import threading
 from pathlib import Path
 from typing import Callable, Dict, Optional, Sequence
 
@@ -63,14 +62,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     server = RefusingServer(args.bind, args.port, lab.JsonLog(args.log), args.ns)
     server.start()
-    print(lab.READY_LINE, flush=True)
-    try:
-        threading.Event().wait()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.stop()
-    return 0
+    return dns.serve_until_stopped(server)
 
 
 if __name__ == "__main__":

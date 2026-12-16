@@ -78,16 +78,26 @@ class World:
     mozlogs: Dict[str, List[Path]] = field(default_factory=dict)
     #: For a log, the number of its first records that are the lab's own diagnosis (the questions of ``WindowsLab.dns_proof``), not of any run: no run reads them, whatever its mark is.
     diagnostic: Dict[Path, int] = field(default_factory=dict)
+    #: For a log written by a server that queues its records (the DNS of the lab and the trap: ``ServerProcess.flush``), the call that returns once every query the server answered before it is in the file. A reader of
+    #: such a log calls it first: a client that has its answer may have it before the record is written.
+    flushers: Dict[Path, Callable[[], None]] = field(default_factory=dict)
+
+    def read(self, path: Path) -> List[Dict[str, Any]]:
+        """The records of ``path``, every one that its server had answered before this call included."""
+        barrier = self.flushers.get(path)
+        if barrier is not None:
+            barrier()
+        return lab.read_jsonl(path)
 
     def marks(self) -> Dict[Path, int]:
-        return {path: max(len(lab.read_jsonl(path)), self.diagnostic.get(path, 0)) for path in [self.services_log] + self.proxy_logs + ([self.dns_log] if self.dns_log is not None else [])}
+        return {path: max(len(self.read(path)), self.diagnostic.get(path, 0)) for path in [self.services_log] + self.proxy_logs + ([self.dns_log] if self.dns_log is not None else [])}
 
     def since(self, marks: Dict[Path, int], path: Path) -> List[Dict[str, Any]]:
-        return lab.read_jsonl(path)[max(marks.get(path, 0), self.diagnostic.get(path, 0)):]
+        return self.read(path)[max(marks.get(path, 0), self.diagnostic.get(path, 0)):]
 
 
-def _start(stack: contextlib.ExitStack, name: str, prefix: Sequence[str], argv: Sequence[str], folder: Path) -> lab.ServerProcess:
-    server = lab.ServerProcess(name, list(prefix) + list(argv), folder)
+def _start(stack: contextlib.ExitStack, name: str, prefix: Sequence[str], argv: Sequence[str], folder: Path, flushable: bool = False) -> lab.ServerProcess:
+    server = lab.ServerProcess(name, list(prefix) + list(argv), folder, flushable)
     stack.callback(server.stop)
     server.start()
     return server
@@ -113,9 +123,10 @@ def _trust_of_the_lab(work: Path, *bundles: Path) -> Path:
     return joined
 
 
-def prove_the_dns(windows: Any, dns_log: Path, description: Dict[str, Any], say: Callable[[str], None]) -> Dict[Path, int]:
+def prove_the_dns(windows: Any, dns_log: Path, description: Dict[str, Any], say: Callable[[str], None], flush: Callable[[], None] = lambda: None) -> Dict[Path, int]:
     """The proof of the Windows DNS (``WindowsLab.dns_proof``: the rule, A and AAAA of dual.test, the cache cleared again), made once the lab's DNS answers and before any run: the text is printed with ``say`` and
-    kept in ``description``; what comes back is the number of records of the lab's DNS log that the proof made (``World.diagnostic``), which no run reads. Never raises: it is a reading, not a judgement."""
+    kept in ``description``; what comes back is the number of records of the lab's DNS log that the proof made (``World.diagnostic``), which no run reads: ``flush`` is called first, so the count holds every
+    question the proof was answered. Never raises, except what ``flush`` raises: it is a reading, not a judgement."""
     try:
         proof = windows.dns_proof()
     except Exception as failure:      # noqa: BLE001
@@ -125,6 +136,7 @@ def prove_the_dns(windows: Any, dns_log: Path, description: Dict[str, Any], say:
         say("[dns proof] Windows, with the rule in and the DNS of the lab answering:\n" + proof)
     except Exception as failure:      # noqa: BLE001
         description["dns_proof_print_error"] = "%s: %s" % (type(failure).__name__, failure)
+    flush()
     return {dns_log: len(lab.read_jsonl(dns_log))}
 
 
@@ -154,8 +166,9 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     zone = work / "zone.json"
     lab.run([sys.executable, str(SERVICES_SCRIPT), "zone", "--out", str(zone)])
     dns_log = work / "dns-log.jsonl"
-    _start(stack, "dns", server_prefix, lab.dns_argv(server_ns, dns_log) + ["--zone", str(zone)], work)
-    diagnostic = prove_the_dns(windows, dns_log, description["windows"], say) if platform == WINDOWS else {}
+    dns_server = _start(stack, "dns", server_prefix, lab.dns_argv(server_ns, dns_log) + ["--zone", str(zone)], work, flushable=True)
+    flushers: Dict[Path, Callable[[], None]] = {dns_log: dns_server.flush}
+    diagnostic = prove_the_dns(windows, dns_log, description["windows"], say, dns_server.flush) if platform == WINDOWS else {}
     out, ports_file = work / "services", work / "services-ports.json"
     _start(stack, "services", server_prefix, [sys.executable, str(SERVICES_SCRIPT), "serve", "--out", str(out), "--ports-file", str(ports_file), "--namespace", server_ns] + extra_services, work)
     _start(stack, "echo", server_prefix, lab.echo_argv(work / "echo-log.jsonl", work / "echo-port.json"), work)
@@ -163,7 +176,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     trap_log: Optional[Path] = None
     if platform == LINUX:
         trap_log = work / "trap-log.jsonl"
-        _start(stack, "trap", linux.exec_prefix(lab.router("px").ns), lab.trap_argv(lab.router("px").ns, trap_log), work)
+        flushers[trap_log] = _start(stack, "trap", linux.exec_prefix(lab.router("px").ns), lab.trap_argv(lab.router("px").ns, trap_log), work, flushable=True).flush
     allow = work / "allow.json"
     allow.write_text(json.dumps(matrix.allowed_networks()), encoding="utf-8")
     authority = services.LabAuthority(work / "proxy-authority")
@@ -185,7 +198,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     geoip = work / "geoip-aio-all.mmdb"
     geoip.write_bytes(_lab_egress.lab_database_bytes())
     ports = matrix.Ports(site=int(published["site"]), hint=int(published["hint"]), stun=int(published["stun"]), echo=lab.read_echo_port(work / "echo-port.json"), proxies=proxy_ports, plain=int(published["plain"]), plain_page=int(published["plain-page"]))
-    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic)
+    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- one run
@@ -424,9 +437,9 @@ def write_records(measured: Measured, folder: Path) -> None:
 
 
 def write_diagnostic_logs(world: World, folder: Path, stem: str) -> Dict[str, Any]:
-    """The Firefox logs of the selected runs (``mozlog``), the raw log of the DNS trap and the record of each process of the fake proxies (``proxy_logs``: one JSON line per request, with its ``target_kind``,
+    """The Firefox logs of the selected runs (``mozlog``), the raw log of the DNS trap, the raw log of the lab's DNS and the record of each process of the fake proxies (``proxy_logs``: one JSON line per request, with its ``target_kind``,
     ``target``, ``family`` and ``outcome``, so who resolved a name is read there), copied to ``<stem>.mozlog/`` of the report folder (so into the artifact of the part); what the report says of them: the
-    modules of each run selected, the runs selected, and for each run that ran its files (or ``no file``), where the trap's and each proxy's log is. Diagnosis only: a run with no file does not turn anything red."""
+    modules of each run selected, the runs selected, and for each run that ran its files (or ``no file``), where the log of the trap, the log of the lab's DNS and each proxy's log is. The DNS logs are flushed first. Diagnosis only: a run with no file does not turn anything red."""
     target = folder / (stem + ".mozlog")
     target.mkdir(parents=True, exist_ok=True)
     ran: Dict[str, Any] = {}
@@ -435,11 +448,21 @@ def write_diagnostic_logs(world: World, folder: Path, stem: str) -> Dict[str, An
             shutil.copyfile(path, target / path.name)
         ran[run] = [stem + ".mozlog/" + path.name for path in paths] or mozlog.NO_FILE
     trap: Any = mozlog.NO_FILE
-    if world.trap_log is not None and world.trap_log.is_file():
-        name = "dns-trap-log.jsonl.gz"
-        with open(world.trap_log, "rb") as source, gzip.open(target / name, "wb") as sink:
-            shutil.copyfileobj(source, sink)
-        trap = stem + ".mozlog/" + name
+    if world.trap_log is not None:
+        world.read(world.trap_log)      # the barrier of the server: every query it answered is in the file
+        if world.trap_log.is_file():
+            name = "dns-trap-log.jsonl.gz"
+            with open(world.trap_log, "rb") as source, gzip.open(target / name, "wb") as sink:
+                shutil.copyfileobj(source, sink)
+            trap = stem + ".mozlog/" + name
+    dns_copy: Any = mozlog.NO_FILE
+    if world.dns_log is not None:
+        world.read(world.dns_log)
+        if world.dns_log.is_file():
+            name = "dns-log.jsonl.gz"
+            with open(world.dns_log, "rb") as source, gzip.open(target / name, "wb") as sink:
+                shutil.copyfileobj(source, sink)
+            dns_copy = stem + ".mozlog/" + name
     proxy_logs: Dict[str, Any] = {}
     for path in world.proxy_logs:
         key = path.name[:-len("-log.jsonl")] if path.name.endswith("-log.jsonl") else path.name
@@ -449,7 +472,7 @@ def write_diagnostic_logs(world: World, folder: Path, stem: str) -> Dict[str, An
             with open(path, "rb") as source, gzip.open(target / name, "wb") as sink:
                 shutil.copyfileobj(source, sink)
             proxy_logs[key] = stem + ".mozlog/" + name
-    return {"modules": dict(sorted(mozlog.RUN_MODULES.items())), "selected": sorted(mozlog.SELECTED_RUNS), "ran": ran, "dns_trap_log": trap, "proxy_logs": proxy_logs}
+    return {"modules": dict(sorted(mozlog.RUN_MODULES.items())), "selected": sorted(mozlog.SELECTED_RUNS), "ran": ran, "dns_trap_log": trap, "dns_log": dns_copy, "proxy_logs": proxy_logs}
 
 
 def write_report(outcome: Outcome, part: Tuple[int, int]) -> Path:
@@ -479,7 +502,7 @@ def write_report(outcome: Outcome, part: Tuple[int, int]) -> Path:
                                            "dns.names": {"ours": matrix.dns_names(mine.dns_log), "retail": matrix.dns_names(theirs.dns_log)}}
                                     for name, (mine, theirs) in measured.diagnoses.items()}
     if measured.world.trap_log is not None:
-        leaks, service = lab.trap_queries(lab.read_jsonl(measured.world.trap_log))
+        leaks, service = lab.trap_queries(measured.world.read(measured.world.trap_log))
         diagnosis["queries_at_the_dns_trap"] = len(leaks)
         diagnosis["connectivity_service_queries_at_the_dns_trap"] = len(service)
     perimeter = {cell_id: [list(item) for item in p.why_os] for cell_id, p in measured.perimeters.items() if p.why_os}

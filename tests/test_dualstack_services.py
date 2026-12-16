@@ -1265,6 +1265,7 @@ def _ask_trap(names_and_types: List[Tuple[str, int]]) -> Tuple[List[Tuple[int, L
                 client.settimeout(DEAD_MAN)
                 client.sendto(encode_query(name, qtype), (LOOP4, server.ports[(LOOP4, "udp")]))
                 answers.append(read_message(client.recvfrom(4096)[0]))
+        server.flush()      # the records are written by a thread of the server: the answers are in hand, the records are read once it has written them
     finally:
         server.stop()
     return answers, records

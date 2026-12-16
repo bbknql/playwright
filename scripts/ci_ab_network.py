@@ -34,6 +34,10 @@ A second kind of entry has ``candidate_https_questions`` (names) in the place of
 this: for each of its names the candidate asks the type 65 (HTTPS) that the published set does not ask, the types of that name being otherwise the same, and the name ``_<role>._https.<name>``
 (the prefetch of the channel asks the HTTPS record there; the port of the lab in it is its role, as every port is) is asked with the type 65 alone and is not in the published set. Another type,
 another name, a 65 that the candidate does not ask, a role name whose own name has no 65 and any other phase stay red, and the entry is stale when it explains nothing.
+A third kind of entry has ``phases`` and ``candidate_channel_https_questions`` (each an exact question ``_<role>._https.<name>``, the port written as its role) in the place of ``steps`` and
+``published_trailing_headers``. It explains, in ``seeds/*/<phase>/dns/types`` of its phases and on its os, exactly a question that the published set does not ask, that the candidate asks with the
+type 65 alone, and whose ``<name>`` has the same types on both sides (both without it, or the same list): the HTTPS record that the channel of a page asks for its origin. Another type, another
+question, a question the published set asks, a name whose types differ and any phase the entry does not name stay red, and the entry is stale when it explains nothing in a phase it was judged in.
 
 THE DNS QUESTIONS. ``types`` keeps every question of a name, ``_<role>._https.<name>`` included. ``order`` is the order of the names by their first ADDRESS question (A or AAAA): the HTTPS
 question of a lookup leaves together with the address one and which of the two arrives first is a race of the resolver.
@@ -55,6 +59,34 @@ whether it stopped by itself). What is the sentinel's is not idle traffic: its C
 (``_<port of the page server>._https.page.lab.test``, type 65), which the engine asks for the channel of the sentinel (netwerk/protocol/http/nsHttpChannel.cpp:8564-8574 and :1133-1152);
 the same name under another port stays counted. Both record the destinations they saw; the A/A says which one is stable.
 
+THE CONNECTIVITY CHECK. The engine checks the connectivity of the network in its parent process (``NetworkConnectivityService``, user context 0): the HTTPS record of ``cloudflare-dns.com`` and the
+A and the AAAA of ``example.org``, looked up through the DoH of the lab. (1) Why it is in the lab's hands: the DoH certificate was self-signed and only a context with ``ignore_https_errors`` accepted it, so
+the lookups of the parent failed at the TLS (status 804b001e), ``DNS_HTTPS`` became NOT_AVAILABLE, and a channel opened after the end of the check no longer asked the HTTPS record of its origin
+(netwerk/protocol/http/nsHttpChannel.cpp:1025-1066 and :8564-8574) while one opened before it did: ``_O._https.journey-o.test`` was in one launch of the A/A run 49664633436 (Windows) and not in the other,
+and on a real network the check succeeds. (2) The lab CA (``LabTrust``) is in the NSS database of the profile the wrapper writes, before the engine starts (``launch``); the DoH serves a leaf that CA signs, and
+the contexts keep ``ignore_https_errors`` for the self-signed HTTPS servers of the lab. (3) The DoH answers ``CONNECTIVITY_ANSWERS`` as a real network does (``FakeDoh.records``), so ``DNS_HTTPS`` is OK and every
+channel may ask the record. (4) The questions of the check are the lab's, not the page's: those that travel on the browser's own road (THE BROWSER'S OWN ROAD) are left out of the DNS of every stage, of the journey and of
+the idle destinations, and are compared as a set per launch, ``lab/connectivity`` and ``idle/<c>/connectivity`` (``connectivity_summary``). (5) Only those (name, type) pairs leave (``CONNECTIVITY_QUESTIONS``): the same name
+with another type, and every other name, stay counted unless they travel on the browser's road; and a pair of the check that travels on the road of a page stays counted in its stage.
+
+THE BROWSER'S OWN ROAD. The DoH questions are told apart by the ROAD they travelled, never by their name. (1) The road of a question is the DoH connection that carried it: the third field of
+``FakeDoh.question_connections`` (name, type, connection), the index of the control connection of the gateway that carried the CONNECT to the DoH (tests/_doh_servers.py:261-264 and :440). (2) Why a road
+belongs to one context only (engine 74): netwerk/dns/TRR.cpp:309 takes the context of the DoH channel from the origin suffix of the lookup; netwerk/ipc/StealthTRRContext.cpp:21-38 leaves user context 0,
+the default context, as upstream has it; netwerk/protocol/http/TRRServiceChannel.cpp:413 and :453 give the connection info of the DoH those attributes; netwerk/protocol/http/nsHttpConnectionInfo.cpp:292-294
+puts the attributes into the key of the connection; netwerk/dns/TRR.cpp:359 shares the asynchronous connection info only for the default context. (3) A name of the lab is a key of ``lab.doh.names``
+(the zone), or ``_<digits>._https.<key>``. (4) The road of a PAGE is a road that carried at least one question for a name of the lab; every question of it stays counted in its stage, in the journey
+and in the idle destinations, an outside name that a page asked (an ``<img>``, a fetch) included: that is the negative control. A question whose connection is None stays counted too: what cannot be
+attributed is never hidden. (5) The BROWSER's road is every other road, the default context, unless the lab knows that another process opened it (the opener of the connection, where the gateway looked: ``core``, ``other:<name>`` or ``unknown``; ``browser:<kind>`` is the browser's): a road of the core or of another process is no page's and no browser's, and its questions stay counted. The questions of the browser's road leave ``phase_data``'s DNS (with its openers aligned), ``journey_data`` and
+``sentinel_signature``, so they leave the convergence of c2 too. They are not compared: no page can read what the services of the browser (telemetry, safe browsing, the media plug-ins, the OHTTP
+gateway) ask its resolver; only the resolver sees them, never the server of a site. They are RECORDED, not judged, as the distinct, sorted [name, type] pairs minus the pairs of the check, in
+``transcript["evidence"]["browser_dns"][<seed>] = {"lab": [...], "idle": {"c1": [...], "c2": [...]}}`` (``BROWSER_DNS``: outside the leaves, the comparison reads ``seeds`` and nothing else). (6) The check of
+connectivity is by road: a question is the check's when its pair is in ``CONNECTIVITY_QUESTIONS`` AND it travels on the browser's road; ``lab/connectivity`` and ``idle/<c>/connectivity`` (compared) are
+the pairs of the check on the browser's roads. (7) First guard: the pages of this oracle never run in the default context. A road that carried a pair of the check AND a name of the lab says that a
+page asked on the browser's road; the lab questions of such a road, as sorted [name, type] pairs, are the leaf ``seeds/<s>/lab/page_on_browser_road`` (the main launch) and
+``seeds/<s>/idle/<c>/page_on_browser_road`` (an idle launch), computed at the END of the launch over all of it (``road_report``); ``road_problems`` wants them empty on every side and the verdict is
+red otherwise. (8) Second guard: no persistent launch. ``launch`` refuses a session with a profile folder of its own (``launch_persistent_context``: its pages would run in the default context) with a
+``RuntimeError``, and closes it.
+
     python ci_ab_network.py run --binary B --label L --out transcript.json [--seeds 11,12]
     python ci_ab_network.py compare A.json B.json [--floor N] [--out diff.json] [--a-a] [--declared FILE]
     python ci_ab_network.py ab --out DIR [--candidate BIN --candidate-seal SEAL] [--published-binary B] [--a-a] [--floor N] [--declared FILE]
@@ -75,6 +107,7 @@ Exit codes: 0 green, 1 red (a finding), 2 broken control (the A/A is red) or a r
 from __future__ import annotations
 
 import argparse
+import atexit
 import collections
 import fnmatch
 import hashlib
@@ -96,6 +129,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "tests"))
 import ci_crash_evidence as crash  # noqa: E402  (how each launch's parent ended: a code other than 0 is red, and what it left is saved)
+from _doh_servers import CONNECTIVITY_ANSWERS  # noqa: E402  (what a real network answers to the connectivity check of the engine)
 
 FORMAT = "ab-network/1"
 DIFF_FORMAT = "ab-network-diff/1"
@@ -115,6 +149,10 @@ DECLARED_FILE = ROOT / "ci" / "ab-network-expected.json"
 DECLARED_KEYS = ("id", "os", "steps", "published_trailing_headers", "reason", "source")
 #: What an entry of the declared file that explains the HTTPS questions of the candidate has, and nothing else.
 DECLARED_HTTPS_KEYS = ("id", "os", "candidate_https_questions", "reason", "source")
+#: What an entry of the declared file that explains the HTTPS question of the channel of a phase has, and nothing else.
+DECLARED_CHANNEL_KEYS = ("id", "os", "phases", "candidate_channel_https_questions", "reason", "source")
+#: The phases of a seed that have one ``dns/types`` each (``seeds/<seed>/<phase>/dns/types``): the phases an entry of the channel kind may name.
+DECLARED_PHASES = ("journey", "webrtc")
 #: The DNS type of the HTTPS record, and the two of an address.
 HTTPS_TYPE = 65
 ADDRESS_TYPES = (1, 28)
@@ -150,6 +188,9 @@ FAVICON = "/favicon.ico"
 MAX_LAB_TRIES = 50
 #: Whose categories a transcript holds under each seed.
 CATEGORIES = ("journey", "https", "h3", "webrtc", "idle", "lab")
+#: The DoH questions of the connectivity check of the engine (THE CONNECTIVITY CHECK in the docstring of this file) as exactly the (name, type) pairs the lab answers (``CONNECTIVITY_ANSWERS``): the
+#: same name with another type is not the check's.
+CONNECTIVITY_QUESTIONS = frozenset(CONNECTIVITY_ANSWERS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
@@ -218,9 +259,10 @@ def load_volatile(path: Path = VOLATILE_FILE) -> List[Dict[str, str]]:
 
 def load_declared(path: Path = DECLARED_FILE) -> List[Dict[str, Any]]:
     """The entries of ci/ab-network-expected.json (DECLARED_FILE when no path is given). Refused, with the file and the entry: another format or other keys in the file, an entry that
-    does not have exactly DECLARED_KEYS or exactly DECLARED_HTTPS_KEYS, an empty id, reason or source, an os that is not linux or windows, steps that are not two-digit journey steps,
-    trailing headers that are not a non-empty list of [name, value] pairs, candidate_https_questions that are not a non-empty list of names (each once, none of them a ``_<role>._https.``
-    name), two entries with one id."""
+    does not have exactly DECLARED_KEYS, exactly DECLARED_HTTPS_KEYS or exactly DECLARED_CHANNEL_KEYS (two kinds mixed included), an empty id, reason or source, an os that is not linux or
+    windows, steps that are not two-digit journey steps, trailing headers that are not a non-empty list of [name, value] pairs, candidate_https_questions that are not a non-empty list of names
+    (each once, none of them a ``_<role>._https.`` name), phases that are not a non-empty list of DECLARED_PHASES (each once), candidate_channel_https_questions that are not a non-empty list of
+    exact questions ``_<role>._https.<name>`` (each once, the port written as its role, never a plain name or a port in digits), two entries with one id."""
     path = Path(path)
     document = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(document, dict) or document.get("format") != DECLARED_FORMAT:
@@ -230,9 +272,9 @@ def load_declared(path: Path = DECLARED_FILE) -> List[Dict[str, Any]]:
     ids = set()
     for entry in document["declared"]:
         name = entry.get("id") if isinstance(entry, dict) else entry
-        if not isinstance(entry, dict) or sorted(entry) not in (sorted(DECLARED_KEYS), sorted(DECLARED_HTTPS_KEYS)):
-            raise SystemExit("%s: the entry %r has the keys %s, it must have exactly %s, or exactly %s"
-                             % (path, name, sorted(entry) if isinstance(entry, dict) else "none", sorted(DECLARED_KEYS), sorted(DECLARED_HTTPS_KEYS)))
+        if not isinstance(entry, dict) or sorted(entry) not in (sorted(DECLARED_KEYS), sorted(DECLARED_HTTPS_KEYS), sorted(DECLARED_CHANNEL_KEYS)):
+            raise SystemExit("%s: the entry %r has the keys %s, it must have exactly %s, or exactly %s, or exactly %s"
+                             % (path, name, sorted(entry) if isinstance(entry, dict) else "none", sorted(DECLARED_KEYS), sorted(DECLARED_HTTPS_KEYS), sorted(DECLARED_CHANNEL_KEYS)))
         for field in ("id", "reason", "source"):
             if not isinstance(entry[field], str) or not entry[field].strip():
                 raise SystemExit("%s: the entry %r has no %s" % (path, name, field))
@@ -247,6 +289,16 @@ def load_declared(path: Path = DECLARED_FILE) -> List[Dict[str, Any]]:
             if (not isinstance(names, list) or not names or len(set(map(str, names))) != len(names)
                     or any(not isinstance(x, str) or not x.strip() or x != x.strip() or _HTTPS_ROLE_NAME.match(x) for x in names)):
                 raise SystemExit("%s: the entry %r names the candidate_https_questions %r, they are a non-empty list of names, each once, none of them a _<role>._https. name" % (path, name, names))
+            continue
+        if "candidate_channel_https_questions" in entry:
+            phases, questions = entry["phases"], entry["candidate_channel_https_questions"]
+            if (not isinstance(phases, list) or not phases or any(not isinstance(x, str) for x in phases) or len(set(phases)) != len(phases)
+                    or any(x not in DECLARED_PHASES for x in phases)):
+                raise SystemExit("%s: the entry %r names the phases %r, they are a non-empty list of %s, each once" % (path, name, phases, " and ".join(DECLARED_PHASES)))
+            if (not isinstance(questions, list) or not questions or any(not isinstance(x, str) for x in questions) or len(set(questions)) != len(questions)
+                    or any(not _HTTPS_ROLE_NAME.match(x) for x in questions)):
+                raise SystemExit("%s: the entry %r names the candidate_channel_https_questions %r, they are a non-empty list of exact questions _<role>._https.<name>, each once, "
+                                 "the port written as its role as the Normalizer writes it (_page._https.page.lab.test), never a plain name or a port in digits" % (path, name, questions))
             continue
         steps = entry["steps"]
         if not isinstance(steps, list) or not steps or len(set(steps)) != len(steps) or any(not isinstance(x, str) or not re.fullmatch(r"\d\d", x) for x in steps):
@@ -292,8 +344,9 @@ def _explains(entry: Dict[str, Any], published: Dict[str, Any], candidate: Dict[
 _HTTPS_ROLE_NAME = re.compile(r"^_(?P<role>[A-Za-z][A-Za-z0-9]*)\._https\.(?P<name>.+)$")
 
 
-def _dns_types(transcript: Dict[str, Any], seed: str) -> Optional[Dict[str, Any]]:
-    types = ((((transcript.get("seeds") or {}).get(seed) or {}).get("journey") or {}).get("dns") or {}).get("types")
+def _dns_types(transcript: Dict[str, Any], seed: str, phase: str) -> Optional[Dict[str, Any]]:
+    """``seeds/<seed>/<phase>/dns/types`` of a transcript, None when the run did not write it."""
+    types = ((((transcript.get("seeds") or {}).get(seed) or {}).get(phase) or {}).get("dns") or {}).get("types")
     return types if isinstance(types, dict) else None
 
 
@@ -313,6 +366,20 @@ def _https_keys(entry: Dict[str, Any], published: Dict[str, Any], candidate: Dic
     return keys
 
 
+def _channel_keys(entry: Dict[str, Any], published: Dict[str, Any], candidate: Dict[str, Any]) -> set:
+    """The questions of ``types`` that ``entry`` explains in one phase of one seed. A question of the entry is explained when the published set does not ask it, the candidate asks it with the
+    type 65 alone, and its ``<name>`` has the same types on both sides (absent on both, or the same list)."""
+    explained = set()
+    for question in entry["candidate_channel_https_questions"]:
+        found = _HTTPS_ROLE_NAME.match(question)
+        if not found:
+            continue
+        name = found.group("name")
+        if question not in published and candidate.get(question) == [HTTPS_TYPE] and published.get(name) == candidate.get(name):
+            explained.add(question)
+    return explained
+
+
 def apply_declared(differences: List[Dict[str, Any]], a: Dict[str, Any], b: Dict[str, Any], declared: Optional[List[Dict[str, Any]]],
                    label_a: str = "A", label_b: str = "B") -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], List[str]]:
     """(the differences no entry explains, what the entries explain as ``{"id", "requests", "leaves"}``, the stale entries, the problems of a request an entry nearly explains).
@@ -320,7 +387,9 @@ def apply_declared(differences: List[Dict[str, Any]], a: Dict[str, Any], b: Dict
     ``a`` is the published set's transcript and ``b`` the candidate's. An entry is judged only when it names the os of the run (``platform`` of ``b``) and one of its steps is in
     both transcripts; it explains a request of those steps only as ``_explains`` says, and then only the leaves of the extra headers and of the header order leave ``differences``
     (the count and the body length of that request stay compared). An entry with ``candidate_https_questions`` is judged when one seed has the DNS types of its journey in both
-    transcripts and explains only the leaves of ``_https_keys`` (reported as ``{"id", "questions", "leaves"}``). An entry that explains nothing in a run it was judged in is stale."""
+    transcripts and explains only the leaves of ``_https_keys`` (reported as ``{"id", "questions", "leaves"}``). An entry with ``candidate_channel_https_questions`` is judged in each of its
+    phases that has the DNS types in both transcripts of a seed, and explains only the leaves of ``_channel_keys`` in ``seeds/<seed>/<phase>/dns/types`` (reported as ``{"id", "questions",
+    "leaves"}``). An entry that explains nothing in a run it was judged in is stale."""
     left = list(differences)
     os_name = os_of_transcript(b)
     if not declared or os_name is None:
@@ -336,7 +405,7 @@ def apply_declared(differences: List[Dict[str, Any]], a: Dict[str, Any], b: Dict
         if "candidate_https_questions" in entry:
             judged, questions, leaves = False, 0, 0
             for seed in sorted(set(a.get("seeds") or {}) & set(b.get("seeds") or {})):
-                published, candidate = _dns_types(a, seed), _dns_types(b, seed)
+                published, candidate = _dns_types(a, seed, "journey"), _dns_types(b, seed, "journey")
                 if published is None or candidate is None:
                     continue
                 judged = True
@@ -344,6 +413,23 @@ def apply_declared(differences: List[Dict[str, Any]], a: Dict[str, Any], b: Dict
                     paths = {p for p in differing if p.startswith("seeds/%s/journey/dns/types/%s/" % (seed, _key(key)))}
                     gone |= paths
                     questions, leaves = questions + 1, leaves + len(paths)
+            if judged and not leaves:
+                stale.append(entry)
+            elif leaves:
+                covered.append({"id": entry["id"], "questions": questions, "leaves": leaves})
+            continue
+        if "candidate_channel_https_questions" in entry:
+            judged, questions, leaves = False, 0, 0
+            for seed in sorted(set(a.get("seeds") or {}) & set(b.get("seeds") or {})):
+                for phase in entry["phases"]:
+                    published, candidate = _dns_types(a, seed, phase), _dns_types(b, seed, phase)
+                    if published is None or candidate is None:
+                        continue
+                    judged = True
+                    for key in sorted(_channel_keys(entry, published, candidate)):
+                        paths = {p for p in differing if p.startswith("seeds/%s/%s/dns/types/%s/" % (seed, phase, _key(key)))}
+                        gone |= paths
+                        questions, leaves = questions + 1, leaves + len(paths)
             if judged and not leaves:
                 stale.append(entry)
             elif leaves:
@@ -392,6 +478,21 @@ def direct_problems(transcript: Dict[str, Any], side: str) -> List[str]:
             for name, found in sorted((lists or {}).items()):
                 if found:
                     out.append("%s, seed %s: %d direct %s%s: %s" % (side, seed, len(found), name, label, json.dumps(found, sort_keys=True)[:300]))
+    return out
+
+
+def road_problems(transcript: Dict[str, Any], side: str) -> List[str]:
+    """What a transcript says about a page that asked on the browser's road: ``seeds/<seed>/lab/page_on_browser_road`` and ``seeds/<seed>/idle/<c>/page_on_browser_road`` must be empty on every side.
+    A road that carried a pair of the connectivity check and a name of the lab means the page ran in the default context (THE BROWSER'S OWN ROAD in the docstring of this file)."""
+    out = []
+    for seed, body in sorted((transcript.get("seeds") or {}).items()):
+        idle = body.get("idle") or {}
+        where = [("", (body.get("lab") or {}).get("page_on_browser_road"))] + [(" (idle %s)" % c, (idle[c] or {}).get("page_on_browser_road")) for c in sorted(idle) if isinstance(idle[c], dict)]
+        for label, found in where:
+            if found:
+                out.append("%s, seed %s: %d lab DoH questions travelled on the road of the connectivity check%s: %s. A page of the oracle must never run in the default context of the browser (it "
+                           "shares that road with the services of the browser): make the pages in a context of their own (``new_context``), never a persistent launch" % (
+                               side, seed, len(found), label, json.dumps(found, sort_keys=True)[:300]))
     return out
 
 
@@ -550,16 +651,24 @@ def exit_lines(transcript: Dict[str, Any], label: str, side: str) -> List[str]:
     return crash.exit_problems(exits["launches"], label, transcript.get("platform") == "win32", side=side)
 
 
+def _walked(entry: Dict[str, Any]) -> str:
+    """What a declared entry says the run walked, for the problem of a stale entry."""
+    if "candidate_channel_https_questions" in entry:
+        return "the DNS questions of its phases " + "/".join(entry["phases"])
+    return "the DNS questions of its journey" if "candidate_https_questions" in entry else "its steps " + "/".join(entry["steps"])
+
+
 def compare_transcripts(a: Dict[str, Any], b: Dict[str, Any], volatile: List[Dict[str, str]], floor: int = 0,
                         label_a: str = "A", label_b: str = "B", declared: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """The verdict on two transcripts (the ``seeds`` of each, as ``run`` writes them).
 
-    Red when a compared leaf differs (``differences``: path and both values), when a side reached the network around the proxy, when the two sides did not
+    Red when a compared leaf differs (``differences``: path and both values), when a side reached the network around the proxy, when a page of a side asked on the browser's own road (``road_problems``), when the two sides did not
     run the same seeds, when fewer than ``floor`` leaves were compared, or when an entry of the volatile list matches no leaf of either transcript (``stale``).
 
     ``declared`` is the entries of ci/ab-network-expected.json and is the A/B's: ``a`` is the published set and ``b`` the candidate, the A/A passes none. The leaves an entry explains
     are not differences and are in ``report["declared"]`` by id (the leaves still count in ``leaves``: they were compared); an entry that explains nothing in a run it applies to is
-    red and its id is in ``report["stale_declared"]``."""
+    red and its id is in ``report["stale_declared"]``. The three kinds of entry are the headers of a request (``steps``), the HTTPS questions of the journey (``candidate_https_questions``)
+    and the HTTPS question of the channel of a page in the phases it names (``candidate_channel_https_questions``)."""
     la, lb = flatten(a.get("seeds") or {}), flatten(b.get("seeds") or {})
     attribution, attribution_differences, unattributed = _udp_attribution(la, lb)
     overrun_paths, overruns = _udp_overruns(la, lb, label_a, label_b)
@@ -599,17 +708,19 @@ def compare_transcripts(a: Dict[str, Any], b: Dict[str, Any], volatile: List[Dic
     used = [{"pattern": e["pattern"], "leaves": len(matched[e["pattern"]]),
              "differing": sum(1 for p in matched[e["pattern"]] if not _same(la.get(p, MISSING), lb.get(p, MISSING)))} for e in volatile]
     direct = direct_problems(a, label_a) + direct_problems(b, label_b)
+    road = road_problems(a, label_a) + road_problems(b, label_b)
     by_category = collections.Counter(category_of(p) for p in compared)
     if len(compared) < floor:
         problems.append("only %d leaves were compared, fewer than the floor of %d: a run that saw less than it should passes anything" % (len(compared), floor))
     problems += ["a direct connection: " + d for d in direct]
+    problems += ["a page on the browser's road: " + r for r in road]
     problems += exit_lines(a, label_a, "A") + exit_lines(b, label_b, "B")
     problems += invariants
     problems += overruns
     problems += turn_problems
     problems += ["the volatile entry %r matches no leaf of either transcript: it is stale, drop it" % p for p in stale]
     problems += ["the declared difference %r (%s) does not show in this run, which walked its os and %s: it is stale, remove it from ci/ab-network-expected.json (the published set carries the change now)"
-                 % (e["id"], e["reason"][:160], "the DNS questions of its journey" if "candidate_https_questions" in e else "its steps " + "/".join(e["steps"])) for e in stale_declared]
+                 % (e["id"], e["reason"][:160], _walked(e)) for e in stale_declared]
     problems += nearly
     problems += ["%s: %s %s | %s %s" % (d["path"], label_a, json.dumps(d["a"], sort_keys=True)[:160], label_b, json.dumps(d["b"], sort_keys=True)[:160])
                  for d in differences]
@@ -1402,9 +1513,59 @@ def open_lab(**options: Any) -> "Lab":
     raise RuntimeError("%d labs in a row had two servers on the same port number" % MAX_LAB_TRIES)
 
 
+class LabTrust:
+    """What makes the engine trust the lab's DoH, ONE per process (``lab_trust``): a lab CA, the leaf of the DoH it signs, and, for each engine binary, the profile model whose NSS database
+    has the root of that CA (made once, by the engine's own xpcshell: ``_lab_pki.add_ca_to_profile``). A launch gets its profile's database from that model (``launch``); a lab gets the leaf."""
+
+    def __init__(self) -> None:
+        import _lab_pki
+        from _doh_servers import DOH_HOST
+
+        self.directory = Path(tempfile.mkdtemp(prefix="ab-network-trust-"))
+        atexit.register(shutil.rmtree, str(self.directory), True)
+        self.ca = _lab_pki.LabCa(self.directory, "ab network lab CA")
+        #: (certificate, key) of the DoH: the name the engine's TRR uri carries and the address of the server, no OCSP.
+        self.doh_leaf = self.ca.leaf("doh", [DOH_HOST], ["127.0.0.1"], None)
+        self._models: Dict[str, Path] = {}
+        self._lock = threading.Lock()
+
+    def model_for(self, binary: str) -> Path:
+        """The profile model of ``binary`` (its resolved path): the directory ``add_ca_to_profile`` made once, with the NSS database that trusts the CA. A model with no ``cert9.db`` is a
+        ``RuntimeError`` with the evidence the xpcshell gave; those lines are printed once per binary."""
+        import _lab_pki
+
+        key = str(Path(binary).resolve())
+        with self._lock:
+            if key not in self._models:
+                model, work = (self.directory / ("%s-%d" % (kind, len(self._models))) for kind in ("model", "work"))
+                evidence = _lab_pki.add_ca_to_profile(key, model, self.ca.ca_b64, work)
+                if not (model / "cert9.db").is_file():
+                    raise RuntimeError("the engine's xpcshell wrote no cert9.db in the model profile of %s:\n  %s" % (key, "\n  ".join(evidence)))
+                print("the lab CA is in the profile model of %s:\n  %s" % (Path(key).name, "\n  ".join(evidence)))
+                sys.stdout.flush()
+                self._models[key] = model
+            return self._models[key]
+
+
+_LAB_TRUST: Optional[LabTrust] = None
+_LAB_TRUST_LOCK = threading.Lock()
+
+
+def lab_trust() -> LabTrust:
+    """The one :class:`LabTrust` of this process, made when it is first needed."""
+    global _LAB_TRUST
+    with _LAB_TRUST_LOCK:
+        if _LAB_TRUST is None:
+            _LAB_TRUST = LabTrust()
+        return _LAB_TRUST
+
+
 class Lab:
     """Everything the lab is, for ONE launch of the browser: the fake DoH, the gateway, the witness, the servers that write down what they are sent, and the
-    recorder that says which stage of the run each thing belongs to. ``journey`` adds the P4 site behind its tees, ``wire`` the HTTPS and HTTP/3 servers."""
+    recorder that says which stage of the run each thing belongs to. ``journey`` adds the P4 site behind its tees, ``wire`` the HTTPS and HTTP/3 servers.
+
+    The DoH serves the leaf of ``lab_trust()`` and answers the questions of the connectivity check (``CONNECTIVITY_ANSWERS``) as a real network does. ``trusted_profiles`` are the profiles
+    of the launches that got the CA (``launch``)."""
 
     def __init__(self, *, journey: bool = False, wire: bool = False, host: Optional[str] = None, attribute_in: Tuple[str, ...] = ("launch",)) -> None:
         from _doh_servers import FakeDoh
@@ -1428,7 +1589,11 @@ class Lab:
             zone.update({JOURNEY_A: "127.0.0.1", JOURNEY_O: "127.0.0.1"})
         if wire:
             zone.update({H1_NAME: self.host, H2_NAME: self.host, H3_NAME: self.host})
+        doh_leaf = lab_trust().doh_leaf
         self.doh = FakeDoh(zone)
+        self.doh.use_certificate(*doh_leaf)
+        self.doh.records.update(CONNECTIVITY_ANSWERS)
+        self.trusted_profiles: List[Path] = []
         self._closers.append(self.doh.close)
         self.rec.attach("doh", self.doh.queries)
         self.rec.attach("doh_connections", self.doh.question_connections)
@@ -1524,17 +1689,116 @@ def guarded(fn: Callable[[], Any]) -> Any:
         return {"error": _first_line(exc)}
 
 
+def asked_by_the_check(name: str, qtype: int) -> bool:
+    """True of the DoH questions of the connectivity check of the engine (``CONNECTIVITY_QUESTIONS``: those (name, type) pairs and no other), which are the lab's and not the page's."""
+    return (name, qtype) in CONNECTIVITY_QUESTIONS
+
+
+#: The HTTPS question of the origin of a name of the lab: ``_<port>._https.<name>`` (the port of the lab in it is a number, FakeDoh lowercases the names).
+HTTPS_ORIGIN = re.compile(r"^_\d+\._https\.(.+)$")
+
+
+class Roads:
+    """The roads of the DoH questions of ONE launch (THE BROWSER'S OWN ROAD in the docstring of this file), told from every question of it: ``page`` is the roads that carried at least one
+    question for a name of the lab, ``check`` the roads that carried a pair of ``CONNECTIVITY_QUESTIONS``. A road is the browser's when no page asked on it AND the lab does not know that another
+    process opened it (``opener``: the gateway's ``opener_of_connection``, which says who opened a connection in the stages it looked at: ``core``, ``other:<name>`` and ``unknown`` are not the
+    browser's, ``browser:<kind>`` is, and None, a stage it did not look at, counts as before); a question with no road (``None``) is nobody's and stays counted."""
+
+    def __init__(self, questions: List[Tuple[str, int, Optional[int]]], zone: Any, opener: Optional[Callable[[Optional[int]], Optional[str]]] = None) -> None:
+        self.opener = opener or (lambda connection: None)
+        self.zone = frozenset(zone)
+        self.page = frozenset(c for name, _qtype, c in questions if c is not None and self.is_lab_name(name))
+        self.check = frozenset(c for name, qtype, c in questions if c is not None and asked_by_the_check(name, qtype))
+
+    def is_lab_name(self, name: str) -> bool:
+        """True of a key of the zone of the lab's DoH, and of ``_<digits>._https.<key>``."""
+        origin = HTTPS_ORIGIN.match(name)
+        return name in self.zone or (origin is not None and origin.group(1) in self.zone)
+
+    def of_the_browser(self, connection: Optional[int]) -> bool:
+        """True of a question that travelled on the browser's road: it has a road, no page asked on it, and no other process is known to have opened it."""
+        if connection is None or connection in self.page:
+            return False
+        opener = self.opener(connection)
+        return opener is None or opener.startswith("browser:")
+
+    def of_the_check(self, name: str, qtype: int, connection: Optional[int]) -> bool:
+        """True of a question of the connectivity check: its pair is the check's and it travelled on the browser's road."""
+        return asked_by_the_check(name, qtype) and self.of_the_browser(connection)
+
+    def page_on_the_browser_road(self) -> frozenset:
+        """The roads that carried a pair of the check and a name of the lab: a page asked on the road of the check."""
+        return self.page & self.check
+
+
+def launch_questions(lab: Lab) -> List[Tuple[Any, Optional[int]]]:
+    """Every DoH question of the whole launch with the road that carried it: ``(question, connection)``, in the order they arrived. ``question_connections`` grows with ``queries`` under the
+    lock of the DoH, so the road of a question is read at the position the question has in ``lab.doh.queries``; a question that has no entry there has no road."""
+    queries = list(lab.doh.queries)
+    connections = list(getattr(lab.doh, "question_connections", []))
+    return [(q, connections[i][2] if i < len(connections) else None) for i, q in enumerate(queries)]
+
+
+def roads_of(lab: Lab) -> Roads:
+    """The roads of the whole launch, from ``lab.doh.question_connections``, the zone ``lab.doh.names`` and the openers the gateway found: ONE classification, used by every summary of the launch."""
+    gateway = getattr(lab, "gateway", None)
+    return Roads(list(getattr(lab.doh, "question_connections", [])), getattr(lab.doh, "names", {}), gateway.opener_of_connection if gateway is not None else None)
+
+
+def stage_questions(lab: Lab, phase: str) -> List[Tuple[Any, Optional[int]]]:
+    """The DoH questions of a stage and the stages under it, each with the road that carried it. The stage is cut from ``queries`` alone; the road is read from the GLOBAL position of the question in
+    ``lab.doh.queries`` (by identity), never by cutting ``question_connections`` with the same marks: a change of stage that falls between the two appends of the DoH would put every later road of the
+    stage one position off. A question outside the lists has no road and stays counted."""
+    position = {id(q): i for i, q in enumerate(list(lab.doh.queries))}
+    connections = list(getattr(lab.doh, "question_connections", []))
+    out: List[Tuple[Any, Optional[int]]] = []
+    for q in lab.rec.slice("doh", phase):
+        i = position.get(id(q))
+        out.append((q, connections[i][2] if i is not None and i < len(connections) else None))
+    return out
+
+
+def counted_questions(lab: Lab, phase: str) -> List[Tuple[Any, Optional[int]]]:
+    """The questions of a stage that are counted in it: all but those of the browser's road."""
+    roads = roads_of(lab)
+    return [(q, c) for q, c in stage_questions(lab, phase) if not roads.of_the_browser(c)]
+
+
+def connectivity_summary(lab: Lab) -> List[List[Any]]:
+    """The questions of the connectivity check the lab's DoH saw in the whole launch on the browser's roads, as the sorted, distinct [name, type] pairs: the check is the engine's own traffic, so it is compared
+    as a set per launch (``lab/connectivity``, ``idle/<c>/connectivity``) and is not counted in the stage where it happened to land. A pair of the check on the road of a page is that page's and stays counted."""
+    roads = roads_of(lab)
+    return [[name, qtype] for name, qtype in sorted({(q.name, q.qtype) for q, c in launch_questions(lab) if roads.of_the_check(q.name, q.qtype, c)})]
+
+
+#: What each seed of this run saw of the DoH on the browser's own road, outside the leaves that are compared (``transcript["evidence"]["browser_dns"]``): ``{<seed>: {"lab": [...], "idle": {"c1": [...], "c2": [...]}}}``.
+#: Recorded, never judged (THE BROWSER'S OWN ROAD in the docstring of this file).
+BROWSER_DNS: Dict[str, Any] = {}
+
+
+def road_report(lab: Lab) -> Dict[str, Any]:
+    """What the roads of the WHOLE launch say, for the end of a launch: ``browser_dns``, the distinct [name, type] pairs (sorted, the pairs of the check left out) of the browser's roads, which are
+    recorded and not compared; ``page_on_browser_road``, the questions for names of the lab on a road that also carried a pair of the check (a page asked on the browser's road), which must be empty."""
+    roads = roads_of(lab)
+    questions = launch_questions(lab)
+    both = roads.page_on_the_browser_road()
+    browser = {(lab.norm.text(q.name), q.qtype) for q, c in questions if roads.of_the_browser(c) and not asked_by_the_check(q.name, q.qtype)}
+    page = {(lab.norm.text(q.name), q.qtype) for q, c in questions if c in both and roads.is_lab_name(q.name)}
+    return {"browser_dns": [list(pair) for pair in sorted(browser)], "page_on_browser_road": [list(pair) for pair in sorted(page)]}
+
+
 def phase_data(lab: Lab, phase: str, skip_connects: Callable[[str], bool] = lambda target: False,
                skip_udp: Callable[[Dict[str, Any]], bool] = lambda event: False) -> Dict[str, Any]:
     """What the lab saw in a stage and the stages under it: the CONNECTs, the DoH questions, the datagrams, the HTTP requests of the tees. Where the lab looked who opened an entry
-    (``Lab(attribute_in=...)``), each summary says so: ``openers``. ``skip_connects`` leaves out the CONNECTs it is true of, ``skip_udp`` the datagrams (events) it is true of."""
-    queries = [(q.name, q.qtype, q.via) for q in lab.rec.slice("doh", phase)]
+    (``Lab(attribute_in=...)``), each summary says so: ``openers``. ``skip_connects`` leaves out the CONNECTs it is true of, ``skip_udp`` the datagrams (events) it is true of. The DoH questions of the browser's
+    own road (the connectivity check among them: ``connectivity_summary``) are left out of ``dns``, and the openers stay aligned with the questions that remain."""
+    counted = counted_questions(lab, phase)
+    queries = [(q.name, q.qtype, q.via) for q, _c in counted]
     gateway = getattr(lab, "gateway", None)
     attributing = bool(gateway is not None and gateway.attribute_in)
-    asked_on = [c[2] for c in lab.rec.slice("doh_connections", phase)] if attributing else []
     connects = [e for e in lab.rec.of(phase, "connect") if not skip_connects(e["target"])]
     return {"connects": connect_summary([e["target"] for e in connects], lab.norm, [e.get("opener") for e in connects]),
-            "dns": dns_summary(queries, [gateway.opener_of_connection(i) for i in asked_on] if attributing else None, lab.norm),
+            "dns": dns_summary(queries, [gateway.opener_of_connection(c) for _q, c in counted] if attributing else None, lab.norm),
             "udp": udp_summary([e for e in lab.rec.of(phase, "udp") if not skip_udp(e)], lab.norm), "requests": request_summary(lab.rec.of(phase, "http"), lab.norm)}
 
 
@@ -1560,8 +1824,8 @@ def step_data(lab: Lab, phase: str) -> Dict[str, Any]:
 def journey_data(lab: Lab) -> Dict[str, Any]:
     """The CONNECTs and the DNS questions of the whole journey (every stage ``journey.*``): the destinations in the order they were first reached and the names in the order they
     were first asked, which the engine orders (a name is resolved before its first connection), and how many connections each destination got (a count is the pool's, see
-    ci/ab-network-volatile.json)."""
-    queries = [(q.name, q.qtype, q.via) for q in lab.rec.slice("doh", "journey")]
+    ci/ab-network-volatile.json). The questions of the browser's own road are not among the names (``connectivity_summary``, ``road_report``)."""
+    queries = [(q.name, q.qtype, q.via) for q, _c in counted_questions(lab, "journey")]
     # The CONNECTs of the launch stage too: the connection to the DoH that the engine opens at start-up lands before the journey or in its first step (A/A run 44960767715,
     # Windows: one CONNECT in the launch stage of one run and none in the other).
     targets = [e["target"] for e in lab.rec.of("launch", "connect") + lab.rec.of("journey", "connect")]
@@ -1707,8 +1971,9 @@ def fold_wire(summary: Dict[str, Any], transport_race: bool = False) -> Dict[str
 
 
 class Trusting:
-    """A browser whose every new context accepts the certificate of the lab's DoH (``ignore_https_errors``): the lookups of a context carry its user context, and a lookup
-    of a context without the exception cannot reach the fake DoH (tests/test_doh_through_the_proxy_e2e.py says why). The journey makes its contexts with ``new_context()``."""
+    """A browser whose every new context accepts the certificates of the lab's own HTTPS servers (``ignore_https_errors``), which are self-signed. The certificate of the lab's DoH is not
+    one of those: the lab CA signs it and the profile of the launch trusts that CA (``launch``), so the lookups of the parent process and of every context reach the DoH with or without the
+    exception (THE CONNECTIVITY CHECK in the docstring of this file). The journey makes its contexts with ``new_context()``."""
 
     def __init__(self, browser: Any) -> None:
         self._browser = browser
@@ -1720,17 +1985,66 @@ class Trusting:
         return getattr(self._browser, name)
 
 
+class TrustedSession:
+    """The session of a launch, which says at its entry whether the lab CA reached the profile: the writer of the wrapper (``write_user_js``) is called once per launch, and a session that
+    never called it has a profile that does not trust the DoH, which is a failure of the lab and not a finding about the engine. Everything else is the session's."""
+
+    def __init__(self, session: Any, lab: Lab) -> None:
+        self._session = session
+        self._lab = lab
+
+    def __enter__(self) -> Any:
+        entered = self._session.__enter__()
+        if not self._lab.trusted_profiles:
+            self._session.__exit__(None, None, None)
+            raise RuntimeError("the launch wrote no profile through write_user_js of the wrapper: the lab CA is not in its profile, and the engine would not trust the DoH of the lab")
+        return entered
+
+    def __exit__(self, *exc: Any) -> Any:
+        return self._session.__exit__(*exc)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._session, name)
+
+
 def launch(binary: str, seed: int, lab: Lab, patch: Any) -> Any:
     """The browser of a launch behind the gateway of ``lab``, as the realness suite launches it (the exit is declared, nothing asks the internet). The caller names the launch
-    for the probe that sees how its parent ends (``crash.mark``: ``main``, ``idle-c1``, ``exit-pings``)."""
+    for the probe that sees how its parent ends (``crash.mark``: ``main``, ``idle-c1``, ``exit-pings``).
+
+    The profile trusts the lab CA before the engine starts: the wrapper writes it in ``write_user_js`` (``invisible_playwright._juggler.server``, once per launch, with the engine's binary), and
+    the one this launch puts in its place calls the wrapper's own and then copies ``cert9.db`` (and ``key4.db``, when the model has it; never ``pkcs11.txt``) from the profile model of the
+    binary (``LabTrust.model_for``). The profile is in ``lab.trusted_profiles``; the session that never writes one is a ``RuntimeError`` at its entry (``TrustedSession``). Nothing of the
+    engine, the core or the wrapper is changed: the launch is the same, and the profile is the one a person who installed a root would have."""
     from invisible_core import _geo
+    from invisible_playwright._juggler import server
+    from _lab_pki import TRUST_DATABASE_FILES
     from _lab_egress import LAB_EGRESS_IP
     from _session_end import EndingPlaywright
     from _udp_line import egress_by_proxy, measure_servers
 
+    model = lab_trust().model_for(binary)
+    # The wrapper's own writer, never the one an earlier launch of this run put in its place (that one carries ``_lab_original``).
+    real = getattr(server.write_user_js, "_lab_original", server.write_user_js)
+
+    def write_user_js(profile: Any, prefs: Dict[str, Any], **options: Any) -> Any:
+        written = real(profile, prefs, **options)
+        for name in TRUST_DATABASE_FILES:
+            if (model / name).is_file():
+                shutil.copyfile(model / name, Path(profile) / name)
+            elif name == "cert9.db":
+                raise RuntimeError("the profile model %s has no cert9.db" % model)
+        lab.trusted_profiles.append(Path(profile))
+        return written
+
+    write_user_js._lab_original = real  # type: ignore[attr-defined]
+    patch.setattr(server, "write_user_js", write_user_js)
     patch.setattr(_geo, "_http_get", egress_by_proxy(lab.gateway, direct=LAB_EGRESS_IP))
-    return EndingPlaywright(seed=seed, headless=True, binary_path=binary, proxy=lab.gateway.proxy, udp_stun_servers=measure_servers(lab.gateway),
-                            extra_prefs=lab_prefs())
+    session = EndingPlaywright(seed=seed, headless=True, binary_path=binary, proxy=lab.gateway.proxy, udp_stun_servers=measure_servers(lab.gateway), extra_prefs=lab_prefs())
+    if getattr(session, "_profile_dir", None) is not None:
+        session.__exit__(None, None, None)
+        raise RuntimeError("the session has a profile folder of its own (launch_persistent_context, src/invisible_playwright/launcher.py): its pages would run in the default context, which is the browser's own "
+                           "road of the DoH (THE BROWSER'S OWN ROAD in the docstring of this file), and the oracle would count the services of the browser as the page's. Launch without profile_dir")
+    return TrustedSession(session, lab)
 
 
 # --- the phases of the main launch -----------------------------------------------------------------------------------------------
@@ -1990,7 +2304,10 @@ def run_main(binary: str, seed: int, patch: Any) -> Dict[str, Any]:
             if trap is not None:
                 trap.__exit__(None, None, None)
         out["lab"] = {"direct": direct_report(lab, watcher, trap), "resolver_trap_ran": trap is not None,
-                      "launch": lab.norm.walk(launch_data(lab))}
+                      "launch": lab.norm.walk(launch_data(lab)), "connectivity": connectivity_summary(lab)}
+        roads = road_report(lab)
+        out["lab"]["page_on_browser_road"] = roads["page_on_browser_road"]
+        BROWSER_DNS.setdefault(str(seed), {})["lab"] = roads["browser_dns"]
         EVIDENCE[str(seed)] = guarded(lambda: wire_evidence(lab))
     return out
 
@@ -2043,11 +2360,12 @@ def sentinel_questions(lab: Lab) -> frozenset:
 
 def sentinel_signature(lab: Lab) -> Dict[str, Any]:
     """What the lab has seen that is not the sentinel: the destinations, the names, the datagram targets. Left out as the sentinel's: the CONNECTs to the page server (role ``page``)
-    and the DoH questions of ``sentinel_questions``; everything else the lab saw is counted."""
+    and the DoH questions of ``sentinel_questions``; left out as the lab's: the questions of the browser's own road (``connectivity_summary``, ``road_report``); everything else the lab saw is counted."""
     sentinel = lambda t: lab.norm.text(t).endswith(":page")  # noqa: E731
     own = sentinel_questions(lab)
+    roads = roads_of(lab)
     return {"connects": sorted({lab.norm.text(e["target"]) for e in lab.rec.events if e["kind"] == "connect" and not sentinel(e["target"])}),
-            "dns": sorted({q.name for q in lab.doh.queries if q.name not in own}),
+            "dns": sorted({q.name for q, c in launch_questions(lab) if q.name not in own and not roads.of_the_browser(c)}),
             "udp": sorted({lab.norm.text(e["target"]) for e in lab.rec.events if e["kind"] == "udp"})}
 
 
@@ -2077,7 +2395,9 @@ def run_idle(binary: str, seed: int, condition: str, patch: Any) -> Dict[str, An
                         break
                     previous = now
             save_datareporting(session, seed, "idle-" + condition)
-        out.update(destinations=lab.norm.walk(sentinel_signature(lab)))
+        roads = road_report(lab)
+        out.update(destinations=lab.norm.walk(sentinel_signature(lab)), connectivity=connectivity_summary(lab), page_on_browser_road=roads["page_on_browser_road"])
+        BROWSER_DNS.setdefault(str(seed), {}).setdefault("idle", {})[condition] = roads["browser_dns"]
         if condition == "c2":
             out.update(rounds=rounds, converged=converged)
     return out
@@ -2218,6 +2538,7 @@ def run(binary: str, label: str, seeds: Tuple[int, ...], out: Path) -> int:
         _lab_egress.install(patch, work)
         transcript: Dict[str, Any] = {"format": FORMAT, "label": label, "platform": sys.platform, "seeds": {}}
         EVIDENCE.clear()
+        BROWSER_DNS.clear()
         global RUN_LABEL
         RUN_LABEL = label
         for index, seed in enumerate(seeds):
@@ -2225,7 +2546,7 @@ def run(binary: str, label: str, seeds: Tuple[int, ...], out: Path) -> int:
             sys.stdout.flush()
             transcript["seeds"][str(seed)] = walk_seed(binary, seed, index == 0, patch)
         crash.stop_probe()
-        transcript["evidence"] = {"format": EVIDENCE_FORMAT, "seeds": dict(EVIDENCE)}
+        transcript["evidence"] = {"format": EVIDENCE_FORMAT, "seeds": dict(EVIDENCE), "browser_dns": dict(BROWSER_DNS)}
         transcript["exits"] = probe.document()
         probe.write()
         for line in crash.exit_problems(probe.launches, label, windows=sys.platform == "win32"):

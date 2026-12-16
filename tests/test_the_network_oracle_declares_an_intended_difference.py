@@ -265,7 +265,7 @@ def test_the_a_b_of_the_files_applies_the_declaration_and_the_exit_code_follows(
 # The file.
 
 def test_the_shipped_file_loads_with_its_format_and_declares_the_https_record_alone():
-    assert [e["id"] for e in ab.load_declared()] == ["the-https-record-is-asked-as-retail-asks-it"]
+    assert [e["id"] for e in ab.load_declared()] == ["the-https-record-is-asked-as-retail-asks-it", "the-channel-asks-the-https-record-of-its-origin-as-retail-asks-it"]
     assert json.loads((ROOT / "ci" / "ab-network-expected.json").read_text(encoding="utf-8"))["format"] == "ab-network-expected/1"
 
 

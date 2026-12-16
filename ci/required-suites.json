@@ -108,7 +108,8 @@
    "tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py",
    "tests/test_connections_are_split_by_top_level_site_behind_a_proxy_e2e.py",
    "tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py",
-   "tests/test_a_refused_first_doh_connect_is_retried_e2e.py"
+   "tests/test_a_refused_first_doh_connect_is_retried_e2e.py",
+   "tests/test_the_channel_asks_the_https_record_of_its_origin_as_retail_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": [
@@ -447,7 +448,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 5620,
+  "min_tests": 5651,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -692,6 +693,7 @@
    "tests/test_the_json_files_are_in_english.py",
    "tests/test_the_keyboard_follows_the_session_language.py",
    "tests/test_the_lab_ca_and_its_ocsp_leaf.py",
+   "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py",
    "tests/test_the_lab_egress_answers_the_echoes_of_the_published_core.py",
    "tests/test_the_lab_gateway_carries_an_ipv6_exit.py",
    "tests/test_the_lab_places_the_redirecting_add_on.py",
@@ -704,6 +706,8 @@
    "tests/test_the_names_of_a_permission_are_the_engines.py",
    "tests/test_the_network_declaration_reaches_the_engine.py",
    "tests/test_the_network_oracle_declares_an_intended_difference.py",
+   "tests/test_the_oracle_counts_the_browser_s_own_road_apart.py",
+   "tests/test_the_oracle_lab_answers_the_connectivity_check_as_a_real_network.py",
    "tests/test_the_os_cursor_is_parked_outside_the_window.py",
    "tests/test_the_p2_open_requests_history.py",
    "tests/test_the_page_bytes_reference_compares_decoded_pixels.py",
@@ -794,7 +798,7 @@
   "os": [
    "windows"
   ],
-  "min_tests": 5632,
+  "min_tests": 5663,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -1041,6 +1045,7 @@
    "tests/test_the_json_files_are_in_english.py",
    "tests/test_the_keyboard_follows_the_session_language.py",
    "tests/test_the_lab_ca_and_its_ocsp_leaf.py",
+   "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py",
    "tests/test_the_lab_egress_answers_the_echoes_of_the_published_core.py",
    "tests/test_the_lab_gateway_carries_an_ipv6_exit.py",
    "tests/test_the_lab_places_the_redirecting_add_on.py",
@@ -1053,6 +1058,8 @@
    "tests/test_the_names_of_a_permission_are_the_engines.py",
    "tests/test_the_network_declaration_reaches_the_engine.py",
    "tests/test_the_network_oracle_declares_an_intended_difference.py",
+   "tests/test_the_oracle_counts_the_browser_s_own_road_apart.py",
+   "tests/test_the_oracle_lab_answers_the_connectivity_check_as_a_real_network.py",
    "tests/test_the_os_cursor_is_parked_outside_the_window.py",
    "tests/test_the_p2_open_requests_history.py",
    "tests/test_the_page_bytes_reference_compares_decoded_pixels.py",

@@ -33,6 +33,8 @@ from _servers import LocalServer
 #: ``security.pki.crlite_mode`` 0 takes CRLite out of the answer (the lab's issuer is in no filter anyway); ``security.OCSP.enabled`` 1 asks;
 #: ``require`` false makes a missing answer a soft failure, so the page still loads and the test reads the road, not the page.
 OCSP_PREFS = {"security.OCSP.enabled": 1, "security.OCSP.require": False, "security.pki.crlite_mode": 0}
+#: The files of the NSS database of a profile (the roots a user trusts and the keys beside them) that are copied from a model; ``pkcs11.txt`` is not, because it names the directory it was made in.
+TRUST_DATABASE_FILES = ("cert9.db", "key4.db")
 
 XPCSHELL_JS = r"""
 "use strict";
