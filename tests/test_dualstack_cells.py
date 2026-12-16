@@ -820,10 +820,12 @@ def test_the_retail_session_given_a_trust_model_has_its_files_in_the_profile_bef
 
         def call(self, command: str, params: Dict[str, Any]) -> Dict[str, Any]:
             seen["calls"].append((command, params.get("script")))
-            if params.get("script") == cells.PROFILE_PROBE_JS:      # the control of the profile: the browser that has the prefs of its user.js and the defaults of a user's Firefox
+            if params.get("script") == cells.PROFILE_PROBE_JS:      # the control of the profile: the browser that has the prefs of its user.js and the defaults of a user's Firefox (a platform that keeps no setting per installation)
+                assert command == "WebDriver:ExecuteAsyncScript", "the probe is asynchronous: it reads the settings of the installation with a promise"
                 names = params["args"][0]
                 live = dict(cells.LAB_RETAIL_DEFAULTS, **seen["user_js"])
-                return {"value": json.dumps({"applied": False, "values": {n: live.get(n) for n in names}, "user": {n: n in seen["user_js"] for n in names}})}
+                return {"value": json.dumps({"applied": False, "values": {n: live.get(n) for n in names}, "user": {n: n in seen["user_js"] for n in names},
+                                             "installation": {"supported": False, "values": {}, "in_file": {}}})}
             return {"value": "{}"}
 
     class Session(cells.CellRetailSession):
@@ -1336,6 +1338,49 @@ def _report(prefs: Dict[str, Any], **changes: Any) -> Dict[str, Any]:
 def test_a_profile_that_is_the_one_it_was_given_has_no_problem():
     prefs = cells.lab_retail_prefs(1.0)
     assert cells.retail_profile_problems(_report(prefs), prefs) == []
+
+
+def _windows(report: Dict[str, Any], prefs: Dict[str, Any], **installed: Any) -> Dict[str, Any]:
+    """The report of a Windows browser: the settings of ``UpdateUtils.PER_INSTALLATION_PREFS`` are the installation's, kept in its file; Firefox migrated the user pref into the file and cleared it
+    (UpdateUtils.sys.mjs:686-694), so the pref reads None and is not on the user branch. ``installed``: the value of the installation of each name that is in ``prefs``."""
+    for name in installed:
+        report["values"][name] = None
+        report["user"][name] = False
+    report["installation"] = {"supported": True, "values": dict(installed), "in_file": {name: True for name in installed}}
+    return report
+
+
+def test_the_update_setting_that_windows_keeps_per_installation_is_read_from_the_installation():
+    prefs = cells.lab_retail_prefs(1.0)
+    assert prefs["app.update.auto"] is False
+    report = _windows(_report(prefs), prefs, **{"app.update.auto": False})
+    assert report["values"]["app.update.auto"] is None and not report["user"]["app.update.auto"]
+    assert cells.retail_profile_problems(report, prefs) == [], "the value is the one the installation holds, False, as user.js gave it"
+
+
+def test_the_value_of_the_installation_must_still_be_the_one_of_the_profile_and_come_from_its_file():
+    prefs = cells.lab_retail_prefs(1.0)
+    default_only = _windows(_report(prefs), prefs, **{"app.update.auto": True})      # the default of the setting (true), not the False of user.js
+    default_only["installation"]["in_file"]["app.update.auto"] = False
+    found = cells.retail_profile_problems(default_only, prefs)
+    assert len(found) == 1 and "app.update.auto is True on the installation" in found[0] and "file of the installation: False" in found[0], found
+    wrong = _windows(_report(prefs), prefs, **{"app.update.auto": True})      # a value of the file that is not the one of the profile
+    found = cells.retail_profile_problems(wrong, prefs)
+    assert len(found) == 1 and "app.update.auto is True on the installation" in found[0], found
+    not_in_file = _windows(_report(prefs), prefs, **{"app.update.auto": False})      # the right value, but only by default: not kept by the file
+    not_in_file["installation"]["in_file"]["app.update.auto"] = False
+    assert len(cells.retail_profile_problems(not_in_file, prefs)) == 1
+
+
+def test_where_the_platform_keeps_no_setting_per_installation_the_update_pref_is_read_as_a_pref():
+    prefs = cells.lab_retail_prefs(1.0)
+    linux = _report(prefs, installation={"supported": False, "values": {"app.update.auto": False}, "in_file": {"app.update.auto": True}})
+    assert cells.retail_profile_problems(linux, prefs) == []
+    gone = _report(prefs, installation={"supported": False, "values": {"app.update.auto": False}, "in_file": {"app.update.auto": True}})
+    gone["values"]["app.update.auto"] = None
+    gone["user"]["app.update.auto"] = False
+    found = cells.retail_profile_problems(gone, prefs)
+    assert len(found) == 1 and "app.update.auto is None (user branch: False)" in found[0], found
 
 
 def test_a_browser_on_which_marionette_applied_its_recommended_prefs_is_a_problem():

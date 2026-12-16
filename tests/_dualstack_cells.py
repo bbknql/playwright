@@ -138,16 +138,35 @@ LAB_RETAIL_DIFFERENCES = {
 #: captive portal service true for the desktop browser (browser/app/profile/firefox.js:1492). The connectivity check decides whether a channel asks the HTTPS record of its origin (netwerk/protocol/http/nsHttpChannel.cpp:1062-1069).
 #: The profile of the lab reads them from the running browser: a browser on which the recommended prefs were applied has both false.
 LAB_RETAIL_DEFAULTS = {"network.captive-portal-service.enabled": True, "network.connectivity-service.enabled": True}
-#: Chrome script of the control of the profile (``arguments[0]``: the names to read): for each name its value on the branch the browser reads (None where the pref does not exist) and whether the user branch holds it, and
-#: whether Marionette applied its recommended prefs (the pref it sets for that, RecommendedPreferences.sys.mjs:395).
+#: Chrome script of the control of the profile (asynchronous: ``arguments[0]`` is the list of names to read, the last argument is the callback of ``WebDriver:ExecuteAsyncScript``): for each name its value on the branch the
+#: browser reads (None where the pref does not exist) and whether the user branch holds it, whether Marionette applied its recommended prefs (the pref it sets for that, RecommendedPreferences.sys.mjs:395), and the
+#: ``installation`` of the browser: where Firefox keeps a setting per installation (Windows) the value is NOT a pref, so the probe reads each of ``UpdateUtils.PER_INSTALLATION_PREFS`` the way Firefox reads it
+#: (``readUpdateConfigSetting``) and whether the file of the installation (``getConfigFilePath``) holds the key; ``supported`` is ``UpdateUtils.PER_INSTALLATION_PREFS_SUPPORTED``.
 PROFILE_PROBE_JS = """
-const prefs = Services.prefs, out = {values: {}, user: {}, applied: prefs.getBoolPref("remote.prefs.recommended.applied", false)};
-for (const name of arguments[0]) {
-  const type = prefs.getPrefType(name);
-  out.values[name] = type == prefs.PREF_STRING ? prefs.getStringPref(name) : type == prefs.PREF_INT ? prefs.getIntPref(name) : type == prefs.PREF_BOOL ? prefs.getBoolPref(name) : null;
-  out.user[name] = prefs.prefHasUserValue(name);
-}
-return JSON.stringify(out);
+const done = arguments[arguments.length - 1];
+(async () => {
+  const prefs = Services.prefs, out = {values: {}, user: {}, applied: prefs.getBoolPref("remote.prefs.recommended.applied", false)};
+  for (const name of arguments[0]) {
+    const type = prefs.getPrefType(name);
+    out.values[name] = type == prefs.PREF_STRING ? prefs.getStringPref(name) : type == prefs.PREF_INT ? prefs.getIntPref(name) : type == prefs.PREF_BOOL ? prefs.getBoolPref(name) : null;
+    out.user[name] = prefs.prefHasUserValue(name);
+  }
+  const {UpdateUtils} = ChromeUtils.importESModule("resource://gre/modules/UpdateUtils.sys.mjs");
+  out.installation = {supported: !!UpdateUtils.PER_INSTALLATION_PREFS_SUPPORTED, values: {}, in_file: {}};
+  for (const name of Object.keys(UpdateUtils.PER_INSTALLATION_PREFS)) {
+    out.installation.values[name] = await UpdateUtils.readUpdateConfigSetting(name);
+  }
+  let config = {};
+  try {
+    config = await IOUtils.readJSON(UpdateUtils.getConfigFilePath());
+  } catch (failure) {
+    config = {};
+  }
+  for (const name of Object.keys(out.installation.values)) {
+    out.installation.in_file[name] = config != null && typeof config == "object" && name in config;
+  }
+  return JSON.stringify(out);
+})().then(done, (failure) => done(JSON.stringify({error: String(failure)})));
 """
 
 
@@ -157,14 +176,26 @@ MARIONETTE_WRITES = ("marionette.port",)
 
 def retail_profile_problems(report: Dict[str, Any], prefs: Dict[str, Any]) -> List[str]:
     """What is wrong with the profile of the running retail browser (``report`` is what ``PROFILE_PROBE_JS`` read) against what its ``user.js`` was given (``prefs``) and ``LAB_RETAIL_DEFAULTS``: Marionette applied its
-    recommended prefs, a pref of ``user.js`` is not in effect on the user branch with its value, or a default of a user's Firefox is not the one it has."""
+    recommended prefs, a pref of ``user.js`` is not in effect on the user branch with its value, or a default of a user's Firefox is not the one it has.
+
+    ``app.update.auto`` (and the other settings of ``UpdateUtils.PER_INSTALLATION_PREFS``) is read as Firefox reads it. On Windows Firefox keeps it per installation, in the ``update-config.json`` of the update folder
+    (toolkit/modules/UpdateUtils.sys.mjs:14 ``PER_INSTALLATION_PREFS_PLATFORMS = ["win"]``; :176 ``getAppUpdateAutoEnabled`` is ``readUpdateConfigSetting``; :305 ``readUpdateConfigSetting`` reads the policy, then the
+    file on the platforms that keep it per installation and the pref on the others; :572-576 ``app.update.auto`` is migrated, default true; :686-694 ``onMigrationSuccessful`` clears the user pref; :856-880 ``readUpdateConfig``
+    migrates the user pref into the file at the first read; browser/app/profile/firefox.js:152-154 the pref has no default on Windows): the pref is then None and not on the user branch, and what the profile gave it is the value
+    of the installation, kept by the file. Where the report says the platform keeps the setting per installation (``installation.supported``), the value compared is the installation's and "kept" is "in the file of the
+    installation"; on any other platform, and for any other name, it is the pref and the user branch as before."""
     found: List[str] = []
+    installation = report.get("installation") or {}
+    per_installation = (installation.get("values") or {}) if installation.get("supported") else {}
     if report.get("applied"):
         found.append("Marionette applied its recommended prefs (remote.prefs.recommended.applied is true): the browser is not the one a user runs")
     for name, value in sorted(prefs.items()):
         if name in MARIONETTE_WRITES:      # Marionette writes the port it listens on into the pref (0 in ``user.js`` asks for a free one): only that the user branch holds it is read
             if not report["user"].get(name):
                 found.append("%s is not on the user branch" % name)
+        elif name in per_installation:      # the value of the installation, kept by its file: the user.js value migrated there and the user pref was cleared
+            if per_installation[name] != value or not (installation.get("in_file") or {}).get(name):
+                found.append("%s is %r on the installation (kept by the file of the installation: %s), not the %r of the profile" % (name, per_installation[name], bool((installation.get("in_file") or {}).get(name)), value))
         elif report["values"].get(name) != value or not report["user"].get(name):
             found.append("%s is %r (user branch: %s), not the %r of the profile" % (name, report["values"].get(name), report["user"].get(name), value))
     for name, value in sorted(LAB_RETAIL_DEFAULTS.items()):
@@ -695,7 +726,9 @@ class CellRetailSession(retail.RetailSession):
         """``retail_profile_problems`` of the running browser: its profile read from chrome, against what this session gave it."""
         prefs = self.profile_prefs()
         names = sorted(set(prefs) | set(LAB_RETAIL_DEFAULTS))
-        report = json.loads(self.call("chrome", "WebDriver:ExecuteScript", {"script": PROFILE_PROBE_JS, "args": [names]})["value"])
+        report = json.loads(self.call("chrome", "WebDriver:ExecuteAsyncScript", {"script": PROFILE_PROBE_JS, "args": [names]})["value"])
+        if report.get("error"):
+            raise RuntimeError("the control of the profile could not read the browser: %s" % report["error"])
         return retail_profile_problems(report, prefs)
 
     def trust_roots(self, bundle: str) -> None:
