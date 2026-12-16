@@ -974,7 +974,7 @@ PREFETCH = {"gap": 1.0, "dns": 61.0}
 NOWHERE = {"gap": 10.0, "dns": 20.0}        # gap + dns shorter than the delay: the held time is nowhere
 BEHIND = ("http", "https", "socks5")
 NOT_ADMITTED = ("retail", "retail_direct", "direct")
-SERIAL_TEXT = "the serialized times (declared difference, closes in 75)"
+SERIAL_TEXT = "the serialized times (declared difference, closes in 76)"
 
 
 def a_timed_visit(timing: dict) -> dict:
@@ -992,7 +992,7 @@ def test_a_visit_in_series_behind_a_proxy_of_the_session_is_the_declared_third_o
     report = dns_timing._report(made, kind)
     lines = [line.strip() for line in report.splitlines() if "the serialized times" in line]
     assert len(lines) == 1 and lines[0].startswith("visit 1:") and "ok, %s" % SERIAL_TEXT in lines[0] and "RED" not in lines[0], "only the visit that gives them says it: %s" % report
-    assert dns_timing.SERIAL_DIFFERENCE.startswith("known" + " " + "difference, closes in 75: behind a proxy of the session the lookup of the origin starts after the proxy of the request is resolved (for http and https when the transaction reaches the connection manager)")
+    assert dns_timing.SERIAL_DIFFERENCE.startswith("known" + " " + "difference, closes in 76: behind a proxy of the session the lookup of the origin starts in BeginConnect, after the proxy of the request is resolved (ResolveProxy, OnProxyAvailable), for http, https and socks5")
     assert dns_timing.SERIAL_KINDS == BEHIND
 
 
