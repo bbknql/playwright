@@ -17,6 +17,9 @@ closed"), because the client dropped the guid the reply names. The reply is driv
 in-process transport, the same over the JSON wire, and the served endpoint (`remote.RemoteEndpoint`). A reply that names
 only live objects, or a guid only the client holds (the `Playwright` object of the served `initialize`), goes unchanged.
 Both windows are opened by events (a gate, a hook on the command), never by a wait of fixed length.
+
+AN EVENT WHOSE PARAMS NAME AN OBJECT THAT IS GONE is not sent either: the `request` of a context that names a page (or a request
+under a page) disposed between the decision and the send. The client dropped that guid and throws on an event that names it.
 """
 from __future__ import annotations
 
@@ -417,3 +420,47 @@ def test_a_reply_that_names_a_live_object_or_one_only_the_client_holds_is_sent_a
         if got != expected:
             seen.append("the reply is %r, not %r" % (replies[0], expected))
     assert not seen, "a reply naming a live object (%s): %s" % (path, "; ".join(seen))
+
+
+# -- an event whose params name an object disposed between the decision and the send ---------------------------------------
+
+@pytest.mark.parametrize("names", ["page", "request"], ids=["named", "dropped-with-its-parent"])
+def test_an_event_that_names_an_object_disposed_before_it_is_sent_is_not_sent(wire, names):
+    """The `request` of a context on the real server names the request and the page it was made under. The page is disposed after the
+    params were taken and before the event is sent: the client holds neither guid any more (the request was dropped with its page,
+    with no `__dispose__` of its own), and it throws on an event that names one of them."""
+    server, recorder = wire
+    context = Holder(server, None, {})
+    page = Holder(server, context, {})
+    request = Leaf(server, page, {})
+    params = {"page": page.channel} if names == "page" else {"request": request.channel}   # taken with everything alive
+    page.dispose()
+    dispose_at = len(recorder.messages) - 1
+    assert recorder.messages[dispose_at]["method"] == "__dispose__"
+    assert recorder.messages[dispose_at]["guid"] == page.guid
+
+    context.emit("request", params)
+
+    seen = ["%s sent after the __dispose__ of the page" % ((m.get("guid"), m.get("method")),)
+            for m in recorder.messages[dispose_at + 1:]]
+    seen.extend(wire_problems(recorder.messages))
+    assert not seen, "an event naming %s of a disposed page: " % names + "; ".join(seen)
+
+
+def test_an_event_that_names_live_objects_is_sent_as_it_is(wire):
+    """The control: the same tree, a sibling page disposed before the send, and an event that names only live objects."""
+    server, recorder = wire
+    context = Holder(server, None, {})
+    page = Holder(server, context, {})
+    request = Leaf(server, page, {})
+    other = Holder(server, context, {})
+    other.dispose()
+    params = {"request": request.channel, "page": page.channel}
+
+    context.emit("request", params)
+
+    sent = [m for m in recorder.messages if m.get("method") == "request"]
+    assert len(sent) == 1, sent
+    assert sent[0]["guid"] == context.guid
+    assert sent[0]["params"] == params
+    assert wire_problems(recorder.messages) == []

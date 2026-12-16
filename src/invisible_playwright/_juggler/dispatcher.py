@@ -244,10 +244,14 @@ class Dispatcher:
         (Playwright's server ignores it too, outside its own tests).
 
         The check and the send are one step under the tree lock, the lock `dispose` holds for its flag and its `__dispose__`, so an
-        event is sent before the `__dispose__` of its object or of an ancestor, or not at all."""
+        event is sent before the `__dispose__` of its object or of an ancestor, or not at all.
+
+        An event whose params name an object that is gone is not sent either: the `request` of a context that names a page closed
+        between the decision and the send. The client dropped that guid and throws on an event that names it. It is the check of
+        `Server.answer`, in the same step under the tree lock: one place for every event."""
         server = self.server
         with server._tree_lock:
-            if self.disposed:
+            if self.disposed or server._names_a_gone_object(params):
                 return
             server.send_up({"guid": self.guid, "method": method,
                             "params": params or {}})
@@ -351,11 +355,11 @@ class Server:
         self.gc_limits = gc_limits_from_env()
         self.gc_min_age = GC_MIN_AGE_S
         self._lock = threading.Lock()
-        #: ⛔ THE LOCK OF THE GUID TREE. `announce` (the check of the parent, the registration, the `__create__`), `emit` (the check
-        #: and the event), `answer` (the check and the reply) and `dispose` / `dispose_many` (the flag, the `__dispose__`, the marking
-        #: of the subtree) hold it. Under it only leaf locks are taken (`self._lock`; a served browser's `RemoteEndpoint._lock` inside
-        #: `send_up`), and the transport's `emit_message` and a served client's `post_message` only queue; nothing under it waits for
-        #: another thread; `released()` runs after it.
+        #: ⛔ THE LOCK OF THE GUID TREE. `announce` (the check of the parent, the registration, the `__create__`), `emit` (the check of the
+        #: object and of every channel of its params, and the event), `answer` (the check and the reply) and `dispose` / `dispose_many`
+        #: (the flag, the `__dispose__`, the marking of the subtree) hold it. Under it only leaf locks are taken (`self._lock`; a
+        #: served browser's `RemoteEndpoint._lock` inside `send_up`), and the transport's `emit_message` and a served client's
+        #: `post_message` only queue; nothing under it waits for another thread; `released()` runs after it.
         self._tree_lock = threading.RLock()
         self._transport: Any = None
         #: Guid "" is the Root the client creates on its own side. Nothing is
@@ -592,7 +596,7 @@ class Server:
 
     def _names_a_gone_object(self, result: Any) -> bool:
         """Whether a channel (a dict whose only key is "guid", a str) anywhere inside `result` names an object that is gone. Walks with
-        a stack of its own: a result can be deep."""
+        a stack of its own: a result can be deep. It serves the result of a reply and the params of an event."""
         stack = [result]
         while stack:
             node = stack.pop()

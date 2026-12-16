@@ -23,6 +23,7 @@ import types
 
 import pytest
 
+from invisible_playwright._juggler.dispatcher import Server
 from invisible_playwright._juggler.server import PageDispatcher
 
 pytestmark = pytest.mark.unit
@@ -34,6 +35,12 @@ class _FakeServer:
         self._lock = threading.Lock()
         # the lock of the guid tree, which `Dispatcher.dispose` holds (`Server._tree_lock`)
         self._tree_lock = threading.RLock()
+        # the registry `Dispatcher.emit` consults for the channels of an event's params: empty here, so no guid is gone
+        # (`Server._names_a_gone_object`, the real check)
+        self._objects = {}
+        self._disposed = {}
+
+    _names_a_gone_object = Server._names_a_gone_object
 
     def send_up(self, message):
         with self._lock:
