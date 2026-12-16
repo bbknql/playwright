@@ -1804,10 +1804,8 @@ def test_the_class_b_of_the_75_behind_an_http_or_an_https_proxy_the_plain_precon
         assert declared["closes"] == "75: plain http preconnect behind an HTTP or an HTTPS proxy (class b)" and "until_engine" not in declared and "os" not in declared
         assert "plain" in declared["why"] and "proxy" in declared["why"] and "test_every_cell_reads_what_retail_reads_or_its_difference_is_declared" in declared["why"]
     assert {(c, s) for c, s in entries if c in PRECONNECT_CELLS and c not in ("preconnect-http-proxy", "preconnect-https-proxy", *CLASS_B)} == {
-        ("preconnect-socks4-proxy", "https_rr.pre ours=no retail=yes"), ("preconnect-socks5-proxy", "https_rr.pre ours=yes retail=no"),
-        ("preconnect-socks4-proxy", "preconnect.dns ours=A expected=A+AAAA"), ("preconnect-socks4-proxy-plain", "preconnect.dns ours=A expected=A+AAAA"),
-        ("preconnect-socks4-proxy-plain", "https_rr.pre ours=no retail=yes"), ("preconnect-socks5-proxy-plain", "https_rr.pre ours=yes retail=no")}, "of the others only the question for the HTTPS record, as for h3hint on the same roads, and the address types behind SOCKS4"
-    for pre, same in (("preconnect-socks4-proxy", "proxy-socks4-v4first"), ("preconnect-socks5-proxy", "proxy-socks5-both-v4first")):
+        ("preconnect-socks5-proxy", "https_rr.pre ours=yes retail=no"), ("preconnect-socks5-proxy-plain", "https_rr.pre ours=yes retail=no")}, "of the others only the question for the HTTPS record behind SOCKS5 on Windows, as for h3hint on the same road: behind SOCKS4 ours asks the HTTPS record and the address types as retail does, so nothing is declared there"
+    for pre, same in (("preconnect-socks5-proxy", "proxy-socks5-both-v4first"),):
         assert m.cell_by_id(pre).road == m.cell_by_id(same).road
         mine, theirs = ([e for e in m.read_known()["differences"] if e["cell"] == cell and e["signature"].startswith(column + " ")][0] for cell, column in ((pre, m.PRE_HTTPS_COLUMN), (same, "https_rr.h3hint")))
         assert (mine["signature"].split(" ", 1)[1], mine["closes"], mine.get("os")) == (theirs["signature"].split(" ", 1)[1], theirs["closes"], theirs.get("os"))
@@ -2350,14 +2348,11 @@ def test_the_exits_with_only_ipv6_declare_what_run_48654348789_read_and_name_the
         wanted = {"tcp.dual ours=error retail=ok/6/h2": bootstrap, "tcp.h3hint ours=error retail=ok/6": bootstrap, "tcp.v6only ours=error retail=ok/6/h2": bootstrap}
         wanted.update({"h3.%s ours=n/a retail=no-h3" % dest: bootstrap for dest in ("dual", "h3hint", "v6only")})
         assert declared[cell] == wanted, cell
-    alt_svc = "75: E5 (the HTTPS record behind SOCKS4)"
-    lookup = "75: the lookup of the engine is not limited to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp)"
-    assert declared["proxy-socks5-extra-v4"] == {"doh.types ours=A expected=A+AAAA": lookup}      # run 48726788097: the HTTPS record is asked behind every SOCKS5 road, so only the SOCKS4 cells keep the difference
+    assert "proxy-socks5-extra-v4" not in declared      # the lookup of the engine is not limited to IPv4 (the engine 75): the cell of an exit with only IPv4 asks A and AAAA, and nothing is declared there
     for cell, sigs in declared.items():
         for sig, closes in sigs.items():
             assert not (sig.startswith("tcp.h3hint") and re.search(r"/h\d", sig)), (cell, sig, "the protocol of the first visit to a destination with an HTTPS record is a reading, never in a signature")
-            if sig.startswith("https_rr."):
-                assert cell.startswith(("proxy-socks4-", "preconnect-socks4-")) and sig.split(" ", 1)[1] == "ours=no retail=yes" and closes == alt_svc, (cell, sig, "the HTTPS record ours never asks behind a SOCKS4 proxy; an HTTP or an HTTPS proxy is not judged on it")
+            assert not sig.startswith("https_rr."), (cell, sig, "the HTTPS record is asked behind every SOCKS road as retail asks it; where only one system differs (os) the entry is named for that system, and an HTTP or an HTTPS proxy is not judged on it")
     assert not [cell for cell, sigs in declared.items() if cell.startswith(("proxy-http-", "proxy-https-")) and any(sig.startswith("https_rr.") for sig in sigs)]
 
 
@@ -2391,38 +2386,30 @@ def test_a_socks_cell_expects_a_and_aaaa_of_each_name_whatever_the_exit_declares
     assert columns(1, ("A",)) == [DOH_ENTRY]
 
 
-def test_the_lookup_limited_to_ipv4_is_declared_in_the_cells_of_an_exit_with_only_ipv4_where_the_browser_resolves_and_nowhere_else():
+DOH_CELLS_OF_AN_EXIT_WITH_ONLY_IPV4 = ["proxy-socks4-v4", "proxy-socks4-v4first", "proxy-socks4-v6first", "proxy-socks5-both-v4", "proxy-socks5-extra-v4", "proxy-socks5-none-v4", "proxy-socks5-strict-v4", "proxy-socks5-v4-v4"]
+PRE_CELLS_OF_AN_EXIT_WITH_ONLY_IPV4 = ["preconnect-socks4-proxy", "preconnect-socks4-proxy-plain"]
+
+
+def test_the_lookup_limited_to_ipv4_is_declared_nowhere_since_the_engine_asks_a_and_aaaa_whatever_the_exit():
+    """The engine 75 does not limit the lookup of a context to IPv4 when its exit has no IPv6 (it asks A and AAAA, and refuses the IPv6 address when it connects): the entries that declared the A-only lookup in the
+    cells of an exit with only IPv4 are gone, and those cells are the ones that would still show it."""
     known = m.read_known()["differences"]
-    by_signature: Dict[str, List[Dict[str, Any]]] = {}
-    for e in known:
-        by_signature.setdefault(e["signature"], []).append(e)
-    doh_cells = ["proxy-socks4-v4", "proxy-socks4-v4first", "proxy-socks4-v6first", "proxy-socks5-both-v4", "proxy-socks5-extra-v4", "proxy-socks5-none-v4", "proxy-socks5-strict-v4", "proxy-socks5-v4-v4"]
-    pre_cells = ["preconnect-socks4-proxy", "preconnect-socks4-proxy-plain"]
-    assert sorted(e["cell"] for e in by_signature[DOH_ENTRY]) == doh_cells == socks_cells_of_an_exit_with_only_ipv4("doh")
-    assert sorted(e["cell"] for e in by_signature[PRE_DNS_ENTRY]) == pre_cells == socks_cells_of_an_exit_with_only_ipv4("preconnect")
-    for e in by_signature[DOH_ENTRY] + by_signature[PRE_DNS_ENTRY]:
-        assert e["closes"] == LOOKUP_CLOSES and e["until_engine"] == 75 and "os" not in e, e
-        assert not m.perimeter(m.cell_by_id(e["cell"]), "windows").runs, "these cells run on Linux only, where the exit has no IPv6 and no Windows retail stands against them: %s" % e["cell"]
-        for word in ("Our engine limits the lookup to IPv4 when the exit has no IPv6 (StealthLookupFamily, StealthSessionResolver.cpp)", "49156100056", "TRRQuery.cpp:129", "test_every_cell_reads_what_retail_reads_or_its_difference_is_declared"):
-            assert word in e["why"], (e["cell"], word)
-    assert not [e for e in known if e["signature"].startswith("doh.types ours=A+AAAA expected=A")], "the entries that said retail asks A only are gone: it asks A and AAAA"
-    assert {e["cell"] for e in known if e["signature"].startswith("doh.types")} == set(doh_cells) | {"proxy-socks5-both-v6", "proxy-socks5-none-v6", "proxy-socks5-v4-v6"}, "the three exits with only IPv6 keep their own entry (nothing resolves)"
-    assert {e["cell"] for e in known if e["signature"].startswith("preconnect.dns")} == set(pre_cells), "behind an HTTP or an HTTPS proxy the proxy resolves: no entry"
+    assert sorted(DOH_CELLS_OF_AN_EXIT_WITH_ONLY_IPV4) == socks_cells_of_an_exit_with_only_ipv4("doh"), "the cells that were declared are still the cells of an exit with only IPv4 that read the types of the DoH"
+    assert sorted(PRE_CELLS_OF_AN_EXIT_WITH_ONLY_IPV4) == socks_cells_of_an_exit_with_only_ipv4("preconnect")
+    assert not [e for e in known if e["signature"] in (DOH_ENTRY, PRE_DNS_ENTRY)], "nothing declares an A-only lookup"
+    assert not [e for e in known if e["signature"].startswith("doh.types ours=A+AAAA expected=A")], "nor one that said retail asks A only: it asks A and AAAA"
+    assert {e["cell"] for e in known if e["signature"].startswith("doh.types")} == {"proxy-socks5-both-v6", "proxy-socks5-none-v6", "proxy-socks5-v4-v6"}, "the three exits with only IPv6 keep their own entry (nothing resolves)"
+    assert not [e for e in known if e["signature"].startswith("preconnect.dns")], "behind an HTTP or an HTTPS proxy the proxy resolves, and behind SOCKS the lookup asks both: no entry"
 
 
 @pytest.mark.parametrize("cell_id, signature", [(c, DOH_ENTRY) for c in ("proxy-socks5-both-v4", "proxy-socks4-v4first")] + [(c, PRE_DNS_ENTRY) for c in ("preconnect-socks4-proxy", "preconnect-socks4-proxy-plain")])
-def test_the_declared_lookup_is_green_until_the_74_and_red_when_it_goes_changes_or_the_engine_is_the_75(cell_id, signature):
-    known = [e for e in m.read_known()["differences"] if (e["cell"], e["signature"]) == (cell_id, signature)]      # the other entries of the cell are judged by their own tests
-    assert len(known) == 1
-    seen = [result(cell_id, signature)]
-    assert m.judge(seen, known, {}, [cell_id], engine=74, system="linux").red == [], "declared and seen"
-    gone = m.judge([result(cell_id)], known, {}, [cell_id], engine=74, system="linux").red
-    assert len(gone) == 1 and "no longer seen" in gone[0] and signature in gone[0] and "75" in gone[0], gone
-    changed = signature.replace("ours=A ", "ours=AAAA ")
-    red = m.judge([result(cell_id, changed)], known, {}, [cell_id], engine=74, system="linux").red
-    assert any("[differs]" in r and changed in r for r in red) and any("no longer seen" in r for r in red), red
-    after = m.judge(seen, known, {}, [cell_id], engine=75, system="linux").red
-    assert len(after) == 1 and signature in after[0] and "[differs]" in after[0], "from the 75 the entry declares nothing and the cell still showing the lookup is red"
+@pytest.mark.parametrize("engine", [74, 75])
+def test_a_cell_of_an_exit_with_only_ipv4_that_still_asks_a_only_is_red_at_every_engine_and_one_that_asks_both_is_green(cell_id, signature, engine):
+    known = m.read_known()["differences"]
+    assert not [e for e in known if (e["cell"], e["signature"]) == (cell_id, signature)]
+    red = m.judge([result(cell_id, signature)], known, {}, [cell_id], engine=engine, system="linux").red
+    assert len(red) == 1 and signature in red[0] and "[differs]" in red[0], red
+    assert m.judge([result(cell_id)], known, {}, [cell_id], engine=engine, system="linux").red == [], "A and AAAA is what retail asks: nothing is red"
 
 
 @pytest.mark.parametrize("cell_id", ["proxy-socks5-both-v6first", "proxy-socks5-both-v4first", "proxy-socks5-v4-v6first", "proxy-socks5-none-v6first"])
@@ -2482,45 +2469,42 @@ HTTPS_PRE = "https_rr.pre ours=no retail=yes"
 HTTPS_PRE_WINDOWS = "https_rr.pre ours=yes retail=no"
 
 
-def test_the_https_question_of_the_plain_preconnect_behind_socks_is_declared_with_its_cause_ours_asks_it_on_windows_behind_socks5_and_never_behind_socks4():
-    """SOCKS5: the core turns the DNS prefetch of the channel on behind a proxy, ours asks the HTTPS record and the retail of a Windows Server 2022 does not (``IsWin11OrLater``); SOCKS4: the proxy resolves, ours never asks."""
+def test_the_https_question_of_the_plain_preconnect_behind_socks_is_declared_with_its_cause_ours_asks_it_on_windows_behind_socks5_and_nowhere_behind_socks4():
+    """SOCKS5: the core turns the DNS prefetch of the channel on behind a proxy, ours asks the HTTPS record and the retail of a Windows Server 2022 does not (``IsWin11OrLater``); SOCKS4: the strategy of the channel is
+    the one of the origin from the engine 75 (the browser resolves), ours asks the record as retail does, and the cells run on Linux only: nothing is declared."""
     entries = {(e["cell"], e["signature"]): e for e in m.read_known()["differences"]}
     assert ("preconnect-socks5-proxy-plain", HTTPS_PRE) not in entries, "ours asks the question behind SOCKS5 now: the Linux entry is gone, nobody declares ours=no there"
-    five, four = entries[("preconnect-socks5-proxy-plain", HTTPS_PRE_WINDOWS)], entries[("preconnect-socks4-proxy-plain", HTTPS_PRE)]
-    assert ("until_engine" in five, five["os"], four["until_engine"], "os" in four) == (False, "windows", 75, False)
+    five = entries[("preconnect-socks5-proxy-plain", HTTPS_PRE_WINDOWS)]
+    assert ("until_engine" in five, five["os"]) == (False, "windows")
     assert five["closes"] == entries[("preconnect-socks5-proxy", HTTPS_PRE_WINDOWS)]["closes"] == "75: the seed declares the build of Windows where it is born and IsWin*OrLater derives from it"
     for word in ("IsWin11OrLater", "netwerk/dns/nsHostResolver.cpp:171-177", "retail does not ask", "MaybeStartDNSPrefetch", "netwerk/protocol/http/nsHttpChannel.cpp", "oss-invisible/core#407",
                  "test_every_cell_reads_what_retail_reads_or_its_difference_is_declared"):
         assert word in five["why"], word
-    assert four["closes"] == "75: E5 (the HTTPS record behind SOCKS4)"
-    for word in ("GetProxyDNSStrategyHelper", "nsHttpChannel.cpp:8342"):
-        assert word in four["why"] and word in entries[("preconnect-socks4-proxy", HTTPS_PRE)]["why"], word
-    assert "not proven" not in entries[("preconnect-socks4-proxy", HTTPS_PRE)]["why"], "the cause of the SOCKS4 cell is the one of the source"
+    assert not [e for e in entries.values() if e["cell"].startswith("preconnect-socks4-") and e["signature"].startswith("https_rr.")], "behind SOCKS4 ours asks the HTTPS record as retail does: nothing is declared"
     assert m.perimeter(m.cell_by_id("preconnect-socks5-proxy-plain"), "windows").runs, "the cell runs on Windows, where the reading is the retail's: that is why the entry names its system"
+    assert not any(m.perimeter(m.cell_by_id(c), "windows").runs for c in ("preconnect-socks4-proxy", "preconnect-socks4-proxy-plain")), "the SOCKS4 cells run on Linux only: no entry of Windows is needed or possible for them"
 
 
-@pytest.mark.parametrize("cell_id", ["preconnect-socks5-proxy-plain", "preconnect-socks4-proxy-plain"])
-def test_the_plain_https_question_is_red_when_it_goes_and_the_cell_of_a_system_without_the_entry_is_red_when_it_shows_it_and_the_75_ends_the_entry_of_socks4(cell_id):
-    five = cell_id == "preconnect-socks5-proxy-plain"
-    signature = HTTPS_PRE_WINDOWS if five else HTTPS_PRE
+def test_the_plain_https_question_of_socks5_is_red_when_it_goes_and_the_cell_of_a_system_without_the_entry_is_red_when_it_shows_it():
+    cell_id, signature = "preconnect-socks5-proxy-plain", HTTPS_PRE_WINDOWS
     known = [e for e in m.read_known()["differences"] if (e["cell"], e["signature"]) == (cell_id, signature)]
     assert len(known) == 1
-    if five:
-        assert m.judge([result(cell_id, signature)], known, {}, [cell_id], engine=74, system="windows").red == []
-        gone = m.judge([result(cell_id)], known, {}, [cell_id], engine=74, system="windows").red
-        assert len(gone) == 1 and "no longer seen" in gone[0] and "75" in gone[0], gone
-        assert m.judge([result(cell_id, signature)], known, {}, [cell_id], engine=75, system="windows").red == [], "the entry has no engine that closes it: it holds from the 75 on, as long as Windows retail does not ask"
-        on_linux = m.judge([result(cell_id, signature)], known, {}, [cell_id], engine=74, system="linux").red
-        assert len(on_linux) == 1 and "[differs]" in on_linux[0], "the entry holds on Windows only; on Linux the same reading is a difference nobody declared"
-        assert m.judge([result(cell_id)], known, {}, [cell_id], engine=74, system="linux").red == [], "on Linux the reading is the retail's and the entry of Windows declares nothing there"
-        return
-    assert m.judge([result(cell_id, signature)], known, {}, [cell_id], engine=74, system="linux").red == []
-    gone = m.judge([result(cell_id)], known, {}, [cell_id], engine=74, system="linux").red
+    assert m.judge([result(cell_id, signature)], known, {}, [cell_id], engine=74, system="windows").red == []
+    gone = m.judge([result(cell_id)], known, {}, [cell_id], engine=74, system="windows").red
     assert len(gone) == 1 and "no longer seen" in gone[0] and "75" in gone[0], gone
-    after = m.judge([result(cell_id, signature)], known, {}, [cell_id], engine=75, system="linux").red
-    assert len(after) == 1 and "[differs]" in after[0], after
-    on_windows = m.judge([result(cell_id, signature)], known, {}, [cell_id], engine=74, system="windows").red
-    assert not (len(on_windows) == 1 and "[differs]" in on_windows[0]), "the SOCKS4 entry names no system: it holds on Windows too"
+    assert m.judge([result(cell_id, signature)], known, {}, [cell_id], engine=75, system="windows").red == [], "the entry has no engine that closes it: it holds from the 75 on, as long as Windows retail does not ask"
+    on_linux = m.judge([result(cell_id, signature)], known, {}, [cell_id], engine=74, system="linux").red
+    assert len(on_linux) == 1 and "[differs]" in on_linux[0], "the entry holds on Windows only; on Linux the same reading is a difference nobody declared"
+    assert m.judge([result(cell_id)], known, {}, [cell_id], engine=74, system="linux").red == [], "on Linux the reading is the retail's and the entry of Windows declares nothing there"
+
+
+@pytest.mark.parametrize("cell_id", ["preconnect-socks4-proxy", "preconnect-socks4-proxy-plain"])
+@pytest.mark.parametrize("engine", [74, 75])
+def test_the_https_question_the_plain_or_the_tls_preconnect_does_not_ask_behind_socks4_is_red_at_every_engine(cell_id, engine):
+    known = m.read_known()["differences"]
+    red = m.judge([result(cell_id, HTTPS_PRE)], known, {}, [cell_id], engine=engine, system="linux").red
+    assert len(red) == 1 and HTTPS_PRE in red[0] and "[differs]" in red[0], red
+    assert m.judge([result(cell_id)], known, {}, [cell_id], engine=engine, system="linux").red == []
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the STUN server of each server-reflexive candidate
