@@ -582,9 +582,16 @@ def held_addresses() -> List[Tuple[int, str]]:
 
 #: The comment the lab writes on every name-resolution rule it adds, so that the teardown removes them all whatever happened to the names they hold.
 NRPT_COMMENT = "dualstack-lab"
-#: The names of the runner itself that must keep the resolvers of the runner when the rule for "." sends every other name to the lab's DNS (a suffix starts with a dot: ".example.net"). PLACEHOLDER: EMPTY ON
-#: PURPOSE. The list arrives from a diagnostic run of the Windows job that records which names the runner's own services ask; until it is there, no name is an exception and the lab's DNS answers or refuses all.
-RUNNER_NAMES: Tuple[str, ...] = ()
+#: The names of the runner itself that keep the resolvers of the runner when the rule for "." sends every other name to the lab's DNS (a suffix starts with a dot and stands for the names under it whose labels change from
+#: runner to runner: ``hosted-compute-*-<region>-<n>.githubapp.com``, ``<random>.dx.internal.cloudapp.net``, ``productionresultssa<n>.blob.core.windows.net``). THE RULE, from the diagnostic run 49792315354 of the e2e
+#: workflow (3 Windows jobs, ``tests/data/dualstack_runner_names/run-49792315354.json``, made by ``scripts/dualstack_runner_names.py``): the names asked by a process that is not firefox.exe in at least one job, minus (a) the names
+#: of the lab's zone (``services.build_zone()``), (b) the names firefox.exe also asks (archive.mozilla.org, github.com, release-assets.githubusercontent.com), (c) local names (a single label, ``..localmachine``, ``ip6.arpa``).
+#: ``test_the_runner_names_of_the_closed_lab_are_what_the_diagnostic_run_saw.py`` recomputes the rule from the data and checks the list against it.
+RUNNER_NAMES: Tuple[str, ...] = (
+    ".githubapp.com", ".internal.cloudapp.net", ".blob.core.windows.net",
+    "results-receiver.actions.githubusercontent.com", "time.windows.com", "dns.msftncsi.com", "ipv6.msftconnecttest.com", "crl.microsoft.com", "settings-win.data.microsoft.com", "login.live.com",
+    "mobile.events.data.microsoft.com", "ecs.office.com", "www.microsoft.com", "api.github.com", "pypi.org", "files.pythonhosted.org",
+)
 
 
 def trap_argv(namespace: str, log: Path) -> List[str]:

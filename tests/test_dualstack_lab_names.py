@@ -284,7 +284,8 @@ def _nrpt_machine(monkeypatch: pytest.MonkeyPatch, resolvers: str = '"10.1.0.2"'
 
 def test_the_windows_name_resolution_rule_sends_every_name_to_the_dns_of_the_lab_and_is_removed_by_its_name_and_its_comment(monkeypatch: pytest.MonkeyPatch) -> None:
     """The lab of Windows is closed: one rule for the root of the name space ("."), so a name the lab does not know is asked of the lab's DNS (which refuses and logs it) and not of the internet. The rule is
-    tagged, and the teardown removes it by its name and every rule that carries the tag."""
+    tagged, and the teardown removes it by its name and every rule that carries the tag. Made here with no runner name (the lab's own list has them: ``test_the_runner_names_of_the_closed_lab_are_what_the_diagnostic_run_saw.py``)."""
+    monkeypatch.setattr(lab, "RUNNER_NAMES", ())
     scripts = _nrpt_machine(monkeypatch)
     windows = lab.WindowsLab()
     windows._nrpt()
@@ -302,8 +303,9 @@ def test_the_windows_name_resolution_rule_sends_every_name_to_the_dns_of_the_lab
 
 
 def test_the_names_of_the_runner_are_the_only_exceptions_and_they_keep_the_resolvers_the_machine_had_before_the_rule(monkeypatch: pytest.MonkeyPatch) -> None:
-    """PLACEHOLDER today (RUNNER_NAMES is empty until the diagnostic run gives the list): with names in it, each is sent to the resolvers read from the machine BEFORE the rule for "." was added."""
-    assert lab.RUNNER_NAMES == (), "the list of the runner's names arrives from a diagnostic run: the placeholder is empty"
+    """With names in the list, each is sent to the resolvers read from the machine BEFORE the rule for "." was added. The list the lab has is the one of the diagnostic run (it was an empty placeholder until that run gave it: run
+    49792315354); the names here are made up, so that the test does not depend on it."""
+    assert lab.RUNNER_NAMES, "the list of the runner's names is the one of the diagnostic run, no longer the empty placeholder"
     monkeypatch.setattr(lab, "RUNNER_NAMES", (".runner.example", "svc.example"))
     scripts = _nrpt_machine(monkeypatch, '["10.1.0.2","10.1.0.3"]')
     windows = lab.WindowsLab()
