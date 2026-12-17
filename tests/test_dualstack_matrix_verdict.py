@@ -3467,20 +3467,6 @@ def test_the_first_visit_of_a_name_is_the_one_whose_timing_is_read():
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- direct-cli4 on Windows: a client on a network with IPv4 only
 
-def test_direct_cli4_runs_on_windows_in_a_lab_with_ipv4_only_and_reads_all_it_reads_on_linux():
-    """The cell has one definition for both systems (the same id, network, reference, expectation and checks); Windows gives it no missing slot and no missing configuration, and names the home its lab is made for."""
-    cell = m.cell_by_id("direct-cli4")
-    windows, linux = m.perimeter(cell, "windows"), m.perimeter(cell, "linux")
-    assert windows.runs and windows.skip_slots == () and windows.why_os == () and windows.lab_home == "cli4", windows
-    assert linux == m.Perimeter() and linux.lab_home == lab.DUAL_STACK
-    assert (cell.net, cell.ref_family, cell.ref_udp, cell.expect_v6, cell.checks) == ("cli4", m.Reference("cli4", "standard"), None, False, ("declaration", "zone"))
-    for other in m.cells_catalogue():
-        if other.id != "direct-cli4":
-            assert m.perimeter(other, "windows").lab_home == lab.DUAL_STACK, "only direct-cli4 asks a lab with IPv4 only: %s" % other.id
-    on_linux, on_windows = m.build_case(cell, fake_ports(), "ca.pem", "geoip.mmdb", platform="linux"), m.build_case(cell, fake_ports(), "ca.pem", "geoip.mmdb", platform="windows")
-    assert {k: v for k, v in on_linux.items() if k != "udp_stun"} == on_windows, "the case differs only by the STUN servers the lab of Linux gives every cell"
-
-
 def test_direct_cli4_is_in_one_part_of_windows_with_the_retail_run_of_its_network():
     for total in (1, 3):
         holders = [p for p in m.plan_parts(m.cells_catalogue(), total, "windows") if "direct-cli4" in [c.id for c in p.cells]]

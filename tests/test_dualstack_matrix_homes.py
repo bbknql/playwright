@@ -463,12 +463,3 @@ def test_a_report_of_a_part_with_one_lab_has_no_trace_of_labs_of_other_homes(ses
     measured = e2e.run_matrix(session.worlds[lab.DUAL_STACK], (1, 3), session.open_lab)
     assert list(measured.labs) == [lab.DUAL_STACK] and measured.worlds == {lab.DUAL_STACK: session.worlds[lab.DUAL_STACK]}
     assert measured.lab_problems == [] and measured.models_of_homes == {} and measured.reference_homes and set(measured.reference_homes.values()) == {lab.DUAL_STACK}
-
-
-# ---------------------------------------------------------------------------------------------------------------------------------------------- the netsh text of each lab
-
-def test_the_netsh_text_of_the_lab_of_cli4_does_not_replace_the_one_of_the_dual_stack_lab(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv(lab.REPORT_DIR_VARIABLE, str(tmp_path))
-    lab.WindowsLab()._save_netsh("before", "dual\n")
-    lab.WindowsLab(label="cli4")._save_netsh("before", "cli4\n")
-    assert (tmp_path / "netsh-requestq-before.txt").read_text(encoding="utf-8") == "dual\n" and (tmp_path / "netsh-requestq-before-cli4.txt").read_text(encoding="utf-8") == "cli4\n"

@@ -6,6 +6,7 @@ hold the servers to that, on a loopback socket: the lab's DNS over UDP and TCP, 
 """
 from __future__ import annotations
 
+import inspect
 import json
 import select
 import socket
@@ -49,6 +50,9 @@ class Running:
         self.profile = tmp_path / "latency.json"
         latency.write_profile(self.profile, held, names, seconds)
         self.records: List[Dict[str, Any]] = []
+        assert "latency" in inspect.signature(dns.ZoneServer).parameters, (
+            "the lab's DNS takes no profile of a held answer, so it answers both types of a name together and the first to arrive decides the family"
+        )
         self.server = dns.ZoneServer(["127.0.0.1"], 0, zone(), self.records.append, "test", latency.Profile(self.profile))
 
     def __enter__(self) -> "Running":
