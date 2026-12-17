@@ -397,7 +397,7 @@
   },
   "reason": "the number of content processes of type tab follows the idle time (a spare is prelaunched after a delay, a process with no frame left is closed after a grace period): only the presence of the kind is compared"
  },
- "user_root": "c:\\users",
+ "user_root": "c:\\profiles",
  "verdict": "red",
  "warmup": {
   "A": {
@@ -415,109 +415,109 @@
      ]
     },
     {
-     "path": "c:\\users",
+     "path": "c:\\profiles",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\appdata\\local\\microsoft\\windows\\caches\\{3da71d5a-20cc-432f-a115-dfe92379e91f}.3.ver0x0000000000000003.db",
+     "path": "c:\\profiles\\runneradmin\\appdata\\local\\microsoft\\windows\\caches\\{3da71d5a-20cc-432f-a115-dfe92379e91f}.3.ver0x0000000000000003.db",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\desktop\\desktop.ini",
+     "path": "c:\\profiles\\runneradmin\\desktop\\desktop.ini",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\desktop\\desktop.ini:zone.identifier",
+     "path": "c:\\profiles\\runneradmin\\desktop\\desktop.ini:zone.identifier",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\documents\\desktop.ini",
+     "path": "c:\\profiles\\runneradmin\\documents\\desktop.ini",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\documents\\desktop.ini:zone.identifier",
+     "path": "c:\\profiles\\runneradmin\\documents\\desktop.ini:zone.identifier",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\downloads",
+     "path": "c:\\profiles\\runneradmin\\downloads",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\downloads\\desktop.ini",
+     "path": "c:\\profiles\\runneradmin\\downloads\\desktop.ini",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\downloads\\desktop.ini:zone.identifier",
+     "path": "c:\\profiles\\runneradmin\\downloads\\desktop.ini:zone.identifier",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\music",
+     "path": "c:\\profiles\\runneradmin\\music",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\music\\desktop.ini",
+     "path": "c:\\profiles\\runneradmin\\music\\desktop.ini",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\music\\desktop.ini:zone.identifier",
+     "path": "c:\\profiles\\runneradmin\\music\\desktop.ini:zone.identifier",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\pictures",
+     "path": "c:\\profiles\\runneradmin\\pictures",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\pictures\\desktop.ini",
+     "path": "c:\\profiles\\runneradmin\\pictures\\desktop.ini",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\pictures\\desktop.ini:zone.identifier",
+     "path": "c:\\profiles\\runneradmin\\pictures\\desktop.ini:zone.identifier",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\videos",
+     "path": "c:\\profiles\\runneradmin\\videos",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\videos\\desktop.ini",
+     "path": "c:\\profiles\\runneradmin\\videos\\desktop.ini",
      "touched_by": [
       "parent"
      ]
     },
     {
-     "path": "c:\\users\\runneradmin\\videos\\desktop.ini:zone.identifier",
+     "path": "c:\\profiles\\runneradmin\\videos\\desktop.ini:zone.identifier",
      "touched_by": [
       "parent"
      ]

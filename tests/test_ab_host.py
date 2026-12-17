@@ -4647,7 +4647,7 @@ def test_the_host_only_row_of_windows_is_what_the_script_writes_from_the_diff_of
     assert (row["os"], row["category"], row["name"], row["published"], row["candidate"], row["reason"]) == ("windows", "file", UPDATE_VERSION, "present", "absent", "host only")
     assert row["note"] == retail.NOTE_UPDATE_VERSION and "no page can read it" in row["note"] and "49951965644" in row["note"]
     assert row["source"] == {"run_id": WINDOWS_RUN, "diff": "diff.json", "diff_sha256": retail.sha256_file(WINDOWS_DIFF)}
-    assert retail.sha256_file(WINDOWS_DIFF) == "ee6ac087abc0a14a6039d2ffda4278b171f2cba2c462100e6b6315bfe95c0e02", "the fixture is the diff.json of the run byte for byte"
+    assert retail.sha256_file(WINDOWS_DIFF) == "ce067e37c0f2fad2468cf95d6335f44db8683dd87f27cf28dcfd752f5e2f51c4", "the fixture is the diff.json of the run with the reduction of tests/data/ab_host_windows/SOURCES.md"
 
 
 def test_the_row_covers_the_four_differences_of_the_real_run_and_nothing_else():
