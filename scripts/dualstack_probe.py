@@ -9,8 +9,8 @@
     python scripts/dualstack_probe.py peer-listen --ports-file FILE                      # (internal) a TCP server that answers with the address it sees the client at
     python scripts/dualstack_probe.py peer-ask --host ADDRESS --port N                   # (internal) prints what a peer-listen server saw of this namespace
 
-Exit code of ``run``: 0 when every expected case reads as expected, 1 when a measured case differs, 2 when the probe could not measure (the lab was not built, the retail build or
-devcon is missing, a case produced no reading). A case that could not be read is never a pass.
+Exit code of ``run``: 0 when every expected case reads as expected, 1 when a measured case differs, 2 when the probe could not measure (the lab was not built, the retail build is
+missing, a case produced no reading). A case that could not be read is never a pass.
 
 THE CASES. In each client (Linux: ``cli4``, ``cli6``, ``cli46``, ``cli46u`` and ``clipx`` of tests/_dualstack_lab.py, each in its namespace; Windows: the one adapter, the dual-stack client) the retail browser
 (tests/_retail_reference.py: Firefox 159 through Marionette on a display of its own) visits ``http://<destination>:<port>/family`` for the five destinations of the plan (the three names of the

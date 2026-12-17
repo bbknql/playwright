@@ -13,7 +13,7 @@ WHAT THE LAB IS. A browser reads three facts about the network before it asks fo
   the route at start-up, whatever the neighbour discovery has done by then).
 * Windows (netwerk/system/win32/nsNotifyAddrListener.cpp): an adapter that is up, is not the software loopback, and has an IPv6 address that is neither link-local nor loopback. An
   address added to the runner's own adapter took the runner off the network (wrapper ci/required-suites.json, runs 43314251547 and 43334169682), and the software loopback takes no
-  address, so the lab is one Microsoft KM-TEST Loopback adapter made with devcon.
+  address, so the lab is one Microsoft KM-TEST Loopback adapter made through SetupAPI (the calls of ``devcon install``, from C# compiled by ``Add-Type``: the runner image has no devcon).
 
 THE NAMESPACES (Linux), the topology of ``LinuxLab``. Every name below is written with the default prefix ``ds``; the prefix is the one of ``ns_prefix()`` (the variable ``DUALSTACK_NS_PREFIX``,
 one to four of [a-z0-9], ``ds`` when it is not set), so that two labs with two prefixes live side by side on one machine: every name that lives in the namespace space of the machine (the namespaces,
@@ -28,7 +28,6 @@ Everything here that starts a process closes it with its whole tree (``kill_tree
 """
 from __future__ import annotations
 
-import glob
 import importlib.util
 import ipaddress
 import json
@@ -882,7 +881,6 @@ class LinuxLab:
 
 ADAPTER_ALIAS = "ds-lab"
 ADAPTER_DESCRIPTION = "Microsoft KM-TEST Loopback Adapter"
-DEVCON_PATTERNS = (r"C:\Program Files (x86)\Windows Kits\10\Tools\*\x64\devcon.exe", r"C:\Program Files (x86)\Windows Kits\10\Tools\x64\devcon.exe")
 LOOPBACK_HARDWARE_ID = "*MSLOOP"
 
 
@@ -890,12 +888,182 @@ def powershell(script: str, check: bool = True, timeout: float = 180.0) -> "subp
     return run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; " + script], check=check, timeout=timeout)
 
 
-def find_devcon() -> Optional[str]:
-    for pattern in DEVCON_PATTERNS:
-        found = sorted(glob.glob(pattern))
-        if found:
-            return found[-1]
-    return None
+#: The device of the lab made and removed through SetupAPI, the calls ``devcon install <inf> *MSLOOP`` and ``devcon remove *MSLOOP`` make (the windows-2025 runner image has no devcon.exe, and
+#: nothing is downloaded). Compiled by ``Add-Type`` in the PowerShell of ``powershell()``, so it is C# 5 (no ``?.``, no interpolation, no ``out var``) and holds no single quote (it is passed in a
+#: PowerShell here-string). The process must be 64-bit (``UpdateDriverForPlugAndPlayDevices`` refuses from WOW64): a 64-bit Python finds the 64-bit ``powershell.exe`` through the PATH, and the
+#: class says so when it is not.
+LOOPBACK_CSHARP = r"""
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class LabLoopback
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct SP_DEVINFO_DATA { public int cbSize; public Guid ClassGuid; public int DevInst; public IntPtr Reserved; }
+
+    const int DICD_GENERATE_ID = 0x1;
+    const int SPDRP_HARDWAREID = 0x1;
+    const int DIF_REMOVE = 0x5;
+    const int DIF_REGISTERDEVICE = 0x19;
+    const int DIGCF_PRESENT = 0x2;
+    const int INSTALLFLAG_FORCE = 0x1;
+    const int ERROR_INSUFFICIENT_BUFFER = 122;
+    const int ERROR_NO_MORE_ITEMS = 259;
+    const string HardwareId = "*MSLOOP";
+    static readonly IntPtr InvalidHandle = new IntPtr(-1);
+    static readonly Guid NetClass = new Guid("4d36e972-e325-11ce-bfc1-08002be10318");
+
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool SetupDiGetINFClassW(string infName, ref Guid classGuid, StringBuilder className, int classNameSize, out int requiredSize);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr SetupDiCreateDeviceInfoList(ref Guid classGuid, IntPtr hwndParent);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool SetupDiCreateDeviceInfoW(IntPtr deviceInfoSet, string deviceName, ref Guid classGuid, string deviceDescription, IntPtr hwndParent, int creationFlags, ref SP_DEVINFO_DATA deviceInfoData);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool SetupDiSetDeviceRegistryPropertyW(IntPtr deviceInfoSet, ref SP_DEVINFO_DATA deviceInfoData, int property, byte[] propertyBuffer, int propertyBufferSize);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool SetupDiGetDeviceRegistryPropertyW(IntPtr deviceInfoSet, ref SP_DEVINFO_DATA deviceInfoData, int property, out int propertyRegDataType, byte[] propertyBuffer, int propertyBufferSize, out int requiredSize);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool SetupDiCallClassInstaller(int installFunction, IntPtr deviceInfoSet, ref SP_DEVINFO_DATA deviceInfoData);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr SetupDiGetClassDevsW(ref Guid classGuid, string enumerator, IntPtr hwndParent, int flags);
+    [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool SetupDiEnumDeviceInfo(IntPtr deviceInfoSet, int memberIndex, ref SP_DEVINFO_DATA deviceInfoData);
+    [DllImport("setupapi.dll", SetLastError = true)]
+    static extern bool SetupDiDestroyDeviceInfoList(IntPtr deviceInfoSet);
+    [DllImport("newdev.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool UpdateDriverForPlugAndPlayDevicesW(IntPtr hwndParent, string hardwareId, string fullInfPath, int installFlags, [MarshalAs(UnmanagedType.Bool)] out bool rebootRequired);
+
+    static Exception Failure(string call)
+    {
+        int error = Marshal.GetLastWin32Error();
+        return new InvalidOperationException(call + " failed: Win32 error " + error + " (" + new Win32Exception(error).Message + ")");
+    }
+
+    static void Check(bool ok, string call)
+    {
+        if (!ok) { throw Failure(call); }
+    }
+
+    static SP_DEVINFO_DATA NewData()
+    {
+        SP_DEVINFO_DATA data = new SP_DEVINFO_DATA();
+        data.cbSize = Marshal.SizeOf(typeof(SP_DEVINFO_DATA));
+        return data;
+    }
+
+    static void Require64Bit()
+    {
+        if (IntPtr.Size != 8) { throw new InvalidOperationException("the process is 32-bit: UpdateDriverForPlugAndPlayDevices refuses from WOW64, run the 64-bit powershell.exe"); }
+    }
+
+    // What devcon install <inf> *MSLOOP does: the class of the INF, a device info of that class with a generated id, its hardware id, DIF_REGISTERDEVICE, then the driver of the INF.
+    // Whatever fails after the device was registered, the device is removed before the error goes out, so nothing is left.
+    public static void Install(string inf)
+    {
+        Require64Bit();
+        Guid classGuid = new Guid();
+        StringBuilder className = new StringBuilder(64);
+        int needed;
+        Check(SetupDiGetINFClassW(inf, ref classGuid, className, className.Capacity, out needed), "SetupDiGetINFClass(" + inf + ")");
+        IntPtr set = SetupDiCreateDeviceInfoList(ref classGuid, IntPtr.Zero);
+        if (set == InvalidHandle) { throw Failure("SetupDiCreateDeviceInfoList"); }
+        SP_DEVINFO_DATA data = NewData();
+        bool registered = false;
+        try
+        {
+            Check(SetupDiCreateDeviceInfoW(set, className.ToString(), ref classGuid, null, IntPtr.Zero, DICD_GENERATE_ID, ref data), "SetupDiCreateDeviceInfo(" + className + ")");
+            byte[] ids = Encoding.Unicode.GetBytes(HardwareId + "\0\0");
+            Check(SetupDiSetDeviceRegistryPropertyW(set, ref data, SPDRP_HARDWAREID, ids, ids.Length), "SetupDiSetDeviceRegistryProperty(SPDRP_HARDWAREID)");
+            Check(SetupDiCallClassInstaller(DIF_REGISTERDEVICE, set, ref data), "SetupDiCallClassInstaller(DIF_REGISTERDEVICE)");
+            registered = true;
+            bool reboot;
+            Check(UpdateDriverForPlugAndPlayDevicesW(IntPtr.Zero, HardwareId, inf, INSTALLFLAG_FORCE, out reboot), "UpdateDriverForPlugAndPlayDevices(" + HardwareId + ", " + inf + ")");
+            Console.WriteLine("installed " + HardwareId + " from " + inf + (reboot ? " (a reboot is requested; the adapter works without one)" : ""));
+        }
+        catch
+        {
+            if (registered) { SetupDiCallClassInstaller(DIF_REMOVE, set, ref data); }
+            throw;
+        }
+        finally
+        {
+            SetupDiDestroyDeviceInfoList(set);
+        }
+    }
+
+    static bool HasHardwareId(IntPtr set, ref SP_DEVINFO_DATA data)
+    {
+        int type;
+        int required;
+        SetupDiGetDeviceRegistryPropertyW(set, ref data, SPDRP_HARDWAREID, out type, null, 0, out required);
+        if (Marshal.GetLastWin32Error() != ERROR_INSUFFICIENT_BUFFER || required <= 0) { return false; }
+        byte[] buffer = new byte[required];
+        if (!SetupDiGetDeviceRegistryPropertyW(set, ref data, SPDRP_HARDWAREID, out type, buffer, buffer.Length, out required)) { return false; }
+        foreach (string id in Encoding.Unicode.GetString(buffer, 0, required).Split(new char[] { (char)0 }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(id, HardwareId, StringComparison.OrdinalIgnoreCase)) { return true; }
+        }
+        return false;
+    }
+
+    // The present devices of class Net that have the hardware id; with remove they are removed (DIF_REMOVE), as devcon remove does. Returns how many there are.
+    static int Visit(bool remove)
+    {
+        Guid net = NetClass;
+        IntPtr set = SetupDiGetClassDevsW(ref net, null, IntPtr.Zero, DIGCF_PRESENT);
+        if (set == InvalidHandle) { throw Failure("SetupDiGetClassDevs(Net)"); }
+        int found = 0;
+        string failed = "";
+        try
+        {
+            for (int index = 0; ; index++)
+            {
+                SP_DEVINFO_DATA data = NewData();
+                if (!SetupDiEnumDeviceInfo(set, index, ref data))
+                {
+                    if (Marshal.GetLastWin32Error() == ERROR_NO_MORE_ITEMS) { break; }
+                    throw Failure("SetupDiEnumDeviceInfo(" + index + ")");
+                }
+                if (!HasHardwareId(set, ref data)) { continue; }
+                found++;
+                if (remove && !SetupDiCallClassInstaller(DIF_REMOVE, set, ref data)) { failed += " " + Failure("SetupDiCallClassInstaller(DIF_REMOVE)").Message + ";"; }
+            }
+        }
+        finally
+        {
+            SetupDiDestroyDeviceInfoList(set);
+        }
+        if (failed.Length > 0) { throw new InvalidOperationException("devices with hardware id " + HardwareId + " not removed:" + failed); }
+        return found;
+    }
+
+    public static int Count() { return Visit(false); }
+
+    public static void Remove() { Console.WriteLine("removed " + Visit(true) + " device(s) with hardware id " + HardwareId); }
+}
+"""
+
+
+def loopback_script(call: str) -> str:
+    """The PowerShell that compiles ``LOOPBACK_CSHARP`` and runs ``call`` (one static method of ``LabLoopback``). The source holds no single quote: it goes in a literal here-string."""
+    assert "'" not in LOOPBACK_CSHARP
+    return "Add-Type -TypeDefinition @'\n" + LOOPBACK_CSHARP.strip("\n") + "\n'@\n" + call
+
+
+def install_loopback_adapter(inf: str) -> None:
+    """The Microsoft KM-TEST Loopback adapter made from ``inf``, as ``devcon install <inf> *MSLOOP`` makes it. A reboot request is not an error (the adapter works without one). Anything else is a ``LabError``
+    with what the script printed; a device the script registered before it failed is removed by the script."""
+    done = powershell(loopback_script("[LabLoopback]::Install('%s')" % inf.replace("'", "''")), check=False, timeout=300)
+    if done.returncode != 0:
+        raise LabError("installing %s from %s exited %d: %s %s" % (LOOPBACK_HARDWARE_ID, inf, done.returncode, done.stdout.strip(), done.stderr.strip()))
+
+
+def remove_loopback_adapters() -> None:
+    """Every present device with the hardware id of the loopback adapter removed, as ``devcon remove *MSLOOP`` does; the failure is not raised (the teardown is called twice and must not stop)."""
+    powershell(loopback_script("[LabLoopback]::Remove()"), check=False, timeout=300)
 
 
 #: What the Windows lab does not make, and why: configuration -> (why, what that costs). The probe and the tests of the matrix read it to say "not here" with the reason, never to skip silently.
@@ -1132,16 +1300,11 @@ class WindowsLab:
         import ctypes
 
         if not ctypes.windll.shell32.IsUserAnAdmin():
-            raise LabError("the Windows lab needs an administrator (devcon installs a device, the policy rule is machine-wide)")
-        devcon = find_devcon()
-        if devcon is None:
-            raise LabError("devcon.exe not found: searched %s" % "; ".join(DEVCON_PATTERNS))
+            raise LabError("the Windows lab needs an administrator (a device is installed, the policy rule is machine-wide)")
         self.check_online("start")
         inf = os.path.join(os.environ.get("windir", r"C:\Windows"), "inf", "netloop.inf")
         self.teardown()
-        done = run([devcon, "install", inf, LOOPBACK_HARDWARE_ID], check=False, timeout=300)
-        if done.returncode not in (0, 1):      # 1 is "installed, a reboot is wanted": the adapter works without one
-            raise LabError("devcon install %s %s exited %d: %s %s" % (inf, LOOPBACK_HARDWARE_ID, done.returncode, done.stdout.strip(), done.stderr.strip()))
+        install_loopback_adapter(inf)
         self.adapter_made = True
         self._wait_for_adapter()
         self.check_online("the adapter was made")
@@ -1323,9 +1486,7 @@ class WindowsLab:
             powershell("Remove-DnsClientNrptRule -Name '%s' -Force -ErrorAction SilentlyContinue" % nrpt_rule, check=False)
         powershell("Get-DnsClientNrptRule | Where-Object { $_.Comment -eq '%s' -or $_.Namespace -contains '%s' } | ForEach-Object { Remove-DnsClientNrptRule -Name $_.Name -Force }; Clear-DnsClientCache"
                    % (NRPT_COMMENT, ZONE_SUFFIX), check=False)
-        devcon = find_devcon()
-        if devcon is not None:
-            run([devcon, "remove", LOOPBACK_HARDWARE_ID], check=False, timeout=300)
+        remove_loopback_adapters()
 
 
 def write_json(path: Path, value: Any) -> None:

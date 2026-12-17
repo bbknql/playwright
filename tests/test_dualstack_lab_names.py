@@ -13,7 +13,9 @@ namespace, at most 15 characters), of ``/etc/netns/<ns>`` and of the folders a p
 """
 from __future__ import annotations
 
+import glob
 import json
+import os
 import re
 import subprocess
 import sys
@@ -296,7 +298,6 @@ def test_the_windows_name_resolution_rule_sends_every_name_to_the_dns_of_the_lab
     assert scripts[-1] == "Clear-DnsClientCache"
     scripts.clear()
     monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(lab, "find_devcon", lambda: None)
     lab.WindowsLab.teardown("rule-1")
     assert any("Remove-DnsClientNrptRule -Name 'rule-1'" in s for s in scripts)
     assert any("$_.Comment -eq '%s'" % lab.NRPT_COMMENT in s and "-contains '%s'" % lab.ZONE_SUFFIX in s for s in scripts), "any rule the lab tagged, and any that holds the zone suffix, goes with it"
@@ -493,7 +494,6 @@ def test_the_message_of_the_refusal_prints_the_queue_that_holds_the_port_when_st
 def test_the_windows_build_frees_port_80_after_the_addresses_and_before_it_reports_the_lab_built(monkeypatch: pytest.MonkeyPatch) -> None:
     order: List[str] = []
     monkeypatch.setattr(lab.sys, "platform", "win32")
-    monkeypatch.setattr(lab, "find_devcon", lambda: "devcon.exe")
     monkeypatch.setattr(lab, "run", lambda argv, check=True, timeout=120.0: subprocess.CompletedProcess(list(argv), 0, "", ""))
     monkeypatch.setattr(lab.WindowsLab, "teardown", classmethod(lambda cls, nrpt_rule=None: order.append("teardown")))
     for step in ("_wait_for_adapter", "_addresses", "_nrpt", "_free_http_port"):
@@ -503,6 +503,75 @@ def test_the_windows_build_frees_port_80_after_the_addresses_and_before_it_repor
     monkeypatch.setattr(ctypes, "windll", type("W", (), {"shell32": type("S", (), {"IsUserAnAdmin": staticmethod(lambda: 1)})}), raising=False)
     lab.WindowsLab().build()
     assert order == ["teardown", "_wait_for_adapter", "_addresses", "_free_http_port", "_nrpt"], order
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the loopback adapter, made with no devcon
+
+def _windows_with_no_devcon(monkeypatch: pytest.MonkeyPatch, fail_install: bool = False) -> List[str]:
+    """A Windows machine, an administrator, with no devcon.exe anywhere (the windows-2025 image: run 49951965644, ``devcon.exe not found``); every command the lab runs is recorded, the scripts of
+    PowerShell are returned. With ``fail_install`` the script that installs the device exits 1 and says why."""
+    scripts: List[str] = []
+
+    def recorded(argv: Sequence[str], check: bool = True, timeout: float = 120.0) -> "subprocess.CompletedProcess[str]":
+        argv = list(argv)
+        scripts.append(argv[-1])
+        failed = fail_install and "[LabLoopback]::Install(" in argv[-1]
+        return subprocess.CompletedProcess(argv, 1 if failed else 0, "ran the install" if failed else "", "SetupDiCallClassInstaller(DIF_REGISTERDEVICE) failed: Win32 error 5 (Access is denied)" if failed else "")
+
+    monkeypatch.setattr(lab.sys, "platform", "win32")
+    monkeypatch.setattr(glob, "glob", lambda pattern, *a, **k: [])
+    monkeypatch.setattr(lab, "run", recorded)
+    import ctypes
+
+    monkeypatch.setattr(ctypes, "windll", type("W", (), {"shell32": type("S", (), {"IsUserAnAdmin": staticmethod(lambda: 1)})}), raising=False)
+    return scripts
+
+
+def test_the_windows_lab_makes_its_loopback_adapter_through_setupapi_when_the_machine_has_no_devcon(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run 49951965644: the windows-2025 image has no devcon.exe, and the three Windows parts failed at the set-up with ``devcon.exe not found``. The device is made by the PowerShell the lab already runs:
+    the calls of ``devcon install %windir%\\inf\\netloop.inf *MSLOOP``, from C# compiled by ``Add-Type``."""
+    scripts = _windows_with_no_devcon(monkeypatch)
+    monkeypatch.setattr(lab.WindowsLab, "teardown", classmethod(lambda cls, nrpt_rule=None: None))
+    for step in ("_wait_for_adapter", "_addresses", "_nrpt", "_free_http_port"):
+        monkeypatch.setattr(lab.WindowsLab, step, lambda self, *a, **k: None)
+    windows = lab.WindowsLab()
+    windows.build()
+    install = [s for s in scripts if "[LabLoopback]::Install(" in s]
+    assert len(install) == 1 and windows.adapter_made, scripts
+    script = install[0]
+    for call in ("Add-Type -TypeDefinition", "SetupDiGetINFClassW", "SetupDiCreateDeviceInfoW", "DICD_GENERATE_ID", "SPDRP_HARDWAREID", "DIF_REGISTERDEVICE", "UpdateDriverForPlugAndPlayDevicesW", "INSTALLFLAG_FORCE", "newdev.dll", "*MSLOOP"):
+        assert call in script, call
+    assert script.splitlines()[-1].startswith("[LabLoopback]::Install(") and os.path.join("inf", "netloop.inf") in script.splitlines()[-1], script.splitlines()[-1]
+    assert not any("devcon.exe" in s for s in scripts), "no program is looked for or run"
+
+
+def test_the_loopback_device_made_by_the_script_is_removed_when_a_call_after_its_registration_fails() -> None:
+    """Nothing is left on the machine: the device registered by DIF_REGISTERDEVICE is removed (DIF_REMOVE) before the error goes out, and the error carries the Win32 code of the call that failed."""
+    source = lab.LOOPBACK_CSHARP
+    install = source[source.index("public static void Install"):source.index("static bool HasHardwareId")]
+    assert install.index("registered = true") > install.index("DIF_REGISTERDEVICE") and "if (registered) { SetupDiCallClassInstaller(DIF_REMOVE" in install and "throw;" in install, install
+    assert "GetLastWin32Error" in source and all("SetLastError = true" in line for line in source.splitlines() if "[DllImport" in line)
+    assert "'" not in source, "the source is passed in a literal here-string"
+
+
+def test_the_windows_teardown_removes_the_loopback_devices_through_setupapi_and_looks_for_no_devcon(monkeypatch: pytest.MonkeyPatch) -> None:
+    scripts = _windows_with_no_devcon(monkeypatch)
+    lab.WindowsLab.teardown()
+    lab.WindowsLab.teardown()      # safe to call twice
+    removes = [s for s in scripts if "[LabLoopback]::Remove()" in s]
+    assert len(removes) == 2, scripts
+    assert "DIF_REMOVE" in removes[0] and "*MSLOOP" in removes[0] and "SetupDiGetClassDevsW" in removes[0], removes[0]
+
+
+def test_a_failed_install_of_the_loopback_adapter_is_a_lab_error_with_what_the_script_printed(monkeypatch: pytest.MonkeyPatch) -> None:
+    _windows_with_no_devcon(monkeypatch, fail_install=True)
+    monkeypatch.setattr(lab.WindowsLab, "teardown", classmethod(lambda cls, nrpt_rule=None: None))
+    windows = lab.WindowsLab()
+    with pytest.raises(lab.LabError) as raised:
+        windows.build()
+    text = str(raised.value)
+    assert "*MSLOOP" in text and "netloop.inf" in text and "exited 1" in text and "ran the install" in text and "Win32 error 5 (Access is denied)" in text, text
+    assert not windows.adapter_made
 
 
 def test_an_ancestor_of_the_lab_and_a_runner_agent_are_not_stopped_and_the_refusal_names_them(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -32,6 +32,7 @@ PINNED_BY_BYTES = {
     "ci/py-lock/gate.txt": "tests/test_the_gate_lock_follows_the_sources.py",
     "tests/data/password_mask_page.html": "tests/test_the_retail_password_mask_width_is_extracted_from_the_capture_not_typed.py",
     "tests/data/ab_host_linux/diff-47107160488.json": "tests/test_ab_host.py",
+    "tests/data/ab_host_windows/diff-49951965644.json": "tests/test_ab_host.py",
     "scripts/ci_differences_have_a_stock_test.py": "tests/test_differences_have_a_stock_test.py",
 }
 

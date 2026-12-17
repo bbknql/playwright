@@ -4615,3 +4615,75 @@ def test_the_host_only_rows_cover_every_difference_of_the_diff_and_none_is_stale
     left = [d for d in diff["differences"] if not any(d in hits for hits in covered.values())]
     assert left == [] and sum(len(h) for h in covered.values()) == len(diff["differences"]) == 520, "0 undeclared: 104 leaves, 5 seeds, 520 differences, each covered by one row"
 
+
+
+# -
+# The host only row of the A/B of Windows (candidate run 49951965644, tests/data/ab_host_windows/diff-49951965644.json): the update service's state file the published engine reads and the candidate does not.
+
+WINDOWS_DIFF = Path(__file__).resolve().parent / "data" / "ab_host_windows" / "diff-49951965644.json"
+WINDOWS_RUN = "49951965644"
+UPDATE_VERSION = "c:\\programdata\\mozilla-1de4eec8-1241-4177-a864-e594e8d1fb38\\updates\\bb481e43cafac064\\updates\\0\\update.version"
+UPDATE_STATUS = UPDATE_VERSION[:-len("version")] + "status"
+LIVE_ROWS = Path(__file__).resolve().parents[1] / "ci" / "ab-host-expected.json"
+WINDOWS_FILES = ["c:\\windows\\system32\\dwmapi.dll", "c:\\windows\\system32\\kernel32.dll", "c:\\windows\\system32\\user32.dll", UPDATE_STATUS]
+
+
+def windows_diff():
+    return json.loads(WINDOWS_DIFF.read_text(encoding="utf-8"))
+
+
+def windows_rows():
+    return [r for r in host.load_expected(LIVE_ROWS) if r["os"] == "windows"]
+
+
+def windows_footprint(engine, files):
+    return footprint(engine, platform="win32", kinds={"parent": 1, "tab/isForBrowser": 2}, files=files)
+
+
+def test_the_host_only_row_of_windows_is_what_the_script_writes_from_the_diff_of_the_run_not_typed():
+    derived, refused = retail.derive_host_only(windows_diff(), WINDOWS_RUN, retail.sha256_file(WINDOWS_DIFF), os_name="windows")
+    assert refused == [] and derived == windows_rows() == host.load_expected(LIVE_ROWS), "the live file is the script's output on the diff of the run: rerun `ci_ab_retail.py host-only --os windows --write`"
+    (row,) = derived
+    assert (row["os"], row["category"], row["name"], row["published"], row["candidate"], row["reason"]) == ("windows", "file", UPDATE_VERSION, "present", "absent", "host only")
+    assert row["note"] == retail.NOTE_UPDATE_VERSION and "no page can read it" in row["note"] and "49951965644" in row["note"]
+    assert row["source"] == {"run_id": WINDOWS_RUN, "diff": "diff.json", "diff_sha256": retail.sha256_file(WINDOWS_DIFF)}
+    assert retail.sha256_file(WINDOWS_DIFF) == "ce067e37c0f2fad2468cf95d6335f44db8683dd87f27cf28dcfd752f5e2f51c4", "the fixture is the diff.json of the run with the reduction of tests/data/ab_host_windows/SOURCES.md"
+
+
+def test_the_row_covers_the_four_differences_of_the_real_run_and_nothing_else():
+    diff = windows_diff()
+    (row,) = windows_rows()
+    assert diff["mode"] == "a-b" and diff["verdict"] == "red" and diff["declared"] == [] and diff["stale"] == []
+    assert sorted(d["seed"] for d in diff["differences"]) == [0, 2, 6, 11] and {d["leaf"] for d in diff["differences"]} == {"file." + UPDATE_VERSION}
+    assert all(host._declared_covers(row, d, (), diff["user_root"]) for d in diff["differences"]), "the four differences of the run are the row's"
+    other_file = dict(diff["differences"][0], leaf="file." + UPDATE_STATUS)
+    sides_flipped = dict(diff["differences"][0], a=host.MISSING, b=1)
+    assert not host._declared_covers(row, other_file, (), diff["user_root"]) and not host._declared_covers(row, sides_flipped, (), diff["user_root"]), "not another path, not the sides the other way round"
+
+
+def test_the_run_of_the_diff_is_red_without_the_row_and_green_with_it():
+    a = windows_footprint("firefox-74", WINDOWS_FILES + [UPDATE_VERSION])
+    b = windows_footprint("candidate", WINDOWS_FILES)
+    without = judge(a, b, expected=[])
+    assert without["verdict"] == "red" and [d["leaf"] for d in without["differences"]] == ["file." + UPDATE_VERSION] * len(SEEDS)
+    with_row = judge(a, b, expected=windows_rows())
+    assert with_row["verdict"] == "green", with_row["problems"]
+    assert [d["leaf"] for d in with_row["declared"]] == ["file." + UPDATE_VERSION] * len(SEEDS) and with_row["stale"] == [] and with_row["differences"] == []
+
+
+def test_the_row_of_windows_is_red_as_stale_when_the_candidate_reads_the_file_again():
+    both = judge(windows_footprint("firefox-74", WINDOWS_FILES + [UPDATE_VERSION]), windows_footprint("candidate", WINDOWS_FILES + [UPDATE_VERSION]), expected=windows_rows())
+    assert both["verdict"] == "red" and both["stale"] == [windows_rows()[0]["id"]] and both["declared"] == []
+    assert any("stale" in p for p in both["problems"])
+    neither = judge(windows_footprint("firefox-74", WINDOWS_FILES), windows_footprint("candidate", WINDOWS_FILES), expected=windows_rows())
+    assert neither["verdict"] == "red" and neither["stale"] == [windows_rows()[0]["id"]], "the published engine stops reading it: the row is stale as well"
+
+
+def test_another_file_next_to_the_declared_one_is_still_red_and_the_row_is_not_applied_on_linux():
+    a = windows_footprint("firefox-74", WINDOWS_FILES + [UPDATE_VERSION, "c:\\windows\\system32\\other.dll"])
+    b = windows_footprint("candidate", WINDOWS_FILES)
+    report = judge(a, b, expected=windows_rows())
+    assert report["verdict"] == "red" and [d["leaf"] for d in report["differences"]] == ["file.c:\\windows\\system32\\other.dll"] * len(SEEDS)
+    assert len(report["declared"]) == len(SEEDS) and report["stale"] == []
+    linux = judge(footprint(), footprint("candidate"), expected=windows_rows())
+    assert linux["verdict"] == "green" and linux["stale"] == [], "a row of Windows is not applied and not stale on Linux"

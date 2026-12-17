@@ -20,7 +20,7 @@ import gzip
 import ipaddress
 import re
 from pathlib import Path
-from typing import Iterable, Iterator, List, Optional, Sequence, Set
+from typing import Any, Iterable, Iterator, List, Mapping, Optional, Sequence, Set
 from urllib.parse import urlsplit
 
 #: ``Resolving host [NAME]<PARTITION> type N.`` of nsHostResolver.
@@ -144,3 +144,54 @@ def control(side: str, mozlog: Optional[Sequence[Path]], known: Iterable[str]) -
     if not outside:
         return []
     return ["%s: %d name%s resolved that the lab never answered (the lab is not closed): %s" % (side, len(outside), "" if len(outside) == 1 else "s", ", ".join(outside))]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the refusal of the core
+
+#: The class of the error the core raises when it refuses a direct launch on an exit that has IPv6 and no IPv4 (``invisible_core._geo.refusal_of``, ``kind="ipv6_only_no_proxy"``).
+CORE_REFUSAL_CLASS = "GeoTimezoneError"
+
+
+def core_refusal_sentence() -> str:
+    """The first line of the message of that refusal, as the core writes it (``invisible_core._geo._remedy("ipv6_only_no_proxy", False)``, the table ``_REMEDY``): read from the core under test, never retyped here, so a
+    core that changes the sentence turns the cell that declares it red until the cell is read again."""
+    from invisible_core import _geo
+    return _geo._remedy("ipv6_only_no_proxy", False)
+
+
+def core_refusal_in(record: Mapping[str, Any]) -> bool:
+    """Whether the record of a run says the core refused the launch before any engine was born, exactly: the launch failed, with the class ``CORE_REFUSAL_CLASS`` and the sentence of the core as the first line of the
+    message (the lines after it name the IPv4 echoes that failed, which are a measurement of the moment and are judged by ``_dualstack_matrix.check_refusal``), and the run has no session and no visit (nothing
+    was read from a browser)."""
+    launch = record.get("launch") or {}
+    error = launch.get("error") or {}
+    first_line = str(error.get("message") or "").split("\n", 1)[0]
+    return (launch.get("ok") is False and error.get("class") == CORE_REFUSAL_CLASS and first_line == core_refusal_sentence()
+            and record.get("session") is None and not record.get("visits"))
+
+
+def _seen_in(record: Mapping[str, Any], mozlog: Optional[Sequence[Path]]) -> str:
+    """What a run that was to be refused did instead, in a few words."""
+    launch = record.get("launch") or {}
+    if launch.get("ok"):
+        return "the launch succeeded" + (" and its Firefox log has no file" if mozlog is not None and not mozlog else "")
+    error = launch.get("error") or {}
+    return "the launch failed with %s: %s" % (error.get("class") or "an unknown error", str(error.get("message") or "").split("\n", 1)[0][:160])
+
+
+def declared_refusal_control(side: str, record: Mapping[str, Any], mozlog: Optional[Sequence[Path]]) -> List[str]:
+    """The problems of a run of a cell that DECLARES the refusal of the core (the direct cell on an exit with no IPv4). Its expected outcome is that refusal and no browser: the run has none of the files of a Firefox log, so
+    ``control`` does not apply to it. Red when the refusal is not exactly the one the cell declares (another class, another sentence, a launch that succeeded: the declared refusal disappeared), and when a browser was
+    born anyway (a Firefox log has files: a refusal is the end of the launch). A run whose log was not carried to the verdict (``mozlog`` None) is judged by its record alone."""
+    if not core_refusal_in(record):
+        return ["%s: the refusal of the core that this cell declares disappeared (expected %s: %r): %s" % (side, CORE_REFUSAL_CLASS, core_refusal_sentence(), _seen_in(record, mozlog))]
+    if mozlog:
+        return ["%s: the core refused the launch and a Firefox was born anyway (%d log file%s): a refusal ends the launch before any engine" % (side, len(mozlog), "" if len(mozlog) == 1 else "s")]
+    return []
+
+
+def undeclared_refusal_control(side: str, record: Mapping[str, Any]) -> List[str]:
+    """The problems of a run of a cell that does not declare the refusal: red when its record shows it (the core refused a launch the cell expected to start)."""
+    if core_refusal_in(record):
+        return ["%s: the core refused the launch (%s: %r) and this cell does not declare that refusal" % (side, CORE_REFUSAL_CLASS, core_refusal_sentence())]
+    return []
