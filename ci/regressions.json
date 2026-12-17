@@ -999,5 +999,27 @@
   "fix": "oss-invisible/playwright@a18ce0aa6d2127c41ab790d31834ca3f8954e569",
   "pr": "oss-invisible/playwright#689",
   "added": "2026-12-16"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_retail_whose_real_request_went_over_quic_is_read_against_the_plain_reference",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the preconnect cells towards https://pre.test read preconnect.reuse and preconnect.openings of ours against retail run directly, whose real request goes over QUIC: retail's count was the TCP connection of the preconnect plus, when it started, the TCP connection HTTP/3 keeps in reserve, 2 in run 49982872018 and 1 in run 49986541761 of the same lab (preconnect-socks4-proxy: preconnect.reuse ours=1 retail=2 in 49982872018), so the expectation came from one run; where retail's real request went over QUIC the two readings are now read against the retail run of the plain preconnect of the same network",
+  "fix": "oss-invisible/playwright@f107945977b4658baa9f3931404aaf67258a0e60",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_every_part_that_runs_a_cell_towards_https_pre_test_runs_its_plain_reference",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a cell is judged with the runs of the references of its part only, and the plain preconnect reference was not a reference of the cells towards https://pre.test: the Linux division in 8 parts ran cli4/preconnect-plain and cli46/preconnect-plain only in part 6, away from preconnect-socks4-proxy (part 3) and preconnect-http-proxy, -https-proxy and -socks5-proxy (part 7)",
+  "fix": "oss-invisible/playwright@f107945977b4658baa9f3931404aaf67258a0e60",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-17"
  }
 ]
