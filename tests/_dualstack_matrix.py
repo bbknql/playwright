@@ -140,8 +140,9 @@ class Road:
     where: str = WHERE_PX
     #: An ``https`` proxy that offers HTTP/2 and takes CONNECT inside a stream.
     h2: bool = False
-    #: An ``http`` or ``https`` proxy that serves a CONNECT to the port of the lab's https site only and refuses any other port with 403 (``connect_ports`` of ``_dualstack_proxies``): the rule of Squid that
-    #: many real proxies keep (``http_access deny CONNECT !SSL_ports``: 443 only). The sites of the lab are at ports the system picks, so the one allowed is the site's (``proxy_configs``), the lab's 443.
+    #: An ``http`` or ``https`` proxy that serves a CONNECT to 443 and to the port of the lab's https site, and refuses any other port with 403 (``connect_ports`` of ``_dualstack_proxies``): the rule of Squid that
+    #: many real proxies keep (``http_access deny CONNECT !SSL_ports``: 443 only). The sites of the lab are at ports the system picks, so the site's port stands for the 443 of the page (``proxy_configs``); the 443 itself is
+    #: served too, because the core's launch reaches its echo endpoints there (``https://<address>/cdn-cgi/trace``, ``CONNECT <address>:443``), as a real Squid with ``SSL_ports`` 443 does.
     ssl_ports_only: bool = False
 
     @property
@@ -244,6 +245,12 @@ class Ports:
     #: The ports of the two plain sites (``services.PlainSiteServer``): where ``http://pre.test`` is served, and where the page that names it is.
     plain: int = 0
     plain_page: int = 0
+
+    def __post_init__(self) -> None:
+        # The plain echo (``_dualstack_echo.EchoServer``: the wildcard, port 0, the system's pick) is the port the cell ``e2-plain-http-connect-refused`` sends its CONNECT to and the road of that cell must refuse: it must be neither
+        # the 443 of the echo endpoints of the core's launch nor the port of the site, the two the road serves (``proxy_configs``).
+        if self.echo in (services.HTTPS_PORT, self.site):
+            raise ValueError("the plain echo is at port %d, which the proxy of the CONNECT to a port it does not allow serves (443 and the port of the site %d): the cell could not prove a refusal" % (self.echo, self.site))
 
 
 @dataclass(frozen=True)
@@ -397,7 +404,8 @@ HOME_HTTP_V4 = road(proxies.HTTP, proxies.V4, where=WHERE_CTX)
 STRICT_ROAD = road(proxies.SOCKS5, proxies.V4, proxies.UDP_STRICT)
 H2_ROAD = road(proxies.HTTPS, proxies.V6FIRST, h2=True)
 PLAIN_ROAD = road(proxies.HTTP, proxies.V4FIRST)
-#: An HTTP proxy that refuses a CONNECT to any port but the one of the https site (the lab's 443): the road of the two cells of the CONNECT to a port the proxy does not allow.
+#: An HTTP proxy that refuses a CONNECT to any port but the one of the https site (which stands for the lab's 443 of the page) and the 443 of the echo endpoints of the core's launch: the road of the two cells of the CONNECT to a
+#: port the proxy does not allow (the one refused is the port of the plain echo, ``Ports.echo``, a port the system picks that is neither of the two).
 SSL_PORTS_ROAD = road(proxies.HTTP, proxies.V6FIRST, ssl_ports_only=True)
 #: A SOCKS5 relay that carries IPv6 although the exit has only IPv4 (the core's rule: coherent only when the relay carries none of the families the exit lacks): no UDP is expected.
 EXTRA_ROAD = road(proxies.SOCKS5, proxies.V4, proxies.UDP_EXTRA)
@@ -997,7 +1005,7 @@ def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log:
 
 def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]], site_port: Optional[int] = None) -> List[Dict[str, Any]]:
     """The ``--config`` of the proxies hosted at ``where``: one object per road, listening on ``host`` at a port of the system's pick (``certificate``: ``(cert, key)`` for the ``https`` roads; ``site_port``: the port
-    of the lab's https site, the only one a road with ``ssl_ports_only`` serves a CONNECT to)."""
+    of the lab's https site, which a road with ``ssl_ports_only`` serves a CONNECT to besides the 443 of the echo endpoints the core's launch reaches: ``services.HTTPS_PORT``, where the lab answers them)."""
     out: List[Dict[str, Any]] = []
     for r in all_roads():
         if r.where != where:
@@ -1009,8 +1017,8 @@ def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]],
             item["h2"] = True
         if r.ssl_ports_only:
             if site_port is None:
-                raise ValueError("a road that serves a CONNECT to the port of the site only needs that port")
-            item["connect_ports"] = [site_port]
+                raise ValueError("a road that serves a CONNECT to 443 and to the port of the site needs that port")
+            item["connect_ports"] = [site_port, services.HTTPS_PORT]
         if r.kind == proxies.HTTPS:
             if certificate is None:
                 raise ValueError("an https proxy needs a certificate and its key")
@@ -1848,7 +1856,7 @@ PROXY_FORBIDDEN_OUTCOMES = ("error:proxyConnectFailure", "error:NS_ERROR_PROXY_F
 
 
 def check_connect_refused(ours: RunData, ports: Ports) -> List[Difference]:
-    """The http:// page behind a proxy that serves a CONNECT to the port of the https site only (``Road.ssl_ports_only``), as ours does it: the browser sent a CONNECT to the port of the page and the proxy refused it
+    """The http:// page behind a proxy that serves a CONNECT to 443 and to the port of the https site only (``Road.ssl_ports_only``), as ours does it: the browser sent a CONNECT to the port of the page (the plain echo's, ``ports.echo``) and the proxy refused it
     (``connect.refused``: the record of the proxy holds it, outcome ``connect_port_not_allowed``), it sent no request in absolute form (``connect.absolute``: never a fallback to the form that needs no tunnel), and the
     page failed with the error of Mozilla for a 403 (``connect.error``, ``PROXY_FORBIDDEN_OUTCOMES``). A reading the record does not hold is not measured, never an agreement."""
     log = ours.proxy_log

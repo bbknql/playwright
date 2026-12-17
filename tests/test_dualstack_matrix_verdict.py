@@ -2127,18 +2127,40 @@ def refused_run(proxy_log: Sequence[Dict[str, Any]] = (REFUSED_ROW,), outcome: s
     return m.RunData(record([visit("dual", 4, "h1", outcome=outcome)]), proxy_log=list(proxy_log))
 
 
-def test_the_two_cells_of_the_connect_to_a_port_the_proxy_does_not_allow_share_a_road_that_lists_only_the_port_of_the_site():
-    """A proxy that serves a CONNECT to 443 only (the default rule of Squid) is, in the lab, one that serves the port of the https site only: the sites are at ports the system picks, so 443 is the site's."""
+#: The port the launch of the core sends its CONNECT to behind an http or https proxy, to the echo endpoints of its measurement of the exit: ``invisible_core._geo._LITERAL_ECHOES`` (core 74.88.0, src/invisible_core/_geo.py:281-284: ``https://1.1.1.1/cdn-cgi/trace``,
+#: ``https://[2606:4700:4700::1111]/cdn-cgi/trace``, ... no port, so 443; the comment of :277-279 says ``CONNECT 1.1.1.1:443``), and the lab answers them at ``services.HTTPS_PORT`` (tests/_dualstack_services.py:299 ``echo_port=HTTPS_PORT``).
+CORE_LAUNCH_CONNECT_PORT = 443
+
+
+def test_the_two_cells_of_the_connect_to_a_port_the_proxy_does_not_allow_share_a_road_that_lists_the_port_of_the_site_and_the_443_of_the_echoes_of_the_core():
+    """A proxy that serves a CONNECT to 443 only (the default rule of Squid) is, in the lab, one that serves the port of the https site (the sites are at ports the system picks, so the site's port stands for the 443 of the page)
+    and the 443 itself, where the launch of the core reaches its echo endpoints."""
     refused, allowed = m.cell_by_id(REFUSED_CELL), m.cell_by_id(ALLOWED_CELL)
     assert refused.road == allowed.road == m.SSL_PORTS_ROAD and m.SSL_PORTS_ROAD.kind == proxies.HTTP and m.SSL_PORTS_ROAD.ssl_ports_only and m.SSL_PORTS_ROAD.name == "http-v6first-ssl-ports"
     assert (refused.workload, refused.executor, refused.ref_family, refused.checks) == ("plain", m.EXECUTOR_PLAIN, m.cell_by_id("e2-plain-http").ref_family, ("connect-refused",))
     assert (allowed.workload, allowed.executor, allowed.ref_family, allowed.checks) == ("dual-only", m.EXECUTOR_CELLS, m.Reference("cli46", "dual-only"), ("connect-allowed",))
     assert [r.name for r in m.all_roads() if r.ssl_ports_only] == [m.SSL_PORTS_ROAD.name]
     configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT)}
-    assert proxies.ProxyConfig.from_dict(configs[m.SSL_PORTS_ROAD.name]).connect_ports == (SITE_PORT,)
+    assert proxies.ProxyConfig.from_dict(configs[m.SSL_PORTS_ROAD.name]).connect_ports == (SITE_PORT, CORE_LAUNCH_CONNECT_PORT)      # the 443 is the core's, see CORE_LAUNCH_CONNECT_PORT
     assert [name for name, config in configs.items() if "connect_ports" in config] == [m.SSL_PORTS_ROAD.name], "no other road limits the ports of a CONNECT"
     with pytest.raises(ValueError, match="needs that port"):
         m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"))
+
+
+def test_the_road_of_the_connect_to_a_port_the_proxy_does_not_allow_serves_the_connect_of_the_launch_of_the_core_to_443_and_refuses_the_port_of_the_plain_echo_and_port_80():
+    """Red when the road lists the port of the site only: the launch of the core is refused 403 on its CONNECT to the echo endpoints (443), the egress address is never read and the launch fails with GeoTimezoneError
+    (candidate run 49904706997: both cells ``launch ours=failed:GeoTimezoneError retail=ok``, on Linux and Windows)."""
+    assert services.default_plan().echo_port == services.HTTPS_PORT == CORE_LAUNCH_CONNECT_PORT, "the lab answers the echo endpoints of the core at the port the core's CONNECT names"
+    config = proxies.ProxyConfig.from_dict({c["name"]: c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT)}[m.SSL_PORTS_ROAD.name])
+    served = [port for port in (CORE_LAUNCH_CONNECT_PORT, SITE_PORT, ECHO_PORT, 80) if port in config.connect_ports]
+    assert served == [CORE_LAUNCH_CONNECT_PORT, SITE_PORT], "the CONNECT of the launch (443) and the one to the site are served; the plain echo's port (what the refused cell sends) and 80 are refused: %s" % served
+
+
+def test_the_plain_echo_of_the_cell_of_the_refused_connect_is_never_at_a_port_the_road_serves():
+    for echo in (CORE_LAUNCH_CONNECT_PORT, SITE_PORT):
+        with pytest.raises(ValueError, match="could not prove a refusal"):
+            m.Ports(site=SITE_PORT, hint=HINT_PORT, stun=STUN_PORT, echo=echo, proxies={})
+    assert m.Ports(site=SITE_PORT, hint=HINT_PORT, stun=STUN_PORT, echo=ECHO_PORT, proxies={}).echo == ECHO_PORT
 
 
 @pytest.mark.parametrize("log, outcome, columns", [
