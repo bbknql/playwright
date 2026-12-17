@@ -991,10 +991,17 @@ class Socks5TcpOnly:
     candidates before Fix C.
 
     Hermetic like :class:`Gateway`: a CONNECT to a destination that is not the lab's (:func:`is_lab_destination`) is refused with reply 2 and
-    recorded in :attr:`guard` (written under ``$RUNNER_TEMP/invpw-evidence/socks5-tcp-only/`` when the server is closed).
+    recorded in :attr:`guard` (written under ``$RUNNER_TEMP/invpw-evidence/socks5-tcp-only/`` when the server is closed, with every connection it
+    accepted: :attr:`accepted`, as ``accepted`` and ``wall0`` of that record, on the clock of the refusals).
     """
 
     def __init__(self, exit_ip: Optional[str] = None):
+        #: When the server started (monotonic): the origin of the times of :attr:`accepted` and of the refusals of :attr:`guard`.
+        self.t0 = time.monotonic()
+        #: The same instant on the wall clock (seconds since the epoch).
+        self.wall0 = time.time()
+        #: Every TCP connection accepted, in order, as (seconds from ``t0``, ``host:port`` of the peer).
+        self.accepted: List[Tuple[float, str]] = []
         self._srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._srv.bind(("127.0.0.1", 0))
@@ -1005,7 +1012,7 @@ class Socks5TcpOnly:
         declare_exit(self.server, self.exit_ip)
         self.udp_associate_attempts = 0
         #: What refuses (and records) every CONNECT that is not the lab's.
-        self.guard = LabGuard("socks5-tcp-only")
+        self.guard = LabGuard("socks5-tcp-only", self.t0)
         self._stop = False
         self._t = threading.Thread(target=self._serve, daemon=True)
         self._t.start()
@@ -1017,9 +1024,10 @@ class Socks5TcpOnly:
     def _serve(self):
         while not self._stop:
             try:
-                conn, _ = self._srv.accept()
+                conn, peer = self._srv.accept()
             except OSError:
                 break
+            self.accepted.append((time.monotonic() - self.t0, "%s:%d" % tuple(peer[:2])))
             threading.Thread(target=self._handle, args=(conn,), daemon=True).start()
 
     def _recv_exact(self, sock, n):
@@ -1108,4 +1116,4 @@ class Socks5TcpOnly:
             self._srv.close()
         except Exception:
             pass
-        self.guard.write_evidence()
+        self.guard.write_evidence({"accepted": [{"t": round(t, 3), "peer": peer} for t, peer in list(self.accepted)], "wall0": self.wall0})
