@@ -911,18 +911,64 @@ def test_a_log_with_no_question_for_a_name_the_first_visit_reached_is_https_rr_n
 
 def test_the_https_record_is_judged_behind_an_http_or_an_https_proxy_as_everywhere_else():
     """The engine 75 asks the HTTPS record inside the tunnel of a CONNECT as retail does without a proxy (the engines before it do not: ``nsHttpChannel.cpp:8334-8344``, ``httpsRRAllowed`` needs ``!UsingConnect()``), so the
-    column is compared with retail's in the cells of an HTTP or an HTTPS proxy, whatever the engine."""
+    column is compared with retail's in the cells of an HTTP or an HTTPS proxy, whatever the engine. Ours asks it by the DoH of the core there (Juggler's ALWAYS_TUNNEL_VIA_PROXY, ``network/doh/FEATURE.md`` of the series),
+    retail by the lab's DNS."""
     for cell_id in ("proxy-http-v4", "proxy-https-v6first"):
         cell = m.cell_by_id(cell_id)
         family = 4 if "v4" in cell_id else 6
         retail = {ref.id: run(h3hint_record(family, "h3"), dns_log=asked("A", "AAAA", "HTTPS")) for ref in cell.references}
-        silent = m.judge_cell(cell, run(h3hint_record(family), declared(1), dns_log=asked("A", "AAAA")), retail, fake_ports(), lambda a: None)
+        silent = m.judge_cell(cell, run(h3hint_record(family), declared(1), doh_log=asked("A", "AAAA")), retail, fake_ports(), lambda a: None)
         assert [d.signature for d in silent.differences if d.column.startswith("https_rr.")] == ["https_rr.h3hint ours=no retail=yes"], cell_id
         assert silent.readings_retail["https_rr.h3hint"] == "yes" and silent.readings_ours["https_rr.h3hint"] == "no", "both sides are read: %s" % cell_id
-        asks = m.judge_cell(cell, run(h3hint_record(family), declared(1), dns_log=asked("A", "AAAA", "HTTPS")), retail, fake_ports(), lambda a: None)
+        asks = m.judge_cell(cell, run(h3hint_record(family), declared(1), doh_log=asked("A", "AAAA", "HTTPS")), retail, fake_ports(), lambda a: None)
         assert [d for d in asks.differences if d.column.startswith("https_rr.")] == [], cell_id
         assert asks.readings_ours["https_rr.h3hint"] == "yes"
     assert not hasattr(m, "unjudged_slots") and not hasattr(m, "NAME_AT_PROXY_WHY"), "no cell is left out of the HTTPS question"
+
+
+def test_ours_is_read_from_the_doh_of_the_core_behind_every_kind_of_proxy_and_from_the_lab_dns_everywhere_else():
+    """Behind an http or an https proxy Juggler sets ALWAYS_TUNNEL_VIA_PROXY on the proxy of the session: the browser resolves every name itself by the DoH of the core through the proxy and the CONNECT names the address
+    (``network/doh/FEATURE.md`` of the series), so the lab's DNS never sees the names of ours there, as behind a SOCKS proxy; ours direct and every retail run are read from the lab's DNS."""
+    doh, dns = asked("A", "AAAA", "HTTPS"), asked("A")
+    through = m.RunData(h3hint_record(4), None, dns_log=dns, doh_log=doh)
+    assert sorted(m.proxies.KINDS) == ["http", "https", "socks4", "socks5"], "the four kinds of proxy road are the four this test covers"
+    for cell_id in ("proxy-http-v4first", "proxy-https-v4first", "proxy-socks5-both-v4first", "proxy-socks4-v4first"):
+        cell = m.cell_by_id(cell_id)
+        assert m.resolver_log(cell, through, True) is doh, cell_id
+        assert m.resolver_log(cell, through, False) is dns, "retail is read from the lab's DNS whatever the road of the cell: %s" % cell_id
+    direct = m.cell_by_id("direct-cli46")
+    assert m.resolver_log(direct, through, True) is dns and m.resolver_log(direct, through, False) is dns
+
+
+def test_behind_an_http_or_an_https_proxy_ours_https_rr_is_read_from_the_doh_of_the_core_whatever_the_lab_dns_holds():
+    """Questions of ours in the DoH of the core: measured (``yes``, ``no`` without the HTTPS one) and compared with retail's, which are in the lab's DNS. Questions only in the lab's DNS and none in the DoH: not measured, red."""
+    for cell_id in ("proxy-http-v4first", "proxy-https-v6first"):
+        cell = m.cell_by_id(cell_id)
+        family = 4 if "v4" in cell_id else 6
+        retail = {ref.id: run(h3hint_record(family, "h3"), dns_log=asked("A", "AAAA", "HTTPS")) for ref in cell.references}
+        columns = lambda result: [(d.signature, d.unmeasured) for d in result.differences if d.column.startswith("https_rr.")]      # noqa: E731
+        asks = m.judge_cell(cell, run(h3hint_record(family), declared(1), dns_log=[], doh_log=asked("A", "AAAA", "HTTPS")), retail, fake_ports(), lambda a: None)
+        assert columns(asks) == [] and asks.readings_ours["https_rr.h3hint"] == "yes", "a question in the DoH of the core is measured, whatever the lab's DNS holds: %s" % cell_id
+        silent = m.judge_cell(cell, run(h3hint_record(family), declared(1), dns_log=asked("A", "AAAA", "HTTPS"), doh_log=asked("A", "AAAA")), retail, fake_ports(), lambda a: None)
+        assert columns(silent) == [("https_rr.h3hint ours=no retail=yes", False)], "no HTTPS question in the DoH is a no, whatever the lab's DNS holds: %s" % cell_id
+        lab_only = m.judge_cell(cell, run(h3hint_record(family), declared(1), dns_log=asked("A", "AAAA", "HTTPS"), doh_log=[]), retail, fake_ports(), lambda a: None)
+        assert columns(lab_only) == [("https_rr.h3hint ours=unmeasured retail=yes", True)], "questions only in the lab's DNS are not ours: the cell is not measured and stays red: %s" % cell_id
+        assert lab_only.readings_ours["https_rr.h3hint"] == m.UNMEASURED, cell_id
+
+
+def test_behind_an_http_proxy_ours_https_rr_pre_is_read_from_the_doh_of_the_core_whatever_the_lab_dns_holds():
+    """The same for the question of ``pre.test`` of the preconnect cell: ours in the DoH of the core is measured, ours only in the lab's DNS is not measured (``https_rr.pre``)."""
+    cell_id = "preconnect-http-proxy-plain"
+    cell = m.cell_by_id(cell_id)
+    asks, silent = real_questions(PLAIN_PORT), real_questions(PLAIN_PORT, asked_for=())
+    ours = ours_preconnect(cell_id, questions=asks)
+    assert ours.doh_log == asks and ours.dns_log == [], "the fixture puts the questions of ours in the DoH of the core"
+    assert judged(cell_id, ours, retail_preconnect(True, questions=asks)) == []
+    assert judged(cell_id, ours_preconnect(cell_id, questions=silent), retail_preconnect(True, questions=asks)) == ["https_rr.pre ours=no retail=yes"]
+    lab_only = m.RunData(record(), site_log=ours.site_log, proxy_log=ours.proxy_log, dns_log=asks, doh_log=[])
+    result = m.judge_cell(cell, lab_only, {cell.ref_family.id: retail_preconnect(True, questions=asks)}, fake_ports(), lambda a: None)
+    assert [(d.signature, d.unmeasured) for d in result.differences if d.column == m.PRE_HTTPS_COLUMN] == [("https_rr.pre ours=unmeasured expected=yes", True)], "the lab's DNS holds the question but it is not ours: not measured, red"
+    assert m.pre_https_question(cell, lab_only, True, PLAIN_PORT) == m.UNMEASURED and m.pre_https_question(cell, lab_only, False, PLAIN_PORT) == "yes", "retail is read from the lab's DNS"
 
 
 def test_a_destination_with_no_https_record_keeps_the_protocol_of_its_first_visit_in_the_comparison():
@@ -1721,7 +1767,7 @@ def retail_preconnect(plain: bool = False, ahead: int = 1, late: int = 0, dns: S
 def ours_preconnect(cell_id: str, ahead: int = 1, late: int = 0, dns: Sequence[str] = ("A", "AAAA", "HTTPS"), source: Optional[str] = None, openings: Optional[int] = None,
                     absolute_late: bool = False, questions: Optional[List[Dict[str, Any]]] = None, **log: Any) -> m.RunData:
     """Our run through the proxy of the cell: the connections come from the exit of the proxy, the proxy carried the page and each connection of ``pre.test`` (``openings`` of them when the test says so, a
-    request in absolute form for the late ones when ``absolute_late``), and the questions went to the resolver of its road (``resolver_log``: the DoH behind a SOCKS proxy, the lab's DNS behind the others)."""
+    request in absolute form for the late ones when ``absolute_late``), and the questions went to the resolver of its road (``resolver_log``: the DoH of the core behind every proxy, http, https and socks, as Juggler's ALWAYS_TUNNEL_VIA_PROXY makes the browser resolve by it)."""
     cell = m.cell_by_id(cell_id)
     plain = m.plain_scheme(cell.workload)
     exit_source = m.exit_sources(cell.road)[0] if source is None else source
@@ -1729,7 +1775,7 @@ def ours_preconnect(cell_id: str, ahead: int = 1, late: int = 0, dns: Sequence[s
     carried = ahead + late if openings is None else openings
     proxy_log = [http_connect("lit4", SITE_PORT)] + [http_connect("lit4", port) for _ in range(carried - (late if absolute_late else 0))]
     proxy_log += [http_connect("name", port, "absolute", "GET") for _ in range(late if absolute_late else 0)]
-    return m.RunData(record(), site_log=pre_site_log(plain, exit_source, ahead, late, **log), proxy_log=proxy_log, **{"doh_log" if cell.road.kind in ("socks4", "socks5") else "dns_log": pre_dns(*dns) if questions is None else questions})
+    return m.RunData(record(), site_log=pre_site_log(plain, exit_source, ahead, late, **log), proxy_log=proxy_log, doh_log=pre_dns(*dns) if questions is None else questions)
 
 
 def judged(cell_id: str, ours: m.RunData, retail: m.RunData, skip: Sequence[str] = ()) -> List[str]:
@@ -2358,7 +2404,7 @@ def test_the_target_of_the_connect_of_the_preconnect_is_an_address_and_an_absent
     assert found is None or found.unmeasured == signature.endswith("ours=unmeasured expected=literal")
     cell = m.cell_by_id("preconnect-http-proxy")
     ours = ours_preconnect(cell.id)
-    differences = m.judge_cell(cell, m.RunData(record(), site_log=ours.site_log, proxy_log=log, dns_log=ours.dns_log), {cell.ref_family.id: retail_preconnect()}, fake_ports(), lambda a: None).differences
+    differences = m.judge_cell(cell, m.RunData(record(), site_log=ours.site_log, proxy_log=log, dns_log=ours.dns_log, doh_log=ours.doh_log), {cell.ref_family.id: retail_preconnect()}, fake_ports(), lambda a: None).differences
     assert [d.signature for d in differences if d.column == m.CONNECT_COLUMN] == ([signature] if signature else []), "the cell judges the target of the CONNECT with this check, beside the readings of the preconnect"
 
 
