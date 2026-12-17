@@ -248,7 +248,11 @@ def _record(error: Optional[Dict[str, str]] = None, **fields: Any) -> Dict[str, 
 
 
 def _core_refusal(**changes: str) -> Dict[str, str]:
-    error = {"class": lab_names.CORE_REFUSAL_CLASS, "message": lab_names.core_refusal_sentence() + "\n" + ECHOES_FAILED}
+    """The error of the core's refusal as a run record holds it, the class and the first line read from the core itself (``_geo.GeoTimezoneError``, ``_geo._remedy``), never from the lab's own names, so
+    that a case reads the same on the code from before the lab knew the refusal."""
+    from invisible_core import _geo
+
+    error = {"class": _geo.GeoTimezoneError.__name__, "message": _geo._remedy("ipv6_only_no_proxy", False) + "\n" + ECHOES_FAILED}
     error.update(changes)
     return error
 

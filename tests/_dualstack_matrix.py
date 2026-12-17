@@ -2022,7 +2022,8 @@ def core_refused_runs() -> List[str]:
     """The names of the runs whose cell DECLARES that the core refuses the launch (``ours-<cell id>`` as ``run_name`` writes it): the direct cells whose expected outcome is ``refusal`` (``direct-cli6``, a launch on an
     exit that has IPv6 and no IPv4). It is a declared difference from retail, which starts on that network (the retail run of the same cell, ``retail-cli6_standard``, is the control that IPv6 works there: ``control_problems``,
     ``tcp.lit6`` and ``tcp.dual`` must be ``ok/6`` on ``cli6``): the core refuses it by decision page-15 of the core, ``docs/decisions/page-15-the-network-of-the-machine-is-declared-by-the-core.md`` (the machine a
-    session declares always has an IPv4 adapter; commits d4b0422, 61bc6c4 and 3175254 of the core). The run is judged against that outcome by ``_dualstack_names.declared_refusal_control``: it has no Firefox log and is not a run observed by the names column."""
+    session declares always has an IPv4 adapter; commits d4b0422, 61bc6c4 and 3175254 of the core). The same run of the matrix measures both sides, the refusal of ours on
+    ``direct-cli6`` and retail on ``cli6``: stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared. The run is judged against that outcome by ``_dualstack_names.declared_refusal_control``: it has no Firefox log and is not a run observed by the names column."""
     return [run_name("ours-" + cell.id) for cell in cells_catalogue() if cell.refusal and cell.road is None]
 
 
