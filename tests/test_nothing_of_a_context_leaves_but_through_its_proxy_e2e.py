@@ -402,13 +402,28 @@ def _connect_target(doh, proxy, host: str) -> Optional[str]:
 
 def _was_handed(case: Case, proxy, doh, host: str, port: int) -> bool:
     """The road was the proxy's: a SOCKS5 gateway lists every CONNECT it got (even the ones it refuses), the HTTP proxy every request. Of the HTTP
-    proxy, a tunnel (the TURN servers) names the address resolved, and the plain-text request of a ``fetch`` is no CONNECT: it keeps its absolute URI
-    and the name (``network/doh/FEATURE.md`` of the series)."""
+    proxy, EVERY probe is a tunnel (the TURN servers and the ``fetch`` alike): behind an http or https proxy of the session every request is a tunnel,
+    a plain-text ``http://`` one too, so a request to port 80 is a CONNECT to port 80 that names the address the browser resolved, never an absolute
+    URI that carries the name (``network/doh/FEATURE.md`` of the series). A NAME is judged by the address the DoH of the context answered through THIS
+    proxy (``_connect_target``): the CONNECT counts with any status, the proxy of the lab refuses a non-loopback target with a 403 and ``seen`` lists it."""
     if case.proxy == "http":
-        target = host if getattr(case, "kind", None) == "fetch" else _connect_target(doh, proxy, host)
+        target = _connect_target(doh, proxy, host)
         return target is not None and any(s.host == target and s.port == port for s in proxy.seen)
     # SOCKS5: the browser resolved the name and connects by ADDRESS.
     return (host, port) in proxy.connects
+
+
+def _handed_evidence(proxy, doh, host: str) -> str:
+    """What ``_was_handed`` read, for the message of a failed assertion: every request of the HTTP proxy with its status (``seen``; the 403 of a
+    non-loopback CONNECT is in it, ``connects`` keeps only the accepted 200s) and the address the DoH of the context answered for ``host`` through it."""
+    seen = getattr(proxy, "seen", None)
+    if seen is None:
+        return "\n  %s CONNECTs (accepted): %s" % (proxy.name, proxy.connects)
+    target = _connect_target(doh, proxy, host)
+    named = ("the DoH answered %s through %s with %s" % (host, proxy.name, target) if target is not None
+             else "the DoH never answered %s through %s" % (host, proxy.name))
+    return "\n  %s requests (method host:port status): %s\n  %s" % (
+        proxy.name, [(s.method, "%s:%d" % (s.host, s.port), s.status) for s in list(seen)], named)
 
 
 def _the_work_was_done(case: Case, lab: Lab, doh, proxy) -> Optional[Callable[[], bool]]:
@@ -451,7 +466,8 @@ def test_a_probe_of_a_context_leaves_only_through_its_proxy(case, firefox_binary
 
     # The work was done, by the road it was meant to take.
     if reached is not None:
-        assert reached, "the proxy was never handed %s:%d (the probe did not run, or it took another road)" % (host, port) + why
+        assert reached, ("the proxy was never handed %s:%d (the probe did not run, or it took another road)" % (host, port)
+                         + why + _handed_evidence(proxy, doh, host))
     if case.proxy == "socks5":
         named = named_connects(proxy.connects, _is_address, allowed_names=[ds.DOH_HOST])
         assert named == [], "the gateway was sent a NAME in a CONNECT: %s (the browser must resolve with the DoH and connect by address)" % named + why
@@ -585,7 +601,8 @@ def _check_window_case(case: WindowCase, outcome: dict, proxy, reached, lab: Lab
         # The control: the PeerConnection of a sub-window that is still attached gathers, by the road of the context (the sibling cases' green).
         assert outcome["started"], "the control PeerConnection of an attached iframe never gathered: the lab does not see a sub-window: %s" % outcome + why
     if outcome["started"]:
-        assert reached, "the proxy was never handed %s:%d, or the DoH never asked %s (the work did not take the road of the context)" % (turn_host, port, stun_host) + why
+        assert reached, ("the proxy was never handed %s:%d, or the DoH never asked %s (the work did not take the road of the context)" % (turn_host, port, stun_host)
+                         + why + _handed_evidence(proxy, doh, turn_host))
         if case.proxy == "socks5":
             named = named_connects(proxy.connects, _is_address, allowed_names=[ds.DOH_HOST])
             assert named == [], "the gateway was sent a NAME in a CONNECT: %s (the browser must resolve with the DoH and connect by address)" % named + why
