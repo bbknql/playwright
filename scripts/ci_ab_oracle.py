@@ -74,7 +74,7 @@ cascade of `<missing>`: they are counted in that line.
 
 KNOWN MOZILLA DEFECTS OF THE KIND `reading`. A difference of value is excused in ONE case: it is a reading that ci/mozilla-defects.json names (today D45: the audio/opus capability of
 Firefox 159 reads [false, false, false] on a launch that the Utility WMF decoder answered twice, before and after its support report) AND the browser log of THAT launch, on the side that
-read the value, holds the log lines of the row consecutive on one thread. Every dump runs with MOZ_LOG=PlatformDecoderModule:4 (MEDIA_MOZ_LOG) and no MOZ_LOG_FILE: the probe already saves what
+read the value, holds the log lines of the row consecutive on one thread. Every dump of this oracle runs with MOZ_LOG=PlatformDecoderModule:4 (MEDIA_MOZ_LOG, `process_env(media_log=True)`) and no MOZ_LOG_FILE: the probe already saves what
 the browser writes (`<out>/crash/<run>/stderr/<launch>.txt`, the children write on the same pipe), and the judge is the matcher of the core's main (`match_reading`, `verdict_readings`). The
 difference leaves `differences` and `problems`, is in report["mozilla_defects"] and is printed as `MOZILLA DEFECT D<n> (<bug or not filed>) ...`, with a `COUNT D<n>: <k> case(s)` line;
 a missing value, a tab crash, a missing visit, a threshold and every other leaf stay red, and so does every difference when the matcher is not there or does not know readings.
@@ -629,8 +629,8 @@ def fetch_published(tag: str | None, work: Path) -> tuple:
     return fetched["binary"], None, python
 
 
-def process_env(seal, python: str | None = None, pin_allow: bool = False) -> dict:
-    """The environment of a process that runs ONE engine: no autofix, the one browser log of MEDIA_MOZ_LOG (to stderr), and the seal of that engine. With `python` (the published set's venv) the process is the
+def process_env(seal, python: str | None = None, pin_allow: bool = False, media_log: bool = False) -> dict:
+    """The environment of a process that runs ONE engine: no autofix, no browser logging (MOZ_LOG and MOZ_LOG_FILE are taken off; with `media_log` MOZ_LOG is MEDIA_MOZ_LOG), and the seal of that engine. With `python` (the published set's venv) the process is the
     set's: nothing of the candidate's job that could make it import another core or run another seal reaches it, and the core's pin check stays ON (a set whose wrapper and
     core do not agree is refused, as it is on a user's machine). Without it (a pull request's published engine, or a candidate with no wheelhouse) it is as it always was.
     The candidate's own venv (`published_set.install_candidate`) is a `python` too, with `pin_allow`: its core is core_ref's, which the wrapper of wrapper_ref may not pin."""
@@ -640,14 +640,10 @@ def process_env(seal, python: str | None = None, pin_allow: bool = False) -> dic
         env = dict(os.environ, INVISIBLE_CORE_AUTOFIX="off", INVISIBLE_CORE_PIN="allow")
     if seal:  # None: the engine runs under the seal of the core it is launched with (the published set's, a pull request's published engine)
         env["INVISIBLE_SEAL_FILE"] = str(seal)
-    # The e2e legs log the engine to a file and with their own flags; a dump logs the same module for every engine and every side, to the browser's stderr:
-    #  * the line that makes a known reading (ci/mozilla-defects.json, D45) is Debug level (dom/media/ipc/RemoteDecoderModule.cpp:81 of Firefox 159);
-    #  * with no MOZ_LOG_FILE the log goes to stderr, which the launch probe saves for every launch (crash/<run>/stderr/<NN>-<seed>-<dpr>-<launch>.txt);
-    #  * the children write on the same pipe (Windows: security/sandbox/win/src/sandboxbroker/sandboxBroker.cpp:459-460);
-    #  * stderr has no buffer, so a line is not lost when a child exits at once;
-    #  * no timestamp and no sync: the signature is the order of the lines of one thread, not a time.
-    env.pop("MOZ_LOG_FILE", None)
-    env["MOZ_LOG"] = MEDIA_MOZ_LOG
+    for name in ("MOZ_LOG", "MOZ_LOG_FILE"):  # the e2e legs log the engine; a run is as the host gate's
+        env.pop(name, None)
+    if media_log:
+        env["MOZ_LOG"] = MEDIA_MOZ_LOG
     return env
 
 
@@ -715,7 +711,13 @@ def dump_with_exits(name: str, exe: str, seal_file, leg: str, visits, target: Pa
 def run_dump(binary: str, seal: Path | None, leg: str, out: Path, visits: list | None = None, python: str | None = None) -> int:
     """The host gate's dump of `visits` ([(dpr, seed)], each seed at its own DPR) as a subprocess; None is the host gate's own grid. `python` is the published set's: the
     dump of the control side runs in the venv that holds the published core and wrapper, never in the candidate's."""
-    env = process_env(seal, python)
+    # The dumps of the page oracle log the same module for every engine and every side, to the browser's stderr (`media_log`; the host oracle's runs are not logged):
+    #  * the line that makes a known reading (ci/mozilla-defects.json, D45) is Debug level (dom/media/ipc/RemoteDecoderModule.cpp:81 of Firefox 159);
+    #  * with no MOZ_LOG_FILE the log goes to stderr, which the launch probe saves for every launch (crash/<run>/stderr/<NN>-<seed>-<dpr>-<launch>.txt);
+    #  * the children write on the same pipe (Windows: security/sandbox/win/src/sandboxbroker/sandboxBroker.cpp:459-460);
+    #  * stderr has no buffer, so a line is not lost when a child exits at once;
+    #  * no timestamp and no sync: the signature is the order of the lines of one thread, not a time.
+    env = process_env(seal, python, media_log=True)
     cmd = [python or sys.executable, str(Path(gate.__file__)), "dump", binary, "--leg", leg, "--out", str(out)]
     if visits is not None:
         if relaunch_visits(visits):

@@ -383,14 +383,32 @@ def test_compare_judges_the_readings_from_the_crash_folder_of_the_run_and_needs_
 
 # --- the log -------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-def test_every_dump_logs_the_media_module_to_stderr_with_or_without_the_set_s_python(monkeypatch):
+def test_every_dump_of_the_page_oracle_logs_the_media_module_to_stderr_with_or_without_the_set_s_python(monkeypatch):
     monkeypatch.setenv("MOZ_LOG", "timestamp,sync,all:5")
     monkeypatch.setenv("MOZ_LOG_FILE", "somewhere.log")
     for python in (None, "SET-PYTHON"):
         for seal in (None, Path("a-seal.json")):
-            env = ab.process_env(seal, python)
+            env = ab.process_env(seal, python, media_log=True)
             assert env["MOZ_LOG"] == "PlatformDecoderModule:4" and "MOZ_LOG_FILE" not in env, (python, seal)
-    assert ab.process_env(Path("c"), "CANDIDATE-PYTHON", pin_allow=True)["MOZ_LOG"] == "PlatformDecoderModule:4" == ab.MEDIA_MOZ_LOG
+    assert ab.process_env(Path("c"), "CANDIDATE-PYTHON", pin_allow=True, media_log=True)["MOZ_LOG"] == "PlatformDecoderModule:4" == ab.MEDIA_MOZ_LOG
+    seen = []
+
+    class Done:
+        returncode = 0
+
+    monkeypatch.setattr(ab.subprocess, "run", lambda cmd, env, timeout: seen.append(env) or Done())
+    assert ab.run_dump("ff", Path("s.json"), "linux-x86_64", Path("o")) == 0 and ab.run_dump("ff", None, "linux-x86_64", Path("o"), python="SET-PYTHON") == 0
+    assert [(e["MOZ_LOG"], "MOZ_LOG_FILE" in e) for e in seen] == [("PlatformDecoderModule:4", False)] * 2, "the three dumps of the oracle log the same"
+
+
+def test_the_default_environment_of_a_process_has_no_log_at_all_which_is_the_road_of_the_host_oracle(monkeypatch):
+    """scripts/ci_ab_host.py calls process_env without `media_log`: its runs are as they were, whatever the job set."""
+    monkeypatch.setenv("MOZ_LOG", "timestamp,sync,all:5")
+    monkeypatch.setenv("MOZ_LOG_FILE", "somewhere.log")
+    for python in (None, "SET-PYTHON"):
+        env = ab.process_env(Path("a-seal.json"), python)
+        assert "MOZ_LOG" not in env and "MOZ_LOG_FILE" not in env, python
+    assert "MOZ_LOG" not in ab.process_env(None, "CANDIDATE-PYTHON", pin_allow=True)
 
 
 # --- the parser of the log ---------------------------------------------------------------------------------------------------------------------------------------------------------
