@@ -1153,5 +1153,38 @@
   "fix": "oss-invisible/playwright@3f3517d92054744772f19885fd9b3fad49c333a1",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_services.py::test_the_dns_of_the_exit_answers_the_a_and_the_aaaa_of_the_name_of_the_doh",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab's DNS, which the fake proxies ask to resolve a name, gave the name of the session DoH an A and no AAAA, so an exit with only IPv6 could not reach the provider by its name; red on 81c1fe97 with no AAAA record in the zone for the name of the DoH",
+  "fix": "oss-invisible/playwright@783b8432f51ab8ccef712e3f0be3f24a88239c6d",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_services.py::test_the_doh_of_the_lab_listens_at_both_families_with_one_certificate",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the DoH of the lab listened at its IPv4 address of bootstrap only, so an exit with only IPv6 had no address of the provider to reach; red on 81c1fe97 with the DoH listening at the families (IPv4 only) of the lab",
+  "fix": "oss-invisible/playwright@783b8432f51ab8ccef712e3f0be3f24a88239c6d",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_name_of_the_doh_never_reaches_the_resolver_of_the_machine_of_an_exit_with_only_ipv6",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "no cell read the resolver of the browser's machine (the trap of the lab) for the name of the session DoH, so a browser that asked its own resolver for it, where the exit has no IPv4, passed; red on 783b8432 with no cell carrying the doh.home check",
+  "fix": "oss-invisible/playwright@cfcf36613bd4121da3e8d54b4896c28b13f257a5",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
  }
 ]
