@@ -1484,11 +1484,9 @@ def test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_wr
     named = [e for e in known if "os" in e]
     assert not [e for e in known if "reference" in e], "no entry has a reference of the lab: the Windows reference of the matrix runs on Windows 11 (build 26100), and the judge makes such an entry red there"
     assert not [e for e in named if e["os"] == "windows" and e["signature"].startswith("https_rr.")], "retail on Windows 11 asks the HTTPS question ours asks: no entry of Windows declares it"
-    assert not [e for e in named if e["os"] == "windows" and e["cell"] in set(HTTPS_QUESTION_DIRECT_CELLS_ON_WINDOWS) | set(HTTPS_QUESTION_SOCKS5_CELLS_ON_WINDOWS) | set(HTTPS_QUESTION_PROXY_CELLS_ON_WINDOWS) | set(PRE_HTTPS_QUESTION_PROXY_CELLS)
-                and not e["signature"].startswith("h3.lit6")], "no entry of Windows is left for the cells of the HTTPS question"
+    assert not [e for e in named if e["os"] == "windows" and e["cell"] in set(HTTPS_QUESTION_DIRECT_CELLS_ON_WINDOWS) | set(HTTPS_QUESTION_SOCKS5_CELLS_ON_WINDOWS) | set(HTTPS_QUESTION_PROXY_CELLS_ON_WINDOWS) | set(PRE_HTTPS_QUESTION_PROXY_CELLS)], "no entry of Windows is left for the cells of the HTTPS question"
     assert {(e["cell"], e["signature"], e["os"]) for e in named} == (
-        {(c, m.difference_of("h3.lit6", "no-h3", "h3/6").signature, "windows") for c in ("proxy-socks5-both-v4first", "proxy-socks5-both-v6first")}
-        | {("direct-cli46", "webrtc.ports ours=consecutive retail=apart", "linux"), ("e1-permission", "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True", "linux")}
+        {("direct-cli46", "webrtc.ports ours=consecutive retail=apart", "linux"), ("e1-permission", "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True", "linux")}
         | {(c, m.difference_of("https_rr.h3hint", "no", "yes").signature, "linux") for c in HTTPS_QUESTION_PROXY_CELLS}      # behind an HTTP or an HTTPS proxy ours asks no HTTPS question until the engine 75 (the entries have until_engine 75)
         | {(c, m.difference_of("https_rr.pre", "no", "yes").signature, "linux") for c in PRE_HTTPS_QUESTION_PROXY_CELLS})
     for e in named:
@@ -1497,8 +1495,7 @@ def test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_wr
         assert e["closes"].startswith("75: " if e["os"] == "windows" or until_75 else "74: E1, intended difference") and e["why"].strip(), e
         assert until_75 == (e["signature"].startswith(("https_rr.h3hint ours=no", "https_rr.pre ours=no"))), e
     assert not [e for e in named if e["closes"] == CLOSES_76_WINDOWS], "no entry closes with the 76: the entries that did are gone"
-    assert [e for e in named if e["signature"].startswith("h3.lit6")][0]["closes"] == "75: Happy Eyeballs through our proxy"
-    assert all("nsHttpChannel.cpp:8359-8361" in e["why"] for e in named if e["signature"].startswith("h3.lit6"))
+    assert not [e for e in known if e["signature"].startswith("h3.lit6")], "from the engine 75 Happy Eyeballs goes through the SOCKS5 proxy of the session, so the HTTP/3 of the IPv6 literal is the same as retail's and that difference is no longer declared"
 
 
 @pytest.mark.parametrize("cell_id, signature", [(c, "https_rr.h3hint ours=no retail=yes") for c in HTTPS_QUESTION_PROXY_CELLS] + [(c, "https_rr.pre ours=no retail=yes") for c in PRE_HTTPS_QUESTION_PROXY_CELLS])

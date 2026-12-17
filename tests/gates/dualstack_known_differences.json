@@ -341,20 +341,6 @@
       "closes": "75: a machine declared with a private IPv4 address on an exit that has only IPv6"
     },
     {
-      "cell": "proxy-socks5-both-v4first",
-      "signature": "h3.lit6 ours=no-h3 retail=h3/6",
-      "why": "Retail with no proxy reaches the IPv6 literal over HTTP/3 through Happy Eyeballs; Mozilla turns Happy Eyeballs off with any proxy (netwerk/protocol/http/nsHttpChannel.cpp:8359-8361, netwerk/protocol/http/AlternateServices.cpp:461-462 and :939), and ours always goes through the proxy, so it reads no HTTP/3. Measured on Windows only: on Linux the same cell reads the same on both sides.",
-      "closes": "75: Happy Eyeballs through our proxy",
-      "os": "windows"
-    },
-    {
-      "cell": "proxy-socks5-both-v6first",
-      "signature": "h3.lit6 ours=no-h3 retail=h3/6",
-      "why": "Retail with no proxy reaches the IPv6 literal over HTTP/3 through Happy Eyeballs; Mozilla turns Happy Eyeballs off with any proxy (netwerk/protocol/http/nsHttpChannel.cpp:8359-8361, netwerk/protocol/http/AlternateServices.cpp:461-462 and :939), and ours always goes through the proxy, so it reads no HTTP/3. Measured on Windows only: on Linux the same cell reads the same on both sides.",
-      "closes": "75: Happy Eyeballs through our proxy",
-      "os": "windows"
-    },
-    {
       "cell": "proxy-http-v4first",
       "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
       "why": "An open defect of ours. Behind an HTTP proxy the session has no UDP road (an HTTP proxy carries no datagram), and the IPv6 host address of a PeerConnection is only the address a STUN binding observed on its exit: a road without UDP observes nothing. Any proxy that is not a SOCKS5 with the coherent UDP flag is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Ours has no IPv6 host candidate, where retail run directly in the dual-stack home reads the address from its own interface and shows two more (UDP and TCP, mDNS). Measured by this cell, proxy-http-v4first of tests/_dualstack_matrix.py, against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",

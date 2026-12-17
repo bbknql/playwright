@@ -24,6 +24,10 @@ looked up natively, none was looked up in user context 0, and the work WAS done 
 the gateway or the proxy was handed the target). The controls make the green mean something: the same probe by IP with NO proxy IS heard by the
 witness, and a name looked up natively IS seen by the native sink.
 
+The ``-he`` cases run the same probes with Happy Eyeballs switched on: the road of Happy Eyeballs (its A, AAAA and HTTPS lookups and its TCP attempts) must go
+through the proxy of the context exactly like the road without it, with the same assertions. Behind an HTTP proxy it stays off and the road stays the CONNECT
+to the address.
+
 Expected, case by case, on the published engine firefox-63 and on firefox-64 (the tree with the TURN-by-name fix): ``EXPECTED``, below. Nothing
 here is skipped or marked as an expected failure: a case that is red on firefox-63 is red there, and says which road it is.
 
@@ -97,6 +101,8 @@ EVIDENCE_SECONDS = 30
 #: (TRR.cpp / DNSPacket.cpp: ``aAllowRFC1918 || !addr.IsIPAddrLocal()``), so the name would resolve to nothing and the probe would never connect
 #: (the first run on a runner, 10.1.0.150: the DoH was asked, the gateway never got a CONNECT). The lab declares it; no egress assertion depends on it.
 LAB_PREFS = {"network.trr.allow-rfc1918": True, "media.peerconnection.ice.obfuscate_host_addresses": True}
+#: The pref of the cases with Happy Eyeballs on (``Case.he``), on top of ``PREFS`` and ``LAB_PREFS``.
+HE_PREFS = {"network.http.happy_eyeballs_enabled": True}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -104,10 +110,11 @@ class Case:
     kind: str       # fetch | websocket | stun | turn_udp | turn_tcp | turns_tcp
     by: str         # name | ip | local
     proxy: str      # socks5 | http
+    he: bool = False    # Happy Eyeballs switched on (``network.http.happy_eyeballs_enabled``): the id ends in ``-he``
 
     @property
     def id(self) -> str:
-        return "%s-%s-%s" % (self.kind, self.by, self.proxy)
+        return "%s-%s-%s%s" % (self.kind, self.by, self.proxy, "-he" if self.he else "")
 
     @property
     def tcp(self) -> bool:
@@ -127,6 +134,10 @@ CASES = [
     Case("turn_udp", "name", "socks5"), Case("turn_udp", "ip", "socks5"),
     Case("turn_tcp", "name", "socks5"), Case("turn_tcp", "name", "http"), Case("turn_tcp", "ip", "socks5"), Case("turn_tcp", "ip", "http"),
     Case("turns_tcp", "name", "socks5"), Case("turns_tcp", "name", "http"), Case("turns_tcp", "ip", "socks5"),
+    # Happy Eyeballs on: from the engine 75 it runs behind the SOCKS5 proxy of the session (the one that lets the browser resolve the name) and stays off behind an
+    # HTTP proxy, where the road must stay the CONNECT to the address.
+    Case("fetch", "name", "socks5", he=True), Case("fetch", "ip", "socks5", he=True), Case("websocket", "name", "socks5", he=True),
+    Case("fetch", "name", "http", he=True),
 ]
 BY_ID = {c.id: c for c in CASES}
 
@@ -377,10 +388,11 @@ def engine_log(tmp_path, monkeypatch):
     return directory
 
 
-def _launch(binary, proxy=None):
-    """The session of the lab: NO proxy unless given (the default context is the machine's own network), the DoH provider of the FakeDoh."""
+def _launch(binary, proxy=None, prefs=None):
+    """The session of the lab: NO proxy unless given (the default context is the machine's own network), the DoH provider of the FakeDoh. ``prefs`` are
+    the lab's own prefs on top of those (a case with Happy Eyeballs on)."""
     return EndingPlaywright(seed=42, binary_path=binary, proxy=proxy, headless=True,
-                            extra_prefs={**PREFS, **LAB_PREFS})
+                            extra_prefs={**PREFS, **LAB_PREFS, **(prefs or {})})
 
 
 def _the_proxy_of(case: Case, doh, gateway):
@@ -448,7 +460,7 @@ def _the_work_was_done(case: Case, lab: Lab, doh, proxy) -> Optional[Callable[[]
 def test_a_probe_of_a_context_leaves_only_through_its_proxy(case, firefox_binary, lab, doh, pages, gateway, trap, watcher, engine_log):
     proxy = _the_proxy_of(case, doh, gateway)
     host, port = lab.host_of(case), lab.witness.port
-    with _launch(firefox_binary) as browser:
+    with _launch(firefox_binary, prefs=HE_PREFS if case.he else None) as browser:
         context, page = _page_in(browser, proxy=proxy.proxy)
         page.goto(pages.url("page-a.test"), wait_until="load", timeout=30000)
         page.evaluate(PROBE_JS[case.kind], [host, port])
