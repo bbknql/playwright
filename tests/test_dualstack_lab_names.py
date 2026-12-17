@@ -427,7 +427,7 @@ class _Machine:
         monkeypatch.setattr(lab, "stop_service", lambda name: self.stopped.append(("service", name)))
         monkeypatch.setattr(lab, "stop_process", lambda pid: self.stopped.append(("process", pid)))
         monkeypatch.setattr(lab, "port_refusals", self.bind)
-        monkeypatch.setattr(lab, "http_port_target", lambda: ([lab.SITE4, lab.SITE6], 80))
+        monkeypatch.setattr(lab, "http_port_target", lambda families: ([lab.SITE4, lab.SITE6], 80))
         monkeypatch.setattr(lab, "ancestor_pids", lambda: {999001, 999002, 999003})
         monkeypatch.setattr(lab, "process_name", lambda pid: names.get(int(pid), "svchost.exe"))
         monkeypatch.setattr(lab, "who_holds", lambda port: "; held by: TCP 0.0.0.0:%d LISTENING 4 (System)" % port)

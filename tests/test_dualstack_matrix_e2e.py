@@ -174,7 +174,8 @@ def prove_the_dns(windows: Any, dns_log: Path, description: Dict[str, Any], say:
 def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], None] = lambda text: None, home: str = lab.DUAL_STACK) -> World:
     """Builds the lab of this system and starts everything in it; ``stack`` closes it all, the lab last. Raises ``lab.LabError`` (or the error of a server) when something cannot be made. ``say`` prints a line
     of the diagnosis where the job's log shows it (on Windows, what the system answers for ``dual.test`` once the rule and the lab's DNS are up). ``home`` is the home whose lab Windows builds (``lab.WindowsLab(label=home)``:
-    the families of the adapter, and the exits its services declare, are the home's); the lab of Linux holds every home, and ``home`` there can only be the dual-stack one."""
+    the families of the adapter, and the exits its services declare, are the home's); the lab of Linux holds every home, and ``home`` there can only be the dual-stack one. The families of the lab, which its DNS binds and its
+    services serve, come from ``WindowsLab.families`` on Windows (the families of the home) and are ``lab.ALL_FAMILIES`` on Linux."""
     platform = LINUX if sys.platform.startswith("linux") else WINDOWS
     if platform == LINUX and home != lab.DUAL_STACK:
         raise ValueError("the lab of Linux holds every home at once: it is not built for the home %r" % home)
@@ -187,6 +188,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
         description["linux"] = linux.describe()
         server_prefix, server_ns = linux.exec_prefix(lab.server_ns()), lab.server_ns()
         prefix_of: Callable[[str], List[str]] = lambda label: linux.exec_prefix(lab.client(label).ns)      # noqa: E731
+        families: Sequence[int] = lab.ALL_FAMILIES
         extra_services: List[str] = []
     else:
         windows = lab.WindowsLab(label=home)
@@ -195,14 +197,15 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
         description["windows"] = windows.state()
         server_prefix, server_ns = [], lab.LABEL_ON_WINDOWS
         prefix_of = lambda label: []      # noqa: E731
+        families = windows.families
         client = lab.client(home)
-        extra_services = ["--declared-exits", client.seen[0], client.seen[-1]]
+        extra_services = ["--declared-exits"] + [client.exit_address(family) for family in families]
     zone = work / "zone.json"
     lab.run([sys.executable, str(SERVICES_SCRIPT), "zone", "--out", str(zone)])
     dns_log = work / "dns-log.jsonl"
     network = work / latency.PROFILE_FILE
     latency.write_network(network, None, [matrix.destination_host(d) for d in matrix.HE_DESTINATIONS])
-    dns_server = _start(stack, "dns", server_prefix, lab.dns_argv(server_ns, dns_log, network) + ["--zone", str(zone)], work, flushable=True)
+    dns_server = _start(stack, "dns", server_prefix, lab.dns_argv(server_ns, dns_log, network, families) + ["--zone", str(zone)], work, flushable=True)
     flushers: Dict[Path, Callable[[], None]] = {dns_log: dns_server.flush}
     diagnostic = prove_the_dns(windows, dns_log, description["windows"], say, dns_server.flush) if platform == WINDOWS else {}
     out, ports_file = work / "services", work / "services-ports.json"

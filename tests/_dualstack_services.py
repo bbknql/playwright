@@ -1,6 +1,6 @@
 """The services of the "server" of the dual-stack lab: the sites with HTTP/3, a DoH, a STUN, the echoes the core asks where it leaves from, and the authority that signs them.
 
-    python tests/_dualstack_services.py serve --out DIR --ports-file FILE [--namespace NAME] [--plan lab|loopback] [--declared-exits V4 V6]
+    python tests/_dualstack_services.py serve --out DIR --ports-file FILE [--namespace NAME] [--plan lab|loopback] [--declared-exits ADDRESS [ADDRESS]]
     python tests/_dualstack_services.py zone --out FILE
 
 They run in the server namespace (``ds-srv``) on Linux and on the host on Windows, at the addresses the lab assigns (``addresses_to_hold()``: the lab adds them to its dummy interface or its
@@ -38,9 +38,10 @@ exit of the core.
   read when the services start, never written here), answering the address the request came from as plain text (``ip=`` lines for ``/cdn-cgi/trace``). Which families a host has in DNS is a fact
   of the world, in ``ECHO_DNS_FAMILIES``; a host the core names and the table lacks stops the services (:class:`UnknownEchoHost`) and says which one to add.
 
-THE EXIT THE CLIENT IS TAKEN FOR (``--declared-exits V4 V6``, one address of each family). On Windows every address of the lab is local to the KM-TEST adapter, so a connection to one has the
+THE EXIT THE CLIENT IS TAKEN FOR (``--declared-exits ADDRESS...``, one address for each family of the home the lab stands for, IPv4 first: the dual-stack home has two, the home with IPv4 only has one). On Windows every address of the lab is local to the KM-TEST adapter, so a connection to one has the
 destination itself as its source and the echoes and the STUN would answer their own address. With the option, the echoes and the STUN answer, for the family the client arrived by, the declared
-exit of that family (the STUN keeps the real port); without it (Linux, where the namespaces are real) they answer the source address the request really came from. The records hold the family either way.
+exit of that family (the STUN keeps the real port), and the plan of the lab serves only the families of the declared exits (the home with IPv4 only: IPv4 addresses, no IPv6 address is bound); without it
+(Linux, where the namespaces are real) the plan has both families and they answer the source address the request really came from. The records hold the family either way.
 
 The port numbers are the system's (port 0, the same number on every address of a service, TCP and UDP together) and are published in ``--ports-file`` (``{"site": N, "hint": 443, "doh": 443,
 "echo": 443, "mozilla": 443, "portal": 80, "plain": N, "plain-page": N, "stun": N, "stun_core_0": P, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
@@ -288,16 +289,23 @@ class Plan:
     plain_page_port: int = 0
 
 
-def default_plan(core: Any = None) -> Plan:
-    """The plan of the lab: the sites at the addresses of the plan of ``_dualstack_lab``, the rest at the addresses declared here and the literals the core asks."""
+def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -> Plan:
+    """The plan of the lab for ``families`` (the families of the lab: every one of them, or the ones of the home a Windows lab stands for): the sites at the addresses of the plan of ``_dualstack_lab``, the rest
+    at the addresses declared here and the literals the core asks. Every address of the plan, the addresses of the core's STUN measurement included, is of one of ``families``. Raises ValueError for no family or one that is not IPv4 or IPv6."""
+    if not families or any(family not in lab.ALL_FAMILIES for family in families):
+        raise ValueError("the families of the plan are IPv4 (4), IPv6 (6) or both: %r" % (list(families),))
+
+    def of_families(addresses: Sequence[str]) -> Tuple[str, ...]:
+        return tuple(address for address in addresses if _family_of_address(address) in families)
+
     _named, literals = echo_hosts(core)
     names, stun_literals = core_stun(core)
-    measured: List[Tuple[str, int]] = [(address, port) for _f, address, port in stun_literals]
-    for families, port in names.values():
-        measured += [(address, port) for family, address in ((4, STUN4), (6, STUN6)) if family in families]
-    return Plan(site=(lab.SITE4, lab.SITE6), site_port=0, hint_port=HTTPS_PORT, stun=(STUN4, STUN6, STUN_NAME4, STUN_NAME6), stun_port=0, doh=(DOH_BOOTSTRAP,), doh_port=DOH_PORT,
-                echo=(ECHO4, ECHO6) + tuple(a for _f, a in literals), echo_port=HTTPS_PORT, core_stun=tuple(dict.fromkeys(measured)),
-                portal=(PORTAL4, PORTAL6), portal_port=HTTP_PORT, plain_port=0, mozilla=(MOZILLA4, MOZILLA6), mozilla_port=HTTPS_PORT)
+    measured: List[Tuple[str, int]] = [(address, port) for family, address, port in stun_literals if family in families]
+    for named_families, port in names.values():
+        measured += [(address, port) for family, address in ((4, STUN4), (6, STUN6)) if family in named_families and family in families]
+    return Plan(site=of_families((lab.SITE4, lab.SITE6)), site_port=0, hint_port=HTTPS_PORT, stun=of_families((STUN4, STUN6, STUN_NAME4, STUN_NAME6)), stun_port=0, doh=of_families((DOH_BOOTSTRAP,)), doh_port=DOH_PORT,
+                echo=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_port=HTTPS_PORT, core_stun=tuple(dict.fromkeys(measured)),
+                portal=of_families((PORTAL4, PORTAL6)), portal_port=HTTP_PORT, plain_port=0, mozilla=of_families((MOZILLA4, MOZILLA6)), mozilla_port=HTTPS_PORT)
 
 
 def loopback_plan() -> Plan:
@@ -306,16 +314,22 @@ def loopback_plan() -> Plan:
     return Plan(site=both, site_port=0, hint_port=0, stun=both, stun_port=0, doh=(LOOPBACK4,), doh_port=0, echo=both, echo_port=0, portal=both, portal_port=0, plain_port=0, mozilla=both, mozilla_port=0)
 
 
-def parse_declared_exits(v4: str, v6: str) -> Dict[int, str]:
-    """``{4: v4, 6: v6}`` from the two addresses of ``--declared-exits``; raises ValueError when one is not an address of its family."""
-    exits = {4: v4, 6: v6}
-    for family, text in exits.items():
+def parse_declared_exits(*addresses: str) -> Dict[int, str]:
+    """``{family: address}`` from the addresses of ``--declared-exits``: one address for each family of the lab that has an exit, in the order of ``lab.ALL_FAMILIES`` (IPv4 first), at least one. Raises
+    ValueError (naming ``--declared-exits`` and what it saw) when there is none, when a text is not an IP address, when a family comes twice, or when the families are not in that order."""
+    if not addresses:
+        raise ValueError("--declared-exits takes one address of each family of the lab, IPv4 first: it got none")
+    exits: Dict[int, str] = {}
+    for text in addresses:
         try:
-            valid = ipaddress.ip_address(text).version == family
+            family = ipaddress.ip_address(text).version
         except ValueError:
-            valid = False
-        if not valid:
-            raise ValueError("--declared-exits takes an IPv4 address and an IPv6 address, in that order: %r is not an IPv%d address" % (text, family))
+            raise ValueError("--declared-exits takes IP addresses, one of each family, IPv4 first: %r is not an IP address" % (text,)) from None
+        if family in exits:
+            raise ValueError("--declared-exits takes one address of each family: %r is a second IPv%d address (after %r)" % (text, family, exits[family]))
+        exits[family] = text
+    if list(exits) != [family for family in lab.ALL_FAMILIES if family in exits]:
+        raise ValueError("--declared-exits takes the addresses in the order IPv4, IPv6: it got %s" % ", ".join("%r (IPv%d)" % (text, family) for family, text in exits.items()))
     return exits
 
 
@@ -329,11 +343,11 @@ def _family_of_address(address: str) -> int:
     return 6 if ":" in address else 4
 
 
-def addresses_to_hold(core: Any = None) -> List[Tuple[int, str]]:
+def addresses_to_hold(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -> List[Tuple[int, str]]:
     """``(family, address)`` of every address the services listen on that the lab itself does not assign (the sites and the DNS are the lab's own): the lab adds them to the interface of the
     server namespace (``ds-srv``) on Linux and to its adapter on Windows. The literals of the echoes and the addresses of the STUN servers of the core's UDP measurement are the core's, read when
-    this is called."""
-    plan = default_plan(core)
+    this is called. Only the addresses of ``families`` are held."""
+    plan = default_plan(core, families)
     own = {lab.SITE4, lab.SITE6, lab.DNS4, lab.DNS6}
     out: List[Tuple[int, str]] = []
     for address in plan.stun + plan.doh + plan.echo + plan.portal + plan.mozilla + tuple(a for a, _port in plan.core_stun):
@@ -1406,8 +1420,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     serve.add_argument("--ports-file", type=Path, required=True, help="write {\"site\": N, ...} here before READY")
     serve.add_argument("--namespace", default="", help="the namespace these services run in, written in every record")
     serve.add_argument("--plan", choices=("lab", "loopback"), default="lab", help="lab: the addresses of the lab; loopback: 127.0.0.1 and ::1 (the unit tests)")
-    serve.add_argument("--declared-exits", nargs=2, metavar=("V4", "V6"), help="answer the echoes and the STUN with these exits (one IPv4, one IPv6 address) by the family the client arrived "
-                       "by, instead of the source address (Windows, where every address of the lab is local)")
+    serve.add_argument("--declared-exits", nargs="+", metavar="ADDRESS", help="answer the echoes and the STUN with these exits (one address for each family of the home the lab stands for, IPv4 first) by the family "
+                       "the client arrived by, instead of the source address (Windows, where every address of the lab is local); the lab plan serves only these families")
     serve.add_argument("--latency", type=Path, help="the file of the network's latency (``_dualstack_latency.write_profile``): the answers of the DoH it names are held; without it nothing is held")
     zone = sub.add_parser("zone", help="write the complete zone as JSON")
     zone.add_argument("--out", type=Path, required=True)
@@ -1423,6 +1437,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         exits = parse_declared_exits(*args.declared_exits) if args.declared_exits else None
     except ValueError as failure:
         parser.error(str(failure))
+    families = tuple(exits) if exits else lab.ALL_FAMILIES
     stopped = threading.Event()
 
     def on_signal(_number: int, _frame: Any) -> None:
@@ -1432,7 +1447,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), on_signal)
     try:
-        services = Services(default_plan() if args.plan == "lab" else loopback_plan(), args.out, args.namespace, declared_exits=exits, latency=Profile(args.latency))
+        services = Services(default_plan(families=families) if args.plan == "lab" else loopback_plan(), args.out, args.namespace, declared_exits=exits, latency=Profile(args.latency))
         ports = services.start()
     except UnknownCoreHost as failure:
         print("the services did not start: %s" % failure, file=sys.stderr, flush=True)
