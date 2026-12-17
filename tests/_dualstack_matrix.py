@@ -1895,12 +1895,22 @@ CONNECT_REFUSED_COLUMN, CONNECT_ABSOLUTE_COLUMN, CONNECT_ERROR_COLUMN, CONNECT_A
 #: What the page of an http:// address that went through a CONNECT the proxy refused with 403 shows: the error page ``proxyConnectFailure`` (``NS_ERROR_PROXY_FORBIDDEN``, netwerk/protocol/http/nsHttp.cpp:866-872 maps the
 #: status 403 to it; 405 is ``NS_ERROR_PROXY_METHOD_NOT_ALLOWED``, 404, 400 and 500 are ``NS_ERROR_UNKNOWN_HOST``), or the name of the error when the navigation has no page.
 PROXY_FORBIDDEN_OUTCOMES = ("error:proxyConnectFailure", "error:NS_ERROR_PROXY_FORBIDDEN")
+#: What the page shows when that 403 has no body. The channel fails with NS_ERROR_PROXY_FORBIDDEN, and the loader of the document turns an error status with no content into NS_ERROR_NET_EMPTY_RESPONSE
+#: (Firefox 159: uriloader/base/nsURILoader.cpp:121-152) unless browser.http.blank_page_with_error_response.enabled is true (false on desktop: modules/libpref/init/StaticPrefList.yaml:1810-1816). Measured on
+#: stock 159 behind the lab's proxy with the tunnel forced: the 403 with no body showed the page httpErrorPage with the error 0x804B0024 (run s19), the same 403 with a body proxyConnectFailure (run s20).
+EMPTY_RESPONSE_OUTCOMES = ("error:NS_ERROR_NET_EMPTY_RESPONSE",)
+
+
+def refused_connect_outcomes() -> Tuple[Tuple[str, ...], str]:
+    """``(the outcomes, their name in a signature)`` the page of a CONNECT the lab's proxy refused with 403 is expected to fail with, by the rule of Mozilla on the refusal the proxy actually writes: its body is
+    ``proxies.REFUSAL_BODY``, the bytes ``Proxy._status`` sends. With a body ``PROXY_FORBIDDEN_OUTCOMES``; with none ``EMPTY_RESPONSE_OUTCOMES``."""
+    return (PROXY_FORBIDDEN_OUTCOMES, "proxy-forbidden") if proxies.REFUSAL_BODY else (EMPTY_RESPONSE_OUTCOMES, "empty-response")
 
 
 def check_connect_refused(ours: RunData, ports: Ports) -> List[Difference]:
     """The http:// page behind a proxy that serves a CONNECT to 443 and to the port of the https site only (``Road.ssl_ports_only``), as ours does it: the browser sent a CONNECT to the port of the page (the plain echo's, ``ports.echo``) and the proxy refused it
     (``connect.refused``: the record of the proxy holds it, outcome ``connect_port_not_allowed``), it sent no request in absolute form (``connect.absolute``: never a fallback to the form that needs no tunnel), and the
-    page failed with the error of Mozilla for a 403 (``connect.error``, ``PROXY_FORBIDDEN_OUTCOMES``). A reading the record does not hold is not measured, never an agreement."""
+    page failed with the error of Mozilla for the 403 the proxy sent (``connect.error``, ``refused_connect_outcomes``). A reading the record does not hold is not measured, never an agreement."""
     log = ours.proxy_log
     out: List[Optional[Difference]] = []
     if not log:
@@ -1912,12 +1922,13 @@ def check_connect_refused(ours: RunData, ports: Ports) -> List[Difference]:
         out.append(Difference(CONNECT_ABSOLUTE_COLUMN, "%s ours=absolute expected=none" % CONNECT_ABSOLUTE_COLUMN) if absolute else None)
     visits = [r for r in ours.record.get("visits") or [] if r.get("dest") == "dual"]
     outcome = visits[0].get("outcome") if visits else None
-    if outcome in PROXY_FORBIDDEN_OUTCOMES:
+    expected, name = refused_connect_outcomes()
+    if outcome in expected:
         out.append(None)
     elif not isinstance(outcome, str) or outcome == UNMEASURED:
-        out.append(_unmeasured(CONNECT_ERROR_COLUMN, "proxy-forbidden"))
+        out.append(_unmeasured(CONNECT_ERROR_COLUMN, name))
     else:
-        out.append(Difference(CONNECT_ERROR_COLUMN, "%s ours=%s expected=proxy-forbidden" % (CONNECT_ERROR_COLUMN, "loaded" if outcome == cells.OUTCOME_OK else outcome.split(":", 1)[-1])))
+        out.append(Difference(CONNECT_ERROR_COLUMN, "%s ours=%s expected=%s" % (CONNECT_ERROR_COLUMN, "loaded" if outcome == cells.OUTCOME_OK else outcome.split(":", 1)[-1], name)))
     return [d for d in out if d is not None]
 
 
