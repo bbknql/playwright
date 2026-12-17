@@ -98,6 +98,9 @@ AUTH_FAILED = "auth_failed"
 NO_METHOD = "no_method"
 BAD_REQUEST = "bad_request"
 NOT_SUPPORTED = "command_not_supported"
+#: The body of every answer the HTTP/1.1 proxy gives with no tunnel (``Proxy._status``: the 403 of a CONNECT to a port it does not serve, 400, 407, 502), sent after its ``Content-Length``: none. What a page
+#: shows of the refusal depends on it (``_dualstack_matrix.refused_connect_outcomes``): Firefox turns an error status with no body into an empty response.
+REFUSAL_BODY = b""
 BAD_AUTHORITY = "bad_authority"
 DROPPED_SOURCE = "dropped_source"
 UDP_REFUSED = "udp_refused"
@@ -855,7 +858,7 @@ class Proxy:
 
     @staticmethod
     def _status(conn: socket.socket, status: int, reason: str, extra: str = "") -> None:
-        conn.sendall(("HTTP/1.1 %d %s\r\n%sContent-Length: 0\r\nConnection: close\r\n\r\n" % (status, reason, extra)).encode("latin-1"))
+        conn.sendall(("HTTP/1.1 %d %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n" % (status, reason, extra, len(REFUSAL_BODY))).encode("latin-1") + REFUSAL_BODY)
 
     def _serve_http(self, conn: socket.socket) -> None:
         head, rest = self._read_head(conn)
