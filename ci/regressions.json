@@ -1087,5 +1087,71 @@
   "fix": "oss-invisible/playwright@3bdba3e2e627c5c86f59d47b5f36c0f2f1376957",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_proxies.py::test_the_relay_of_a_proxy_has_tcp_nodelay_on_the_socket_it_accepted_and_on_the_one_it_opened[http]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab's relay of the proxies and its DoH took and opened sockets without TCP_NODELAY, so on Linux the answers of the session DoH behind the SOCKS5 proxy arrived 40 ms apart (Nagle and delayed ACK), the Happy Eyeballs resolution delay of 25 ms expired and the first connection went over IPv4 where retail went over IPv6 (candidate run 50015559083, diagnostic run 50041935278); red on bbd9f08c with TCP_NODELAY 0 on the socket the HTTP proxy accepted from the client and on the one it opened to the site",
+  "fix": "oss-invisible/playwright@3f3517d92054744772f19885fd9b3fad49c333a1",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_proxies.py::test_the_relay_of_a_proxy_has_tcp_nodelay_on_the_socket_it_accepted_and_on_the_one_it_opened[socks5]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab's relay of the proxies and its DoH took and opened sockets without TCP_NODELAY, so on Linux the answers of the session DoH behind the SOCKS5 proxy arrived 40 ms apart (Nagle and delayed ACK), the Happy Eyeballs resolution delay of 25 ms expired and the first connection went over IPv4 where retail went over IPv6 (candidate run 50015559083, diagnostic run 50041935278); red on bbd9f08c with TCP_NODELAY 0 on the socket the SOCKS5 proxy accepted from the client and on the one it opened to the site",
+  "fix": "oss-invisible/playwright@3f3517d92054744772f19885fd9b3fad49c333a1",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_services.py::test_a_connection_the_doh_accepts_has_tcp_nodelay_on_the_socket_that_serves_it[lab-service]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab's relay of the proxies and its DoH took and opened sockets without TCP_NODELAY, so on Linux the answers of the session DoH behind the SOCKS5 proxy arrived 40 ms apart (Nagle and delayed ACK), the Happy Eyeballs resolution delay of 25 ms expired and the first connection went over IPv4 where retail went over IPv6 (candidate run 50015559083, diagnostic run 50041935278); red on bbd9f08c with TCP_NODELAY 0 on the server end of a connection the lab's DoH was handed",
+  "fix": "oss-invisible/playwright@3f3517d92054744772f19885fd9b3fad49c333a1",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_services.py::test_a_connection_the_doh_accepts_has_tcp_nodelay_on_the_socket_that_serves_it[its-own-listener]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab's relay of the proxies and its DoH took and opened sockets without TCP_NODELAY, so on Linux the answers of the session DoH behind the SOCKS5 proxy arrived 40 ms apart (Nagle and delayed ACK), the Happy Eyeballs resolution delay of 25 ms expired and the first connection went over IPv4 where retail went over IPv6 (candidate run 50015559083, diagnostic run 50041935278); red on bbd9f08c with TCP_NODELAY 0 on the server end of a connection a FakeDoh accepted on its own listener",
+  "fix": "oss-invisible/playwright@3f3517d92054744772f19885fd9b3fad49c333a1",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_services.py::test_a_connection_the_echo_accepts_has_tcp_nodelay_on_the_socket_that_serves_it[127.0.0.1]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab's relay of the proxies and its DoH took and opened sockets without TCP_NODELAY, so on Linux the answers of the session DoH behind the SOCKS5 proxy arrived 40 ms apart (Nagle and delayed ACK), the Happy Eyeballs resolution delay of 25 ms expired and the first connection went over IPv4 where retail went over IPv6 (candidate run 50015559083, diagnostic run 50041935278); red on bbd9f08c with TCP_NODELAY 0 on the server end of an IPv4 connection to the echo of the exit",
+  "fix": "oss-invisible/playwright@3f3517d92054744772f19885fd9b3fad49c333a1",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_services.py::test_a_connection_the_echo_accepts_has_tcp_nodelay_on_the_socket_that_serves_it[::1]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab's relay of the proxies and its DoH took and opened sockets without TCP_NODELAY, so on Linux the answers of the session DoH behind the SOCKS5 proxy arrived 40 ms apart (Nagle and delayed ACK), the Happy Eyeballs resolution delay of 25 ms expired and the first connection went over IPv4 where retail went over IPv6 (candidate run 50015559083, diagnostic run 50041935278); red on bbd9f08c with TCP_NODELAY 0 on the server end of an IPv6 connection to the echo of the exit",
+  "fix": "oss-invisible/playwright@3f3517d92054744772f19885fd9b3fad49c333a1",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
  }
 ]
