@@ -1076,5 +1076,16 @@
   "fix": "oss-invisible/playwright@bf4568c5fe30bb7c82a18eca5c60337961982fbe",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_homes.py::test_the_lab_of_cli4_binds_and_checks_no_ipv6_address",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the lab of the home cli4 (its adapter holds IPv4 addresses only) still bound and checked IPv6 addresses: the portal port was checked on 198.51.100.83 and 2001:db8:651::83 (gate-only run 50025374930, job 154210035253: WinError 10049, the lab was not built and direct-cli4 and the retail run of cli4 were not launched), the DNS was told to bind 2001:db8:651::53, the services were given --declared-exits with the one IPv4 exit of cli4 twice (refused) and their plan held six IPv6 addresses; red on a53434c7 with the IPv6 addresses 2001:db8:651::83 and 2001:db8:651::53 named in the assertion",
+  "fix": "oss-invisible/playwright@3bdba3e2e627c5c86f59d47b5f36c0f2f1376957",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
  }
 ]

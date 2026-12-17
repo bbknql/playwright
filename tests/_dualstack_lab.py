@@ -101,8 +101,10 @@ SITE4 = v4(198, 51, 100, 65)
 SITE6 = v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0x65)
 DNS4 = v4(198, 51, 100, 53)
 DNS6 = v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0x53)
-#: The addresses the DNS server listens on and the sites answer on.
-DNS_BINDS = (DNS4, DNS6)
+#: The families of the lab that every home of Linux holds, and the dual-stack home of Windows: the lab of any other home on Windows holds the families of that home (``WindowsLab.families``).
+ALL_FAMILIES: Tuple[int, ...] = (4, 6)
+#: The address the DNS server listens on, for each family of the lab.
+DNS_OF_FAMILY: Dict[int, str] = {4: DNS4, 6: DNS6}
 DNS_PORT = 53
 #: The echo server binds port 0 and publishes the port it got (``--ports-file``, read by ``read_echo_port``): no port of the lab is fixed but the DNS port, which a resolver
 #: configuration cannot name.
@@ -554,13 +556,13 @@ class ServerProcess:
             self._stderr = None
 
 
-def dns_argv(namespace: str, log: Path, latency: Optional[Path] = None) -> List[str]:
-    """The lab's DNS server; with ``latency`` it holds the answers the profile in that file names (``_dualstack_latency``)."""
+def dns_argv(namespace: str, log: Path, latency: Optional[Path] = None, families: Sequence[int] = ALL_FAMILIES) -> List[str]:
+    """The lab's DNS server, bound to the address of each of ``families`` (the families of the lab); with ``latency`` it holds the answers the profile in that file names (``_dualstack_latency``)."""
     argv = [sys.executable, str(DNS_SCRIPT), "serve", "--ns", namespace, "--log", str(log), "--port", str(DNS_PORT)]
     if latency is not None:
         argv += ["--latency", str(latency)]
-    for address in DNS_BINDS:
-        argv += ["--bind", address]
+    for family in families:
+        argv += ["--bind", DNS_OF_FAMILY[family]]
     return argv
 
 
@@ -568,13 +570,13 @@ def echo_argv(log: Path, ports_file: Path) -> List[str]:
     return [sys.executable, str(ECHO_SCRIPT), "serve", "--log", str(log), "--ports-file", str(ports_file)]
 
 
-def held_addresses() -> List[Tuple[int, str]]:
-    """``(family, address)`` of the services (``_dualstack_services.addresses_to_hold``): what the server namespace and the Windows adapter hold besides the sites and the DNS. A services module
+def held_addresses(families: Sequence[int] = ALL_FAMILIES) -> List[Tuple[int, str]]:
+    """``(family, address)`` of the services of ``families`` (``_dualstack_services.addresses_to_hold``): what the server namespace and the Windows adapter hold besides the sites and the DNS. A services module
     that cannot be read, or a core that asks an echo host it has no family for, is a lab that cannot be built (``LabError``), never a crash of the probe."""
     try:
         import _dualstack_services as services
 
-        return services.addresses_to_hold()
+        return services.addresses_to_hold(families=families)
     except (ImportError, AttributeError, ValueError, RuntimeError) as failure:
         raise LabError("the addresses of the services: %s: %s" % (type(failure).__name__, failure)) from failure
 
@@ -1100,7 +1102,7 @@ def windows_addresses(label: str = DUAL_STACK) -> List[Tuple[str, int]]:
     home = client(label)
     families = home.families
     out: List[Tuple[str, int]] = [(SITE4, 32), (DNS4, 32)] + ([(SITE6, 128), (DNS6, 128)] if 6 in families else [])
-    out += [(address, 32 if family == 4 else 128) for family, address in held_addresses() if family in families]
+    out += [(address, 32 if family == 4 else 128) for family, address in held_addresses(families)]
     out += [(leg.client, leg.prefix) for leg in (home.v4, home.v6) if leg is not None]
     wan = router(home.router).wan4 if home.router is not None else None
     if wan is not None:
@@ -1303,12 +1305,13 @@ def stop_process(pid: int) -> None:
     powershell("Stop-Process -Id %d -Force; Wait-Process -Id %d -ErrorAction SilentlyContinue" % (pid, pid))
 
 
-def http_port_target() -> Tuple[List[str], int]:
-    """``(the addresses, the port)`` of the portal server (``_dualstack_services`` plan): the one service of the lab whose port is below 1024 and fixed, which http.sys can hold."""
+def http_port_target(families: Sequence[int]) -> Tuple[List[str], int]:
+    """``(the addresses, the port)`` of the portal server of ``families`` (the families of the lab, ``_dualstack_services`` plan): the one service of the lab whose port is below 1024 and fixed, which http.sys can hold.
+    The addresses are those the lab holds: a lab of a home with IPv4 only binds and checks no IPv6 address."""
     try:
         import _dualstack_services as services
 
-        plan = services.default_plan()
+        plan = services.default_plan(families=families)
         return list(plan.portal), plan.portal_port
     except (ImportError, AttributeError, ValueError, RuntimeError) as failure:
         raise LabError("the address and the port of the portal server: %s: %s" % (type(failure).__name__, failure)) from failure
@@ -1408,7 +1411,7 @@ class WindowsLab:
         Then netsh is read again and must show no URL on the port, else the lab stops (``LabError``) with the whole text of netsh; then a bind must work. A process that runs the job (this one, any
         ancestor of it, a runner agent) or the System process is never stopped; a shared svchost is stopped through its services, because the registration belongs to the process. The text of netsh,
         before and after, is saved in the folder of the report."""
-        addresses, port = http_port_target()
+        addresses, port = http_port_target(self.families)
         own = ancestor_pids()
         before = netsh_request_queues()
         self._save_netsh("before", before)

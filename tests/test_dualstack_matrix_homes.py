@@ -27,6 +27,8 @@ import test_dualstack_matrix_e2e as e2e  # noqa: E402
 pytestmark = pytest.mark.unit
 
 CLI4_REFERENCE = matrix.Reference("cli4", "standard")
+#: The class of the lab of Windows, before the fixture ``windows_build`` replaces ``lab.WindowsLab`` (the same module) with a stand-in.
+REAL_WINDOWS_LAB = lab.WindowsLab
 DUAL_PORT, CLI4_PORT = 1111, 2222
 
 
@@ -89,6 +91,7 @@ class FakeWindowsLab:
 
     def __init__(self, online: Any = None, label: str = lab.DUAL_STACK) -> None:
         self.label, self.nrpt_rule = label, "rule-" + label
+        self.families = lab.client(label).families
         FakeWindowsLab.made.append(self)
 
     def build(self) -> None:
@@ -155,9 +158,83 @@ def test_the_lab_of_cli4_is_built_for_cli4_and_its_services_declare_the_exits_of
         world = e2e.build_world(stack, tmp_path / "work", home="cli4")
         assert [made.label for made in FakeWindowsLab.made] == ["cli4"] and world.home == "cli4"
         assert world.description["windows"]["label"] == "cli4", "the description of the lab says its home"
-        assert declared_exits(windows_build["servers"]["services"]) == [lab.client("cli4").seen[0], lab.client("cli4").seen[-1]]
+        assert declared_exits(windows_build["servers"]["services"]) == list(lab.client("cli4").seen)
         assert not set(declared_exits(windows_build["servers"]["services"])) & set(lab.client(lab.DUAL_STACK).seen), "the exits of the dual-stack home are not the lab's"
     assert FakeWindowsLab.events == [("build", "cli4"), ("teardown", "rule-cli4")], "its own stack closes it"
+
+
+class Stopped(Exception):
+    """Raised by the stand-in of ``Services`` once it has recorded what it was given: nothing is served."""
+
+
+def portal_addresses_checked_by_the_lab(monkeypatch: pytest.MonkeyPatch, home: Optional[str]) -> List[str]:
+    """The addresses the lab of Windows for ``home`` (the dual-stack home when None) checks for the portal's port: ``WindowsLab._free_http_port`` of the real class, with the calls to the system as stand-ins."""
+    checked: List[str] = []
+
+    def refusals(addresses: Any, port: int) -> List[str]:
+        checked.extend(addresses)
+        return []
+
+    monkeypatch.setattr(lab, "netsh_request_queues", lambda: "")
+    monkeypatch.setattr(lab, "ancestor_pids", lambda: set())
+    monkeypatch.setattr(lab, "port_refusals", refusals)
+    monkeypatch.delenv(lab.REPORT_DIR_VARIABLE, raising=False)
+    (REAL_WINDOWS_LAB(label=home) if home else REAL_WINDOWS_LAB())._free_http_port()
+    return checked
+
+
+def dns_addresses_bound_by_build_world(windows_build: Dict[str, Any], work: Path, home: Optional[str]) -> List[str]:
+    """The addresses the DNS server of ``build_world`` is told to bind."""
+    with contextlib.ExitStack() as stack:
+        if home:
+            e2e.build_world(stack, work, home=home)
+        else:
+            e2e.build_world(stack, work)
+    argv = windows_build["servers"]["dns"]
+    return [argv[index + 1] for index, word in enumerate(argv) if word == "--bind"]
+
+
+def plan_and_exits_of_the_services(windows_build: Dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Tuple[services.Plan, Optional[Dict[int, str]]]:
+    """The plan and the declared exits ``services.main`` makes of the argv ``build_world`` gave the services: ``Services`` is a stand-in that records them and stops, and no handler of a signal is installed in this process."""
+    argv = windows_build["servers"]["services"]
+    given: Dict[str, Any] = {}
+
+    class RecordingServices:
+        def __init__(self, plan: services.Plan, *args: Any, declared_exits: Optional[Dict[int, str]] = None, **kwargs: Any) -> None:
+            given.update(plan=plan, exits=declared_exits)
+            raise Stopped()
+
+    monkeypatch.setattr(services, "signal", types.SimpleNamespace())
+    monkeypatch.setattr(services, "Services", RecordingServices)
+    with pytest.raises(Stopped):
+        services.main(argv[argv.index("serve"):])
+    return given["plan"], given["exits"]
+
+
+def addresses_of_the_plan(plan: services.Plan) -> List[str]:
+    return [address for group in (plan.site, plan.stun, plan.doh, plan.echo, plan.portal, plan.mozilla) for address in group] + [address for address, _port in plan.core_stun]
+
+
+def test_the_lab_of_cli4_binds_and_checks_no_ipv6_address(windows_build: Dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    portal = portal_addresses_checked_by_the_lab(monkeypatch, "cli4")
+    dns = dns_addresses_bound_by_build_world(windows_build, tmp_path / "work", "cli4")
+    seen6 = [address for address in portal + dns if ":" in address]
+    assert not seen6, ("the lab of cli4 binds or checks IPv6 addresses its adapter does not hold: %s (the portal port checked on %s; the DNS bound on %s)" % (seen6, portal, dns))
+    plan, exits = plan_and_exits_of_the_services(windows_build, monkeypatch)
+    in_plan6 = [address for address in addresses_of_the_plan(plan) if ":" in address]
+    assert not in_plan6, "the services of the lab of cli4 serve IPv6 addresses its adapter does not hold: %s" % in_plan6
+    assert exits == {4: lab.client("cli4").exit_address(4)}, exits
+
+
+def test_the_dual_stack_lab_keeps_both_families_in_its_portal_its_dns_and_its_services(windows_build: Dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    portal = portal_addresses_checked_by_the_lab(monkeypatch, None)
+    dns = dns_addresses_bound_by_build_world(windows_build, tmp_path / "work", None)
+    assert portal == [services.PORTAL4, services.PORTAL6], portal
+    assert dns == [lab.DNS4, lab.DNS6], dns
+    plan, exits = plan_and_exits_of_the_services(windows_build, monkeypatch)
+    home = lab.client(lab.DUAL_STACK)
+    assert plan == services.default_plan(), "the services of the dual-stack lab serve the plan of both families"
+    assert exits == {4: home.exit_address(4), 6: home.exit_address(6)}, exits
 
 
 def test_with_no_home_the_lab_is_the_dual_stack_one_as_it_was(windows_build: Dict[str, Any], tmp_path: Path) -> None:
