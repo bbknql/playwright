@@ -1384,5 +1384,16 @@
   "fix": "oss-invisible/playwright@755198ec94179ae0f61557ed589a1d052cd87688",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_bodies_twin_rounds_tell_a_slow_round_of_retail_from_a_closed_difference.py::test_one_slow_round_of_retail_leaves_the_p_at_most_alpha",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the twin of the response bodies took 9 rounds on each browser, and with 9 against 9 one slow round of retail above every round of ours is U = 9 and an exact one-sided rank-sum p of 0.00200, above ALPHA (1/1000), so the verdict said \"the difference is closed, take its declaration out of this test\" with the medians of load_SMALL 350 ms of ours against 192 ms of retail: seen in 2 of 19 Windows runs (50132130413, job 154621352808, retail [192, 219, 474, 208, 143, 143, 148, 145, 234] against ours [409, 396, 353, 336, 350, 349, 353, 336, 342], p 0.00179; 49982872018, job 154068533076, p 0.00189), each time by one slow round of retail; ROUNDS is 18 and the statistic, ALPHA and the rule are unchanged; a unit test computes the p of ROUNDS rounds of ours (350 ms and up) against ROUNDS of retail (190 ms and up) of which one is at 470 ms: red on f675b3c7, the parent of the fix, by the assertion that p <= ALPHA (0.002 with 9 rounds)",
+  "fix": "oss-invisible/playwright@30c58815d5a94b1c371e83db7b0555f744e84037",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
  }
 ]
