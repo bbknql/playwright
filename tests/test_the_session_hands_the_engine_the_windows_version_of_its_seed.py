@@ -135,7 +135,7 @@ def test_a_launch_that_names_no_session_declares_the_version_of_the_seed_of_the_
 @pytest.mark.unit
 def test_build_env_writes_the_version_it_is_given_and_needs_it_named():
     declared = windows_version_to_declare(7)
-    env = _session.build_env(network_declared=None, windows_version_declared=declared, base_env={})
+    env = _session.build_env(network_declared=None, exit_has_no_ipv4=False, windows_version_declared=declared, base_env={})
     assert env[VERSION] == declared and env[GFX] == gfx_spoof_value(declared)
     with pytest.raises(TypeError):
         _session.build_env(network_declared=None, base_env={})

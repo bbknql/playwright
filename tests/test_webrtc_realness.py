@@ -254,9 +254,9 @@ def test_shipped_webrtc_baseline_is_the_validated_config():
     from invisible_playwright._session import build_env
     from _lab_egress import an_exit
     for build_fn in (lambda **k: build_launch_env({}, **k), build_env):
-        env = build_fn(network_declared=network_to_declare(42, an_exit()),
+        env = build_fn(network_declared=network_to_declare(42, an_exit(), proxy=None), exit_has_no_ipv4=False,
                        windows_version_declared=windows_version_to_declare(42), base_env={})
-        assert env["STEALTHFOX_WEBRTC_NETWORK"] == network_to_declare(42, an_exit())
+        assert env["STEALTHFOX_WEBRTC_NETWORK"] == network_to_declare(42, an_exit(), proxy=None)
     # peerconnection stays ON (a disabled WebRTC is itself a tell).
     assert prefs["media.peerconnection.enabled"] is True
 
@@ -818,7 +818,7 @@ class _Watch:
         self.cells["seed"] = seed
         try:
             from invisible_core import network_to_declare
-            self.cells["network_the_core_declares_to_the_engine (STEALTHFOX_WEBRTC_NETWORK)"] = network_to_declare(seed, session._exit)
+            self.cells["network_the_core_declares_to_the_engine (STEALTHFOX_WEBRTC_NETWORK)"] = network_to_declare(seed, session._exit, proxy=session._proxy)
         except Exception as problem:
             self.cells["network_the_core_declares_to_the_engine"] = "not read: %r" % (problem,)
 
