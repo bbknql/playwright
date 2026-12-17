@@ -1008,7 +1008,7 @@
   ],
   "defect": "the preconnect cells towards https://pre.test read preconnect.reuse and preconnect.openings of ours against retail run directly, whose real request goes over QUIC: retail's count was the TCP connection of the preconnect plus, when it started, the TCP connection HTTP/3 keeps in reserve, 2 in run 49982872018 and 1 in run 49986541761 of the same lab (preconnect-socks4-proxy: preconnect.reuse ours=1 retail=2 in 49982872018), so the expectation came from one run; where retail's real request went over QUIC the two readings are now read against the retail run of the plain preconnect of the same network",
   "fix": "oss-invisible/playwright@f107945977b4658baa9f3931404aaf67258a0e60",
-  "pr": "oss-invisible/playwright#0",
+  "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
  },
  {
@@ -1019,7 +1019,7 @@
   ],
   "defect": "a cell is judged with the runs of the references of its part only, and the plain preconnect reference was not a reference of the cells towards https://pre.test: the Linux division in 8 parts ran cli4/preconnect-plain and cli46/preconnect-plain only in part 6, away from preconnect-socks4-proxy (part 3) and preconnect-http-proxy, -https-proxy and -socks5-proxy (part 7)",
   "fix": "oss-invisible/playwright@f107945977b4658baa9f3931404aaf67258a0e60",
-  "pr": "oss-invisible/playwright#0",
+  "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
  },
  {
@@ -1030,7 +1030,7 @@
   ],
   "defect": "the cell e2-plain-http-connect-refused expected the error of a 403 (proxyConnectFailure, NS_ERROR_PROXY_FORBIDDEN) whatever the refusal the lab's proxy writes, and the proxy writes it with Content-Length: 0, which Firefox 159 turns into NS_ERROR_NET_EMPTY_RESPONSE (uriloader/base/nsURILoader.cpp:121-152, browser.http.blank_page_with_error_response.enabled false on desktop) as stock 159 does: red with connect.error ours=NS_ERROR_NET_EMPTY_RESPONSE expected=proxy-forbidden in gate-only 49986541761 (Linux part 8, Windows part 2); the expected outcome now follows the body the proxy writes (REFUSAL_BODY)",
   "fix": "oss-invisible/playwright@1c76f3a704df3bf82801c3f8818bccd3d1087e58",
-  "pr": "oss-invisible/playwright#0",
+  "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
  },
  {
@@ -1041,7 +1041,7 @@
   ],
   "defect": "the A/A of the page oracle (run 49951965644, Windows, seed 11 dpr 1.5) was red for surface.media.capabilities.audio.opus, [true, true, true] against [false, false, false]: Firefox 159 asks the Utility WMF decoder for audio/opus before its support report arrived and again after it (no Opus), and the oracle had no way to tell that Mozilla defect from a difference of ours; its dumps logged nothing of the engine and every difference of value was red",
   "fix": "oss-invisible/playwright@1fa3ef3eeccc01100155c4f681016505fb3229d5",
-  "pr": "oss-invisible/playwright#0",
+  "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
  },
  {
@@ -1052,7 +1052,7 @@
   ],
   "defect": "compositing-win of gate-only 50002929348 (job 154134215400) red with \"stock is not stable\" on c2d.measure and dom.span_boxes: the two counted launches of stock 159 differed, because stock defers the cmap loading of a font family on its first fallback search (gfx.font_rendering.fallback.async true) and the probe read before the parent finished; ours never defers under bundle-only",
   "fix": "oss-invisible/playwright@37113abc786b3c0d954477b69e2838d88ffa30e2",
-  "pr": "oss-invisible/playwright#0",
+  "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
  },
  {
@@ -1063,7 +1063,7 @@
   ],
   "defect": "on Windows no cell was a client on a network with IPv4 only: direct-cli4 was off the system (the key \"home with NAT44\"), so the #651 case (IPv4 only declared, IPv6 on the real network) had no Windows cell; it runs there now, as the same cell as on Linux, in a lab whose adapter holds IPv4 addresses only (Perimeter.lab_home == cli4)",
   "fix": "oss-invisible/playwright@9efca00bcf8b385a3ddc49e2e2dc2d375b59228e",
-  "pr": "oss-invisible/playwright#0",
+  "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
  },
  {
@@ -1074,7 +1074,7 @@
   ],
   "defect": "the matrix had one lab for a part: every cell and every reference ran in the dual-stack lab, so on Windows direct-cli4 and the retail run of cli4 would have run on an adapter that holds IPv6; with a lab for each home, the lab of cli4 wrote its netsh text (netsh-requestq-<when>.txt) over the one of the dual-stack lab of the same part: red on 9efca00b with the file holding the text of cli4 where the dual-stack lab's was expected",
   "fix": "oss-invisible/playwright@bf4568c5fe30bb7c82a18eca5c60337961982fbe",
-  "pr": "oss-invisible/playwright#0",
+  "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
  }
 ]
