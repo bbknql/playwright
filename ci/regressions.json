@@ -1406,5 +1406,16 @@
   "fix": "oss-invisible/playwright@4ada3f5293978298b122829c3c6ac07fa5993b86",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_servers_of_the_dualstack_lab_are_born_above_the_browser.py::test_the_process_that_runs_a_server_of_the_lab_is_high_on_windows_and_as_the_test_on_linux",
+  "os": [
+   "windows"
+  ],
+  "why_os": "on Linux the lab declares no priority (a negative nice needs root and the units run without privileges), so the old code already gives what the test expects there; the old code is red on Windows only",
+  "defect": "every server of the dual-stack lab (DNS, services, echo, proxy, trap) was started with no priority class, so on Windows it ran at NORMAL like the browser under test; when the content processes of the browser start, the process of the services is left without CPU for tens of ms and the family that wins Happy Eyeballs becomes random, where a real server beyond the wire does not share its cores with the client; the process that runs a server now takes the HIGH priority class on Windows when it says READY (lab.say_ready, never the browser: an affinity would change navigator.hardwareConcurrency), also behind the launcher of a venv, whose child (the interpreter that runs the server) is born NORMAL and would be missed by a creationflags argument of Popen; a unit test starts the real echo server by ServerProcess.start, finds the process that holds its listening socket and reads its class with psutil: red on 20b9a26b, the parent of the fix, by the assertion that the process that runs the echo server has NORMAL_PRIORITY_CLASS (32) where the lab declares HIGH_PRIORITY_CLASS (128)",
+  "fix": "oss-invisible/playwright@e851682765f6ba1e9a04872ea006ce5534f8967f",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
  }
 ]
