@@ -631,7 +631,7 @@ def _held_tls(address: str, port: int, server_name: str, context: ssl.SSLContext
 
 @pytest.mark.parametrize("road", ["lab-service", "its-own-listener"])
 def test_a_connection_the_doh_accepts_has_tcp_nodelay_on_the_socket_that_serves_it(running, road):
-    """The DoH is ours only (retail resolves by the DoH of Mozilla, not by the lab's): its server end must not keep Nagle's algorithm, as the Go and nginx servers it imitates do not (see ``_tcp_nodelay``).
+    """The DoH is ours only (retail in the matrix resolves by the system resolver, the lab's DNS, never by a DoH): its server end must not keep Nagle's algorithm, as the Go and nginx servers it imitates do not (see ``_tcp_nodelay``).
     The lab's DoH takes the connections its service hands over (``_serve_doh``), a ``FakeDoh`` also those of its own listener; both go through ``serve``."""
     own = FakeDoh() if road == "its-own-listener" else None
     server = own if own is not None else running.services.doh
