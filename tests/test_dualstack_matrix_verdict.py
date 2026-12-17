@@ -262,7 +262,8 @@ def test_a_part_runs_each_reference_its_cells_need_once_and_no_other(platform):
 def test_windows_does_not_count_the_cells_it_does_not_run_nor_the_udp_references_it_does_not_read():
     everything = m.cells_catalogue()
     (only,) = m.plan_parts(everything, 1, "windows")
-    assert [c.id for c in only.cells] == runs_on("windows") and "direct-cli4" not in [c.id for c in only.cells]
+    assert [c.id for c in only.cells] == runs_on("windows") and "direct-cli4" in [c.id for c in only.cells], "direct-cli4 runs on Windows, in a lab of its own home (Perimeter.lab_home)"
+    assert "proxy-http-v4" not in [c.id for c in only.cells], "a cell that is not direct-cli4 and has a reference in cli4 is still the home with NAT44, which Windows does not make"
     assert m.Reference("cli46u", "standard") not in only.references, "proxy-http-v6first runs on Windows without its UDP slot: its reference of the UDP is not run"
     (linux,) = m.plan_parts(everything, 1, "linux")
     assert len(linux.cells) == len(everything) and m.Reference("cli46u", "standard") in linux.references
@@ -406,7 +407,7 @@ def test_linux_runs_everything_and_windows_says_why_for_what_it_does_not():
 
 @pytest.mark.parametrize("cell_id, runs, skip, keys", [
     ("direct-cli46", True, (), ()),
-    ("direct-cli4", False, (), ("home with NAT44",)),
+    ("direct-cli4", True, (), ()),
     ("direct-cli6", False, (), ("direct IPv6 only",)),
     ("direct-cli46u", False, (), ("dual-stack network that filters UDP",)),
     ("proxy-socks5-both-v6first", True, (), ()),
@@ -3441,3 +3442,35 @@ def test_the_first_visit_of_a_name_is_the_one_whose_timing_is_read():
     record = visits({"n": 2, "timing": {"navigation": {**TIMING, "domainLookupStart": 150.0}, "resources": []}}, {"n": 1, "timing": {"navigation": TIMING, "resources": []}})
     assert proxydns.timing_readings(record, ["dual"])["timing.dual"].startswith("domainLookupStart 4.2 ms after fetchStart")
     assert proxydns.timing_readings(record, ["dual"], "other") == {}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- direct-cli4 on Windows: a client on a network with IPv4 only
+
+def test_direct_cli4_runs_on_windows_in_a_lab_with_ipv4_only_and_reads_all_it_reads_on_linux():
+    """The cell has one definition for both systems (the same id, network, reference, expectation and checks); Windows gives it no missing slot and no missing configuration, and names the home its lab is made for."""
+    cell = m.cell_by_id("direct-cli4")
+    windows, linux = m.perimeter(cell, "windows"), m.perimeter(cell, "linux")
+    assert windows.runs and windows.skip_slots == () and windows.why_os == () and windows.lab_home == "cli4", windows
+    assert linux == m.Perimeter() and linux.lab_home == lab.DUAL_STACK
+    assert (cell.net, cell.ref_family, cell.ref_udp, cell.expect_v6, cell.checks) == ("cli4", m.Reference("cli4", "standard"), None, False, ("declaration", "zone"))
+    for other in m.cells_catalogue():
+        if other.id != "direct-cli4":
+            assert m.perimeter(other, "windows").lab_home == lab.DUAL_STACK, "only direct-cli4 asks a lab with IPv4 only: %s" % other.id
+    on_linux, on_windows = m.build_case(cell, fake_ports(), "ca.pem", "geoip.mmdb", platform="linux"), m.build_case(cell, fake_ports(), "ca.pem", "geoip.mmdb", platform="windows")
+    assert {k: v for k, v in on_linux.items() if k != "udp_stun"} == on_windows, "the case differs only by the STUN servers the lab of Linux gives every cell"
+
+
+def test_direct_cli4_is_in_one_part_of_windows_with_the_retail_run_of_its_network():
+    for total in (1, 3):
+        holders = [p for p in m.plan_parts(m.cells_catalogue(), total, "windows") if "direct-cli4" in [c.id for c in p.cells]]
+        assert len(holders) == 1, "the cell is in exactly one part of %d" % total
+        assert m.Reference("cli4", "standard") in holders[0].references, "the part runs retail in the network with IPv4 only that the cell is read against"
+    windows_cells = [c.id for p in m.plan_parts(m.cells_catalogue(), 3, "windows") for c in p.cells]
+    assert sorted(windows_cells) == sorted(runs_on("windows")) and len(windows_cells) == len(set(windows_cells))
+
+
+def test_retail_that_reaches_the_ipv6_literal_in_the_ipv4_only_network_is_a_broken_control_on_windows_as_on_linux():
+    ref = m.Reference("cli4", "standard")
+    leaking = m.control_problems({ref.id: control_record("6", "4")}, [ref], system="windows")
+    assert any("reaches the IPv6 literal from the IPv4-only network cli4" in p and "the lab leaks IPv6 into it" in p for p in leaking), leaking
+    assert m.control_problems({ref.id: control_record("error", "4")}, [ref], system="windows") == []

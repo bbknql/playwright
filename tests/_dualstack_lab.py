@@ -1093,17 +1093,77 @@ WINDOWS_WHY_OS: Dict[str, Tuple[str, str]] = {
 }
 
 
-def windows_addresses() -> List[Tuple[str, int]]:
-    """Every address of the Windows adapter, with its prefix length: the sites and the DNS, the addresses of the services (``_dualstack_services.addresses_to_hold``), the dual-stack home's
-    own addresses (its LAN legs, with their prefix) and the exit of its router (the public IPv4 address its NAT44 would show). The lab's addresses are hosts (/32, /128)."""
-    out: List[Tuple[str, int]] = [(SITE4, 32), (DNS4, 32), (SITE6, 128), (DNS6, 128)]
-    out += [(address, 32 if family == 4 else 128) for family, address in held_addresses()]
-    home = client(DUAL_STACK)
+def windows_addresses(label: str = DUAL_STACK) -> List[Tuple[str, int]]:
+    """Every address of the Windows adapter, with its prefix length, for the home ``label`` (the dual-stack home by default; ``cli4``, the home with IPv4 only, gives the cell ``direct-cli4``): the sites and the DNS,
+    the addresses of the services (``_dualstack_services.addresses_to_hold``), the home's own addresses (its LAN legs, with their prefix) and the exit of its router (the public IPv4 address its NAT44 would
+    show). The lab's addresses are hosts (/32, /128). A home with no IPv6 leg holds no IPv6 address at all: neither the site's nor the DNS's nor a service's."""
+    home = client(label)
+    families = home.families
+    out: List[Tuple[str, int]] = [(SITE4, 32), (DNS4, 32)] + ([(SITE6, 128), (DNS6, 128)] if 6 in families else [])
+    out += [(address, 32 if family == 4 else 128) for family, address in held_addresses() if family in families]
     out += [(leg.client, leg.prefix) for leg in (home.v4, home.v6) if leg is not None]
-    wan = router(home.router).wan4
+    wan = router(home.router).wan4 if home.router is not None else None
     if wan is not None:
         out.append((wan.client, 32))
     return list(dict.fromkeys(out))
+
+
+#: What the system says of the IPv6 addresses of its adapters, as ``ipv6_adapters`` reads it: one object for each network interface (the name, the type, the operational status) with the IPv6 addresses it holds.
+#: The same view of the machine as Firefox's: ``netwerk/system/win32/nsNotifyAddrListener.cpp`` walks the adapters, and an adapter that is up, is not the software loopback, and holds an IPv6 address that is neither
+#: link-local nor loopback makes the network an IPv6 one.
+IPV6_ADAPTERS_SCRIPT = (
+    "$rows = foreach ($n in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) { "
+    "$v6 = @($n.GetIPProperties().UnicastAddresses | Where-Object { $_.Address.AddressFamily -eq 'InterNetworkV6' } | ForEach-Object { [string]$_.Address.IPAddressToString }); "
+    "[pscustomobject]@{ name = [string]$n.Name; type = [string]$n.NetworkInterfaceType; status = [string]$n.OperationalStatus; addresses = $v6 } }; "
+    "ConvertTo-Json -Compress -Depth 4 -InputObject @($rows)")
+#: The type and the status the lab reads as the software loopback and as an adapter that is up (``NetworkInterfaceType.Loopback``, ``OperationalStatus.Up``).
+ADAPTER_LOOPBACK_TYPE, ADAPTER_UP_STATUS = "Loopback", "Up"
+
+
+def ipv6_adapters() -> List[Dict[str, Any]]:
+    """The adapters of this machine with their IPv6 addresses, as the system lists them now (``IPV6_ADAPTERS_SCRIPT``): ``name``, ``type``, ``status``, ``addresses`` (a list of text)."""
+    text = powershell(IPV6_ADAPTERS_SCRIPT).stdout.strip()
+    if not text:
+        return []
+    parsed = json.loads(text)
+    rows = [parsed] if isinstance(parsed, dict) else list(parsed)
+    for row in rows:
+        listed = row.get("addresses")
+        row["addresses"] = [] if listed is None else [listed] if isinstance(listed, str) else list(listed)
+    return rows
+
+
+def non_local_ipv6(adapters: Sequence[Dict[str, Any]]) -> List[Tuple[str, str]]:
+    """``(adapter, address)`` for each IPv6 address that makes the network an IPv6 one for Firefox on Windows: on an adapter that is up and is not the software loopback, an address that is neither link-local
+    nor loopback (the criterion of ``netwerk/system/win32/nsNotifyAddrListener.cpp``, the one of the head of this module)."""
+    found: List[Tuple[str, str]] = []
+    for adapter in adapters:
+        if adapter.get("status") != ADAPTER_UP_STATUS or adapter.get("type") == ADAPTER_LOOPBACK_TYPE:
+            continue
+        for text in adapter.get("addresses") or []:
+            address = ipaddress.ip_address(str(text).split("%", 1)[0])
+            if address.version == 6 and not (address.is_link_local or address.is_loopback):
+                found.append((str(adapter.get("name")), str(address)))
+    return found
+
+
+def mask_ipv6(address: str) -> str:
+    """An IPv6 address with all but its first two groups hidden (``2001:db8:x:x:x:x:x:x``): a report never carries a whole address of a machine."""
+    groups = ipaddress.ip_address(address).exploded.split(":")
+    return ":".join([format(int(g, 16), "x") for g in groups[:2]] + ["x"] * 6)
+
+
+def ipv4_only_problem(adapters: Sequence[Dict[str, Any]]) -> Optional[str]:
+    """None when no adapter that is up and is not the loopback holds an IPv6 address that is not link-local (the network is IPv4 only for Firefox on Windows), else the text that says where, what, how to correct it and the
+    rule, with each address masked (``mask_ipv6``)."""
+    found = non_local_ipv6(adapters)
+    if not found:
+        return None
+    return ("the lab is not IPv4-only (tests/_dualstack_lab.py, WindowsLab.check_ipv4_only): %s; "
+            "to fix: take the IPv6 address off the adapter, or run the cell on a machine whose adapters that are up hold no IPv6 address but a link-local one; "
+            "the rule: Firefox on Windows reads an adapter that is up, is not the loopback and has an IPv6 address that is not link-local as a network with IPv6 (netwerk/system/win32/nsNotifyAddrListener.cpp), "
+            "so on this machine the cell direct-cli4 would be a client with IPv6 that the lab calls a client without it"
+            % "; ".join("the adapter %r is up, is not the loopback, and holds the IPv6 address %s" % (name, mask_ipv6(address)) for name, address in found))
 
 
 #: The command that lists the request queues of the kernel's HTTP service (http.sys) with their process ids and registered URLs.
@@ -1273,10 +1333,13 @@ def port_refusals(addresses: Sequence[str], port: int) -> List[str]:
 
 class WindowsLab:
     """One KM-TEST loopback adapter with the lab's addresses, and a name-resolution policy rule for the root of the name space (every name goes to the lab's DNS, but ``RUNNER_NAMES``). ``online`` (optional) is the probe's check that the runner is still on the
-    network, returning ``(reachable, detail)``; ``checks`` is the record of it after each step (empty without one)."""
+    network, returning ``(reachable, detail)``; ``checks`` is the record of it after each step (empty without one). ``label`` is the home the adapter stands for (the dual-stack one by default): the families of that home
+    are the families of the lab, and a lab of the home ``cli4`` holds IPv4 addresses only and is read back as IPv4-only (``check_ipv4_only``)."""
 
-    def __init__(self, online: Optional[Callable[[], Tuple[bool, str]]] = None) -> None:
+    def __init__(self, online: Optional[Callable[[], Tuple[bool, str]]] = None, label: str = DUAL_STACK) -> None:
         self.online = online
+        self.label = label
+        self.families = client(label).families
         self.checks: List[Dict[str, Any]] = []
         self.nrpt_rule: Optional[str] = None
         self.nrpt_exceptions: Optional[str] = None
@@ -1314,16 +1377,25 @@ class WindowsLab:
         self.check_online("the port of the portal server was freed")
         self._nrpt()
         self.check_online("the name-resolution rule was added")
+        if 6 not in self.families:
+            self.check_ipv4_only()
+
+    def check_ipv4_only(self) -> None:
+        """The precondition of a lab with no IPv6, measured from the system and never skipped: no adapter that is up and is not the loopback holds an IPv6 address that is not link-local (``ipv4_only_problem``,
+        the criterion of Firefox on Windows). Where one does, the lab is not built: ``LabError`` with the text of the problem, each address masked."""
+        problem = ipv4_only_problem(ipv6_adapters())
+        if problem is not None:
+            raise LabError(problem)
 
     def _save_netsh(self, when: str, text: str) -> None:
-        """The text of netsh as it was printed, ``netsh-requestq-<when>.txt`` in the folder of the report of the part (``DUALSTACK_REPORT_DIR``, uploaded with it); nothing is written when the variable is not
-        set, and a folder that cannot be written is said on stderr and does not stop the build."""
+        """The text of netsh as it was printed, ``netsh-requestq-<when>.txt`` in the folder of the report of the part (``DUALSTACK_REPORT_DIR``, uploaded with it), ``netsh-requestq-<when>-<home>.txt`` for the lab of a home that is
+        not the dual-stack one (a part that builds two labs keeps the text of each); nothing is written when the variable is not set, and a folder that cannot be written is said on stderr and does not stop the build."""
         folder = os.environ.get(REPORT_DIR_VARIABLE)
         if not folder:
             return
         try:
             Path(folder).mkdir(parents=True, exist_ok=True)
-            with open(Path(folder) / ("netsh-requestq-%s.txt" % when), "w", encoding="utf-8", newline="") as handle:
+            with open(Path(folder) / ("netsh-requestq-%s%s.txt" % (when, "" if self.label == DUAL_STACK else "-" + self.label)), "w", encoding="utf-8", newline="") as handle:
                 handle.write(text)
         except OSError as failure:
             print("the lab could not save the netsh text (%s) in %s: %s" % (when, folder, failure), file=sys.stderr, flush=True)
@@ -1393,7 +1465,7 @@ class WindowsLab:
             raise LabError("the adapter %r did not come up in %.0f s (last: %r)" % (ADAPTER_DESCRIPTION, seconds, seen[-1] if seen else ""))
 
     def _addresses(self, seconds: float = 120.0) -> None:
-        wanted = windows_addresses()
+        wanted = windows_addresses(self.label)
         lines = ["Set-NetIPInterface -InterfaceAlias '%s' -AddressFamily IPv4 -Dhcp Disabled -DadTransmits 0" % ADAPTER_ALIAS,
                  "Set-NetIPInterface -InterfaceAlias '%s' -AddressFamily IPv6 -DadTransmits 0 -RouterDiscovery Disabled" % ADAPTER_ALIAS]
         for address, prefix in wanted:
@@ -1475,7 +1547,7 @@ class WindowsLab:
         return "\n".join(parts)
 
     def state(self) -> Dict[str, Any]:
-        return {"nrpt_rule": self.nrpt_rule, "nrpt_exceptions": self.nrpt_exceptions, "runner_names": list(RUNNER_NAMES), "adapter_made": self.adapter_made, "freed": list(self.freed), "kept": list(self.kept)}
+        return {"nrpt_rule": self.nrpt_rule, "nrpt_exceptions": self.nrpt_exceptions, "runner_names": list(RUNNER_NAMES), "adapter_made": self.adapter_made, "label": self.label, "families": list(self.families), "freed": list(self.freed), "kept": list(self.kept)}
 
     @classmethod
     def teardown(cls, nrpt_rule: Optional[str] = None) -> None:

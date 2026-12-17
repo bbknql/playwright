@@ -17,6 +17,10 @@ writes a report (JSON and Markdown, one pair for each part) in the folder ``DUAL
 * Each known difference is measured against retail in the same run: stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.
 
 Windows runs the cells it can (the dual-stack adapter with the services' ``--declared-exits``) and says, with ``lab.WINDOWS_WHY_OS``, why each other one is not there; the report holds that perimeter.
+
+Each cell runs in the lab of its home (``Perimeter.lab_home``): on Linux the one lab holds every home; on Windows the adapter is made for one home at a time (``lab.WindowsLab(label=...)``), so a part that has a cell of a home with IPv4
+only (``direct-cli4``) runs everything of the dual-stack home (models, references, cells, diagnoses), closes that lab, builds the lab of the other home and runs the references and cells that belong to it (``matrix.homes_of_part``,
+``run_matrix``). Each lab has its own ports, description, structure and models (a model profile trusts the CA of the lab it was made in), and the judgement reads each run in the lab it ran in.
 """
 from __future__ import annotations
 
@@ -98,6 +102,10 @@ class World:
     windows_build: Optional[int] = None
     #: The capture of the DNS packets in the namespace of the home client (``mozlog.DnsCapture``): Linux, diagnostic run only; None otherwise. Diagnosis only: nothing judges it.
     capture: Optional[mozlog.DnsCapture] = None
+    #: The home this lab was built for (``lab.client``'s label; ``Perimeter.lab_home`` of the cells that run in it): the dual-stack one, unless Windows was asked for another (``build_world``).
+    home: str = lab.DUAL_STACK
+    #: The call that closes this lab and every server in it (``run_matrix`` calls it, after reading the structure, before the lab of the next home is built); None where whoever built the world closes it.
+    close: Optional[Callable[[], None]] = None
 
     def set_network(self, held: Optional[str]) -> None:
         """The network the next run is made in: the answers of type ``held`` of the names that have both families are held ``latency.held_seconds()`` by the lab's DNS and DoH, whoever asks (both browsers, the proxies); ``held`` None
@@ -163,10 +171,13 @@ def prove_the_dns(windows: Any, dns_log: Path, description: Dict[str, Any], say:
     return {dns_log: len(lab.read_jsonl(dns_log))}
 
 
-def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], None] = lambda text: None) -> World:
+def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], None] = lambda text: None, home: str = lab.DUAL_STACK) -> World:
     """Builds the lab of this system and starts everything in it; ``stack`` closes it all, the lab last. Raises ``lab.LabError`` (or the error of a server) when something cannot be made. ``say`` prints a line
-    of the diagnosis where the job's log shows it (on Windows, what the system answers for ``dual.test`` once the rule and the lab's DNS are up)."""
+    of the diagnosis where the job's log shows it (on Windows, what the system answers for ``dual.test`` once the rule and the lab's DNS are up). ``home`` is the home whose lab Windows builds (``lab.WindowsLab(label=home)``:
+    the families of the adapter, and the exits its services declare, are the home's); the lab of Linux holds every home, and ``home`` there can only be the dual-stack one."""
     platform = LINUX if sys.platform.startswith("linux") else WINDOWS
+    if platform == LINUX and home != lab.DUAL_STACK:
+        raise ValueError("the lab of Linux holds every home at once: it is not built for the home %r" % home)
     work.mkdir(parents=True, exist_ok=True)
     description: Dict[str, Any] = {"platform": sys.platform}
     if platform == LINUX:
@@ -178,14 +189,14 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
         prefix_of: Callable[[str], List[str]] = lambda label: linux.exec_prefix(lab.client(label).ns)      # noqa: E731
         extra_services: List[str] = []
     else:
-        windows = lab.WindowsLab()
+        windows = lab.WindowsLab(label=home)
         stack.callback(lambda: lab.WindowsLab.teardown(windows.nrpt_rule))
         windows.build()
         description["windows"] = windows.state()
         server_prefix, server_ns = [], lab.LABEL_ON_WINDOWS
         prefix_of = lambda label: []      # noqa: E731
-        home = lab.client(lab.DUAL_STACK)
-        extra_services = ["--declared-exits", home.seen[0], home.seen[-1]]
+        client = lab.client(home)
+        extra_services = ["--declared-exits", client.seen[0], client.seen[-1]]
     zone = work / "zone.json"
     lab.run([sys.executable, str(SERVICES_SCRIPT), "zone", "--out", str(zone)])
     dns_log = work / "dns-log.jsonl"
@@ -228,7 +239,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     geoip = work / "geoip-aio-all.mmdb"
     geoip.write_bytes(_lab_egress.lab_database_bytes())
     ports = matrix.Ports(site=int(published["site"]), hint=int(published["hint"]), stun=int(published["stun"]), echo=lab.read_echo_port(work / "echo-port.json"), proxies=proxy_ports, plain=int(published["plain"]), plain_page=int(published["plain-page"]))
-    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers, latency=network, windows_build=matrix.host_windows_build(), capture=capture)
+    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers, latency=network, windows_build=matrix.host_windows_build(), capture=capture, home=home)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- one run
@@ -393,13 +404,38 @@ class Measured:
     world: World
     #: D<n>: for each proxy diagnosis, the run of ours and the run of retail (reported, never judged).
     diagnoses: Dict[str, Tuple[matrix.RunData, matrix.RunData]]
-    #: The model profiles of the part by side (``make_model``), the observed runs' browsers that come back start from; empty where the part has no observed run.
+    #: The model profiles of the part by side (``make_model``), the observed runs' browsers that come back start from; empty where the part has no observed run. The ones of the dual-stack lab; those of the lab of another home are in ``models_of_homes``.
     models: Dict[str, "Model"] = field(default_factory=dict)
+    #: The labs the part ran in, by home, in the order they were built (the dual-stack one first, ``world``): each run was made in the lab of its home and is read there. Empty is the one ``world``.
+    worlds: Dict[str, "World"] = field(default_factory=dict)
+    #: The home whose lab each reference (``Reference.id``) ran in; a reference that is not here ran in the dual-stack lab. The home of a cell is ``perimeters[cell.id].lab_home``.
+    reference_homes: Dict[str, str] = field(default_factory=dict)
+    #: The models of the labs that are not the dual-stack one, by home and side: a model profile trusts the CA of the lab it was made in, so each lab makes its own.
+    models_of_homes: Dict[str, Dict[str, "Model"]] = field(default_factory=dict)
+    #: The lines of the controls for each lab that was not built (a lab error, never a finding about ours): its runs were not launched.
+    lab_problems: List[str] = field(default_factory=list)
 
     @property
     def model_problems(self) -> List[str]:
         """The lines of the controls for each model that was not made (a lab error, never a finding about ours)."""
-        return [model.problem for _side, model in sorted(self.models.items()) if model.problem]
+        every = [self.models] + [models for _home, models in sorted(self.models_of_homes.items())]
+        return [model.problem for models in every for _side, model in sorted(models.items()) if model.problem]
+
+    @property
+    def labs(self) -> Dict[str, "World"]:
+        """The labs the part ran in, by home (the dual-stack one first)."""
+        return self.worlds or {self.world.home: self.world}
+
+    def lab_of(self, home: str) -> "World":
+        """The lab of ``home``; the dual-stack one for a home whose lab was not built (its runs are records of runs that did not start)."""
+        return self.labs.get(home, self.world)
+
+    def home_of_cell(self, cell_id: str) -> str:
+        perimeter = self.perimeters.get(cell_id)
+        return perimeter.lab_home if perimeter is not None else lab.DUAL_STACK
+
+    def home_of_reference(self, ref_id: str) -> str:
+        return self.reference_homes.get(ref_id, lab.DUAL_STACK)
 
 
 def _net(world: World, label: str) -> str:
@@ -499,8 +535,9 @@ def make_model(world: World, side: str) -> Model:
     given = os.environ.get(matrix.REPORT_VARIABLE)
     kept = Path(given) / "runs" if given else folder
     kept.mkdir(parents=True, exist_ok=True)
-    out = folder / ("model-" + side)
-    case_file, stderr_file, result_file = folder / ("model-%s.case.json" % side), kept / ("model-%s.stderr.txt" % side), cells.model_result_path(out)
+    tag = side if world.home == lab.DUAL_STACK else "%s-%s" % (side, world.home)      # the files of the model of another home's lab are not the ones of the dual-stack lab's
+    out = folder / ("model-" + tag)
+    case_file, stderr_file, result_file = folder / ("model-%s.case.json" % tag), kept / ("model-%s.stderr.txt" % tag), cells.model_result_path(out)
     case_file.write_text(json.dumps(model_case(world, side), indent=2, sort_keys=True), encoding="utf-8")
     result_file.unlink(missing_ok=True)
     world.set_network(None)
@@ -515,7 +552,7 @@ def make_model(world: World, side: str) -> Model:
             lab.kill_tree(process.pid)
             process.communicate()
             why = "the child that makes it did not end in %.0f s" % CASE_DEADLINE_S
-    keep_model_artifacts(side, out, result_file)
+    keep_model_artifacts(tag, out, result_file)
     result: Dict[str, Any] = json.loads(result_file.read_text(encoding="utf-8")) if result_file.is_file() else {}
     if not why and process.returncode == 0 and result.get("ok") and out.is_dir():
         return Model(side, out, dict(result["rollout_pref"]))
@@ -525,9 +562,9 @@ def make_model(world: World, side: str) -> Model:
     return Model(side, problem=why)
 
 
-def _model_problem(side: str, why: str, runs: Sequence[str]) -> str:
-    return ("lab error, no finding about ours: the model profile of %s (the browser that comes back for the runs the control observes) was not made: %s; its runs were not launched: %s"
-            % (side, why, ", ".join(runs) or "none"))
+def _model_problem(side: str, why: str, runs: Sequence[str], home: str = lab.DUAL_STACK) -> str:
+    return ("lab error, no finding about ours: the model profile of %s%s (the browser that comes back for the runs the control observes) was not made: %s; its runs were not launched: %s"
+            % (side, "" if home == lab.DUAL_STACK else " in the lab of the home %s" % home, why, ", ".join(runs) or "none"))
 
 
 def _not_launched(world: World, run_id: str, side: str, why: str) -> matrix.RunData:
@@ -540,51 +577,100 @@ def _not_launched(world: World, run_id: str, side: str, why: str) -> matrix.RunD
     return matrix.RunData(record=record)
 
 
-def run_matrix(world: World, part: Tuple[int, int]) -> Measured:
+def run_matrix(world: World, part: Tuple[int, int], open_lab: Optional[Callable[[str], World]] = None) -> Measured:
     """The models first (once per side, only for a part that has an observed run), then the references (retail, one at a time), then each cell of the part (ours, one at a time): the order the lab is shared in. The part is the one
-    ``matrix.plan_parts`` gives this system: its cells, the references they need (once each) and, in one part only, the diagnoses. The runs that the control observes come back from the model of their side."""
+    ``matrix.plan_parts`` gives this system: its cells, the references they need (once each) and, in one part only, the diagnoses. The runs that the control observes come back from the model of their side.
+
+    ``world`` is the lab of the dual-stack home, built. Each cell runs in the lab of its home (``Perimeter.lab_home``), and so does each reference it is read against (``matrix.homes_of_part``): where the part has cells of another
+    home (Windows: ``direct-cli4``), everything of the dual-stack home is run first (models, references, cells, diagnoses), the structure of that lab is read and it is closed (``World.close``), and ``open_lab(home)`` builds the lab of
+    the next home, which runs its references and cells (and makes its own models: a model profile trusts the CA of the lab it was made in); the last lab is left up for the caller. A lab that is not built is a line of the controls
+    (``Measured.lab_problems``: ``the lab was not built, no finding about ours``) and the runs of its home are records of runs that were not launched."""
     perimeters = {cell.id: matrix.perimeter(cell, world.platform) for cell in matrix.cells_catalogue()}
     plan = matrix.part_plan(matrix.cells_catalogue(), part, world.platform)
-    selected = list(plan.cells)
-    wanted: List[matrix.Reference] = list(plan.references) + (list(matrix.DIAGNOSTICS) if plan.diagnostics else [])
-    coming_back = {"retail": [_run_name("retail-" + ref.id) for ref in wanted if returns_reference(ref)], "ours": [_run_name("ours-" + cell.id) for cell in selected if returns_cell(cell)]}
-    models: Dict[str, Model] = {}
+    groups = matrix.homes_of_part(plan, world.platform)
+    if len(groups) > 1 and open_lab is None:
+        raise ValueError("the part has cells of the homes %s: the lab of each is built by ``open_lab``, and a cell is never run in the lab of another home" % ", ".join(g.home for g in groups[1:]))
+    measured = Measured(list(plan.cells), perimeters, {}, [], {}, world, {}, worlds={world.home: world})
+    current: Optional[World] = world
+    for position, group in enumerate(groups):
+        if position:
+            if current is not None:
+                _leave(current)
+                current = None
+            assert open_lab is not None
+            try:
+                current = open_lab(group.home)
+            except Exception as failure:      # noqa: BLE001  a lab that was not built is a red line with its words, and its runs are not launched
+                _lab_not_built(measured, group, failure)
+                continue
+            if current.home != group.home:
+                raise ValueError("the lab that was built is the one of the home %r, and the cells of the home %r are to run in it" % (current.home, group.home))
+            measured.worlds[group.home] = current
+        _run_group(current, group, measured)
+    return measured
+
+
+def _leave(world: World) -> None:
+    """The lab is still up: what closes it is read from the system, once the runs are over and before the teardown, and then it is closed (the next lab is built after this one is gone)."""
+    world.structure = structure.read_back(world.platform)
+    if world.close is not None:
+        world.close()
+        world.flushers.clear()      # the servers are gone, and each flushed its log before it was stopped (``ServerProcess.stop``): the files hold every record, and a reader that asked a server for the barrier would find none
+
+
+def _lab_not_built(measured: Measured, group: matrix.HomeGroup, failure: BaseException) -> None:
+    """The lab of ``group.home`` could not be built: the runs of its references and cells are the failed records of runs that did not start, and the controls say so."""
+    names = [("retail", ref, _run_name("retail-" + ref.id)) for ref in group.references] + [(cell.side, cell, _run_name("ours-" + cell.id)) for cell in group.cells]
+    why = ("the lab was not built, no finding about ours: %s: %s (the lab of the home %s; its runs were not launched: %s)" % (type(failure).__name__, failure, group.home, ", ".join(name for _side, _item, name in names) or "none"))
+    for side, item, name in names:
+        if isinstance(item, matrix.Cell):
+            measured.ours[item.id] = _not_launched(measured.world, name, side, why)
+        else:
+            measured.references[item.id] = _not_launched(measured.world, name, side, why)
+            measured.reference_list.append(item)
+            measured.reference_homes[item.id] = group.home
+    measured.lab_problems.append(why)
+
+
+def _run_group(world: World, group: matrix.HomeGroup, measured: Measured) -> None:
+    """What ``group`` (the references, cells and, in the dual-stack lab, diagnoses of one home) runs in the lab ``world``, in the order of one lab: the models, the references, the cells, the diagnoses. The runs are put in ``measured``."""
+    wanted: List[matrix.Reference] = list(group.references) + (list(matrix.DIAGNOSTICS) if group.diagnostics else [])
+    coming_back = {"retail": [_run_name("retail-" + ref.id) for ref in wanted if returns_reference(ref)], "ours": [_run_name("ours-" + cell.id) for cell in group.cells if returns_cell(cell)]}
+    models = measured.models if world.home == lab.DUAL_STACK else measured.models_of_homes.setdefault(world.home, {})
     for side in ("retail", "ours"):
         if coming_back[side]:
             models[side] = make_model(world, side)
             if models[side].problem:
-                models[side].problem = _model_problem(side, models[side].problem, coming_back[side])
-    references: Dict[str, matrix.RunData] = {}
+                models[side].problem = _model_problem(side, models[side].problem, coming_back[side], world.home)
+    measured.reference_list.extend(wanted)
+    measured.reference_homes.update({ref.id: world.home for ref in wanted})
     for ref in wanted:
         executor = ref.executor
         roads = [ref.road] if ref.road is not None else []
         case = matrix.build_reference_case(ref, world.ports, str(world.ca_bundle), str(world.services_log))
         if returns_reference(ref):
             if models["retail"].problem:
-                references[ref.id] = _not_launched(world, _run_name("retail-" + ref.id), "retail", models["retail"].problem)
+                measured.references[ref.id] = _not_launched(world, _run_name("retail-" + ref.id), "retail", models["retail"].problem)
                 continue
             case["profile_model"] = str(models["retail"].directory)
-        references[ref.id] = execute(world, _run_name("retail-" + ref.id), executor, "retail", case, _net(world, ref.net), roads, watch=False,
-                                    observed=matrix.observed_by_the_control(executor, ref.road, ref.workload), held=ref.held)
-    ours: Dict[str, matrix.RunData] = {}
-    for cell in selected:
+        measured.references[ref.id] = execute(world, _run_name("retail-" + ref.id), executor, "retail", case, _net(world, ref.net), roads, watch=False,
+                                              observed=matrix.observed_by_the_control(executor, ref.road, ref.workload), held=ref.held)
+    for cell in group.cells:
         roads = ([cell.road] if cell.road is not None else []) + [c.road for c in cell.contexts]
         case = matrix.build_case(cell, world.ports, str(world.ca_bundle), str(world.geoip), str(world.services_log), platform=world.platform)
         if returns_cell(cell):
             if models["ours"].problem:
-                ours[cell.id] = _not_launched(world, _run_name("ours-" + cell.id), cell.side, models["ours"].problem)
+                measured.ours[cell.id] = _not_launched(world, _run_name("ours-" + cell.id), cell.side, models["ours"].problem)
                 continue
             case["profile_model"] = str(models["ours"].directory)
-        ours[cell.id] = execute(world, _run_name("ours-" + cell.id), cell.executor, cell.side, case, _net(world, cell.net), roads, watch=True,
-                                observed=matrix.observed_by_the_control(cell.executor, cell.road, cell.workload), held=cell.held)
-    diagnoses: Dict[str, Tuple[matrix.RunData, matrix.RunData]] = {}
-    for diagnosis in matrix.PROXY_DIAGNOSES if plan.diagnostics else ():      # made once, by the part of the division that has them
+        measured.ours[cell.id] = execute(world, _run_name("ours-" + cell.id), cell.executor, cell.side, case, _net(world, cell.net), roads, watch=True,
+                                         observed=matrix.observed_by_the_control(cell.executor, cell.road, cell.workload), held=cell.held)
+    for diagnosis in matrix.PROXY_DIAGNOSES if group.diagnostics else ():      # made once, by the part of the division that has them
         theirs = execute(world, _run_name("retail-" + diagnosis.id), matrix.EXECUTOR_CELLS, "retail", matrix.build_reference_case(diagnosis.reference, world.ports, str(world.ca_bundle)),
                          _net(world, diagnosis.net), [diagnosis.road], watch=False)
         mine = execute(world, _run_name("ours-" + diagnosis.id), matrix.EXECUTOR_CELLS, "ours", matrix.build_case(diagnosis.cell, world.ports, str(world.ca_bundle), str(world.geoip), platform=world.platform),
                        _net(world, diagnosis.net), [diagnosis.road], watch=False)
-        diagnoses[diagnosis.id] = (mine, theirs)
-    return Measured(selected, perimeters, references, wanted, ours, world, diagnoses, models)
+        measured.diagnoses[diagnosis.id] = (mine, theirs)
 
 
 def _report_folder() -> Path:
@@ -611,12 +697,14 @@ class Outcome:
         return self.controls + self.file_problems + self.verdict.red
 
 
-def names_runs(measured: Measured) -> Dict[str, matrix.RunData]:
-    """Every run of the part by its name (``retail-<reference>``, ``ours-<cell>``), the diagnoses' too: ``matrix.names_control_problems`` judges the ones that were observed."""
-    runs = {_run_name("retail-" + ref_id): run for ref_id, run in measured.references.items()}
-    runs.update({_run_name("ours-" + cell_id): run for cell_id, run in measured.ours.items()})
+def names_runs(measured: Measured, home: Optional[str] = None) -> Dict[str, matrix.RunData]:
+    """Every run of the part by its name (``retail-<reference>``, ``ours-<cell>``), the diagnoses' too: ``matrix.names_control_problems`` judges the ones that were observed. With ``home``, only the runs made in the lab of that
+    home (the names a run resolved are read against the lab that answered them)."""
+    runs = {_run_name("retail-" + ref_id): run for ref_id, run in measured.references.items() if home in (None, measured.home_of_reference(ref_id))}
+    runs.update({_run_name("ours-" + cell_id): run for cell_id, run in measured.ours.items() if home in (None, measured.home_of_cell(cell_id))})
     for diagnosis_id, (mine, theirs) in measured.diagnoses.items():
-        runs[_run_name("ours-" + diagnosis_id)], runs[_run_name("retail-" + diagnosis_id)] = mine, theirs
+        if home in (None, lab.DUAL_STACK):
+            runs[_run_name("ours-" + diagnosis_id)], runs[_run_name("retail-" + diagnosis_id)] = mine, theirs
     return runs
 
 
@@ -651,18 +739,26 @@ def judge_names(world: World, runs: Dict[str, matrix.RunData], environ: Optional
 
 def judge_all(measured: Measured) -> Outcome:
     world = measured.world
-    zone_of = matrix.zone_reader(world.geoip)
-    results = [matrix.judge_cell(cell, measured.ours[cell.id], measured.references, world.ports, zone_of, measured.perimeters[cell.id].skip_slots) for cell in measured.selected]
+    zone_of = {home: matrix.zone_reader(each.geoip) for home, each in measured.labs.items()}      # each cell is judged with the ports and the zones of the lab it ran in
+    results = [matrix.judge_cell(cell, measured.ours[cell.id], measured.references, measured.lab_of(measured.home_of_cell(cell.id)).ports, zone_of.get(measured.home_of_cell(cell.id), zone_of[world.home]),
+                                 measured.perimeters[cell.id].skip_slots) for cell in measured.selected]
     judged = [d for d in matrix.PROXY_DIAGNOSES if d.id in measured.diagnoses]      # the part that has the diagnoses judges ours there; retail's run is only reported
     results += [matrix.judge_diagnosis(d, measured.diagnoses[d.id][0], world.ports) for d in judged]
     controls = matrix.control_problems(measured.references, measured.reference_list, system=world.platform)
     controls += matrix.he_control_problems(results)      # what Happy Eyeballs was given is a control of the lab too
     controls += matrix.leg_problems(world.platform, world.windows_build)      # a Windows leg that did not record its build cannot judge the entries with a reference
     controls += measured.model_problems      # a model profile that was not made is a lab error, and the runs that come back from it were not launched
+    controls += measured.lab_problems      # so is a lab that was not built
     names_report: Dict[str, Any] = {}
-    if matrix.NAMES_CONTROL_ON:      # a name a Firefox log shows resolved that the lab never answered, and the structure of the closed lab
-        named, names_report = judge_names(world, names_runs(measured))
-        controls += named
+    if matrix.NAMES_CONTROL_ON:      # a name a Firefox log shows resolved that the lab never answered, and the structure of the closed lab: of each lab, with the runs made in it
+        for home, each in measured.labs.items():
+            named, report_of = judge_names(each, names_runs(measured, home))
+            if home == world.home:
+                names_report = report_of
+                controls += named
+            else:
+                names_report.setdefault("names_of_other_labs", {})[home] = report_of
+                controls += ["[the lab of the home %s] %s" % (home, problem) for problem in named]
     raw = matrix.read_known()
     status, main = matrix.main_known()
     table_status, unjudged = matrix.main_unjudged_slots()      # the slots main does not judge on each cell, computed from the code of main
@@ -796,9 +892,18 @@ def write_report(outcome: Outcome, part: Tuple[int, int]) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     stem = "dualstack-matrix-%s-%s" % (measured.world.platform, _label(part))
     diagnosis["mozlog"] = write_diagnostic_logs(measured.world, folder, stem)
+    others = {home: each for home, each in measured.labs.items() if home != measured.world.home}      # the labs of the other homes of the part (Windows: cli4), each with its own description and logs
+    if others:
+        diagnosis["other_labs"] = {home: each.description for home, each in others.items()}
+        diagnosis["mozlog_of_other_labs"] = {home: write_diagnostic_logs(each, folder, "%s-%s" % (stem, home)) for home, each in others.items()}
     report = {"part": "%d/%d" % part, "platform": measured.world.platform, "windows_build": measured.world.windows_build, "mozilla_unreachable": mozilla.unreachable(), "known_file": matrix.KNOWN_RELATIVE, "red": outcome.red, **outcome.names_report, "known": outcome.verdict.known, "cells": report_cells, "os_perimeter": perimeter,
               "models": {side: {"made": model.directory is not None, "rollout_pref": model.rollout_pref, "problem": model.problem or None} for side, model in sorted(measured.models.items())},
               "diagnosis": diagnosis}
+    if len(measured.labs) > 1 or measured.lab_problems:      # a part with cells of another home: which lab each run was made in, and the models and problems of each
+        report["labs"] = {"cells": {cell.id: measured.home_of_cell(cell.id) for cell in measured.selected}, "references": {ref.id: measured.home_of_reference(ref.id) for ref in measured.reference_list},
+                          "built": list(measured.labs), "problems": measured.lab_problems,
+                          "models": {home: {side: {"made": model.directory is not None, "rollout_pref": model.rollout_pref, "problem": model.problem or None} for side, model in sorted(models.items())}
+                                     for home, models in sorted(measured.models_of_homes.items())}}
     (folder / (stem + ".json")).write_text(json.dumps(report, indent=2, sort_keys=True, default=list) + "\n", encoding="utf-8")
     write_records(measured, folder / (stem + ".records"))
     path = folder / (stem + ".md")
@@ -834,7 +939,8 @@ def _say_in_the_log(request: Any) -> Callable[[str], None]:
 
 @pytest.fixture(scope="module")
 def measured(tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRequest) -> Any:
-    """Everything of this part, measured once: the lab built, the references run, ours run, the lab closed."""
+    """Everything of this part, measured once: the lab built, the references run, ours run, the lab closed. Each home of the part has its own lab (``run_matrix``): the first is built here, the others by ``open_lab`` where the
+    home changes, each with a stack of its own that ``run_matrix`` closes (``World.close``) before the next lab is built and this fixture closes at the latest."""
     missing = _inputs_missing()
     if missing:
         pytest.fail("the matrix cannot run, no finding about ours: " + "; ".join(missing), pytrace=False)
@@ -842,13 +948,26 @@ def measured(tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRe
         part = matrix.parse_part(os.environ.get(matrix.PART_VARIABLE))
     except ValueError as failure:
         pytest.fail(str(failure), pytrace=False)
-    with contextlib.ExitStack() as stack:
+    with contextlib.ExitStack() as outer:
+        def open_lab(home: str) -> World:
+            stack = contextlib.ExitStack()
+            outer.callback(stack.close)      # what this lab still holds is closed when the part ends or fails; a second close does nothing
+            try:
+                built = build_world(stack, tmp_path_factory.mktemp("dualstack-matrix-" + lab.ns_prefix() + ("" if home == lab.DUAL_STACK else "-" + home)), _say_in_the_log(request), home)
+            except BaseException:
+                stack.close()
+                raise
+            built.close = stack.close
+            return built
+
         try:
-            world = build_world(stack, tmp_path_factory.mktemp("dualstack-matrix-" + lab.ns_prefix()), _say_in_the_log(request))
+            world = open_lab(lab.DUAL_STACK)
         except Exception as failure:      # noqa: BLE001  the lab that was not built is a red run with its words, and the stack tears down what was made
             pytest.fail("the lab was not built, no finding about ours: %s: %s" % (type(failure).__name__, failure), pytrace=False)
-        ran = run_matrix(world, part)
-        world.structure = structure.read_back(world.platform)      # the lab is still up: what closes it is read from the system, once the runs are over and before the teardown
+        ran = run_matrix(world, part, open_lab)
+        last = list(ran.labs.values())[-1]
+        if last.structure is None:
+            last.structure = structure.read_back(last.platform)      # the lab is still up: what closes it is read from the system, once the runs are over and before the teardown
         yield ran, part
 
 
