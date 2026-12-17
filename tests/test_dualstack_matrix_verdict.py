@@ -1891,6 +1891,118 @@ def test_a_preconnect_reading_that_the_record_cannot_give_is_not_measured_and_ne
     assert unmeasured and all(d.unmeasured for d in unmeasured if "ours=unmeasured" in d.signature), "what ours did not measure cannot be declared"
 
 
+#: The cells whose page names ``https://pre.test``: each has a twin towards ``http://pre.test`` (``<id>-plain``).
+HTTPS_PRECONNECT_CELLS = [c for c in PRECONNECT_CELLS if not c.endswith("-plain")]
+
+
+def plain_reference_of(cell: m.Cell) -> m.Reference:
+    """The retail run of the plain preconnect in the network of the cell's reference, built as the matrix builds the reference of a plain cell (``preconnect_reference``), not read from the cell."""
+    return m.preconnect_reference(cell.ref_family.net, "preconnect-plain")
+
+
+def over_quic(run: m.RunData) -> m.RunData:
+    """``run`` with its real request come over HTTP/3, as the record of the site writes it (``_dualstack_services``: the QUIC handshake that names ``pre.test``, then the request with the transport ``quic``):
+    the retail of runs 49982872018 and 49986541761, whose real request ``?v=98`` went over QUIC in every preconnect cell towards ``https://pre.test``."""
+    log = list(run.site_log)
+    place = next(i for i, r in enumerate(log) if r.get("event") == "request" and r.get("query") == "?v=%d" % m.REAL_VISIT)
+    handshake = {"service": "site", "event": "handshake", "transport": "quic", "family": 4, "alpn": "h3", "host": PRE, "port": SITE_PORT}
+    log[place:place + 1] = [handshake, dict(log[place], transport="quic", alpn="h3")]
+    out = copy.copy(run)
+    out.site_log = log
+    return out
+
+
+def references_of_the_part(cell: m.Cell, retail: m.RunData) -> Dict[str, m.RunData]:
+    """The runs the part of a preconnect cell gives it: ``retail`` for its reference of the families and, for a cell towards ``https://pre.test``, a run of its plain reference (``Cell.ref_plain``) that reuses
+    the connection of its preconnect. A test of another reading gives both: a reference of the cell that was not made is a broken control."""
+    refs = {cell.ref_family.id: retail}
+    if cell.ref_plain is not None:
+        refs[cell.ref_plain.id] = retail_preconnect(plain=True)
+    return refs
+
+
+def judged_with_plain(cell_id: str, ours: m.RunData, retail: m.RunData, plain: Optional[m.RunData]) -> m.CellResult:
+    """The cell judged against its retail run and, when ``plain`` is given, the retail run of the plain preconnect of its network: the references the part of the cell runs."""
+    cell = m.cell_by_id(cell_id)
+    refs = {cell.ref_family.id: retail}
+    if plain is not None:
+        refs[plain_reference_of(cell).id] = plain
+    return m.judge_cell(cell, ours, refs, fake_ports(), lambda a: None)
+
+
+def test_the_cells_towards_https_pre_test_and_only_they_have_the_reference_of_their_plain_twin():
+    for cell in m.cells_catalogue():
+        if cell.id in HTTPS_PRECONNECT_CELLS:
+            twin = m.cell_by_id(cell.id + "-plain")
+            assert cell.ref_plain == plain_reference_of(cell) == twin.ref_family, cell.id
+            assert cell.ref_plain in cell.references, cell.id
+            for platform in ("linux", "windows"):
+                perimeter = m.perimeter(cell, platform)
+                if perimeter.runs:
+                    assert cell.ref_plain in m.needed_references(cell, perimeter), (cell.id, platform)
+        else:
+            assert cell.ref_plain is None, "%s: only a cell towards https://pre.test is read against a plain preconnect" % cell.id
+
+
+def test_every_part_that_runs_a_cell_towards_https_pre_test_runs_its_plain_reference():
+    """The cell is judged with the runs of the references of its part only (``test_dualstack_matrix_e2e.run_matrix``): its plain reference is run in its part, on Linux and on Windows, whatever the number of parts.
+    With the plain reference out of the references of the cell, the Linux division in 8 parts ran ``cli4/preconnect`` in part 3 and ``cli46/preconnect`` in part 7, and both plain references only in part 6."""
+    missing = []
+    for platform in ("linux", "windows"):
+        for total in range(1, 13):
+            for part in m.plan_parts(m.cells_catalogue(), total, platform):
+                for cell in part.cells:
+                    if "preconnect" in cell.checks and not m.plain_scheme(cell.workload) and plain_reference_of(cell) not in part.references:
+                        missing.append("%s, %d parts, part %d: %s runs without %s" % (platform, total, part.index, cell.id, plain_reference_of(cell).id))
+    assert missing == [], missing
+
+
+def test_a_retail_whose_real_request_went_over_quic_is_read_against_the_plain_reference():
+    """Retail towards ``https://pre.test`` sent the real request over QUIC, and its record holds two TCP connections of ``pre.test`` before it: the one of the preconnect and the one HTTP/3 keeps in reserve
+    (run 49982872018; one in run 49986541761, the same lab). Ours made one and the real request used it, as retail's plain preconnect does (one): green. Read against that retail run it was
+    ``preconnect.reuse ours=1 retail=2``."""
+    for cell_id in HTTPS_PRECONNECT_CELLS:
+        retail = over_quic(retail_preconnect(ahead=1, late=1))
+        assert [r["transport"] for r in retail.site_log if r.get("query") == "?v=%d" % m.REAL_VISIT] == ["quic"] and len(m.accepts_before(retail.site_log, False, m.REAL_VISIT)) == 2
+        result = judged_with_plain(cell_id, ours_preconnect(cell_id), retail, retail_preconnect(plain=True))
+        assert [d.signature for d in result.differences] == [], (cell_id, [d.signature for d in result.differences])
+
+
+def test_two_openings_of_ours_against_a_plain_reference_that_made_one_are_red():
+    """The other side: ours made a second connection and the proxy opened it, where retail's plain preconnect reuses its one. Against retail over QUIC (two) it would agree."""
+    for cell_id in HTTPS_PRECONNECT_CELLS:
+        cell = m.cell_by_id(cell_id)
+        why = " (read against the retail run %s: the real request of the retail run %s went over QUIC)" % (plain_reference_of(cell).id, cell.ref_family.id)
+        result = judged_with_plain(cell_id, ours_preconnect(cell_id, ahead=1, late=1), over_quic(retail_preconnect(ahead=1, late=1)), retail_preconnect(plain=True))
+        assert [d.signature for d in result.differences] == ["preconnect.reuse ours=2 retail=1" + why, "preconnect.openings ours=2 expected=1" + why], cell_id
+        assert not any(d.unmeasured for d in result.differences)
+
+
+def test_a_plain_reference_not_made_or_not_measured_is_not_measured_and_never_an_agreement():
+    for cell_id in HTTPS_PRECONNECT_CELLS:
+        cell = m.cell_by_id(cell_id)
+        why = " (read against the retail run %s: the real request of the retail run %s went over QUIC)" % (plain_reference_of(cell).id, cell.ref_family.id)
+        retail = over_quic(retail_preconnect(ahead=1, late=1))
+        for plain in (None, retail_preconnect(plain=True, real=False)):
+            result = judged_with_plain(cell_id, ours_preconnect(cell_id), retail, plain)
+            found = [d for d in result.differences if d.column in ("preconnect.reuse", "preconnect.openings")]
+            assert [d.signature for d in found] == ["preconnect.reuse ours=1 retail=unmeasured, not measured" + why, "preconnect.openings ours=1 expected=unmeasured, not measured" + why], (cell_id, plain)
+            assert all(d.unmeasured for d in found), "a reading with no reference cannot be declared"
+        missing = judged_with_plain(cell_id, ours_preconnect(cell_id), retail, None)
+        assert "the retail run %s was not made" % plain_reference_of(cell).id in missing.reference_problems, missing.reference_problems
+
+
+def test_a_retail_whose_real_request_went_over_tcp_is_read_against_itself_as_before():
+    for cell_id in HTTPS_PRECONNECT_CELLS:
+        retail = retail_preconnect(ahead=1, late=1)
+        assert m.real_request_transport(retail.site_log) == "tcp"
+        for plain in (retail_preconnect(plain=True), None):
+            two = judged_with_plain(cell_id, ours_preconnect(cell_id), retail, plain)
+            assert [d.signature for d in two.differences] == ["preconnect.reuse ours=1 retail=2", "preconnect.openings ours=1 expected=2"], (cell_id, plain)
+            same = judged_with_plain(cell_id, ours_preconnect(cell_id, ahead=1, late=1), retail, plain)
+            assert [d.signature for d in same.differences] == [], (cell_id, plain)
+
+
 @pytest.mark.parametrize("plain", [False, True], ids=["https", "http"])
 def test_the_real_request_of_the_preconnect_cell_is_a_subresource_of_the_document_that_names_it_and_the_fence_waits_for_the_preconnect(plain, tmp_path, monkeypatch):
     """A navigation of the tab to ``pre.test`` is of another top-level site, so Firefox gives it a connection of its own and the reuse is never read: the document that has the link stays, and asks for the fence and
@@ -2088,7 +2200,7 @@ def test_the_connection_ahead_of_the_request_behind_an_http_or_an_https_proxy_is
 @pytest.mark.parametrize("cell_id", PRE_PROXY_CELLS)
 def test_the_preconnect_behind_a_proxy_that_makes_no_connection_ahead_is_red_at_every_engine_and_one_that_reads_what_retail_reads_is_green(cell_id, engine):
     known = m.read_known()["differences"]
-    once = m.judge([m.judge_cell(m.cell_by_id(cell_id), ours_preconnect(cell_id, ahead=0, late=1), {m.cell_by_id(cell_id).ref_family.id: retail_preconnect()}, fake_ports(), lambda a: None)], known, {}, [cell_id], engine=engine, system="linux")
+    once = m.judge([m.judge_cell(m.cell_by_id(cell_id), ours_preconnect(cell_id, ahead=0, late=1), references_of_the_part(m.cell_by_id(cell_id), retail_preconnect()), fake_ports(), lambda a: None)], known, {}, [cell_id], engine=engine, system="linux")
     assert [(r["column"], r["status"]) for r in once.rows if r["column"].startswith("preconnect.")] == [("preconnect.pre", "differs"), ("preconnect.accepts", "differs")], once.rows
     red = without_the_https_question(once.red)
     assert len(red) == 2 and all("[differs]" in line for line in red), once.red
@@ -2790,11 +2902,11 @@ def test_the_windows_control_of_the_preconnect_that_asks_only_a_is_red_behind_so
             plain = cell_id.endswith("-plain")
             cell = m.cell_by_id(cell_id)
             for dns, bad in ((("A", "AAAA", "HTTPS"), False), (("A", "HTTPS"), True)):
-                found = m.judge_cell(cell, ours_preconnect(cell_id), {cell.ref_family.id: retail_preconnect(plain, dns=dns)}, fake_ports(), lambda a: None).reference_problems
+                found = m.judge_cell(cell, ours_preconnect(cell_id), references_of_the_part(cell, retail_preconnect(plain, dns=dns)), fake_ports(), lambda a: None).reference_problems
                 assert bool(found) is bad and (not bad or ("pre.test" in found[0] and "A+AAAA" in found[0])), (cell_id, dns, found)
         for cell_id in ("preconnect-http-proxy", "preconnect-https-proxy"):
             cell = m.cell_by_id(cell_id)
-            found = m.judge_cell(cell, ours_preconnect(cell_id), {cell.ref_family.id: retail_preconnect(dns=("A", "HTTPS"))}, fake_ports(), lambda a: None).reference_problems
+            found = m.judge_cell(cell, ours_preconnect(cell_id), references_of_the_part(cell, retail_preconnect(dns=("A", "HTTPS"))), fake_ports(), lambda a: None).reference_problems
             assert found == [], "behind an HTTP or an HTTPS proxy the proxy resolves: the browser's own lookup is not read"
 
 

@@ -10,7 +10,7 @@ THE CASES (``cells_catalogue``). Each cell is run by OURS in a network of the la
   policies ``v4``, ``v6``, ``v6first``, ``v4first``. TCP and the families are read against the network that has the exit's families (``v4``: cli4, ``v6``: cli6, both: cli46); what travels over UDP (HTTP/3, the
   reflexive WebRTC candidates) against the network that has the road's UDP (a road that carries no UDP, or none over IPv6 where the exit has it: cli46u, whose router drops every datagram). SOCKS4 sends only IPv4
   literals: an exit with IPv4 reads as cli4; an exit with IPv6 only reads as the retail through the same SOCKS4 proxy (the protocol has no IPv6: both fail);
-* the extra cells: the contexts A, B and C, the remote client, E1 and E1-e (WebRTC with the permission), E2 (plain HTTP through an HTTP proxy), E4 (Happy Eyeballs with a forced declaration), the preconnect through each kind of proxy (``preconnect-<kind>-proxy`` towards ``https://pre.test``, ``preconnect-<kind>-proxy-plain`` towards ``http://pre.test``, each against retail run directly in the network that has the families of the exit), and one diagnosis
+* the extra cells: the contexts A, B and C, the remote client, E1 and E1-e (WebRTC with the permission), E2 (plain HTTP through an HTTP proxy), E4 (Happy Eyeballs with a forced declaration), the preconnect through each kind of proxy (``preconnect-<kind>-proxy`` towards ``https://pre.test``, ``preconnect-<kind>-proxy-plain`` towards ``http://pre.test``, each against retail run directly in the network that has the families of the exit; a cell towards ``https://pre.test`` reads ``preconnect.reuse`` and ``preconnect.openings`` against the plain one of that network where that retail run sent the real request over QUIC: ``Cell.ref_plain``), and one diagnosis
   (the ``:authority`` an HTTP/2 proxy is sent for an IPv6 literal): ours is judged against RFC 3986, retail's is only reported (``PROXY_DIAGNOSES``).
 
 WHAT IS COMPARED (columns; the slot says which reference a column is read against): ``tcp.<dest>`` (outcome class, family, protocol of the first visit: the outcome and the family against the reference of the families, the protocol, which is HTTP/3 only where UDP reaches the site, against the reference of the UDP when a cell has one apart; for a destination that has an HTTPS record in the zone of the lab, ``HTTPS_DESTINATIONS``, ``h3hint``
@@ -223,10 +223,13 @@ class Cell:
     exit_stun: bool = False
     #: The type of answer the network of the cell holds back (``Reference.held``): its references are given the same network. None: nothing is held.
     held: Optional[str] = None
+    #: A preconnect cell towards ``https://pre.test`` only: retail run directly in the same network towards ``http://pre.test`` (its twin cell's reference). Where the real request of the retail run of the
+    #: families went over QUIC, ``preconnect.reuse`` and ``preconnect.openings`` are read against this one (``check_preconnect_readings``). None in every other cell.
+    ref_plain: Optional[Reference] = None
 
     @property
     def references(self) -> Tuple[Reference, ...]:
-        found = [r for r in (self.ref_family, self.ref_udp) if r is not None]
+        found = [r for r in (self.ref_family, self.ref_udp, self.ref_plain) if r is not None]
         return tuple(dict.fromkeys(found))
 
     @property
@@ -477,7 +480,8 @@ def _extra_cells() -> List[Cell]:
         Cell("proxy-socks5-extra-v4", "extra", "clipx", road=EXTRA_ROAD, ref_family=road_references(EXTRA_ROAD)[0], ref_udp=road_references(EXTRA_ROAD)[1], prefs=_ours_proxy_prefs(),
              expect_v6=False, checks=("declaration", "atyp", "doh")),
         Cell("preconnect-http-proxy", "preconnect", "clipx", road=PLAIN_ROAD, workload="preconnect", prefs=_ours_proxy_prefs(),
-             ref_family=Reference("cli46", "preconnect", executor=EXECUTOR_PRECONNECT), checks=("preconnect", "connect-target"), executor=EXECUTOR_PRECONNECT),
+             ref_family=Reference("cli46", "preconnect", executor=EXECUTOR_PRECONNECT), checks=("preconnect", "connect-target"), executor=EXECUTOR_PRECONNECT,
+             ref_plain=preconnect_reference("cli46", "preconnect-plain")),
     ] + _preconnect_cells()
 
 
@@ -505,7 +509,8 @@ PRECONNECT_ROADS = (("http", PLAIN_ROAD), ("https", road(proxies.HTTPS, proxies.
 
 
 def _preconnect_cells() -> List[Cell]:
-    """The preconnect cells besides the first: ``preconnect-<kind>-proxy`` (the page names ``https://pre.test``) for the other three kinds, and ``preconnect-<kind>-proxy-plain`` (``http://pre.test``) for all four."""
+    """The preconnect cells besides the first: ``preconnect-<kind>-proxy`` (the page names ``https://pre.test``) for the other three kinds, and ``preconnect-<kind>-proxy-plain`` (``http://pre.test``) for all four.
+    A cell towards ``https://pre.test`` has the reference of its plain twin too (``Cell.ref_plain``)."""
     out: List[Cell] = []
     for scheme, workload in (("https", "preconnect"), ("http", "preconnect-plain")):
         for kind, r in PRECONNECT_ROADS:
@@ -513,7 +518,8 @@ def _preconnect_cells() -> List[Cell]:
                 continue      # the cell above, with the check of the CONNECT target
             net = road_references(r)[0].net
             out.append(Cell("preconnect-%s-proxy%s" % (kind, "" if scheme == "https" else "-plain"), "preconnect", "clipx", road=r, workload=workload, prefs=_ours_proxy_prefs(),
-                            ref_family=preconnect_reference(net, workload), checks=("preconnect",), executor=EXECUTOR_PRECONNECT))
+                            ref_family=preconnect_reference(net, workload), checks=("preconnect",), executor=EXECUTOR_PRECONNECT,
+                            ref_plain=preconnect_reference(net, "preconnect-plain") if scheme == "https" else None))
     return out
 
 
@@ -605,10 +611,10 @@ def exit_families(cell: Cell) -> Tuple[int, ...]:
 
 
 def reference_deviations(cell: Cell) -> List[Tuple[str, str]]:
-    """``(slot, what differs)`` for each reference of the cell (``ref_family``, ``ref_udp``) that is not retail run directly in a network with the families of the exit the cell declares (``exit_families``)."""
+    """``(slot, what differs)`` for each reference of the cell (``ref_family``, ``ref_udp``, ``ref_plain``) that is not retail run directly in a network with the families of the exit the cell declares (``exit_families``)."""
     found: List[Tuple[str, str]] = []
     want = exit_families(cell)
-    for slot in ("ref_family", "ref_udp"):
+    for slot in ("ref_family", "ref_udp", "ref_plain"):
         ref = getattr(cell, slot)
         if ref is None:
             continue
@@ -711,8 +717,8 @@ def perimeter(cell: Cell, platform: str) -> Perimeter:
 
 
 def needed_references(cell: Cell, perimeter: Perimeter) -> List[Reference]:
-    """The references ``cell`` is read against on a system whose perimeter is ``perimeter``: the family reference, and the UDP one unless the system cannot read the UDP slot."""
-    return [r for r in cell.references if r == cell.ref_family or UDP not in perimeter.skip_slots]
+    """The references ``cell`` is read against on a system whose perimeter is ``perimeter``: the family reference and the plain one (``Cell.ref_plain``), and the UDP one unless the system cannot read the UDP slot."""
+    return [r for r in cell.references if r in (cell.ref_family, cell.ref_plain) or UDP not in perimeter.skip_slots]
 
 
 def quic_road(reference: Optional[Reference]) -> bool:
@@ -1704,14 +1710,47 @@ def check_preconnect(ours: RunData, retail: RunData) -> Optional[Difference]:
     return None if mine == theirs else Difference("preconnect.pre", "preconnect.pre ours=%s retail=%s" % (mine, theirs))
 
 
-def check_preconnect_readings(cell: "Cell", ours: RunData, retail: RunData, ports: Ports, skip: Sequence[str] = ()) -> List[Difference]:
+#: The ``transport`` the record of the site writes for a request that came over HTTP/3 (``_dualstack_services``: ``tcp`` for HTTP/1.1 and HTTP/2).
+QUIC_TRANSPORT = "quic"
+
+
+def real_request_transport(site_log: Sequence[Dict[str, Any]]) -> str:
+    """The transport the real request of the preconnect (``REAL_VISIT``) came over, as the record of the site of the run wrote it (``tcp`` or ``QUIC_TRANSPORT``); unmeasured when the record does not hold it."""
+    place = _index_of_visit(site_log, REAL_VISIT)
+    return UNMEASURED if place is None else str(site_log[place].get("transport") or UNMEASURED)
+
+
+def plain_reference_readings(cell: "Cell", plain_retail: Optional[RunData], reused: str, opened: str) -> List[Optional[Difference]]:
+    """``preconnect.reuse`` and ``preconnect.openings`` of a cell towards ``https://pre.test`` whose retail run sent the real request over QUIC. There the real request of retail used no TCP connection of
+    ``pre.test``: what its record counts up to that request is the connection of the preconnect and, when it started, the TCP connection HTTP/3 keeps in reserve when QUIC is not ready in time (Firefox 159:
+    network.http.http3.backup_timer_delay, StaticPrefList.yaml:17111-17113; nsHttpTransaction.cpp:3881-3885 and 4060-4099), one or two from run to run of the same lab (2 in run 49982872018, 1 in run
+    49986541761). The fact the two readings stand for, the real request using the connection the preconnect made, is read where retail's real request goes over TCP: the retail run of the plain preconnect of
+    the same network (``Cell.ref_plain``), so both are read against its ``preconnect.reuse``. A plain reference that was not made or whose record lacks the real request is not measured: a failure, never an agreement."""
+    ref = cell.ref_plain
+    named = ref.id if ref is not None else "of the plain preconnect (the cell has none)"
+    family = cell.ref_family.id if cell.ref_family is not None else "of the families"
+    why = " (read against the retail run %s: the real request of the retail run %s went over QUIC)" % (named, family)
+    expected = UNMEASURED
+    if ref is not None and plain_retail is not None:
+        expected = _count(accepts_before(plain_retail.site_log, plain_scheme(ref.workload), REAL_VISIT))
+    out: List[Optional[Difference]] = []
+    for column, mine, word in (("preconnect.reuse", reused, "retail"), ("preconnect.openings", opened, "expected")):
+        if UNMEASURED in (mine, expected):
+            out.append(Difference(column, "%s ours=%s %s=%s, not measured%s" % (column, mine, word, expected, why), unmeasured=True))
+        elif mine != expected:
+            out.append(Difference(column, "%s ours=%s %s=%s%s" % (column, mine, word, expected, why)))
+    return out
+
+
+def check_preconnect_readings(cell: "Cell", ours: RunData, retail: RunData, ports: Ports, skip: Sequence[str] = (), plain_retail: Optional[RunData] = None) -> List[Difference]:
     """What the page's preconnect did, in ours and in retail run directly (r0), read from the record of the site (and of the plain site), the proxy and the resolver:
     ``preconnect.pre`` (https only: the connection ahead of the fence is named ``pre.test`` by its handshake), ``preconnect.accepts`` (the connections of ``pre.test`` accepted before the fence: as many as r0's),
     ``preconnect.peer`` (every connection of ``pre.test`` came from the exit of the proxy of the cell, never from the machine of the browser; not judged where the system cannot read it), ``preconnect.reuse`` (the
     connections of ``pre.test`` accepted up to the real request: as many as r0's, so the request used the one the preconnect made), ``preconnect.openings`` (the proxy opened as many connections for ``pre.test`` as r0 made:
     no CONNECT, or SOCKS opening, in addition), ``preconnect.dns`` (the address types of the questions asked about ``pre.test``: ``RESOLVED_TYPES`` where the browser resolves (a SOCKS road), r0's where the proxy does) and ``https_rr.pre`` (whether the browser asked for its HTTPS record: r0's, where the slot
     ``RESOLVER`` is judged, as for every ``https_rr.<dest>``). A reading not measured (the record lacks the fence or the real request) is not
-    measured, a failure and never an agreement."""
+    measured, a failure and never an agreement. In a cell towards ``https://pre.test`` whose r0 sent the real request over QUIC (read from r0's record of the site, ``real_request_transport``),
+    ``preconnect.reuse`` and ``preconnect.openings`` are read against ``plain_retail``, the run of ``Cell.ref_plain`` (``plain_reference_readings``); over TCP, against r0."""
     plain = plain_scheme(cell.workload)
     out: List[Optional[Difference]] = [] if plain else [check_preconnect(ours, retail)]
     before_ours, before_retail = accepts_before(ours.site_log, plain, FENCE_VISIT), accepts_before(retail.site_log, plain, FENCE_VISIT)
@@ -1723,11 +1762,14 @@ def check_preconnect_readings(cell: "Cell", ours: RunData, retail: RunData, port
         else:
             peer = peer_reading(reused_ours, cell.road, cell.net)
             out.append(None if peer in ("exit", "none") else Difference(PEER_COLUMN, "%s ours=%s expected=exit" % (PEER_COLUMN, peer)))
-    out.append(_same_as_retail("preconnect.reuse", _count(reused_ours), _count(reused_retail)))
     opened = UNMEASURED if reused_ours is None else str(pre_openings(ours.proxy_log, ours.site_log, plain, ports))
-    expected = _count(reused_retail)
-    out.append(_unmeasured("preconnect.openings", expected) if opened == UNMEASURED else None if opened == expected
-               else Difference("preconnect.openings", "preconnect.openings ours=%s expected=%s" % (opened, expected)))
+    if not plain and real_request_transport(retail.site_log) == QUIC_TRANSPORT:
+        out += plain_reference_readings(cell, plain_retail, _count(reused_ours), opened)
+    else:
+        out.append(_same_as_retail("preconnect.reuse", _count(reused_ours), _count(reused_retail)))
+        expected = _count(reused_retail)
+        out.append(_unmeasured("preconnect.openings", expected) if opened == UNMEASURED else None if opened == expected
+                   else Difference("preconnect.openings", "preconnect.openings ours=%s expected=%s" % (opened, expected)))
     if cell.road is not None and cell.road.kind in (proxies.SOCKS4, proxies.SOCKS5):      # the browser resolves: it asks the types of ``RESOLVED_TYPES`` whatever the exit (the retail of Linux is not what it is read against)
         asked = pre_dns_types(ours)
         out.append(_unmeasured("preconnect.dns", RESOLVED_TYPES) if asked == UNMEASURED else None if asked == RESOLVED_TYPES else Difference("preconnect.dns", "preconnect.dns ours=%s expected=%s" % (asked, RESOLVED_TYPES)))
@@ -2065,7 +2107,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     result = CellResult(cell.id, [])
     skip = tuple(skip)
     for ref in cell.references:
-        if ref == cell.ref_family or UDP not in skip:      # a system that cannot read the UDP slot does not need its reference
+        if ref in (cell.ref_family, cell.ref_plain) or UDP not in skip:      # a system that cannot read the UDP slot does not need its reference
             if references.get(ref.id) is None:
                 result.reference_problems.append("the retail run %s was not made" % ref.id)
     launch = ours.record.get("launch") or {}
@@ -2151,7 +2193,8 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
         elif check == "leak":
             found = [check_leak(ours.site_log, cell.net)]
         elif check == "preconnect" and family_run is not None:
-            found = list(check_preconnect_readings(cell, ours, family_run, ports, skip))
+            plain_run = references.get(cell.ref_plain.id) if cell.ref_plain is not None else None
+            found = list(check_preconnect_readings(cell, ours, family_run, ports, skip, plain_run))
             result.reference_problems += reference_resolution_problems(cell, family_run)
         elif check == "connect-target":
             found = [check_connect_target(ours.proxy_log, ports.site)]
