@@ -803,12 +803,12 @@
   "added": "2026-12-16"
  },
  {
-  "test": "tests/test_dualstack_matrix_e2e.py::test_the_lab_is_built_and_retail_reads_what_the_lab_promises",
+  "test": "tests/test_the_lab_network_holds_one_answer_of_a_name.py::test_the_held_type_is_answered_after_the_other_one_though_it_was_asked_first",
   "os": [
    "linux",
    "windows"
   ],
-  "defect": "the dual-stack lab gave retail and ours different resolution inputs: the DNS client of Windows sent the questions of retail 37-47 ms after the getaddrinfo call and ours 1 ms after it, the lab answered both types at once, and with Happy Eyeballs on (resolution delay 25 ms) the first answer decided the family of the first visit, so tcp.h3hint read ok/4 for retail and ok/6 for ours in the cell windows.1 of run 49732743388 (wrapper#690); the lab now holds one type of dual.test and h3hint.test for four times the resolution delay on every road, and the matrix is red when the answer held was not the one that reached Happy Eyeballs last",
+  "defect": "the dual-stack lab gave retail and ours different resolution inputs: the DNS client of Windows sent the questions of retail 37-47 ms after the getaddrinfo call and ours 1 ms after it, the lab answered both types at once, and with Happy Eyeballs on (resolution delay 25 ms) the first answer decided the family of the first visit, so tcp.h3hint read ok/4 for retail and ok/6 for ours in the cell windows.1 of run 49732743388 (wrapper#690); the lab now holds one type of dual.test and h3hint.test for four times the resolution delay on every road, and the matrix is red when the answer held was not the one that reached Happy Eyeballs last; the lab before the fix had no held answer at all (its DNS took no profile of one), and on that code the test is red by the assertion of its presence",
   "fix": "oss-invisible/playwright@d4cb7f86fbd7179597320d5caf63c723b154453e",
   "pr": "oss-invisible/playwright#691",
   "added": "2026-12-16"
@@ -1056,7 +1056,7 @@
   "added": "2026-12-17"
  },
  {
-  "test": "tests/test_dualstack_matrix_verdict.py::test_direct_cli4_runs_on_windows_in_a_lab_with_ipv4_only_and_reads_all_it_reads_on_linux",
+  "test": "tests/test_direct_cli4_runs_in_a_lab_with_ipv4_only_on_windows.py::test_direct_cli4_runs_on_windows_in_a_lab_with_ipv4_only_and_reads_all_it_reads_on_linux",
   "os": [
    "linux",
    "windows"
@@ -1067,7 +1067,7 @@
   "added": "2026-12-17"
  },
  {
-  "test": "tests/test_dualstack_matrix_homes.py::test_the_netsh_text_of_the_lab_of_cli4_does_not_replace_the_one_of_the_dual_stack_lab",
+  "test": "tests/test_the_lab_of_each_home_keeps_its_own_netsh_text.py::test_the_netsh_text_of_the_lab_of_cli4_does_not_replace_the_one_of_the_dual_stack_lab",
   "os": [
    "linux",
    "windows"
@@ -1195,6 +1195,193 @@
   ],
   "defect": "the wrapper composed the environment of the engine without telling it the exit has no IPv4 (the core's STEALTHFOX_EXIT_HAS_NO_IPV4, born from the exit of the session), so an engine on an exit with only IPv6 could not know an IPv4 literal is unreachable from it; red on fdc92e8d with no such variable in the environment, direct or behind a proxy",
   "fix": "oss-invisible/playwright@687ae692772f0bcba94bc592ddec92340d601987",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_session_hands_the_engine_the_windows_version_of_its_seed.py::test_a_session_gives_launch_the_windows_version_of_its_seed_in_the_environment_and_as_the_version",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the wrapper did not hand the engine the Windows version of the seed: build_env did not carry it and juggler.launch did not receive it, so the core wrote no STEALTHFOX_WINDOWS_VERSION and the engine took the build of the host (windows-2022, build 20348, a Windows 10 line) where the declared persona is Windows 11; every road of src that composes the engine's environment or starts the engine now asks the core for windows_version_to_declare(seed) and passes it, and build_env needs it named",
+  "fix": "oss-invisible/playwright@f317789e107f1dd6d948cbd6cdc1321d8099ee80",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_session_hands_the_engine_the_windows_version_of_its_seed.py::test_two_seeds_that_declare_two_versions_each_get_their_own",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the wrapper did not hand the engine the Windows version of the seed: build_env did not carry it and juggler.launch did not receive it, so the core wrote no STEALTHFOX_WINDOWS_VERSION and the engine took the build of the host (windows-2022, build 20348, a Windows 10 line) where the declared persona is Windows 11; every road of src that composes the engine's environment or starts the engine now asks the core for windows_version_to_declare(seed) and passes it, and build_env needs it named",
+  "fix": "oss-invisible/playwright@f317789e107f1dd6d948cbd6cdc1321d8099ee80",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_session_hands_the_engine_the_windows_version_of_its_seed.py::test_a_version_in_the_environment_of_the_caller_does_not_win",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the wrapper did not hand the engine the Windows version of the seed: build_env did not carry it and juggler.launch did not receive it, so the core wrote no STEALTHFOX_WINDOWS_VERSION and the engine took the build of the host (windows-2022, build 20348, a Windows 10 line) where the declared persona is Windows 11; every road of src that composes the engine's environment or starts the engine now asks the core for windows_version_to_declare(seed) and passes it, and build_env needs it named",
+  "fix": "oss-invisible/playwright@f317789e107f1dd6d948cbd6cdc1321d8099ee80",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_session_hands_the_engine_the_windows_version_of_its_seed.py::test_a_launch_that_names_no_session_declares_the_version_of_the_seed_of_the_session_it_gets",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the wrapper did not hand the engine the Windows version of the seed: build_env did not carry it and juggler.launch did not receive it, so the core wrote no STEALTHFOX_WINDOWS_VERSION and the engine took the build of the host (windows-2022, build 20348, a Windows 10 line) where the declared persona is Windows 11; every road of src that composes the engine's environment or starts the engine now asks the core for windows_version_to_declare(seed) and passes it, and build_env needs it named",
+  "fix": "oss-invisible/playwright@f317789e107f1dd6d948cbd6cdc1321d8099ee80",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_session_hands_the_engine_the_windows_version_of_its_seed.py::test_every_road_of_src_that_composes_the_engine_environment_or_starts_the_engine_names_the_windows_version",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the wrapper did not hand the engine the Windows version of the seed: build_env did not carry it and juggler.launch did not receive it, so the core wrote no STEALTHFOX_WINDOWS_VERSION and the engine took the build of the host (windows-2022, build 20348, a Windows 10 line) where the declared persona is Windows 11; every road of src that composes the engine's environment or starts the engine now asks the core for windows_version_to_declare(seed) and passes it, and build_env needs it named",
+  "fix": "oss-invisible/playwright@f317789e107f1dd6d948cbd6cdc1321d8099ee80",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_lab_names.py::test_the_windows_teardown_removes_the_loopback_devices_through_setupapi_and_looks_for_no_devcon",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the Windows dual-stack lab made its loopback adapter with devcon.exe, which the windows-2025 runner image does not have, so the three Windows parts of the matrix failed at the set-up with \"LabError: devcon.exe not found\" in candidate run 49951965644 and no cell was measured; the lab now makes and removes the KM-TEST Loopback adapter through SetupAPI from the PowerShell it already runs, and removes a device it registered when a later call fails",
+  "fix": "oss-invisible/playwright@e5477829d6087157a7feaad8f2d9d95a5750fad5",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_lab_names.py::test_a_failed_install_of_the_loopback_adapter_is_a_lab_error_with_what_the_script_printed",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the Windows dual-stack lab made its loopback adapter with devcon.exe, which the windows-2025 runner image does not have, so the three Windows parts of the matrix failed at the set-up with \"LabError: devcon.exe not found\" in candidate run 49951965644 and no cell was measured; the lab now makes and removes the KM-TEST Loopback adapter through SetupAPI from the PowerShell it already runs, and removes a device it registered when a later call fails",
+  "fix": "oss-invisible/playwright@e5477829d6087157a7feaad8f2d9d95a5750fad5",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_names_a_browser_resolves_are_the_labs_own.py::test_the_refusal_of_the_core_declared_by_its_cell_and_no_firefox_is_not_a_problem",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the names column read the core's refusal of a direct launch on an exit with only IPv6 (GeoTimezoneError, before Firefox starts), which the cell direct-cli6 declares, as a run that was observed and left no Firefox log, so the cell was red in candidate run 49951965644 (dualstack.linux part 8); the run of a cell that declares the refusal is now judged against it (the error class, the core's own sentence, no browser born), and the same refusal in a cell that does not declare it is red",
+  "fix": "oss-invisible/playwright@72fb3c77a43e02d9b46727e0a2baccd71544ccc1",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_names_a_browser_resolves_are_the_labs_own.py::test_the_same_refusal_in_a_cell_that_does_not_declare_it_is_red_and_names_the_cell",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the names column read the core's refusal of a direct launch on an exit with only IPv6 (GeoTimezoneError, before Firefox starts), which the cell direct-cli6 declares, as a run that was observed and left no Firefox log, so the cell was red in candidate run 49951965644 (dualstack.linux part 8); the run of a cell that declares the refusal is now judged against it (the error class, the core's own sentence, no browser born), and the same refusal in a cell that does not declare it is red",
+  "fix": "oss-invisible/playwright@72fb3c77a43e02d9b46727e0a2baccd71544ccc1",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_names_a_browser_resolves_are_the_labs_own.py::test_a_run_that_started_and_left_no_log_file_is_red_in_the_cell_that_declares_the_refusal_and_in_any_other",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the names column read the core's refusal of a direct launch on an exit with only IPv6 (GeoTimezoneError, before Firefox starts), which the cell direct-cli6 declares, as a run that was observed and left no Firefox log, so the cell was red in candidate run 49951965644 (dualstack.linux part 8); the run of a cell that declares the refusal is now judged against it (the error class, the core's own sentence, no browser born), and the same refusal in a cell that does not declare it is red",
+  "fix": "oss-invisible/playwright@72fb3c77a43e02d9b46727e0a2baccd71544ccc1",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_names_a_browser_resolves_are_the_labs_own.py::test_another_error_in_the_cell_that_declares_the_refusal_is_red",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the names column read the core's refusal of a direct launch on an exit with only IPv6 (GeoTimezoneError, before Firefox starts), which the cell direct-cli6 declares, as a run that was observed and left no Firefox log, so the cell was red in candidate run 49951965644 (dualstack.linux part 8); the run of a cell that declares the refusal is now judged against it (the error class, the core's own sentence, no browser born), and the same refusal in a cell that does not declare it is red",
+  "fix": "oss-invisible/playwright@72fb3c77a43e02d9b46727e0a2baccd71544ccc1",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_names_a_browser_resolves_are_the_labs_own.py::test_the_refusal_that_is_missing_because_firefox_started_with_its_logs_is_red",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the names column read the core's refusal of a direct launch on an exit with only IPv6 (GeoTimezoneError, before Firefox starts), which the cell direct-cli6 declares, as a run that was observed and left no Firefox log, so the cell was red in candidate run 49951965644 (dualstack.linux part 8); the run of a cell that declares the refusal is now judged against it (the error class, the core's own sentence, no browser born), and the same refusal in a cell that does not declare it is red",
+  "fix": "oss-invisible/playwright@72fb3c77a43e02d9b46727e0a2baccd71544ccc1",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_ab_host.py::test_the_host_only_row_of_windows_is_what_the_script_writes_from_the_diff_of_the_run_not_typed",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B of the host footprint on Windows was red in candidate run 49951965644 (seeds 0, 2, 6, 11): the published firefox-74 reads the update service's state file updates/0/update.version under ProgramData and the candidate does not; only the host reads that file, so it is a host only row, written by scripts/ci_ab_retail.py host-only from the diff of the run, and the A/B stays red when the difference goes away or another file differs",
+  "fix": "oss-invisible/playwright@5881cf8e11ac9636d24dd04cf45eb15e1b9b8e40",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_ab_host.py::test_the_run_of_the_diff_is_red_without_the_row_and_green_with_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B of the host footprint on Windows was red in candidate run 49951965644 (seeds 0, 2, 6, 11): the published firefox-74 reads the update service's state file updates/0/update.version under ProgramData and the candidate does not; only the host reads that file, so it is a host only row, written by scripts/ci_ab_retail.py host-only from the diff of the run, and the A/B stays red when the difference goes away or another file differs",
+  "fix": "oss-invisible/playwright@5881cf8e11ac9636d24dd04cf45eb15e1b9b8e40",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_ab_host.py::test_the_row_of_windows_is_red_as_stale_when_the_candidate_reads_the_file_again",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B of the host footprint on Windows was red in candidate run 49951965644 (seeds 0, 2, 6, 11): the published firefox-74 reads the update service's state file updates/0/update.version under ProgramData and the candidate does not; only the host reads that file, so it is a host only row, written by scripts/ci_ab_retail.py host-only from the diff of the run, and the A/B stays red when the difference goes away or another file differs",
+  "fix": "oss-invisible/playwright@5881cf8e11ac9636d24dd04cf45eb15e1b9b8e40",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_ab_host.py::test_another_file_next_to_the_declared_one_is_still_red_and_the_row_is_not_applied_on_linux",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B of the host footprint on Windows was red in candidate run 49951965644 (seeds 0, 2, 6, 11): the published firefox-74 reads the update service's state file updates/0/update.version under ProgramData and the candidate does not; only the host reads that file, so it is a host only row, written by scripts/ci_ab_retail.py host-only from the diff of the run, and the A/B stays red when the difference goes away or another file differs",
+  "fix": "oss-invisible/playwright@5881cf8e11ac9636d24dd04cf45eb15e1b9b8e40",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_every_exact_row_collects_its_minimum.py::test_every_exact_row_collects_its_minimum",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a file named by three exact rows of the required suites (tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py: wrapper.e2e.context.sink, wrapper.e2e.suite.linux.3, wrapper.e2e.suite.windows.2) gained four cases and the fragment of 8dd16cc9 raised only the two suite rows, so gate-only run 49986541761 was red with \"wrapper.e2e.context.sink: collected 40 test(s), but the suite is exact: 36\", after a full round and never before the push; a unit test now collects the files of every exact row of its system and compares them with the effective minimum: red on 47185f6f, the parent of the fix, with context.sink collected 40 against 36",
+  "fix": "oss-invisible/playwright@755198ec94179ae0f61557ed589a1d052cd87688",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
  }
