@@ -1032,5 +1032,16 @@
   "fix": "oss-invisible/playwright@1c76f3a704df3bf82801c3f8818bccd3d1087e58",
   "pr": "oss-invisible/playwright#0",
   "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_oracle_excuses_d45_only_with_the_log_lines_of_the_launch.py::test_the_a_a_of_a_run_is_green_and_names_d45_and_counts_the_case",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/A of the page oracle (run 49951965644, Windows, seed 11 dpr 1.5) was red for surface.media.capabilities.audio.opus, [true, true, true] against [false, false, false]: Firefox 159 asks the Utility WMF decoder for audio/opus before its support report arrived and again after it (no Opus), and the oracle had no way to tell that Mozilla defect from a difference of ours; its dumps logged nothing of the engine and every difference of value was red",
+  "fix": "oss-invisible/playwright@1fa3ef3eeccc01100155c4f681016505fb3229d5",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-17"
  }
 ]
