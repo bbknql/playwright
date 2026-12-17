@@ -522,7 +522,7 @@ jobs:
     name: e2e (windows, part ${{ matrix.part }})
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 40
     # TEMP and TMP on D:\a\_temp (the runner's temp folder): the Firefox profiles land in TEMP and on C: they saturate the disk (queue up to 144,
     # latencies up to 4 s, parent main thread still 40-60 s). On the job, not in a step: `runner.temp` is not readable in a job's `env`.
@@ -802,7 +802,7 @@ jobs:
     name: e2e (network, windows)
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
-    runs-on: windows-2022
+    runs-on: windows-latest
     # the network oracle's own guard (2197 s, two engine runs: the measured runs 45121964904 and 45153612447 plus 25%) and the job's own steps, with room for a slow runner. After the oracle, the fetch of
     # the retail build (about 3 minutes) and the test of the channel's HTTPS question (about 5 expected, 15 at the most, its own guard): the measured oracle takes 20-22 minutes, so the job takes
     # about 8 + 22 + 3 + 5 = 38 minutes; the guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
@@ -1069,7 +1069,7 @@ jobs:
     name: e2e (host, windows)
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 45
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
@@ -1342,7 +1342,7 @@ jobs:
     name: e2e (page oracle, windows)
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 45
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
@@ -1575,7 +1575,7 @@ jobs:
     name: e2e (page oracle, final seeds ${{ matrix.shard }}/4, windows)
     needs: [core-on-index, e2e-page-final-touched]
     if: needs.core-on-index.outputs.available == 'true' && needs.e2e-page-final-touched.outputs.touched == 'true' && inputs.only != 'dualstack'
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 40
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
@@ -1955,7 +1955,7 @@ jobs:
     name: e2e (dualstack, windows, part ${{ matrix.part }})
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a'
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 15
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:

@@ -1923,7 +1923,7 @@ def test_the_windows_host_job_installs_playwright_s_firefox_with_the_python_of_t
     text = (root / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
     start = text.index("\n  e2e-host-windows:\n")
     job = text[start:text.index("\n  # ``The page oracle``", start)]
-    assert "runs-on: windows-2022" in job and "-m pytest tests/test_ab_host_e2e.py" in job
+    assert "runs-on: windows-latest" in job and "-m pytest tests/test_ab_host_e2e.py" in job
     install = job.index("python -m playwright install firefox")
     assert job.index("actions/setup-python") < job.index('python -m pip install "playwright==') < install < job.index("-m pytest tests/test_ab_host_e2e.py")
     assert job.count("playwright install") == 1
