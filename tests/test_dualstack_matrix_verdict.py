@@ -1067,6 +1067,12 @@ def test_a_socks5_cell_judges_the_atyp_and_the_doh_beside_its_columns():
 def test_the_name_of_the_doh_never_reaches_the_resolver_of_the_machine_of_an_exit_with_only_ipv6():
     """With no IPv4 at the exit the session's DoH is reached by its NAME, which the browser sends to the exit (SOCKS5 DOMAINNAME, the CONNECT of an HTTP or an HTTPS proxy): the resolver of the machine of the
     browser, the trap of the lab that records every question, is never asked it. The check reads the trap of the run, in the cells of the proxies whose exit has only IPv6 and in the context cell of such an exit."""
+    carrying = sorted(c.id for c in m.cells_catalogue() if "doh-home" in c.checks)
+    assert carrying == ["context-c", "proxy-http-v6", "proxy-https-v6", "proxy-socks5-both-v6", "proxy-socks5-none-v6", "proxy-socks5-v4-v6"], "the cells that read the trap for the name of the DoH: %s" % carrying
+    assert not [c for c in carrying if m.perimeter(m.cell_by_id(c), "windows").runs], "the trap is the resolver of the Linux lab: a cell that has the check does not run where there is none"
+    for cell_id in carrying:
+        cell = m.cell_by_id(cell_id)
+        assert cell.net == "clipx" and (cell_id == "context-c" or cell.road.policy == proxies.V6), "the check is of the exits with no IPv4 only: %s" % cell_id
     host = DOH_HOST
     asked = [{"name": host, "type": "A", "family": 4}, {"name": host, "type": "AAAA", "family": 4}]
     others = [{"name": "dual.test", "type": "A"}, {"name": "example.org", "type": "A", lab.TRAP_CONNECTIVITY_FIELD: True}]
@@ -1075,12 +1081,6 @@ def test_the_name_of_the_doh_never_reaches_the_resolver_of_the_machine_of_an_exi
     assert m.check_doh_home([{"name": host, "type": "A", lab.TRAP_CONNECTIVITY_FIELD: True}]) is None, "an answer to the connectivity service is not a leak (the field marks the names the trap answers)"
     unmeasured = m.check_doh_home(None)
     assert unmeasured.unmeasured and unmeasured.signature == "doh.home ours=%s expected=0" % m.UNMEASURED, "a resolver that was not read is not an agreement"
-    carrying = sorted(c.id for c in m.cells_catalogue() if m.DOH_HOME_CHECK in c.checks)
-    assert carrying == ["context-c", "proxy-http-v6", "proxy-https-v6", "proxy-socks5-both-v6", "proxy-socks5-none-v6", "proxy-socks5-v4-v6"], carrying
-    assert not [c for c in carrying if m.perimeter(m.cell_by_id(c), "windows").runs], "the trap is the resolver of the Linux lab: a cell that has the check does not run where there is none"
-    for cell_id in carrying:
-        cell = m.cell_by_id(cell_id)
-        assert cell.net == "clipx" and (cell_id == "context-c" or cell.road.policy == proxies.V6), "the check is of the exits with no IPv4 only: %s" % cell_id
     cell = m.cell_by_id("proxy-http-v6")
     refs = refs_for(cell, standard_record())
 
