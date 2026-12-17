@@ -657,11 +657,11 @@ def test_both_legs_of_the_journey_keep_the_same_input_log_and_the_environment_is
     monkeypatch.setenv("MOZ_LOG", "before")
     monkeypatch.delenv("MOZ_LOG_FILE", raising=False)
     for leg in ("stock", "candidate"):
-        with profile_p4._input_log(tmp_path, leg) as folder:
+        with profile_p4._engine_log(leg, tmp_path) as folder:
             assert os.environ["MOZ_LOG"] == profile_p4.INPUT_LOG
             assert os.environ["MOZ_LOG_FILE"] == os.path.join(str(tmp_path), leg, "engine%PID") and Path(folder).is_dir()
         assert os.environ["MOZ_LOG"] == "before" and "MOZ_LOG_FILE" not in os.environ
-    with profile_p4._input_log(None, "stock") as folder:
+    with profile_p4._engine_log("stock") as folder:
         assert folder is None and os.environ["MOZ_LOG"] == "before"
     assert "--moz-log-dir fakeweb-p4-moz-log" in WORKFLOW and "fakeweb-p4-moz-log/" in WORKFLOW
 

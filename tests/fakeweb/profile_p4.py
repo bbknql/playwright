@@ -19,6 +19,7 @@ import os
 import pathlib
 import re
 import tempfile
+import calendar
 import contextlib
 import time
 
@@ -607,18 +608,33 @@ def drive(browser, origin_a, origin_o, rounds=1, idle_timeout_ms=15000, trace=Fa
 #: from the two logs side by side. A diagnostic no page reads.
 INPUT_LOG = "timestamp,apz.inputqueue:4,apz.child:4,MouseBoundaryEvents:4"
 
+#: The engine's log of each document load the parent opens (`DocumentChannel`, netwerk/ipc/DocumentLoadListener.cpp) and of what session
+#: history does with it (`SessionHistory`, docshell/base/nsDocShell.cpp), the same for stock Firefox and for ours, one file per process. A
+#: diagnostic no page reads (MOZ_LOG only changes what the engine writes). `nsDocShell` is not used because Firefox logs its loads only in
+#: debug builds.
+NAVIGATION_LOG = "timestamp,SessionHistory:5,DocumentChannel:5"
+
+#: What the client's driver logs: every call of the client and every protocol message to and from the browser, written by the driver itself
+#: to the file named by DEBUG_FILE (playwright 1.61.0 driver, DebugLogger). `DEBUG_COLORS=0` keeps the ISO UTC time at the head of each
+#: line, which `split_by_round` reads. A log of the client process, outside the browser.
+CLIENT_LOG = "pw:api,pw:protocol"
+
 
 @contextlib.contextmanager
-def _input_log(moz_log_dir, leg):
-    """While the browser of `leg` is launched: MOZ_LOG = INPUT_LOG into `<moz_log_dir>/<leg>/engine%PID` (Firefox writes one file per process);
-    nothing when `moz_log_dir` is None. The environment is put back as it was."""
-    if moz_log_dir is None:
+def _engine_log(leg, moz_log_dir=None, evidence_dir=None):
+    """While the browser of `leg` is launched: MOZ_LOG = the modules of INPUT_LOG when `moz_log_dir` is given, plus those of NAVIGATION_LOG
+    when `evidence_dir` is given (`timestamp` once), into `<evidence_dir or moz_log_dir>/<leg>/engine%PID` (Firefox writes one file per
+    process); nothing when both are None. The environment is put back as it was. Yields the folder, or None."""
+    if moz_log_dir is None and evidence_dir is None:
         yield None
         return
-    folder = os.path.join(str(moz_log_dir), leg)
+    modules = []
+    for log in ([INPUT_LOG] if moz_log_dir is not None else []) + ([NAVIGATION_LOG] if evidence_dir is not None else []):
+        modules += [m for m in log.split(",") if m not in modules]
+    folder = os.path.join(str(evidence_dir if evidence_dir is not None else moz_log_dir), leg)
     os.makedirs(folder, exist_ok=True)
     saved = {name: os.environ.get(name) for name in ("MOZ_LOG", "MOZ_LOG_FILE")}
-    os.environ["MOZ_LOG"], os.environ["MOZ_LOG_FILE"] = INPUT_LOG, os.path.join(folder, "engine%PID")
+    os.environ["MOZ_LOG"], os.environ["MOZ_LOG_FILE"] = ",".join(modules), os.path.join(folder, "engine%PID")
     try:
         yield folder
     finally:
@@ -629,32 +645,122 @@ def _input_log(moz_log_dir, leg):
                 os.environ[name] = value
 
 
-def run_on_candidate(sync_playwright, binary, origin_a, origin_o, rounds=1, moz_log_dir=None, **kw):
+@contextlib.contextmanager
+def _client_log(evidence_dir, leg):
+    """While the driver of the client starts (it copies `os.environ` when it starts): DEBUG = CLIENT_LOG, DEBUG_FILE =
+    `<evidence_dir>/<leg>/client.log` and DEBUG_COLORS = 0. Nothing when `evidence_dir` is None. The three names are put back exactly as
+    they were, so the browsers launched afterwards never get them."""
+    if evidence_dir is None:
+        yield None
+        return
+    folder = os.path.join(str(evidence_dir), leg)
+    os.makedirs(folder, exist_ok=True)
+    names = ("DEBUG", "DEBUG_FILE", "DEBUG_COLORS")
+    saved = {name: os.environ.get(name) for name in names}
+    os.environ["DEBUG"], os.environ["DEBUG_FILE"], os.environ["DEBUG_COLORS"] = CLIENT_LOG, os.path.join(folder, "client.log"), "0"
+    try:
+        yield folder
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def run_on_candidate(sync_playwright, binary, origin_a, origin_o, rounds=1, moz_log_dir=None, evidence_dir=None, **kw):
     """Our engine, served over the Playwright WebSocket and driven by the stock client. `moz_log_dir`: the input log of the engine goes to
-    `<moz_log_dir>/candidate/` (INPUT_LOG)."""
+    `<moz_log_dir>/candidate/` (INPUT_LOG). `evidence_dir`: the navigation log of the engine (NAVIGATION_LOG) and the log of the client's
+    driver (CLIENT_LOG) go to `<evidence_dir>/candidate/` (the folder of `moz_log_dir` when `evidence_dir` is the same)."""
     from invisible_playwright._juggler.remote import launch_server
 
-    with _input_log(moz_log_dir, "candidate"):
+    with _engine_log("candidate", moz_log_dir, evidence_dir):
         server = launch_server(headless=True, binary_path=binary, locale="en-US", timezone="Europe/Rome")
     try:
-        with sync_playwright() as p:
-            browser = p.firefox.connect(server.ws_endpoint)
+        with _client_log(evidence_dir, "candidate"):
+            pw = sync_playwright().start()
+        try:
+            browser = pw.firefox.connect(server.ws_endpoint)
             try:
                 return drive(browser, origin_a, origin_o, rounds, **kw)
             finally:
                 browser.close()
+        finally:
+            pw.stop()
     finally:
         server.close()
 
 
-def run_on_stock(sync_playwright, origin_a, origin_o, rounds=1, moz_log_dir=None, **kw):
-    """Stock Firefox (the client's own build) driven by the stock client. `moz_log_dir`: its input log goes to `<moz_log_dir>/stock/` (INPUT_LOG)."""
-    with sync_playwright() as p, _input_log(moz_log_dir, "stock") as folder:
-        browser = p.firefox.launch(env=dict(os.environ)) if folder else p.firefox.launch()
+def run_on_stock(sync_playwright, origin_a, origin_o, rounds=1, moz_log_dir=None, evidence_dir=None, **kw):
+    """Stock Firefox (the client's own build) driven by the stock client. `moz_log_dir`: its input log goes to `<moz_log_dir>/stock/`
+    (INPUT_LOG). `evidence_dir`: its navigation log (NAVIGATION_LOG) and the log of the client's driver (CLIENT_LOG) go to
+    `<evidence_dir>/stock/`."""
+    with _client_log(evidence_dir, "stock"):
+        pw = sync_playwright().start()
+    try:
+        with _engine_log("stock", moz_log_dir, evidence_dir) as folder:
+            # The explicit env carries MOZ_LOG and never DEBUG* (`_client_log` has already put the environment back); without `env` the
+            # driver would give the browser the environment it started with, and MOZ_LOG set after that would not reach it.
+            browser = pw.firefox.launch(env=dict(os.environ)) if folder else pw.firefox.launch()
         try:
             return drive(browser, origin_a, origin_o, rounds, **kw)
         finally:
             browser.close()
+    finally:
+        pw.stop()
+
+
+_LOG_TIME = re.compile(rb"^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(\.\d+)?")
+
+
+def split_by_round(folder, step_records):
+    """Cut each log of one leg (every regular file directly in `folder`: the client's `client.log` and the engine's `engine<PID>` files)
+    into `<folder>/round<N>/<same name>`. A line goes to the round whose step 1 had started at the line's time (`t_step_start`, epoch
+    seconds, of the record with `n == 1` of each `round` in `step_records`), `round0` for the lines before the first round (the launch); a
+    line with no time at its head (a continuation) goes with the line before it. The time at the head is read as UTC, either the client's
+    `2026-12-17T21:33:02.123Z ...` or the engine's `2026-12-17 21:33:02.123456 UTC - ...`. The files are read and written by line, in bytes. A
+    whole file is removed once its pieces are written; a file that cannot be cut stays whole. Never raises. Returns `{name: sorted list
+    of the rounds written}`."""
+    starts = sorted((rec["t_step_start"], rec["round"]) for rec in step_records
+                    if rec.get("n") == 1 and isinstance(rec.get("t_step_start"), (int, float)) and isinstance(rec.get("round"), int))
+    out = {}
+    if not starts:
+        return out
+    try:
+        names = sorted(e.name for e in os.scandir(folder) if e.is_file(follow_symlinks=False))
+    except OSError:
+        return out
+    for name in names:
+        path = os.path.join(folder, name)
+        pieces = {}
+        try:
+            current = 0
+            with open(path, "rb") as src:
+                for line in src:
+                    m = _LOG_TIME.match(line)
+                    if m:
+                        t = calendar.timegm(tuple(int(g) for g in m.groups()[:6])) + float(m.group(7) or 0)
+                        current = 0
+                        for began, rnd in starts:
+                            if t >= began:
+                                current = rnd
+                    if current not in pieces:
+                        os.makedirs(os.path.join(folder, "round%d" % current), exist_ok=True)
+                        pieces[current] = open(os.path.join(folder, "round%d" % current, name), "wb")
+                    pieces[current].write(line)
+            for piece in pieces.values():
+                piece.close()
+            os.remove(path)
+            out[name] = sorted(pieces)
+        except OSError:
+            continue
+        finally:
+            for piece in pieces.values():
+                try:
+                    piece.close()
+                except OSError:
+                    pass
+    return out
 
 
 def _flat(rec):

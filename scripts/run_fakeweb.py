@@ -9,7 +9,8 @@ Profile P2: one reused page loads hard pages (tests/fakeweb/sites.py, two origin
 red when our engine does not idle where stock does. Profile P4: a user journey of 17 steps over a small multi-page site
 (tests/fakeweb/journey_site.py); stock Firefox runs first, then our engine, and the verdict compares every step field by
 field (ok, url, title, marker, cookies, history length, open pages, idle, the step's own values). --repetitions is the
-number of walks (P4: default 1). The stock client drives both.
+number of walks (P4: default 1). The stock client drives both. Each leg of P4 keeps, per round, the evidence of who starts a navigation: the
+client's driver log and the engine's navigation log (`profile_p4.CLIENT_LOG`, `NAVIGATION_LOG`), beside --out or under --moz-log-dir.
 A step declared idle on which stock lost its networkidle event (judged by profile_p4.judge, the function the report reader calls too) is
 printed as `stock lost its networkidle event` and is not red; ours is compared with the declared state in every round.
 
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
 import sys
 
@@ -57,16 +59,22 @@ def run_p4(args, sync_playwright, not_idle_steps):
     kw = {"idle_timeout_ms": args.idle_timeout_ms or 15000, "trace": args.trace}
     logs = {"stock": ([], []), "candidate": ([], [])}       # (client_log, step_log) of each browser, for the evidence of a red
     # and the same engine input log for both legs (profile_p4.INPUT_LOG), side by side under --moz-log-dir
+    evidence_dir = args.moz_log_dir or (str(pathlib.Path(args.out).with_suffix("")) + "-evidence" if args.out else None)
     origin_a, origin_o, stop = journey_site.start((0, 0))
     try:     # stock first, then ours: the same invocation, one browser at a time
         stock = [] if args.no_stock else profile_p4.run_on_stock(
             sync_playwright, origin_a, origin_o, rounds, client_log=logs["stock"][0], step_log=logs["stock"][1],
-            moz_log_dir=args.moz_log_dir, **kw)
+            moz_log_dir=args.moz_log_dir, evidence_dir=evidence_dir, **kw)
         candidate = profile_p4.run_on_candidate(
             sync_playwright, args.binary, origin_a, origin_o, rounds, client_log=logs["candidate"][0], step_log=logs["candidate"][1],
-            moz_log_dir=args.moz_log_dir, **kw)
+            moz_log_dir=args.moz_log_dir, evidence_dir=evidence_dir, **kw)
     finally:
         stop()
+        if evidence_dir:
+            for side in logs:
+                if os.path.isdir(os.path.join(evidence_dir, side)):
+                    profile_p4.split_by_round(os.path.join(evidence_dir, side), logs[side][1])
+            print("evidence of who starts each navigation (client and engine logs, one file per round): %s" % evidence_dir)
     if args.no_stock:       # stock is what pages.json says it is
         stock = profile_p4.synthesize_stock(candidate, not_idle_steps)
     return finish_p4(args, rounds, candidate, stock, logs, list(stop.state.records), not_idle_steps)
@@ -127,7 +135,8 @@ def main(argv=None):
                     help="p4: keep per step the request events the client reported and the hits the server saw (report only)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--moz-log-dir", default=None,
-                    help="p4: the engine's input log of BOTH legs (profile_p4.INPUT_LOG) into DIR/stock/ and DIR/candidate/, one file per process")
+                    help="p4: the engine's input log of BOTH legs (profile_p4.INPUT_LOG) is added to the evidence of who starts each navigation, which then goes "
+                         "to DIR/stock/ and DIR/candidate/, one file per process and round; without it the evidence goes beside --out (<out>-evidence/)")
     args = ap.parse_args(argv)
 
     import importlib

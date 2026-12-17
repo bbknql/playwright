@@ -414,8 +414,10 @@ class State:
         #: What the server itself saw, in order, for a test that saves it when it fails (`start(...)[2].state.records`; nothing else reads
         #: it): one `accept` per TCP connection and one `request` per request, with `time.perf_counter()` of this process as `m_*` (the
         #: scale of the client's log) and `time.time()` as `t_*`; for a held request (`/hold`) also when the hold began and ended, why
-        #: it ended, and when the server first saw the browser's end of the connection closed. Each request also keeps its `referer` and the
-        #: `ctype` of its answer (what `pages_left_before_their_noise` reads).
+        #: it ended, and when the server first saw the browser's end of the connection closed. Each request also keeps its `referer` and its four
+        #: `Sec-Fetch-*` headers (`sec_fetch_site`, `_mode`, `_dest`, `_user`) as the server saw them, None when absent: which of them a navigation
+        #: carries says who started it (a link the user clicked, a script, the browser or its client). It keeps the `ctype` of its answer too
+        #: (what `pages_left_before_their_noise` reads).
         self.records = []
 
     def note(self, record):
@@ -537,7 +539,8 @@ class Handler(BaseHTTPRequestHandler):
         rec = self._rec = state.note({
             "ev": "request", "t_arrive": round(time.time(), 4), "m_arrive": round(time.perf_counter(), 6), "site": self.server.idx,
             "peer": self.client_address[1], "method": self.command, "path": self.path, "walk": state.walk, "step": state.step,
-            "referer": self.headers.get("Referer"), "ctype": None, "status": None, "t_answer": None, "m_answer": None, "t_done": None, "m_done": None, "error": None})
+            "referer": self.headers.get("Referer"), "sec_fetch_site": self.headers.get("Sec-Fetch-Site"), "sec_fetch_mode": self.headers.get("Sec-Fetch-Mode"),
+            "sec_fetch_dest": self.headers.get("Sec-Fetch-Dest"), "sec_fetch_user": self.headers.get("Sec-Fetch-User"), "ctype": None, "status": None, "t_answer": None, "m_answer": None, "t_done": None, "m_done": None, "error": None})
         try:
             fn()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError) as exc:

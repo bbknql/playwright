@@ -38,6 +38,14 @@ seconds before the limit, N being how long the stock client itself waits for net
 stock has at least one other round on the step and every other round idled. Two such rounds on a step, a run of a single round, or evidence
 that is missing or not whole, stay a broken control.
 
+## The evidence of who starts a navigation
+
+For both legs and every round the run keeps what tells who started each navigation: the Referer and the four `Sec-Fetch-*` headers of every
+request as the site saw them (`State.records`), the log of the client's driver (`pw:api` and `pw:protocol`, every call of the client and every
+protocol message), and the engine's log of the document loads the parent opens and of what session history does with them (`DocumentChannel`,
+`SessionHistory`). The logs are one file per process, cut by round into `<out>-evidence/<leg>/round<N>/` (`round0` holds the launch), or into
+`<DIR>/<leg>/round<N>/` with `--moz-log-dir DIR`, which also adds the engine's input log. It is never compared: it is there to be read.
+
 ## The workflow
 
 `.github/workflows/fakeweb.yml` runs the journey (profile P4) and the hard pages (profile P2) as four legs, a profile on a system each
