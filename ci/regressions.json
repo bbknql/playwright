@@ -1186,5 +1186,16 @@
   "fix": "oss-invisible/playwright@cfcf36613bd4121da3e8d54b4896c28b13f257a5",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_declared_network_follows_the_exit_the_session_measured.py::test_a_session_whose_exit_has_only_ipv6_tells_the_engine_the_exit_has_no_ipv4",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the wrapper composed the environment of the engine without telling it the exit has no IPv4 (the core's STEALTHFOX_EXIT_HAS_NO_IPV4, born from the exit of the session), so an engine on an exit with only IPv6 could not know an IPv4 literal is unreachable from it; red on fdc92e8d with no such variable in the environment, direct or behind a proxy",
+  "fix": "oss-invisible/playwright@687ae692772f0bcba94bc592ddec92340d601987",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
  }
 ]
