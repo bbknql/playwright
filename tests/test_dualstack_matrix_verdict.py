@@ -2618,7 +2618,7 @@ def test_the_declared_differences_of_e1_are_the_ones_the_columns_write_and_say_t
         assert sorted(entries[cell_id]) == sorted(written), "%s: the file declares what the columns write for the measured shape: %s" % (cell_id, written)
         for entry in entries[cell_id].values():
             if cell_id != "e1-permission":
-                assert entry["closes"] == "75: the IPv6 address of the exit is observed without UDP too (STUN over TCP)" and entry["why"].startswith("An open defect of ours.") and "until_engine" not in entry
+                assert entry["closes"] == "76: the IPv6 address of the exit is observed without UDP too (STUN over TCP)" and entry["why"].startswith("An open defect of ours.") and "until_engine" not in entry
             elif "ports_consecutive" in entry["signature"]:
                 assert entry["os"] == "linux" and "until_engine" not in entry and "direct-cli46" in entry["why"] and "not yet found" not in entry["why"]
             else:
@@ -2843,7 +2843,7 @@ def test_the_exits_with_only_ipv6_declare_what_run_48654348789_read_and_name_the
     candidates more than a retail home that has only IPv6 where the road carries the UDP of the exit (an IPv4 host and an IPv6 one); on a road with no UDP ours has the IPv4 host alone, and retail the IPv6 host
     alone: the same two mDNS names, which carry no family (run 49106034642, parts 5 and 8 of 8 on Linux, the only system that runs these cells)."""
     bootstrap = "75: the bootstrap of the DoH follows the families of the exit (today IPv4 only, core prefs.py:468)"
-    host = "75: a machine declared with a private IPv4 address on an exit that has only IPv6"
+    host = "76: a machine declared with a private IPv4 address on an exit that has only IPv6"
     declared: Dict[str, Dict[str, str]] = {}
     for e in m.read_known()["differences"]:
         if "os" not in e:      # the entries that hold on both systems; those of one system (os) are the exact set of test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_write_the_difference_the_comparison_writes
