@@ -2869,17 +2869,17 @@ def test_the_host_relation_is_read_against_the_reference_of_the_families_and_the
 def test_the_exits_with_only_ipv6_declare_what_run_48654348789_read_and_name_the_line_that_closes_them():
     """Behind a proxy whose exit has only IPv6 the DoH is reached by its name, which the exit resolves (the engine 75; before it the one IPv4 address of the bootstrap was out of reach and nothing resolved,
     whatever the UDP mode, behind SOCKS5, HTTP and HTTPS alike): the cells of those exits declare nothing of it, and the proof that it is closed is the candidate with the engine 75, where those cells read what retail reads.
-    What stays declared there is the machine: a machine declared with a private IPv4 address has two host
-    candidates more than a retail home that has only IPv6 where the road carries the UDP of the exit (an IPv4 host and an IPv6 one); on a road with no UDP ours has the IPv4 host alone, and retail the IPv6 host
-    alone: the same two mDNS names, which carry no family (run 49106034642, parts 5 and 8 of 8 on Linux, the only system that runs these cells)."""
-    host = "76: a machine declared with a private IPv4 address on an exit that has only IPv6"
+    The five cells use the proxy of the launch: when the exit of the launch has no IPv4 the core declares the network of the machine with ``v4=none``, so the machine has no private IPv4 address and its host candidates
+    are the ones of a retail home that has only IPv6: no entry is left in any of them. A proxy of a context on an exit with only IPv6 (the private IPv4 address of the seed stays) is measured by no cell today and belongs to the engine 76."""
+    closes_host = "a machine declared with a private IPv4 address on an exit that has only IPv6"
     declared: Dict[str, Dict[str, str]] = {}
     for e in m.read_known()["differences"]:
         if "os" not in e:      # the entries that hold on both systems; those of one system (os) are the exact set of test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_write_the_difference_the_comparison_writes
             declared.setdefault(e["cell"], {})[e["signature"]] = e["closes"]
     v6_cells = ("proxy-socks5-both-v6", "proxy-socks5-none-v6", "proxy-socks5-v4-v6", "proxy-http-v6", "proxy-https-v6")
-    for cell in v6_cells:      # the DoH is reached by its name, which the exit resolves (the engine 75): nothing of the bootstrap is declared, so every column of these cells is the retail's; the one entry left is the host candidates
-        assert declared.get(cell, {}) == ({"webrtc.host +host/tcp/-/mdns +host/udp/-/mdns": host} if cell == "proxy-socks5-both-v6" else {}), (cell, declared.get(cell))
+    for cell in v6_cells:      # the DoH is reached by its name, which the exit resolves (the engine 75), and the launch declares v4=none on an exit with no IPv4: nothing is declared, so every column of these cells is the retail's
+        assert declared.get(cell, {}) == {}, (cell, declared.get(cell))
+    assert not [(e["cell"], e["signature"]) for e in m.read_known()["differences"] if closes_host in e["closes"]], "no entry of any cell names a machine declared with a private IPv4 address on an exit that has only IPv6 as the line that closes it"
     assert not [(e["cell"], e["signature"]) for e in m.read_known()["differences"] if "bootstrap" in e["closes"] or "DoH" in e["closes"]], "no entry of any cell names the bootstrap of the DoH as the line that closes it"
     assert "proxy-socks5-extra-v4" not in declared      # the lookup of the engine is not limited to IPv4 (the engine 75): the cell of an exit with only IPv4 asks A and AAAA, and nothing is declared there
     for cell, sigs in declared.items():
