@@ -215,6 +215,9 @@ class Cell:
     executor: str = EXECUTOR_CELLS
     #: A Windows config key (``lab.WINDOWS_WHY_OS``) that keeps this cell off Windows, whatever its references.
     windows_key: Optional[str] = None
+    #: The home of the plan (``lab.CLIENTS``) whose families the Windows lab holds while this cell runs there, when it is not the dual-stack one: ``direct-cli4`` runs on a lab with IPv4 only (``lab.WindowsLab(label="cli4")``),
+    #: the same client as on Linux, so the network of this cell and of its references is not read as the home with NAT44 that Windows cannot make.
+    windows_home: Optional[str] = None
     sync: bool = False
     #: The product promises to refuse this launch (direct, on an exit with no IPv4): the cell asserts the refusal, nothing is compared.
     refusal: bool = False
@@ -296,6 +299,8 @@ class Perimeter:
     runs: bool = True
     skip_slots: Tuple[str, ...] = ()
     why_os: Tuple[Tuple[str, str, str], ...] = ()
+    #: The home the lab of this system is made for while the cell runs (``lab.WindowsLab(label=...)``): the families of that home are the families of the lab's adapter. ``lab.DUAL_STACK`` unless the cell says otherwise (``Cell.windows_home``).
+    lab_home: str = lab.DUAL_STACK
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the workloads
@@ -415,13 +420,18 @@ EXTRA_ROAD = road(proxies.SOCKS5, proxies.V4, proxies.UDP_EXTRA)
 NO_UDP_V6_ROAD = road(proxies.SOCKS5, proxies.V6FIRST, proxies.UDP_NONE)
 
 
+#: The home with IPv4 only that the Windows lab can be (``lab.WindowsLab(label=...)``: its adapter holds IPv4 addresses only, and ``lab.WindowsLab.check_ipv4_only`` reads from the system that no adapter has an IPv6 address that is not link-local).
+WINDOWS_IPV4_ONLY_HOME = "cli4"
+
+
 def _direct_cells() -> List[Cell]:
     out = []
     for label in ("cli4", "cli6", "cli46", "cli46u"):
         if label == "cli6":      # the product promises to refuse a direct launch on an exit with no IPv4: the cell asserts the refusal (retail is still run there: the control that IPv6 works)
             out.append(Cell("direct-cli6", "direct", label, ref_family=Reference(label, "standard"), checks=("refusal",), refusal=True))
             continue
-        out.append(Cell("direct-" + label, "direct", label, ref_family=Reference(label, "standard"), expect_v6=6 in lab.client(label).families, checks=("declaration", "zone") + (("host-ports",) if label == "cli46" else ())))
+        out.append(Cell("direct-" + label, "direct", label, ref_family=Reference(label, "standard"), expect_v6=6 in lab.client(label).families, checks=("declaration", "zone") + (("host-ports",) if label == "cli46" else ()),
+                        windows_home=label if label == WINDOWS_IPV4_ONLY_HOME else None))
     return out
 
 
@@ -693,10 +703,11 @@ def parse_part(text: Optional[str]) -> Tuple[int, int]:
 
 def perimeter(cell: Cell, platform: str) -> Perimeter:
     """What ``platform`` (``linux`` or ``windows``) runs of ``cell``. Windows has the one dual-stack adapter: a cell whose family reference is another network does not run, a cell whose UDP reference is
-    another runs without its UDP columns, a preconnect cell runs without the column of the peer (``PEER``), and each missing configuration says why with the words of ``lab.WINDOWS_WHY_OS``."""
+    another runs without its UDP columns, a preconnect cell runs without the column of the peer (``PEER``), and each missing configuration says why with the words of ``lab.WINDOWS_WHY_OS``. A cell that names its
+    home (``Cell.windows_home``: ``direct-cli4``) runs there on a lab of that home, with its network read as it is on Linux, and ``Perimeter.lab_home`` says which."""
     if platform != "windows":
         return Perimeter()
-    keys_of_net = {"cli4": "home with NAT44", "cli6": "direct IPv6 only", "cli46u": "dual-stack network that filters UDP"}
+    keys_of_net = {net: key for net, key in (("cli4", "home with NAT44"), ("cli6", "direct IPv6 only"), ("cli46u", "dual-stack network that filters UDP")) if net != cell.windows_home}
     why: List[str] = []
     runs = True
     if cell.windows_key is not None:
@@ -713,7 +724,7 @@ def perimeter(cell: Cell, platform: str) -> Perimeter:
     if runs and "preconnect" in cell.checks:      # the source of a connection is the adapter's own, whoever opened it: the peer of the preconnect is not read
         skip += (PEER,)
         why.append(PEER_WHY)
-    return Perimeter(runs, skip, tuple((key, lab.WINDOWS_WHY_OS[key][0], lab.WINDOWS_WHY_OS[key][1]) for key in dict.fromkeys(why)))
+    return Perimeter(runs, skip, tuple((key, lab.WINDOWS_WHY_OS[key][0], lab.WINDOWS_WHY_OS[key][1]) for key in dict.fromkeys(why)), cell.windows_home or lab.DUAL_STACK)
 
 
 def needed_references(cell: Cell, perimeter: Perimeter) -> List[Reference]:

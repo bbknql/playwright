@@ -14,6 +14,7 @@ namespace, at most 15 characters), of ``/etc/netns/<ns>`` and of the folders a p
 from __future__ import annotations
 
 import glob
+import ipaddress
 import json
 import os
 import re
@@ -768,3 +769,119 @@ def test_a_reading_of_the_dns_proof_that_fails_is_said_in_its_text_and_the_other
     assert len(scripts) == 4 and scripts[-1] == "Clear-DnsClientCache", scripts
     assert "dual.test A: error: OSError: the shell is gone" in text, text
     assert "Clear-DnsClientCache: error: RuntimeError: no cache" in text, text
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the Windows lab of a home with IPv4 only (the cell direct-cli4)
+
+#: The adapters of a machine as ``lab.ipv6_adapters`` reads them (the documentation range stands for a global address; the name of the adapter is the runner's).
+GLOBAL_V6 = "2001:db8:abcd:1234:5678:9abc:def0:1"
+
+
+def _adapter(name: str, addresses: Sequence[str], status: str = "Up", kind: str = "Ethernet") -> Dict[str, Any]:
+    return {"name": name, "type": kind, "status": status, "addresses": list(addresses)}
+
+
+def _machine_with(monkeypatch: pytest.MonkeyPatch, adapters: Sequence[Dict[str, Any]], as_one_object: bool = False) -> List[str]:
+    """A machine whose adapters are ``adapters``: the PowerShell the lab runs to read them answers the JSON that ConvertTo-Json writes; the scripts are returned."""
+    scripts: List[str] = []
+
+    def recorded(script: str, check: bool = True, timeout: float = 180.0) -> "subprocess.CompletedProcess[str]":
+        scripts.append(script)
+        shown = adapters[0] if as_one_object else list(adapters)
+        return subprocess.CompletedProcess([script], 0, json.dumps(shown), "")
+
+    monkeypatch.setattr(lab, "powershell", recorded)
+    return scripts
+
+
+def test_the_windows_lab_of_the_home_with_ipv4_only_holds_no_ipv6_address_and_the_dual_stack_one_still_holds_them() -> None:
+    v4_only = lab.windows_addresses("cli4")
+    home = lab.client("cli4")
+    assert all(ipaddress.ip_address(address).version == 4 for address, _prefix in v4_only), v4_only
+    assert (lab.SITE4, 32) in v4_only and (lab.DNS4, 32) in v4_only and (home.v4.client, home.v4.prefix) in v4_only, "the sites, the DNS and the home's own leg stay"
+    assert (lab.router(home.router).wan4.client, 32) in v4_only, "the exit its router would show stays"
+    assert all((address, 32) in v4_only for family, address in lab.held_addresses() if family == 4), "every IPv4 address of the services stays"
+    dual = lab.windows_addresses()
+    assert dual == lab.windows_addresses(lab.DUAL_STACK) and (lab.SITE6, 128) in dual and (lab.DNS6, 128) in dual and any(ipaddress.ip_address(a).version == 6 and p in (64, 128) for a, p in dual)
+    assert set(lab.windows_addresses("cli4")) != set(dual) and (lab.client(lab.DUAL_STACK).v4.client, lab.client(lab.DUAL_STACK).v4.prefix) not in v4_only, "the home of the lab is the one named"
+
+
+def test_the_windows_lab_takes_its_families_from_its_home_and_says_them_in_its_state() -> None:
+    assert lab.WindowsLab().families == (4, 6) and lab.WindowsLab(label="cli4").families == (4,)
+    state = lab.WindowsLab(label="cli4").state()
+    assert state["label"] == "cli4" and state["families"] == [4], state
+    assert lab.WindowsLab().state()["label"] == lab.DUAL_STACK and lab.WindowsLab().state()["families"] == [4, 6]
+
+
+def test_the_lab_is_not_ipv4_only_when_an_adapter_that_is_up_holds_an_ipv6_address_that_is_not_link_local_and_the_address_is_masked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The criterion is Firefox's (``netwerk/system/win32/nsNotifyAddrListener.cpp``): an adapter that is up, is not the loopback, and holds an address that is neither link-local nor loopback. The text says where, what, how to correct it
+    and the rule, and never carries the address whole."""
+    scripts = _machine_with(monkeypatch, [_adapter("Ethernet 2", ["fe80::1%12", GLOBAL_V6]), _adapter("Loopback Pseudo-Interface 1", ["::1"], kind="Loopback")])
+    with pytest.raises(lab.LabError) as raised:
+        lab.WindowsLab(label="cli4").check_ipv4_only()
+    text = str(raised.value)
+    assert "the lab is not IPv4-only" in text and "tests/_dualstack_lab.py, WindowsLab.check_ipv4_only" in text, "the words of the red, and where"
+    assert "'Ethernet 2'" in text and "2001:db8:x:x:x:x:x:x" in text, "what: the adapter and the address, masked"
+    assert GLOBAL_V6 not in text and "abcd" not in text and "1234" not in text and "def0" not in text, "the address is never whole: %s" % text
+    assert "to fix:" in text and "the rule:" in text and "nsNotifyAddrListener.cpp" in text, "how to correct it, and the rule"
+    assert len(scripts) == 1 and "GetAllNetworkInterfaces" in scripts[0] and "OperationalStatus" in scripts[0], "the adapters are read from the system, once"
+
+
+@pytest.mark.parametrize("adapters, as_one_object", [
+    ([_adapter("Ethernet", ["fe80::1%5"]), _adapter("Loopback Pseudo-Interface 1", ["::1"], kind="Loopback")], False),
+    ([_adapter("Ethernet", [])], True),
+    ([_adapter("Ethernet", ["fe80::1%5"])], True),
+    ([_adapter("Ethernet", [])], False),
+    ([], False),
+    ([_adapter("Wi-Fi", [GLOBAL_V6], status="Down")], False),
+    ([_adapter("Loopback Pseudo-Interface 1", [GLOBAL_V6, "::1"], kind="Loopback")], False),
+])
+def test_the_lab_is_ipv4_only_with_no_ipv6_or_with_only_link_local_ones_on_the_adapters_that_are_up(monkeypatch: pytest.MonkeyPatch, adapters, as_one_object) -> None:
+    _machine_with(monkeypatch, adapters, as_one_object)
+    lab.WindowsLab(label="cli4").check_ipv4_only()      # no LabError
+    assert lab.ipv4_only_problem(lab.ipv6_adapters()) is None
+
+
+def test_an_adapter_with_a_single_address_that_powershell_writes_as_a_text_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ConvertTo-Json writes a one-element array as its element on some versions: the address is read all the same, and judged."""
+    _machine_with(monkeypatch, [{"name": "Ethernet", "type": "Ethernet", "status": "Up", "addresses": GLOBAL_V6}], as_one_object=True)
+    assert lab.non_local_ipv6(lab.ipv6_adapters()) == [("Ethernet", GLOBAL_V6)]
+    _machine_with(monkeypatch, [{"name": "Ethernet", "type": "Ethernet", "status": "Up", "addresses": None}], as_one_object=True)
+    assert lab.non_local_ipv6(lab.ipv6_adapters()) == []
+
+
+def test_the_build_of_the_lab_of_the_home_with_ipv4_only_reads_the_adapters_last_and_the_dual_stack_build_reads_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    order: List[str] = []
+    monkeypatch.setattr(lab.sys, "platform", "win32")
+    monkeypatch.setattr(lab, "run", lambda argv, check=True, timeout=120.0: subprocess.CompletedProcess(list(argv), 0, "", ""))
+    monkeypatch.setattr(lab.WindowsLab, "teardown", classmethod(lambda cls, nrpt_rule=None: order.append("teardown")))
+    for step in ("_wait_for_adapter", "_addresses", "_nrpt", "_free_http_port"):
+        monkeypatch.setattr(lab.WindowsLab, step, lambda self, *a, _s=step, **k: order.append(_s))
+    monkeypatch.setattr(lab, "ipv6_adapters", lambda: order.append("ipv6_adapters") or [])
+    import ctypes
+
+    monkeypatch.setattr(ctypes, "windll", type("W", (), {"shell32": type("S", (), {"IsUserAnAdmin": staticmethod(lambda: 1)})}), raising=False)
+    lab.WindowsLab(label="cli4").build()
+    assert order == ["teardown", "_wait_for_adapter", "_addresses", "_free_http_port", "_nrpt", "ipv6_adapters"], order
+    order.clear()
+    lab.WindowsLab().build()
+    assert "ipv6_adapters" not in order, order
+
+
+def test_the_build_of_the_lab_of_the_home_with_ipv4_only_is_red_on_a_machine_that_has_an_ipv6_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lab.sys, "platform", "win32")
+    monkeypatch.setattr(lab, "run", lambda argv, check=True, timeout=120.0: subprocess.CompletedProcess(list(argv), 0, "", ""))
+    monkeypatch.setattr(lab.WindowsLab, "teardown", classmethod(lambda cls, nrpt_rule=None: None))
+    for step in ("_wait_for_adapter", "_addresses", "_nrpt", "_free_http_port"):
+        monkeypatch.setattr(lab.WindowsLab, step, lambda self, *a, **k: None)
+    _machine_with(monkeypatch, [_adapter("Ethernet", [GLOBAL_V6])])
+    import ctypes
+
+    monkeypatch.setattr(ctypes, "windll", type("W", (), {"shell32": type("S", (), {"IsUserAnAdmin": staticmethod(lambda: 1)})}), raising=False)
+    with pytest.raises(lab.LabError, match="the lab is not IPv4-only"):
+        lab.WindowsLab(label="cli4").build()
+
+
+@pytest.mark.parametrize("address, masked", [(GLOBAL_V6, "2001:db8:x:x:x:x:x:x"), ("3000:651:c::1", "3000:651:x:x:x:x:x:x"), ("2a00:1450:4001:81b::200e", "2a00:1450:x:x:x:x:x:x")])
+def test_an_ipv6_address_is_masked_to_its_first_two_groups(address: str, masked: str) -> None:
+    assert lab.mask_ipv6(address) == masked
