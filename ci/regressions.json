@@ -1067,12 +1067,12 @@
   "added": "2026-12-17"
  },
  {
-  "test": "tests/test_dualstack_matrix_homes.py::test_the_windows_part_with_direct_cli4_is_the_dual_stack_group_and_then_the_group_of_cli4[3]",
+  "test": "tests/test_dualstack_matrix_homes.py::test_the_netsh_text_of_the_lab_of_cli4_does_not_replace_the_one_of_the_dual_stack_lab",
   "os": [
    "linux",
    "windows"
   ],
-  "defect": "the matrix ran every cell and every reference in the dual-stack lab, so on Windows direct-cli4 and the retail run of cli4 would have run in a lab that holds IPv6 and the case of a client on IPv4 only would not have been measured; each home now has its own lab (homes_of_part: the dual-stack group first, then cli4), rebuilt only where the home changes",
+  "defect": "the matrix had one lab for a part: every cell and every reference ran in the dual-stack lab, so on Windows direct-cli4 and the retail run of cli4 would have run on an adapter that holds IPv6; with a lab for each home, the lab of cli4 wrote its netsh text (netsh-requestq-<when>.txt) over the one of the dual-stack lab of the same part: red on 9efca00b with the file holding the text of cli4 where the dual-stack lab's was expected",
   "fix": "oss-invisible/playwright@bf4568c5fe30bb7c82a18eca5c60337961982fbe",
   "pr": "oss-invisible/playwright#0",
   "added": "2026-12-17"
