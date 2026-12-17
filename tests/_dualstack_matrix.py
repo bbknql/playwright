@@ -937,6 +937,35 @@ def part_plan(all_cells: Sequence[Cell], part: Tuple[int, int], platform: str = 
     return plan_parts(all_cells, total, platform)[index - 1]
 
 
+@dataclass(frozen=True)
+class HomeGroup:
+    """What a part runs in the lab of one home (``Perimeter.lab_home``): its cells (catalogue order), the retail references they read themselves against (once each) and whether the diagnoses are run there."""
+    home: str
+    cells: Tuple[Cell, ...]
+    references: Tuple[Reference, ...]
+    diagnostics: bool = False
+
+
+def homes_of_part(plan: PartPlan, platform: str = "linux") -> List[HomeGroup]:
+    """The part divided by the home whose lab it runs in, in the order the labs are built: the dual-stack home first, then each other home in the order of its first cell. The dual-stack group is always there, even with no cell
+    (the models are made in the lab of ``cli46``, and so are the diagnoses). A reference runs in the lab of the cells that need it (``needed_references``); one that cells of two homes ask is a ``ValueError`` that names the reference and the
+    cells: it would run in the lab of the wrong home for one of them, and this is never decided silently. On Linux (``Perimeter.lab_home`` is always the dual-stack home) a part is one group, with the cells and references of the part in their order."""
+    perimeters = {cell.id: perimeter(cell, platform) for cell in plan.cells}
+    homes = list(dict.fromkeys([lab.DUAL_STACK] + [perimeters[cell.id].lab_home for cell in plan.cells]))
+    asked_by: Dict[Reference, List[Cell]] = {}
+    for cell in plan.cells:
+        for reference in needed_references(cell, perimeters[cell.id]):
+            asked_by.setdefault(reference, []).append(cell)
+    home_of: Dict[Reference, str] = {}
+    for reference, askers in asked_by.items():
+        asking = list(dict.fromkeys(perimeters[cell.id].lab_home for cell in askers))
+        if len(asking) > 1:
+            raise ValueError("the reference %s is asked by cells of %d homes: %s: it can run in the lab of one home only (Perimeter.lab_home), and in the other it would be read in the wrong lab"
+                             % (reference.id, len(asking), "; ".join("%s: %s" % (home, ", ".join(c.id for c in askers if perimeters[c.id].lab_home == home)) for home in asking)))
+        home_of[reference] = asking[0]
+    return [HomeGroup(home, tuple(c for c in plan.cells if perimeters[c.id].lab_home == home), tuple(r for r in plan.references if home_of.get(r, lab.DUAL_STACK) == home), plan.diagnostics and home == lab.DUAL_STACK) for home in homes]
+
+
 def select_cells(all_cells: Sequence[Cell], part: Tuple[int, int], platform: str = "linux") -> List[Cell]:
     """The cells of part ``i`` of ``n`` that run on ``platform`` (``plan_parts``: disjoint, and together all of them)."""
     return list(part_plan(all_cells, part, platform).cells)

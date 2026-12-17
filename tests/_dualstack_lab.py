@@ -1388,14 +1388,14 @@ class WindowsLab:
             raise LabError(problem)
 
     def _save_netsh(self, when: str, text: str) -> None:
-        """The text of netsh as it was printed, ``netsh-requestq-<when>.txt`` in the folder of the report of the part (``DUALSTACK_REPORT_DIR``, uploaded with it); nothing is written when the variable is not
-        set, and a folder that cannot be written is said on stderr and does not stop the build."""
+        """The text of netsh as it was printed, ``netsh-requestq-<when>.txt`` in the folder of the report of the part (``DUALSTACK_REPORT_DIR``, uploaded with it), ``netsh-requestq-<when>-<home>.txt`` for the lab of a home that is
+        not the dual-stack one (a part that builds two labs keeps the text of each); nothing is written when the variable is not set, and a folder that cannot be written is said on stderr and does not stop the build."""
         folder = os.environ.get(REPORT_DIR_VARIABLE)
         if not folder:
             return
         try:
             Path(folder).mkdir(parents=True, exist_ok=True)
-            with open(Path(folder) / ("netsh-requestq-%s.txt" % when), "w", encoding="utf-8", newline="") as handle:
+            with open(Path(folder) / ("netsh-requestq-%s%s.txt" % (when, "" if self.label == DUAL_STACK else "-" + self.label)), "w", encoding="utf-8", newline="") as handle:
                 handle.write(text)
         except OSError as failure:
             print("the lab could not save the netsh text (%s) in %s: %s" % (when, folder, failure), file=sys.stderr, flush=True)
