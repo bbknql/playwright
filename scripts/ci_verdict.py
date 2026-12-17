@@ -69,8 +69,9 @@ integer other than 0; a negative one is allowed only with `consumes`. A missing 
 integer, 0, or a negative value without `consumes` is a malformed list (exit 2, with the reason).
 
 AN EXACT ROW IS EXACT ON EVERY SYSTEM IT NAMES. A file named by more than one `exact` row of the required suites has, in every row that names it, a
-minimum equal to the number of its cases collected on that row's system. A change to the number of cases of a file updates every row that names it, in
-the same commit; a unit test collects each exact row's files and compares them with the row's effective minimum
+minimum equal to the number of its cases collected on that row's system times the processes the row's job runs it in (`runs`, 1 when absent; a row
+with `runs` takes it from its job, and a unit test compares the two). A change to the number of cases of a file updates every row that names it, in the
+same commit; a unit test collects each exact row's files and compares them with the row's effective minimum
 (tests/test_every_exact_row_collects_its_minimum.py).
 
 The list is validated by all three commands (a malformed one is exit 2, with the reason, never green): ids unique; per

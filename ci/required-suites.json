@@ -1936,6 +1936,7 @@
   ],
   "min_tests": 6,
   "exact": true,
+  "runs": 2,
   "tests": [
    "tests/test_dualstack_matrix_e2e.py"
   ],
@@ -1956,6 +1957,7 @@
   ],
   "min_tests": 6,
   "exact": true,
+  "runs": 2,
   "tests": [
    "tests/test_dualstack_matrix_e2e.py"
   ],
@@ -1976,6 +1978,7 @@
   ],
   "min_tests": 6,
   "exact": true,
+  "runs": 2,
   "tests": [
    "tests/test_dualstack_matrix_e2e.py"
   ],
@@ -1996,6 +1999,7 @@
   ],
   "min_tests": 6,
   "exact": true,
+  "runs": 2,
   "tests": [
    "tests/test_dualstack_matrix_e2e.py"
   ],
