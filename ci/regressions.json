@@ -1417,5 +1417,12 @@
   "fix": "oss-invisible/playwright@e851682765f6ba1e9a04872ea006ce5534f8967f",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_the_servers_of_the_dualstack_lab_serve_each_connection_on_a_thread_that_was_already_there.py::test_a_connection_of_a_lab_service_is_served_by_a_thread_that_lived_before_it",
+  "defect": "every server of the dual-stack lab (the TCP services, the proxies, the DNS and its trap, the echo server) started a thread for each connection, request or held answer, and creating a thread is slow while the browser starts its own processes (33 to 84 ms after the accept in first visits, up to 313 ms), where a thread that already runs is not delayed, so the first connection of a visit could reach the server late; each server process now starts a pool of workers before it accepts (lab.Workers, at least 32) and hands each connection to an idle one, creating one only when every worker is busy and noting that birth; a unit test starts a real TCP service of the lab, takes the threads that exist, connects a client and records the thread that runs the handler: red on 5364f44a, the parent of the fix, by the assertion: a connection of a service was served by the thread 'dsrv-unit-connection', which was born after the server had started and the client had not yet connected: a worker that was there was expected (2 threads before)",
+  "fix": "oss-invisible/playwright@4ce5952e6862274817f52b59d9f47b9bad6c645b",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
  }
 ]
