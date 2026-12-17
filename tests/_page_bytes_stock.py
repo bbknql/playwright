@@ -2,7 +2,8 @@
 (tests/_page_bytes.py, HOST_KEYS): stock Firefox 159.0 and our engine, in the same job, on the same local page, one browser at a time.
 
 * `stock_launch`: stock Firefox 159.0 driven by Marionette alone (tests/_retail_reference.py), headed, with the pref `webgl.force-enabled` true in its profile: on
-  the virtual machine of a runner stock blocklists WebGL and, without the pref, gives no WebGL byte at all. It evaluates tests/page_bytes_probe.js on the page.
+  the virtual machine of a runner stock blocklists WebGL and, without the pref, gives no WebGL byte at all; and with `gfx.font_rendering.fallback.async` false, so
+  that the text it draws is the settled state of the fallback of the fonts (see RETAIL_PREFS). It evaluates tests/page_bytes_probe.js on the page.
 * `stock_launches`: one launch whose result is thrown away (the first browser of a runner draws text with a cold cache of the system fonts), then the launches
   that count.
 * `ours_launch`: our engine with the persona of the e2e (LAUNCH), the same probe, and `extra_prefs` when the arm needs them: the projection of the engine
@@ -19,8 +20,14 @@ from typing import Any, Dict, List, Optional, Tuple
 import _page_bytes as pb
 import _retail_reference as rr
 
-#: Added to the profile of every launch of stock Firefox.
-RETAIL_PREFS = {"webgl.force-enabled": True}
+#: Added to the profile of every launch of stock Firefox of this test (no other profile of stock has them).
+#: `gfx.font_rendering.fallback.async` false: stock 159 has it true (modules/libpref/init/StaticPrefList.yaml). In a content process a fallback search over a family whose cmap is not
+#: loaded yet skips it and starts the loading of the cmaps (gfx/thebes/gfxTextRun.cpp:3115-3118, gfx/thebes/gfxPlatformFontList.cpp:1487-1490); the parent loads one family per idle
+#: slice (LoadCmapsRunnable, gfxPlatformFontList.cpp:1580-1650) and at the end NotifyUpdatedFonts (dom/ipc/ContentParent.cpp:5261) rebuilds the list and the text reflows: a read just
+#: after the load can fall before that end, and two launches of stock then give other bytes. Our engine under bundle-only never defers (MayDeferCmapLoading is false:
+#: StealthMayDeferCmapLoadingCore = pref && !bundleOnly, fingerprint/fonts/font-list of the series), so its reads are the search without the deferral. With the pref false stock does the
+#: same search without the deferral (the same SearchAllFontsForChar, over a family that is initialized): the state the deferring branch reaches after the update.
+RETAIL_PREFS = {"webgl.force-enabled": True, "gfx.font_rendering.fallback.async": False}
 #: Our engine with the projection of the seed off: its WebGL bytes are what it draws, before the projection.
 OURS_RAW_PREFS = {"zoom.stealth.canvas.substitute_pixels": False}
 
