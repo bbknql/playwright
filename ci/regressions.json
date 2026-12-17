@@ -1442,5 +1442,12 @@
   "fix": "oss-invisible/playwright@63ed5db844c40118bb5b78d1e936db330cbce774",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_every_fake_server_listens_with_the_queue_of_a_real_server.py::test_every_fake_server_listens_with_the_queue_of_a_real_server",
+  "defect": "the fake servers that the e2e tests run inside the pytest process listened with a queue of their own (Socks5TcpOnly 16; the gateway, the DoH server and the HTTP proxy 32; the resolver trap and the witness 16; the TCP side of the HTTP/3 server, the wire capture and the page servers of the locale probe, the TURN chain and the local_https_page fixture the 5 of socketserver), not the 128 of a real server; on Windows a SYN that finds the queue full for about two seconds (two retries) gets a RST where Linux drops it, so when the accept thread of Socks5TcpOnly fell behind during a burst of refused CONNECTs the browser got NS_ERROR_PROXY_CONNECTION_REFUSED on a navigation (job 154739828252 of run 50176809013); every fake server now listens with _servers.LISTEN_QUEUE, the queue of LocalServer; a unit test records the backlog each server passes to socket.listen for the port it owns: red on 9e557a3a, the parent of the fix, by the assertion that each listens with a backlog of 16, 32 or 5, not 128",
+  "fix": "oss-invisible/playwright@b9545fcf23cfe4554e2d44212f364a80dcf83c66",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
  }
 ]
