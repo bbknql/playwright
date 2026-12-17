@@ -1395,5 +1395,16 @@
   "fix": "oss-invisible/playwright@30c58815d5a94b1c371e83db7b0555f744e84037",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_fakeweb_p4_keeps_who_started_each_navigation.py::test_the_site_keeps_the_referer_and_the_sec_fetch_headers_of_each_request",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fake web journey left no evidence of who starts a navigation: in candidate run 50132130413 (Windows) the stock leg, at step 14 of walk 1, reached /signin and 1.2 s later was back on /article/27 by a navigation without a referer and with a new history entry, and the broken control could not be classified, because the site's record of a request kept no Sec-Fetch-* header and neither the stock client nor the stock browser kept a log; the site now keeps, for each request, its Referer and its four Sec-Fetch-* headers as it saw them (None when absent), and each leg of the journey keeps the client's driver log (pw:api, pw:protocol) and the engine's navigation log (SessionHistory, DocumentChannel), one file per round, beside the report",
+  "fix": "oss-invisible/playwright@4ada3f5293978298b122829c3c6ac07fa5993b86",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-17"
  }
 ]
