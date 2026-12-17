@@ -314,7 +314,7 @@ def _fake_run(tmp_path, monkeypatch, candidate, published=None, code=None):
     return rc
 
 
-def test_each_dump_runs_under_its_own_seal_and_without_the_engine_log(tmp_path, monkeypatch):
+def test_each_dump_runs_under_its_own_seal_and_logs_only_the_media_module_to_stderr(tmp_path, monkeypatch):
     calls = []
 
     class Done:
@@ -327,7 +327,7 @@ def test_each_dump_runs_under_its_own_seal_and_without_the_engine_log(tmp_path, 
     assert ab.run_dump("ff", tmp_path / "s.json", "linux-x86_64", tmp_path / "o") == 0
     cmd, env, _ = calls[0]
     assert cmd[1:] == [str(Path(gate.__file__)), "dump", "ff", "--leg", "linux-x86_64", "--out", str(tmp_path / "o")]
-    assert env["INVISIBLE_SEAL_FILE"] == str(tmp_path / "s.json") and "MOZ_LOG" not in env and "MOZ_LOG_FILE" not in env
+    assert env["INVISIBLE_SEAL_FILE"] == str(tmp_path / "s.json") and env["MOZ_LOG"] == "PlatformDecoderModule:4" and "MOZ_LOG_FILE" not in env
     assert env["INVISIBLE_CORE_AUTOFIX"] == "off" and env["INVISIBLE_CORE_PIN"] == "allow"
 
 

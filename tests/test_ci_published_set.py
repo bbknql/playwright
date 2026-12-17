@@ -223,8 +223,9 @@ def _own_cache(monkeypatch):
 
 def _check_set_side(cmd, env, python, seal):
     assert cmd[0] == python, "the control runs in the venv of the published set, not in the python of the job"
-    for name in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV", "MOZ_LOG"):
+    for name in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"):
         assert name not in env, "%s of the candidate's job reaches the published set's process and can make it import another core" % name
+    assert env.get("MOZ_LOG") in (None, ab.MEDIA_MOZ_LOG), "the MOZ_LOG of the candidate's job (%s) never reaches the published set's process: it logs the one module of the oracles, or nothing" % JOB_ENV["MOZ_LOG"]
     assert env["INVISIBLE_CORE_AUTOFIX"] == "off" and "INVISIBLE_CORE_PIN" not in env, "the pin of the set's wrapper on its core stays checked, as on a user's machine"
     assert env.get("INVISIBLE_SEAL_FILE") == seal and env["STEALTHFOX_GEOIP_MMDB"] == "/lab/geoip.mmdb", "the lab's files still reach it"
 
