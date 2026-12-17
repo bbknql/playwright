@@ -1415,7 +1415,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.ports_file is not None:
             args.ports_file.write_text(line + "\n", encoding="utf-8")
         print(line, flush=True)
-        print(lab.READY_LINE, flush=True)
+        lab.say_ready()
 
     return serve(configs, DnsResolver(args.dns, args.dns_port), lab.JsonLog(args.log), stopped, announce, allow)
 

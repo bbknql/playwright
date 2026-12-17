@@ -94,7 +94,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.ports_file is not None:
         args.ports_file.write_text(json.dumps({"port": port}) + "\n", encoding="utf-8")
     print(json.dumps({"port": port}), flush=True)
-    print(lab.READY_LINE, flush=True)
+    lab.say_ready()
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

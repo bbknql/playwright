@@ -53,7 +53,8 @@ DNS_SCRIPT = HERE / "_dualstack_dns.py"
 ECHO_SCRIPT = HERE / "_dualstack_echo.py"
 TRAP_SCRIPT = HERE / "_dualstack_trap.py"
 
-#: What a server prints, alone on a line, once its sockets are bound and it is listening: the probe waits for this line, never for a time.
+#: What a server prints, alone on a line, once its sockets are bound and it is listening: the probe waits for this line, never for a time. A server prints it only through ``say_ready`` (which first raises the
+#: priority of the process), never with its own ``print``.
 READY_LINE = "READY"
 #: The line a server of DNS (the zone server and the trap) reads on its standard input to write every record it owes to its log, and the line it prints, alone, when that is done. A reader of the log asks first
 #: (``ServerProcess.flush``) so that every query a client was answered is in the file; it waits for the line, never for a time.
@@ -469,6 +470,21 @@ def wait_for_line(process: "subprocess.Popen[str]", wanted: str, seconds: float)
     """True once ``process`` has printed ``wanted`` alone on a line; False when it ends or ``seconds`` pass first. A thread reads the pipe, so the wait is on the line. For a process that is waited on more than once
     (``ServerProcess``) the reader is a ``LineReader`` kept for the process's life."""
     return LineReader(process).wait(wanted, seconds)
+
+
+def say_ready() -> None:
+    """What every server of the lab calls, in its own process, instead of printing ``READY_LINE`` itself: on Windows it gives that process the HIGH priority class (never REALTIME), then prints the line.
+
+    A server of the lab stands "beyond the wire" for the browser under test, and a real server does not share its cores with the client. With every process at NORMAL, when the content processes of the browser start
+    the process of the services is left without CPU for tens of ms, and the family that wins Happy Eyeballs becomes random. The class is taken by the process itself and not given by a flag of ``Popen``: a flag goes to the
+    process that ``Popen`` creates, and the python of a venv on Windows is a launcher whose child (the interpreter that runs the server) is born NORMAL. It is taken when the server says it is ready, that is before the lab
+    lets a client in. Only the servers call it: the browser is never touched (an affinity would change ``navigator.hardwareConcurrency``, and its priority and its environment stay those of a user's). On Windows a process
+    that a server starts later, with no priority flag, is NORMAL. On Linux nothing is declared: a negative nice needs root, and the units that start a server run without privileges."""
+    if sys.platform == "win32":
+        import psutil
+
+        psutil.Process().nice(psutil.HIGH_PRIORITY_CLASS)
+    print(READY_LINE, flush=True)
 
 
 class ServerProcess:

@@ -497,7 +497,7 @@ def tally(records: Sequence[Dict[str, object]]) -> Dict[Tuple[str, str, str], in
 def serve_until_stopped(server: ZoneServer) -> int:
     """Prints ``READY`` (the sockets listen), then reads the standard input: the line ``flush`` is answered with ``FLUSHED`` once ``server.flush()`` returns, any other line is ignored, and at the end of the input
     (or when it cannot be read) the server goes on serving until it is interrupted. Closes the server on the way out. The trap of the proxies' namespace serves with this too."""
-    print(lab.READY_LINE, flush=True)
+    lab.say_ready()
     try:
         try:
             if sys.stdin is not None:

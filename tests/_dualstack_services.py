@@ -1460,7 +1460,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args.ports_file.parent.mkdir(parents=True, exist_ok=True)
     args.ports_file.write_text(json.dumps(ports, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(ports, sort_keys=True), flush=True)
-    print(lab.READY_LINE, flush=True)
+    lab.say_ready()
     while not stopped.wait(1.0):      # a wait on the event, brought back to the interpreter once a second so that Windows delivers CTRL_BREAK to the handler
         pass
     survivors = services.stop()

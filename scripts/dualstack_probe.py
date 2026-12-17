@@ -452,7 +452,7 @@ def udp_listen(log: Path, ports_file: Path) -> int:
     ports_file.parent.mkdir(parents=True, exist_ok=True)
     ports_file.write_text(json.dumps({"port": port}) + os.linesep, encoding="utf-8")
     record = lab.JsonLog(log)
-    print(lab.READY_LINE, flush=True)
+    lab.say_ready()
     while True:
         payload, peer = sock.recvfrom(2048)
         mapped = peer[0].split("%", 1)[0].lower().startswith("::ffff:")
@@ -477,7 +477,7 @@ def peer_listen(ports_file: Path) -> int:
     sock.listen(16)
     ports_file.parent.mkdir(parents=True, exist_ok=True)
     ports_file.write_text(json.dumps({"port": sock.getsockname()[1]}) + os.linesep, encoding="utf-8")
-    print(lab.READY_LINE, flush=True)
+    lab.say_ready()
     while True:
         connection, peer = sock.accept()
         with connection:
