@@ -5,8 +5,8 @@
   },
   "ci_mozilla_defects.py.txt": {
     "source": "oss-invisible/core scripts/ci_mozilla_defects.py",
-    "core_main_sha": "63516499b7f332fda884bdb0ffef3f934e6445e3",
-    "last_commit": "a807a8eb179cbe875b437d0e6a215add60a5cce1",
-    "sha256": "d2063345d1fd2dd1a210d85c56ffb92d184e44a3cc66851c442a2cf40d7b8c2d"
+    "core_main_sha": "TO-BE-SET-AFTER-MERGE",
+    "last_commit": "d684f2dedb86f415eff0ec1466912924ccf8dcc4",
+    "sha256": "e03b50bbb48f22fff9a282d845b7ba00cf3434d4c5199ac8cb47e7d0a0118fb1"
   }
 }
