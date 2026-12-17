@@ -69,6 +69,8 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
+from _servers import LISTEN_QUEUE
+
 #: The name the product's STUN probe sends through the relay. The relay maps it
 #: to the fake STUN server; every other destination is the lab's to carry or is refused (``LabGuard``).
 STUN_NAME = "stun.l.google.com"
@@ -509,7 +511,7 @@ class Gateway:
         self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._listener.bind(("127.0.0.1", 0))
-        self._listener.listen(32)
+        self._listener.listen(LISTEN_QUEUE)
         self.port: int = self._listener.getsockname()[1]
         self._closed = False
         if self.forwards_for_real:
@@ -996,7 +998,7 @@ class Socks5TcpOnly:
         self._srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._srv.bind(("127.0.0.1", 0))
-        self._srv.listen(16)
+        self._srv.listen(LISTEN_QUEUE)
         self.port = self._srv.getsockname()[1]
         #: It relays a CONNECT (to the lab), so it declares its exit (what a launch behind it is told: the lab's, unless a test gives another).
         self.exit_ip = exit_ip or _lab_exit()

@@ -27,6 +27,7 @@ from typing import Dict, List, NamedTuple, Optional, Tuple
 from urllib.parse import urlsplit
 
 from _doh_servers import DOH_TARGETS, QTYPE_A, FakeDoh, is_loopback, relay
+from _servers import LISTEN_QUEUE
 
 _REASONS = {200: "Connection Established", 403: "Forbidden", 405: "Method Not Allowed",
             407: "Proxy Authentication Required", 502: "Bad Gateway"}
@@ -59,7 +60,7 @@ class HttpProxy:
         self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._listener.bind(("127.0.0.1", 0))
-        self._listener.listen(32)
+        self._listener.listen(LISTEN_QUEUE)
         self.port: int = self._listener.getsockname()[1]
         self._closed = False
         threading.Thread(target=self._accept, daemon=True).start()

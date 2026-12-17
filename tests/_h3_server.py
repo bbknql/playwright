@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from _ports import bind_tcp_and_hold_udp
+from _servers import LISTEN_QUEUE
 
 
 def _certificate(address: str, directory: Path):
@@ -108,6 +109,7 @@ class _TcpServer(socketserver.ThreadingTCPServer):
     # On Windows SO_REUSEADDR is "share the port": with a number the picker drew (tests/_ports.py) it would bind over a listener that is there.
     allow_reuse_address = sys.platform != "win32"
     daemon_threads = True
+    request_queue_size = LISTEN_QUEUE
 
 
 def _tcp_server_on_a_port_udp_binds(address: str):
