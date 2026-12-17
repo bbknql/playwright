@@ -1032,5 +1032,27 @@
   "fix": "oss-invisible/playwright@1c76f3a704df3bf82801c3f8818bccd3d1087e58",
   "pr": "oss-invisible/playwright#0",
   "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_direct_cli4_runs_on_windows_in_a_lab_with_ipv4_only_and_reads_all_it_reads_on_linux",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows no cell was a client on a network with IPv4 only: direct-cli4 was off the system (the key \"home with NAT44\"), so the #651 case (IPv4 only declared, IPv6 on the real network) had no Windows cell; it runs there now, as the same cell as on Linux, in a lab whose adapter holds IPv4 addresses only (Perimeter.lab_home == cli4)",
+  "fix": "oss-invisible/playwright@9efca00bcf8b385a3ddc49e2e2dc2d375b59228e",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_homes.py::test_the_windows_part_with_direct_cli4_is_the_dual_stack_group_and_then_the_group_of_cli4[3]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the matrix ran every cell and every reference in the dual-stack lab, so on Windows direct-cli4 and the retail run of cli4 would have run in a lab that holds IPv6 and the case of a client on IPv4 only would not have been measured; each home now has its own lab (homes_of_part: the dual-stack group first, then cli4), rebuilt only where the home changes",
+  "fix": "oss-invisible/playwright@bf4568c5fe30bb7c82a18eca5c60337961982fbe",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-17"
  }
 ]
