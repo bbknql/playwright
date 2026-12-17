@@ -42,14 +42,14 @@ import time
 import dataclasses
 import types
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
 import pytest
 
 import _dualstack_dns as dns
 import _dualstack_lab as lab
 import _dualstack_services as services
-from _doh_servers import DOH_HOST, DOH_BOOTSTRAP, DOH_PATH, QTYPE_A, QTYPE_AAAA, QTYPE_HTTPS, encode_query
+from _doh_servers import DOH_HOST, FakeDoh, DOH_BOOTSTRAP, DOH_PATH, QTYPE_A, QTYPE_AAAA, QTYPE_HTTPS, encode_query
 from _waits import wait_until
 
 pytestmark = pytest.mark.unit
@@ -597,6 +597,88 @@ def _echo_ask(running: Running, address: str, host: str, path: str) -> Tuple[str
             head, _, body = data.partition(b"\r\n\r\n")
             assert head.startswith(b"HTTP/1.1 200"), "the echo for %s answered %r" % (host, head[:60])
             return body.decode("utf-8"), tls.getsockname()[0]
+
+
+def _nodelay_of_the_server_end(client: socket.socket, ends: Callable[[], List[socket.socket]]) -> Tuple[int, str]:
+    """(the TCP_NODELAY the SERVER end of ``client`` has, the name of that end): the end is found by its peer, the address the client is bound to, among ``ends()`` as the server holds them. The wait is on the
+    condition that the server has taken the connection (``DEAD_MAN`` only bounds a server that never does)."""
+    wanted = tuple(client.getsockname()[:2])
+
+    def found() -> Optional[socket.socket]:
+        for end in ends():
+            try:
+                if tuple(end.getpeername()[:2]) == wanted:
+                    return end
+            except OSError:
+                continue                  # a socket the server closed, or one a TLS socket detached
+        return None
+
+    assert wait_until(lambda: found() is not None, DEAD_MAN, lambda: time.sleep(0.05)), "the server did not take the connection from %s in %.0f s" % (wanted, DEAD_MAN)
+    end = found()
+    assert end is not None
+    return end.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY), "the server end %s of the connection from %s" % (end.getsockname()[:2], wanted)
+
+
+def _held_tls(address: str, port: int, server_name: str, context: ssl.SSLContext) -> socket.socket:
+    """A TLS client connected to ``address``:``port`` whose handshake is done and that sends nothing, so the server keeps the connection open while it is read."""
+    raw = socket.create_connection((address, port), timeout=DEAD_MAN)
+    try:
+        return context.wrap_socket(raw, server_hostname=server_name)
+    except BaseException:
+        raw.close()
+        raise
+
+
+@pytest.mark.parametrize("road", ["lab-service", "its-own-listener"])
+def test_a_connection_the_doh_accepts_has_tcp_nodelay_on_the_socket_that_serves_it(running, road):
+    """The DoH is ours only (retail resolves by the DoH of Mozilla, not by the lab's): its server end must not keep Nagle's algorithm, as the Go and nginx servers it imitates do not (see ``_tcp_nodelay``).
+    The lab's DoH takes the connections its service hands over (``_serve_doh``), a ``FakeDoh`` also those of its own listener; both go through ``serve``."""
+    own = FakeDoh() if road == "its-own-listener" else None
+    server = own if own is not None else running.services.doh
+    assert server is not None
+    if own is not None:
+        context = ssl.create_default_context()
+        context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+        address, port = LOOP4, own.port
+    else:
+        context = _context(running.bundle)
+        address, port = LOOP4, running.ports["doh"]
+
+    def ends() -> List[socket.socket]:
+        with server._lock:
+            return [tls for _via, tls in server._open]
+
+    try:
+        client = _held_tls(address, port, DOH_HOST, context)
+        try:
+            value, what = _nodelay_of_the_server_end(client, ends)
+        finally:
+            client.close()
+    finally:
+        if own is not None:
+            own.close()
+    assert value != 0, "the DoH (%s) serves on %s with TCP_NODELAY %d (0 is Nagle's algorithm on)" % (road, what, value)
+
+
+@pytest.mark.parametrize("address", [LOOP4, LOOP6])
+def test_a_connection_the_echo_accepts_has_tcp_nodelay_on_the_socket_that_serves_it(running, address):
+    """The echo the core asks for its exit is ours only: its server end must not keep Nagle's algorithm (see ``_tcp_nodelay``). The client has done the handshake and sent nothing, so the server holds the connection."""
+    echoes = [part for part in running.services._parts if isinstance(part, services.EchoServer)]
+    assert len(echoes) == 1, "the services run %d echoes" % len(echoes)
+
+    def ends() -> List[socket.socket]:
+        live: List[socket.socket] = []
+        for service in echoes[0]._services:
+            with service._lock:
+                live += list(service._live)
+        return live
+
+    client = _held_tls(address, running.ports["echo"], sorted(services.echo_hosts()[0])[0], _context(running.bundle))
+    try:
+        value, what = _nodelay_of_the_server_end(client, ends)
+    finally:
+        client.close()
+    assert value != 0, "the echo serves on %s with TCP_NODELAY %d (0 is Nagle's algorithm on)" % (what, value)
 
 
 def test_every_host_the_core_asks_is_answered_with_the_address_of_the_asker(running):

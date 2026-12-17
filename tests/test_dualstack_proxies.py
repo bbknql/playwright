@@ -469,6 +469,31 @@ def test_a_first_family_that_cannot_connect_falls_back_to_the_other(env, sites):
     assert records[0]["family"] == 4 and records[0]["outcome"] == px.OK, "the record must say IPv4: %s" % records
 
 
+@pytest.mark.parametrize("kind", [px.HTTP, px.SOCKS5])
+def test_the_relay_of_a_proxy_has_tcp_nodelay_on_the_socket_it_accepted_and_on_the_one_it_opened(env, sites, monkeypatch, kind):
+    """The relay of the lab is traversed by our browser only (retail runs without it), so its two sockets must not keep Nagle's algorithm: Squid, nginx and a Go proxy set TCP_NODELAY on both (see
+    ``_tcp_nodelay``). Read by value, on the sockets the proxy hands to ``relay``: the one it accepted from the client and the one it opened to the site."""
+    seen: List[Tuple[int, int]] = []
+    real = px.relay
+
+    def spy(a: socket.socket, b: socket.socket, stop: socket.socket) -> None:
+        seen.append((a.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY), b.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)))
+        real(a, b, stop)
+
+    monkeypatch.setattr(px, "relay", spy)
+    proxy = env.proxy(kind)
+    if kind == px.HTTP:
+        status, body = http_connect(proxy, "%s:%d" % (LOOP4, sites.tcp_port))
+        worked = (status, body) == (200, "4")
+    else:
+        code, body = socks5_get(proxy, 1, LOOP4, sites.tcp_port)
+        worked = (code, body) == (0, "4")
+    assert worked and len(seen) == 1, "the tunnel through the %s proxy did not carry the request through one relay: %d relays, body %r" % (kind, len(seen), body)
+    accepted, opened = seen[0]
+    kept = ["the socket it %s with TCP_NODELAY %d" % (what, value) for what, value in (("ACCEPTED from the client", accepted), ("OPENED to the site", opened)) if value == 0]
+    assert not kept, "the %s proxy relays on %s (0 is Nagle's algorithm on)" % (kind, " and on ".join(kept))
+
+
 @pytest.mark.parametrize("atyp, host", [(1, LOOP4), (3, DUAL), (4, LOOP6)])
 def test_the_atyp_of_a_socks5_request_is_recorded_as_the_client_sent_it(env, sites, atyp, host):
     proxy = env.proxy(px.SOCKS5)

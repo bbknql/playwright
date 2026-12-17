@@ -81,6 +81,7 @@ from _doh_servers import CONNECTIVITY_ADDRESS_NAME, CONNECTIVITY_CHECK_NAME, DOH
 from _dualstack_echo import family_of  # noqa: E402
 from _h3_server import _QuicFirst  # noqa: E402
 from _ports import candidates, who_holds  # noqa: E402
+from _tcp_nodelay import no_delay  # noqa: E402
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the plan
 
@@ -1210,6 +1211,7 @@ class EchoServer:
 
     def _serve(self, connection: socket.socket, peer: Tuple[Any, ...], track: Track, _token: Any) -> None:
         source = _unmapped(peer[0])
+        no_delay(connection)      # the echo of the exit is ours only: retail does not traverse it (see _tcp_nodelay)
         tls = self._tls.wrap_socket(connection, server_side=True, do_handshake_on_connect=False)
         track(tls)
         try:

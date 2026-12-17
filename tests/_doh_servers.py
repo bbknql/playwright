@@ -43,6 +43,7 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Set, Tuple
 from urllib.parse import parse_qs, urlsplit
 
 from _socks_servers import EXIT, Gateway, WEB_NAME, WHOAMI4, WHOAMI6, _REQUEST
+from _tcp_nodelay import no_delay
 
 try:  # the HTTP/2 side needs it; a test that wants h2 says pytest.importorskip("h2")
     import h2.config
@@ -367,6 +368,7 @@ class FakeDoh:
         :attr:`question_connections`). Blocks until it ends, and closes ``sock``."""
         self._local.connection = connection
         try:
+            no_delay(sock)      # a DoH server answers small records back to back: no Nagle stall (see _tcp_nodelay)
             sock.settimeout(60)
             tls = self._context.wrap_socket(sock, server_side=True)
         except (ssl.SSLError, OSError) as exc:

@@ -69,6 +69,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _dualstack_dns as dns  # noqa: E402
 import _dualstack_lab as lab  # noqa: E402
+from _tcp_nodelay import no_delay  # noqa: E402
 
 try:      # HTTP/2 needs the h2 package, a development dependency of the wrapper: a proxy without ``h2`` does not need it
     import h2.config as h2_config
@@ -771,6 +772,7 @@ class Proxy:
         self._track(conn)
         current = conn
         try:
+            no_delay(conn)      # every connection the relay accepts, as Squid, nginx and a Go proxy do (see _tcp_nodelay)
             conn.settimeout(HANDSHAKE_SECONDS)
             if self.config.kind == HTTPS:
                 assert self._context is not None
@@ -828,6 +830,7 @@ class Proxy:
         for family, text in candidates:
             sock = socket.socket(socket.AF_INET6 if family == 6 else socket.AF_INET, socket.SOCK_STREAM)
             try:
+                no_delay(sock)      # every socket the relay opens, before the connect
                 sock.settimeout(CONNECT_SECONDS)
                 sock.connect((text, port))
                 sock.settimeout(None)
