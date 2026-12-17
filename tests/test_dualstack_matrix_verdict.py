@@ -36,6 +36,7 @@ import _dualstack_matrix as m
 import _dualstack_proxies as proxies
 import _dualstack_proxydns as proxydns
 import _dualstack_services as services
+from _doh_servers import DOH_HOST
 from _engine_tag import engine_number_of_tag
 
 pytestmark = pytest.mark.unit
@@ -665,7 +666,7 @@ def test_the_exit_of_a_context_with_one_family_is_known_when_its_visit_failed():
     assert m.check_context_zone({"timezone": "Asia/Seoul", "family": None}, zones.get, road) is None
     assert m.check_context_zone({"timezone": m.UNMEASURED, "family": None}, zones.get, road).unmeasured
     cell = m.cell_by_id("context-c")
-    result = m.judge_cell(cell, run(record(), extra=failed), {}, fake_ports(), zones.get)
+    result = m.judge_cell(cell, run(record(), extra=failed, trap_log=[]), {}, fake_ports(), zones.get)
     assert [d.signature for d in result.differences] == ["zone.context ours=America/Sao_Paulo expected=Asia/Seoul"]
 
 
@@ -1043,9 +1044,9 @@ def test_the_context_c_reads_the_session_of_the_context_from_the_record_of_its_e
     cell = m.cell_by_id("context-c")
     assert cell.executor == m.EXECUTOR_CONTEXT and cell.references == ()
     zone_of = {m.proxy_exit_address(6): "Asia/Seoul"}.get
-    bad = m.judge_cell(cell, run(record(), extra={"timezone": "America/Sao_Paulo", "family": 6}), {}, fake_ports(), zone_of)
+    bad = m.judge_cell(cell, run(record(), extra={"timezone": "America/Sao_Paulo", "family": 6}, trap_log=[]), {}, fake_ports(), zone_of)
     assert [d.signature for d in bad.differences] == ["zone.context ours=America/Sao_Paulo expected=Asia/Seoul"]
-    assert m.judge_cell(cell, run(record(), extra={"timezone": "Asia/Seoul", "family": 6}), {}, fake_ports(), zone_of).differences == []
+    assert m.judge_cell(cell, run(record(), extra={"timezone": "Asia/Seoul", "family": 6}, trap_log=[]), {}, fake_ports(), zone_of).differences == []
 
 
 def test_a_socks5_cell_judges_the_atyp_and_the_doh_beside_its_columns():
@@ -1061,6 +1062,34 @@ def test_a_socks5_cell_judges_the_atyp_and_the_doh_beside_its_columns():
     assert sorted(d.column for d in today) == ["declaration.v6", "doh.types"], "A only at the DoH is a difference whatever the declaration: retail asks A and AAAA"
     both = m.judge_cell(cell, run(rec, declared(0), proxy_log=connect, echo_log=echo, doh_log=doh), refs, fake_ports(), lambda a: None).differences
     assert [d.column for d in both] == ["declaration.v6"], "A and AAAA at the DoH with v6=0: only the declaration differs"
+
+
+def test_the_name_of_the_doh_never_reaches_the_resolver_of_the_machine_of_an_exit_with_only_ipv6():
+    """With no IPv4 at the exit the session's DoH is reached by its NAME, which the browser sends to the exit (SOCKS5 DOMAINNAME, the CONNECT of an HTTP or an HTTPS proxy): the resolver of the machine of the
+    browser, the trap of the lab that records every question, is never asked it. The check reads the trap of the run, in the cells of the proxies whose exit has only IPv6 and in the context cell of such an exit."""
+    host = DOH_HOST
+    asked = [{"name": host, "type": "A", "family": 4}, {"name": host, "type": "AAAA", "family": 4}]
+    others = [{"name": "dual.test", "type": "A"}, {"name": "example.org", "type": "A", lab.TRAP_CONNECTIVITY_FIELD: True}]
+    assert m.check_doh_home([]) is None and m.check_doh_home(others) is None, "no question, or questions for other names, is no leak of the name of the DoH"
+    assert m.check_doh_home(asked + others).signature == "doh.home ours=2 expected=0", "each question for the name counts, whatever its type"
+    assert m.check_doh_home([{"name": host, "type": "A", lab.TRAP_CONNECTIVITY_FIELD: True}]) is None, "an answer to the connectivity service is not a leak (the field marks the names the trap answers)"
+    unmeasured = m.check_doh_home(None)
+    assert unmeasured.unmeasured and unmeasured.signature == "doh.home ours=%s expected=0" % m.UNMEASURED, "a resolver that was not read is not an agreement"
+    carrying = sorted(c.id for c in m.cells_catalogue() if m.DOH_HOME_CHECK in c.checks)
+    assert carrying == ["context-c", "proxy-http-v6", "proxy-https-v6", "proxy-socks5-both-v6", "proxy-socks5-none-v6", "proxy-socks5-v4-v6"], carrying
+    assert not [c for c in carrying if m.perimeter(m.cell_by_id(c), "windows").runs], "the trap is the resolver of the Linux lab: a cell that has the check does not run where there is none"
+    for cell_id in carrying:
+        cell = m.cell_by_id(cell_id)
+        assert cell.net == "clipx" and (cell_id == "context-c" or cell.road.policy == proxies.V6), "the check is of the exits with no IPv4 only: %s" % cell_id
+    cell = m.cell_by_id("proxy-http-v6")
+    refs = refs_for(cell, standard_record())
+
+    def read(trap: Optional[List[Dict[str, Any]]]) -> List[str]:
+        return [d.signature for d in m.judge_cell(cell, run(record(), declared(1), trap_log=trap), refs, fake_ports(), lambda a: None).differences if d.column == "doh.home"]
+
+    assert read([]) == [] and read(others) == []
+    assert read(asked) == ["doh.home ours=2 expected=0"], "the cell is red when the name of the DoH reached the resolver of the machine"
+    assert read(None) == ["doh.home ours=%s expected=0" % m.UNMEASURED]
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the controls

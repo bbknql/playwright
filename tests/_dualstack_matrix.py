@@ -18,7 +18,7 @@ today, only the outcome and the family: Firefox 159 without TRR and without Happ
 nsHttpTransaction.cpp:3816 ``if (mActivated)`` discards a record that arrives later; its protocol is the reading ``protocol.<dest>``, reported on both sides and never judged), ``https_rr.<dest>`` (``yes``: an HTTPS question for the name; ``no``: the name is in the log with A or AAAA and no HTTPS; not measured, never an agreement: the name is nowhere in the log although the first visit is ok; read from the lab's DNS where the browser resolves (ours direct, and every retail run), from the DoH of the core
 of ours behind any proxy (http, https, socks: Juggler sets ALWAYS_TUNNEL_VIA_PROXY on the http and https proxy of the session, the browser resolves every name by the DoH of the core and the CONNECT names the address, ``network/doh/FEATURE.md`` of the series), against the reference of the families; ``n/a`` on both sides where either first visit failed; judged behind an HTTP or an HTTPS proxy too: the channel asks no record for a CONNECT in the engines before the 75 (nsHttpChannel.cpp:8334-8344, ``httpsRRAllowed`` needs ``!UsingConnect()``), declared there with ``until_engine``, and the engine 75 asks it inside the tunnel as retail does without a proxy), ``h3.<dest>`` (the family QUIC arrived by, or none), and, for the cell of the question of HTTP/3 by the families (``Cell.sync``), reported and never judged: ``won.<dest>`` and ``sync.<dest>`` (the family that won the first visit, a race between the families), ``attempt.first.<dest>`` and ``attempt.families.<dest>`` (the family of the first connection attempt that reached the site for the name and the families attempted, read from the order of the server's record; see ``ATTEMPT_FIRST``), ``webrtc.host``
 and ``webrtc.reflexive`` (candidate tokens ``type/protocol/family/role``; the role is what a page can tell: ``mdns``, ``private``, ``public``), ``webrtc.relation.host`` (the host address against the public address
-of each family, read against the reference of the families) and ``webrtc.relation.srflx`` (whether a server-reflexive candidate exists, read against the reference of the UDP), and the checks beside them: ``declaration.v6``, ``atyp.family``, ``doh.types`` (each name of the page that has an A record asked for A and AAAA, ``RESOLVED_TYPES``, whatever the exit),
+of each family, read against the reference of the families) and ``webrtc.relation.srflx`` (whether a server-reflexive candidate exists, read against the reference of the UDP), and the checks beside them: ``declaration.v6``, ``atyp.family``, ``doh.types`` (each name of the page that has an A record asked for A and AAAA, ``RESOLVED_TYPES``, whatever the exit), ``doh.home`` (where the exit has no IPv4, the resolver of the machine of the browser is never asked the name of the DoH: the trap of the lab, Linux),
 ``zone.timezone``, ``order.atyp``, ``leak.site`` (a direct IPv6 connection of the home), ``zone.context``, ``connect.target`` (the preconnect cell: the target of the CONNECT is an address, not a name), ``h2.authority.<dest>`` (the diagnosis: the raw ``:authority`` is ``[address]:port`` for the IPv6 literal and for a name that resolves only to IPv6). An outcome is a class (``ok`` with its family, or ``error``: Firefox's own error page codes differ between a refused proxy and a missing
 address, a page cannot tell and neither does this). A value that was not measured is a failure, never an agreement.
 
@@ -53,7 +53,7 @@ import _dualstack_lab as lab
 import _dualstack_names as lab_names
 import _dualstack_proxies as proxies
 import _dualstack_services as services
-from _doh_servers import DOH_PROVIDER_PREFS
+from _doh_servers import DOH_HOST, DOH_PROVIDER_PREFS
 from _engine_tag import engine_number_of_tag
 from invisible_core import seal as core_seal
 from _waits import wait_until
@@ -279,6 +279,9 @@ class RunData:
     #: The records of the lab's STUN written during the run (``service`` ``stun``: ``via``, ``port``, ``mapped``). Shown in the report (``stun_sources``), never compared.
     stun_log: List[Dict[str, Any]] = field(default_factory=list)
     proxy_log: List[Dict[str, Any]] = field(default_factory=list)
+    #: The questions the resolver of the browser's own machine (the trap of the lab: ``_dualstack_trap``) received during the run, the answers to the connectivity service of Firefox included (``lab.trap_queries`` tells them
+    #: apart). None where the lab has no such resolver (Windows has one resolver, the lab's DNS): a check that reads it then has not measured.
+    trap_log: Optional[List[Dict[str, Any]]] = None
     extra: Dict[str, Any] = field(default_factory=dict)
     #: The files of the Firefox log the run was observed by (``he_control``): None for a run that was not observed (nothing is judged), an empty list for one that was and left none.
     mozlog: Optional[List[Path]] = None
@@ -451,6 +454,8 @@ def _proxy_cells() -> List[Cell]:
                                 checks=("refusal",), refusal=True))
                 continue
             checks = ["declaration"] + (["atyp", "doh"] if kind == proxies.SOCKS5 else ["doh"] if kind == proxies.SOCKS4 else [])
+            if policy == proxies.V6:      # an exit with no IPv4: the name of the DoH goes to the exit, never to the resolver of the machine of the browser
+                checks.append(DOH_HOME_CHECK)
             out.append(Cell("proxy-" + r.name, "proxy", "clipx", road=r, ref_family=family, ref_udp=udp_ref, prefs=_ours_proxy_prefs(), expect_v6=road_expects_v6(r, family),
                             checks=tuple(checks)))
     return out
@@ -465,7 +470,7 @@ def _extra_cells() -> List[Cell]:
         Cell("context-b", "context", "clipx", road=LAUNCH_ROAD, workload="contexts", prefs=_ours_proxy_prefs(), ref_family=cli46_dual, expect_v6=False,
              contexts=(Context("dual", CONTEXT_ROAD_DUAL, ("dual",)),), checks=("declaration",)),
         Cell("context-c", "context", "clipx", road=LAUNCH_ROAD, workload="contexts", prefs=_ours_proxy_prefs(), contexts=(Context("own", CONTEXT_ROAD_V6, ("dual",)),),
-             checks=("context-zone",), executor=EXECUTOR_CONTEXT, windows_key="browser with a proxy and no direct road"),
+             checks=("context-zone", DOH_HOME_CHECK), executor=EXECUTOR_CONTEXT, windows_key="browser with a proxy and no direct road"),
         #: ``launch_server`` serves no persistent profile, so ours-remote cannot come back from a model and stays on a NEW profile; the pair is coherent (new with new): its retail reference is retail on a new profile started
         #: with ``-first-startup``, which holds the first window until the first Nimbus update ends (``FirstStartup.sys.mjs``, ``BrowserContentHandler.sys.mjs`` 706-712), and is no run of ``direct-cli46``'s reference.
         Cell("remote-cli46", "remote", "cli46", side="ours-remote", ref_family=Reference("cli46", "standard", first_startup=True), expect_v6=True, checks=("declaration", "zone", "model")),
@@ -1542,6 +1547,20 @@ def check_doh(doh_log: Sequence[Dict[str, Any]]) -> Optional[Difference]:
     return Difference("doh.types", "doh.types ours=%s expected=%s" % ("|".join(wrong) or "none", RESOLVED_TYPES))
 
 
+#: The check of the name of the DoH of a session whose exit has no IPv4: the browser sends the NAME to the exit (the proxy resolves it with the DNS of the exit) and never asks the resolver of its own machine for it.
+DOH_HOME_CHECK = "doh-home"
+
+
+def check_doh_home(trap_log: Optional[Sequence[Dict[str, Any]]], name: str = DOH_HOST) -> Optional[Difference]:
+    """The resolver of the machine of the browser (the trap of the lab, which records every question and refuses it) was never asked the name of the DoH of the session: where the exit has no IPv4 the literal of the
+    bootstrap is out of reach, the name goes to the exit (SOCKS5 DOMAINNAME, SOCKS4a, the name of the CONNECT behind an HTTP or an HTTPS proxy) and the proxy resolves it with the DNS of the exit. ``ours`` is the number of
+    questions for that name, whatever their type; the answers to Firefox's own connectivity service are not counted (they are other names). A log that was not read (None) is not an agreement: not measured."""
+    if trap_log is None:
+        return _unmeasured("doh.home", "0")
+    asked = [r for r in lab.trap_queries(trap_log)[0] if r.get("name") == name]
+    return None if not asked else Difference("doh.home", "doh.home ours=%d expected=0" % len(asked))
+
+
 def reference_resolution_problems(cell: "Cell", retail: Optional["RunData"]) -> List[str]:
     """On Windows the retail run of a cell whose browser resolves the names itself (a SOCKS road) must ask the address types of ``RESOLVED_TYPES`` too, for the names the cell judges (``doh.types``,
     ``preconnect.dns``): a retail that asks for A only says nothing of ours, so the control is broken. Nothing is read from the retail of Linux: its glibc resolver asks for the types by another rule."""
@@ -2232,6 +2251,8 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             found = [check_declaration(cell.expect_v6, ours.declared)]
         elif check == "atyp":
             found = [check_atyp(ours.proxy_log, ports.site, ours.echo_log)]
+        elif check == DOH_HOME_CHECK:
+            found = [check_doh_home(ours.trap_log)]
         elif check == "doh":
             found = [check_doh(ours.doh_log)]
             result.reference_problems += reference_resolution_problems(cell, family_run)
