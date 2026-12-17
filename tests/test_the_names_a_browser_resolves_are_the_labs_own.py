@@ -232,3 +232,76 @@ def test_the_column_of_the_matrix_lists_the_names_when_it_is_on(monkeypatch: pyt
     unseen = matrix.RunData(record={}, declared=None, site_log=[], echo_log=[], mozlog=None)
     problems = matrix.names_control_problems({"retail-x": seen, "ours-y": unseen}, lab_names_answered())
     assert len(problems) == 1 and problems[0].startswith("names.control retail-x: ") and "firefox.settings.services.mozilla.com" in problems[0], problems
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- a launch the core refuses is an outcome of its cell, not a run with no log
+
+#: The cell whose expected outcome is the refusal of the core, and any cell that is not.
+REFUSING = "ours-direct-cli6"
+OTHER = "ours-direct-cli46"
+ECHOES_FAILED = "the IPv4 echoes asked of this exit failed (3):\n  https://api.ipify.org             0.00s  connect_failed: could not open a connection"
+
+
+def _record(error: Optional[Dict[str, str]] = None, **fields: Any) -> Dict[str, Any]:
+    launch: Dict[str, Any] = {"ok": True, "error": None} if error is None else {"ok": False, "error": error}
+    return {"side": "ours", "case": "x", "launch": launch, "visits": [], "session": None, "webrtc": None, "errors": [], **fields}
+
+
+def _core_refusal(**changes: str) -> Dict[str, str]:
+    error = {"class": lab_names.CORE_REFUSAL_CLASS, "message": lab_names.core_refusal_sentence() + "\n" + ECHOES_FAILED}
+    error.update(changes)
+    return error
+
+
+def _judge(run_id: str, record: Dict[str, Any], files: Optional[List[Path]]) -> List[str]:
+    return matrix.names_control_problems({run_id: matrix.RunData(record=record, mozlog=files)}, lab_names_answered() + MOZILLA)
+
+
+def test_the_cell_that_declares_the_refusal_of_the_core_is_the_direct_cell_on_an_exit_with_no_ipv4() -> None:
+    assert matrix.core_refused_runs() == [REFUSING]
+    sentence = lab_names.core_refusal_sentence()
+    assert sentence.startswith("an IPv6-only host without a proxy is not supported") and "\n" not in sentence
+
+
+def test_the_refusal_of_the_core_declared_by_its_cell_and_no_firefox_is_not_a_problem() -> None:
+    assert _judge(REFUSING, _record(_core_refusal()), []) == []
+    assert _judge(REFUSING, _record(_core_refusal()), None) == [], "a log that was not carried to the verdict is judged by the record alone"
+
+
+def test_the_same_refusal_in_a_cell_that_does_not_declare_it_is_red_and_names_the_cell() -> None:
+    for files in ([], None):      # observed with no file, or not observed at all: the refusal is red either way
+        problems = _judge(OTHER, _record(_core_refusal()), files)
+        assert len(problems) == 1 and problems[0].startswith("names.control %s: " % OTHER) and "does not declare that refusal" in problems[0], problems
+
+
+def test_a_run_that_started_and_left_no_log_file_is_red_in_the_cell_that_declares_the_refusal_and_in_any_other() -> None:
+    declared = _judge(REFUSING, _record(), [])
+    assert len(declared) == 1 and "disappeared" in declared[0] and "launch succeeded" in declared[0] and "no file" in declared[0], declared
+    other = _judge(OTHER, _record(), [])
+    assert len(other) == 1 and "no file" in other[0], other
+
+
+def test_another_error_in_the_cell_that_declares_the_refusal_is_red() -> None:
+    other_class = _judge(REFUSING, _record(_core_refusal(**{"class": "RuntimeError"})), [])
+    assert len(other_class) == 1 and "disappeared" in other_class[0] and "RuntimeError" in other_class[0], other_class
+    other_text = _judge(REFUSING, _record(_core_refusal(message="the geo database is missing\n" + ECHOES_FAILED)), [])
+    assert len(other_text) == 1 and "disappeared" in other_text[0] and "the geo database is missing" in other_text[0], other_text
+    no_sentence = _judge(REFUSING, _record(_core_refusal(message=lab_names.core_refusal_sentence().replace("Use a proxy, or ", "") + "\n" + ECHOES_FAILED)), [])
+    assert len(no_sentence) == 1 and "disappeared" in no_sentence[0], "the sentence is the core's, word for word: %r" % no_sentence
+
+
+def test_the_refusal_that_is_missing_because_firefox_started_with_its_logs_is_red(tmp_path: Path) -> None:
+    started = _judge(REFUSING, _record(visits=[{"dest": "dual", "outcome": "ok"}], session={"v4": "x"}), [LOG])
+    assert len(started) == 1 and "disappeared" in started[0] and "launch succeeded" in started[0], started
+    born = _judge(REFUSING, _record(_core_refusal()), [LOG])
+    assert len(born) == 1 and "born anyway" in born[0], "a refusal with a Firefox log is not a refusal before any engine: %r" % born
+
+
+def test_a_refusal_with_a_visit_or_a_session_is_not_a_launch_that_ended_before_the_engine() -> None:
+    assert _judge(REFUSING, _record(_core_refusal(), visits=[{"dest": "dual", "outcome": "ok"}]), [])
+    assert _judge(REFUSING, _record(_core_refusal(), session={"v4": "x"}), [])
+
+
+def test_an_empty_log_stays_red_in_every_other_run() -> None:
+    problems = _judge(OTHER, _record(_core_refusal(**{"class": "RuntimeError"})), [])
+    assert len(problems) == 1 and "no file" in problems[0], problems

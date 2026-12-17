@@ -2018,16 +2018,31 @@ def names_asked_outside_the_zone(asked: Iterable[str], zone: Iterable[str]) -> L
     return lab_names.outside_the_zone(asked, zone)
 
 
+def core_refused_runs() -> List[str]:
+    """The names of the runs whose cell DECLARES that the core refuses the launch (``ours-<cell id>`` as ``run_name`` writes it): the direct cells whose expected outcome is ``refusal`` (``direct-cli6``, a launch on an
+    exit that has IPv6 and no IPv4). It is a declared difference from retail, which starts on that network (the retail run of the same cell, ``retail-cli6_standard``, is the control that IPv6 works there: ``control_problems``,
+    ``tcp.lit6`` and ``tcp.dual`` must be ``ok/6`` on ``cli6``): the core refuses it by decision page-15 of the core, ``docs/decisions/page-15-the-network-of-the-machine-is-declared-by-the-core.md`` (the machine a
+    session declares always has an IPv4 adapter; commits d4b0422, 61bc6c4 and 3175254 of the core). The run is judged against that outcome by ``_dualstack_names.declared_refusal_control``: it has no Firefox log and is not a run observed by the names column."""
+    return [run_name("ours-" + cell.id) for cell in cells_catalogue() if cell.refusal and cell.road is None]
+
+
 def names_control_problems(runs: Dict[str, RunData], known: Iterable[str], diagnostic: Optional[Dict[str, bool]] = None) -> List[str]:
     """``names.control`` for each run in ``runs`` (a run id to its ``RunData``): the names its Firefox log shows resolved that the lab never answered (``_dualstack_names.control``). ``known`` is every name the
     lab answered during the whole session: its DNS log, its trap's log and its zone (a cache of the DNS client of Windows keeps a name from reaching the lab's DNS a second time). A run that was not observed
     (``RunData.mozlog`` None) is not judged, except a run of ``diagnostic`` (a run id to whether its log must hold the lines of ``nsHostResolver``: ``_dualstack_mozlog.required_logs``, only in a diagnostic run): it must
-    have a log, and one that was to log the resolver and has no line of it is red as well. Never a known difference: a name that leaves the lab is a lab that is not closed. Empty while ``NAMES_CONTROL_ON`` is off."""
+    have a log, and one that was to log the resolver and has no line of it is red as well. A run of a cell that declares the refusal of the core (``core_refused_runs``) is judged by that refusal and has no log to read; the same refusal anywhere else is red. Never a known difference: a name that leaves the lab is a lab that is not closed. Empty while ``NAMES_CONTROL_ON`` is off."""
     if not NAMES_CONTROL_ON:
         return []
     names = sorted(set(known))
     required = diagnostic or {}
-    found = ["names.control %s" % problem for run_id, run in sorted(runs.items()) for problem in lab_names.control(run_id, run.mozlog, names)]
+    refused = set(core_refused_runs())
+    found: List[str] = []
+    for run_id, run in sorted(runs.items()):
+        if run_id in refused:      # the cell declares the refusal of the core: no browser is born, so there is no log to read; the refusal is the outcome judged
+            found += ["names.control %s" % problem for problem in lab_names.declared_refusal_control(run_id, run.record, run.mozlog)]
+            continue
+        undeclared = lab_names.undeclared_refusal_control(run_id, run.record)      # the same refusal in a cell that does not declare it
+        found += ["names.control %s" % problem for problem in (undeclared or lab_names.control(run_id, run.mozlog, names))]
     for run_id in sorted(required):
         log = runs[run_id].mozlog if run_id in runs else []      # a run this part did not make is not required
         if log is None or required[run_id]:
