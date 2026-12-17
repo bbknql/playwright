@@ -7,9 +7,14 @@ be HIGH and the server not. What is held, on the real road (``ServerProcess.star
 
 * the process that runs the code of a server (the one that holds its listening socket, whatever the launchers above it) is HIGH on Windows (``psutil.HIGH_PRIORITY_CLASS``, never REALTIME), and on Linux it has the
   niceness of the test (the lab declares nothing there: a negative nice needs root);
-* a process that a server starts after it said READY, with a plain ``Popen``, is NORMAL on Windows (a child created without a priority flag does not inherit the class of its parent) and has the niceness of the test on Linux;
-* a process started as the matrix starts the runner of its cells and the browser (a plain ``Popen`` from the process of the test) is NORMAL on Windows and has the niceness of the test on Linux, and so is the test:
-  the browser keeps the priority, the affinity (``navigator.hardwareConcurrency``) and the environment of a user's;
+* a process that a server starts after it said READY, with a plain ``Popen``, has the class of a plain child of its creator (``_expected_of_a_plain_process``): with no priority-class flag, CreateProcess gives the child
+  NORMAL, unless the creating process is IDLE or BELOW_NORMAL, in which case the child gets the creator's class (Microsoft documentation of CreateProcess, ``dwCreationFlags``); on Linux fork and exec keep the niceness.
+  A server is HIGH, so its plain child is NORMAL;
+* a process started as the matrix starts the runner of its cells and the browser (a plain ``Popen`` from the process of the test) has the class of a plain child of the test by the same formula, and is never HIGH:
+  the browser keeps the priority, the affinity (``navigator.hardwareConcurrency``) and the environment of a user's, whatever class the runner of the tests gives the test (the GitHub-hosted Windows runner runs it at
+  BELOW_NORMAL);
+* measured cases of the formula: a creator that sets its own class (IDLE, BELOW_NORMAL, NORMAL, ABOVE_NORMAL, HIGH on Windows; one step below the test on Linux) starts a plain child, and the child has the class that
+  the formula gives for that creator;
 * a server says READY only through ``lab.say_ready``: no ``print`` or ``write`` of ``READY_LINE`` is left in ``tests/`` or ``scripts/`` outside that function, so a server added later cannot be born NORMAL by forgetting it.
 """
 from __future__ import annotations
@@ -61,9 +66,16 @@ def _own() -> int:
     return psutil.Process().nice()
 
 
-def _expected_of_a_plain_process() -> int:
-    """What a process that is not raised has: NORMAL on Windows, the niceness of the test on Linux."""
-    return psutil.NORMAL_PRIORITY_CLASS if WINDOWS else _own()
+def _expected_of_a_plain_process(creator: int) -> int:
+    """The class of a child that its creator starts with a plain ``Popen`` (no priority-class flag), given the class ``creator`` of the creating process.
+
+    On Windows, when no priority-class flag is given, CreateProcess gives the child NORMAL, except when the creating process is IDLE or BELOW_NORMAL: then the child gets the class of its creator (Microsoft
+    documentation of CreateProcess, the ``dwCreationFlags`` parameter). A creator at ABOVE_NORMAL or HIGH therefore has a NORMAL child. On Linux fork and exec keep the niceness, so the child has ``creator``."""
+    if not WINDOWS:
+        return creator
+    if creator in (psutil.IDLE_PRIORITY_CLASS, psutil.BELOW_NORMAL_PRIORITY_CLASS):
+        return creator
+    return psutil.NORMAL_PRIORITY_CLASS
 
 
 def _tree(pid: int) -> List[psutil.Process]:
@@ -126,25 +138,74 @@ def test_a_process_that_a_server_of_the_lab_starts_after_it_said_ready_is_normal
         if WINDOWS:
             raised = psutil.Process(runner).nice()
             assert raised == psutil.HIGH_PRIORITY_CLASS, "precondition: the server of the test (pid %d) has the priority %s after it said READY, not HIGH, so a process it starts says nothing about inheritance" % (runner, _name(raised))
-        seen, wanted = psutil.Process(child).nice(), _expected_of_a_plain_process()
-        assert seen == wanted, "a process that a server starts with a plain Popen has the priority %s, a child created without a priority flag must have %s" % (_name(seen), _name(wanted))
+        creator = psutil.Process(runner).nice()
+        seen, wanted = psutil.Process(child).nice(), _expected_of_a_plain_process(creator)
+        assert seen == wanted, "a process that a server (pid %d, at %s) starts with a plain Popen has the priority %s, the child of a plain Popen of that creator must have %s" % (runner, _name(creator), _name(seen), _name(wanted))
     finally:
         server.stop()
         if child is not None:
             lab.kill_tree(child)
 
 
-def test_a_process_the_matrix_starts_like_its_runner_and_its_browser_is_normal_on_windows_and_as_the_test_on_linux():
-    own, wanted = _own(), _expected_of_a_plain_process()
-    if WINDOWS:
-        assert own == psutil.NORMAL_PRIORITY_CLASS, "precondition: the process of the test itself has the priority %s, not NORMAL, so the run is not one of a user's session and a plain Popen of it says nothing" % _name(own)
+def test_a_process_the_matrix_starts_like_its_runner_and_its_browser_has_the_class_of_a_plain_child_of_the_test_and_is_never_high():
+    own = _own()
+    wanted = _expected_of_a_plain_process(own)
     process = subprocess.Popen([sys.executable, "-c", SLEEPER], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         seen = psutil.Process(process.pid).nice()
-        assert seen == wanted, "a process started as the matrix starts its runner and its browser (a plain Popen from the test) has the priority %s, wanted %s" % (_name(seen), _name(wanted))
+        assert seen == wanted, "a process started as the matrix starts its runner and its browser (a plain Popen from the test, which runs at %s) has the priority %s, wanted %s" % (_name(own), _name(seen), _name(wanted))
+        if WINDOWS:
+            assert seen != psutil.HIGH_PRIORITY_CLASS, "a process started as the matrix starts its runner and its browser has the priority %s: the browser must never be raised above a user's" % _name(seen)
     finally:
         lab.kill_tree(process.pid)
         process.wait(DEAD_MAN)
+
+
+#: The creator of the measured cases, run with ``-c`` (argv: the file for its own pid, the file for the pid of its child, the class it takes). It sets its own class, starts a child with a plain ``Popen``, writes both
+#: pids, prints ``STARTED`` (never the READY line of the lab) and waits until its standard input ends.
+CREATOR = (
+    "import os, subprocess, sys\n"
+    "import psutil\n"
+    "psutil.Process().nice(int(sys.argv[3]))\n"
+    "child = subprocess.Popen([sys.executable, '-c', %r])\n"
+    "open(sys.argv[1], 'w').write(str(os.getpid()))\n"
+    "open(sys.argv[2], 'w').write(str(child.pid))\n"
+    "print('STARTED', flush=True)\n"
+    "sys.stdin.read()\n" % SLEEPER
+)
+if WINDOWS:
+    CREATOR_CLASSES = [
+        pytest.param(getattr(psutil, name + "_PRIORITY_CLASS"), id=name)
+        for name in ("IDLE", "BELOW_NORMAL", "NORMAL", "ABOVE_NORMAL", "HIGH")
+    ]
+else:
+    CREATOR_CLASSES = [pytest.param(min(_own() + 1, 19), id="nice+1")]
+
+
+@pytest.mark.parametrize("asked", CREATOR_CLASSES)
+def test_a_plain_child_of_a_creator_has_the_class_that_the_formula_gives_for_the_class_of_its_creator(tmp_path, asked):
+    pid_file, child_file = tmp_path / "creator.pid", tmp_path / "child.pid"
+    creator = subprocess.Popen(
+        [sys.executable, "-c", CREATOR, str(pid_file), str(child_file), str(asked)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    )
+    child = None
+    try:
+        assert lab.wait_for_line(creator, "STARTED", DEAD_MAN), "the creator (class asked: %s) did not say STARTED within %.0f s" % (_name(asked), DEAD_MAN)
+        runner, child = int(pid_file.read_text()), int(child_file.read_text())
+        creator_class = psutil.Process(runner).nice()
+        assert creator_class == asked, "precondition: the creator (pid %d) asked for the class %s and has %s, so its child says nothing about the formula" % (runner, _name(asked), _name(creator_class))
+        seen, wanted = psutil.Process(child).nice(), _expected_of_a_plain_process(creator_class)
+        assert seen == wanted, "the plain child (pid %d) of a creator at %s has the priority %s, the formula gives %s" % (child, _name(creator_class), _name(seen), _name(wanted))
+    finally:
+        if creator.stdin is not None:
+            creator.stdin.close()
+        lab.kill_tree(creator.pid)
+        if child is not None:
+            lab.kill_tree(child)
+        creator.wait(DEAD_MAN)
+        if creator.stdout is not None:
+            creator.stdout.close()
 
 
 class _ReadyPrints(ast.NodeVisitor):
