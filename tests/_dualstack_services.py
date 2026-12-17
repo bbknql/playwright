@@ -22,8 +22,8 @@ exit of the core.
 * THE TWO PLAIN SITES (:class:`PlainSiteServer`): plain HTTP/1.1 at the addresses of the site, each at a port of its own. ``"plain"`` in the ports is the origin ``pre.test`` has over ``http``; ``"plain-page"`` is where the page
   that names it is served: its ``GET /preconnect-plain`` answers the page whose preconnect link names ``http://pre.test:<plain port>`` (a page of ``http``, because a page of ``https`` may not ask ``http`` for anything). Both answer
   ``GET /family`` like the site and record, in the same log, ``accept`` and ``request`` with ``service`` ``plain`` or ``plain-page``.
-* THE DoH (:class:`LabDoh`): RFC 8484 over h2 (POST and GET) with a certificate for the name of the provider the tests declare (``_doh_servers.DOH_PROVIDER_PREFS``) and its address of
-  bootstrap; it answers from the zone of the lab (A, AAAA, HTTPS) and records the name, the type and the family of the client of each query.
+* THE DoH (:class:`LabDoh`): RFC 8484 over h2 (POST and GET) with a certificate for the name of the provider the tests declare (``_doh_servers.DOH_PROVIDER_PREFS``) and its addresses
+  (the address of bootstrap, IPv4, and ``DOH6``, IPv6: one service at both, the same leaf); it answers from the zone of the lab (A, AAAA, HTTPS) and records the name, the type and the family of the client of each query.
 * THE STUN (:class:`StunServer`): Binding requests (RFC 5389) over UDP on IPv4 and IPv6, ``XOR-MAPPED-ADDRESS`` = the address the request really came from; the record holds the family, ``via`` (``name``, ``lit4`` or ``lit6``: the ICE server of the page the socket stands for; ``stun.test`` has addresses of its own,
   ``STUN_NAME4`` and ``STUN_NAME6``, at the port of ``STUN4`` and ``STUN6``), ``port`` (the source port of the request) and ``mapped`` (the class of the address reported back, never the address). It also
   listens at the addresses and ports of the servers of the UDP measurement of the core (``_udp_exit.DEFAULT_STUN_SERVERS``, read when the services start, never written here: a literal is an
@@ -101,6 +101,9 @@ STUN_NAME4 = lab.v4(198, 51, 100, 132)
 STUN_NAME6 = lab.v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0x132)
 #: The kinds of ICE server a request reaches, the words of ``_dualstack_cells.STUN_KINDS`` (the ``via`` of a record of the STUN).
 VIA_NAME, VIA_LIT4, VIA_LIT6 = "name", "lit4", "lit6"
+#: Where the DoH of the tests listens besides its address of bootstrap (``_doh_servers.DOH_BOOTSTRAP``, IPv4): an IPv6 address of the lab's own range, so that an exit with only IPv6 reaches the provider by its NAME (A and AAAA in the zone), the way a
+#: provider of the internet is reached from a network that has both families. The same certificate and the same service answer at both addresses.
+DOH6 = lab.v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0x54)
 ECHO4 = lab.v4(198, 51, 100, 77)
 ECHO6 = lab.v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0x77)
 #: The names Firefox's connectivity service asks (``network.connectivity-service.*`` in modules/libpref/init/all.js:3261-3266, ``NetworkConnectivityService::RecheckDNS`` for ``ipv4only.arpa``), each answered by the zone:
@@ -304,7 +307,7 @@ def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -
     measured: List[Tuple[str, int]] = [(address, port) for family, address, port in stun_literals if family in families]
     for named_families, port in names.values():
         measured += [(address, port) for family, address in ((4, STUN4), (6, STUN6)) if family in named_families and family in families]
-    return Plan(site=of_families((lab.SITE4, lab.SITE6)), site_port=0, hint_port=HTTPS_PORT, stun=of_families((STUN4, STUN6, STUN_NAME4, STUN_NAME6)), stun_port=0, doh=of_families((DOH_BOOTSTRAP,)), doh_port=DOH_PORT,
+    return Plan(site=of_families((lab.SITE4, lab.SITE6)), site_port=0, hint_port=HTTPS_PORT, stun=of_families((STUN4, STUN6, STUN_NAME4, STUN_NAME6)), stun_port=0, doh=of_families((DOH_BOOTSTRAP, DOH6)), doh_port=DOH_PORT,
                 echo=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_port=HTTPS_PORT, core_stun=tuple(dict.fromkeys(measured)),
                 portal=of_families((PORTAL4, PORTAL6)), portal_port=HTTP_PORT, plain_port=0, mozilla=of_families((MOZILLA4, MOZILLA6)), mozilla_port=HTTPS_PORT)
 
@@ -312,7 +315,7 @@ def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -
 def loopback_plan() -> Plan:
     """The plan of the unit tests: every service on the two loopbacks and every port the system's."""
     both = (LOOPBACK4, LOOPBACK6)
-    return Plan(site=both, site_port=0, hint_port=0, stun=both, stun_port=0, doh=(LOOPBACK4,), doh_port=0, echo=both, echo_port=0, portal=both, portal_port=0, plain_port=0, mozilla=both, mozilla_port=0)
+    return Plan(site=both, site_port=0, hint_port=0, stun=both, stun_port=0, doh=both, doh_port=0, echo=both, echo_port=0, portal=both, portal_port=0, plain_port=0, mozilla=both, mozilla_port=0)
 
 
 def parse_declared_exits(*addresses: str) -> Dict[int, str]:
@@ -390,13 +393,13 @@ def https_record_hosts() -> frozenset:
 
 def zone_records(core: Any = None) -> Dict[str, Dict[str, List[str]]]:
     """The names of the services, for ``_dualstack_dns.build_zone``: stun.test (A, AAAA: its own addresses, ``STUN_NAME4`` and ``STUN_NAME6``, not those of the literals), h3hint.test (A, AAAA and the HTTPS record that says h3 and h2 with the hints of the site), pre.test (A, AAAA: the name of the site that only a preconnect names), the DoH
-    provider of the tests (A: its address of bootstrap), the echo hosts of the core, each with the families ``ECHO_DNS_FAMILIES`` says, and the names among the STUN servers of its UDP measurement
+    provider of the tests (A: its address of bootstrap, AAAA: ``DOH6``), the echo hosts of the core, each with the families ``ECHO_DNS_FAMILIES`` says, and the names among the STUN servers of its UDP measurement
     (``STUN_DNS_FAMILIES``), which are answered with the STUN addresses of the lab. Also the four names of the connectivity service of Firefox, answered as the internet answers them: example.org (A, AAAA), cloudflare-dns.com (A,
     AAAA and an HTTPS record with h3 and h2), firefox-portal-detection.com (A, AAAA: the portal server) and ipv4only.arpa (the two A records of RFC 7050 and no AAAA: no NAT64)."""
     zone: Dict[str, Dict[str, List[str]]] = {
         STUN_HOST: {"A": [STUN_NAME4], "AAAA": [STUN_NAME6]},
         **page_zone_records(),
-        DOH_HOST: {"A": [DOH_BOOTSTRAP]},
+        DOH_HOST: {"A": [DOH_BOOTSTRAP], "AAAA": [DOH6]},
         **connectivity_zone(),
         **mozilla_zone(),
     }

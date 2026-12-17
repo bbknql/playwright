@@ -6,7 +6,7 @@ What is held:
   ipv4hint and the ipv6hint in it; the DNS answers A, AAAA and HTTPS of the new names over UDP, NODATA for the HTTPS of a name with no such record and NXDOMAIN for an unknown name;
 * the sites answer ``GET /family`` over h2, h1.1 and HTTP/3 (QUIC) with the family the client arrived by and the protocol, CORS and Alt-Svc, on the port of the site and on the port of the hint
   site, and record each request;
-* the DoH answers GET and POST over h2 from the zone and records the name, the type and the family of the client; the STUN answers a Binding request over IPv4 and IPv6 with the address and the
+* the DoH answers GET and POST over h2 from the zone and records the name, the type and the family of the client, and it listens at both families (the name of the provider has an A and an AAAA); the STUN answers a Binding request over IPv4 and IPv6 with the address and the
   port the request came from; the echoes answer the source address for every host the installed core asks, and ``/cdn-cgi/trace`` as ``ip=`` lines;
 * the CA of the lab verifies its leaves (and a client that does not have it refuses them, as does one that asks for another name);
 * the families of the echo hosts are the facts of the table, a host the core names and the table lacks stops the services before anything is bound, and no address is written as text;
@@ -299,6 +299,14 @@ def test_an_https_record_with_a_parameter_it_does_not_know_is_refused_with_the_w
         assert word in str(caught.value), "the refusal of %r must name %r: %s" % (text, word, caught.value)
 
 
+def _the_ipv6_of_the_doh() -> str:
+    """The IPv6 address the zone gives the name of the DoH of the tests: exactly one, of the documentation range of the lab (RFC 3849), read from the zone and written nowhere else."""
+    answers = services.build_zone().get(DOH_HOST, {}).get("AAAA", [])
+    assert len(answers) == 1 and ipaddress.ip_address(answers[0]).version == 6 and ipaddress.ip_address(answers[0]) in ipaddress.ip_network(lab.v6(0x2001, 0xDB8, 0, 0, 0, 0, 0, 0) + "/32"), \
+        "the name of the DoH (%s) has no IPv6 address of the documentation range in the zone of the lab: its AAAA records are %s" % (DOH_HOST, answers)
+    return answers[0]
+
+
 def test_the_zone_names_of_the_services_carry_the_records_the_matrix_needs():
     zone = services.build_zone()
     assert set(zone[services.STUN_HOST]) == {"A", "AAAA"} and zone[services.STUN_HOST]["A"] == [services.STUN_NAME4] and zone[services.STUN_HOST]["AAAA"] == [services.STUN_NAME6]
@@ -309,7 +317,8 @@ def test_the_zone_names_of_the_services_carry_the_records_the_matrix_needs():
     assert (priority, target, alpn_ids(by_key[1])) == (1, ".", ["h3", "h2"]), "the HTTPS record of h3hint.test must say priority 1, target the owner, alpn h3 and h2"
     assert 3 not in by_key, "the record names no port: a client uses 443, which is where the hint site is served"
     assert addresses_of(by_key[4], socket.AF_INET) == [lab.SITE4] and addresses_of(by_key[6], socket.AF_INET6) == [lab.SITE6]
-    assert zone[DOH_HOST] == {"A": [DOH_BOOTSTRAP]}, "the provider of the tests is found at its address of bootstrap"
+    assert zone[DOH_HOST]["A"] == [DOH_BOOTSTRAP] and set(zone[DOH_HOST]) == {"A", "AAAA"}, "the provider of the tests is found by its name at both families: its address of bootstrap (A) and an IPv6 address (AAAA): %s" % zone[DOH_HOST]
+    assert _the_ipv6_of_the_doh() in zone[DOH_HOST]["AAAA"]
     assert set(lab.ZONE_RECORDS) <= set(zone) and all(zone[name] == lab.ZONE_RECORDS[name] for name in lab.ZONE_RECORDS), "the names of the lab stay as they are"
 
 
@@ -496,6 +505,55 @@ def test_the_doh_answers_post_and_get_from_the_zone_and_records_the_query(runnin
         "the record of the DoH must hold the name, the type and the family of each query: %s" % new_records(running, before)
 
 
+def test_the_dns_of_the_exit_answers_the_a_and_the_aaaa_of_the_name_of_the_doh():
+    """An exit with only IPv6 reaches the DoH of the tests by its name: the lab's DNS, which the fake proxies ask to resolve a name (``DnsResolver``: SOCKS5 DOMAINNAME, CONNECT by name), gives
+    both the IPv4 address of bootstrap and the IPv6 address of the provider."""
+    from _dualstack_proxies import DnsResolver
+
+    doh6 = _the_ipv6_of_the_doh()
+    server = dns.ZoneServer([LOOP4], 0, services.build_zone(), None, "unit")
+    server.start()
+    try:
+        port = server.ports[(LOOP4, "udp")]
+
+        def ask(qtype: int) -> Tuple[int, List[Tuple[int, bytes]]]:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+                client.settimeout(DEAD_MAN)
+                client.sendto(encode_query(DOH_HOST, qtype), (LOOP4, port))
+                return read_message(client.recvfrom(4096)[0])
+
+        assert ask(QTYPE_A) == (0, [(QTYPE_A, socket.inet_pton(socket.AF_INET, DOH_BOOTSTRAP))]), "the A of the name of the DoH"
+        assert ask(QTYPE_AAAA) == (0, [(QTYPE_AAAA, socket.inet_pton(socket.AF_INET6, doh6))]), "the AAAA of the name of the DoH"
+        assert DnsResolver(LOOP4, port)(DOH_HOST) == [(4, DOH_BOOTSTRAP), (6, doh6)], "the resolver of a fake proxy finds both families of the name of the DoH"
+    finally:
+        server.stop()
+
+
+def test_the_doh_of_the_lab_listens_at_both_families_with_one_certificate(running):
+    """The plan of the lab holds and serves the DoH at its IPv4 address of bootstrap and at its IPv6 address (each family only for a home that has it), and one service answers at both with the
+    same certificate; a query that arrives by IPv6 is recorded with family 6."""
+    assert [ipaddress.ip_address(a).version for a in services.default_plan().doh] == [4, 6] and [ipaddress.ip_address(a).version for a in services.loopback_plan().doh] == [4, 6], \
+        "the DoH listens at the families %s of the lab (%s of the unit tests)" % (services.default_plan().doh, services.loopback_plan().doh)
+    doh6 = _the_ipv6_of_the_doh()
+    assert services.default_plan().doh == (DOH_BOOTSTRAP, doh6) and services.default_plan(families=(4,)).doh == (DOH_BOOTSTRAP,) and services.default_plan(families=(6,)).doh == (doh6,), \
+        "the DoH listens at %s, at %s for a home with IPv4 only and at %s for one with IPv6 only" % (services.default_plan().doh, services.default_plan(families=(4,)).doh, services.default_plan(families=(6,)).doh)
+    assert {(4, DOH_BOOTSTRAP), (6, doh6)} <= set(services.addresses_to_hold()), "the lab holds both addresses of the DoH"
+    assert services.loopback_plan().doh == (LOOP4, LOOP6)
+    before = len(running.records())
+    port = running.ports["doh"]
+    certificates = []
+    for address in (LOOP4, LOOP6):
+        client = _held_tls(address, port, DOH_HOST, _context(running.bundle))
+        try:
+            certificates.append(client.getpeercert(binary_form=True))
+        finally:
+            client.close()
+    assert certificates[0] == certificates[1], "the DoH presents one certificate at both of its addresses"
+    status, _headers, body = h2_request(LOOP6, port, running.bundle, "POST", DOH_PATH, _dns_wire(DOH_HOST, QTYPE_AAAA), headers=(("content-type", "application/dns-message"),), server_name=DOH_HOST)
+    assert status == 200 and read_message(body) == (0, [(QTYPE_AAAA, socket.inet_pton(socket.AF_INET6, doh6))]), "the DoH answers the AAAA of its own name at its IPv6 address: %s %r" % (status, body)
+    assert [(r["name"], r["type"], r["family"]) for r in new_records(running, before) if r["service"] == "doh"] == [(DOH_HOST, "AAAA", 6)], "the query by IPv6 is recorded with family 6"
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the STUN
 
 @pytest.mark.parametrize("address", [LOOP4, LOOP6])
@@ -517,7 +575,7 @@ def test_the_stun_does_not_answer_what_is_not_a_binding_request():
 def test_stun_test_has_addresses_of_its_own_that_the_lab_holds_and_the_stun_listens_on_at_the_port_of_the_literals():
     named = (services.STUN_NAME4, services.STUN_NAME6)
     others = {services.STUN4, services.STUN6, services.ECHO4, services.ECHO6, services.EXAMPLE4, services.EXAMPLE6, services.HTTPS_CHECK4, services.HTTPS_CHECK6, services.PORTAL4, services.PORTAL6,
-              lab.SITE4, lab.SITE6, lab.DNS4, lab.DNS6, DOH_BOOTSTRAP}
+              lab.SITE4, lab.SITE6, lab.DNS4, lab.DNS6, DOH_BOOTSTRAP, _the_ipv6_of_the_doh()}
     assert not set(named) & others and len(set(named)) == 2, "the addresses of the name are the name's alone"
     assert [ipaddress.ip_address(a).version for a in named] == [4, 6]
     zone = services.build_zone()
@@ -743,7 +801,7 @@ def test_the_addresses_to_hold_are_documentation_addresses_apart_from_those_of_t
     mine = {address for _family, address in held}
     for family, address in held:
         assert ipaddress.ip_address(address).version == family, "%s is listed as IPv%d" % (address, family)
-    assert {services.STUN4, services.STUN6, services.ECHO4, services.ECHO6, DOH_BOOTSTRAP} <= mine
+    assert {services.STUN4, services.STUN6, services.ECHO4, services.ECHO6, DOH_BOOTSTRAP, _the_ipv6_of_the_doh()} <= mine
     core_owned = {a for _f, a in services.echo_hosts()[1]} | {a for _f, a, _p in services.core_stun()[1]}      # the core's own literals are not ours to place in a range
     mine -= core_owned
     documentation = [ipaddress.ip_network(n) for n in (lab.v4(198, 51, 100, 0) + "/24", lab.v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0) + "/48", lab.v4(192, 0, 2, 0) + "/24")]
