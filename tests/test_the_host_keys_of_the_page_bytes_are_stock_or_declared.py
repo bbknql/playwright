@@ -363,6 +363,43 @@ def test_the_profile_of_stock_gets_the_pref_for_webgl_and_is_given_back_as_it_wa
     assert stock_helper.OURS_RAW_PREFS == {"zoom.stealth.canvas.substitute_pixels": False}
 
 
+def test_stock_of_the_host_key_test_reads_the_settled_font_fallback_and_no_other_profile_of_stock_has_the_pref(monkeypatch):
+    import sys
+    from pathlib import Path
+
+    import _dualstack_cells as dualstack
+    import _proxy_lab as proxy_lab
+    import _retail_reference as rr
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    ab_retail = __import__("ci_ab_retail")
+    pref = "gfx.font_rendering.fallback.async"
+    seen: Dict[str, Any] = {}
+
+    class FakeSession:
+        def __init__(self, executable, dpr):
+            self._marionette = None
+
+        def __enter__(self):
+            seen["user_js"] = dict(rr.PROFILE_PREFS)       # what RetailSession.__enter__ writes into user.js
+            raise RuntimeError("stop: no browser")
+
+        def __exit__(self, *args):
+            return None
+
+    monkeypatch.setattr(rr, "RetailSession", FakeSession)
+    monkeypatch.setattr(rr, "RetailDriver", lambda session: pytest.fail("no browser"))
+    before = dict(rr.PROFILE_PREFS)
+    with pytest.raises(RuntimeError, match="no browser"):
+        stock_helper.stock_launch("firefox.exe", "probe", "http://localhost/")
+    assert seen["user_js"].get(pref) is False and seen["user_js"]["webgl.force-enabled"] is True
+    assert rr.PROFILE_PREFS == before and pref not in rr.PROFILE_PREFS
+
+    # no other profile of stock is changed
+    assert pref not in rr.PROFILE_PREFS and pref not in proxy_lab.RETAIL_PREFS and pref not in ab_retail.RETAIL_PREFS
+    assert pref not in dualstack.lab_retail_prefs(1.0)
+
+
 def test_the_projection_the_page_applies_reads_the_texture_with_a_nearest_filter_and_returns_the_form_of_a_probe_value():
     js = stock_helper.PROJECT_JS
     assert "gl.NEAREST" in js and "gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, out)" in js and "preserveDrawingBuffer: true, antialias: false" in js
