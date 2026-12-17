@@ -1021,5 +1021,16 @@
   "fix": "oss-invisible/playwright@f107945977b4658baa9f3931404aaf67258a0e60",
   "pr": "oss-invisible/playwright#0",
   "added": "2026-12-17"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_page_of_a_connect_refused_with_no_body_fails_as_an_empty_response_as_in_mozilla",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell e2-plain-http-connect-refused expected the error of a 403 (proxyConnectFailure, NS_ERROR_PROXY_FORBIDDEN) whatever the refusal the lab's proxy writes, and the proxy writes it with Content-Length: 0, which Firefox 159 turns into NS_ERROR_NET_EMPTY_RESPONSE (uriloader/base/nsURILoader.cpp:121-152, browser.http.blank_page_with_error_response.enabled false on desktop) as stock 159 does: red with connect.error ours=NS_ERROR_NET_EMPTY_RESPONSE expected=proxy-forbidden in gate-only 49986541761 (Linux part 8, Windows part 2); the expected outcome now follows the body the proxy writes (REFUSAL_BODY)",
+  "fix": "oss-invisible/playwright@1c76f3a704df3bf82801c3f8818bccd3d1087e58",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-17"
  }
 ]
