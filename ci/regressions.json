@@ -1424,5 +1424,23 @@
   "fix": "oss-invisible/playwright@4ce5952e6862274817f52b59d9f47b9bad6c645b",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_no_unit_test_reads_the_core_pattern_of_its_machine.py::test_no_unit_test_lets_the_core_pattern_of_its_machine_decide_its_verdict",
+  "defect": "tests/test_ab_host.py::test_a_core_of_an_earlier_launch_is_not_this_one_s asserted core_dirs({}, pattern=None) == [], and with no pattern core_dirs reads /proc/sys/kernel/core_pattern of the machine that runs the test, so the verdict was the kernel of the runner: on a Linux runner whose core pattern is an absolute path it got the folder of that pattern and was red; the test now gives the kernel's answer with monkeypatch.setattr(crash, \"kernel_core_pattern\", ...) (None, a pipe, a relative name, an absolute path), and a static check of every tests/test_*.py allows a call of core_dirs without a pattern, or of kernel_core_pattern, only in a function that replaced kernel_core_pattern with monkeypatch.setattr on an earlier line: red on 5364f44a, the parent of the fix, by the assertion that names tests/test_ab_host.py:2656",
+  "fix": "oss-invisible/playwright@402b13c81f6f9fdca91672a8d66c4145d18d9d98",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_process_tests_of_the_dualstack_lab_hold_in_a_python_below_normal.py::test_the_process_tests_of_the_lab_pass_in_a_python_that_lowered_itself_below_normal",
+  "os": [
+   "windows"
+  ],
+  "why_os": "on Linux a plain child keeps the niceness of its creator, which is what the old tests expected there, so the old code is green under a python that lowered itself with os.nice(1); the old code is red on Windows only, where a creator below NORMAL gives its class to a plain child and the old third test required the test process to be NORMAL",
+  "defect": "the priority tests of the dual-stack lab expected a plain child of the test to be NORMAL on Windows, and the third one required as a precondition that the process of the test be NORMAL; the GitHub-hosted Windows runner runs the test at BELOW_NORMAL_PRIORITY_CLASS (16384), and with no priority-class flag CreateProcess gives a child NORMAL unless its creator is IDLE or BELOW_NORMAL, when the child takes the class of its creator (Microsoft documentation of CreateProcess, dwCreationFlags); the expected class is now that formula of the class of the creator, measured on a creator at each class; a unit test runs the three process tests of the module in a python that lowered itself to BELOW_NORMAL: red on 402b13c8, the parent of the fix, by the assertion that the inner python exits 0, where the old third test fails its precondition that the test is NORMAL (BELOW_NORMAL_PRIORITY_CLASS (16384), not NORMAL)",
+  "fix": "oss-invisible/playwright@63ed5db844c40118bb5b78d1e936db330cbce774",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
  }
 ]

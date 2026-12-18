@@ -2645,7 +2645,7 @@ def test_a_collector_that_finds_nothing_says_so_and_never_stays_silent(tmp_path)
     assert not any("no minidump" in s for s in windows["said"])
 
 
-def test_a_core_of_an_earlier_launch_is_not_this_one_s(tmp_path):
+def test_a_core_of_an_earlier_launch_is_not_this_one_s(monkeypatch, tmp_path):
     old, new = tmp_path / "core.old.1.1", tmp_path / "core.new.2.2"
     old.write_bytes(b"x")
     new.write_bytes(b"x")
@@ -2653,7 +2653,16 @@ def test_a_core_of_an_earlier_launch_is_not_this_one_s(tmp_path):
     now = new.stat().st_mtime
     assert crash.find_cores([tmp_path, tmp_path / "missing"], since=now - 1) == [new] and crash.find_cores([tmp_path], since=None) == [new, old]
     assert crash.core_dirs({crash.CORE_DIR_ENV: "/cores"}, pattern="|/usr/share/apport/apport -p%p") == [Path("/cores")], "a pipe leaves no file to look for"
-    assert crash.core_dirs({}, pattern="/var/cores/core.%e.%p") == [Path("/var/cores")] and crash.core_dirs({}, pattern=None) == []
+    assert crash.core_dirs({}, pattern="/var/cores/core.%e.%p") == [Path("/var/cores")]
+    # The kernel's answer is given by the test, never read from the machine that runs it.
+    monkeypatch.setattr(crash, "kernel_core_pattern", lambda: None)
+    assert crash.core_dirs({}, pattern=None) == [], "a kernel that gives no pattern leaves no folder to look in"
+    monkeypatch.setattr(crash, "kernel_core_pattern", lambda: "|/usr/share/apport/apport -p%p")
+    assert crash.core_dirs({}, pattern=None) == [], "a kernel pattern that is a pipe leaves no file to look for"
+    monkeypatch.setattr(crash, "kernel_core_pattern", lambda: "core")
+    assert crash.core_dirs({}, pattern=None) == [], "a kernel pattern that is a relative name has no folder of its own"
+    monkeypatch.setattr(crash, "kernel_core_pattern", lambda: "/var/crash/cores/core.%e.%p")
+    assert crash.core_dirs({}, pattern=None) == [Path("/var/crash/cores")], "a kernel pattern that is an absolute path names the folder of the cores"
 
 
 def test_the_evidence_is_written_as_files_a_person_can_read_in_the_artifact(tmp_path):
