@@ -1505,5 +1505,19 @@
   "fix": "oss-invisible/playwright@5fc8356f46c39e39b82179be41ac548c04aedb9b",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_ab_network.py::test_a_hung_step_of_the_journey_writes_its_error_leaf_and_the_run_is_failed",
+  "defect": "a step of the fake web journey that ends hung (neither networkidle nor a held request within the hang guard) has ok true and idle null, and walk_journey of the network A/B oracle wrote it with no error leaf, so transcript_errors did not see that the run failed and the hung message was lost from the transcript; the step now writes its error leaf with the first line of the hung message, digits as N, cut to 200, in the form of guarded(); the test drives walk_journey with a hung step: red on 464bad41, the parent of the fix, by the assertion that the step's error is that line (it is None), green on the fix",
+  "fix": "oss-invisible/playwright@d26ec3dbb0e2d78c0b17d6ef068e112801e5a6b3",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_journey_decides_idle_and_busy_on_events.py::test_a_step_whose_action_failed_is_not_decided_and_nothing_is_waited_for",
+  "defect": "a step of the fake web journey whose action had already failed still waited for window.__noiseDone and then raced networkidle against busy up to the hang guard, on a page the action never reached, so a failed step could add a long wait and a hung or idle outcome that says nothing; the step is now not measured (idle null, 'not measured: the action failed: <error>'), nothing is waited for, and it stays red by its error; the test makes the action raise: red on d26ec3db, the parent of the fix, by the assertion that decide was not called (it was), green on the fix",
+  "fix": "oss-invisible/playwright@3b015cd409d4f8e242c7b3186b97cdd29014bdc7",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
  }
 ]
