@@ -17,6 +17,13 @@ the files themselves:
      cancelled the run of the commit before it, and a cancelled e2e refuses a
      release (`cancelled` is not in e2e_is_green.FINE). Publishing and scheduled
      workflows never cancel.
+  3b. The branch round (branch.yml) starts the rounds of tests.yml and e2e.yml
+     on the push of every branch but main, so a push of the same branch may
+     cancel the round it supersedes: its group is keyed on the ref and cancels,
+     and its `push` trigger ignores main (so it cannot cancel a run of main) and
+     has no `branches` list. The called files key their groups on their own
+     names (`tests-`, `e2e-`): in a called workflow `github.workflow` is the
+     caller's, and the two would share one group.
   4. A hunt workflow has its own group and caps every matrix at 8 parallel
      jobs.
   5. The check `e2e (linux, xvfb)` is green only when every part of the Linux
@@ -62,6 +69,8 @@ CANCEL_ONLY_PULL_REQUESTS = "${{github.event_name=='pull_request'}}"
 #: Publishing and scheduled workflows: an upload or a snapshot that has started
 #: is allowed to finish.
 NEVER_CANCEL = {"publish.yml", "publish-wiki.yml", "counters.yml"}
+#: The round of every push of a branch but main: a newer push of the branch replaces it.
+BRANCH_ROUNDS = {"branch.yml"}
 MAX_HUNT_PARALLEL = 8
 
 
@@ -190,6 +199,8 @@ def problems_concurrency(name: str, spec: dict) -> list[str]:
         return out
     if "hunt" in name:
         return out  # judged by problems_hunt
+    if name in BRANCH_ROUNDS:
+        return problems_branch_round(name, spec)
     if "pull_request" not in ev:
         if cancel not in (None, False) and _flat(cancel) != CANCEL_ONLY_PULL_REQUESTS:
             out.append(f"{name}: cancels without a pull request ({cancel!r})")
@@ -207,6 +218,19 @@ def problems_concurrency(name: str, spec: dict) -> list[str]:
                    f"so a newer pending run of main replaces an older one")
     if "github.ref" in group or "head_ref" in group:
         out.append(f"{name}: the group is keyed on the ref, which is main for every push to main")
+    return out
+
+
+def problems_branch_round(name: str, spec: dict) -> list[str]:
+    out = []
+    push = triggers(spec).get("push")
+    if push is None or "main" not in (push.get("branches-ignore") or []) or push.get("branches") or push.get("tags"):
+        out.append(f"{name}: `push` must ignore main and name no branches or tags, or the round could cancel a run of main")
+    conc = spec.get("concurrency")
+    if not isinstance(conc, dict) or conc.get("cancel-in-progress") is not True:
+        out.append(f"{name}: a newer push of the branch must cancel the round it supersedes")
+    elif "github.ref" not in str(conc.get("group", "")):
+        out.append(f"{name}: the group is not keyed on the ref of the branch")
     return out
 
 
@@ -264,6 +288,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 """
+BRANCH_ROUND = """
+name: branch
+on:
+  push:
+    branches-ignore: [main, "gh-readonly-queue/**"]
+concurrency:
+  group: branch-${{ github.ref }}
+  cancel-in-progress: true
+"""
 HUNT_WITHOUT_CAP = """
 name: e2e hunt
 on:
@@ -297,6 +330,18 @@ def test_a_group_keyed_on_the_ref_that_cancels_everywhere_is_caught():
     assert problems_concurrency("e2e.yml", load(GOOD_CONCURRENCY)) == []
 
 
+def test_a_branch_round_may_cancel_only_on_the_push_of_a_branch_but_main():
+    assert problems_concurrency("branch.yml", load(BRANCH_ROUND)) == []
+    on_main = BRANCH_ROUND.replace('branches-ignore: [main, "gh-readonly-queue/**"]', "branches: [main]")
+    assert problems_concurrency("branch.yml", load(on_main))
+    no_cancel = BRANCH_ROUND.replace("cancel-in-progress: true", "cancel-in-progress: false")
+    assert problems_concurrency("branch.yml", load(no_cancel))
+    by_run = BRANCH_ROUND.replace("${{ github.ref }}", "${{ github.run_id }}")
+    assert problems_concurrency("branch.yml", load(by_run))
+    # any other workflow that cancels without a pull request is still refused
+    assert problems_concurrency("other.yml", load(BRANCH_ROUND))
+
+
 def test_a_hunt_matrix_without_a_cap_is_caught():
     assert problems_hunt("e2e-hunt.yml", load(HUNT_WITHOUT_CAP))
     capped = HUNT_WITHOUT_CAP.replace("    strategy:\n", "    strategy:\n      max-parallel: 8\n")
@@ -322,6 +367,21 @@ def test_the_push_triggers_the_release_reads_are_still_there():
     assert tests["push"]["branches"] == ["main"] and "pull_request" in tests
     publish = triggers(_load(WORKFLOWS / "publish.yml"))
     assert publish["push"]["tags"] == ["v*"], "publish must start on a release tag"
+
+
+def test_the_branch_round_calls_both_rounds_when_no_pull_request_covers_the_commit():
+    branch = _load(WORKFLOWS / "branch.yml")
+    assert branch["name"] == "branch" and "pull_request" not in triggers(branch)
+    jobs = branch["jobs"]
+    for job, called in (("tests", "tests.yml"), ("e2e", "e2e.yml")):
+        assert jobs[job]["uses"] == "./.github/workflows/" + called and jobs[job]["needs"] == "route"
+        assert jobs[job]["if"] == "needs.route.outputs.run == 'true'"
+        assert "workflow_call" in triggers(_load(WORKFLOWS / called)), called
+    verdict = jobs["verdict"]
+    assert verdict["needs"] == ["route", "tests", "e2e"] and verdict["if"] == "always()"
+    # called, `github.workflow` is the caller's name: each file keys its group on its own
+    assert _load(WORKFLOWS / "tests.yml")["concurrency"]["group"].startswith("tests-")
+    assert _load(WORKFLOWS / "e2e.yml")["concurrency"]["group"].startswith("e2e-")
 
 
 def test_the_names_the_release_and_the_branch_protection_read_are_unchanged():

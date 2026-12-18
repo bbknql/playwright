@@ -1645,5 +1645,16 @@
   "fix": "oss-invisible/playwright@cdcf9c22d48a504af0e21de235da42dde85dfa55",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_ci_runs_once_per_commit.py::test_the_branch_round_calls_both_rounds_when_no_pull_request_covers_the_commit",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a push of a branch without a pull request ran neither tests.yml nor e2e.yml: both run on pull requests against main and on main only, so a branch was judged only once someone opened a pull request",
+  "fix": "oss-invisible/playwright@9ed500cf58c9d1d7de95b5a2ef3d66eee9171339",
+  "pr": "oss-invisible/playwright#696",
+  "added": "2026-12-18"
  }
 ]
