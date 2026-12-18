@@ -29,7 +29,9 @@ NORMAL = {"innerWidth": 1920, "innerHeight": 955, "outerWidth": 1936, "outerHeig
           "screenX": -8, "screenY": -8, "mozInnerScreenX": 0, "mozInnerScreenY": 85, "screen": dict(SCREEN),
           "display_mode_fullscreen": False, "fullscreen_element": False, "window_fullScreen": False,
           "events": {"mousemove": [[0, 85]], "mousedown": [[0, 85]], "mouseup": [[0, 85]], "click": [[0, 85]]}}
-ENTERED = {"how": "fullscreenchange", "request": "resolved", "settled": True}
+# `settled` was decided by 4 polls 50 ms apart (a clock); the transition now holds when nothing of POSITION moved after
+# the fullscreenchange event (rule: no outcome depends on a time, .claude/rules/test.md).
+ENTERED = {"how": "fullscreenchange", "request": "resolved", "moved": []}
 FULLSCREEN = {"innerWidth": 1920, "innerHeight": 1080, "outerWidth": 1920, "outerHeight": 1080,
               "screenX": 0, "screenY": 0, "mozInnerScreenX": 0, "mozInnerScreenY": 0, "screen": dict(SCREEN),
               "display_mode_fullscreen": True, "fullscreen_element": True, "window_fullScreen": True,
@@ -286,10 +288,10 @@ def test_the_invariant_table_is_whole():
     ("not_fullscreen", {"after_fullscreen": dict(FULLSCREEN)}),
     ("not_fullscreen", {"normal": dict(NORMAL, display_mode_fullscreen=True)}),
     ("screen_stays", {"fullscreen": dict(FULLSCREEN, screen=dict(SCREEN, height=1048))}),
-    ("transition", {"fullscreen": dict(FULLSCREEN, transition={"how": "timeout", "request": "pending", "settled": True})}),
-    ("transition", {"fullscreen": dict(FULLSCREEN, transition={"how": "fullscreenerror", "request": "ERR TypeError: x",
-                                                               "settled": True})}),
-    ("transition", {"after_fullscreen": dict(NORMAL, transition=dict(ENTERED, settled=False))}),
+    ("transition", {"fullscreen": dict(FULLSCREEN, transition={"how": "timeout", "request": "pending"})}),
+    ("transition", {"fullscreen": dict(FULLSCREEN, transition={"how": "fullscreenerror", "request": "ERR TypeError: x"})}),
+    # `moved` is decided on the event (the geometry the fullscreenchange handler read against the one measured after), see ENTERED
+    ("transition", {"after_fullscreen": dict(NORMAL, transition=dict(ENTERED, moved=["outerHeight 691 at fullscreenchange, 678 after"]))}),
     ("transition", {"fullscreen": {k: v for k, v in FULLSCREEN.items() if k != "transition"}}),
     ("measured", {"fullscreen": {"error": "TimeoutError: page.mouse.click"}}),
     ("measured", {"fullscreen": {k: v for k, v in FULLSCREEN.items() if k != "mozInnerScreenY"}}),
@@ -395,7 +397,7 @@ class FakePage:
         elif expr.startswith("__hostGateStates.leave("):
             self.full = False
         elif expr == "__hostGateStates.wait()":
-            return dict(ENTERED)
+            return {"how": "fullscreenchange", "request": "resolved", "at_event": self.geometry()}
         elif expr == "__hostGateStates.measure()":
             return self.geometry()
         else:
@@ -416,11 +418,55 @@ def test_drive_states_reaches_the_three_states_with_real_input():
     assert list(items) == ["state.normal", "state.fullscreen", "state.after_fullscreen"]
     assert gate.check_invariants(gate.visit_states(items)) == []
     # the fullscreen click is on the button, after arm()
-    assert page.calls.index(("click", 100, 40)) > page.calls.index("__hostGateStates.arm(%d)" % gate.STATE_TIMEOUT_MS)
+    assert page.calls.index(("click", 100, 40)) > page.calls.index("__hostGateStates.arm(%d)" % gate.STATE_GUARD_MS)
     # each state is probed by real moves and a click in the middle of its own viewport
     assert page.calls.count(("click", 960, 955 // 2 + 20)) == 2      # normal, and after
     assert page.calls.count(("click", 960, 1080 // 2 + 20)) == 1     # fullscreen
     assert ("move", 940, 1080 // 2) in page.calls
+
+
+class MovingPage(FakePage):
+    """The window changes after the fullscreenchange event: the page read outerHeight 1080 in the handler, and the
+    state measured afterwards has 1048."""
+
+    def geometry(self):
+        g = super().geometry()
+        if self.full and getattr(self, "measuring", False):
+            g["outerHeight"] = 1048
+        return g
+
+    def evaluate(self, expr):
+        self.measuring = expr == "__hostGateStates.measure()"
+        try:
+            return super().evaluate(expr)
+        finally:
+            self.measuring = False
+
+
+def test_the_transition_is_red_when_the_window_moves_after_fullscreenchange():
+    page = MovingPage()
+    items = gate.drive_states(page.evaluate, page.move, page.click)
+    assert ("transition", "fullscreen") in {(inv.name, state) for inv, state, message in
+                                            gate.check_invariants(gate.visit_states(items))}
+    lines = [line for line in gate.invariant_lines("win-x86_64 dpr 1.5 seed 12", items) if " transition " in line]
+    assert any("win-x86_64" in line and "outerHeight" in line and "1080 at fullscreenchange" in line
+               and "1048 after" in line for line in lines), lines
+    assert "at_event" not in json.dumps(items)
+
+
+def test_a_blocked_transition_is_a_declared_red_and_nothing_else_of_its_state():
+    blocked = dict(XVFB_FULLSCREEN, transition={"how": "blocked", "request": "pending"})
+    failed = [(inv.name, message) for inv, state, message in
+              gate.check_invariants(gate.visit_states(retail_states(fullscreen=blocked))) if state == "fullscreen"]
+    assert [name for name, message in failed] == ["transition"], failed
+    assert failed[0][1].startswith("blocked"), failed
+
+
+def test_the_states_of_the_page_wait_on_no_clock_but_the_guard():
+    block = gate.PAGE.read_text(encoding="utf-8").split("window.__hostGateStates = ")[1].split("window.__hostGate = G")[0]
+    timers = re.findall(r"setTimeout\s*\(.*", block)
+    assert len(timers) == 1 and re.match(r"setTimeout\s*\(\s*\(\s*\)\s*=>\s*fin\(\s*'blocked'", timers[0]), timers
+    assert not re.search(r"\bsleep\s*\(|settle", block)
 
 
 def test_drive_states_records_a_failure_instead_of_raising():
