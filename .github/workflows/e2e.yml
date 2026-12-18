@@ -86,9 +86,9 @@ concurrency:
 # anonymous on purpose: it is the user's path.
 env:
   GITHUB_TOKEN: ${{ github.token }}
-  # The core of the "ours" leg of the dual-stack lab: the commit of oss-invisible/core (75.89.0) that the two dual-stack jobs install in every run, whatever the event. The input core_ref of a dispatch
+  # The core of the "ours" leg of the dual-stack lab: the commit of oss-invisible/core (75.90.0) that the two dual-stack jobs install in every run, whatever the event. The input core_ref of a dispatch
   # replaces it. tests/test_the_dualstack_jobs_take_their_options_from_the_dispatch.py holds both jobs to it.
-  DUALSTACK_CORE_REF: 18e5216f6f273a35c679ec1e313bd035e5debc27
+  DUALSTACK_CORE_REF: 6d44bc97f5df437cf993e4c7ce1746b2f4135b82
 
 jobs:
   # The install below resolves `invisible-core==N.M.0` from the package index,

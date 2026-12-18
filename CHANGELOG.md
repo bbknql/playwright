@@ -7,7 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [0.65.0] - 2026-12-18
 
 ### Changed
-- Pins invisible-core 75.89.0 on the engine firefox-75 (Firefox 159.0).
+- Pins invisible-core 75.90.0 on the engine firefox-75 (Firefox 159.0).
 - On Windows the browser starts only on a host of build 26100 (Windows 11 24H2) or later, the oldest version a seed declares. On an older
   host the launch is refused.
 - The version of Windows comes from the seed, not from the host. Each seed declares one (`10.0.<build>.<revision>`), and every process of
