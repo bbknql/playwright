@@ -6,6 +6,8 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  # branch.yml runs this file on the push of a branch that has no pull request.
+  workflow_call:
 
 permissions:
   contents: read
@@ -15,11 +17,14 @@ permissions:
 # cancelled one by one - which left the run marked failed even though nothing
 # had actually failed. Keyed by workflow + ref so tests and e2e never cancel
 # each other; only an older run of THIS workflow on the same branch is replaced.
+# The group says `tests` and not `${{ github.workflow }}`: in a workflow that is
+# called, `github.workflow` is the caller's name, and tests and e2e called from
+# branch.yml would share one group and wait for each other.
 # A newer push to a pull request cancels the run it supersedes. Never on main:
 # outside a pull request the group is unique to the run (`github.run_id`), so
 # every commit of main keeps its own finished run (see e2e.yml for why).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  group: tests-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Engine and GeoIP downloads go through the release API with this token.

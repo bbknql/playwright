@@ -58,6 +58,9 @@ on:
         required: false
         default: false
         type: boolean
+  # branch.yml runs this file on the push of a branch that has no pull request;
+  # the inputs of the dispatch read as empty there, as on a push.
+  workflow_call:
 
 permissions:
   contents: read
@@ -66,7 +69,10 @@ permissions:
 # workflow on that pull request as a whole, cleanly, instead of leaving its
 # queued jobs to be cancelled one by one - which left the run marked failed even
 # though nothing had actually failed. Keyed by workflow + pull request number,
-# so tests and e2e never cancel each other.
+# so tests and e2e never cancel each other. The group says `e2e` and not
+# `${{ github.workflow }}`: in a workflow that is called, `github.workflow` is
+# the caller's name, and tests and e2e called from branch.yml would share one
+# group and wait for each other.
 #
 # NEVER on main. The release gate (scripts/e2e_is_green.py) asks for the e2e
 # check-run of the commit being tagged, and a cancelled one refuses the release:
@@ -76,7 +82,7 @@ permissions:
 # pending run is not replaced by a newer one either (a group with a fixed name
 # drops the older pending run, cancel or not).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  group: e2e-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Engine and GeoIP downloads go through the release API with this token.
