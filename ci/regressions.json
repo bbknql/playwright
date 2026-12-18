@@ -1463,5 +1463,75 @@
   "fix": "oss-invisible/playwright@92629698f6286a80a8f5523ff3ee24bcc7d99b19",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_dualstack_lab_names.py::test_a_case_whose_link_service_never_read_the_network_is_red_on_every_destination_and_says_it_is_blocked",
+  "defect": "on the dual-stack lab a probe case whose guard had expired started its visits before the link service had read the network, and when the control datagrams of the UDP rows never reached the listener the rows read NOT MEASURED (exit 2) instead of red; the fix makes a case whose link service never read the network red on every destination with a reading that says it is blocked, and makes control datagrams that never reach the listener turn both UDP rows red and blocked; the test is red on 5c99da9b, the parent of the fix, by its assertions (the case with no network reading has ok None instead of False; the UDP rows read [('cli46', None), ('cli46u', None)] instead of False); green on the fix",
+  "fix": "oss-invisible/playwright@70a1221e5ac30d7ab04ba9397429cdee23f81035",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_dualstack_lab_names.py::test_control_datagrams_that_never_reach_the_listener_make_both_udp_rows_red_and_blocked",
+  "defect": "on the dual-stack lab a probe case whose guard had expired started its visits before the link service had read the network, and when the control datagrams of the UDP rows never reached the listener the rows read NOT MEASURED (exit 2) instead of red; the fix makes a case whose link service never read the network red on every destination with a reading that says it is blocked, and makes control datagrams that never reach the listener turn both UDP rows red and blocked; the test is red on 5c99da9b, the parent of the fix, by its assertions (the case with no network reading has ok None instead of False; the UDP rows read [('cli46', None), ('cli46u', None)] instead of False); green on the fix",
+  "fix": "oss-invisible/playwright@70a1221e5ac30d7ab04ba9397429cdee23f81035",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_visits_that_the_guard_ended_with_no_request_over_quic_read_blocked_and_not_no_h3",
+  "defect": "on the dual-stack matrix the guard QUIC_DEADLINE_S of visit_until_quic ended the visits that waited for a request over QUIC and classified them as no-h3 (reading h3/6 or no-h3 instead of blocked), a request of the preconnect that never reached the record left an error without the word blocked, and the deadline left no error in the record, so a blocked reading of ours could be declared as a difference; the fix reads those visits as blocked, leaves a blocked error in the record when the deadline ends the visit, makes a request of the preconnect that never arrives a blocked error, and makes a blocked reading of ours a difference that cannot be declared even when retail is blocked too; the test is red on 5c99da9b, the parent of the fix, by its assertions (the visits read h3/6 or no-h3 and not blocked:, the record has no error after the deadline, the preconnect request that never arrives is not a blocked error); green on the fix",
+  "fix": "oss-invisible/playwright@2177787fc641ac8161a77ce81873d4ac9be9f8c0",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_blocked_reading_of_ours_is_a_difference_that_cannot_be_declared_even_when_retail_is_blocked_too",
+  "defect": "on the dual-stack matrix the guard QUIC_DEADLINE_S of visit_until_quic ended the visits that waited for a request over QUIC and classified them as no-h3 (reading h3/6 or no-h3 instead of blocked), a request of the preconnect that never reached the record left an error without the word blocked, and the deadline left no error in the record, so a blocked reading of ours could be declared as a difference; the fix reads those visits as blocked, leaves a blocked error in the record when the deadline ends the visit, makes a request of the preconnect that never arrives a blocked error, and makes a blocked reading of ours a difference that cannot be declared even when retail is blocked too; the test is red on 5c99da9b, the parent of the fix, by its assertions (the visits read h3/6 or no-h3 and not blocked:, the record has no error after the deadline, the preconnect request that never arrives is not a blocked error); green on the fix",
+  "fix": "oss-invisible/playwright@2177787fc641ac8161a77ce81873d4ac9be9f8c0",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_deadline_of_the_visits_that_wait_for_quic_leaves_a_blocked_error_in_the_record",
+  "defect": "on the dual-stack matrix the guard QUIC_DEADLINE_S of visit_until_quic ended the visits that waited for a request over QUIC and classified them as no-h3 (reading h3/6 or no-h3 instead of blocked), a request of the preconnect that never reached the record left an error without the word blocked, and the deadline left no error in the record, so a blocked reading of ours could be declared as a difference; the fix reads those visits as blocked, leaves a blocked error in the record when the deadline ends the visit, makes a request of the preconnect that never arrives a blocked error, and makes a blocked reading of ours a difference that cannot be declared even when retail is blocked too; the test is red on 5c99da9b, the parent of the fix, by its assertions (the visits read h3/6 or no-h3 and not blocked:, the record has no error after the deadline, the preconnect request that never arrives is not a blocked error); green on the fix",
+  "fix": "oss-invisible/playwright@2177787fc641ac8161a77ce81873d4ac9be9f8c0",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_request_of_the_preconnect_that_never_reaches_the_record_is_a_blocked_error[fence]",
+  "defect": "on the dual-stack matrix the guard QUIC_DEADLINE_S of visit_until_quic ended the visits that waited for a request over QUIC and classified them as no-h3 (reading h3/6 or no-h3 instead of blocked), a request of the preconnect that never reached the record left an error without the word blocked, and the deadline left no error in the record, so a blocked reading of ours could be declared as a difference; the fix reads those visits as blocked, leaves a blocked error in the record when the deadline ends the visit, makes a request of the preconnect that never arrives a blocked error, and makes a blocked reading of ours a difference that cannot be declared even when retail is blocked too; the test is red on 5c99da9b, the parent of the fix, by its assertions (the visits read h3/6 or no-h3 and not blocked:, the record has no error after the deadline, the preconnect request that never arrives is not a blocked error); green on the fix",
+  "fix": "oss-invisible/playwright@2177787fc641ac8161a77ce81873d4ac9be9f8c0",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_request_of_the_preconnect_that_never_reaches_the_record_is_a_blocked_error[real]",
+  "defect": "on the dual-stack matrix the guard QUIC_DEADLINE_S of visit_until_quic ended the visits that waited for a request over QUIC and classified them as no-h3 (reading h3/6 or no-h3 instead of blocked), a request of the preconnect that never reached the record left an error without the word blocked, and the deadline left no error in the record, so a blocked reading of ours could be declared as a difference; the fix reads those visits as blocked, leaves a blocked error in the record when the deadline ends the visit, makes a request of the preconnect that never arrives a blocked error, and makes a blocked reading of ours a difference that cannot be declared even when retail is blocked too; the test is red on 5c99da9b, the parent of the fix, by its assertions (the visits read h3/6 or no-h3 and not blocked:, the record has no error after the deadline, the preconnect request that never arrives is not a blocked error); green on the fix",
+  "fix": "oss-invisible/playwright@2177787fc641ac8161a77ce81873d4ac9be9f8c0",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_dns_timing_lab_holds.py::test_a_visit_in_series_behind_a_proxy_of_the_session_is_the_declared_third_outcome_and_the_report_says_so[http]",
+  "defect": "the third outcome of a visit in series behind a proxy of the session was written as 'known difference, closes in 76' with no test that turns red if the difference disappears, which the rule on declared differences forbids; the fix writes it as an open defect ('the serialized times (open defect, closes in 76)') in the declared third outcome and in the report; the test is red on 5c99da9b, the parent of the fix, by its assertions (the label of the third outcome in the report is 'declared difference, closes in 76' and not the open defect text); green on the fix",
+  "fix": "oss-invisible/playwright@5750d0e4c5e9211719186a79e8656bc3ca877dec",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_dns_timing_lab_holds.py::test_a_visit_in_series_behind_a_proxy_of_the_session_is_the_declared_third_outcome_and_the_report_says_so[https]",
+  "defect": "the third outcome of a visit in series behind a proxy of the session was written as 'known difference, closes in 76' with no test that turns red if the difference disappears, which the rule on declared differences forbids; the fix writes it as an open defect ('the serialized times (open defect, closes in 76)') in the declared third outcome and in the report; the test is red on 5c99da9b, the parent of the fix, by its assertions (the label of the third outcome in the report is 'declared difference, closes in 76' and not the open defect text); green on the fix",
+  "fix": "oss-invisible/playwright@5750d0e4c5e9211719186a79e8656bc3ca877dec",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_dns_timing_lab_holds.py::test_a_visit_in_series_behind_a_proxy_of_the_session_is_the_declared_third_outcome_and_the_report_says_so[socks5]",
+  "defect": "the third outcome of a visit in series behind a proxy of the session was written as 'known difference, closes in 76' with no test that turns red if the difference disappears, which the rule on declared differences forbids; the fix writes it as an open defect ('the serialized times (open defect, closes in 76)') in the declared third outcome and in the report; the test is red on 5c99da9b, the parent of the fix, by its assertions (the label of the third outcome in the report is 'declared difference, closes in 76' and not the open defect text); green on the fix",
+  "fix": "oss-invisible/playwright@5750d0e4c5e9211719186a79e8656bc3ca877dec",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
  }
 ]
