@@ -1951,3 +1951,55 @@ def test_the_lab_starts_the_capture_of_the_home_client_when_it_is_up_and_closes_
     source = inspect.getsource(e2e.build_world)
     assert "lab.client(lab.DUAL_STACK).ns" in source, "the namespace comes from the plan of the lab"
     assert source.index("linux.teardown") < source.index("capture.stop") < source.index("capture.start()") < source.index("geoip"), "the close of the capture is registered after the lab's, so it runs before it; it starts before the runs"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- a guard that ends a wait is a blocked error, never a reading
+
+def test_the_deadline_of_the_visits_that_wait_for_quic_leaves_a_blocked_error_in_the_record(tmp_path):
+    """RED on the code that leaves the record with no error when the deadline ends the visits: the destination then read ``no-h3``, as a browser that used no QUIC."""
+    log = tmp_path / "services.jsonl"
+    record = run_visits(QuicTab(log, quic_from=None, clock=FakeClock(), handshake_at=2), quic_case(log, h3_visits=1))
+    assert [r["quic"]["deadline"] for r in record["visits"]][-1] is True
+    blocked = [e for e in record["errors"] if e.startswith("blocked:")]
+    assert len(blocked) == 1 and "no request over QUIC within the guard of %d s" % cells.QUIC_DEADLINE_S in blocked[0] and "dual" in blocked[0] and "a QUIC handshake reached the port" in blocked[0], record["errors"]
+
+
+def test_a_destination_that_got_its_request_over_quic_leaves_no_blocked_error(tmp_path):
+    log = tmp_path / "services.jsonl"
+    record = run_visits(QuicTab(log, quic_from=3, clock=FakeClock()), quic_case(log))
+    assert record["errors"] == []
+
+
+class UrlTab(cells.Tab):
+    """A tab whose navigation ends with ``problem`` and whose address is ``url``: it never changes by itself."""
+
+    def __init__(self, problem: Optional[str], url: Optional[str]) -> None:
+        self.problem, self.url = problem, url
+
+    def goto(self, url: str) -> Optional[str]:
+        return self.problem
+
+    def current_url(self) -> Optional[str]:
+        return self.url
+
+    def pause(self) -> None:
+        pass
+
+
+def test_a_navigation_that_named_the_error_page_and_never_showed_it_is_a_blocked_error():
+    """RED on the code that waited for the page of the error and went on in silence when the deadline ended the wait."""
+    problem = "Page.goto: Navigation to https://dual.test/family?v=1 is interrupted by another navigation to about:neterror?e=dnsNotFound&u=x"
+    errors: List[str] = []
+    row = cells.read_visit(UrlTab(problem, "about:blank"), "default", "dual", 1, "https://dual.test/family?v=1", errors)
+    assert row["outcome"] == "error:dnsNotFound"
+    assert len(errors) == 1 and errors[0].startswith("blocked:") and "dnsNotFound" in errors[0] and "default/dual/1" in errors[0], errors
+    shown: List[str] = []
+    cells.read_visit(UrlTab(problem, "about:neterror?e=dnsNotFound&u=x"), "default", "dual", 1, "https://dual.test/family?v=1", shown)
+    assert shown == [], "the page of the error is in the tab: nothing is blocked"
+
+
+def test_a_navigation_that_left_no_page_of_the_error_is_not_a_blocked_error():
+    """No event says that such a page was to come (a refused navigation leaves the tab where it was): the wait ends at its deadline and the visit reads the name Mozilla gave."""
+    errors: List[str] = []
+    row = cells.read_visit(UrlTab("Page.goto: NS_ERROR_CONNECTION_REFUSED", "about:blank"), "default", "dual", 1, "https://dual.test/family?v=1", errors)
+    assert row["outcome"] == "error:NS_ERROR_CONNECTION_REFUSED" and errors == []

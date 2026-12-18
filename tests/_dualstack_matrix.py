@@ -1130,11 +1130,20 @@ def _tcp_reading(rows: Sequence[Dict[str, Any]], protocol: bool = True) -> str:
     return UNMEASURED
 
 
+def _quic_guard_ended(rows: Sequence[Dict[str, Any]]) -> bool:
+    """Whether a visit of the destination says that the guard of ``visit_until_quic`` ended the visits with no request over QUIC in the log of the sites (``quic.deadline``)."""
+    return any(isinstance(r.get("quic"), dict) and r["quic"].get("deadline") for r in rows)
+
+
 def _h3_reading(rows: Sequence[Dict[str, Any]]) -> str:
+    """``h3/<family>`` for the first ok visit that read HTTP/3, ``no-h3`` when the visits ended and none did, ``n/a`` for a destination no visit reached, and ``blocked: ...`` (``cells.blocked_quic_reading``) when the
+    guard ended the visits with no request over QUIC: the event that decides it did not come, so nothing is said of HTTP/3."""
     if not rows or _tcp_reading(rows) == UNMEASURED:
         return UNMEASURED
     if _tcp_reading(rows) == "error":
         return "n/a"
+    if _quic_guard_ended(rows):
+        return cells.blocked_quic_reading()
     quic = [r for r in rows if r.get("outcome") == cells.OUTCOME_OK and r.get("protocol") == cells.H3]
     return "h3/%s" % quic[0].get("family") if quic else "no-h3"
 
@@ -1164,9 +1173,11 @@ def with_udp_protocol(family_ref: Dict[str, str], udp_tcp: Dict[str, str]) -> Di
 
 
 def _sync_reading(rows: Sequence[Dict[str, Any]]) -> str:
-    """Whether TCP and QUIC used one family: ``same``, ``tcp=<f>,quic=<f>``, ``no-h3`` (nothing came over QUIC), or unmeasured."""
+    """Whether TCP and QUIC used one family: ``same``, ``tcp=<f>,quic=<f>``, ``no-h3`` (nothing came over QUIC), ``blocked: ...`` (the guard ended the visits, see ``_h3_reading``), or unmeasured."""
     if not rows or _tcp_reading(rows) == UNMEASURED:
         return UNMEASURED
+    if _quic_guard_ended(rows):
+        return cells.blocked_quic_reading()
     quic = [r for r in rows if r.get("outcome") == cells.OUTCOME_OK and r.get("protocol") == cells.H3]
     if not quic:
         return "no-h3"
@@ -1308,7 +1319,8 @@ def difference_of(column: str, ours: str, retail: str) -> Difference:
 
 def compare(ours: Dict[str, str], family_ref: Dict[str, str], udp_ref: Dict[str, str], skip: Sequence[str] = ()) -> Tuple[List[Difference], List[str]]:
     """``(the differences, the columns the reference did not measure)``. A column is read against the reference of its slot; a value ours did not measure is a difference that cannot be declared, a value that
-    is missing on one side only is a difference (an absence is not an agreement), a value the reference did not measure is a broken control."""
+    is missing on one side only is a difference (an absence is not an agreement), a value the reference did not measure is a broken control. A reading that says a guard ended a wait (``cells.BLOCKED``) is not measured:
+    on ours it is a difference that cannot be declared, on the reference a broken control, whatever the other side reads (two ``blocked`` readings are no agreement)."""
     differences: List[Difference] = []
     broken: List[str] = []
     for column in sorted(set(ours) | set(family_ref) | set(udp_ref)):
@@ -1319,9 +1331,9 @@ def compare(ours: Dict[str, str], family_ref: Dict[str, str], udp_ref: Dict[str,
         if column not in ours and column not in reference:
             continue
         mine, theirs = ours.get(column, ABSENT), reference.get(column, ABSENT)
-        if mine == UNMEASURED:
-            differences.append(Difference(column, "%s ours=%s retail=%s" % (column, UNMEASURED, theirs), unmeasured=True))
-        elif theirs == UNMEASURED:
+        if mine == UNMEASURED or cells.is_blocked(mine):      # a wait that a guard ended says nothing of the page: never equal to retail's reading, never declarable
+            differences.append(Difference(column, "%s ours=%s retail=%s" % (column, mine, theirs), unmeasured=True))
+        elif theirs == UNMEASURED or cells.is_blocked(theirs):
             broken.append(column)
         elif mine != theirs:
             differences.append(difference_of(column, mine, theirs))
@@ -2362,6 +2374,7 @@ def control_problems(runs: Dict[str, RunData], references: Sequence[Reference], 
             problems += no_gathering_problems(ref, data.record)
         values = readings(data.record, webrtc=gathers)
         problems += ["the retail run %s: %s was not measured" % (ref.id, column) for column, value in sorted(values.items()) if value == UNMEASURED]
+        problems += ["the retail run %s: %s is %s" % (ref.id, column, value) for column, value in sorted(values.items()) if cells.is_blocked(value)]
         if ref.road is None and ref.net in UDP_NETWORKS and WORKLOADS[ref.workload]["h3_visits"] > 0:
             for column, value in sorted(values.items()):
                 if column.startswith("tcp.") and column[4:] not in IPV6_LITERAL_DESTINATIONS and value.startswith("ok/") and not values.get("h3." + column[4:], "").startswith("h3/"):
@@ -2771,7 +2784,8 @@ def run_preconnect(side: str, raw: Dict[str, Any], site_log: Path) -> Dict[str, 
             if failure is not None:
                 record["errors"].append("the %s request was not made: %s" % (what, failure))
             elif not wait_until(lambda: requests(visit) > before, cells.SETTLE_DEADLINE_S, tab.pause):
-                record["errors"].append("the %s request did not reach the site's record before the deadline" % what)
+                record["errors"].append("%s the %s request (?v=%d) did not reach the site's record within the guard of %d s (the connections of the preconnect seen since the page: %d)"
+                                        % (cells.BLOCKED, what, visit, cells.SETTLE_DEADLINE_S, ahead() - opened_before))
 
         ask_and_wait(FENCE_REQUEST_JS, url(dual, page_port, services.FAMILY_PATH, FENCE_VISIT), FENCE_VISIT, "fence")
         ask_and_wait(REAL_REQUEST_JS, url(services.PRE_HOST, pre_port, services.FAMILY_PATH, REAL_VISIT), REAL_VISIT, "real")

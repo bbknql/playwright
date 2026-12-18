@@ -400,7 +400,7 @@ def control(side: str, held: Optional[str], hosts: Sequence[str], dns_log: Seque
         if connected_from_hint(attempt):
             continue      # the first connection came from the hints of the HTTPS record, before any address answer: no answer was ordered by the lab, and ``same_source_as_retail`` reads that retail did the same
         timer = (attempt.timer_ms if attempt.timer_ms is not None else resolution_delay_ms()) / 1000.0
-        with_path = lambda: "%s; %s" % (inputs, answers_by_path(lab, attempt, dns_path))      # noqa: E731  made only for a problem that is appended
+        with_path = lambda inputs=inputs, lab=lab, attempt=attempt: "%s; %s" % (inputs, answers_by_path(lab, attempt, dns_path))      # noqa: E731  made only for a problem that is appended
         if held is None:
             a, aaaa = attempt.answers.get(HELD_A), attempt.answers.get(HELD_AAAA)
             if aaaa is None:

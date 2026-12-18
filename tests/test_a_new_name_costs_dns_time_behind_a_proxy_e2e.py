@@ -43,11 +43,10 @@ The third outcome behind a proxy. Behind a proxy of the session (``http``, ``htt
 strategy that the hook of ``ComputeProxyDNSStrategy`` gives (``nsHttpChannel.cpp:8107-8108``), and ``BeginConnect`` runs after the steps of the channel on the main thread (the IPC from the content, ``ResolveProxy`` with the filter of Juggler,
 ``OnProxyAvailable``); the transaction held in the connection manager writes no DNS time of its own (``netwerk/test/gtest/TestStealthConnectTarget.cpp:1565``). Retail connected directly takes the fast path when the proxy service is effectively direct
 (``IsEffectivelyDirect``): the channel starts the prefetch when it opens (``nsHttpChannel.cpp:8065-8067``), and it runs beside those steps, so a delay of the steps lands in the gap with ``dns`` 0 (an outcome allowed above). Ours puts the delay
-and then the whole lookup one after the other, a third outcome that retail never gives: ``dns >= DELAY_MS - 1`` and ``gap >= DELAY_MS``, and it is admitted for the ``http``, the ``https`` and the ``socks5`` arms only, as the serialized times. known difference, closes in 76: behind a proxy of the session the lookup of the origin starts in ``BeginConnect``, after the proxy of the request is resolved (``ResolveProxy``, ``OnProxyAvailable``), for http, https and socks5, where retail connected directly starts it when the channel opens, so a slow resolution of the proxy (the first request, the filter of the proxy on the principal of the parent) comes before the whole lookup.
-stock-test: tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py::test_a_new_name_costs_dns_time_behind_a_proxy.
+and then the whole lookup one after the other, a third outcome that retail never gives: ``dns >= DELAY_MS - 1`` and ``gap >= DELAY_MS``, and it is admitted for the ``http``, the ``https`` and the ``socks5`` arms only, as the serialized times. open defect, not a declared difference: no stimulus in the lab makes ``ResolveProxy`` slow without changing the product path; the test of 76 closes it, red on the old code. What happens: behind a proxy of the session the lookup of the origin starts in ``BeginConnect``, after the proxy of the request is resolved (``ResolveProxy``, ``OnProxyAvailable``), for http, https and socks5, where retail connected directly starts it when the channel opens, so a slow resolution of the proxy (the first request, the filter of the proxy on the principal of the parent) comes before the whole lookup.
 For ``retail``, the arm with no proxy and the retail arm with no proxy that third outcome is not admitted: the visit is red, as before. The held time that is nowhere (``gap + dns < DELAY_MS - 1``)
-is red for every arm, and so is the rule of the arm (at least one of the ``VISITS`` visits gives the prefetch's times: the serialized times do not count for it). The report prints "the serialized times (declared difference, closes in 76)"
-for each visit that gives them. The limit of this declaration: the third outcome appears only when the steps of the channel are slow, so this test cannot turn red when the difference goes away; the declaration is taken out with the correction of
+is red for every arm, and so is the rule of the arm (at least one of the ``VISITS`` visits gives the prefetch's times: the serialized times do not count for it). The report prints "the serialized times (open defect, closes in 76)"
+for each visit that gives them. Why this is an open defect and not a declared difference: the third outcome appears only when the steps of the channel are slow, and no stimulus in the lab makes them slow without changing the product path, so no test of this file turns red when the defect goes away; the third outcome is taken out with the correction of
 the engine of 76 (the lookup of the origin behind such a proxy starts when the channel opens, beside the resolution of the proxy, as ``MaybeStartDNSPrefetch`` does on the fast path, ``nsHttpChannel.cpp:8067``), which brings its own test, red on the old code (a delay imposed before the transaction).
 
 The SOCKS5 hold. A visit behind a SOCKS5 proxy must make at least two tunnels to the site (the second is the connection the channel opens speculatively while it waits for the HTTPS record). The lab proxy
@@ -116,9 +115,8 @@ PAIRS = 3
 #: stock-test: tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py::test_a_fetch_on_a_connection_already_used_reads_no_dns_time_behind_a_proxy
 PARALLEL_DIFFERENCE = "known difference, closes in 76: two fetches started together behind an HTTP or an HTTPS proxy come on two connections"
 PARALLEL_CONNECTIONS = {"retail": 1, "ours": 2}
-#: The third outcome of a visit behind a proxy of the session (http, https, socks5), which no other arm is allowed (it is the sentence of the module docstring, "The third outcome behind a proxy").
-#: stock-test: tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py::test_a_new_name_costs_dns_time_behind_a_proxy
-SERIAL_DIFFERENCE = "known difference, closes in 76: behind a proxy of the session the lookup of the origin starts in BeginConnect, after the proxy of the request is resolved (ResolveProxy, OnProxyAvailable), for http, https and socks5, where retail connected directly starts it when the channel opens, so a slow resolution of the proxy comes before the whole lookup"
+#: The third outcome of a visit behind a proxy of the session (http, https, socks5), which no other arm is allowed (it is the sentence of the module docstring, "The third outcome behind a proxy"). It is an open defect, not a declared difference: no test turns red when it goes away.
+SERIAL_DIFFERENCE = "open defect, not a declared difference: no stimulus in the lab makes ResolveProxy slow without changing the product path; the test of 76 closes it, red on the old code. What happens: behind a proxy of the session the lookup of the origin starts in BeginConnect, after the proxy of the request is resolved (ResolveProxy, OnProxyAvailable), for http, https and socks5, where retail connected directly starts it when the channel opens, so a slow resolution of the proxy comes before the whole lookup"
 SERIAL_KINDS = ("http", "https", "socks5")
 GEO = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
 
@@ -178,8 +176,7 @@ def _visits(lab: Lab, evaluate: Any, pause: Any, proxy: Optional[lab_of.LabProxy
 PREFETCH_TIMES = "the prefetch's times"
 CONNECTION_TIMES = "the connection's times"
 #: The third outcome, admitted only for the arms of ``SERIAL_KINDS`` (``SERIAL_DIFFERENCE``): a delay before the lookup, then the whole lookup.
-#: stock-test: tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py::test_a_new_name_costs_dns_time_behind_a_proxy
-SERIAL_TIMES = "the serialized times (declared difference, closes in 76)"
+SERIAL_TIMES = "the serialized times (open defect, closes in 76)"
 
 
 def _other_outcome(fetch: Dict[str, Any], kind: str) -> Optional[str]:
@@ -314,7 +311,7 @@ def test_a_new_name_costs_dns_time_behind_a_proxy(kind, lab, retail_arm, trust_m
     The source is ``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``: the channel copies the times of its DNS prefetch into the timings of the transaction only when the prefetch ended no later than ``connectStart``,
     a race between threads of Firefox that retail itself loses in some visits (measured on retail Firefox 159: the copy in 7 of 8 visits, one visit stalled by its own main thread). So each of the ``VISITS`` visits
     gives the prefetch's times (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``) or the connection's times (``gap + dns >= DELAY_MS - 1`` and ``dns < DELAY_MS - 1``); a third outcome is a finding with the numbers and both
-    conditions, except the serialized times of a proxy of the session (``dns >= DELAY_MS - 1`` and ``gap >= DELAY_MS``, ``SERIAL_DIFFERENCE``, closes in 76, its limit is in the module docstring). A visit shows a tunnel of its own, and behind SOCKS5 has two tunnels of which the proxy held the one accepted first. At least one visit must give the prefetch's times, else it is a finding that
+    conditions, except the serialized times of a proxy of the session (``dns >= DELAY_MS - 1`` and ``gap >= DELAY_MS``, ``SERIAL_DIFFERENCE``, an open defect that closes in 76, why it is not a declared difference is in the module docstring). A visit shows a tunnel of its own, and behind SOCKS5 has two tunnels of which the proxy held the one accepted first. At least one visit must give the prefetch's times, else it is a finding that
     names the count (0 of 8): the code that held the transaction behind a proxy while the name resolved never gives them, because the prefetch is refused behind a proxy, and the test is red on it. The control
     first: retail follows the same criterion (every visit one of the two outcomes, at least one the prefetch's times) and the FakeDoh must have received its type 65 question, else it is a lab failure and nothing
     is said about ours. A visit that lacks what the lab needs is a failure of the lab, not a finding."""

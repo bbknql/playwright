@@ -102,6 +102,9 @@ MODEL_DEADLINE_S = 60.0
 #: The deadline of the repeated visits that look for the use of QUIC after an Alt-Svc: the event is a request over QUIC in the log of the lab, the deadline only ends a hang.
 QUIC_DEADLINE_S = 30.0
 PAUSE_MS = 200
+#: How a reading says that a guard of time ended a wait before the event that decides it came: ``blocked: <what was seen, and which event did not come within the guard>``. It is never a classification of the page: the
+#: matrix reads it as a reading that was not measured (ours: a difference no entry can declare; retail: a broken control), and a run that has it never agrees with a reading of retail.
+BLOCKED = "blocked:"
 #: The query of the document the WebRTC read runs on: the visit number 0, never a visit of the output.
 WEBRTC_VISIT = 0
 
@@ -1040,10 +1043,26 @@ def visit_row(context: str, dest: str, n: int, outcome: str, read: Optional[Dict
     return row
 
 
-def settle(tab: Tab) -> None:
+def is_blocked(reading: Any) -> bool:
+    """Whether a reading says that a guard ended a wait (``BLOCKED``)."""
+    return isinstance(reading, str) and reading.startswith(BLOCKED)
+
+
+def blocked_quic_reading() -> str:
+    """What a column of a destination (``h3.<dest>``, ``h3.sync.<dest>``) reads when the guard of its repeated visits (``visit_until_quic``) ended them with no request over QUIC in the log of the sites."""
+    return "%s no request over QUIC within the guard of %d s" % (BLOCKED, QUIC_DEADLINE_S)
+
+
+def blocked_quic_error(dest: str, visits: int, handshake: bool) -> str:
+    """The error of the record for that destination: the reading, with what was seen (the visits made, and whether a QUIC handshake reached the port)."""
+    return "%s (%s: %d visits, %s)" % (blocked_quic_reading(), dest, visits, "a QUIC handshake reached the port" if handshake else "no QUIC connection reached the port")
+
+
+def settle(tab: Tab) -> bool:
     """After a navigation that failed, until the browser has put the page of the error in the tab (the event the next navigation must not interrupt: it is "interrupted by another navigation" and ends
-    in NS_BINDING_ABORTED), or the deadline. The page may also have none (a refused navigation that left the page where it was)."""
-    wait_until(lambda: error_code(tab.current_url()) is not None, SETTLE_DEADLINE_S, tab.pause)
+    in NS_BINDING_ABORTED), or the deadline. True when the page of the error is there. The page may also have none (a refused navigation that left the page where it was, a navigation that hit its limit): only
+    a caller whose navigation named the page of the error (``read_visit``) can say that its absence is a guard that ended, and none can tell the other cases apart by an event."""
+    return wait_until(lambda: error_code(tab.current_url()) is not None, SETTLE_DEADLINE_S, tab.pause)
 
 
 def read_visit(tab: Tab, context: str, dest: str, n: int, url: str, errors: List[str]) -> Dict[str, Any]:
@@ -1052,7 +1071,8 @@ def read_visit(tab: Tab, context: str, dest: str, n: int, url: str, errors: List
     problem = tab.goto(url)
     code = error_code(tab.current_url()) or error_code(problem)
     if code is not None:
-        settle(tab)
+        if not settle(tab):      # the navigation named the page of the error, so it is the event that was expected: the tab never showed it
+            errors.append("%s visit %s/%s/%d: the navigation ended on the error page %s and the tab did not show it within the guard of %d s" % (BLOCKED, context, dest, n, code, SETTLE_DEADLINE_S))
         return visit_row(context, dest, n, "error:" + code)
     name = error_name(problem)
     if name is not None:
@@ -1139,7 +1159,7 @@ def visit_until_quic(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], con
     """The visits of a destination on a network that carries UDP: after the first, one more visit, again and again, until the log of the sites records a REQUEST of the page of the visit over QUIC (the
     browser uses QUIC for a destination only once it has the Alt-Svc in its map and the background QUIC connection is up: the event is the use of QUIC, not the handshake of the connection), then one visit more to confirm.
     A visit is the stimulus, no pause between two visits, and the visits are not counted (``h3_visits`` only says that the workload looks for HTTP/3). ``QUIC_DEADLINE_S`` from the end of the first visit ends only a hang:
-    the last visit then says ``deadline`` and the destination reads ``no-h3``. A visit that is not ``ok`` ends it at once (a refusal does not change by itself).
+    the last visit then says ``deadline``, the record holds a ``blocked`` error and the destination reads ``blocked: ...`` (``blocked_quic_reading``), never ``no-h3``. A visit that is not ``ok`` ends it at once (a refusal does not change by itself).
     ``after_first`` is called once, after the first visit and before the second (``measure_model``)."""
     host, port = quic_target(case, dest)
     path = Path(case["site_log"])
@@ -1170,6 +1190,7 @@ def visit_until_quic(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], con
         visit()
     else:
         last["quic"]["deadline"] = True
+        record["errors"].append(blocked_quic_error(dest, len(rows), last["quic"]["handshake"]))
 
 
 def visit_destination(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], context: str, dest: str, clock: Callable[[], float] = time.monotonic,

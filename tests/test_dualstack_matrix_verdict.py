@@ -3483,3 +3483,72 @@ def test_retail_that_reaches_the_ipv6_literal_in_the_ipv4_only_network_is_a_brok
     leaking = m.control_problems({ref.id: control_record("6", "4")}, [ref], system="windows")
     assert any("reaches the IPv6 literal from the IPv4-only network cli4" in p and "the lab leaks IPv6 into it" in p for p in leaking), leaking
     assert m.control_problems({ref.id: control_record("error", "4")}, [ref], system="windows") == []
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- a guard that ended a wait reads blocked, and blocked is never a reading that agrees
+
+GUARD = "blocked: no request over QUIC within the guard of 30 s"
+
+
+def quic_visit(dest: str, n: int, request: bool, deadline: bool = False, protocol: str = "h2") -> Dict[str, Any]:
+    return {**visit(dest, 6, protocol, n=n), "quic": {"request": request, "family": 6 if request else None, "handshake": False, "deadline": deadline}}
+
+
+def test_the_visits_that_the_guard_ended_with_no_request_over_quic_read_blocked_and_not_no_h3():
+    """RED on the code that read ``no-h3`` there: a destination where nothing was waited for to the end read as a browser that never used QUIC."""
+    ended = record([quic_visit("dual", 1, False), quic_visit("dual", 2, False), quic_visit("dual", 3, False, deadline=True)])
+    got = m.readings(ended, sync=True)
+    assert got["tcp.dual"] == "ok/6/h2"
+    assert got["h3.dual"].startswith("blocked:") and "no request over QUIC within the guard of %d s" % cells.QUIC_DEADLINE_S in got["h3.dual"]
+    assert got["h3.sync.dual"] == got["h3.dual"]
+    served = record([quic_visit("dual", 1, False), quic_visit("dual", 2, True, protocol="h3"), quic_visit("dual", 3, True, protocol="h3")])
+    assert m.readings(served, sync=True)["h3.dual"] == "h3/6" and not any(v.startswith("blocked:") for v in m.readings(served, sync=True).values())
+    assert m.readings(record([visit("dual", 6, "h2")]), sync=True)["h3.dual"] == "no-h3", "a visit with no reading of the log (a network with no UDP) still reads no-h3"
+
+
+def test_a_blocked_reading_of_ours_is_a_difference_that_cannot_be_declared_even_when_retail_is_blocked_too():
+    blocked = "blocked: no request over QUIC within the guard of 30 s"
+    for theirs in ("h3/6", "no-h3", blocked):
+        differences, broken = m.compare({"h3.dual": blocked}, {"h3.dual": theirs}, {"h3.dual": theirs})
+        assert [(d.column, d.unmeasured) for d in differences] == [("h3.dual", True)] and broken == [], theirs
+    assert m.judge([result("proxy-http-v4", "h3.dual ours=%s retail=%s" % (blocked, blocked), unmeasured=True)],
+                   [entry(cell="proxy-http-v4", signature="h3.dual ours=%s retail=%s" % (blocked, blocked))], {}, ["proxy-http-v4"]).red
+
+
+def test_a_blocked_reading_of_retail_is_a_broken_control_and_never_an_agreement():
+    blocked = "blocked: no request over QUIC within the guard of 30 s"
+    differences, broken = m.compare({"h3.dual": "h3/6"}, {"h3.dual": blocked}, {"h3.dual": blocked})
+    assert differences == [] and broken == ["h3.dual"]
+    ref = m.Reference("cli46", "standard")
+    data = control_record("6", "6")
+    data.record["visits"] = [v for v in data.record["visits"] if v["n"] == 1] + [quic_visit("dual", 2, False, deadline=True)]
+    problems = m.control_problems({ref.id: data}, [ref], system="linux")
+    assert any("the retail run %s: h3.dual is blocked:" % ref.id in p for p in problems), problems
+
+
+@pytest.mark.parametrize("fence", [True, False], ids=["fence", "real"])
+def test_a_request_of_the_preconnect_that_never_reaches_the_record_is_a_blocked_error(fence, tmp_path, monkeypatch):
+    """RED on the code that said ``did not reach the site's record before the deadline``: the error is a blocked one, with what the record saw."""
+    log = tmp_path / "site.jsonl"
+    log.write_text(json.dumps(_handshake(1, PRE)) + "\n", encoding="utf-8")
+    monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 0.0)
+
+    class Tab(cells.Tab):
+        def goto(self, url: str) -> None:
+            return None
+
+        def pause(self) -> None:
+            pass
+
+        def page_eval(self, code: str) -> Any:
+            url = re.search(r'fetch\("([^"]+)"', code).group(1)
+            if fence != (url.endswith("v=%d" % m.FENCE_VISIT)):      # the request of the other visit reaches the record, the one of this test does not
+                with open(log, "a", encoding="utf-8") as out:
+                    out.write(json.dumps({"event": "request", "query": "?" + url.split("?")[1]}) + "\n")
+            return True
+
+    monkeypatch.setattr(m, "_launch", lambda side, case, record, stack: type("Opened", (), {"default": Tab()})())
+    cell = m.cell_by_id("preconnect-socks5-proxy")
+    record_of_run = m.run_preconnect("ours", m.build_case(cell, fake_ports(), "ca.pem", "g.mmdb"), log)
+    blocked = [e for e in record_of_run["errors"] if e.startswith("blocked:")]
+    assert len(blocked) == 1 and ("fence" if fence else "real") in blocked[0] and "within the guard of 0 s" in blocked[0], record_of_run["errors"]

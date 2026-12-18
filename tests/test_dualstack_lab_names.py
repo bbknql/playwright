@@ -885,3 +885,50 @@ def test_the_build_of_the_lab_of_the_home_with_ipv4_only_is_red_on_a_machine_tha
 @pytest.mark.parametrize("address, masked", [(GLOBAL_V6, "2001:db8:x:x:x:x:x:x"), ("3000:651:c::1", "3000:651:x:x:x:x:x:x"), ("2a00:1450:4001:81b::200e", "2a00:1450:x:x:x:x:x:x")])
 def test_an_ipv6_address_is_masked_to_its_first_two_groups(address: str, masked: str) -> None:
     assert lab.mask_ipv6(address) == masked
+
+
+# ------------------------------------------------------------------------------------------------------------- an event that never comes is a red "blocked", never a classification
+
+def test_a_case_whose_link_service_never_read_the_network_is_red_on_every_destination_and_says_it_is_blocked() -> None:
+    blocked = "the link service of the browser never said it had read the network (no 'has IPv6' line) within the guard of 30 s"
+    record = {"client": "cli46", "families": [4, 6], "results": {}, "link_service_line_seen": False, "blocked": blocked, "log_files": ["moz-cli46.log"], "has_ipv6_lines": []}
+    rows = probe.judge({"cli46": record})
+    assert [r["destination"] for r in rows] == list(lab.DESTINATIONS)
+    assert [r["ok"] for r in rows] == [False] * len(lab.DESTINATIONS)
+    assert all(r["read"].startswith("blocked:") and blocked in r["read"] and "0 lines with 'has IPv6' in 1 log files" in r["read"] for r in rows)
+    assert all(r["expected"] == lab.expected([4, 6], r["destination"]) for r in rows)
+    assert probe.exit_code(rows, []) == probe.EXIT_DIFFERS
+    text = probe.render(rows, {}, [], probe.EXIT_DIFFERS)
+    assert "blocked:" in text and "DIFFERS" in text
+
+
+def test_a_case_with_no_log_file_says_what_the_probe_saw_and_a_record_without_the_field_is_judged_by_its_readings() -> None:
+    rows = probe.judge({"cli46": {"client": "cli46", "families": [4, 6], "results": {}, "blocked": "never"}})
+    assert all(r["ok"] is False and r["read"].startswith("blocked: never") and "no log file of the browser" in r["read"] for r in rows)
+    old = {"client": "cli46", "families": [4, 6], "results": {}, "link_service_line_seen": False}
+    assert [r["ok"] for r in probe.judge({"cli46": old})] == [None] * len(lab.DESTINATIONS)
+
+
+def _silent_listener(monkeypatch: pytest.MonkeyPatch, deadline: float) -> list:
+    monkeypatch.setattr(probe, "UDP_DEADLINE_S", deadline)
+    monkeypatch.setattr(lab, "run", lambda argv, check=True, timeout=120.0: subprocess.CompletedProcess(argv, 0, "", ""))
+    monkeypatch.setattr(lab, "read_jsonl", lambda path: [])
+    monkeypatch.setattr(probe.time, "sleep", lambda seconds: None)
+    return probe.udp_rows(lambda label: [], 9, Path("udp-log.jsonl"))
+
+
+def test_control_datagrams_that_never_reach_the_listener_make_both_udp_rows_red_and_blocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows, problems = _silent_listener(monkeypatch, 0)
+    assert problems == []
+    assert [(r["case"], r["ok"]) for r in rows] == [("cli46", False), ("cli46u", False)]
+    assert all(r["read"].startswith("blocked:") and "did not reach the listener within the guard of 0 s" in r["read"] and "(it read: [])" in r["read"] for r in rows)
+    assert "without the control" in rows[1]["read"]
+    assert probe.exit_code(rows, problems) == probe.EXIT_DIFFERS
+
+
+def test_control_datagrams_that_arrive_leave_the_udp_rows_as_they_were(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lab, "run", lambda argv, check=True, timeout=120.0: subprocess.CompletedProcess(argv, 0, "", ""))
+    control = ["c-%d" % f for f in lab.client("cli46").reach]
+    monkeypatch.setattr(lab, "read_jsonl", lambda path: [{"token": t} for t in control])
+    rows, problems = probe.udp_rows(lambda label: [], 9, Path("udp-log.jsonl"))
+    assert problems == [] and [(r["read"], r["ok"]) for r in rows] == [("delivered", True), ("dropped", True)]

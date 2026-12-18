@@ -9,7 +9,7 @@
     python scripts/dualstack_probe.py peer-listen --ports-file FILE                      # (internal) a TCP server that answers with the address it sees the client at
     python scripts/dualstack_probe.py peer-ask --host ADDRESS --port N                   # (internal) prints what a peer-listen server saw of this namespace
 
-Exit code of ``run``: 0 when every expected case reads as expected, 1 when a measured case differs, 2 when the probe could not measure (the lab was not built, the retail build is
+Exit code of ``run``: 0 when every expected case reads as expected, 1 when a measured case differs or a wait ended at its guard (a red ``blocked:`` row says which event did not come), 2 when the probe could not measure (the lab was not built, the retail build is
 missing, a case produced no reading). A case that could not be read is never a pass.
 
 THE CASES. In each client (Linux: ``cli4``, ``cli6``, ``cli46``, ``cli46u`` and ``clipx`` of tests/_dualstack_lab.py, each in its namespace; Windows: the one adapter, the dual-stack client) the retail browser
@@ -135,10 +135,14 @@ def retail_case(label: str, out: Path, port: int) -> Dict[str, Any]:
     os.environ["MOZ_LOG_FILE"] = str(out / ("moz-%s.log" % label))
     with RetailSession(retail_executable(), 1.0) as session:
         driver = RetailDriver(session)
-        # The browser says "has IPv6: <0|1>" once its link service has read the network; the visits start after that line (or after the deadline, which is recorded).
+        # The browser says "has IPv6: <0|1>" once its link service has read the network; the visits start after that line. The deadline is only a guard against a wait with no end: when the
+        # line did not come, no visit is made (a visit before the browser has read the network reads something else than the case) and the record says the case is blocked.
         record["link_service_line_seen"] = wait_until(lambda: bool(log_lines(out, label)[1]), LINK_SERVICE_DEADLINE_S, lambda: driver.wait_for_timeout(200))
-        for key in lab.DESTINATIONS:
-            record["results"][key] = visit(driver, key, port)
+        if record["link_service_line_seen"]:
+            for key in lab.DESTINATIONS:
+                record["results"][key] = visit(driver, key, port)
+        else:
+            record["blocked"] = ("the link service of the browser never said it had read the network (no 'has IPv6' line) within the guard of %d s" % LINK_SERVICE_DEADLINE_S)
     record["log_files"], record["has_ipv6_lines"] = log_lines(out, label)
     lab.write_json(out / ("case-%s.json" % label), record)
     return record
@@ -180,6 +184,16 @@ def judge(cases: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """One row per (case, destination): what is expected, what was read, and ``ok`` (True, False, or None when nothing was read)."""
     rows: List[Dict[str, Any]] = []
     for label, record in cases.items():
+        blocked = record.get("blocked")      # a case whose awaited event never came (an old record has no such field and is judged by its readings)
+        if blocked:
+            files, lines = record.get("log_files") or [], record.get("has_ipv6_lines") or []
+            saw = ("%d lines with 'has IPv6' in %d log files" % (len(lines), len(files))) if files or lines else "no log file of the browser"
+            if lines:
+                saw += ": %s" % "; ".join(lines)[:300]
+            families = record["families"] if "families" in record else list(lab.client(lab.DUAL_STACK if label == lab.LABEL_ON_WINDOWS else label).reach)
+            for key in lab.DESTINATIONS:
+                rows.append({"case": label, "destination": key, "expected": lab.expected(families, key), "read": "blocked: %s (the probe saw: %s)" % (blocked, saw), "ok": False})
+            continue
         # "families" is the record's own (an empty list is a client with no direct road, not a missing one)
         families = record["families"] if "families" in record else list(lab.client(lab.DUAL_STACK if label == lab.LABEL_ON_WINDOWS else label).reach)
         for key in lab.DESTINATIONS:
@@ -229,6 +243,11 @@ def udp_rows(prefix_of: Any, port: int, log: Path) -> Tuple[List[Dict[str, Any]]
     arrived = not problems and wait_until(lambda: all(t in tokens() for t in control), UDP_DEADLINE_S, lambda: time.sleep(0.1))
     got = tokens()
     leaked = [t for t in got if t.startswith("u-")]
+    if not problems and not arrived:
+        # The deadline is only a guard against a wait with no end: the control did not come, so the drop cannot be judged, and both rows are red and say so.
+        silent = "the control datagrams %s did not reach the listener within the guard of %d s (it read: %s)" % (control, UDP_DEADLINE_S, got)
+        return [row("cli46", "udp-to-a-lab-port", "delivered", "blocked: %s" % silent, False),
+                row("cli46u", "udp-to-a-lab-port", "dropped", "blocked: the drop cannot be judged without the control: %s" % silent, False)], problems
     return [row("cli46", "udp-to-a-lab-port", "delivered", "delivered" if arrived else "not delivered (%s)" % got, True if arrived else None),
             row("cli46u", "udp-to-a-lab-port", "dropped", ("arrived: %s" % leaked) if leaked else "dropped", (not leaked) if arrived else None)], problems
 
