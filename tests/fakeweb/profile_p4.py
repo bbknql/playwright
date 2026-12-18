@@ -663,8 +663,12 @@ def decide(j, tracer, pg, n, walk, state):
 
 
 def outcome_word(rec):
-    """`idle`, `busy` or `hung`: how a step's record is printed."""
-    return "hung" if rec.get("hung") else "idle" if rec.get("idle") else "busy"
+    """`idle`, `busy`, `hung` or `not measured` (the action failed, nothing was decided): how a step's record is printed."""
+    if rec.get("hung"):
+        return "hung"
+    if rec.get("idle") is None:
+        return "not measured"
+    return "idle" if rec["idle"] else "busy"
 
 
 def run_round(j, tracer, round_no, step_log=None):
@@ -695,13 +699,18 @@ def run_round(j, tracer, round_no, step_log=None):
                 rec["error_detail"] = str(exc)
         if step_log is not None:
             rec["m_action_end"] = round(time.perf_counter(), 6)
-        outcome, message = decide(j, tracer, pg, n, walk, journey_site.STATE)
-        if outcome is None:       # neither idle nor busy: never one of them, and red (`verdict`)
-            rec["idle"], rec["hung"] = None, message
+        if not rec["ok"]:       # the action failed: there is no page to wait on, so nothing is decided and nothing is waited for (not a hang either: the row is red by its `error`)
+            rec["idle"], rec["not_measured"] = None, "not measured: the action failed: " + rec["error"]
             if step_log is not None:
-                rec["idle_error"] = message.splitlines()[0]
+                rec["idle_error"] = rec["not_measured"]
         else:
-            rec["idle"] = outcome == "idle"
+            outcome, message = decide(j, tracer, pg, n, walk, journey_site.STATE)
+            if outcome is None:       # neither idle nor busy: never one of them, and red (`verdict`)
+                rec["idle"], rec["hung"] = None, message
+                if step_log is not None:
+                    rec["idle_error"] = message.splitlines()[0]
+            else:
+                rec["idle"] = outcome == "idle"
         rec["open_at_idle_end"] = tracer.snapshot()      # for the report, not compared
         if step_log is not None:
             rec["m_idle_end"], rec["t_idle_end"] = round(time.perf_counter(), 6), round(time.time(), 4)

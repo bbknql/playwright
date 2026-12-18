@@ -290,6 +290,28 @@ def test_an_error_of_the_idle_wait_is_hung_never_idle_and_never_busy(state, monk
     assert rec["idle"] is None and "the wait that ended it: Target page, context or browser has been closed" in rec["hung"].splitlines()
 
 
+def test_a_step_whose_action_failed_is_not_decided_and_nothing_is_waited_for(state, monkeypatch):
+    """The action of the step raised: there is no page to wait on. `decide` (the wait for the noise, then the race up to the hang guard) is never called; the step is `not measured`, with the
+    error of the action in its text, and is not a hang."""
+    ctx = Context(idle_after_ms=16000)
+    decided = []
+    monkeypatch.setattr(profile_p4, "decide", lambda *args: (decided.append(args), ("idle", None))[1])
+
+    def fails(self):
+        raise RuntimeError("the click found no result")
+
+    log = []
+    rec = walk_one_step(monkeypatch, state, ctx, fails, step_log=log)[0]
+    assert decided == [], "decide was called for a step whose action failed"
+    assert rec["ok"] is False and "the click found no result" in rec["error"]
+    assert rec["idle"] is None and "hung" not in rec
+    assert rec["not_measured"].startswith("not measured: the action failed: ") and rec["error"] in rec["not_measured"]
+    assert log[0]["idle_error"] == rec["not_measured"]
+    assert ctx.page.noise_waits == 0 and ctx.page.async_waits == [] and ctx.page.sync_waits == []
+    assert profile_p4.outcome_word(rec) == "not measured"
+    assert [profile_p4.outcome_word(r) for r in (dict(rec, idle=True), dict(rec, idle=False), dict(rec, hung="m"))] == ["idle", "busy", "hung"]
+
+
 # the decision is made of events: the race ---------------------------------------------------------------------------------------------------------------------
 def race(page_impl, tracer, state, n=1):
     """`profile_p4._race` on a loop of its own; also returns what the loop's exception handler heard (a lost exception is reported there when the future is collected)."""
