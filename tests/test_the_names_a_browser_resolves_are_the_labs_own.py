@@ -120,13 +120,13 @@ def _world(tmp_path: Path, asked: List[str], structure: Optional[Dict[str, Any]]
 
 
 def good_structure() -> Dict[str, Any]:
-    """What the system says of a closed Windows lab: the rule for "." to the lab's DNS and, when the lab has runner names, their rule to the resolvers of the runner."""
+    """What the system says of a closed Windows lab: the rule for "." to the lab's DNS and, when the lab has runner names, their rule to the resolvers of the runner, and the process of the DNS Client service at High (WindowsLab._raise_dns_client)."""
     import _dualstack_lab as lab
 
     rules = [{"name": "{rule-root}", "namespace": ["."], "nameservers": [lab.DNS4], "comment": lab.NRPT_COMMENT}]
     if lab.RUNNER_NAMES:
         rules.append({"name": "{rule-runner}", "namespace": list(lab.RUNNER_NAMES), "nameservers": ["10.1.0.4"], "comment": lab.NRPT_COMMENT})
-    return {"platform": "windows", "rules": rules}
+    return {"platform": "windows", "rules": rules, "dns_client": {"service": "Dnscache", "pid": 1234, "services": ["Dnscache", "NlaSvc"], "before": "Normal", "class": "High", "error": None}}
 
 
 def test_a_lab_that_refused_names_outside_its_zone_and_leaked_none_is_not_red(tmp_path: Path) -> None:
