@@ -6,6 +6,8 @@ lab open without any name showing it. So the matrix reads them back at the end o
 
 * Windows: the rule of the name-resolution policy for the root of the name space (``"."``) to the lab's DNS, written by ``_dualstack_lab.WindowsLab._nrpt`` with the lab's comment (``NRPT_COMMENT``); the other
   rules with that comment are the exceptions, and they are exactly ``RUNNER_NAMES``, sent to the resolvers the runner already had (never to the lab's DNS).
+* Windows, the DNS Client: the process of the DNS Client service (``Dnscache``) is at the class ``High``, which ``_dualstack_lab.WindowsLab._raise_dns_client`` gave it at the build. It is read only (the reading never
+  sets a class); a lookup of the browser goes through that process, and at NORMAL its ready threads wait behind the threads of the browser in the startup burst.
 * Linux: the ``/etc/netns/<ns>/resolv.conf`` of each namespace that has one (``_dualstack_lab.resolver_plan``: each client, and each router that forwards nothing), and the default routes of every namespace
   of the lab (``_dualstack_lab.default_route_plan``). A route out of the lab is a default route the plan does not have, or a route through a next hop that is no address of the plan: the namespaces are made
   with veth pairs between themselves and nothing else, so such a route can only lead to the machine.
@@ -25,7 +27,8 @@ import _dualstack_lab as lab
 COLUMN = "names.structure"
 #: What sets each structure, written in the report next to what was read.
 SET_BY = {
-    "windows": "tests/_dualstack_lab.py WindowsLab._nrpt: Add-DnsClientNrptRule -Namespace '.' -NameServers <the lab's DNS> -Comment '%s'; its exceptions are RUNNER_NAMES, sent to the resolvers of the runner" % lab.NRPT_COMMENT,
+    "windows": ("tests/_dualstack_lab.py WindowsLab._nrpt: Add-DnsClientNrptRule -Namespace '.' -NameServers <the lab's DNS> -Comment '%s'; its exceptions are RUNNER_NAMES, sent to the resolvers of the runner; "
+                "and WindowsLab._raise_dns_client: the process of the DNS Client service (%s) at the class %s" % (lab.NRPT_COMMENT, lab.DNS_CLIENT_SERVICE, lab.DNS_CLIENT_CLASS)),
     "linux": "tests/_dualstack_lab.py LinuxLab._resolver_files (resolver_plan) for /etc/netns/<ns>/resolv.conf, and LinuxLab._router and _client (default_route_plan) for the default routes of each namespace",
 }
 
@@ -40,13 +43,24 @@ def _failed(why: str, failure: BaseException) -> Dict[str, Any]:
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- Windows
 
+def read_dns_client() -> Dict[str, Any]:
+    """The DNS Client service as the system has it now (``_dualstack_lab.dns_client_reading`` with nothing to set: a reading only): ``service``, ``pid``, ``services``, ``before``, ``class``, ``error``; ``{"error": ...}`` when it
+    could not be read."""
+    try:
+        return lab.dns_client_reading()
+    except Exception as failure:      # noqa: BLE001  a reading that fails is red in ``windows_problems``, never a stop of the matrix
+        return _failed("the DNS Client service could not be read", failure)
+
+
 def read_windows() -> Dict[str, Any]:
-    """``{"rules": [...]}``: the rules the system lists with the lab's comment (``powershell`` of ``_dualstack_lab``); ``{"error": ...}`` when the system could not be read."""
+    """``{"rules": [...], "dns_client": {...}}``: the rules the system lists with the lab's comment (``powershell`` of ``_dualstack_lab``) and the DNS Client service (``read_dns_client``); ``{"error": ...}`` when the rules could
+    not be read."""
     try:
         done = lab.powershell(WINDOWS_SCRIPT, check=True)
-        return {"rules": parse_rules(done.stdout)}
+        rules = parse_rules(done.stdout)
     except Exception as failure:      # noqa: BLE001  a reading that fails is red in ``judge``, never a stop of the matrix
         return _failed("Get-DnsClientNrptRule could not be read", failure)
+    return {"rules": rules, "dns_client": read_dns_client()}
 
 
 def _texts(value: Any) -> List[str]:
@@ -101,7 +115,21 @@ def windows_problems(reading: Dict[str, Any], runner_names: Optional[Sequence[st
             others = [r for r in others if r not in listed]
     if others:
         problems.append("%s windows: expected no other rule with the comment %r%s, read %s" % (COLUMN, lab.NRPT_COMMENT, " than the two above" if names else "", _show(others)))
+    problems += dns_client_problems(reading.get("dns_client"))
     return problems
+
+
+def dns_client_problems(record: Optional[Dict[str, Any]]) -> List[str]:
+    """What is wrong with the reading of the DNS Client service (``read_dns_client``): the reading is missing, could not be made, or its process is not at the class the lab gives it (``DNS_CLIENT_CLASS``)."""
+    wanted = "expected the process of the DNS Client service (%s) at the class %s, which tests/_dualstack_lab.py WindowsLab._raise_dns_client gives it at the build" % (lab.DNS_CLIENT_SERVICE, lab.DNS_CLIENT_CLASS)
+    if record is None:
+        return ["%s windows: %s, read no reading of it" % (COLUMN, wanted)]
+    if "error" in record and "class" not in record:
+        return ["%s windows: %s, and it was not read: %s" % (COLUMN, wanted, record["error"])]
+    if record.get("class") != lab.DNS_CLIENT_CLASS:
+        return ["%s windows: %s, read pid %s, services in that process %s, class %s%s"
+                % (COLUMN, wanted, record.get("pid"), ", ".join(record.get("services") or []) or "none", record.get("class"), "" if not record.get("error") else " (error: %s)" % record["error"])]
+    return []
 
 
 def _show(rules: Sequence[Dict[str, Any]]) -> str:

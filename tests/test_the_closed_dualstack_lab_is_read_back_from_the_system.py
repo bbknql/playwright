@@ -25,6 +25,10 @@ RUNNER = ["time.example", ".example.net"]
 RUNNER_RESOLVER = "10.1.0.4"
 
 
+#: The reading of the DNS Client service as the lab leaves it: its process at the class the lab gives it.
+GOOD_DNS_CLIENT = {"service": "Dnscache", "pid": 1234, "services": ["Dnscache", "NlaSvc"], "before": "Normal", "class": "High", "error": None}
+
+
 def rule(name: str, namespace: List[str], servers: List[str]) -> Dict[str, Any]:
     return {"name": name, "namespace": namespace, "nameservers": servers, "comment": lab.NRPT_COMMENT}
 
@@ -52,11 +56,13 @@ def test_the_system_is_asked_for_the_rules_with_the_comment_of_the_lab(monkeypat
 
     def powershell(script: str, check: bool = True, timeout: float = 180.0) -> "subprocess.CompletedProcess[str]":
         asked.append(script)
+        if "Win32_Service" in script:      # the reading of the DNS Client service
+            return subprocess.CompletedProcess([], 0, stdout=json.dumps(GOOD_DNS_CLIENT), stderr="")
         return subprocess.CompletedProcess([], 0, stdout=json.dumps([{"Name": "{r}", "Namespace": ["."], "NameServers": [lab.DNS4], "Comment": lab.NRPT_COMMENT}]), stderr="")
 
     monkeypatch.setattr(lab, "powershell", powershell)
     reading = structure.read_back("windows")
-    assert reading == {"platform": "windows", "rules": [rule("{r}", ["."], [lab.DNS4])]}
+    assert reading == {"platform": "windows", "rules": [rule("{r}", ["."], [lab.DNS4])], "dns_client": GOOD_DNS_CLIENT}
     assert "Get-DnsClientNrptRule" in asked[0] and "'%s'" % lab.NRPT_COMMENT in asked[0], asked
 
 
@@ -71,46 +77,46 @@ def test_a_system_that_cannot_be_read_is_red_and_says_why(monkeypatch: pytest.Mo
 
 
 def test_the_rule_for_the_root_to_the_lab_dns_alone_is_green_with_and_without_runner_names() -> None:
-    assert structure.windows_problems({"rules": good_rules([])}, runner_names=[]) == []
-    assert structure.windows_problems({"rules": good_rules(RUNNER)}, runner_names=RUNNER) == []
-    assert structure.windows_problems({"rules": good_rules(["TIME.example", ".Example.net"])}, runner_names=RUNNER) == [], "a name is compared as the system compares it: without the case"
-    assert structure.windows_problems({"rules": good_rules([])}, runner_names=[], rule_name="{root}") == []
+    assert structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": good_rules([])}, runner_names=[]) == []
+    assert structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": good_rules(RUNNER)}, runner_names=RUNNER) == []
+    assert structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": good_rules(["TIME.example", ".Example.net"])}, runner_names=RUNNER) == [], "a name is compared as the system compares it: without the case"
+    assert structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": good_rules([])}, runner_names=[], rule_name="{root}") == []
 
 
 def test_a_missing_rule_for_the_root_is_red_and_says_what_was_read() -> None:
-    problems = structure.windows_problems({"rules": []}, runner_names=[])
+    problems = structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": []}, runner_names=[])
     assert len(problems) == 1 and "expected one rule for \".\" to %s" % lab.DNS4 in problems[0] and "read 0" in problems[0] and "no rule" in problems[0], problems
-    problems = structure.windows_problems({"rules": [rule("{x}", [".test"], [lab.DNS4])]}, runner_names=[])
+    problems = structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": [rule("{x}", [".test"], [lab.DNS4])]}, runner_names=[])
     assert any("read 0" in p and "{x} namespace=.test" in p for p in problems), problems
 
 
 def test_a_rule_for_the_root_to_another_resolver_is_red() -> None:
-    problems = structure.windows_problems({"rules": [rule("{root}", ["."], ["10.1.0.4"])]}, runner_names=[])
+    problems = structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": [rule("{root}", ["."], ["10.1.0.4"])]}, runner_names=[])
     assert len(problems) == 1 and "to send to %s only" % lab.DNS4 in problems[0] and "nameservers=10.1.0.4" in problems[0], problems
-    problems = structure.windows_problems({"rules": [rule("{root}", ["."], [lab.DNS4, "10.1.0.4"])]}, runner_names=[])
+    problems = structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": [rule("{root}", ["."], [lab.DNS4, "10.1.0.4"])]}, runner_names=[])
     assert len(problems) == 1, "the lab's DNS and another resolver is a second road for the names"
 
 
 def test_the_rule_the_lab_made_must_be_the_rule_read() -> None:
-    problems = structure.windows_problems({"rules": good_rules([])}, runner_names=[], rule_name="{made}")
+    problems = structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": good_rules([])}, runner_names=[], rule_name="{made}")
     assert len(problems) == 1 and "{made}" in problems[0] and "{root}" in problems[0], problems
 
 
 def test_the_exceptions_are_exactly_the_runner_names_to_the_resolvers_of_the_runner() -> None:
-    missing = structure.windows_problems({"rules": good_rules([])}, runner_names=RUNNER)
+    missing = structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": good_rules([])}, runner_names=RUNNER)
     assert len(missing) == 1 and "exactly the 2 names of RUNNER_NAMES" in missing[0] and "time.example" in missing[0], missing
-    fewer = structure.windows_problems({"rules": good_rules(RUNNER[:1])}, runner_names=RUNNER)
+    fewer = structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": good_rules(RUNNER[:1])}, runner_names=RUNNER)
     assert len(fewer) == 1 and "exactly the 2 names" in fewer[0], fewer
-    more = structure.windows_problems({"rules": good_rules(RUNNER + ["pypi.org"])}, runner_names=RUNNER)
+    more = structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": good_rules(RUNNER + ["pypi.org"])}, runner_names=RUNNER)
     assert len(more) == 1 and "exactly the 2 names" in more[0], more
-    to_the_lab = structure.windows_problems({"rules": [rule("{root}", ["."], [lab.DNS4]), rule("{runner}", RUNNER, [lab.DNS4])]}, runner_names=RUNNER)
+    to_the_lab = structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": [rule("{root}", ["."], [lab.DNS4]), rule("{runner}", RUNNER, [lab.DNS4])]}, runner_names=RUNNER)
     assert len(to_the_lab) == 1 and "resolvers of the runner" in to_the_lab[0], to_the_lab
-    unasked = structure.windows_problems({"rules": good_rules(RUNNER)}, runner_names=[])
+    unasked = structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": good_rules(RUNNER)}, runner_names=[])
     assert len(unasked) == 1 and "no other rule" in unasked[0] and "time.example" in unasked[0], unasked
 
 
 def test_two_rules_for_the_root_are_red() -> None:
-    problems = structure.windows_problems({"rules": [rule("{a}", ["."], [lab.DNS4]), rule("{b}", ["."], [lab.DNS4])]}, runner_names=[])
+    problems = structure.windows_problems({"dns_client": GOOD_DNS_CLIENT, "rules": [rule("{a}", ["."], [lab.DNS4]), rule("{b}", ["."], [lab.DNS4])]}, runner_names=[])
     assert len(problems) == 1 and "read 2" in problems[0], problems
 
 

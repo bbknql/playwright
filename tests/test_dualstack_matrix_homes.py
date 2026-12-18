@@ -91,6 +91,7 @@ class FakeWindowsLab:
 
     def __init__(self, online: Any = None, label: str = lab.DUAL_STACK) -> None:
         self.label, self.nrpt_rule = label, "rule-" + label
+        self.dns_client = None
         self.families = lab.client(label).families
         FakeWindowsLab.made.append(self)
 
@@ -101,7 +102,7 @@ class FakeWindowsLab:
         return {"label": self.label, "nrpt_rule": self.nrpt_rule}
 
     @staticmethod
-    def teardown(rule: Optional[str] = None) -> None:
+    def teardown(rule: Optional[str] = None, dns_client: Any = None) -> None:
         FakeWindowsLab.events.append(("teardown", rule))
 
 

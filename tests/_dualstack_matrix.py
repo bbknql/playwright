@@ -285,6 +285,8 @@ class RunData:
     extra: Dict[str, Any] = field(default_factory=dict)
     #: The files of the Firefox log the run was observed by (``he_control``): None for a run that was not observed (nothing is judged), an empty list for one that was and left none.
     mozlog: Optional[List[Path]] = None
+    #: The DNS path of the browser's machine, as the lab that built it says (``_dualstack_lab.dns_path_of``): ``he.control`` names it in a problem of the browser part. None where the caller did not name it.
+    dns_path: Optional[str] = None
 
 
 #: The services of the lab whose records are the record of the sites of a run (``RunData.site_log``).
@@ -2123,7 +2125,7 @@ def he_control(cell: Cell, ours: RunData, family_run: Optional[RunData]) -> Tupl
         if run is None or run.mozlog is None or road is not None or not hosts:
             continue
         attempts = heorder.read_files(run.mozlog) if run.mozlog else []
-        found_by_side[side] = heorder.control(side, held, hosts, run.dns_log, run.mozlog, attempts, happy_eyeballs=heorder.happy_eyeballs_on(prefs))
+        found_by_side[side] = heorder.control(side, held, hosts, run.dns_log, run.mozlog, attempts, happy_eyeballs=heorder.happy_eyeballs_on(prefs), dns_path=run.dns_path)
         sourced[side] = heorder.sources(hosts, run.dns_log, run.mozlog, attempts, held)
     if len(sourced) == 2:      # each browser was given the network the lab says; was it given the same facts: the source of the first address is the one of retail
         found_by_side["ours"] += ["ours %s" % p for p in heorder.same_source_as_retail(hosts, sourced["ours"], sourced["retail"])]
@@ -2573,7 +2575,12 @@ def judge(results: Sequence[CellResult], known: Sequence[Dict[str, Any]], perime
     not_launched = {r.cell for r in results if any(d.column == "launch" for d in r.differences)}      # nothing else was read there: nothing is "no longer seen"
     for result in results:
         for problem in result.reference_problems:
-            verdict.red.append("cell %s: %s (control broken: no finding about ours; correct the lab or the retail build)" % (result.cell, problem))
+            if problem.startswith("he.control "):
+                suffix = ("control broken: no finding about ours; the answers of the lab's DNS reach the browser through the DNS path of the client machine named in the line, which the lab sets at its build "
+                          "(tests/_dualstack_lab.py, WindowsLab); correct that path")
+            else:
+                suffix = "control broken: no finding about ours; correct the lab or the retail build"
+            verdict.red.append("cell %s: %s (%s)" % (result.cell, problem, suffix))
         for difference in result.differences:
             entry = index.get((result.cell, difference.signature))
             if entry is not None:

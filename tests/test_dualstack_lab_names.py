@@ -497,13 +497,13 @@ def test_the_windows_build_frees_port_80_after_the_addresses_and_before_it_repor
     monkeypatch.setattr(lab.sys, "platform", "win32")
     monkeypatch.setattr(lab, "run", lambda argv, check=True, timeout=120.0: subprocess.CompletedProcess(list(argv), 0, "", ""))
     monkeypatch.setattr(lab.WindowsLab, "teardown", classmethod(lambda cls, nrpt_rule=None: order.append("teardown")))
-    for step in ("_wait_for_adapter", "_addresses", "_nrpt", "_free_http_port"):
+    for step in ("_wait_for_adapter", "_addresses", "_nrpt", "_raise_dns_client", "_free_http_port"):
         monkeypatch.setattr(lab.WindowsLab, step, lambda self, *a, _s=step, **k: order.append(_s))
     import ctypes
 
     monkeypatch.setattr(ctypes, "windll", type("W", (), {"shell32": type("S", (), {"IsUserAnAdmin": staticmethod(lambda: 1)})}), raising=False)
     lab.WindowsLab().build()
-    assert order == ["teardown", "_wait_for_adapter", "_addresses", "_free_http_port", "_nrpt"], order
+    assert order == ["teardown", "_wait_for_adapter", "_addresses", "_free_http_port", "_nrpt", "_raise_dns_client"], order
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the loopback adapter, made with no devcon
@@ -533,7 +533,7 @@ def test_the_windows_lab_makes_its_loopback_adapter_through_setupapi_when_the_ma
     the calls of ``devcon install %windir%\\inf\\netloop.inf *MSLOOP``, from C# compiled by ``Add-Type``."""
     scripts = _windows_with_no_devcon(monkeypatch)
     monkeypatch.setattr(lab.WindowsLab, "teardown", classmethod(lambda cls, nrpt_rule=None: None))
-    for step in ("_wait_for_adapter", "_addresses", "_nrpt", "_free_http_port"):
+    for step in ("_wait_for_adapter", "_addresses", "_nrpt", "_raise_dns_client", "_free_http_port"):
         monkeypatch.setattr(lab.WindowsLab, step, lambda self, *a, **k: None)
     windows = lab.WindowsLab()
     windows.build()
@@ -855,14 +855,14 @@ def test_the_build_of_the_lab_of_the_home_with_ipv4_only_reads_the_adapters_last
     monkeypatch.setattr(lab.sys, "platform", "win32")
     monkeypatch.setattr(lab, "run", lambda argv, check=True, timeout=120.0: subprocess.CompletedProcess(list(argv), 0, "", ""))
     monkeypatch.setattr(lab.WindowsLab, "teardown", classmethod(lambda cls, nrpt_rule=None: order.append("teardown")))
-    for step in ("_wait_for_adapter", "_addresses", "_nrpt", "_free_http_port"):
+    for step in ("_wait_for_adapter", "_addresses", "_nrpt", "_raise_dns_client", "_free_http_port"):
         monkeypatch.setattr(lab.WindowsLab, step, lambda self, *a, _s=step, **k: order.append(_s))
     monkeypatch.setattr(lab, "ipv6_adapters", lambda: order.append("ipv6_adapters") or [])
     import ctypes
 
     monkeypatch.setattr(ctypes, "windll", type("W", (), {"shell32": type("S", (), {"IsUserAnAdmin": staticmethod(lambda: 1)})}), raising=False)
     lab.WindowsLab(label="cli4").build()
-    assert order == ["teardown", "_wait_for_adapter", "_addresses", "_free_http_port", "_nrpt", "ipv6_adapters"], order
+    assert order == ["teardown", "_wait_for_adapter", "_addresses", "_free_http_port", "_nrpt", "_raise_dns_client", "ipv6_adapters"], order
     order.clear()
     lab.WindowsLab().build()
     assert "ipv6_adapters" not in order, order
@@ -872,7 +872,7 @@ def test_the_build_of_the_lab_of_the_home_with_ipv4_only_is_red_on_a_machine_tha
     monkeypatch.setattr(lab.sys, "platform", "win32")
     monkeypatch.setattr(lab, "run", lambda argv, check=True, timeout=120.0: subprocess.CompletedProcess(list(argv), 0, "", ""))
     monkeypatch.setattr(lab.WindowsLab, "teardown", classmethod(lambda cls, nrpt_rule=None: None))
-    for step in ("_wait_for_adapter", "_addresses", "_nrpt", "_free_http_port"):
+    for step in ("_wait_for_adapter", "_addresses", "_nrpt", "_raise_dns_client", "_free_http_port"):
         monkeypatch.setattr(lab.WindowsLab, step, lambda self, *a, **k: None)
     _machine_with(monkeypatch, [_adapter("Ethernet", [GLOBAL_V6])])
     import ctypes

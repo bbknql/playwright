@@ -19,7 +19,8 @@ An attempt whose first connection started from the address hints of the HTTPS re
 lab's ordering of the two answers decided nothing there, the attempt is not judged by the order, and ``same_source_as_retail`` is red when ours and retail did not take their first address from the same source. On the network that
 holds nothing the A and the AAAA are one source (``ADDRESS_ANSWER``): which of them came first is the order the DNS client of the host sent them in.
 
-A run where either does not hold is red and the message prints the inputs: the call (the attempt's start), when each question reached the lab and when it was answered, and when each answer reached Happy Eyeballs.
+A run where either does not hold is red and the message prints the inputs: the call (the attempt's start), when each question reached the lab and when it was answered, and when each answer reached Happy Eyeballs. A problem of the browser part adds when the lab's DNS sent each answer and that between that and Happy Eyeballs the answers go through the DNS path of the client machine, which
+the caller names (``dns_path``).
 A log with no Happy Eyeballs line at all is a browser that does not run it (the part of the browser's log is then not applicable); no log file is a run that was not observed, and red.
 
 The module holds nothing of the matrix: ``read_attempts``, ``read_sockets`` and ``control`` take lines and records.
@@ -327,15 +328,36 @@ def same_source_as_retail(hosts: Sequence[str], ours: Dict[str, Optional[str]], 
     return out
 
 
+#: What the problems of the browser part of ``control`` say of the DNS path between the lab's DNS and Happy Eyeballs when the caller names none.
+NO_DNS_PATH = "the DNS path of the client machine (the caller did not name it)"
+
+
+def answers_by_path(lab: Dict[str, Optional[Dict[str, Any]]], attempt: Attempt, dns_path: Optional[str]) -> str:
+    """For each of the A and the AAAA answer, when the lab's DNS sent it (the arrival of the question plus the time it took to answer) and when it reached Happy Eyeballs, both from the call (the start of the attempt, +0 ms), and
+    the sentence that the answers go between the two through ``dns_path`` (the DNS path of the client machine, named by the lab that built it). The lab's side is what the lab recorded and the browser's side is what its log
+    says: a gap between them is the time that path took."""
+    parts = []
+    for kind in HELD_TYPES:
+        record = lab.get(kind)
+        took = answered_after(record)
+        sent = float(record["arrived_wall"]) + took if record is not None and took is not None and record.get("arrived_wall") is not None else None
+        reached = attempt.answers[kind][0] if kind in attempt.answers else None
+        parts.append("%s: the lab's DNS sent it %s and it reached Happy Eyeballs %s" % (kind, "never" if sent is None else _ms(sent, attempt.started), "never" if reached is None else _ms(reached, attempt.started)))
+    return "%s; between the lab's DNS and Happy Eyeballs the answers go through %s" % ("; ".join(parts), dns_path or NO_DNS_PATH)
+
+
 def control(side: str, held: Optional[str], hosts: Sequence[str], dns_log: Sequence[Dict[str, Any]], mozlog: Optional[Sequence[Path]],
-            attempts: Optional[Sequence[Attempt]] = None, *, happy_eyeballs: bool, sockets: Optional[Sequence[Tuple[float, str]]] = None) -> List[str]:
+            attempts: Optional[Sequence[Attempt]] = None, *, happy_eyeballs: bool, sockets: Optional[Sequence[Tuple[float, str]]] = None, dns_path: Optional[str] = None) -> List[str]:
     """The problems of one run against the control of this module (empty: the run was given the network the lab says), for each name of ``hosts`` it visited. ``side`` names the run in the messages
     (``ours``, ``retail``), ``held`` is the type its network holds (``A`` or ``AAAA``), or None when it holds nothing, ``dns_log`` the questions the lab's DNS answered during the run, ``mozlog`` the files of its Firefox log (None: the run
     was not observed, nothing is judged; an empty list: observed and no file was written, red), ``attempts`` and ``sockets`` what is already read from those files (read here when None), ``happy_eyeballs`` whether the run has Happy Eyeballs on
     (``happy_eyeballs_on``): an observed run that has it on and wrote no Happy Eyeballs line is not measured and is red; one that has it off has nothing of it to judge.
 
     A network that holds nothing is judged by what the lab wrote (every record of the name says ``held`` 0: the lab held neither answer, whatever the load of the machine) and by the browser: the AAAA reached Happy Eyeballs before the A,
-    or at most the timer Happy Eyeballs set (``resolution_delay_ms`` when it set none) after it. A network that holds a type is judged by the order of the two answers, as in the module's docstring."""
+    or at most the timer Happy Eyeballs set (``resolution_delay_ms`` when it set none) after it. A network that holds a type is judged by the order of the two answers, as in the module's docstring.
+
+    ``dns_path`` names the DNS path of the client machine (``_dualstack_lab.dns_path_of``): a problem of the browser part says, besides the inputs, when the lab's DNS sent each answer, when each reached Happy Eyeballs and
+    that between the two the answers go through that path (nothing of which changes what is judged)."""
     if mozlog is None:
         return []
     if held is not None and held not in HELD_TYPES:
@@ -378,21 +400,22 @@ def control(side: str, held: Optional[str], hosts: Sequence[str], dns_log: Seque
         if connected_from_hint(attempt):
             continue      # the first connection came from the hints of the HTTPS record, before any address answer: no answer was ordered by the lab, and ``same_source_as_retail`` reads that retail did the same
         timer = (attempt.timer_ms if attempt.timer_ms is not None else resolution_delay_ms()) / 1000.0
+        with_path = "%s; %s" % (inputs, answers_by_path(lab, attempt, dns_path))
         if held is None:
             a, aaaa = attempt.answers.get(HELD_A), attempt.answers.get(HELD_AAAA)
             if aaaa is None:
-                problems.append("%s %s: the AAAA answer never reached Happy Eyeballs (%s)" % (side, host, inputs))
+                problems.append("%s %s: the AAAA answer never reached Happy Eyeballs (%s)" % (side, host, with_path))
             elif not aaaa[1]:
-                problems.append("%s %s: the AAAA answer reached Happy Eyeballs failed (%s)" % (side, host, inputs))
+                problems.append("%s %s: the AAAA answer reached Happy Eyeballs failed (%s)" % (side, host, with_path))
             elif a is not None and aaaa[0] - a[0] > timer:
-                problems.append("%s %s: the AAAA answer reached Happy Eyeballs %.0f ms after the A answer, beyond the %.0f ms Happy Eyeballs waits (%s)" % (side, host, (aaaa[0] - a[0]) * 1000.0, timer * 1000.0, inputs))
+                problems.append("%s %s: the AAAA answer reached Happy Eyeballs %.0f ms after the A answer, beyond the %.0f ms Happy Eyeballs waits (%s)" % (side, host, (aaaa[0] - a[0]) * 1000.0, timer * 1000.0, with_path))
             continue
         first, behind = attempt.answers.get(OTHER[held]), attempt.answers.get(held)
         if behind is not None and (first is None or behind[0] <= first[0]):
-            problems.append("%s %s: the %s answer reached Happy Eyeballs before the %s answer (%s)" % (side, host, held, OTHER[held], inputs))
+            problems.append("%s %s: the %s answer reached Happy Eyeballs before the %s answer (%s)" % (side, host, held, OTHER[held], with_path))
         elif behind is not None and first is not None and behind[0] - first[0] <= timer:
             problems.append("%s %s: the %s answer reached Happy Eyeballs only %.0f ms after the %s answer, within the %.0f ms Happy Eyeballs waits (%s)"
-                            % (side, host, held, (behind[0] - first[0]) * 1000.0, OTHER[held], timer * 1000.0, inputs))
+                            % (side, host, held, (behind[0] - first[0]) * 1000.0, OTHER[held], timer * 1000.0, with_path))
         elif first is None and behind is None:
-            problems.append("%s %s: neither address answer reached Happy Eyeballs (%s)" % (side, host, inputs))
+            problems.append("%s %s: neither address answer reached Happy Eyeballs (%s)" % (side, host, with_path))
     return problems

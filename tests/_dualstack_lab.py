@@ -478,8 +478,15 @@ def say_ready() -> None:
     A server of the lab stands "beyond the wire" for the browser under test, and a real server does not share its cores with the client. With every process at NORMAL, when the content processes of the browser start
     the process of the services is left without CPU for tens of ms, and the family that wins Happy Eyeballs becomes random. The class is taken by the process itself and not given by a flag of ``Popen``: a flag goes to the
     process that ``Popen`` creates, and the python of a venv on Windows is a launcher whose child (the interpreter that runs the server) is born NORMAL. It is taken when the server says it is ready, that is before the lab
-    lets a client in. Only the servers call it: the browser is never touched (an affinity would change ``navigator.hardwareConcurrency``, and its priority and its environment stay those of a user's). On Windows a process
-    that a server starts later, with no priority flag, is NORMAL. On Linux nothing is declared: a negative nice needs root, and the units that start a server run without privileges."""
+    lets a client in. Only the servers call it, and ``WindowsLab`` for the DNS Client service: the browser is never touched (an affinity would change ``navigator.hardwareConcurrency``).
+
+    The DNS path of the browser on Windows is: ``getaddrinfo`` of the browser, then the DNS Client service of Windows (``Dnscache``, in an ``svchost`` process), then the lab's DNS. The lab's DNS answers in under a
+    millisecond and is HIGH by this function; ``Dnscache`` is NORMAL on a machine, and in the startup burst of the browser (every vCPU of the runner busy with browser threads at priority 9 and 10) its ready threads did
+    not run for 13 to 35 ms (e2e run 50238666671), so the AAAA answer reached Happy Eyeballs after its timer. ``WindowsLab`` raises that process to HIGH at the build (``_raise_dns_client``), reads the class back from
+    the system, and the structure of the lab reads it again before the teardown (``_dualstack_structure.read_windows``); the browser is not changed by either. What the browser has is what the system gives it, measured in
+    that run: the launcher has the class of the python that starts it (BELOW_NORMAL on the runner, inherited), the main process is BELOW_NORMAL for about 100 ms from its birth and then NORMAL by itself, before any
+    visit, and its children are born NORMAL. On Windows a process that a server starts later, with no priority flag, is NORMAL. On Linux nothing is declared: a negative nice needs root, and the units that start a
+    server run without privileges; the resolver of the client is the C library, straight to the lab's DNS."""
     if sys.platform == "win32":
         import psutil
 
@@ -904,6 +911,65 @@ LOOPBACK_HARDWARE_ID = "*MSLOOP"
 
 def powershell(script: str, check: bool = True, timeout: float = 180.0) -> "subprocess.CompletedProcess[str]":
     return run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference = 'Stop'; " + script], check=check, timeout=timeout)
+
+
+#: The service of Windows that answers the name lookups of every process (``getaddrinfo`` asks it): the DNS Client. It runs in an ``svchost`` process at the class NORMAL, and the lab gives that process ``DNS_CLIENT_CLASS``
+#: at the build (``WindowsLab._raise_dns_client``), as it gives its own servers (``say_ready``): the DNS path of the machine of the browser must answer within what the lab declares.
+DNS_CLIENT_SERVICE = "Dnscache"
+#: The class the lab gives the process of the DNS Client service, as .NET's ``ProcessPriorityClass`` names it (``High`` is HIGH_PRIORITY_CLASS, 0x80; never ``RealTime``).
+DNS_CLIENT_CLASS = "High"
+
+
+def dns_client_script(set_class: Optional[str] = None) -> str:
+    """The PowerShell of the DNS Client reading: ONE script, no double quote in it (``powershell()`` passes it on a command line). It finds the process of the service ``DNS_CLIENT_SERVICE`` (``Win32_Service``: ``ProcessId``,
+    0 for a service that does not run), lists the services that process hosts, reads its priority class, sets it to ``set_class`` when that is given (the text of an error is kept, never raised), and reads the class again
+    from a new ``Get-Process`` object. It prints one line of compressed JSON: ``service``, ``pid``, ``services``, ``before``, ``class``, ``error``. With ``set_class`` None the text has no assignment at all: it only reads."""
+    setting = ""
+    if set_class is not None:
+        setting = "try { $p = Get-Process -Id $id; $p.PriorityClass = '%s' } catch { $err = [string]$_.Exception.Message }; " % set_class
+    return ("$name = '%s'; $err = $null; $before = $null; $class = $null; $services = @(); $id = 0; "
+            "$svc = Get-CimInstance -ClassName Win32_Service | Where-Object { $_.Name -eq $name } | Select-Object -First 1; "
+            "if ($svc -and $svc.ProcessId) { $id = [int]$svc.ProcessId }; "
+            "if ($id -gt 0) { "
+            "$services = @(Get-CimInstance -ClassName Win32_Service | Where-Object { $_.ProcessId -eq $id } | ForEach-Object { [string]$_.Name }); "
+            "$before = [string](Get-Process -Id $id).PriorityClass; "
+            "%s"
+            "$class = [string](Get-Process -Id $id).PriorityClass }; "
+            "ConvertTo-Json -Compress -InputObject ([pscustomobject]@{ service = $name; pid = $id; services = $services; before = $before; class = $class; error = $err })"
+            % (DNS_CLIENT_SERVICE, setting))
+
+
+def dns_client_reading(set_class: Optional[str] = None, check: bool = True) -> Dict[str, Any]:
+    """What ``dns_client_script`` printed, as a dict (``service``, ``pid``, ``services`` (list), ``before``, ``class``, ``error``). With ``set_class`` None nothing is set. Raises ``LabError`` when the system printed no JSON."""
+    done = powershell(dns_client_script(set_class), check=check)
+    text = done.stdout.strip().splitlines()[-1] if done.stdout.strip() else ""
+    try:
+        record = json.loads(text)
+    except ValueError as failure:
+        raise LabError("the DNS Client service was not read: PowerShell printed %r (%s: %s)" % (done.stdout.strip()[:200], type(failure).__name__, failure)) from failure
+    if not isinstance(record, dict):
+        raise LabError("the DNS Client service was not read: PowerShell printed %r" % done.stdout.strip()[:200])
+    services = record.get("services")
+    record["services"] = [] if services is None else ([str(services)] if isinstance(services, str) else [str(x) for x in services])
+    record["pid"] = int(record.get("pid") or 0)
+    return record
+
+
+def dns_path_of(description: Optional[Dict[str, Any]]) -> str:
+    """One sentence that names the DNS path of the machine of the browser, from the description of a lab (``World.description``: the key ``windows`` holds ``WindowsLab.state()``, the key ``linux`` ``LinuxLab.describe()``).
+    It is printed next to a Happy Eyeballs problem, so that whoever reads it knows which parts stand between the lab's DNS and the browser."""
+    description = description or {}
+    if description.get("windows") is not None:
+        record = (description["windows"] or {}).get("dns_client")
+        if not record:
+            return "the DNS Client service of Windows (%s) answers the browser's lookups, and the lab did not record it (tests/_dualstack_lab.py, WindowsLab._raise_dns_client)" % DNS_CLIENT_SERVICE
+        return ("the DNS Client service of Windows (%s, pid %s, in a process shared with the services %s), raised by the lab to %s at its build (tests/_dualstack_lab.py, WindowsLab._raise_dns_client; class before %s, "
+                "class read back at the build %s), between the getaddrinfo of the browser and the lab's DNS"
+                % (record.get("service", DNS_CLIENT_SERVICE), record.get("pid"), ", ".join(record.get("services") or []) or "none", DNS_CLIENT_CLASS, record.get("before"), record.get("class")))
+    if description.get("linux") is not None:
+        return ("the resolver of the C library in the namespace of the client, straight to the lab's DNS named in /etc/netns/<ns>/resolv.conf, with no service of the system between the getaddrinfo of the browser "
+                "and the lab's DNS")
+    return "the lab did not record its DNS path (no description of the lab)"
 
 
 #: The device of the lab made and removed through SetupAPI, the calls ``devcon install <inf> *MSLOOP`` and ``devcon remove *MSLOOP`` make (the windows-2025 runner image has no devcon.exe, and
@@ -1362,6 +1428,8 @@ class WindowsLab:
         self.checks: List[Dict[str, Any]] = []
         self.nrpt_rule: Optional[str] = None
         self.nrpt_exceptions: Optional[str] = None
+        #: The record of the DNS Client service as ``_raise_dns_client`` left it (``dns_client_reading``: ``service``, ``pid``, ``services``, ``before``, ``class``, ``error``); None until the build made it.
+        self.dns_client: Optional[Dict[str, Any]] = None
         self.adapter_made = False
         #: Each holder of the portal's port the lab stopped (``_free_http_port``): the record of it, in ``state()``.
         self.freed: List[str] = []
@@ -1396,6 +1464,8 @@ class WindowsLab:
         self.check_online("the port of the portal server was freed")
         self._nrpt()
         self.check_online("the name-resolution rule was added")
+        self._raise_dns_client()
+        self.check_online("the DNS Client service was raised")
         if 6 not in self.families:
             self.check_ipv4_only()
 
@@ -1531,6 +1601,22 @@ class WindowsLab:
             self.nrpt_exceptions = kept.splitlines()[-1].strip()
         powershell("Clear-DnsClientCache")
 
+    def _raise_dns_client(self) -> None:
+        """The process of the DNS Client service (``Dnscache``) is given the class ``DNS_CLIENT_CLASS``, and the class is read back from the system in a new object. Every name the browser asks goes ``getaddrinfo`` -> that
+        service -> the lab's DNS (the rule of ``_nrpt``); the lab's DNS answers in under a millisecond and its servers are HIGH (``say_ready``), and the service is NORMAL: in the startup burst of the browser, with every vCPU
+        busy with threads at priority 9 and 10, its ready threads did not run for 13 to 35 ms (e2e run 50238666671) and the AAAA answer reached Happy Eyeballs after its timer. The class is put back at the teardown
+        (``teardown(dns_client=...)``) if the process is still the same. The browser is not touched. ``LabError`` when there is no process, the set failed or the class read back is not the wanted one."""
+        record = dns_client_reading(DNS_CLIENT_CLASS)
+        self.dns_client = record
+        if record["pid"] <= 0 or record.get("error") or record.get("class") != DNS_CLIENT_CLASS:
+            raise LabError(
+                "the lab was not built, no finding about ours: the process of the DNS Client service is not at the class %s (tests/_dualstack_lab.py, WindowsLab._raise_dns_client): service %s, pid %s%s, "
+                "services in that process: %s, class before %s, class read back %s, error: %s; "
+                "to fix: run the lab as an administrator on a machine where the service %s runs and its process can be given a priority class (Get-Process -Id <pid>).PriorityClass = '%s'; "
+                "the rule: the DNS path of the client machine must answer within what the lab declares, so the process of the DNS Client service stands above the browser, as the servers of the lab do (say_ready)"
+                % (DNS_CLIENT_CLASS, record.get("service"), record["pid"], " (no process)" if record["pid"] <= 0 else "", ", ".join(record["services"]) or "none", record.get("before"), record.get("class"), record.get("error") or "none",
+                   DNS_CLIENT_SERVICE, DNS_CLIENT_CLASS))
+
     def diagnose(self, names: Sequence[str]) -> Dict[str, Any]:
         """Resolve-DnsName of each name (A and AAAA) as Windows answers it, and the adapter as Windows lists it. Reported, never judged."""
         out: Dict[str, Any] = {}
@@ -1566,13 +1652,33 @@ class WindowsLab:
         return "\n".join(parts)
 
     def state(self) -> Dict[str, Any]:
-        return {"nrpt_rule": self.nrpt_rule, "nrpt_exceptions": self.nrpt_exceptions, "runner_names": list(RUNNER_NAMES), "adapter_made": self.adapter_made, "label": self.label, "families": list(self.families), "freed": list(self.freed), "kept": list(self.kept)}
+        return {"nrpt_rule": self.nrpt_rule, "nrpt_exceptions": self.nrpt_exceptions, "runner_names": list(RUNNER_NAMES), "adapter_made": self.adapter_made, "label": self.label, "families": list(self.families), "freed": list(self.freed), "kept": list(self.kept),
+                "dns_client": self.dns_client}
+
+    @staticmethod
+    def _restore_dns_client(record: Optional[Dict[str, Any]]) -> None:
+        """The class that ``record`` says the process of the DNS Client service had before the lab, set back if the service still runs in that same process (a service that was restarted is another process, left as it is)."""
+        if not record or not record.get("pid") or not record.get("before"):
+            return
+        try:
+            now = dns_client_reading(check=False)
+            if now["pid"] != record["pid"]:
+                return
+            if now.get("class") == record["before"]:
+                return
+            back = dns_client_reading(str(record["before"]), check=False)
+            if back.get("error") or back.get("class") != record["before"]:
+                print("the lab could not put the class of the DNS Client service back (pid %s, wanted %s, read %s): %s" % (record["pid"], record["before"], back.get("class"), back.get("error") or "no error"), file=sys.stderr, flush=True)
+        except Exception as failure:      # noqa: BLE001  a teardown goes on whatever this step meets
+            print("the lab could not put the class of the DNS Client service back (pid %s, wanted %s): %s: %s" % (record.get("pid"), record.get("before"), type(failure).__name__, failure), file=sys.stderr, flush=True)
 
     @classmethod
-    def teardown(cls, nrpt_rule: Optional[str] = None) -> None:
-        """The policy rules (the named one, every rule the lab tagged, and any rule for the zone), then the adapter, removed; safe to call twice."""
+    def teardown(cls, nrpt_rule: Optional[str] = None, dns_client: Optional[Dict[str, Any]] = None) -> None:
+        """The policy rules (the named one, every rule the lab tagged, and any rule for the zone), then the adapter, removed; safe to call twice. With ``dns_client`` (``WindowsLab.dns_client``) the class the process of
+        the DNS Client service had before the lab raised it is set back, when the service still runs in the process the record names; a failure of that is said on the standard error and never stops the teardown."""
         if sys.platform != "win32":
             return
+        cls._restore_dns_client(dns_client)
         if nrpt_rule:
             powershell("Remove-DnsClientNrptRule -Name '%s' -Force -ErrorAction SilentlyContinue" % nrpt_rule, check=False)
         powershell("Get-DnsClientNrptRule | Where-Object { $_.Comment -eq '%s' -or $_.Namespace -contains '%s' } | ForEach-Object { Remove-DnsClientNrptRule -Name $_.Name -Force }; Clear-DnsClientCache"

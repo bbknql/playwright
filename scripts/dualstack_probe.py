@@ -375,7 +375,7 @@ def build_and_measure(out: Path, diagnosis: Dict[str, Any]) -> Dict[str, Dict[st
         finally:
             for server in servers:
                 server.stop()
-            lab.WindowsLab.teardown(windows.nrpt_rule)
+            lab.WindowsLab.teardown(windows.nrpt_rule, dns_client=windows.dns_client)
             try:
                 windows.check_online("the lab was torn down")
             except lab.LabError as failure:

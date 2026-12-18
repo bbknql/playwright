@@ -192,7 +192,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
         extra_services: List[str] = []
     else:
         windows = lab.WindowsLab(label=home)
-        stack.callback(lambda: lab.WindowsLab.teardown(windows.nrpt_rule))
+        stack.callback(lambda: lab.WindowsLab.teardown(windows.nrpt_rule, dns_client=windows.dns_client))
         windows.build()
         description["windows"] = windows.state()
         server_prefix, server_ns = [], lab.LABEL_ON_WINDOWS
@@ -365,7 +365,8 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     names = {r.name for r in roads}
     slices = matrix.slices_of(world.since(marks, world.services_log), [world.since(marks, path) for path in world.proxy_logs], names)
     data = matrix.RunData(record=record, declared=value, dns_log=world.since(marks, world.dns_log) if world.dns_log is not None else [],
-                          trap_log=world.since(marks, world.trap_log) if world.trap_log is not None else None, extra=dict(record.get("extra") or {}), mozlog=carried, **slices)
+                          trap_log=world.since(marks, world.trap_log) if world.trap_log is not None else None, extra=dict(record.get("extra") or {}), mozlog=carried,
+                          dns_path=lab.dns_path_of(world.description), **slices)
     if why or not wrote or process.returncode or not (record.get("launch") or {}).get("ok") or record.get("errors") or executor == matrix.EXECUTOR_PRECONNECT:
         _keep_servers(servers_file, data)      # a run that failed or was cut, and every run of the preconnect executor (the site's accepts and its ?v= requests, the proxy's slice, read after the run): the slices of the servers' records are kept with its record, in the folder the workflows upload
     return data
