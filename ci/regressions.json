@@ -1603,5 +1603,26 @@
   "fix": "oss-invisible/playwright@baf1986d415fc0e686aef49ca8738e2bbd08fe37",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_ab_network.py::test_the_http3_walk_waits_for_the_quic_connection_however_long_it_takes_and_its_length_does_not_depend_on_a_clock",
+  "defect": "the HTTP/3 walk of the network oracle (scripts/ci_ab_network.py, walk_h3) waited WAIT_S (30 s) for the lab's QUIC server to see a connection and, when the time ran out, wrote quic_seen false and stopped after one visit in silence: the length and the shape of the walk were decided by a clock, and a slow QUIC was a difference of the transcript instead of a declared red; no red of the history is attributed to it (the 7 reds of tests/test_ab_network_e2e.py in the series' candidates, runs 45025164169, 45060573559, 45077433049, 45691494388 and 46711856312, and the 4 of the wrapper of 21/11 have other causes read in their logs: journey steps 14 to 16, resumed_connections, the WebRTC datagram count, the birth volatility of the oracle), so the defect is closed by construction; await_quic now ends the wait on events (a connection at the QUIC server, or a datagram the gateway drops on the way to the HTTP/3 site, which is an error at once) and the guard LEAVE_GUARD_MS gives only a QuicNotOpened red that says blocked and whether the browser sent no datagram or the gateway carried datagrams the server did not take; the tests are red on 5c99da9b, the parent of the fix, by their assertions (with WAIT_S at 0 the old walk returns one visit and quic_seen false with no error), and green on the fix",
+  "fix": "oss-invisible/playwright@52bb000356ad20442a3421cd4dc88f7198944099",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_ab_network.py::test_an_http3_walk_whose_quic_never_opens_is_a_declared_blocked_error_that_says_whether_the_browser_sent_a_datagram",
+  "defect": "the HTTP/3 walk of the network oracle (scripts/ci_ab_network.py, walk_h3) waited WAIT_S (30 s) for the lab's QUIC server to see a connection and, when the time ran out, wrote quic_seen false and stopped after one visit in silence: the length and the shape of the walk were decided by a clock, and a slow QUIC was a difference of the transcript instead of a declared red; no red of the history is attributed to it (the 7 reds of tests/test_ab_network_e2e.py in the series' candidates, runs 45025164169, 45060573559, 45077433049, 45691494388 and 46711856312, and the 4 of the wrapper of 21/11 have other causes read in their logs: journey steps 14 to 16, resumed_connections, the WebRTC datagram count, the birth volatility of the oracle), so the defect is closed by construction; await_quic now ends the wait on events (a connection at the QUIC server, or a datagram the gateway drops on the way to the HTTP/3 site, which is an error at once) and the guard LEAVE_GUARD_MS gives only a QuicNotOpened red that says blocked and whether the browser sent no datagram or the gateway carried datagrams the server did not take; the tests are red on 5c99da9b, the parent of the fix, by their assertions (with WAIT_S at 0 the old walk returns one visit and quic_seen false with no error), and green on the fix",
+  "fix": "oss-invisible/playwright@52bb000356ad20442a3421cd4dc88f7198944099",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_ab_network.py::test_datagrams_the_gateway_drops_on_the_way_to_the_http3_site_end_the_wait_at_once_as_an_error",
+  "defect": "the HTTP/3 walk of the network oracle (scripts/ci_ab_network.py, walk_h3) waited WAIT_S (30 s) for the lab's QUIC server to see a connection and, when the time ran out, wrote quic_seen false and stopped after one visit in silence: the length and the shape of the walk were decided by a clock, and a slow QUIC was a difference of the transcript instead of a declared red; no red of the history is attributed to it (the 7 reds of tests/test_ab_network_e2e.py in the series' candidates, runs 45025164169, 45060573559, 45077433049, 45691494388 and 46711856312, and the 4 of the wrapper of 21/11 have other causes read in their logs: journey steps 14 to 16, resumed_connections, the WebRTC datagram count, the birth volatility of the oracle), so the defect is closed by construction; await_quic now ends the wait on events (a connection at the QUIC server, or a datagram the gateway drops on the way to the HTTP/3 site, which is an error at once) and the guard LEAVE_GUARD_MS gives only a QuicNotOpened red that says blocked and whether the browser sent no datagram or the gateway carried datagrams the server did not take; the tests are red on 5c99da9b, the parent of the fix, by their assertions (with WAIT_S at 0 the old walk returns one visit and quic_seen false with no error), and green on the fix",
+  "fix": "oss-invisible/playwright@52bb000356ad20442a3421cd4dc88f7198944099",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
  }
 ]

@@ -2217,6 +2217,53 @@ class VisitNotSettled(Exception):
     that changes from run to run, so that two runs that stop at the same place say the same words."""
 
 
+class QuicNotOpened(Exception):
+    """The HTTP/3 walk cannot go on because QUIC does not open (``await_quic``): the gateway dropped the datagrams the browser sent to the HTTP/3 site (a destination the lab does not carry over
+    UDP), or the guard ran out with no connection at the lab's QUIC server. The first line says which, in words with no digit (``guarded`` keeps that line, every digit as ``N``)."""
+
+
+def _datagrams_to_the_site(lab: Lab) -> List[Dict[str, Any]]:
+    """The datagrams of the HTTP/3 stages whose destination is the port of the HTTP/3 site: what the gateway was asked to carry to it."""
+    return [e for e in lab.rec.of("h3", "udp") if str(e.get("target", "")).rpartition(":")[2] == str(lab.h3.port)]
+
+
+def _dropped_on_the_way_to_the_site(lab: Lab) -> List[Dict[str, Any]]:
+    """The datagrams to the HTTP/3 site that the gateway dropped: ``_route`` carries only what is in ``udp_allowed`` and drops the rest in silence."""
+    gateway = getattr(lab, "gateway", None)
+    if gateway is None:
+        return []
+    allowed = gateway.udp_allowed
+    return [e for e in _datagrams_to_the_site(lab) if (e["target"].rpartition(":")[0], lab.h3.port) not in allowed]
+
+
+def await_quic(lab: Lab, protocols: List[str], pump: Callable[[], Any], guard_ms: int) -> None:
+    """Returns when the QUIC server of the lab has seen a connection. ``protocols`` are the visits of the walk so far with the one being waited for last (the ``nextHopProtocol`` of each).
+
+    The end of the wait is decided by events: (a) a connection at the QUIC server, the walk goes on; (b) a datagram of the HTTP/3 stages that the gateway dropped on its way to the HTTP/3 site,
+    :class:`QuicNotOpened` at once (waiting longer cannot change what the gateway does). The guard (``guard_ms``) is only the net under a hang: when it runs out the walk is red as blocked,
+    and the message says whether the browser sent nothing or the gateway carried datagrams the server did not take. The whole message is written to stderr before it is raised, so the log of the job keeps the lines
+    ``guarded`` leaves out."""
+    from _waits import wait_until
+
+    guard_s = guard_ms / 1000
+    wait_until(lambda: bool(lab.h3.quic) or bool(_dropped_on_the_way_to_the_site(lab)), guard_s, pump)
+    if lab.h3.quic:
+        return
+    sent: Dict[str, int] = collections.Counter(e["target"] for e in lab.rec.of("h3", "udp"))
+    detail = "visits done (nextHopProtocol): %s\ndatagrams of the gateway in the HTTP/3 stages, by target: %s\nTLS connections at the HTTP/3 server: %d; QUIC connections: %d" % (
+        ", ".join("%d %s" % (i, p) for i, p in enumerate(protocols, 1)), dict(sorted(sent.items())) or "none",
+        len(getattr(lab.h3, "connections", [])), len(lab.h3.quic))
+    if _dropped_on_the_way_to_the_site(lab):
+        head = "%s: the gateway dropped its datagrams to the HTTP three site, which is not a destination the lab carries over UDP" % visit_name("h3", len(protocols))
+    elif not _datagrams_to_the_site(lab):
+        head = "the HTTP three walk is blocked: the browser sent no datagram to the HTTP three site and the lab saw no QUIC connection within %g s (guard)" % guard_s
+    else:
+        head = "the HTTP three walk is blocked: the gateway carried datagrams to the HTTP three site and its QUIC server saw no connection within %g s (guard)" % guard_s
+    message = "%s\n%s" % (head, detail)
+    print("QuicNotOpened: " + message, file=sys.stderr)
+    raise QuicNotOpened(message)
+
+
 def settle_visit(page: Any, server: Any, visit: str, pump: Callable[[], Any], guard_ms: int = LEAVE_GUARD_MS) -> None:
     """The one point from which a visit of the HTTPS and HTTP/3 walks is left: before the next ``goto``, the snapshot of the wire and the close of the context.
 
@@ -2265,8 +2312,10 @@ def walk_https(browser: Any, lab: Lab, which: str, server: Any, name: str, guard
 
 
 def walk_h3(browser: Any, lab: Lab, guard_ms: int = LEAVE_GUARD_MS) -> Dict[str, Any]:
-    from _waits import wait_until
-
+    """The HTTP/3 walk: visits of the HTTP/3 page until one is read over HTTP/3 (or ``H3_VISITS`` are done). Each visit waits for the QUIC server of the lab to see a connection (``await_quic``): the
+    Alt-Svc of the answer makes the browser open it. How the wait ends is decided by events, never by a clock: a connection lets the walk go on, a datagram the gateway dropped on the way to
+    the site is an ``error`` at once, and the guard (``guard_ms``) gives only a red "blocked", declared as such: never a walk that ends shorter because QUIC did not come, and never "no QUIC"
+    as an outcome of the transcript."""
     context = browser.new_context(ignore_https_errors=True)
     try:
         page = context.new_page()
@@ -2276,14 +2325,13 @@ def walk_h3(browser: Any, lab: Lab, guard_ms: int = LEAVE_GUARD_MS) -> Dict[str,
             phase = "h3.v%d" % visit
             lab.rec.set_phase(phase)
             page.goto("https://%s:%d/?v=%d" % (H3_NAME, lab.h3.port, visit), wait_until="load", timeout=60000)
-            if not lab.h3.quic:      # the Alt-Svc of the answer makes the browser open QUIC: wait for the server to see it, with a deadline that is a safety net
-                wait_until(lambda: bool(lab.h3.quic), WAIT_S, pump)
-            out["quic_seen"] = bool(lab.h3.quic)
             protocol = page.evaluate(NAV_JS)
+            await_quic(lab, out["visits"] + [protocol], pump, guard_ms)
+            out["quic_seen"] = True
             settle_visit(page, lab.h3, visit_name("h3", visit), pump, guard_ms)      # the favicon rides h2 or QUIC: the server reads it on both
             out["visits"].append(protocol)
             out["v%d" % visit] = {"dns": phase_data(lab, phase)["dns"]}
-            if protocol == "h3" or not out["quic_seen"]:
+            if protocol == "h3":
                 break
         out["wire"] = fold_wire(wire_summary(lab.h3, "h3", lab.norm), transport_race=True)
         # The datagrams of the whole walk, not of each visit (the packets a visit leaves in flight arrive in the next visit's stage), and not their NUMBER: how many datagrams
