@@ -27,6 +27,17 @@ stays in flight for ever and holds `networkidle` back. Our client closes such a 
 it is (the correction of a standard API); the noise avoids the case (its aborts cannot race: the server has sent the headers
 before the page aborts), so the verdict does not depend on it.
 
+## No outcome is decided by a time
+
+The only time of the journey (profile P4) and of the hard pages (profile P2) is the hang guard (`profile_p4.HANG_GUARD_MS`, 120 s), and a wait that reaches it is red and
+says what was seen. A step ends idle (the client reports `networkidle`), busy (a request held until a later step is open for the client and the client has heard the end of every
+request the site closed in the step) or hung (neither within the guard, the noise never declared done, or a wait failed). A press of back or forward waits for the client's
+own answer, one press, and is pressed again only when the client answered and the URL did not change (a count, `max_presses`). The requests a page sends as it is left are
+waited for on the events of the site (`journey_site.State.cond`): the two of a closed tab, the two of each page of the context as it closes, and, in a traced walk, the two of
+each document the walk left before the site's events are read; the guard reached is red with how many came out of how many. A P2 load ends idle, unsettled (the only open request
+is one pages.json `stock_firefox_may_lose` names, the fake server saw the browser close its connection, and the client has heard the end of every other request the server closed) or hung. A
+stock step or load that hung is a broken control, one of ours is a fail.
+
 ## A stock client that loses its networkidle event
 
 On a step declared idle the stock client sometimes does not report `networkidle` although nothing is open and nothing happens (a fault

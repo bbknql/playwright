@@ -2182,7 +2182,7 @@ def walk_journey(browser: Any, lab: Lab) -> Dict[str, Any]:
     from fakeweb import profile_p4
 
     lab.rec.set_phase("journey.00")
-    records = profile_p4.drive(Trusting(browser), lab.origin_a, lab.origin_o, 1, 15000)
+    records = profile_p4.drive(Trusting(browser), lab.origin_a, lab.origin_o, 1)
     lab.rec.set_phase("journey.end")
     steps: Dict[str, Any] = {}
     stage = {"%02d" % r["n"]: r for r in records}
@@ -2193,7 +2193,10 @@ def walk_journey(browser: Any, lab: Lab) -> Dict[str, Any]:
             step.update(name=record["name"], ok=record["ok"], idle=record["idle"], url=record["url"], title=record.get("title"), marker=record.get("marker"),
                         cookies=record.get("cookies"), history_length=record.get("history_length"), pages=record.get("pages"),
                         extra=lab.norm.walk(record.get("extra") or {}))
-            if not record["ok"]:
+            hung = record.get("hung")      # a hung step has ok=True and idle=None: its message (many lines) is the error, in the form of ``guarded``: first line, digits as N
+            if hung:
+                step["error"] = re.sub(r"\d+", "N", str(hung).splitlines()[0])[:200]
+            elif not record["ok"]:
                 step["error"] = re.sub(r"\d+", "N", record["error"] or "")[:200]
         steps[key] = step
     return dict(journey_data(lab), steps=steps)
