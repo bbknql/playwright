@@ -1605,17 +1605,25 @@ class WindowsLab:
         """The process of the DNS Client service (``Dnscache``) is given the class ``DNS_CLIENT_CLASS``, and the class is read back from the system in a new object. Every name the browser asks goes ``getaddrinfo`` -> that
         service -> the lab's DNS (the rule of ``_nrpt``); the lab's DNS answers in under a millisecond and its servers are HIGH (``say_ready``), and the service is NORMAL: in the startup burst of the browser, with every vCPU
         busy with threads at priority 9 and 10, its ready threads did not run for 13 to 35 ms (e2e run 50238666671) and the AAAA answer reached Happy Eyeballs after its timer. The class is put back at the teardown
-        (``teardown(dns_client=...)``) if the process is still the same. The browser is not touched. ``LabError`` when there is no process, the set failed or the class read back is not the wanted one."""
-        record = dns_client_reading(DNS_CLIENT_CLASS)
-        self.dns_client = record
-        if record["pid"] <= 0 or record.get("error") or record.get("class") != DNS_CLIENT_CLASS:
+        (``teardown(dns_client=...)``) if the process is still the same. The browser is not touched. ``LabError`` when there is no process, the set failed, a run of PowerShell failed or the class read back is not the wanted one."""
+        problem: Optional[str] = None
+        try:
+            self.dns_client = dns_client_reading()      # first a reading that sets nothing: the class before is kept at once, so that the teardown can put it back even if the call that raises it fails
+            self.dns_client = dns_client_reading(DNS_CLIENT_CLASS)
+        except Exception as failure:      # noqa: BLE001  the run of PowerShell failed, or printed no JSON: the lab is not built, with what was read until then
+            problem = "the system failed: %s: %s" % (type(failure).__name__, failure)
+        record = self.dns_client
+        if problem is None and record is not None and (record["pid"] <= 0 or record.get("error") or record.get("class") != DNS_CLIENT_CLASS):
+            problem = record.get("error") or "none"
+        if problem is not None:
+            pid = record["pid"] if record is not None else "unknown"
             raise LabError(
                 "the lab was not built, no finding about ours: the process of the DNS Client service is not at the class %s (tests/_dualstack_lab.py, WindowsLab._raise_dns_client): service %s, pid %s%s, "
                 "services in that process: %s, class before %s, class read back %s, error: %s; "
                 "to fix: run the lab as an administrator on a machine where the service %s runs and its process can be given a priority class (Get-Process -Id <pid>).PriorityClass = '%s'; "
                 "the rule: the DNS path of the client machine must answer within what the lab declares, so the process of the DNS Client service stands above the browser, as the servers of the lab do (say_ready)"
-                % (DNS_CLIENT_CLASS, record.get("service"), record["pid"], " (no process)" if record["pid"] <= 0 else "", ", ".join(record["services"]) or "none", record.get("before"), record.get("class"), record.get("error") or "none",
-                   DNS_CLIENT_SERVICE, DNS_CLIENT_CLASS))
+                % (DNS_CLIENT_CLASS, record.get("service") if record is not None else DNS_CLIENT_SERVICE, pid, " (no process)" if pid == 0 else "", ", ".join(record["services"]) if record is not None and record["services"] else "none",
+                   record.get("before") if record is not None else None, record.get("class") if record is not None else None, " ".join(problem.split()), DNS_CLIENT_SERVICE, DNS_CLIENT_CLASS))
 
     def diagnose(self, names: Sequence[str]) -> Dict[str, Any]:
         """Resolve-DnsName of each name (A and AAAA) as Windows answers it, and the adapter as Windows lists it. Reported, never judged."""

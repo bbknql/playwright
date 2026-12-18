@@ -80,11 +80,12 @@ def test_the_build_of_the_windows_lab_raises_the_dns_client_right_after_the_name
     monkeypatch.setattr(ctypes, "windll", type("W", (), {"shell32": type("S", (), {"IsUserAnAdmin": staticmethod(lambda: 1)})}), raising=False)
     windows = lab.WindowsLab(online=lambda: (True, "ok"))
     windows.build()
-    assert order == ["teardown", "_wait_for_adapter", "_addresses", "_free_http_port", "_nrpt", "dns_client"], order
+    assert order == ["teardown", "_wait_for_adapter", "_addresses", "_free_http_port", "_nrpt", "dns_client", "dns_client"], order
     assert [c["after"] for c in windows.checks][-2:] == ["the name-resolution rule was added", "the DNS Client service was raised"], windows.checks
     record = windows.state()["dns_client"]
     assert record["pid"] == 1234 and record["services"] == ["Dnscache", "NlaSvc"] and record["before"] == "Normal" and record["class"] == "High" and not record["error"], record
     assert system.priority == "High" and len(system.sets()) == 1 and "'High'" in system.sets()[0]
+    assert [("PriorityClass = '" in s) for s in system.scripts if "Win32_Service" in s] == [False, True], "a reading that sets nothing first, then the one that raises the class"
     assert "'" + lab.DNS_CLIENT_SERVICE + "'" in system.sets()[0] and '"' not in system.sets()[0], "one script for the one service, no double quote in it (it goes on a command line)"
 
 
@@ -121,6 +122,31 @@ def test_a_class_read_back_that_is_not_the_one_asked_is_a_lab_that_is_not_built_
         lab.WindowsLab()._raise_dns_client()
     text = str(raised.value)
     assert "Dnscache" in text and "class read back Normal" in text and "WindowsLab._raise_dns_client" in text, text
+
+
+@pytest.mark.parametrize("failure", [lab.LabError("powershell.exe exited 1: access denied"), lab.LabError("the DNS Client service was not read: PowerShell printed 'garbage'")])
+def test_a_run_of_powershell_that_fails_after_a_good_reading_is_a_lab_that_is_not_built_and_the_record_of_the_reading_is_kept(monkeypatch: pytest.MonkeyPatch, failure: Exception) -> None:
+    system = windows_machine(monkeypatch, FakeSystem(priority="Normal"))
+
+    def fails_when_it_raises(script: str, check: bool = True, timeout: float = 180.0) -> "subprocess.CompletedProcess[str]":
+        if "PriorityClass = '" in script:
+            raise failure
+        return system.powershell(script, check, timeout)
+
+    monkeypatch.setattr(lab, "powershell", fails_when_it_raises)
+    windows = lab.WindowsLab()
+    with pytest.raises(lab.LabError) as raised:
+        windows._raise_dns_client()
+    text = str(raised.value)
+    assert text.startswith("the lab was not built, no finding about ours"), text
+    assert "tests/_dualstack_lab.py, WindowsLab._raise_dns_client" in text and "Dnscache" in text and "to fix:" in text and "the rule:" in text and "stands above the browser" in text, text
+    assert "the system failed: LabError: " in text and str(failure).split(":")[0] in text and "pid 1234" in text and "class before Normal" in text, text
+    assert "\n" not in text
+    assert windows.dns_client is not None and windows.dns_client["pid"] == 1234 and windows.dns_client["before"] == "Normal", "the reading that sets nothing is kept: the teardown can put the class back"
+    system.priority = "High"      # what a call that half-worked would have left
+    monkeypatch.setattr(lab, "powershell", system.powershell)      # the system answers again at the teardown
+    lab.WindowsLab.teardown(dns_client=windows.dns_client)
+    assert system.priority == "Normal"
 
 
 def test_the_script_has_one_assignment_only_when_it_is_asked_to_raise_and_never_a_double_quote() -> None:
@@ -255,6 +281,16 @@ def test_an_aaaa_beyond_the_timer_is_a_problem_that_names_the_dns_path_and_when_
     assert "the DNS path of the client machine (the caller did not name it)" in control(attempt_with(0.25, 1.0))[0], "a fixed sentence when the caller names none"
 
 
+def test_a_run_with_no_problem_never_builds_the_sentence_of_the_dns_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    def never(*args: Any, **keywords: Any) -> str:
+        raise AssertionError("answers_by_path ran for a run with no problem")
+
+    monkeypatch.setattr(he, "answers_by_path", never)
+    assert control(attempt_with(0.25, 0.5), dns_path="p") == []
+    with pytest.raises(AssertionError, match="answers_by_path ran"):
+        control(attempt_with(0.25, 1.0), dns_path="p")      # a problem is where it is built
+
+
 def test_the_timer_and_the_conditions_are_the_same_as_before_a_case_at_exactly_the_timer_is_no_problem_and_the_path_changes_no_verdict() -> None:
     path = "the DNS Client service of Windows (Dnscache)"
     for named in (None, path):
@@ -301,7 +337,7 @@ def test_the_dns_path_of_a_lab_description_is_one_sentence_for_each_system_and_s
 
 
 def test_a_broken_control_of_he_control_says_no_finding_about_ours_and_that_the_where_is_the_dns_path_and_another_reference_problem_keeps_its_suffix() -> None:
-    problem = "he.control ours dual.test: the AAAA answer reached Happy Eyeballs 750 ms after the A answer (the DNS Client service of Windows (Dnscache, pid 1234))"
+    problem = "he.control ours dual.test: the AAAA answer reached Happy Eyeballs 750 ms after the A answer (asked +125 ms; between the lab's DNS and Happy Eyeballs the answers go through the DNS Client service of Windows (Dnscache, pid 1234))"
     other = "names.reference something else broke"
     results = [matrix.CellResult("direct-cli46", [], reference_problems=[problem, other])]
     verdict = matrix.judge(results, [], {}, ["direct-cli46"])
@@ -311,6 +347,10 @@ def test_a_broken_control_of_he_control_says_no_finding_about_ours_and_that_the_
     assert "control broken: no finding about ours" in control_line and "DNS path of the client machine named in the line" in control_line and "tests/_dualstack_lab.py, WindowsLab" in control_line, control_line
     old = next(line for line in red if "names.reference" in line)
     assert old.endswith("(control broken: no finding about ours; correct the lab or the retail build)"), old
+    lab_side = ["he.control ours dual.test: the network held the A answer 3 ms behind the AAAA answer, and 60 ms was the least (asked +0 ms)", "he.control retail dual.test: Happy Eyeballs made no attempt for the name (asked +0 ms)",
+                "he.control ours: the run was observed and its Firefox log has no file: what Happy Eyeballs was given is not measured", "he.control ours dual.test: Happy Eyeballs of ours took its first address from the A and retail's from the AAAA"]
+    for line in matrix.judge([matrix.CellResult("direct-cli46", [], reference_problems=lab_side)], [], {}, ["direct-cli46"]).red:
+        assert line.endswith("(control broken: no finding about ours; correct the lab or the retail build)") and "DNS path" not in line, line
 
 
 def test_the_run_data_carries_the_dns_path_and_he_control_gives_it_to_the_control(monkeypatch: pytest.MonkeyPatch) -> None:

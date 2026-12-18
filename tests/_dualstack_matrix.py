@@ -2575,7 +2575,7 @@ def judge(results: Sequence[CellResult], known: Sequence[Dict[str, Any]], perime
     not_launched = {r.cell for r in results if any(d.column == "launch" for d in r.differences)}      # nothing else was read there: nothing is "no longer seen"
     for result in results:
         for problem in result.reference_problems:
-            if problem.startswith("he.control "):
+            if problem.startswith("he.control ") and "answers go through" in problem:      # the browser-part problems of ``heorder.control`` name the DNS path (``answers_by_path``); the lab-side ones do not
                 suffix = ("control broken: no finding about ours; the answers of the lab's DNS reach the browser through the DNS path of the client machine named in the line, which the lab sets at its build "
                           "(tests/_dualstack_lab.py, WindowsLab); correct that path")
             else:
