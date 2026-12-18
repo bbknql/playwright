@@ -988,5 +988,16 @@
   "fix": "oss-invisible/playwright@9ed500cf58c9d1d7de95b5a2ef3d66eee9171339",
   "pr": "oss-invisible/playwright#696",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_publish_gate_wiring.py::test_the_pre_push_of_this_repository_runs_no_test_and_no_check_that_github_runs",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the pre-push hook of the wrapper ran the unit suite, the core pin check and the version gate on the machine that pushes, checks that GitHub already runs (tests.yml unit and core-on-index, publish.yml version gate), so a push depended on a local run",
+  "fix": "oss-invisible/playwright@c3681d1f66dea6c8c3b74487eef501709a74558b",
+  "pr": "oss-invisible/playwright#698",
+  "added": "2026-12-18"
  }
 ]
