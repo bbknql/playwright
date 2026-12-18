@@ -44,7 +44,7 @@ import urllib.parse
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Collection, Dict, Iterable, List, Optional, Sequence, Tuple
 from unittest import mock
 
 import _dualstack_cells as cells
@@ -285,6 +285,19 @@ class RunData:
     extra: Dict[str, Any] = field(default_factory=dict)
     #: The files of the Firefox log the run was observed by (``he_control``): None for a run that was not observed (nothing is judged), an empty list for one that was and left none.
     mozlog: Optional[List[Path]] = None
+
+
+#: The services of the lab whose records are the record of the sites of a run (``RunData.site_log``).
+SITE_SERVICES = ("site", "hint", "plain", "plain-page")
+
+
+def slices_of(site_records: Sequence[Dict[str, Any]], proxy_records_by_log: Sequence[Sequence[Dict[str, Any]]], names: Collection[str]) -> Dict[str, List[Dict[str, Any]]]:
+    """The slices of the servers' records a run reads, from what its servers wrote during it (``RunData`` takes them as its keywords): ``site_log`` (the records of ``SITE_SERVICES``), ``echo_log``, ``doh_log`` and
+    ``stun_log`` (the records of that ``service``) of the services' log, and ``proxy_log`` (the records of the proxies named ``names``, of every proxy log in turn). A record of another service, such as the note of a worker
+    the pool of a process had to create (``service`` ``workers``; ``proxy`` None in a proxy log), is in none of them."""
+    return {"site_log": [r for r in site_records if r.get("service") in SITE_SERVICES], "echo_log": [r for r in site_records if r.get("service") == "echo"],
+            "doh_log": [r for r in site_records if r.get("service") == "doh"], "stun_log": [r for r in site_records if r.get("service") == "stun"],
+            "proxy_log": [r for records in proxy_records_by_log for r in records if r.get("proxy") in names]}
 
 
 @dataclass

@@ -3098,7 +3098,9 @@ def test_the_stun_servers_are_a_table_of_the_report_and_wired_in_the_executor_of
     quiet = m.render_markdown({"part": "1/1", "platform": "linux", "red": [], "diagnosis": {}, "os_perimeter": {}, "cells": {"direct-cli46": {**entry, "webrtc.stun": None}}})
     assert "STUN server of each" not in quiet
     source = (HERE / "test_dualstack_matrix_e2e.py").read_text(encoding="utf-8")
-    assert 'stun_log=[r for r in site if r.get("service") == "stun"]' in source, "the executor hands the records of the STUN of the run's slice to RunData"
+    assert "slices = matrix.slices_of(" in source and "**slices)" in source, "the executor hands the slices of the servers' records of the run (the STUN's included) to RunData"
+    stun = {"service": "stun", "family": 4, "via": "name", "port": 50000, "mapped": "rt6.wan6"}
+    assert m.slices_of([{"service": "site"}, stun, {"service": "echo"}], [], set())["stun_log"] == [stun], "the slice of the STUN is the records of the service stun"
     assert '"webrtc.stun": matrix.stun_report(' in source, "the cell entry of the JSON report carries webrtc.stun"
 
 
