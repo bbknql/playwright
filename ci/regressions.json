@@ -1456,5 +1456,12 @@
   "fix": "oss-invisible/playwright@f32b3ab9f4f47c7d02dc5325c958b418d388cb3a",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_dns_client_of_the_windows_lab_stands_above_the_browser.py::test_the_structure_of_the_windows_lab_is_red_when_the_dns_client_is_not_high_or_was_not_read_and_green_when_it_is",
+  "defect": "on the Windows legs of the dual-stack lab every name the browser asks goes through the DNS Client service of Windows (Dnscache, an svchost process at the class NORMAL) before it reaches the lab's DNS, which answers in under a millisecond and whose servers are HIGH; in the startup burst of the browser all 4 vCPUs of the runner are busy with browser threads at priority 9 and 10, the ready threads of Dnscache did not run for 13 to 35 ms, and the AAAA answer reached Happy Eyeballs after its timer, so the family that won was the machine's (run 50238666671: Dnscache ready threads not running with 4/4 CPUs busy); WindowsLab._raise_dns_client now gives the process of the service the class High right after the name-resolution rule, reads the class back from a new object and refuses to build the lab when there is no process, the set failed or the class read back is not High, the teardown puts the class back when the process is the same, the structure of the lab reads the class again before the teardown and is red when it is not High or was not read, and he.control names the DNS path of the client machine and when the lab's DNS sent each answer and when each reached Happy Eyeballs (every condition of the control is unchanged); the test is the structure's: red on 7eea9bca, the parent of the fix, by its assertions (windows_problems returns no problem for a reading whose DNS Client process is at Normal, for a reading with no DNS Client and for one that could not be read: the test is written with names that exist on the parent, so it is not red by an import or an attribute error); green on the fix",
+  "fix": "oss-invisible/playwright@92629698f6286a80a8f5523ff3ee24bcc7d99b19",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
  }
 ]
