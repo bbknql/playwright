@@ -116,7 +116,9 @@ def test_a_stale_file_is_red_and_says_what_changed(stored, recomputed):
 def test_the_dimensions_are_those_of_the_whole_range_not_only_of_the_chosen_seeds(stored, recomputed):
     assert reachable_of(recomputed) == stored["dimensions"]
     sizes = {d: len(v) for d, v in stored["dimensions"].items()}
-    assert sizes["cores"] == 17 and sizes["webgl_renderer"] == len(pool_renderers()) and sizes["gfx_device"] == 20 and sizes["dark_theme"] == 2
+    assert sizes["cores"] == 13 and sizes["webgl_renderer"] == len(pool_renderers()) and sizes["gfx_device"] == 20
+    # What the core declares as a constant until it is measured (invisible_core #419) is a dimension of one value.
+    assert sizes["audio"] == sizes["codecs"] == sizes["dark_theme"] == 1
 
 
 def reachable_of(features):
