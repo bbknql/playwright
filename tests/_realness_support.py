@@ -272,9 +272,10 @@ def describe_error(exc: BaseException) -> str:
 
 def launch_evidence(*, label: str, exit_ip: str, outcome: str, failed_step: Optional[str], error: Optional[str], perf0: float,
                     mono0: float, wall0: float, instants: Dict[str, float], requests: Sequence[Dict[str, Any]],
-                    gateway: ExitGateway, doh: Any, site: Site) -> Dict[str, Any]:
+                    gateway: ExitGateway, doh: Any, site: Site, cut: Optional[int] = None) -> Dict[str, Any]:
     """Everything one launch behind an exit did, on one clock (seconds since ``perf0``): the instants of the test, the requests the
-    context saw, and what the gateway, the DoH and the site recorded. ``gateway.t0`` and ``mono0`` are ``time.monotonic`` values, the
+    context saw, and what the gateway, the DoH (its queries and answers, the TLS handshakes that completed and the failed ones, certificate refusals and the others with their text, split at the end of the
+    session, ``cut``: while it was open, and from the close of the browser on, the background tasks of its pings) and the site recorded. ``gateway.t0`` and ``mono0`` are ``time.monotonic`` values, the
     FakeDoh's and the site's instants are ``time.perf_counter`` values (the arguments ``perf0``/``mono0`` are read together at the start)."""
     def mono(x: float) -> float:
         return round(gateway.t0 + x - mono0, 4)
@@ -294,9 +295,17 @@ def launch_evidence(*, label: str, exit_ip: str, outcome: str, failed_step: Opti
         loopback.append(r)
     with doh._lock:
         sent = [[n, q, o, perf(t)] for n, q, o, t in doh.sent]
+        failures = [tuple(x) for x in doh.tls_failures]
+        handshakes = len(doh.connections)
         answers = [[a.name, a.qtype, a.via, a.outcome, round(a.delay, 4)] for a in doh.answers]
+    refusal_values = set(doh.certificate_refusals())  # after the block, which reads the failures first: it takes the same lock
+
+    def part(items):
+        return {"certificate_refusals": [list(x) for x in items if x in refusal_values],
+                "other_tls_failures": [list(x) for x in items if x not in refusal_values]}
+
     return {
-        "schema": 1, "label": label, "exit_ip": exit_ip, "outcome": outcome, "failed_step": failed_step,
+        "schema": 2, "label": label, "exit_ip": exit_ip, "outcome": outcome, "failed_step": failed_step,
         "error": None if error is None else error[:2000],
         "pid": os.getpid(), "worker": os.environ.get("PYTEST_XDIST_WORKER"), "platform": sys.platform, "wall_t0": wall0,
         "instants": dict(instants),
@@ -306,7 +315,9 @@ def launch_evidence(*, label: str, exit_ip: str, outcome: str, failed_step: Opti
                     "requests": [[mono(t), i, kind, detail] for t, i, kind, detail in list(gateway.requests)],
                     "connects": [[h, p] for h, p in list(gateway.connects)],
                     "guard_refused": refused, "loopback": loopback},
-        "doh": {"sent": sent, "answers": answers},
+        "doh": {"sent": sent, "answers": answers, "handshakes": handshakes, "cut": cut,
+                "session": part(failures if cut is None else failures[:cut]),
+                "from_close": None if cut is None else part(failures[cut:])},
         "site": {"port": site.port,
                  "arrivals": [{"t": perf(t), "path": path, "source": source, "via_gateway": through}
                               for t, path, source, through in site.arrival_records()]},
@@ -486,3 +497,5 @@ class Observation:
     trap_ran: bool = False
     trap_queries: List[str] = field(default_factory=list)
     datagrams: List[Tuple[str, int]] = field(default_factory=list)
+    certificate_refusals: List[Tuple[str, str]] = field(default_factory=list)
+    doh_handshakes: int = 0
