@@ -438,6 +438,20 @@ class _Page:
     def wait_for_load_state(self, state, timeout=None):
         self.log.append("load " + state)
 
+    def _sync(self, coro):
+        """What the sync client does with a coroutine over the impl object: run it to its end."""
+        import asyncio
+
+        return asyncio.run(coro)
+
+    @property
+    def _impl_obj(self):
+        class Impl:
+            async def wait_for_load_state(self, state=None, timeout=None):
+                return None         # networkidle has already come
+
+        return Impl()
+
     def wait_for_selector(self, selector):
         self.log.append("selector " + selector)
 
@@ -513,11 +527,7 @@ def test_the_tab_and_the_last_page_are_left_only_once_their_noise_is_done(monkey
             self.page.log.append("step")
             return self.page, None
 
-    class Tracer:
-        events, step = None, 0
-
-        def snapshot(self):
-            return []
+    tracer = profile_p4.Tracer(types.SimpleNamespace(on=lambda *a: None))
 
     log = []
     page = _Page(log, A + "/")
@@ -525,7 +535,7 @@ def test_the_tab_and_the_last_page_are_left_only_once_their_noise_is_done(monkey
     walk.ctx = type("Context", (), {"pages": [page]})()
     monkeypatch.setattr(profile_p4, "STEPS", [("the only step", "s_only")])
     monkeypatch.setattr(journey_site, "STATE", journey_site.State())
-    records = profile_p4.run_round(walk, Tracer(), 1, 30000)
+    records = profile_p4.run_round(walk, tracer, 1)
     assert records[0]["ok"] and log[0] == "step" and log[-1][:2] == ("wait", profile_p4.NOISE_DONE)
 
 

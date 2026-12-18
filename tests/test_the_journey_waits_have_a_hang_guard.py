@@ -27,6 +27,20 @@ class Page:
     def __init__(self, url=A + "/article/2", fail=None):
         self.url, self.fail, self.calls = url, fail, []
 
+    def _sync(self, coro):
+        """What the sync client does with a coroutine over the impl object: run it to its end."""
+        import asyncio
+
+        return asyncio.run(coro)
+
+    @property
+    def _impl_obj(self):
+        class Impl:
+            async def wait_for_load_state(self, state=None, timeout=None):
+                return None         # networkidle has already come
+
+        return Impl()
+
     def _wait(self, name, *args, **kw):
         self.calls.append((name, args, kw))
         if self.fail == name:
@@ -195,7 +209,7 @@ def test_a_wait_of_a_step_that_has_no_stage_is_named_by_the_call_of_the_client(s
 
     class Walk:
         """Steps that succeed, but the second, which waits on a selector the client gives up on."""
-        explain, norm, hang_guard_ms, a, o = profile_p4.Journey.explain, profile_p4.Journey.norm, 120000, A, O
+        explain, norm, stage, hang_guard_ms, a, o = profile_p4.Journey.explain, profile_p4.Journey.norm, profile_p4.Journey.stage, 120000, A, O
 
         def __init__(self):
             self.page, self.ctx, self.extra = page, SimpleNamespace(pages=[page]), {}
@@ -209,8 +223,8 @@ def test_a_wait_of_a_step_that_has_no_stage_is_named_by_the_call_of_the_client(s
 
     walk = Walk()
     monkeypatch.setattr(profile_p4, "STEPS", profile_p4.STEPS[:3])
-    tracer = SimpleNamespace(step=0, events=None, snapshot=lambda: [], take_events=lambda: [])
-    records = profile_p4.run_round(walk, tracer, 1, 1000)
+    tracer = profile_p4.Tracer(SimpleNamespace(on=lambda *a: None))
+    records = profile_p4.run_round(walk, tracer, 1)
     assert [r["ok"] for r in records] == [True, False, True]
     assert records[1]["error"] == "Page.wait_for_selector did not finish in 120 s (hang guard) on A/article/2"
     assert records[1]["error_detail"].splitlines()[1] == "last request the site saw: none"

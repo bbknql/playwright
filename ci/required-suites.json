@@ -449,7 +449,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 5651,
+  "min_tests": 5677,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -709,6 +709,7 @@
    "tests/test_the_idle_window_leaves_out_the_https_question_of_the_sentinel.py",
    "tests/test_the_install_job_has_every_module_its_tests_import.py",
    "tests/test_the_install_job_waits_for_the_index.py",
+   "tests/test_the_journey_decides_idle_and_busy_on_events.py",
    "tests/test_the_journey_waits_have_a_hang_guard.py",
    "tests/test_the_json_files_are_in_english.py",
    "tests/test_the_keyboard_follows_the_session_language.py",
@@ -834,7 +835,7 @@
   "os": [
    "windows"
   ],
-  "min_tests": 5663,
+  "min_tests": 5689,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -1096,6 +1097,7 @@
    "tests/test_the_idle_window_leaves_out_the_https_question_of_the_sentinel.py",
    "tests/test_the_install_job_has_every_module_its_tests_import.py",
    "tests/test_the_install_job_waits_for_the_index.py",
+   "tests/test_the_journey_decides_idle_and_busy_on_events.py",
    "tests/test_the_journey_waits_have_a_hang_guard.py",
    "tests/test_the_json_files_are_in_english.py",
    "tests/test_the_keyboard_follows_the_session_language.py",

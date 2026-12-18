@@ -333,7 +333,7 @@ def _journey_run(monkeypatch, connects_by_step, queries_by_step=None):
     with ab.Lab(journey=True, host="127.0.0.1") as lab:
         port_a = int(lab.origin_a.rsplit(":", 1)[1])
 
-        def drive(browser, origin_a, origin_o, workers, timeout):
+        def drive(browser, origin_a, origin_o, workers):
             records = []
             for n in (1, 2, 3):
                 journey_site.STATE.set_step(n)

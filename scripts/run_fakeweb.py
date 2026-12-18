@@ -56,7 +56,7 @@ def step_evidence(keys, steps, client_log, site_records):
 
 def run_p4(args, sync_playwright, not_idle_steps):
     rounds = args.repetitions or 1
-    kw = {"idle_timeout_ms": args.idle_timeout_ms or 15000, "trace": args.trace}
+    kw = {"trace": args.trace}
     logs = {"stock": ([], []), "candidate": ([], [])}       # (client_log, step_log) of each browser, for the evidence of a red
     # and the same engine input log for both legs (profile_p4.INPUT_LOG), side by side under --moz-log-dir
     evidence_dir = args.moz_log_dir or (str(pathlib.Path(args.out).with_suffix("")) + "-evidence" if args.out else None)
@@ -108,7 +108,7 @@ def finish_p4(args, rounds, candidate, stock, logs, site_records, not_idle_steps
         diff = [f for r, n, f, _a, _b in fails if (r, n) == key]
         print("%-5s %-42s %-6s %-6s %s/%s%s%s" % (
             "%d.%d" % key, c["name"][:42], "ok" if s.get("ok") else "FAIL", "ok" if c["ok"] else "FAIL",
-            "idle" if s.get("idle") else "busy", "idle" if c["idle"] else "busy",
+            profile_p4.outcome_word(s), profile_p4.outcome_word(c),
             ("   DIFF: " + ",".join(diff)) if diff else "", "   STOCK LOST NETWORKIDLE" if key in lost_keys else ""))
     for r, n, field, want, got in fails:
         print("FAIL  round %d step %d %s: stock=%r candidate=%r" % (r, n, field, want, got))
@@ -129,7 +129,7 @@ def main(argv=None):
     ap.add_argument("--profile", default="p2", choices=["p2", "p4"])
     ap.add_argument("--patterns", default=",".join(HARD), help="comma separated; 'all' for every page")
     ap.add_argument("--repetitions", type=int, default=None, help="p2: loads per page (default 10); p4: walks (default 1)")
-    ap.add_argument("--idle-timeout-ms", type=int, default=None, help="default 10000 (p2) / 15000 (p4)")
+    ap.add_argument("--idle-timeout-ms", type=int, default=None, help="p2 only: the limit of the wait for networkidle of a page, default 10000; profile p4 decides each step by events, with no time of its own")
     ap.add_argument("--no-stock", action="store_true", help="candidate only (the verdict then reads pages.json alone)")
     ap.add_argument("--trace", action="store_true",
                     help="p4: keep per step the request events the client reported and the hits the server saw (report only)")
