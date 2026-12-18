@@ -163,8 +163,12 @@ STATE = "state."
 #: The states drive_states measures, in the order it reaches them.
 STATES = ("normal", "fullscreen", "after_fullscreen")
 
-#: How long the page waits for fullscreenchange before recording 'timeout'.
-STATE_TIMEOUT_MS = 5000
+#: The anti-block guard of the page's wait for fullscreenchange or fullscreenerror: when it expires the transition
+#: is 'blocked'. A time limit is never an outcome of the comparison and is never waited again.
+STATE_GUARD_MS = 60_000
+
+#: How a transition is recorded when the guard expired before either event.
+BLOCKED = "blocked"
 
 #: Retail equality for these namespaces waits for the reference to record them.
 #: The firefox-159 reference was taken before the dump drove any state, so it has
@@ -184,7 +188,7 @@ REFERENCE_PENDING = (STATE,)
 
 
 def drive_states(evaluate: Callable, move: Callable, click: Callable,
-                 timeout_ms: int = STATE_TIMEOUT_MS) -> dict:
+                 timeout_ms: int = STATE_GUARD_MS) -> dict:
     """The page's window in each of STATES, as items {state.<name>: values}.
 
     evaluate runs an expression in the page and returns its (awaited) value;
@@ -193,8 +197,12 @@ def drive_states(evaluate: Callable, move: Callable, click: Callable,
     state comes with the screen - client offsets of real mouse events.
     Fullscreen is entered by clicking the page's button (its handler calls
     requestFullscreen) and left with document.exitFullscreen(); each transition
-    records how it ended (fullscreenchange, fullscreenerror, timeout). Whatever
-    raises leaves {"error": ...} in the states not measured yet, which the
+    records how it ended: fullscreenchange, fullscreenerror, or blocked (the
+    anti-block guard expired first). The page reads the geometry inside the
+    fullscreenchange handler (at_event); `moved` lists, as strings, the POSITION
+    fields that differ from the state measured afterwards (empty: the window
+    held still). at_event itself is not kept: it would add geometry leaves to
+    the comparison between legs. Whatever raises leaves {"error": ...} in the states not measured yet, which the
     'measured' invariant reports.
     """
     states = {}
@@ -207,6 +215,13 @@ def drive_states(evaluate: Callable, move: Callable, click: Callable,
         move(x, y + 20)
         click(x, y + 20)
         values = evaluate("__hostGateStates.measure()")
+        if isinstance(transition, dict):
+            transition = dict(transition)
+            at_event = transition.pop("at_event", None)
+            if isinstance(at_event, dict):
+                transition["moved"] = ["%s %s at fullscreenchange, %s after"
+                                       % (k, json.dumps(at_event.get(k)), json.dumps(values.get(k)))
+                                       for k in POSITION if at_event.get(k) != values.get(k)]
         if transition is not None:
             values["transition"] = transition
         states[name] = values
@@ -246,8 +261,18 @@ def _measured(s, states):
 
 def _transition(s, states):
     t = s.get("transition")
-    if not isinstance(t, dict) or t.get("how") != "fullscreenchange" or not t.get("settled"):
+    if isinstance(t, dict) and t.get("how") == BLOCKED:
+        return ("blocked: neither fullscreenchange nor fullscreenerror within the %d ms anti-block guard "
+                "(a red of its own, not a result of the comparison)" % STATE_GUARD_MS)
+    if not isinstance(t, dict) or t.get("how") != "fullscreenchange" or not isinstance(t.get("moved"), list):
         return "the transition did not complete: %s" % json.dumps(t, sort_keys=True)
+    if t["moved"]:
+        return "the window moved after fullscreenchange: %s" % "; ".join(t["moved"])
+
+
+def _how(s):
+    t = s.get("transition")
+    return t.get("how") if isinstance(t, dict) else None
 
 
 def _outer_holds_inner(s, states):
@@ -327,8 +352,9 @@ INVARIANTS = (
     Invariant("measured", STATES, _measured,
               "a state the dump could not reach or read is a failure, never a silent pass"),
     Invariant("transition", ("fullscreen", "after_fullscreen"), _transition,
-              "a real click is a user gesture, so retail enters and leaves fullscreen and the window then holds still; "
-              "a timeout or fullscreenerror means the window did not do what a user's does"),
+              "a real click is a user gesture, so retail enters and leaves fullscreen, and the geometry a page reads in its "
+              "fullscreenchange handler is the one the window keeps (the resize steps run before the fullscreen steps); "
+              "fullscreenerror means the window did not do what a user's does; 'blocked' is the anti-block guard"),
     Invariant("outer_holds_inner", STATES, _outer_holds_inner,
               "the outer window contains the viewport: a smaller outer window cannot exist "
               "(the defect it was written for: 1936x1048 outer under a 1920x1080 viewport in fullscreen)"),
@@ -367,8 +393,8 @@ def check_invariants(states: dict) -> list:
             message = inv.check(s, states)
             if message:
                 broken.append((inv, state, message))
-                if inv.name == "measured":
-                    break
+                if inv.name == "measured" or (inv.name == "transition" and _how(s) == BLOCKED):
+                    break  # after a block no comparison outcome is reported for the state
     return broken
 
 
