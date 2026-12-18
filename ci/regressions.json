@@ -1463,5 +1463,47 @@
   "fix": "oss-invisible/playwright@92629698f6286a80a8f5523ff3ee24bcc7d99b19",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_journey_decides_idle_and_busy_on_events.py::test_a_stock_whose_networkidle_arrives_16000_ms_after_load_is_idle",
+  "defect": "a slow round of stock does not turn the verdict red for a reason of time: the step of the fake web journey waited for networkidle with a limit of 15 s counted from load, and in run 50251737475 the client's networkidle of step 13 came 0.15 s after it, so the step was recorded busy, stock was not as pages.json declares and the gate went red because of the speed of a machine; the step is now idle, busy or hung by what the client hears and its only time is the hang guard of the walk (120 s), a step that is neither within the guard is hung and red with what the client saw; the test gives the client a networkidle 16000 virtual ms after load and reads the step as idle with one wait of the client bounded by the guard: red on 5c99da9b, the parent of the fix, by the assertion that the step is idle (it is False), green on the fix",
+  "fix": "oss-invisible/playwright@b2c83cd3bdc4d3cb82a914ba911250ad498b132e",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_journey_press_waits_for_the_clients_answer.py::test_a_press_whose_answer_takes_longer_than_3_s_is_one_press_that_commits_and_is_not_pressed_again",
+  "defect": "a back or forward press of the fake web journey waited 3000 ms for the client's answer, swallowed the timeout and pressed again, so a client that answered after 5 s was pressed four times and the step failed with 'did not change the URL after 4 presses' (a press repeated into a history that had already moved); the press now waits for the client's own answer with the hang guard as its only time, swallows nothing, and is pressed again only when the client answered and the URL did not change (capped); the test gives the client an answer after 5 s of virtual time and requires one press that commits: red on b2c83cd3, the parent of the fix, by the assertion that the step did not fail (it failed with 'back did not change the URL after 4 presses'), green on the fix",
+  "fix": "oss-invisible/playwright@5fc8356f46c39e39b82179be41ac548c04aedb9b",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_p2_load_is_decided_on_events.py::test_a_load_whose_commit_and_networkidle_come_after_the_old_limits_is_idle",
+  "defect": "a load of the fake web profile P2 had times of its own, a commit of 15 s and an idle wait of 10 s (--idle-timeout-ms), and a slow round of stock or of ours was a failed cell for the speed of a machine; the load now commits with the hang guard, races idle against unsettled (the only open request is one pages.json says stock may lose, the site saw the browser close its connection, and the client heard the end of every other request the site closed) decided on events, and ends hung and red with what was seen when neither comes within the guard; the option and its time are gone; the test gives a commit and a networkidle after the old limits and requires an idle load: red on b2c83cd3, the parent of the fix, by the assertion that the load is idle (it was False: Page.goto timeout 15000 ms exceeded), green on the fix",
+  "fix": "oss-invisible/playwright@5fc8356f46c39e39b82179be41ac548c04aedb9b",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_p2_load_is_decided_on_events.py::test_a_load_whose_connection_the_site_did_not_see_the_browser_close_is_hung_and_the_message_says_so",
+  "defect": "a P2 load that is not idle was judged 'unsettled' or failed by a time, with no proof that the browser had closed the connection of the request it lost; a load is now unsettled only when the site recorded that the browser closed the connection of that request (m_peer_closed_seen) and the client heard the end of every other request the site closed, and a load where the site did not see the close ends hung, red, with the requests the client has open, the pages.json entry and what the site saw; the test is red on b2c83cd3, the parent of the fix, by the assertion that the load is hung (it is {'idle': False, 'err': 'Page.wait_for_load_state: Timeout 10000ms exceeded.'}), green on the fix",
+  "fix": "oss-invisible/playwright@5fc8356f46c39e39b82179be41ac548c04aedb9b",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_journey_waits_for_the_events_of_the_site.py::test_a_wait_whose_requests_never_all_come_is_red_and_says_how_many_came_out_of_how_many",
+  "defect": "the walk of the fake web journey read the site's record of the pagehide requests of a page it had left after a sleep of 0.5 s and a poll every 0.05 s with a failsafe of 15 s that went on silently, so a request that was late went missing from the record in a slow run and a missing one was not red; the walk now waits on the condition of the site's state (notified by each record) for the requests the pages it left must send, its only time is the hang guard, and the guard reached is red and says how many came out of how many; the test is red on b2c83cd3, the parent of the fix, by the assertion that the guard reached ended the wait with an error (it ended as None, a silent go-on), green on the fix",
+  "fix": "oss-invisible/playwright@5fc8356f46c39e39b82179be41ac548c04aedb9b",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_journey_waits_for_the_events_of_the_site.py::test_the_wait_for_the_pagehide_requests_is_a_wait_on_the_site_and_not_a_poll",
+  "defect": "the wait of the journey for the pagehide requests of a closed tab was a poll with a sleep between reads of the site, so the walk read the record at the pace of the sleep and not when the requests arrived; the wait is now a wait on the condition of the state of the site, woken by each record; the test is red on b2c83cd3, the parent of the fix, by the assertion that the walk did not poll the site (it slept 0.05), green on the fix",
+  "fix": "oss-invisible/playwright@5fc8356f46c39e39b82179be41ac548c04aedb9b",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
  }
 ]
