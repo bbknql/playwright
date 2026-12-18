@@ -542,8 +542,8 @@ def test_the_report_reader_exits_2_for_a_hung_stock_and_1_for_a_hung_candidate()
     assert code == 3, "both hung: a broken control and ours"
 
 
-# the runner and the option that stays for p2 --------------------------------------------------------------------------------------------------------------------
-def test_run_p4_gives_the_walk_no_idle_limit_and_the_option_stays_for_p2(monkeypatch, capsys):
+# the runner and the option that no profile has any more -----------------------------------------------------------------------------------------------------------
+def test_run_p4_gives_the_walk_no_idle_limit_and_the_runner_has_no_option_for_one(monkeypatch, capsys):
     seen = {}
 
     def fake_run(side):
@@ -557,7 +557,7 @@ def test_run_p4_gives_the_walk_no_idle_limit_and_the_option_stays_for_p2(monkeyp
     monkeypatch.setattr(profile_p4, "run_on_stock", fake_run("stock"))
     monkeypatch.setattr(profile_p4, "run_on_candidate", lambda sync_playwright, binary, *a, **kw: fake_run("candidate")(sync_playwright, *a, **kw))
     monkeypatch.setattr(runner.journey_site, "start", lambda *a: ("A", "O", stop))
-    args = types.SimpleNamespace(repetitions=1, idle_timeout_ms=7000, trace=False, no_stock=False, binary="x", moz_log_dir=None, out=None)
+    args = types.SimpleNamespace(repetitions=1, trace=False, no_stock=False, binary="x", moz_log_dir=None, out=None)
     assert runner.run_p4(args, None, []) == 0
     capsys.readouterr()
     assert set(seen) == {"stock", "candidate"}
@@ -565,4 +565,7 @@ def test_run_p4_gives_the_walk_no_idle_limit_and_the_option_stays_for_p2(monkeyp
     with pytest.raises(SystemExit):
         runner.main(["--binary", "x", "--help"])
     help_text = " ".join(capsys.readouterr().out.split())
-    assert "--idle-timeout-ms IDLE_TIMEOUT_MS p2 only" in help_text and "default 10000" in help_text
+    assert "idle-timeout" not in help_text, "no profile decides a page by a limit of its own: the option is gone"
+    with pytest.raises(SystemExit) as refused:
+        runner.main(["--binary", "x", "--idle-timeout-ms", "5000"])
+    assert refused.value.code == 2

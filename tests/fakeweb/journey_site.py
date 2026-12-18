@@ -461,7 +461,7 @@ class State:
             return "released" if rid in self.released else "step" if (until and self.step >= until) else "failsafe"
 
     def record(self, idx, method, path, q):
-        """Server-side log: what the server saw, tagged with the walk step that was current."""
+        """Server-side log: what the server saw, tagged with the walk step that was current. Each event wakes the readers waiting on `cond`."""
         ident = (q.get("id") or q.get("t") or [""])[0]
         if path == "/beacon":
             cls = "beacon"
@@ -477,6 +477,8 @@ class State:
             self.events.append({"t": round(time.time() - self.t0, 3), "walk": self.walk, "step": self.step, "origin": "AO"[idx],
                                 "method": method, "path": path, "id": ident, "n": (q.get("n") or [""])[0], "src": (q.get("src") or [""])[0],
                                 "class": cls})
+        with self.cond:        # a reader that waits for an event of the site (`profile_p4.wait_for_site`) is woken by it; the lock above is already released
+            self.cond.notify_all()
 
 
 class Site(ThreadingHTTPServer):

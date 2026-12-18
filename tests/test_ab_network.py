@@ -377,7 +377,7 @@ def test_a_connection_or_a_name_that_lands_in_another_step_of_the_journey_is_the
 def test_the_walk_waits_for_what_a_closed_tab_sends_as_it_leaves_so_the_requests_belong_to_the_step_that_closed_it(monkeypatch):
     """A/A run 44982522362, Windows seed 6: the tab of step 10 is closed by the walk; its two pagehide requests reached the site after the walk had moved to step 11 in 19 launches
     of 20, and before it in one (n=2 in step 10, n=1 in step 11). In every launch both were sent. The walk now goes on when the site has both."""
-    import time
+    import threading
     from types import SimpleNamespace
 
     from fakeweb import journey_site, profile_p4
@@ -387,13 +387,19 @@ def test_the_walk_waits_for_what_a_closed_tab_sends_as_it_leaves_so_the_requests
     arrivals = [lambda: state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["1"]}), lambda: state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})]
     polls = []
 
-    def sleep(period):
-        """The losing interleaving, built on purpose: the walk is already waiting when the requests reach the site, one at each look of its wait: nothing is timed."""
-        polls.append(period)
-        if arrivals:
-            arrivals.pop(0)()
+    class Looking(threading.Condition):
+        """The wait of the walk on the site's own events, with the losing interleaving built on purpose: the walk is already waiting when the requests reach the site, one at each
+        look of its wait. Nothing is timed: a look is an event (an arrival), and the hang guard is `False` returned when nothing more is coming."""
 
-    monkeypatch.setattr(profile_p4, "time", SimpleNamespace(monotonic=time.monotonic, time=time.time, sleep=sleep))
+        def wait_for(self, predicate, timeout=None):
+            while not predicate():
+                if not arrivals:
+                    return False
+                polls.append(timeout)
+                arrivals.pop(0)()
+            return True
+
+    state.cond = Looking()
 
     class Tab:
         url = "http://journey-o.test:1/partner/8"
@@ -441,10 +447,11 @@ def test_the_walk_waits_for_what_a_closed_tab_sends_as_it_leaves_so_the_requests
     polls.clear()
     cleanup()
     assert polls == [], "no wait at all"
-    # a request that never comes does not block the walk for ever, and the site shows it missing
-    monkeypatch.setattr(profile_p4, "LEAVING_FAILSAFE_S", 0.2)
+    # a request that never comes does not block the walk for ever: the guard is red, with how many came out of how many, and the site shows it missing
     state.events.clear()
-    assert profile_p4.wait_for_pagehide_requests(2, failsafe=0.2) is False and profile_p4.pagehide_requests() == 0
+    with pytest.raises(profile_p4.StageTimeout) as caught:
+        profile_p4.wait_for_pagehide_requests(2)
+    assert "0 of 2 expected" in str(caught.value) and profile_p4.pagehide_requests() == 0
 
 
 def test_no_two_servers_of_a_lab_share_a_port_number_and_a_lab_that_has_two_is_made_again():

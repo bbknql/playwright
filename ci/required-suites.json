@@ -449,7 +449,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 5677,
+  "min_tests": 5710,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -710,6 +710,8 @@
    "tests/test_the_install_job_has_every_module_its_tests_import.py",
    "tests/test_the_install_job_waits_for_the_index.py",
    "tests/test_the_journey_decides_idle_and_busy_on_events.py",
+   "tests/test_the_journey_press_waits_for_the_clients_answer.py",
+   "tests/test_the_journey_waits_for_the_events_of_the_site.py",
    "tests/test_the_journey_waits_have_a_hang_guard.py",
    "tests/test_the_json_files_are_in_english.py",
    "tests/test_the_keyboard_follows_the_session_language.py",
@@ -736,6 +738,7 @@
    "tests/test_the_oracle_excuses_d45_only_with_the_log_lines_of_the_launch.py",
    "tests/test_the_oracle_lab_answers_the_connectivity_check_as_a_real_network.py",
    "tests/test_the_os_cursor_is_parked_outside_the_window.py",
+   "tests/test_the_p2_load_is_decided_on_events.py",
    "tests/test_the_p2_open_requests_history.py",
    "tests/test_the_page_bytes_reference_compares_decoded_pixels.py",
    "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py",
@@ -835,7 +838,7 @@
   "os": [
    "windows"
   ],
-  "min_tests": 5689,
+  "min_tests": 5722,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -1098,6 +1101,8 @@
    "tests/test_the_install_job_has_every_module_its_tests_import.py",
    "tests/test_the_install_job_waits_for_the_index.py",
    "tests/test_the_journey_decides_idle_and_busy_on_events.py",
+   "tests/test_the_journey_press_waits_for_the_clients_answer.py",
+   "tests/test_the_journey_waits_for_the_events_of_the_site.py",
    "tests/test_the_journey_waits_have_a_hang_guard.py",
    "tests/test_the_json_files_are_in_english.py",
    "tests/test_the_keyboard_follows_the_session_language.py",
@@ -1124,6 +1129,7 @@
    "tests/test_the_oracle_excuses_d45_only_with_the_log_lines_of_the_launch.py",
    "tests/test_the_oracle_lab_answers_the_connectivity_check_as_a_real_network.py",
    "tests/test_the_os_cursor_is_parked_outside_the_window.py",
+   "tests/test_the_p2_load_is_decided_on_events.py",
    "tests/test_the_p2_open_requests_history.py",
    "tests/test_the_page_bytes_reference_compares_decoded_pixels.py",
    "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py",

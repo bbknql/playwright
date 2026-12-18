@@ -539,11 +539,13 @@ def test_the_tab_and_the_last_page_are_left_only_once_their_noise_is_done(monkey
     assert records[0]["ok"] and log[0] == "step" and log[-1][:2] == ("wait", profile_p4.NOISE_DONE)
 
 
-def test_step_10_closes_the_partner_tab_only_once_its_noise_is_done():
+def test_step_10_closes_the_partner_tab_only_once_its_noise_is_done(monkeypatch):
     """The cleanup step 10 returns closes the tab the click opened, and only after the wait for the tab's own declaration (the last stage of
     the partner page comes seconds after `load`: a tab closed at once never sends its late stylesheet)."""
-    from fakeweb import profile_p4
+    from fakeweb import journey_site, profile_p4
 
+    state = journey_site.State()
+    monkeypatch.setattr(journey_site, "STATE", state)
     log = []
 
     class Tab(_Page):
@@ -552,6 +554,11 @@ def test_step_10_closes_the_partner_tab_only_once_its_noise_is_done():
 
         def wait_for_selector(self, selector):
             self.log.append("selector " + selector)
+
+        def close(self):
+            super().close()         # the two requests of its pagehide reach the site, which the walk then waits for on the site's events
+            state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["1"]})
+            state.record(1, "POST", "/beacon", {"t": ["pagehide"], "n": ["2"]})
 
     tab = Tab(log, O + "/partner/8")
 

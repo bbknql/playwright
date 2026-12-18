@@ -38,28 +38,51 @@ BLOCKED = ("image", "media")
 #: 15.7, 18.9 and 22.1 s in that launch (4.5 to 10.2 s on 480 pages in 6 runs), more than the 15 s this guard had: steps 2 and 3 of the
 #: second round ended with "Timeout 15000ms exceeded", and a deadline meant for a hang became a leaf of the comparison (`steps/NN/ok`
 #: and `error`). 120 s is far above anything a slow runner takes and far below the time the job has, so only a browser that has stopped reaches it.
-#: The waits that are part of the behaviour keep their own times: the back and forward keys (3000 ms, `_press`), the pauses of the scroll. The outcome of a step
-#: (idle, busy or hung) has no time of its own: it is decided by events (`decide`), and a step that is neither is hung when this guard is reached.
+#: The only wait of the walk that keeps its own time is the pause of the scroll (`s3_scroll_next`). The outcome of a step (idle, busy or hung) has no time of its own: it is decided
+#: by events (`decide`), and a step that is neither is hung when this guard is reached. A press of back or forward waits for the client's answer (`_press`) and the requests a
+#: page sends as it is left are waited for on the site's own events (`wait_for_pagehide_requests`), and each of them is red when this guard is reached, never gone past.
 HANG_GUARD_MS = 120000
 #: What a page of the site says once its noise is done (journey_site.DET_JS; at once on a page without noise).
 NOISE_DONE = "window.__noiseDone === true"
 FIELDS = ["ok", "url", "title", "marker", "cookies", "history_length", "pages", "idle"]
-#: Seconds the walk waits for the requests a closed tab sends as it leaves: a safety net so that a request that never comes does not block it (the lab then sees it missing).
-LEAVING_FAILSAFE_S = 15.0
 
 
-def pagehide_requests():
-    """How many requests fired from a `pagehide` handler (`/beacon?t=pagehide`) the site has logged so far."""
+def pagehide_requests(walk=None):
+    """How many requests fired from a `pagehide` handler (`/beacon?t=pagehide`) the site has logged so far, in every walk or, with `walk`, in that walk."""
     with journey_site.STATE.lock:
-        return sum(1 for e in journey_site.STATE.events if e["path"] == "/beacon" and e["id"] == "pagehide")
+        return sum(1 for e in journey_site.STATE.events
+                   if e["path"] == "/beacon" and e["id"] == "pagehide" and (walk is None or e["walk"] == walk))
 
 
-def wait_for_pagehide_requests(at_least, failsafe=LEAVING_FAILSAFE_S):
-    """Returns when the site has logged `at_least` of them (the event the walk waits for), or after the failsafe. True when they came."""
-    end = time.monotonic() + failsafe
-    while pagehide_requests() < at_least and time.monotonic() < end:
-        time.sleep(0.05)
-    return pagehide_requests() >= at_least
+def wait_for_site(predicate, guard_ms):
+    """True when `predicate()`, which reads the site's own record, is true; it waits on the site's condition (`State.cond`), which every event the site logs wakes, so the
+    wait ends at the event. The only time is `guard_ms`, the hang guard: False if it was reached with the predicate still false."""
+    state = journey_site.STATE
+    with state.cond:
+        return bool(state.cond.wait_for(predicate, timeout=guard_ms / 1000.0))
+
+
+def wait_for_pagehide_requests(at_least, guard_ms=HANG_GUARD_MS, what="the pages the walk left", walk=None):
+    """Returns when the site has logged `at_least` requests fired from a `pagehide` handler (in `walk`, or in every walk), the event the walk waits for. When the hang guard is
+    reached first it raises a StageTimeout that says how many came out of how many were expected, and red is what the walk makes of it, never going on."""
+    if not wait_for_site(lambda: pagehide_requests(walk) >= at_least, guard_ms):
+        raise StageTimeout("the pagehide requests of %s: %d of %d expected reached the site in %g s (hang guard)" % (
+            what, pagehide_requests(walk), at_least, guard_ms / 1000))
+
+
+def noisy_documents_left(j, walk):
+    """How many documents with the noise the walk has left (each sends two requests from its `pagehide`), from the site's own record of `walk`: the HTML answers to a
+    navigation (`journey_site.NAVIGATION`, status 200, `text/html`, no `noise=0`) minus the pages of the context that are still open on the site."""
+    state = journey_site.STATE
+    with state.lock:
+        records = list(state.records)
+    served = sum(1 for r in records if r.get("ev") == "request" and r.get("walk") == walk and journey_site.NAVIGATION.match(r["path"])
+                 and r.get("status") == 200 and (r.get("ctype") or "").startswith("text/html") and "noise=0" not in r["path"])
+    try:
+        still_open = sum(1 for p in j.ctx.pages if p.url.startswith((j.a, j.o)) and "noise=0" not in p.url)
+    except Exception:
+        still_open = 0
+    return max(0, served - still_open)
 
 
 def install_route(context):
@@ -279,7 +302,8 @@ class Journey:
             raise AssertionError("the page navigated but should not have")
 
     def history_step(self, direction, max_presses=4, required=True):
-        """Press back or forward like a person; if the URL did not change, press again (up to 4 times)."""
+        """Press back or forward like a person; if the client answered and the URL did not change, press again (up to `max_presses` times, a count and not a time). A press
+        has no time of its own: it ends with the client's answer (`_press`), and one that never comes is a StageTimeout at the hang guard, which is the error of the step."""
         p = self.page
         before = p.url
         presses = 0
@@ -297,10 +321,10 @@ class Journey:
         return True
 
     def _press(self, direction):
-        try:
-            (self.page.go_back if direction == "back" else self.page.go_forward)(wait_until="commit", timeout=3000)
-        except Exception:
-            pass  # nothing committed in the main frame
+        """One press of back or forward. It waits for the client's own answer, a navigation that committed or None (no history entry in that direction), and its only time is the
+        hang guard: a client that does not answer is a StageTimeout (a step that fails), never a press that is given up and repeated, which would move the history again."""
+        go = self.page.go_back if direction == "back" else self.page.go_forward
+        return self.stage("%s press" % direction, lambda: go(wait_until="commit", timeout=self.hang_guard_ms))
 
     def type_in(self, selector, text):
         self.page.locator(selector).click()
@@ -391,8 +415,8 @@ class Journey:
             if noisy:
                 # The closed tab's pagehide sends two requests (a beacon and a keep-alive POST) that reach the server after close() has returned. The walk goes on to the
                 # next step when the server has both, so they are the requests of THIS step: with no wait they landed in the next step in most walks and in this one in
-                # some (A/A run 44982522362, Windows seed 6). An event, not a delay.
-                wait_for_pagehide_requests(before + 2)
+                # some (A/A run 44982522362, Windows seed 6). An event of the site, not a delay; the guard reached is a red step ("cleanup: ...").
+                wait_for_pagehide_requests(before + 2, self.hang_guard_ms, "the closed tab")
             self.extra["pages_after_close"] = len(self.ctx.pages)
 
         return tab, cleanup
@@ -705,8 +729,14 @@ def run_round(j, tracer, round_no, step_log=None):
             out[-1]["ok"] = False
             out[-1]["error"] = "end of the walk: " + first_line(exc)
     if tracer.events is not None:
-        # read once, at the end: a request fired on pagehide reaches the server after its step's own work is done
-        time.sleep(0.5)
+        # read once, at the end: a request fired on pagehide reaches the server after its step's own work is done. The walk waits for the event: the site has the two requests
+        # that each document it left sends (`noisy_documents_left`, from the site's own record). The guard reached is red, with how many came out of how many.
+        try:
+            wait_for_pagehide_requests(2 * noisy_documents_left(j, walk), j.hang_guard_ms, "the documents the walk left", walk=walk)
+        except StageTimeout as exc:
+            if out:
+                out[-1]["ok"] = False
+                out[-1]["error"] = out[-1]["error"] or ("end of the walk: " + first_line(exc))
         for rec in out:
             rec["server_events"] = journey_site.STATE.events_of(walk, rec["n"])
     return out
@@ -740,8 +770,15 @@ def drive(browser, origin_a, origin_o, rounds=1, trace=False, client_log=None, s
                 context.close()
             except Exception:
                 leaving = 0
+            late = None
             if leaving:
-                wait_for_pagehide_requests(before + leaving)
+                try:
+                    wait_for_pagehide_requests(before + leaving, hang_guard_ms, "the pages of the context that closed")
+                except StageTimeout as exc:
+                    late = exc
+        if late is not None and records:        # the guard reached: red, with how many came out of how many (the records are the walk's, in hand only here)
+            records[-1]["ok"] = False
+            records[-1]["error"] = records[-1]["error"] or ("end of the walk: " + first_line(late))
     return records
 
 
