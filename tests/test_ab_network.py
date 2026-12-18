@@ -350,6 +350,25 @@ def _journey_run(monkeypatch, connects_by_step, queries_by_step=None):
         return ab.walk_journey(object(), lab)
 
 
+def test_a_hung_step_of_the_journey_writes_its_error_leaf_and_the_run_is_failed(monkeypatch):
+    """A step that is hung (neither idle nor busy within the guard: ``hung`` is the multi-line message of ``profile_p4.run_round``) has ok=True and idle=None, as its action worked. It
+    used to be written with no ``error`` leaf, so ``transcript_errors`` did not see that the run failed. Its error is the first line of the message, in the form of ``guarded``."""
+    from fakeweb import profile_p4
+
+    hung = ("neither networkidle nor a held request after 120 s (hang guard) on A/page2\nwindow.__noiseDone seen true: yes\n"
+            "the wait that ended it: Page.wait_for_load_state: Timeout 120000ms exceeded.\nrequests open per the client: none")
+    with ab.Lab(journey=True, host="127.0.0.1") as lab:
+        def drive(browser, origin_a, origin_o, workers):
+            return [{"n": 2, "name": "step 2", "ok": True, "idle": None, "hung": hung, "url": "A/page2", "title": "t", "marker": "m", "cookies": [], "history_length": 2, "pages": 1,
+                     "extra": {}}]
+
+        monkeypatch.setattr(profile_p4, "drive", drive)
+        result = ab.walk_journey(object(), lab)
+    assert result["steps"]["02"].get("error") == "neither networkidle nor a held request after N s (hang guard) on A/pageN"
+    assert "error" not in result["steps"]["00"] and "error" not in result["steps"]["end"]
+    assert ab.transcript_errors({"0": {"journey": result}}) == ["seeds/0/journey/steps/02/error"]
+
+
 def test_a_connection_or_a_name_that_lands_in_another_step_of_the_journey_is_the_same_journey_and_a_new_destination_is_not(monkeypatch):
     """A/A run 44946411675: the browser's own connections and its second lookup of a name (the answer lives 30 s) were written under the step that was current, a different one in
     each run; 40 leaves differed that way on Linux and 60 on Windows. The CONNECTs and the DNS questions are one summary of the whole journey; the requests stay in their step."""
