@@ -1591,13 +1591,6 @@
   "added": "2026-12-18"
  },
  {
-  "test": "tests/test_ci_host_gate.py::test_the_transition_is_red_when_the_window_moves_after_fullscreenchange",
-  "defect": "the host gate decided that a fullscreen transition had ended with four reads of the window's geometry 50 ms apart and a cap of 3 s (host_gate_page.html settle(), the transition's `settled`), so its outcome depended on the load of the runner and not on what a page reads; the page now reads the geometry inside its fullscreenchange handler, as a site's handler reads it (Firefox runs the resize steps, step 8, before the fullscreen steps, step 12, of the same rendering update: layout/base/nsRefreshDriver.cpp:2442 and :2494), drive_states records in transition.moved every POSITION field that differs in the state measured afterwards, with the value at the event and the value after, and the invariant 'transition' is red when one moved; the page's only timer is the anti-block guard (STATE_GUARD_MS), whose expiry is the declared red 'blocked' after which no other invariant of the state is reported; the only red of the history (run 45823094143, back_to_normal outerHeight 691 for 678) was the value defect of the window frame, not the clock; the test is red on 5c99da9b, the parent of the fix, by its assertion (the line of 'transition' does not name outerHeight at fullscreenchange and after), with two siblings red the same way (a blocked transition reports only 'transition'; the states of the page hold no timer but the guard)",
-  "fix": "oss-invisible/playwright@baf1986d415fc0e686aef49ca8738e2bbd08fe37",
-  "pr": "oss-invisible/playwright#694",
-  "added": "2026-12-18"
- },
- {
   "test": "tests/test_ci_drive_gate_classifies_its_error_and_never_retries.py::test_a_timeout_is_not_retried_into_a_green",
   "defect": "the drive gate ran the drive up to three times when the error text held 'timeout', 'target closed' and the like (_TRANSIENT), so a timeout under load became a green on a later attempt and the gate's outcome depended on the runner; it now drives once, the waits are events (load, the selector, the click's own events), the only limit is the anti-block guard of the context (GUARD_MS), and the error is classified: Playwright's TimeoutError is DRIVE GATE BLOCKED, anything else DRIVE GATE FAILED, with the step, both exit 1; the test is red on 5c99da9b, the parent of the fix, by its assertion (main returns 0 after a retry of a timeout), with a sibling red the same way (an expired guard prints BLOCKED)",
   "fix": "oss-invisible/playwright@baf1986d415fc0e686aef49ca8738e2bbd08fe37",

@@ -357,16 +357,18 @@ window.__hostGateStates = (() => {
     display_mode_fullscreen: matchMedia('(display-mode: fullscreen)').matches,
     fullscreen_element: document.fullscreenElement !== null,
     window_fullScreen: typeof window.fullScreen === 'boolean' ? window.fullScreen : 'absent'});
-  // The next fullscreenchange or fullscreenerror ends the wait, and the geometry is read inside the handler, as a site's
-  // handler reads it. Firefox runs the resize steps (step 8) before the fullscreen steps (step 12) of the same rendering
-  // update (layout/base/nsRefreshDriver.cpp:2442 and :2494), so what the handler reads is already the final geometry.
-  // The only timer is the anti-block guard: when it expires the transition is recorded 'blocked', never waited on.
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // the geometry once it holds for 4 polls in a row (a transition resizes in steps); false if it never does in 3 s
+  const settle = async () => { let last = JSON.stringify(geometry()), still = 0;
+    for (let i = 0; i < 60 && still < 4; i++) { await sleep(50); const g = JSON.stringify(geometry()); still = g === last ? still + 1 : 0; last = g; }
+    return still >= 4; };
+  // the next fullscreenchange or fullscreenerror, or 'timeout' after ms: a failure is recorded, never waited on
   const arm = ms => { request = null; pending = new Promise(res => {
     let t = null;
-    const fin = (how, at_event) => { clearTimeout(t); document.removeEventListener('fullscreenchange', ok); document.removeEventListener('fullscreenerror', bad); res({how, at_event}); };
-    const ok = () => fin('fullscreenchange', geometry()), bad = () => fin('fullscreenerror', null);
+    const fin = how => { clearTimeout(t); document.removeEventListener('fullscreenchange', ok); document.removeEventListener('fullscreenerror', bad); res(how); };
+    const ok = () => fin('fullscreenchange'), bad = () => fin('fullscreenerror');
     document.addEventListener('fullscreenchange', ok); document.addEventListener('fullscreenerror', bad);
-    t = setTimeout(() => fin('blocked', null), ms); }); };
+    t = setTimeout(() => fin('timeout'), ms); }); };
   const asked = p => { request = 'pending'; p.then(() => { request = 'resolved'; }, e => { request = errs(e); }); };
   return {
     // listens to the mouse and adds the button whose click asks for fullscreen; returns its centre
@@ -379,7 +381,7 @@ window.__hostGateStates = (() => {
       const r = b.getBoundingClientRect(); return {x: r.left + r.width / 2, y: r.top + r.height / 2}; },
     arm,
     leave(ms) { arm(ms); asked(document.exitFullscreen()); },
-    async wait() { const {how, at_event} = await pending; return {how, request: request === null ? 'not asked' : request, at_event}; },
+    async wait() { const how = await pending; const settled = await settle(); return {how, request: request === null ? 'not asked' : request, settled}; },
     clear() { events = {}; },
     measure() { return Object.assign(geometry(), {events}); },
   };
