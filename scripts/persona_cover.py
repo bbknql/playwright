@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The seeds that cover the personas the core can declare.
 
-The core turns a seed into an identity (invisible_core._fpforge.profile.generate_profile) and the identity into
+The core turns a seed into an identity (invisible_core.generate_profile) and the identity into
 the prefs the engine is launched with (invisible_core.prefs.translate_profile_to_prefs). A page can only see what
 those prefs make it see, so the values a seed can make a page read are the values of the prefs that VARY across
 seeds. This computes them from the prefs themselves, never from a list of the tables:
@@ -115,7 +115,7 @@ def _dimension_value(prefs: dict, keys: tuple) -> str:
 
 def seed_features(seed: int) -> tuple:
     """(features of the seed, {pref: its value as JSON}). The features are {dimension: value}."""
-    from invisible_core._fpforge.profile import generate_profile
+    from invisible_core import generate_profile
     from invisible_core.prefs import translate_profile_to_prefs
 
     profile = generate_profile(seed)

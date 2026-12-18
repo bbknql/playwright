@@ -35,7 +35,7 @@ A pin is an **intervention**: it sets its field before the fields that are drawn
 The generator draws each field knowing the ones it depends on:
 
 - the GPU persona, vendor and renderer in one draw, decides the real device behind it and the GPU class;
-- the device decides which thread counts are possible: an integrated GPU comes with its processor, so `hardware.concurrency` is drawn among the counts of the processors with a GPU of that family, and a card goes with any count;
+- the device decides the processor: an integrated GPU comes with the family of processors that carry it, and a card with a family drawn on its own. `hardware.concurrency` is a thread count of the processors of that family, weighed by the physical cores Firefox's hardware report counts;
 - the GPU class decides which screens are drawn.
 
 When you pin a field:
@@ -124,7 +124,7 @@ profile disagree with the browser, on about 12% of seeds.
 
 | Key | Type | Example | Notes |
 |-----|------|---------|-------|
-| `hardware.concurrency` | int | `16` | [`navigator.hardwareConcurrency`](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/hardwareConcurrency). Unpinned, it is drawn among the counts the processors of the persona's GPU have; a pin is taken as it is. |
+| `hardware.concurrency` | int | `16` | [`navigator.hardwareConcurrency`](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/hardwareConcurrency). Unpinned, it is a thread count of the family of processors the device comes with; a pin is taken as it is. |
 | `hardware.storage_quota_mb` | int | `10_000` | `navigator.storage.estimate().quota / 1024**2`. |
 | `hardware.max_touch_points` | int | `0` | `navigator.maxTouchPoints`. `0` is what a desktop without a touchscreen reports, which is what the personas claim; it was a constant compiled into the binary until 2026-08-08, correct but not inspectable and not overridable. |
 | `hardware.voices` | str | *(the session language's voices)* | The speechSynthesis voice list, as the engine parses it: `name\|lang\|default\|localService`, comma separated. Unpinned, it follows the session's first language: English gives the English (United States) set, Italian the set of a Windows with English UI and Italian added, as measured on one; a language without a measured set keeps the English one, because a table has to be measured on a real install, not invented. A pin wins over the table. |

@@ -39,7 +39,7 @@ import pathlib
 
 import pytest
 
-from invisible_core._fpforge.profile import pin_keys
+from invisible_core import pin_keys
 
 pytestmark = pytest.mark.unit
 

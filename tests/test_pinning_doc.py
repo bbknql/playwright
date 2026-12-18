@@ -26,7 +26,7 @@ import re
 import pytest
 
 from invisible_core import generate_profile
-from invisible_core._fpforge.profile import pin_keys
+from invisible_core import pin_keys
 
 pytestmark = pytest.mark.unit
 
@@ -45,6 +45,14 @@ _NOT_PINNABLE = {
 #: move a label and nothing a page reads. A field with no pin key is either a
 #: decision or an omission, and only one of those should pass.
 _NOT_PINNABLE_FIELDS = {
+    "gpu.persona": ("The vendor and the renderer as the one value the core draws them as. "
+                    "Pin gpu.vendor and gpu.renderer, its two parts."),
+    "screen.panel": ("The width, the height and the scale as the one value the core draws them as. "
+                     "Pin screen.width, screen.height and screen.dpr, its three parts: a pin of some "
+                     "of them keeps the screens that agree."),
+    "hardware.cpu_family": ("The family of the processor, which the core draws for the GPU device and "
+                            "the thread count for. No pref reads it. Pin gpu.device: the family and "
+                            "a thread count of it follow."),
     "gpu.class_tier": ("The class the core derives from the renderer ('mid_range'), "
                        "for which it draws the screen and the browsing history. "
                        "Pin gpu.renderer: the class follows it."),
