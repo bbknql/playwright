@@ -1617,5 +1617,26 @@
   "fix": "oss-invisible/playwright@52bb000356ad20442a3421cd4dc88f7198944099",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_dns_timing_lab_holds.py::test_the_visit_of_published_gate_50315334890_gap_74_dns_60_is_the_lookup_that_started_late_and_the_control_holds[retail]",
+  "defect": "the control of the DNS-time e2e (_other_outcome of tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py) gave None for dns >= DELAY_MS - 1 with gap >= DELAY_MS in every arm outside SERIAL_KINDS, and its text said retail never gives those numbers; retail gave them in published-gate 50315334890, job 155205635419 (wrapper.e2e.doh_native-linux-x86_64): retail connected directly, visit 5 of 8, gap 74.0 ms, dns 60.0 ms, the lookup started late and ran whole, the other seven the prefetch's times, so the control raised BrokenControl on a visit of retail and the arm of ours with no proxy was never judged; the fix names those numbers LATE_TIMES ('the lookup started late and ran whole') for retail, retail_direct and direct, keeps SERIAL_TIMES and SERIAL_DIFFERENCE for http, https and socks5, and keeps the held time that is nowhere red and the rule of at least one visit with the prefetch's times for every arm; the test is red on 31b91c22, the parent of the fix, by its first assertion (_other_outcome of gap 74 dns 60 is None, not 'the lookup started late and ran whole'), and green on the fix",
+  "fix": "oss-invisible/playwright@ef951a015b6b8bcc3b7dc8b64fa1a25bbe083c28",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_dns_timing_lab_holds.py::test_the_visit_of_published_gate_50315334890_gap_74_dns_60_is_the_lookup_that_started_late_and_the_control_holds[retail_direct]",
+  "defect": "the control of the DNS-time e2e (_other_outcome of tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py) gave None for dns >= DELAY_MS - 1 with gap >= DELAY_MS in every arm outside SERIAL_KINDS, and its text said retail never gives those numbers; retail gave them in published-gate 50315334890, job 155205635419 (wrapper.e2e.doh_native-linux-x86_64): retail connected directly, visit 5 of 8, gap 74.0 ms, dns 60.0 ms, the lookup started late and ran whole, the other seven the prefetch's times, so the control raised BrokenControl on a visit of retail and the arm of ours with no proxy was never judged; the fix names those numbers LATE_TIMES ('the lookup started late and ran whole') for retail, retail_direct and direct, keeps SERIAL_TIMES and SERIAL_DIFFERENCE for http, https and socks5, and keeps the held time that is nowhere red and the rule of at least one visit with the prefetch's times for every arm; the test is red on 31b91c22, the parent of the fix, by its first assertion (_other_outcome of gap 74 dns 60 is None, not 'the lookup started late and ran whole'), and green on the fix",
+  "fix": "oss-invisible/playwright@ef951a015b6b8bcc3b7dc8b64fa1a25bbe083c28",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_the_dns_timing_lab_holds.py::test_the_visit_of_published_gate_50315334890_gap_74_dns_60_is_the_lookup_that_started_late_and_the_control_holds[direct]",
+  "defect": "the control of the DNS-time e2e (_other_outcome of tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py) gave None for dns >= DELAY_MS - 1 with gap >= DELAY_MS in every arm outside SERIAL_KINDS, and its text said retail never gives those numbers; retail gave them in published-gate 50315334890, job 155205635419 (wrapper.e2e.doh_native-linux-x86_64): retail connected directly, visit 5 of 8, gap 74.0 ms, dns 60.0 ms, the lookup started late and ran whole, the other seven the prefetch's times, so the control raised BrokenControl on a visit of retail and the arm of ours with no proxy was never judged; the fix names those numbers LATE_TIMES ('the lookup started late and ran whole') for retail, retail_direct and direct, keeps SERIAL_TIMES and SERIAL_DIFFERENCE for http, https and socks5, and keeps the held time that is nowhere red and the rule of at least one visit with the prefetch's times for every arm; the test is red on 31b91c22, the parent of the fix, by its first assertion (_other_outcome of gap 74 dns 60 is None, not 'the lookup started late and ran whole'), and green on the fix",
+  "fix": "oss-invisible/playwright@ef951a015b6b8bcc3b7dc8b64fa1a25bbe083c28",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
  }
 ]
