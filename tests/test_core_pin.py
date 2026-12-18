@@ -393,7 +393,7 @@ def _with_extras(extras: dict) -> dict:
 
 
 def test_the_checker_of_the_extras_catches_an_extra_that_pins_another_version_in_any_spelling():
-    for raw in ("invisible-core==74.0.0", "Invisible_Core == 74.0.0", "invisible.core[x]==74.88.1", "invisible-core==74.88.0.1"):
+    for raw in ("invisible-core==74.0.0", "Invisible_Core == 74.0.0", "invisible.core[x]==74.88.1", "invisible-core==74.88.0.post1"):
         problems = extras_pin_problems(_with_extras({"dev": [raw]}))
         assert len(problems) == 1 and "dev" in problems[0], (raw, problems)
 
