@@ -1,5 +1,5 @@
-"""Each cell of the dual-stack matrix runs in the lab of its home (``Perimeter.lab_home``), and so does each retail reference it is read against: on Windows ``direct-cli4`` and the retail run of ``cli4`` run in a lab whose adapter holds
-IPv4 addresses only (``lab.WindowsLab(label="cli4")``), never in the dual-stack one.
+"""Each cell of the dual-stack matrix runs in the lab of its home (``Perimeter.lab_home``), and so does each retail reference it is read against: on Windows ``direct-cli4``, the cells behind a proxy that takes names only and the retail runs
+they are read against (``cli4``, and the one through their proxy) run in a lab whose adapter holds IPv4 addresses only (``lab.WindowsLab(label="cli4")``), never in the dual-stack one.
 
 Without a lab, a browser or a system call (stand-in labs, servers, runs and models): the division of a part by home (``matrix.homes_of_part``), what ``build_world`` is given and does with a home, the order in which ``run_matrix`` builds,
 uses and closes the labs, which ports and which structure each run is read with, and what the report keeps for the second lab.
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import json
 import sys
 import types
@@ -41,6 +42,31 @@ def part_with(cell_id: str, platform: str = "windows", total: int = 3) -> Tuple[
     return found
 
 
+def cli4_cells_and_references(plan: matrix.PartPlan) -> Tuple[List[matrix.Cell], List[matrix.Reference]]:
+    """The cells of ``plan`` that ask the lab of the home cli4 on Windows (``Perimeter.lab_home``) and the references they need (once each, in the order of the part): what the part runs in that lab. Read from the perimeter of each
+    cell, not from ``homes_of_part``, which the tests of the division check against it."""
+    of_cli4 = [c for c in plan.cells if matrix.perimeter(c, "windows").lab_home == "cli4"]
+    return of_cli4, list(dict.fromkeys(r for c in of_cli4 for r in matrix.needed_references(c, matrix.perimeter(c, "windows"))))
+
+
+@functools.lru_cache(maxsize=None)
+def cli4_group_of_the_part_with_direct_cli4(total: int = 3) -> Tuple[List[matrix.Cell], List[matrix.Reference]]:
+    """The same division for every call (it is made once): the lists are not to be changed."""
+    return cli4_cells_and_references(matrix.part_plan(matrix.cells_catalogue(), part_with("direct-cli4", total=total), "windows"))
+
+
+def cli4_runs() -> List[str]:
+    """The names of the runs of the lab of cli4 in the part of ``direct-cli4`` (``Session.run``), in the order they are made: the references of the home, then its cells."""
+    cells, references = cli4_group_of_the_part_with_direct_cli4()
+    return [e2e._run_name("retail-" + r.id) for r in references] + [e2e._run_name("ours-" + c.id) for c in cells]
+
+
+def cli4_runs_that_come_back() -> List[str]:
+    """The runs of ``cli4_runs`` that start from a model profile (the ones the control observes: ``e2e.returns_reference``, ``e2e.returns_cell``)."""
+    cells, references = cli4_group_of_the_part_with_direct_cli4()
+    return [e2e._run_name("retail-" + r.id) for r in references if e2e.returns_reference(r)] + [e2e._run_name("ours-" + c.id) for c in cells if e2e.returns_cell(c)]
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the division of a part by home
 
 @pytest.mark.parametrize("total", [1, 3, 8])
@@ -57,8 +83,11 @@ def test_the_windows_part_with_direct_cli4_is_the_dual_stack_group_and_then_the_
     plan = holders[0]
     dual, cli4 = matrix.homes_of_part(plan, "windows")
     assert (dual.home, cli4.home) == (lab.DUAL_STACK, "cli4"), "the dual-stack lab is built first: the models and the diagnoses are made in it"
-    assert [c.id for c in cli4.cells] == ["direct-cli4"] and cli4.references == (CLI4_REFERENCE,) and cli4.diagnostics is False
+    of_cli4, needed = cli4_cells_and_references(plan)
+    assert "direct-cli4" in [c.id for c in of_cli4] and CLI4_REFERENCE in needed, "the part holds direct-cli4 and the retail run of its network"
+    assert cli4.cells == tuple(of_cli4) and cli4.references == tuple(needed) and cli4.diagnostics is False, "the group of cli4 is the cells of the home cli4 that the part has and the references they need, and nothing else"
     assert "direct-cli4" not in [c.id for c in dual.cells] and CLI4_REFERENCE not in dual.references, "the cell and its retail reference run in one lab, the one of cli4"
+    assert not [c.id for c in dual.cells if c in of_cli4] and not [r for r in dual.references if r in needed], "no cell of the home cli4 and no reference they need runs in the dual-stack lab"
     assert dual.diagnostics is plan.diagnostics
     assert sorted(c.id for c in dual.cells + cli4.cells) == sorted(c.id for c in plan.cells), "no cell of the part is lost or run twice"
     assert set(dual.references) | set(cli4.references) == set(plan.references) and not set(dual.references) & set(cli4.references), "no reference of the part is lost or run twice"
@@ -66,7 +95,7 @@ def test_the_windows_part_with_direct_cli4_is_the_dual_stack_group_and_then_the_
 
 @pytest.mark.parametrize("total", [3, 8])
 def test_a_windows_part_with_no_cell_of_another_home_is_one_group(total: int) -> None:
-    others = [plan for _part, plan in parts_of("windows", total) if "direct-cli4" not in [c.id for c in plan.cells]]
+    others = [plan for _part, plan in parts_of("windows", total) if not cli4_cells_and_references(plan)[0]]
     assert others
     for plan in others:
         (group,) = matrix.homes_of_part(plan, "windows")
@@ -295,7 +324,7 @@ class Session:
         return e2e.run_matrix(self.worlds[lab.DUAL_STACK], part_with("direct-cli4", total=total), self.open_lab)
 
 
-CLI4_RUNS = [e2e._run_name("retail-" + CLI4_REFERENCE.id), "ours-direct-cli4"]
+CLI4_REFERENCE_RUN = e2e._run_name("retail-" + CLI4_REFERENCE.id)
 
 
 @pytest.fixture
@@ -311,7 +340,9 @@ def test_the_dual_stack_lab_is_used_and_closed_before_the_lab_of_cli4_is_built_a
     assert kinds.count("open") == 1 and kinds.count("structure") == 1 and ("close", "cli4") not in session.events, "the last lab is the caller's: still up, its structure not yet read"
     before, after = session.events[:opened], session.events[opened + 1:]
     assert all(event[1] == lab.DUAL_STACK for event in before if event[0] in ("run", "model")), "everything of the dual-stack home ran before"
-    assert [event[2] for event in after if event[0] == "run"] == CLI4_RUNS, "the references of the home, then its cells: the retail run of cli4 and direct-cli4, and nothing else"
+    ran_in_cli4 = [event[2] for event in after if event[0] == "run"]
+    assert ran_in_cli4 == cli4_runs(), "the references of the home, then its cells: the retail runs the cells of cli4 are read against and the cells of cli4, and nothing else"
+    assert CLI4_REFERENCE_RUN in ran_in_cli4 and "ours-direct-cli4" in ran_in_cli4
     assert all(event[1] == "cli4" for event in after if event[0] in ("run", "model"))
     assert measured.world is session.worlds[lab.DUAL_STACK] and list(measured.labs) == [lab.DUAL_STACK, "cli4"]
     assert session.worlds[lab.DUAL_STACK].structure == {"platform": "windows"} and session.worlds["cli4"].structure is None
@@ -320,10 +351,12 @@ def test_the_dual_stack_lab_is_used_and_closed_before_the_lab_of_cli4_is_built_a
 def test_each_run_is_launched_with_the_ports_of_its_lab_and_the_homes_of_the_runs_are_kept(session: Session) -> None:
     measured = session.run()
     for run_id, run in session.runs.items():
-        want = ("cli4", CLI4_PORT) if run_id in CLI4_RUNS else (lab.DUAL_STACK, DUAL_PORT)
+        want = ("cli4", CLI4_PORT) if run_id in cli4_runs() else (lab.DUAL_STACK, DUAL_PORT)
         assert (run["home"], run["case"]["site_port"]) == want, "%s ran in %s with the site at %s" % (run_id, run["home"], run["case"]["site_port"])
     assert measured.home_of_cell("direct-cli4") == "cli4" and measured.home_of_reference(CLI4_REFERENCE.id) == "cli4"
-    assert {measured.home_of_cell(c.id) for c in measured.selected if c.id != "direct-cli4"} == {lab.DUAL_STACK}
+    of_cli4, needed = cli4_group_of_the_part_with_direct_cli4()
+    assert {c.id: measured.home_of_cell(c.id) for c in measured.selected} == {c.id: "cli4" if c in of_cli4 else lab.DUAL_STACK for c in measured.selected}, "each cell is in the lab of its home: the cells of cli4 in that one, every other in the dual-stack one"
+    assert {r.id: measured.home_of_reference(r.id) for r in measured.reference_list} == {r.id: "cli4" if r in needed else lab.DUAL_STACK for r in measured.reference_list}, "each reference runs in the lab of the cells that need it"
     assert [c.id for c in measured.selected] == [c.id for c in matrix.part_plan(matrix.cells_catalogue(), part_with("direct-cli4"), "windows").cells], "the cells are the ones of the part, in the order of the catalogue"
     assert set(measured.ours) == {c.id for c in measured.selected} and set(measured.references) == {r.id for r in measured.reference_list}
     assert measured.reference_list.count(CLI4_REFERENCE) == 1 and len(measured.reference_list) == len(set(measured.reference_list))
@@ -333,7 +366,8 @@ def test_the_lab_of_cli4_makes_its_own_models_because_a_model_profile_trusts_the
     measured = session.run()
     made = [event[1:] for event in session.events if event[0] == "model"]
     assert made == [(lab.DUAL_STACK, "retail"), (lab.DUAL_STACK, "ours"), ("cli4", "retail"), ("cli4", "ours")], "the models of each lab come back to that lab: the dual-stack ones first, as before, then the ones of cli4"
-    for run_id in CLI4_RUNS:
+    assert CLI4_REFERENCE_RUN in cli4_runs_that_come_back() and "ours-direct-cli4" in cli4_runs_that_come_back()
+    for run_id in cli4_runs_that_come_back():
         side = session.runs[run_id]["side"]
         assert session.runs[run_id]["case"]["profile_model"] == str(session.tmp_path / ("model-%s-cli4" % ("retail" if side == "retail" else "ours"))), run_id
     assert set(measured.models) == {"retail", "ours"} and set(measured.models_of_homes) == {"cli4"} and set(measured.models_of_homes["cli4"]) == {"retail", "ours"}
@@ -352,7 +386,7 @@ def test_a_model_that_was_not_made_in_the_lab_of_cli4_is_a_line_of_the_controls_
     (line,) = measured.model_problems
     assert "model profile of ours in the lab of the home cli4" in line and "Nimbus did not end" in line and "ours-direct-cli4" in line, line
     assert "ours-direct-cli4" not in session.runs and measured.ours["direct-cli4"].record["launch"]["ok"] is False, "its run was not launched"
-    assert CLI4_RUNS[0] in session.runs, "the retail run of cli4 has its model and is launched"
+    assert CLI4_REFERENCE_RUN in session.runs, "the retail run of cli4 has its model and is launched"
 
 
 def test_a_lab_that_is_not_built_is_a_red_line_with_its_words_and_its_runs_are_records_of_runs_that_did_not_start(session: Session) -> None:
@@ -362,7 +396,9 @@ def test_a_lab_that_is_not_built_is_a_red_line_with_its_words_and_its_runs_are_r
     assert line.startswith("the lab was not built, no finding about ours: LabError: the lab is not IPv4-only") and "the home cli4" in line and "ours-direct-cli4" in line, line
     assert not [event for event in session.events if event[0] in ("run", "model") and event[1] == "cli4"], "nothing was launched for the home whose lab is not there"
     assert list(measured.labs) == [lab.DUAL_STACK], "the dual-stack lab's runs are all there"
-    for name, run in ((CLI4_REFERENCE.id, measured.references[CLI4_REFERENCE.id]), ("direct-cli4", measured.ours["direct-cli4"])):
+    of_cli4, needed = cli4_group_of_the_part_with_direct_cli4()
+    assert CLI4_REFERENCE in needed and "direct-cli4" in [c.id for c in of_cli4]
+    for name, run in [(r.id, measured.references[r.id]) for r in needed] + [(c.id, measured.ours[c.id]) for c in of_cli4]:
         assert run.record["launch"]["ok"] is False and "not launched" in run.record["launch"]["error"]["message"] and "the lab was not built" in run.record["launch"]["error"]["message"], name
     assert measured.lab_of("cli4") is measured.world, "a lab that is not there is read as the one run_matrix was given: its records say it did not start"
 
@@ -421,15 +457,15 @@ def judged(session: Session, monkeypatch: pytest.MonkeyPatch, **names: Any) -> T
 def test_each_cell_is_judged_with_the_ports_and_the_zones_of_the_lab_it_ran_in(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
     measured, outcome, seen = judged(session, monkeypatch)
     for cell in measured.selected:
-        want = (CLI4_PORT, "zones-of-geoip-cli4.mmdb") if cell.id == "direct-cli4" else (DUAL_PORT, "zones-of-geoip-cli46.mmdb")
+        want = (CLI4_PORT, "zones-of-geoip-cli4.mmdb") if cell in cli4_group_of_the_part_with_direct_cli4()[0] else (DUAL_PORT, "zones-of-geoip-cli46.mmdb")
         assert (seen["ports"][cell.id], seen["zones"][cell.id]) == want, cell.id
 
 
 def test_the_names_of_each_lab_are_judged_with_the_runs_made_in_it_and_the_structure_of_each_lab_is_read(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
     measured, outcome, seen = judged(session, monkeypatch)
-    assert e2e.names_runs(measured, "cli4").keys() == set(CLI4_RUNS) and not set(CLI4_RUNS) & set(e2e.names_runs(measured, lab.DUAL_STACK))
-    assert set(e2e.names_runs(measured)) == set(e2e.names_runs(measured, lab.DUAL_STACK)) | set(CLI4_RUNS)
-    assert list(seen["names"].values()) == [sorted(e2e.names_runs(measured, lab.DUAL_STACK)), sorted(CLI4_RUNS)], "one judgement of the names for each lab, with the runs of that lab"
+    assert e2e.names_runs(measured, "cli4").keys() == set(cli4_runs()) and not set(cli4_runs()) & set(e2e.names_runs(measured, lab.DUAL_STACK))
+    assert set(e2e.names_runs(measured)) == set(e2e.names_runs(measured, lab.DUAL_STACK)) | set(cli4_runs())
+    assert list(seen["names"].values()) == [sorted(e2e.names_runs(measured, lab.DUAL_STACK)), sorted(cli4_runs())], "one judgement of the names for each lab, with the runs of that lab"
     assert [c for c in outcome.controls if c.startswith("names.structure")] == [], "the dual-stack lab's structure was read"
     assert [c for c in outcome.controls if c.startswith("[the lab of the home cli4] names.structure")] == ["[the lab of the home cli4] names.structure: not read"], "the last lab's structure is read by whoever holds it (the fixture), and it says so while it is not"
     assert outcome.names_report["names_structure"]["read"] == {"platform": "windows"} and set(outcome.names_report["names_of_other_labs"]) == {"cli4"}
@@ -454,7 +490,9 @@ def test_the_report_keeps_the_dual_stack_lab_as_it_was_and_adds_the_other_lab(se
     report = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
     assert report["diagnosis"]["lab"] == {"home": lab.DUAL_STACK} and report["diagnosis"]["mozlog"]["home"] == lab.DUAL_STACK and report["diagnosis"]["mozlog"]["stem"] == path.stem
     assert report["diagnosis"]["other_labs"] == {"cli4": {"home": "cli4"}} and report["diagnosis"]["mozlog_of_other_labs"] == {"cli4": {"stem": path.stem + "-cli4", "home": "cli4"}}
-    assert report["labs"]["cells"]["direct-cli4"] == "cli4" and {v for k, v in report["labs"]["cells"].items() if k != "direct-cli4"} == {lab.DUAL_STACK} and report["labs"]["references"][CLI4_REFERENCE.id] == "cli4"
+    of_cli4, _needed = cli4_group_of_the_part_with_direct_cli4()
+    assert report["labs"]["cells"]["direct-cli4"] == "cli4" and report["labs"]["references"][CLI4_REFERENCE.id] == "cli4"
+    assert report["labs"]["cells"] == {c.id: "cli4" if c in of_cli4 else lab.DUAL_STACK for c in measured.selected}, "the lab of each cell: the cells of cli4 in that one, every other in the dual-stack one"
     assert report["labs"]["built"] == [lab.DUAL_STACK, "cli4"] and report["labs"]["problems"] == [] and set(report["labs"]["models"]["cli4"]) == {"retail", "ours"}
     assert set(report["cells"]) == {c.id for c in measured.selected} and set(report["models"]) == {"retail", "ours"}
 
