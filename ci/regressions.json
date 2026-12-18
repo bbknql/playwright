@@ -1638,5 +1638,12 @@
   "fix": "oss-invisible/playwright@ef951a015b6b8bcc3b7dc8b64fa1a25bbe083c28",
   "pr": "oss-invisible/playwright#694",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_ab_host_aa_stable.py::test_the_a_a_of_run_50315334890_differs_only_in_the_files_windows_resource_manager_chose_and_is_green",
+  "defect": "the host oracle judged every file Windows' resource manager (MRT) opens in the parent by its exact path, and which index files it opens is the state of the image's per-user cache: in published-gate 50315334890 (job 155205636086) the per-user merged index of Microsoft.WindowsFeedbackHub appeared between the two runs of the A/A, written outside the tree, so the scale-125 pack, the metadata index and mrmdeploy.dll were in every launch of one run and in none of the other, the merged index the other way round, and the control of the published engine against itself was broken; the leaf is now the package family (<windowsapps>\\<Name>_<PublisherId>\\<mrt>), the exact index files and mrmdeploy.dll are listed, never red; the test is red on the parent of the fix by its first assertion (four red paths in every seed), green on the fix",
+  "fix": "oss-invisible/playwright@cdcf9c22d48a504af0e21de235da42dde85dfa55",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-18"
  }
 ]
