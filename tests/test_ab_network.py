@@ -739,6 +739,88 @@ def test_a_network_that_never_goes_idle_is_an_error_of_the_transcript_that_names
     assert ab.transcript_errors({"0": {kind: outcome}}) == ["seeds/0/%s/error" % kind]
 
 
+def _quic_walk(monkeypatch, quic_at_pump=None, on_goto=None, guard_ms=60000, allowed=(("10.0.0.9", 5),)):
+    """``ab.walk_h3`` against a fake page, a recorder and a QUIC server that has seen no connection: ``(outcome, state)``, the outcome being what ``guarded`` makes of the walk and ``state`` the
+    ``pumps`` the walk made and the ``urls`` it went to. The QUIC connection arrives at pump number ``quic_at_pump`` (never when None): the stimulus is a count of calls, not a clock. ``on_goto``
+    gets ``(visit, recorder)`` and may write the datagrams that the gateway saw in that visit. The page is read over HTTP/3 at its second visit."""
+    from types import SimpleNamespace
+
+    rec = ab.Recorder()
+    rec.attach("doh", [])
+    h3 = SimpleNamespace(port=5, quic=[], connections=[], answered_at=lambda path: 0.5)
+    lab = SimpleNamespace(rec=rec, norm=ab.Normalizer({}), host="10.0.0.9", h3=h3, gateway=SimpleNamespace(udp_allowed=set(allowed)))
+    monkeypatch.setattr(ab, "WAIT_S", 0)
+    monkeypatch.setattr(ab, "phase_data", lambda lab_, phase: {"dns": {}, "udp": {"counts": {}}})
+    monkeypatch.setattr(ab, "wire_summary", lambda *a, **k: {"connections": [], "quic": []})
+    state = {"pumps": 0, "urls": []}
+
+    class Page:
+        def goto(self, url, **options):
+            state["urls"].append(url.split("/")[-1])
+            if on_goto is not None:
+                on_goto(len(state["urls"]), rec)
+
+        def evaluate(self, script):
+            return "h3" if len(state["urls"]) == 2 else "h2"
+
+        def wait_for_timeout(self, ms):
+            state["pumps"] += 1
+            time.sleep(0.01)
+            if quic_at_pump is not None and state["pumps"] == quic_at_pump:
+                h3.quic.append(object())
+
+        def wait_for_load_state(self, load_state, timeout=None):
+            pass
+
+    class Context:
+        def new_page(self):
+            return Page()
+
+        def close(self):
+            pass
+
+    browser = SimpleNamespace(new_context=lambda **kw: Context())
+    return ab.guarded(lambda: ab.walk_h3(browser, lab, guard_ms=guard_ms)), state
+
+
+def test_the_http3_walk_waits_for_the_quic_connection_however_long_it_takes_and_its_length_does_not_depend_on_a_clock(monkeypatch):
+    """The wait for QUIC ended after ``WAIT_S`` and the walk stopped after one visit in silence, shorter than the other side's. It ends on the connection."""
+    outcome, state = _quic_walk(monkeypatch, quic_at_pump=3)
+    assert "error" not in outcome, outcome
+    assert outcome["visits"] == ["h2", "h3"] and "v2" in outcome and outcome["quic_seen"] is True, outcome
+    assert state["pumps"] >= 3 and state["urls"] == ["?v=1", "?v=2"]
+
+
+@pytest.mark.parametrize("carried,says,not_says", [(False, "sent no datagram", "carried datagrams"), (True, "carried datagrams", "sent no datagram")])
+def test_an_http3_walk_whose_quic_never_opens_is_a_declared_blocked_error_that_says_whether_the_browser_sent_a_datagram(monkeypatch, capsys, carried, says, not_says):
+    def on_goto(visit, rec):
+        if carried and visit == 1:
+            rec.event("udp", target="10.0.0.9:5", message="quic-long")
+
+    outcome, state = _quic_walk(monkeypatch, on_goto=on_goto, guard_ms=300)
+    assert list(outcome) == ["error"], outcome
+    assert "QuicNotOpened" in outcome["error"] and "blocked" in outcome["error"] and says in outcome["error"] and not_says not in outcome["error"], outcome
+    assert "networkidle" not in outcome["error"] and "dropped" not in outcome["error"]
+    assert ab.transcript_errors({"0": {"h3": outcome}}) == ["seeds/0/h3/error"], "the red is a leaf the run itself reports"
+    assert state["urls"] == ["?v=1"], "the walk does not go on to a second visit"
+    err = capsys.readouterr().err
+    assert "1 h2" in err and "TLS connections at the HTTP/3 server: 0; QUIC connections: 0" in err, err
+    assert ("10.0.0.9:5" in err) is carried and ("'10.0.0.9:5': 1" in err) is carried, err
+
+
+def test_datagrams_the_gateway_drops_on_the_way_to_the_http3_site_end_the_wait_at_once_as_an_error(monkeypatch, capsys):
+    def on_goto(visit, rec):
+        rec.event("udp", target="h3.lab.test:5", message="quic-long")
+
+    outcome, state = _quic_walk(monkeypatch, on_goto=on_goto, guard_ms=60000)
+    assert list(outcome) == ["error"], outcome
+    assert "QuicNotOpened" in outcome["error"] and "dropped" in outcome["error"] and "the first visit of the HTTP three walk" in outcome["error"], outcome
+    assert "blocked" not in outcome["error"]
+    assert state["pumps"] == 0, "the wait ended on the event, not on the guard"
+    assert ab.transcript_errors({"0": {"h3": outcome}}) == ["seeds/0/h3/error"]
+    assert "h3.lab.test:5" in capsys.readouterr().err
+
+
 def test_the_evidence_of_a_seed_keeps_the_moment_the_http3_requests_arrived_and_the_moment_their_answers_were_written():
     """The measure to make if the red of the second visit falls again (``settle_visit`` says which): the moment the favicon of ``?v=1`` was written against the ``goto`` of ``?v=2``."""
     from types import SimpleNamespace
