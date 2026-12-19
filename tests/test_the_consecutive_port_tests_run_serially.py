@@ -260,3 +260,17 @@ def test_the_free_port_is_found_when_the_systems_ephemeral_allocator_stands_abov
         port = _a_free_port(room_after=room_after)
         assert 49152 <= port and port + room_after < 65000
         assert all(_bindable(port + n) for n in range(room_after + 1))
+
+
+def test_the_free_port_walks_the_whole_range_from_the_start_and_fails_only_when_no_port_is_free(monkeypatch):
+    """The only free port is found wherever it lies, also when the start is after it (the walk goes back to 49152); with none free the error names the range."""
+    for free in (49152, 50000, 64999):
+        start = free + 1 if free < 64999 else 49152
+        monkeypatch.setattr(_free_udp_port, "random", types.SimpleNamespace(randrange=lambda first, stop, start=start: start))
+        monkeypatch.setattr(_free_udp_port, "_bindable", lambda port, free=free: port == free)
+        assert _a_free_port() == free
+    monkeypatch.setattr(_free_udp_port, "_bindable", lambda port: False)
+    with pytest.raises(AssertionError, match=r"49152\.\.64999"):
+        _a_free_port()
+    with pytest.raises(AssertionError, match=r"1 free after it in 49152\.\.64998"):
+        _a_free_port(room_after=1)
