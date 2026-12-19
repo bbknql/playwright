@@ -13,7 +13,7 @@ this double does not load (``Cell.unreachable``).
 """
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import _dualstack_proxies as proxies
 
@@ -55,6 +55,28 @@ class NoV6ExitProxy(proxies.Proxy):
 
 
 PROXY = NoV6ExitProxy
+
+#: The cells where retail does not send the request on which the rule fires. The rule fires on a CONNECT to an IPv6 address or to a name with no IPv4 address. The two cells of the dual name (workload ``dual-only``) make retail visit the
+#: name of the page only (``_dualstack_matrix.py`` ``WORKLOADS["dual-only"]``: ``destinations`` ``["dual"]``, a name with both families), which the double serves; the product's own questions (an IPv6 address and an IPv6-only name for the
+#: exit) are the core's (the module docstring). The two cells of the IPv6 destinations (workload ``h2-authority``: ``H2_DESTINATIONS`` ``("lit6", "v6only")``, ``_dualstack_matrix.py:114``) visit both, so retail sends them too.
+_RETAIL_VISITS_ONLY_THE_DUAL_NAME = ("retail visits only the name of the page, which has both families, and the double serves it: workload dual-only, destinations [dual] (_dualstack_matrix.py WORKLOADS); "
+                                     "the IPv6 address and the IPv6-only name are the product's own questions for its exit")
+LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {"no-v6-exit-socks5": {"retail": _RETAIL_VISITS_ONLY_THE_DUAL_NAME}, "no-v6-exit-http": {"retail": _RETAIL_VISITS_ONLY_THE_DUAL_NAME}}
+
+
+def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
+    """None when the rule of the class fired in the leg ``leg`` (``ours`` or ``retail``) of the proxy of the road of ``cell``, else the text of what is missing. ``records`` are the records of that proxy for the road of the cell
+    (``_dualstack_proxies.Proxy._record``). The rule fired when a record has the outcome ``scripted_reply`` (written by ``Proxy._connect_settled`` for a ``reply_after``) with the ``code`` and the ``delay_ms`` of the table of its
+    ingress (the record's ``type``): ``ADDRESS_REPLY`` when its ``target_kind`` is ``lit6``, ``NAME_REPLY`` for a name."""
+    if leg not in ("ours", "retail"):
+        raise ValueError("a leg is ours or retail, got %r" % (leg,))
+    scripted = [r for r in records if r.get("outcome") == proxies.SCRIPTED_REPLY]
+    for r in scripted:
+        table = ADDRESS_REPLY if r.get("target_kind") == proxies.KIND_LIT6 else NAME_REPLY
+        if r.get("type") in table and (r.get("code"), r.get("delay_ms")) == table[r["type"]]:
+            return None
+    others = sorted({"%s/%s" % (r.get("target_kind"), r.get("outcome")) for r in records if r.get("command") != "MARK"})
+    return "no CONNECT to an IPv6 address or to an IPv6-only name answered with the reply of the class (code and wait of ADDRESS_REPLY or NAME_REPLY) in the %s leg (%d scripted replies; the kinds and outcomes: %s)" % (leg, len(scripted), ", ".join(others) or "none")
 
 
 def cells() -> List["Cell"]:      # noqa: F821

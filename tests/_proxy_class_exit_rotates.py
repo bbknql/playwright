@@ -25,7 +25,7 @@ whatever it binds to, so there is no second exit to change to (``lab.WINDOWS_WHY
 from __future__ import annotations
 
 import dataclasses
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import _dualstack_lab as lab
 import _dualstack_proxies as proxies
@@ -85,6 +85,38 @@ class ExitRotatesProxy(proxies.Proxy):
 
 
 PROXY = ExitRotatesProxy
+
+#: The cells where a leg does not send the request on which the rule fires: none. Both legs open connections through the proxy (retail asks for the page and for the services of the browser), so the rule is read in both.
+LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {}
+
+#: The commands of the records that are not a connection the proxy opened towards a site (``exit_source`` is called for the others, once for each try of the dial).
+_NOT_A_CONNECTION = ("UDP_ASSOCIATE", "UDP", "AUTH", "MARK")
+
+
+def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
+    """None when the rule of the class of ``cell`` fired in the leg ``leg`` (``ours`` or ``retail``) of the proxy of its road, else the text of what is missing. ``records`` are the records of that proxy for the road of the cell
+    (``_dualstack_proxies.Proxy._record``). The record of the proxy does not say which exit a connection left from (the exit is read from the echo of the site), so the rule is read from what it counts: the connections the proxy
+    opened, a record with the outcome ``ok`` that is not a UDP one (written by ``Proxy._record_dial`` after ``open_upstream`` called ``exit_source``). ``exit-changes-every-connection-without-session``: at least two, so that the
+    exit rotated from the first to the second. ``exit-changes-inside-session``: more than ``SESSION_CHANGES_AFTER`` to the same destination, the same ``target`` at the same ``port`` (a target the record hides, an address outside
+    the lab, is no destination here), so that the exit changed after the first one."""
+    if leg not in ("ours", "retail"):
+        raise ValueError("a leg is ours or retail, got %r" % (leg,))
+    opened = [r for r in records if r.get("outcome") == proxies.OK and r.get("command") not in _NOT_A_CONNECTION]
+    klass = cell.road.klass
+    if klass == EVERY_CONNECTION:
+        if len(opened) >= 2:
+            return None
+        return "the %s leg has %d connections opened by the proxy, and the rotation of the exit needs two" % (leg, len(opened))
+    if klass == INSIDE_SESSION:
+        to_destination: Dict[Tuple[Any, Any], int] = {}
+        for r in opened:
+            if r.get("target") is not None:
+                key = (r.get("target"), r.get("port"))
+                to_destination[key] = to_destination.get(key, 0) + 1
+        if any(count > SESSION_CHANGES_AFTER for count in to_destination.values()):
+            return None
+        return "the %s leg has no destination connected to more than %d time(s) (%d connections opened, %d destinations), and the exit changes after that" % (leg, SESSION_CHANGES_AFTER, len(opened), len(to_destination))
+    raise ValueError("the module of the classes whose exit changes has no class %r" % (klass,))
 
 
 def cells() -> List["Cell"]:      # noqa: F821

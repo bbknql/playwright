@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -68,6 +68,8 @@ class Http454(proxies.Proxy):
     """A proxy that answers 454 after ``REPLY_AFTER_MS`` to every CONNECT to an IPv6 literal at a port of the class (or at the lab's address of the page), and serves every other CONNECT as the plain proxy does."""
 
     def decide_connect(self, host: str, port: int, family: Optional[int], order: int) -> proxies.ConnectDecision:
+        # The port of the lab's site, the port the system picked (``_dualstack_services.default_plan``, ``site_port=0``), is the lab's mapping of the ports: it stands for the 443 of the real page, so the CONNECT to the lab's IPv6 address
+        # of the site at that port is the CONNECT to an IPv6 literal at 443 that the real gateway refuses with 454 (``_is_the_page_of_the_lab``).
         if family == 6 and (port in PORTS or _is_the_page_of_the_lab(host)):
             return proxies.reply_after(REPLY_STATUS, REPLY_AFTER_MS)
         return super().decide_connect(host, port, family, order)
@@ -75,10 +77,32 @@ class Http454(proxies.Proxy):
 
 PROXY = Http454
 
+#: The cell where retail does not send the request on which the rule fires, a CONNECT to an IPv6 literal. Retail asks the proxy for names: ``classes/http-454-to-ipv6-literal.json``, ``stock.sends_this_request`` false (33 CONNECTs by name, all 200;
+#: the module docstring, lines 5-7). Through this double (the policy ``v6first``, the exit with both families) a name is tunnelled at once, so retail never meets the 454 and loads the page; the product sends the address its own
+#: lookup gave (the module docstring, lines 24-27).
+LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {CELL_ID: {"retail": "retail asks the proxy for names and sends no CONNECT to an IPv6 literal (classes/http-454-to-ipv6-literal.json stock.sends_this_request false; "
+                                                                        "_proxy_class_http454.py module docstring), and a name is tunnelled at once"}}
+
+
+def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
+    """None when the rule of the class fired in the leg ``leg`` (``ours`` or ``retail``) of the proxy of the road of ``cell``, else the text of what is missing. ``records`` are the records of that proxy for the road of the cell
+    (``_dualstack_proxies.Proxy._record``). The rule fired when a CONNECT to an IPv6 literal was answered ``REPLY_STATUS`` after ``REPLY_AFTER_MS``: a record with the command ``CONNECT``, the outcome ``scripted_reply``, the ``code``
+    and the ``delay_ms`` of the rule and the ``target_kind`` ``lit6`` (written by ``Proxy._connect_settled`` for a ``reply_after``). The literal is the one of a port of the class or the lab's address of the page (the mapping of the
+    ports above): the double answers 454 to no other CONNECT, so the record says so."""
+    if leg not in ("ours", "retail"):
+        raise ValueError("a leg is ours or retail, got %r" % (leg,))
+    if any(r.get("command") == "CONNECT" and r.get("outcome") == proxies.SCRIPTED_REPLY and r.get("code") == REPLY_STATUS and r.get("delay_ms") == REPLY_AFTER_MS
+           and r.get("target_kind") == proxies.KIND_LIT6 for r in records):
+        return None
+    connects = [r for r in records if r.get("command") == "CONNECT"]
+    by_kind = sorted({"%s/%s" % (r.get("target_kind"), r.get("outcome")) for r in connects})
+    return "no CONNECT to an IPv6 literal answered %d in the %s leg (%d CONNECTs; the kinds and outcomes: %s)" % (REPLY_STATUS, leg, len(connects), ", ".join(by_kind) or "none")
+
 
 def cells() -> List["Cell"]:    # noqa: F821
     """The cell of the class: the dual-name page through the HTTP road of the class with the policy ``v6first`` (the exit with both families; the CONNECT of the page goes to the IPv6 literal because the product names to the
-    proxy the FIRST address of the DoH answer and the answer has the AAAA first: the module says where it is read), the workload ``dual-only``, and the outcome judged against retail through the same double."""
+    proxy the FIRST address of the DoH answer and the answer has the AAAA first: the module says where it is read), the workload ``dual-only``, and the outcome judged against retail through the same double. THE PORTS OF THE LAB:
+    the port of the lab's site (the one the system picked) stands for the 443 of the real page, so the double answers 454 to the CONNECT to the lab's IPv6 address of the site at that port as it does to one at 443 (``Http454.decide_connect``)."""
     import _dualstack_matrix as m
     from _proxy_classes import class_cell
     return [class_cell(CELL_ID, m.road(proxies.HTTP, proxies.V6FIRST, klass=KLASS), "dual-only")]

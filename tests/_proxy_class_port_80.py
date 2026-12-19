@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -52,6 +52,24 @@ class ConnectPort80Proxy(proxies.Proxy):
 
 
 PROXY = ConnectPort80Proxy
+
+#: The cell where retail does not send the CONNECT to port 80. The road is an HTTP proxy, and a plain ``http`` request to port 80 reaches an HTTP proxy in the absolute form, not as a CONNECT (``_dualstack_proxies.py``, ``_serve_http``:
+#: ``form`` ``absolute`` for a request that is not a CONNECT); the workload ``dual-only`` loads the https page of the lab, at the port the system picked (``_dualstack_matrix.py`` ``WORKLOADS["dual-only"]``, ``_dualstack_services.default_plan``:
+#: ``site_port=0``). The CONNECT to port 80 of the catalogue that retail sent was behind SOCKS5 (``classes/accepts-connect-to-port-80.json``, ``request.sent_by.stock``). The request is the core's, the probe of the tunnel to port 80
+#: that it writes by hand on an HTTP road (``request.sent_by.product``).
+LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {CELL_ID: {"retail": "retail sends a plain http request to port 80 to an HTTP proxy in the absolute form, not as a CONNECT (_dualstack_proxies.py _serve_http, form absolute), and its CONNECTs "
+                                                                         "of the page go to the lab's site port (workload dual-only); the CONNECT to port 80 is the core's probe of the tunnel"}}
+
+
+def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
+    """None when the rule of the class fired in the leg ``leg`` (``ours`` or ``retail``) of the proxy of the road of ``cell``, else the text of what is missing. ``records`` are the records of that proxy for the road of the cell
+    (``_dualstack_proxies.Proxy._record``). The rule fired when a CONNECT to ``PORT`` was served: a record with the command ``CONNECT``, the ``port`` ``PORT`` and the outcome ``ok`` (written by ``Proxy._record_dial`` after the tunnel was dialled)."""
+    if leg not in ("ours", "retail"):
+        raise ValueError("a leg is ours or retail, got %r" % (leg,))
+    to_port = [r for r in records if r.get("command") == "CONNECT" and r.get("port") == PORT]
+    if any(r.get("outcome") == proxies.OK for r in to_port):
+        return None
+    return "no CONNECT to port %d served in the %s leg (%d CONNECTs to it, outcomes: %s)" % (PORT, leg, len(to_port), ", ".join(sorted({str(r.get("outcome")) for r in to_port})) or "none")
 
 
 def cells() -> List["Cell"]:    # noqa: F821
