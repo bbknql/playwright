@@ -1,0 +1,429 @@
+"""E2E: when the exit of a proxy changes while a session is open, the zone and the position that every surface of a page reads follow the new exit, and the language does not; retail Firefox behind the same gateway goes on and reads what it read before.
+
+The decision is wrapper-08 (rewritten on 19/12, D5): a launch decides the zone, the position and the language from the exit it measured; at most every 120 s the call that opens a context or a page measures the exit again, and when it
+changed, the zone and the position are what the core decides for the new exit, for every context that took them from the session. This test is the proof from a page, with the retail browser behind the same double as the reference.
+
+What a site can read, and where. ``Intl.DateTimeFormat().resolvedOptions().timeZone``, ``getTimezoneOffset`` of a January and of a July instant, ``Date.prototype.toString`` of a fixed instant, ``navigator.language`` and
+``navigator.languages`` in: the document of the top page, a dedicated worker the page made, the document of a frame of ANOTHER site (another content process) and the worker that frame made, a service worker registered by the page, and
+the ``about:blank`` of a popup the page opens, read by the opener in the same task. And the position, ``navigator.geolocation.getCurrentPosition``, with the permission granted. Each surface is a place the value must be born
+for, not translated at: a surface that reads the zone of the launch after the exit changed is two truths in one page.
+
+The double. A SOCKS5 gateway of ``_socks_servers`` (``coherent``) whose exit is ``EXIT`` (192.0.2.7, America/New_York in the geoip of the lab, ``scripts/ci_lab_geoip.py``); the change is ``declare_exit(gateway.server, SECOND_EXIT)``
+(192.0.2.8, Europe/London). The exit is asked THROUGH the gateway by the core, as in a launch: the lab answers with the exit the gateway declares (``_lab_egress.DeclaredExit``), nothing is stubbed. The rotating exits of the
+dual-stack lab are not used: they stay in one /24 with one zone and the launch already sees the rotation (``Exit.stable`` False), so there would never be a drift to follow.
+
+The arms (one launch each, read by the tests below):
+
+* ours, behind the gateway, reads every surface (``before``); then the gateway declares the second exit, the instance marks the check as due (``_ultimo_controllo_uscita = 0.0``: the 120 s between two checks is the cost limit of the
+  product and not the behaviour under proof) and ``context.new_page()`` in the same context starts the check; then every surface is read again (``after``), the same page, the same workers, the same service worker (it was held alive by
+  an event it waits on, and its identity is read: a restarted worker would have been born in London and proves nothing), and a popup opened now, and a page opened after the change.
+* ours with ``timezone_id="Asia/Tokyo"`` in a New York session (no change of exit): the popup read at once and the service worker say Asia/Tokyo.
+* retail Firefox 159 (``INVPW_RETAIL_FIREFOX``; a missing reference is red, never a skip), directly the browser of a user but with the SOCKS5 proxy of the gateway given by its prefs (loopback goes through it, so the gateway carries
+  the pages), reads the surfaces it has without a user (document, worker, frame of another site), the gateway declares the second exit, it reads them again on the same page, and loads a new page after the change.
+
+The declared difference from retail: the zone and the position of ours follow the exit of the proxy, those of retail do not (retail has no exit: the zone is that of the system of the machine, whatever the proxy does).
+It is the decision wrapper-08 of D5 (19/12). The test is red if the difference disappears (ours no longer follows) and red where it is not declared (the language of ours changes, or retail moves).
+It measures the difference from retail: stock-test: tests/test_the_zone_follows_the_exit_against_retail_e2e.py::test_the_zone_of_ours_follows_the_exit_and_the_one_of_retail_does_not
+
+Red on an engine without the change of D5 (the finale 2 before it): the popup read at once says America/New_York after the exit changed (and, in the second case, with a zone written for the context), because the ``about:blank`` of a popup takes its
+zone where it is born and not from the zone the session declared last.
+
+Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail).
+"""
+from __future__ import annotations
+
+import json
+import math
+from typing import Any, Callable, Dict, List, Optional
+
+import pytest
+
+import _dualstack_cells as cells
+import _retail_reference as retail
+from _fission_frames import Sites, launch, wait_frame
+from _proxy_lab import RETAIL_PREFS
+from _socks_servers import EXIT, SECOND_EXIT, coherent, declare_exit
+from _udp_line import measure_servers
+from _waits import wait_until
+
+pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("the_udp_line")]
+
+#: The guard against a hang of a wait for a condition, never a measure: a healthy run is far inside it.
+DEADLINE_S = 60.0
+
+#: What each zone reads, from the tz database: the zone, the offset of 15 January and of 15 July 2024 at 12:00 UTC (``getTimezoneOffset``, minutes west) and the start of ``toString`` of the July instant.
+NEW_YORK = {"zone": "America/New_York", "jan": 300, "jul": 240, "string": "Mon Jul 15 2024 08:00:00 GMT-0400 ("}
+LONDON = {"zone": "Europe/London", "jan": 0, "jul": -60, "string": "Mon Jul 15 2024 13:00:00 GMT+0100 ("}
+TOKYO = {"zone": "Asia/Tokyo", "jan": -540, "jul": -540, "string": "Mon Jul 15 2024 21:00:00 GMT+0900 ("}
+#: The cities of the lab's exits (``scripts/ci_lab_geoip.py``): where the declared position must be, within the accuracy it declares.
+NEW_YORK_POINT = (40.7128, -74.0060)
+LONDON_POINT = (51.5074, -0.1278)
+#: What ``read`` returns, and the fields that must agree across the surfaces.
+ZONE_FIELDS = ("zone", "jan", "jul", "string")
+LANGUAGE_FIELDS = ("language", "languages")
+#: The surfaces a page reads the zone from, in the order they are named in a message.
+SURFACES = ("top window", "top worker", "frame window", "frame worker", "service worker", "popup")
+
+#: THE DECLARED DIFFERENCE (decision wrapper-08, D5, 19/12): what the zone does when the exit of the proxy changes, ours and retail's. Ours follows, retail has no exit and stays.
+#: stock-test: tests/test_the_zone_follows_the_exit_against_retail_e2e.py::test_the_zone_of_ours_follows_the_exit_and_the_one_of_retail_does_not
+FOLLOWS, STAYS = "follows the exit", "stays"
+DECLARED = {"ours": FOLLOWS, "retail": STAYS}
+
+#: What a surface reads, as the page of a window and the source of a worker write it.
+READ_JS = """(g) => {
+  const jan = new g.Date(Date.UTC(2024, 0, 15, 12)), jul = new g.Date(Date.UTC(2024, 6, 15, 12));
+  return {zone: new g.Intl.DateTimeFormat().resolvedOptions().timeZone, jan: jan.getTimezoneOffset(), jul: jul.getTimezoneOffset(), string: jul.toString(),
+          language: g.navigator.language, languages: g.navigator.languages.join('|')};
+}"""
+#: The dedicated worker: it answers each message with what it reads and the identity of this instance (a restarted worker has another).
+WORKER_JS = "const read = %s; const id = Math.random().toString(36).slice(2); onmessage = (e) => postMessage({tag: e.data, id: id, read: read(self)});" % READ_JS
+#: The service worker: the same, and ``hold`` keeps it alive (the message waits on an event until ``release``), so that the instance read after the change is the one read before.
+SERVICE_WORKER_JS = """const read = %s; const id = Math.random().toString(36).slice(2); let release = null;
+self.addEventListener('install', (e) => { self.skipWaiting(); });
+self.addEventListener('activate', (e) => { e.waitUntil(self.clients.claim()); });
+self.addEventListener('message', (e) => {
+  if (e.data === 'release') { if (release) release(); return; }
+  if (e.data === 'hold') { e.waitUntil(new Promise((resolve) => { release = resolve; })); }
+  e.source.postMessage({tag: e.data, id: id, read: read(self)});
+});""" % READ_JS
+
+#: The page of every document of the test, the top one and the one of the other site: its functions are what the arms call. Every one returns true or null at once, and the answers arrive in ``__answers``,
+#: ``__sw.answers``, ``__geo`` and ``__popups``, so that a test polls and never waits a time.
+PAGE = """<!doctype html><meta charset=utf-8><title>zone</title><script>
+const READ = @READ@;
+window.__read_self = () => READ(window);
+window.__answers = {};
+const worker = new Worker(URL.createObjectURL(new Blob([@WORKER@], {type: 'text/javascript'})));
+worker.onmessage = (e) => { window.__answers[e.data.tag] = e.data; };
+window.__ask = (tag) => { window.__answers[tag] = null; worker.postMessage(tag); return true; };
+window.__sw = {answers: {}, ready: false, error: null, reg: null};
+window.__sw_register = () => {
+  navigator.serviceWorker.addEventListener('message', (e) => { window.__sw.answers[e.data.tag] = e.data; });
+  navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then((reg) => { window.__sw.reg = reg; window.__sw.ready = true; }, (e) => { window.__sw.error = String(e); });
+  return true;
+};
+window.__sw_ask = (tag) => { window.__sw.answers[tag] = null; window.__sw.reg.active.postMessage(tag); return true; };
+window.__geo = null;
+window.__geo_ask = () => {
+  window.__geo = null;
+  navigator.geolocation.getCurrentPosition((p) => { window.__geo = {lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy}; },
+                                           (e) => { window.__geo = {error: e.code, message: e.message}; });
+  return true;
+};
+window.__popups = [];
+window.__open = () => {
+  try { const w = window.open('about:blank'); window.__popups.push(w ? READ(w) : {error: 'window.open returned ' + w}); }
+  catch (e) { window.__popups.push({error: String(e)}); }
+};
+</script><button id="open" onclick="window.__open()">open</button>@FRAME@"""
+
+
+def serve(sites: Sites) -> None:
+    """The pages of the test: ``/`` on the top site holds a frame of the other site (``127.0.0.2``, another site for the browser as it is another host), ``/plain`` has none, ``/frame`` is the page of the other site, ``/sw.js`` the service worker."""
+    page = PAGE.replace("@READ@", READ_JS).replace("@WORKER@", json.dumps(WORKER_JS))
+    sites.route("A", "/", page.replace("@FRAME@", "<iframe id=other src=\"%s\" width=300 height=100></iframe>" % sites.url("C", "/frame")))
+    sites.route("A", "/plain", page.replace("@FRAME@", ""))
+    sites.route("C", "/frame", page.replace("@FRAME@", ""))
+    sites.route("A", "/sw.js", SERVICE_WORKER_JS, ctype="text/javascript")
+
+
+class Arm:
+    """One browser at one page, as the test reads it: ``top(expression)`` and ``frame(expression)`` evaluate in the top document and in the document of the other site, ``pump()`` lets the browser go on while a test waits
+    for a condition, ``click_open()`` is a real click on the button that opens a popup (None where the arm has none)."""
+
+    def __init__(self, top: Callable[[str], Any], frame: Optional[Callable[[str], Any]], pump: Callable[[], None], click_open: Optional[Callable[[], None]] = None) -> None:
+        self.top, self.frame, self.pump, self.click_open = top, frame, pump, click_open
+
+    def answer(self, evaluate: Callable[[str], Any], expression: str, what: str) -> Any:
+        """The value of ``expression`` once it is not None, polled while the browser goes on; ``{"absent": what}`` when the deadline passes first: an absence is a mismatch, never an agreement."""
+        seen: List[Any] = []
+
+        def done() -> bool:
+            seen[:] = [evaluate(expression)]
+            return seen[0] is not None
+
+        wait_until(done, DEADLINE_S, self.pump)
+        return seen[0] if seen and seen[0] is not None else {"absent": "no answer to %s" % what}
+
+    def ready(self, evaluate: Callable[[str], Any], what: str) -> None:
+        if not wait_until(lambda: evaluate("typeof window.__ask") == "function", DEADLINE_S, self.pump):
+            pytest.fail("the page of %s never defined its functions: it did not load" % what, pytrace=False)
+
+    def window_and_worker(self, evaluate: Callable[[str], Any], tag: str, name: str) -> Dict[str, Any]:
+        """What the document reads, and what its dedicated worker reads when asked ``tag`` (the worker's answer carries the id of the instance)."""
+        evaluate("window.__ask(%s)" % json.dumps(tag))
+        return {"%s window" % name: self.answer(evaluate, "window.__read_self()", "the document of the %s" % name),
+                "%s worker" % name: self.answer(evaluate, "window.__answers[%s]" % json.dumps(tag), "the worker of the %s" % name)}
+
+    def service_worker(self, tag: str) -> Dict[str, Any]:
+        self.top("window.__sw_ask(%s)" % json.dumps(tag))
+        return {"service worker": self.answer(self.top, "window.__sw.answers[%s]" % json.dumps(tag), "the service worker")}
+
+    def popup(self) -> Dict[str, Any]:
+        """A popup opened by a click and read by the opener in the same task, as a page that opens a window reads it."""
+        index = self.top("window.__popups.length")
+        self.click_open()
+        return {"popup": self.answer(self.top, "window.__popups[%d]" % index, "the popup")}
+
+    def position(self) -> Dict[str, Any]:
+        self.top("window.__geo_ask()")
+        return {"position": self.answer(self.top, "window.__geo", "the position")}
+
+    def read(self, tag: str, popup: bool = True, service_worker: bool = True, position: bool = True) -> Dict[str, Any]:
+        """Every surface of the page, one reading each, under ``tag``."""
+        readings: Dict[str, Any] = {}
+        readings.update(self.window_and_worker(self.top, tag, "top"))
+        if self.frame is not None:
+            readings.update(self.window_and_worker(self.frame, tag, "frame"))
+        if service_worker:
+            readings.update(self.service_worker(tag))
+        if popup:
+            readings.update(self.popup())
+        if position:
+            readings.update(self.position())
+        return readings
+
+
+def values_of(readings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """The reading of each surface, whatever it answered with: a worker answers ``{tag, id, read}``, a window ``read`` itself, the position and an absence as they are."""
+    values: Dict[str, Dict[str, Any]] = {}
+    for name, reading in readings.items():
+        values[name] = reading["read"] if isinstance(reading, dict) and "read" in reading else reading
+    return values
+
+
+def problems_of_zone(readings: Dict[str, Any], expected: Dict[str, Any], surfaces=SURFACES) -> List[str]:
+    """Every surface that does not read ``expected`` (the zone, the two offsets, the start of ``toString``), and every one that reads another thing than the document of the top: an absence, an error or a value."""
+    problems = []
+    values = values_of(readings)
+    reference = values.get("top window", {})
+    for name in surfaces:
+        if name not in values:
+            problems.append("%s: no reading at all" % name)
+            continue
+        value = values[name]
+        if "absent" in value or "error" in value or "zone" not in value:
+            problems.append("%s: no reading (%r)" % (name, value))
+            continue
+        for field in ("zone", "jan", "jul"):
+            if value[field] != expected[field]:
+                problems.append("%s reads %s %r, expected %r" % (name, field, value[field], expected[field]))
+        if not str(value["string"]).startswith(expected["string"]):
+            problems.append("%s reads toString %r, expected it to start with %r" % (name, value["string"], expected["string"]))
+        for field in ZONE_FIELDS:
+            if reference.get(field) != value[field]:
+                problems.append("%s reads %s %r and the top window reads %r" % (name, field, value[field], reference.get(field)))
+    return problems
+
+
+def distance_m(a, b) -> float:
+    """The distance in metres between two points (latitude, longitude) on a sphere of the mean radius of the Earth."""
+    (lat1, lon1), (lat2, lon2) = [(math.radians(p[0]), math.radians(p[1])) for p in (a, b)]
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6371008.8 * math.asin(math.sqrt(h))
+
+
+def problems_of_position(reading: Any, point) -> List[str]:
+    """The position must be a fix of the city, within the accuracy it declares."""
+    if not isinstance(reading, dict) or "lat" not in reading:
+        return ["the position was not read: %r" % (reading,)]
+    far = distance_m((reading["lat"], reading["lon"]), point)
+    if far > reading["accuracy"]:
+        return ["the position (%s, %s) is %.0f m from %s, more than the accuracy it declares (%s m)" % (reading["lat"], reading["lon"], far, point, reading["accuracy"])]
+    return []
+
+
+# ------------------------------------------------------------------------------------------------------------ the arms
+@pytest.fixture(scope="module")
+def ours(firefox_binary, _the_lab_declares_the_exit):
+    """Ours behind the gateway, read before and after the exit changes, with the instances that were alive held, and a page opened after the change."""
+    declared = _the_lab_declares_the_exit
+    with Sites() as sites, coherent(exit_ip=EXIT) as gateway:
+        serve(sites)
+        session = launch(firefox_binary, proxy=gateway.proxy, udp_stun_servers=measure_servers(gateway), timezone="auto")
+        with session as browser:
+            context = browser.new_context()
+            context.grant_permissions(["geolocation"])
+            page = context.new_page()
+            page.goto(sites.url("A", "/"), wait_until="load")
+            frame = wait_frame(page, sites.url("C"), "/frame")
+
+            def pump() -> None:
+                page.wait_for_timeout(50)
+
+            def click_open() -> None:
+                page.click("#open")
+
+            arm = Arm(page.evaluate, frame.evaluate, pump, click_open)
+            arm.ready(page.evaluate, "the top site")
+            arm.ready(frame.evaluate, "the other site")
+            page.evaluate("window.__sw_register()")
+            registered = arm.answer(page.evaluate, "(window.__sw.ready || window.__sw.error) || null", "the registration of the service worker")
+            record: Dict[str, Any] = {"registered": registered}
+            # The service worker is held alive by an event that waits for ``release``: the instance read after the change is the one read before.
+            record["held"] = arm.service_worker("hold")
+            record["before"] = arm.read("before")
+            # The change. The exit the gateway declares is the second one; the check is DUE (the 120 s between two checks is the cost limit of the product, not the behaviour under proof); a new page in
+            # the same context starts it.
+            asked = len(declared.proxied_questions)
+            declare_exit(gateway.server, SECOND_EXIT)
+            session._ultimo_controllo_uscita = 0.0
+            second = context.new_page()
+            record["asked_after_change"] = len(declared.proxied_questions) - asked
+            record["after"] = arm.read("after")
+            second.goto(sites.url("A", "/plain"), wait_until="load")
+
+            def pump_second() -> None:
+                second.wait_for_timeout(50)
+
+            fresh = Arm(second.evaluate, None, pump_second)
+            fresh.ready(second.evaluate, "the page opened after the change")
+            record["fresh"] = fresh.window_and_worker(second.evaluate, "fresh", "top")
+            page.evaluate("window.__sw.reg.active.postMessage('release')")
+            yield record
+
+
+@pytest.fixture(scope="module")
+def tokyo(firefox_binary):
+    """Ours in a session of New York with a context that wrote its zone, ``Asia/Tokyo``: nothing changes, the surfaces are read."""
+    with Sites() as sites, coherent(exit_ip=EXIT) as gateway:
+        serve(sites)
+        session = launch(firefox_binary, proxy=gateway.proxy, udp_stun_servers=measure_servers(gateway), timezone="auto")
+        with session as browser:
+            context = browser.new_context(timezone_id="Asia/Tokyo")
+            page = context.new_page()
+            page.goto(sites.url("A", "/"), wait_until="load")
+            frame = wait_frame(page, sites.url("C"), "/frame")
+
+            def pump() -> None:
+                page.wait_for_timeout(50)
+
+            def click_open() -> None:
+                page.click("#open")
+
+            arm = Arm(page.evaluate, frame.evaluate, pump, click_open)
+            arm.ready(page.evaluate, "the top site")
+            arm.ready(frame.evaluate, "the other site")
+            page.evaluate("window.__sw_register()")
+            registered = arm.answer(page.evaluate, "(window.__sw.ready || window.__sw.error) || null", "the registration of the service worker")
+            readings = arm.read("tokyo", position=False)
+            yield {"registered": registered, "readings": readings}
+
+
+@pytest.fixture(scope="module")
+def retail_reading():
+    """Retail Firefox 159 behind the gateway, read before the exit changes, on the same page after it, and on a page loaded after it."""
+    with Sites() as sites, coherent(exit_ip=EXIT) as gateway:
+        serve(sites)
+        prefs = dict(RETAIL_PREFS)
+        prefs.update(cells.retail_road_prefs({"kind": "socks5", "host": "127.0.0.1", "port": gateway.port}))
+        # Loopback goes through the proxy too (the pages are on loopback), so the gateway carries them and the test can say so.
+        prefs.update({"network.proxy.no_proxies_on": "", "network.proxy.allow_hijacking_localhost": True})
+        with cells.CellRetailSession(retail.retail_executable(), prefs, {}, marionette_recommended=True) as session:
+            driver = retail.RetailDriver(session)
+
+            def pump() -> None:
+                driver.wait_for_timeout(50)
+
+            arm = Arm(driver.eval, driver.eval_in_frame, pump)
+            driver.goto(sites.url("A", "/"))
+            arm.ready(driver.eval, "the top site")
+            arm.ready(driver.eval_in_frame, "the other site")
+            record: Dict[str, Any] = {"before": arm.read("before", popup=False, service_worker=False, position=False)}
+            declare_exit(gateway.server, SECOND_EXIT)
+            record["after_same_page"] = arm.read("after", popup=False, service_worker=False, position=False)
+            driver.goto(sites.url("A", "/plain"))
+            arm.ready(driver.eval, "the page loaded after the change")
+            record["after_new_page"] = arm.window_and_worker(driver.eval, "new", "top")
+            record["carried"] = sorted(port for host, port in gateway.connects if host in ("127.0.0.1", "127.0.0.2"))
+            record["ports"] = [int(sites.url(site).rsplit(":", 1)[1]) for site in ("A", "C")]
+            yield record
+
+
+# ------------------------------------------------------------------------------------------------------------ ours
+def test_before_the_change_every_surface_says_the_zone_and_the_position_of_the_launch(ours):
+    """The control: the launch's exit is New York and every surface, the popup and the service worker among them, says so, and the position is a fix of New York."""
+    assert ours["registered"] is True, "the service worker was not registered: %r" % (ours["registered"],)
+    problems = problems_of_zone(ours["before"], NEW_YORK) + problems_of_position(ours["before"]["position"], NEW_YORK_POINT)
+    assert not problems, "before the exit changes, the surfaces do not read New York as one:\n  " + "\n  ".join(problems) + "\nreadings: %r" % (ours["before"],)
+
+
+def test_after_the_change_every_surface_says_the_zone_of_the_new_exit(ours):
+    """Every surface, on the page that was open, on a popup opened now and on a page opened after the change, reads Europe/London with the offsets and the ``toString`` of London, and they agree."""
+    assert ours["asked_after_change"] > 0, "the check of the exit asked nothing through the gateway after it declared the second exit: the check did not run (the new page did not start it)"
+    problems = problems_of_zone(ours["after"], LONDON) + problems_of_zone(ours["fresh"], LONDON, surfaces=("top window", "top worker"))
+    assert not problems, "after the exit changed to London, the surfaces do not read London as one:\n  " + "\n  ".join(problems) + "\nreadings: %r\nthe page opened after: %r" % (ours["after"], ours["fresh"])
+
+
+def test_after_the_change_the_position_is_that_of_the_new_exit(ours):
+    """The position a page is given is a fix of London within the accuracy it declares, and it was one of New York before."""
+    assert not problems_of_position(ours["before"]["position"], NEW_YORK_POINT), "the position before the change is not a fix of New York: %r" % (ours["before"]["position"],)
+    problems = problems_of_position(ours["after"]["position"], LONDON_POINT)
+    assert not problems, "after the exit changed to London the position did not follow:\n  " + "\n  ".join(problems)
+
+
+def test_the_language_stays_what_it_was_on_every_surface(ours):
+    """``navigator.language`` and ``navigator.languages`` are decided at the launch and never move with the exit: every surface reads after what the top window read before, and they agree."""
+    before, after = values_of(ours["before"]), values_of(ours["after"])
+    reference = before["top window"]
+    problems = []
+    for name in SURFACES:
+        for source, values in (("before", before), ("after", after)):
+            value = values.get(name, {})
+            for field in LANGUAGE_FIELDS:
+                if value.get(field) != reference.get(field):
+                    problems.append("%s reads %s %r %s the change, the top window read %r before it" % (name, field, value.get(field), source, reference.get(field)))
+    assert not problems, "the language moved or the surfaces disagree:\n  " + "\n  ".join(problems)
+
+
+def test_the_instances_that_were_alive_answer_after_the_change(ours):
+    """The control of the reads above: the dedicated workers and the service worker that answer after the change are the instances that answered before (the identity they draw at their birth is the same), so
+    what they read is what a live worker is told and not what a new one is born with."""
+    problems = []
+    for name in ("top worker", "frame worker", "service worker"):
+        before, after = ours["before"].get(name, {}), ours["after"].get(name, {})
+        if "id" not in before or "id" not in after:
+            problems.append("%s: no answer (before %r, after %r)" % (name, before, after))
+        elif before["id"] != after["id"]:
+            problems.append("%s was another instance after the change (%s, then %s): it was restarted, and a new instance is born with what the session declares now" % (name, before["id"], after["id"]))
+    assert not problems, "BROKEN CONTROL, no finding about the zone:\n  " + "\n  ".join(problems)
+
+
+def test_a_zone_written_for_the_context_reaches_the_popup_and_the_service_worker(tokyo):
+    """No exit changes here: a context made with ``timezone_id="Asia/Tokyo"`` in a session of New York says Asia/Tokyo on every surface, the popup read at once by its opener and the service worker among them."""
+    assert tokyo["registered"] is True, "the service worker was not registered: %r" % (tokyo["registered"],)
+    problems = problems_of_zone(tokyo["readings"], TOKYO)
+    assert not problems, "the zone written for the context is not the one every surface reads:\n  " + "\n  ".join(problems) + "\nreadings: %r" % (tokyo["readings"],)
+
+
+# ------------------------------------------------------------------------------------------------------------ retail
+def test_retail_goes_on_when_the_exit_changes_and_reads_the_same_on_every_surface(retail_reading):
+    """Retail behind the gateway: the page loads, and also a new page after ``declare_exit``; every surface it has reads the zone of the machine, the same before, on the same page after, and on the new page, and they agree."""
+    expected = values_of(retail_reading["before"]).get("top window", {})
+    assert "zone" in expected, "retail read no zone at all: %r" % (retail_reading["before"],)
+    carried = [port for port in retail_reading["carried"] if port in retail_reading["ports"]]
+    assert carried, "BROKEN CONTROL, no finding about ours: the gateway carried no connection to the pages of the test (it carried %r, the pages are at %r), so retail was not behind it" % (retail_reading["carried"], retail_reading["ports"])
+    problems = []
+    for when, readings in (("before", retail_reading["before"]), ("after, same page", retail_reading["after_same_page"]), ("after, new page", retail_reading["after_new_page"])):
+        for name, value in values_of(readings).items():
+            if "zone" not in value:
+                problems.append("%s, %s: no reading (%r)" % (when, name, value))
+                continue
+            for field in ZONE_FIELDS + LANGUAGE_FIELDS:
+                if value[field] != expected[field]:
+                    problems.append("%s, %s reads %s %r, the top window read %r before" % (when, name, field, value[field], expected[field]))
+    assert not problems, "retail does not read one thing across the surfaces and the change of exit:\n  " + "\n  ".join(problems)
+
+
+def test_the_zone_of_ours_follows_the_exit_and_the_one_of_retail_does_not(ours, retail_reading):
+    """What wrapper-08 (D5) declares, measured here: ours reads another zone after the exit changed and retail does not; the language moves in neither."""
+    ours_before, ours_after = values_of(ours["before"])["top window"], values_of(ours["after"])["top window"]
+    retail_before, retail_after = values_of(retail_reading["before"])["top window"], values_of(retail_reading["after_new_page"])["top window"]
+    seen = {"ours": FOLLOWS if ours_before["zone"] != ours_after["zone"] else STAYS, "retail": FOLLOWS if retail_before["zone"] != retail_after["zone"] else STAYS}
+    problems = ["%s: declared that its zone %s, it %s (zone %r then %r)" % (who, DECLARED[who], seen[who], before["zone"], after["zone"])
+                for who, before, after in (("ours", ours_before, ours_after), ("retail", retail_before, retail_after)) if seen[who] != DECLARED[who]]
+    for who, before, after in (("ours", ours_before, ours_after), ("retail", retail_before, retail_after)):
+        for field in LANGUAGE_FIELDS:
+            if before[field] != after[field]:
+                problems.append("%s: the %s moved from %r to %r, no difference is declared for it" % (who, field, before[field], after[field]))
+    assert not problems, "the arms do not read what wrapper-08 (D5) declares for the zone:\n  " + "\n  ".join(problems)
