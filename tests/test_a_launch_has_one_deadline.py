@@ -100,7 +100,9 @@ def test_the_caller_s_timeout_and_proxy_reach_the_core(monkeypatch):
 @pytest.mark.unit
 def test_a_launch_without_a_proxy_gives_the_core_the_explicit_no_proxy_with_the_road_of_an_exit_nobody_measured(monkeypatch):
     """The first command is built with or without a proxy: the explicit "no proxy" carries the road of the core's unmeasured exit
-    (`Exit.unmeasured`: every form accepted, IPv4 and no IPv6, the UDP whole)."""
+    (`Exit.unmeasured`: every form accepted, IPv4 and no IPv6, the UDP whole). The test takes away the exit of the composed session (the
+    conftest's declared one) to be in the case "nobody measured it"."""
+    monkeypatch.setattr(module, "session_exit", lambda prefs: None)
     seen = _launch(monkeypatch, _Engine())
     seen["server"].shutdown()
     accepted = {"name": "accepted", "address": "accepted", "port_80": "accepted"}
