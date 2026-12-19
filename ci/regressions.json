@@ -1711,5 +1711,16 @@
   "fix": "oss-invisible/playwright@ae7bddccb11692fad3f25265256415d459b901b5",
   "pr": "oss-invisible/playwright#700",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_p2_load_is_decided_on_events.py::test_another_request_open_besides_the_lost_one_is_hung",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the P2 judge of the fake web kept the requests the client heard open in a table keyed by id(request): when a temporary request was freed the allocator gave its address to the next request (Python 3.13 and later at once), the second took the key of the first, and the hung message named one open request where two were open (red on py3.13 and py3.14, branch round 50502951596)",
+  "fix": "oss-invisible/playwright@4c8bc0b612cc03666ac1fbe75ee3e7714b5a26e0",
+  "pr": "oss-invisible/playwright#705",
+  "added": "2026-12-19"
  }
 ]
