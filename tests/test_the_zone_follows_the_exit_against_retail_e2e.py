@@ -306,7 +306,8 @@ def ours(firefox_binary, _the_lab_declares_the_exit):
             record: Dict[str, Any] = {"registered": registered}
             # The service worker is held alive by an event that waits for ``release``: the instance read after the change is the one read before.
             record["held"] = arm.service_worker("hold")
-            record["before"] = arm.read("before", NEW_YORK, NEW_YORK_POINT)
+            # The reading BEFORE the change is the reference: one reading of each surface, not a wait (nothing moves yet).
+            record["before"] = arm.read("before")
             # The change. The exit the gateway declares is the second one; the check is DUE (the 120 s between two checks is the cost limit of the product, not the behaviour under proof); a new page in
             # the same context starts it.
             asked = len(declared.proxied_questions)
