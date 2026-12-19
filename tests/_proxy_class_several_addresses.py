@@ -69,24 +69,37 @@ class _GatewayWithSeveralAddresses(proxies.Proxy):
 
 PROXY = _GatewayWithSeveralAddresses
 
-#: The cell where retail does not send the request on which the rule fires, a CONNECT towards the family the exit does not have. The workload ``dual-only`` has retail visit the name of the page only (``_dualstack_matrix.py``
+#: The cell where retail does not send the request on which the rule fires, a CONNECT towards the family the exit does not have (an IPv6 literal or an IPv6-only name, ``ipv6_only_names``; the Mozilla names Firefox asks for itself, which the double holds too, are not that). The workload ``dual-only`` has retail visit the name of the page only (``_dualstack_matrix.py``
 #: ``WORKLOADS["dual-only"]``: ``destinations`` ``["dual"]``, a name with both families), which the exit serves; the road takes names only, so an IPv6 literal is refused before the class is asked (the module docstring, THE HOLD), and the name
 #: with no A record that the class holds is the core's IPv6 echo name of its exit measurement.
 LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {CELL_ID: {"retail": "retail visits only the name of the page, which has an IPv4 address and is served at once (workload dual-only, _dualstack_matrix.py WORKLOADS), and the road "
                                                                         "takes names only, so an IPv6 literal never reaches the class; the held name is the core's IPv6 echo name"}}
 
 
+def ipv6_only_names() -> frozenset:
+    """The names whose addresses in the lab are all IPv6, the ones the exit of the road (IPv4 only) lacks: the IPv6-only destination of the matrix (``_dualstack_lab.NAMES["v6only"]``) and the echo hosts of the core that have AAAA
+    and no A (``_dualstack_services.ECHO_DNS_FAMILIES``). A name outside the lab, such as the ones Firefox asks for itself (``location.services.mozilla.com``, ``incoming.telemetry.mozilla.org``), is not among them: the double holds
+    it too (no address of the allowed family in the lab's DNS, ``decide_connect``), but that is not the request the class exists for, the probe of the core."""
+    import _dualstack_services as services      # a heavy import: here, in the process of the matrix that reads the records, never at the top (the contract of ``_proxy_classes``)
+    return frozenset([proxies.lab.NAMES["v6only"]] + [host for host, families in services.ECHO_DNS_FAMILIES.items() if 4 not in families])
+
+
 def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
     """None when the rule of the class fired in the leg ``leg`` (``ours`` or ``retail``) of the proxy of the road of ``cell``, else the text of what is missing. ``records`` are the records of that proxy for the road of the cell
     (``_dualstack_proxies.Proxy._record``). The rule fired when a CONNECT was held: a record with the command ``CONNECT`` and the outcome ``held`` (written by ``Proxy._connect_settled`` for a ``hold_until_closed``), towards the
-    family the exit does not have. That the browser was given the proxy by the name of the gateway and asked it of its resolver is not in the record of the proxy: it is the record of the DNS trap (``_dualstack_lab.trap_gateway_queries``)."""
+    family the exit does not have: an IPv6 literal (``target_kind`` ``lit6``) or a name of ``ipv6_only_names``. A held CONNECT to any other name (Firefox's own, Mozilla's, which the lab does not have) is not the rule: run
+    50514651613 (job 155866680576, ``proxies-px-log``, part 6) has retail held on ``location.services.mozilla.com``, ``ads.mozilla.org``, ``push.services.mozilla.com`` and ``incoming.telemetry.mozilla.org``, the cell of
+    the dual name sending no other request than the page. That the browser was given the proxy by the name of the gateway and asked it of its resolver is not in the record of the proxy: it is the record of the DNS trap
+    (``_dualstack_lab.trap_gateway_queries``)."""
     if leg not in ("ours", "retail"):
         raise ValueError("a leg is ours or retail, got %r" % (leg,))
     connects = [r for r in records if r.get("command") == "CONNECT"]
-    if any(r.get("outcome") == proxies.HELD for r in connects):
-        return None
+    only_v6 = ipv6_only_names()
+    for r in connects:
+        if r.get("outcome") == proxies.HELD and (r.get("target_kind") == proxies.KIND_LIT6 or (r.get("target_kind") == proxies.KIND_NAME and str(r.get("target") or "").lower().rstrip(".") in only_v6)):
+            return None
     outcomes = sorted({"%s/%s" % (r.get("target_kind"), r.get("outcome")) for r in connects})
-    return "no CONNECT held (outcome %s) in the %s leg (%d CONNECTs; the kinds and outcomes: %s)" % (proxies.HELD, leg, len(connects), ", ".join(outcomes) or "none")
+    return "no CONNECT held (outcome %s) towards an IPv6 literal or an IPv6-only name in the %s leg (%d CONNECTs; the kinds and outcomes: %s)" % (proxies.HELD, leg, len(connects), ", ".join(outcomes) or "none")
 
 
 def road():

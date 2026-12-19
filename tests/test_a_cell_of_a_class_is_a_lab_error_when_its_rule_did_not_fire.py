@@ -249,9 +249,24 @@ def test_reply_4_late_fired_when_a_connect_was_answered_4_after_the_wait_or_a_na
         assert text is not None and "ours" in text and cell.id in text
 
 
-def test_the_cell_of_reply_4_on_the_road_of_addresses_declares_ours_without_the_request_and_the_names_only_cell_does_not():
-    declared = reply4.LEGS_WITHOUT_THE_REQUEST
-    assert declared.keys() == {"socks5-reply4-late-by-name"} and set(declared["socks5-reply4-late-by-name"]) == {"ours"}
+def test_no_cell_of_reply_4_declares_a_leg_without_the_request_because_ours_asks_its_exit_by_name_on_the_road_of_addresses_too(monkeypatch):
+    """Run 50514651613, ``proxies-px-log`` of the road of the class (job 155866680603, pair 4, part 7): the leg of ours of ``socks5-reply4-late-by-name`` (the road that takes addresses) has the core's exit measurement by
+    literals (CONNECT 1.0.0.1, 1.1.1.1, 162.159.36.1: ok; the IPv6 literals: family_not_allowed) and by names: ``api.ipify.org`` answered 4 after 3030 ms (``scripted_reply``, ports 443 and 80), ``api6.ipify.org`` left by the core
+    during the wait (``client_gone``, ports 443 and 80), ``ipv6.icanhazip.com`` and the other names served or ``no_address``. The rule fired in ours, so the declaration that said it did not was false and the leg is due."""
+    monkeypatch.setattr(reply4, "_mozilla_hosts", lambda: ("settings.mozilla.test",))
+    monkeypatch.setattr(reply4, "_core_start_names", lambda: ("api.ipify.org", "api6.ipify.org"))
+    assert reply4.LEGS_WITHOUT_THE_REQUEST == {}
+    assert {cell.id for cell in reply4.cells()} == {"socks5-reply4-late-by-name", "socks5-reply4-late-by-name-names-only"}
+    cell = types.SimpleNamespace(id="socks5-reply4-late-by-name")
+    ours: List[Dict[str, Any]] = []
+    connect(ours, px.OK, proxy_kind=px.SOCKS5, kind=px.KIND_LIT4, target="1.0.0.1", atyp=px.ATYP_V4, family=4)
+    connect(ours, px.FAMILY_NOT_ALLOWED, proxy_kind=px.SOCKS5, kind=px.KIND_LIT6, target="2606:4700:4700::1111", atyp=px.ATYP_V6)
+    connect(ours, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="ipv4.icanhazip.com", family=4)
+    connect(ours, px.NO_ADDRESS, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="ipv6.icanhazip.com")
+    assert reply4.rule_fired(cell, "ours", ours) is not None
+    connect(ours, px.CLIENT_GONE, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="api6.ipify.org")
+    connect(ours, px.SCRIPTED_REPLY, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="api.ipify.org", code=reply4.REPLY_CODE, delay_ms=reply4.REPLY_AFTER_MS)
+    assert reply4.rule_fired(cell, "ours", ours) is None
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- 522

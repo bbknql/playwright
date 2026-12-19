@@ -225,6 +225,23 @@ def test_retail_of_the_dual_name_cells_of_the_exit_with_no_ipv6_is_declared_and_
     assert "no-v6-exit-%s-v6-destinations" % ingress not in nov6.LEGS_WITHOUT_THE_REQUEST
 
 
+@pytest.mark.parametrize("ingress, kind", [("socks5", px.SOCKS5), ("http", px.HTTP)])
+def test_the_names_that_firefox_asks_for_itself_and_the_double_answers_are_not_the_rule_of_the_exit_with_no_ipv6(ingress, kind):
+    """Run 50514651613, ``proxies-px-log`` of the road of the class (job 155866680534, pair 2, socks5; job 155866680576, pair 3, http): the leg of retail of the cell of the dual name holds the reply of the class (socks5: 4 after 1156
+    ms; http: 400 after 335 ms, ``scripted_reply``, target_kind name, port 443) for ``location.services.mozilla.com``, ``ads.mozilla.org`` and ``push.services.mozilla.com``, names of Firefox's own that the lab does not have, and
+    no request of the page but ``dual.test``: the declaration of that leg was true and ``rule_fired`` read a reply that is not the rule. The same reply to an IPv6-only name of the lab (an echo name of the core) is the rule."""
+    cell_id = "no-v6-exit-%s" % ingress
+    c = config(kind, nov6.CLASS_ID)
+    code, after = nov6.NAME_REPLY[kind]
+    page = written(c, "CONNECT", px.OK, kind=px.KIND_NAME, target="dual.test", port=443, family=4, seq=1)
+    own = [written(c, "CONNECT", px.SCRIPTED_REPLY, kind=px.KIND_NAME, target=name, port=443, code=code, delay_ms=after, order=n, seq=n + 1)
+           for n, name in enumerate(("location.services.mozilla.com", "ads.mozilla.org", "push.services.mozilla.com"), 1)]
+    echo = written(c, "CONNECT", px.SCRIPTED_REPLY, kind=px.KIND_NAME, target="api6.ipify.org", port=443, code=code, delay_ms=after, order=4, seq=5)
+    assert missing(nov6, cell_id, "retail", [page] + own) is not None
+    assert missing(nov6, cell_id, "ours", [page] + own + [echo]) is None
+    assert nov6.ipv6_only_names() >= {"v6only.test", "api6.ipify.org", "ipv6.icanhazip.com"} and not nov6.ipv6_only_names() & {"dual.test", "api.ipify.org", "location.services.mozilla.com"}
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the gateway with several addresses
 
 def test_the_hold_of_the_gateway_is_read_from_the_connect_it_held():
@@ -242,6 +259,20 @@ def test_retail_of_the_gateway_cell_is_declared_and_its_records_hold_no_held_con
     c = config(px.SOCKS5, several.KLASS, px.UDP_NONE, names_only=True)
     page = written(c, "CONNECT", px.OK, kind=px.KIND_NAME, target="dual.test", port=443, atyp=px.ATYP_NAME, family=4, seq=1)
     assert missing(several, several.CELL_ID, "retail", [page]) is not None
+
+
+def test_the_names_that_firefox_asks_for_itself_and_the_gateway_holds_are_not_its_rule():
+    """Run 50514651613, ``proxies-px-log`` of the road of the class (job 155866680576, pair 3, part 6): the leg of retail of the cell holds (``held``) the CONNECT to ``location.services.mozilla.com``, ``ads.mozilla.org``,
+    ``push.services.mozilla.com`` and ``incoming.telemetry.mozilla.org``, names of Firefox's own that the lab does not have, and sends no other request than the page: the declaration of that leg is true and ``rule_fired`` read a
+    hold that is not the rule. The hold of an echo name that has only IPv6 (the leg of ours of the same run, ``api6.ipify.org`` and ``ipv6.icanhazip.com``) and of an IPv6 literal is the rule."""
+    c = config(px.SOCKS5, several.KLASS, px.UDP_NONE, names_only=True)
+    page = written(c, "CONNECT", px.OK, kind=px.KIND_NAME, target="dual.test", port=443, atyp=px.ATYP_NAME, family=4, seq=1)
+    own = [written(c, "CONNECT", px.HELD, kind=px.KIND_NAME, target=name, port=443, atyp=px.ATYP_NAME, order=n, seq=n + 1)
+           for n, name in enumerate(("location.services.mozilla.com", "ads.mozilla.org", "push.services.mozilla.com", "incoming.telemetry.mozilla.org"), 1)]
+    assert px.HELD in missing(several, several.CELL_ID, "retail", [page] + own)
+    for name in ("api6.ipify.org", "ipv6.icanhazip.com"):
+        assert missing(several, several.CELL_ID, "ours", [page] + own + [written(c, "CONNECT", px.HELD, kind=px.KIND_NAME, target=name, port=443, atyp=px.ATYP_NAME, order=5, seq=6)]) is None
+    assert missing(several, several.CELL_ID, "ours", [page, written(c, "CONNECT", px.HELD, kind=px.KIND_LIT6, target="2606:4700:4700::1111", port=443, atyp=px.ATYP_V6, order=5, seq=6)]) is None
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the 454 to an IPv6 literal

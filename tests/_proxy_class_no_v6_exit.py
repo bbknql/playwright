@@ -56,7 +56,7 @@ class NoV6ExitProxy(proxies.Proxy):
 
 PROXY = NoV6ExitProxy
 
-#: The cells where retail does not send the request on which the rule fires. The rule fires on a CONNECT to an IPv6 address or to a name with no IPv4 address. The two cells of the dual name (workload ``dual-only``) make retail visit the
+#: The cells where retail does not send the request on which the rule fires. The rule fires on a CONNECT to an IPv6 address or to an IPv6-only name (``ipv6_only_names``); what the double answers to the names Firefox asks for itself is not the rule (``rule_fired``). The two cells of the dual name (workload ``dual-only``) make retail visit the
 #: name of the page only (``_dualstack_matrix.py`` ``WORKLOADS["dual-only"]``: ``destinations`` ``["dual"]``, a name with both families), which the double serves; the product's own questions (an IPv6 address and an IPv6-only name for the
 #: exit) are the core's (the module docstring). The two cells of the IPv6 destinations (workload ``h2-authority``: ``H2_DESTINATIONS`` ``("lit6", "v6only")``, ``_dualstack_matrix.py:114``) visit both, so retail sends them too.
 _RETAIL_VISITS_ONLY_THE_DUAL_NAME = ("retail visits only the name of the page, which has both families, and the double serves it: workload dual-only, destinations [dual] (_dualstack_matrix.py WORKLOADS); "
@@ -64,15 +64,31 @@ _RETAIL_VISITS_ONLY_THE_DUAL_NAME = ("retail visits only the name of the page, w
 LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {"no-v6-exit-socks5": {"retail": _RETAIL_VISITS_ONLY_THE_DUAL_NAME}, "no-v6-exit-http": {"retail": _RETAIL_VISITS_ONLY_THE_DUAL_NAME}}
 
 
+def ipv6_only_names() -> frozenset:
+    """The names whose addresses in the lab are all IPv6, the ones the rule is for: the IPv6-only destination of the matrix (``_dualstack_lab.NAMES["v6only"]``) and the echo hosts of the core that have AAAA and no A
+    (``_dualstack_services.ECHO_DNS_FAMILIES``, a fact of the world measured once). A name outside the lab, such as the ones Firefox asks for itself (``location.services.mozilla.com``, ``incoming.telemetry.mozilla.org``),
+    is not among them: the double answers it with the reply of the class too (it has no IPv4 address inside the lab, ``decide_connect``), but no IPv6-only name of a user is that."""
+    import _dualstack_services as services      # a heavy import: here, in the process of the matrix that reads the records, never at the top (the contract of ``_proxy_classes``)
+    return frozenset([proxies.lab.NAMES["v6only"]] + [host for host, families in services.ECHO_DNS_FAMILIES.items() if 4 not in families])
+
+
 def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
     """None when the rule of the class fired in the leg ``leg`` (``ours`` or ``retail``) of the proxy of the road of ``cell``, else the text of what is missing. ``records`` are the records of that proxy for the road of the cell
     (``_dualstack_proxies.Proxy._record``). The rule fired when a record has the outcome ``scripted_reply`` (written by ``Proxy._connect_settled`` for a ``reply_after``) with the ``code`` and the ``delay_ms`` of the table of its
-    ingress (the record's ``type``): ``ADDRESS_REPLY`` when its ``target_kind`` is ``lit6``, ``NAME_REPLY`` for a name."""
+    ingress (the record's ``type``) for the request the class exists for: ``ADDRESS_REPLY`` when its ``target_kind`` is ``lit6``, ``NAME_REPLY`` when its target is a name of ``ipv6_only_names``. The answer to any other name
+    (Firefox's own, Mozilla's, which the lab does not have) is not the rule: run 50514651613 (jobs 155866680534 and 155866680576, ``proxies-px-log``) has retail answered 4 after 1156 ms (socks5) and 400 after 335 ms (http) for
+    ``location.services.mozilla.com``, ``ads.mozilla.org`` and ``push.services.mozilla.com`` on the cells of the dual name, which send no IPv6 destination."""
     if leg not in ("ours", "retail"):
         raise ValueError("a leg is ours or retail, got %r" % (leg,))
     scripted = [r for r in records if r.get("outcome") == proxies.SCRIPTED_REPLY]
+    only_v6 = ipv6_only_names()
     for r in scripted:
-        table = ADDRESS_REPLY if r.get("target_kind") == proxies.KIND_LIT6 else NAME_REPLY
+        if r.get("target_kind") == proxies.KIND_LIT6:
+            table = ADDRESS_REPLY
+        elif r.get("target_kind") == proxies.KIND_NAME and str(r.get("target") or "").lower().rstrip(".") in only_v6:
+            table = NAME_REPLY
+        else:
+            continue
         if r.get("type") in table and (r.get("code"), r.get("delay_ms")) == table[r["type"]]:
             return None
     others = sorted({"%s/%s" % (r.get("target_kind"), r.get("outcome")) for r in records if r.get("command") != "MARK"})

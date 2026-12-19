@@ -75,19 +75,18 @@ class Reply4Late(proxies.Proxy):
 
 PROXY = Reply4Late
 
-#: The legs that, by the way the road is built, never send the request the rule acts on (a CONNECT BY NAME to a name of ``fails_by_name``): ``{cell id: {leg: why}}``. On the road that takes addresses ours resolves by the DoH
-#: of the core and the SOCKS5 CONNECT carries the address, so no name of ``fails_by_name`` reaches the double (the rule is ``family is None``, ``Reply4Late.decide_connect``); on the road that takes names only the proxy
-#: refuses the address (``_dualstack_proxies.Proxy._literal_refused``) and ours sends names, so that cell has both legs due.
-LEGS_WITHOUT_THE_REQUEST = {
-    "socks5-reply4-late-by-name": {"ours": "ours, behind a SOCKS5 proxy that takes addresses, is given the address by the DoH of the core and the CONNECT names the address (_dualstack_matrix.py:1654-1657 resolver_log and :1587-1596 check_atyp: the ATYP "
-                                           "of the first destination is an address), and the rule of this double answers a name only (_proxy_class_reply4_late.py:71, family is None)"},
-}
+#: The legs that never send the request the rule acts on (a CONNECT BY NAME to a name of ``fails_by_name``): ``{cell id: {leg: why}}``. None. It was believed that ours, behind a SOCKS5 proxy that takes addresses, was given the
+#: address by the DoH of the core and sent no name to the double; the records of run 50514651613 say otherwise (job 155866680603, part 7, ``proxies-px-log``, road ``socks5-none-v4-socks-reply-4-after-three-seconds-to-connect-by-name``,
+#: the leg of ours of the cell ``socks5-reply4-late-by-name``): the core measures its exit with literals AND names through the proxy, and of its names the double answered the first of the v4 question (``api.ipify.org``) with
+#: reply 4 after 3030 ms (``scripted_reply``, port 443 and 80) and the first of the v6 question (``api6.ipify.org``) was left by the core during the wait (``client_gone``, port 443 and 80). The rule fires in ours on both
+#: cells, and a leg that a declaration said had no request did fire it: the declaration was false and the leg is due.
+LEGS_WITHOUT_THE_REQUEST: dict = {}
 
 
 def rule_fired(cell: "object", leg: str, records: List[dict]) -> Optional[str]:
     """``None`` when the rule of the class fired in this leg of the cell (``leg`` ``ours`` or ``retail``; ``records`` are the records of the double of the road of the cell in that leg, as ``Proxy._record`` wrote them):
     a CONNECT was answered ``REPLY_CODE`` after ``REPLY_AFTER_MS`` (``scripted_reply`` with that ``code`` and ``delay_ms``), or the client went away during the wait of a name that fails (``client_gone`` for a name of
-    ``fails_by_name``: the core's questions have a timeout of about three seconds). Otherwise the text of what is missing. It says what the records of the leg hold, also on a leg of ``LEGS_WITHOUT_THE_REQUEST`` (the text is the expected answer there)."""
+    ``fails_by_name``: the core's questions have a timeout of about three seconds). Otherwise the text of what is missing. It says what the records of the leg hold."""
     connects = [r for r in records if r.get("command") == "CONNECT"]
     for r in connects:
         if r.get("outcome") == proxies.SCRIPTED_REPLY and r.get("code") == REPLY_CODE and r.get("delay_ms") == REPLY_AFTER_MS:
@@ -101,7 +100,8 @@ def rule_fired(cell: "object", leg: str, records: List[dict]) -> Optional[str]:
 def cells() -> List["object"]:
     """Two cells, one workload (the dual name of the page, ``dual-only``), two roads of the class:
 
-    * ``socks5-reply4-late-by-name``: a SOCKS5 proxy that takes names and addresses. The page and its addresses are tunnelled; the Mozilla hosts of the lab fail late. Ours must load the page where retail loads it.
+    * ``socks5-reply4-late-by-name``: a SOCKS5 proxy that takes names and addresses. The page and its addresses are tunnelled; the Mozilla hosts of the lab fail late, and so do the first names the core asks to learn its exit
+      (the core asks literals and names on this road too, run 50514651613). Ours must load the page where retail loads it.
     * ``socks5-reply4-late-by-name-names-only``: the same proxy that takes names only, so the core asks the exit by name at its start and its first name fails late. Ours must load the page, and its question of the exit must
       be answered through the proxy (``exit-asked``), as retail loads the page through the same proxy."""
     import _dualstack_matrix as m
