@@ -7,7 +7,9 @@ Both are a proxy whose answers are the plain proxy's: it accepts and tunnels. Wh
   starts again at the first after the sixth.
 * ``exit-changes-inside-session`` (``classes/exit-changes-inside-session.json``): with the session parameter the exit is one, yet the exit measured twice in one run was not always the same (``seen[].times`` of ``seen[].of``,
   ``seen[].stable``; ``response.kind`` "accepts, exit changes"). The double has one exit for a destination and another after the first connection to it (``SESSION_CHANGES_AFTER``). The core measures the exit
-  twice in a run (``seen[].what``, ``seen[].stable``), each time by a CONNECT to the first echo endpoint, so the first measurement of a run leaves from the first address and the second from the other (the echo
+  twice in a run (``seen[].what``, ``seen[].stable``). What really happens in the lab: the core's launch makes all its probes at once, among them three IPv4 probes by name, and the zone of the lab maps every echo
+  name to the same address (``_dualstack_services.zone_records``), so several connections go to the same destination WITHIN the measurement of the launch, and the exit already changes there (the launch's own measurement may see
+  two exits). Then the wrapper's check of the exit at the first page (``launcher._ultimo_controllo_uscita``, ``_session.egress_ancora_valido``) asks the literal probes again, to the same destinations (the echo
   endpoints are never visited by retail, so the run of retail through the same double does not use the count up). The session parameter is the class itself: a road of this class is a proxy that was given it, a road of the other class is a proxy that was not (``self.config.klass``).
 
 THE EXITS. They are addresses of the plan of the lab, in the /24 of the exit of the proxies (``_dualstack_lab.PROXY_EXITS4``): the namespace of the proxies holds them (``Router.exits4``), the server reaches them, and the lab's
@@ -35,7 +37,8 @@ INSIDE_SESSION = "exit-changes-inside-session"
 EXITS_IN_ROTATION = 6
 
 #: The connections to one destination that leave from the first exit before the proxy goes to the other, inside a session. classes/exit-changes-inside-session.json, response.kind ("accepts, exit changes"),
-#: seen[].what (the exit measured twice in one run differs): the exit of the first measurement is the first, the exit of the second is the other.
+#: seen[].what (the exit measured twice in one run differs): the first connection to a destination leaves from the first exit, every later one from the other (which connection of the run that is, the core's probes of its
+#: launch or its check at the first page, is the paragraph above).
 SESSION_CHANGES_AFTER = 1
 
 #: The ingresses of the catalogue of each class (``seen[].ingress``): ``every`` has http, https and socks5, ``inside`` has http and socks5.

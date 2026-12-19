@@ -41,11 +41,12 @@ LOOP4 = "127.0.0.1"
 #: A socket or a wait that has not finished in this many seconds is stuck, not slow: a bound for a failure, never a pace.
 DEAD_MAN = 20.0
 
-#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``), as the registry must have them: no more, no fewer.
+#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``; 29 files, ``classes/*.json`` on main of the study repository, which is the source), as the registry must have them: no more, no fewer.
 EXPECTED_IDS = (
     "accepts-connect-after-about-five-seconds", "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-family-varies",
     "dual-stack-name-resolves-to-ipv4", "dual-stack-name-resolves-to-ipv6", "exit-changes-every-connection-without-session", "exit-changes-inside-session", "exit-without-ipv6-family",
-    "fails-sometimes-inside-session", "fixed-exit-without-session-parameter", "gateway-name-has-several-addresses", "http-522-after-three-seconds-to-connect-by-name", "http-525-after-about-ten-seconds", "ipv6-literal-fails-name-works",
+    "fails-sometimes-inside-session", "fixed-exit-without-session-parameter", "gateway-name-has-several-addresses", "http-407-connection-close-without-credentials", "http-454-to-ipv6-literal",
+    "http-522-after-three-seconds-to-connect-by-name", "http-525-after-about-ten-seconds", "ipv6-literal-fails-name-works",
     "refuses-connect-to-address-accepts-name", "refuses-udp-associate", "resolves-names-at-resolver-in-another-country", "response-chunked-to-content-length", "response-headers-reordered",
     "rewrites-request-headers-absolute-form", "socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-unanswered-within-three-seconds", "udp-carries-every-port", "udp-only-to-port-443",
     "udp-returns-unexpected-datagram",
@@ -61,7 +62,7 @@ def cell_ids_without_classes() -> set:
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the registry
 
 def test_the_registry_has_the_ids_of_the_catalogue_and_no_other():
-    assert len(EXPECTED_IDS) == 27 and len(set(EXPECTED_IDS)) == 27
+    assert len(EXPECTED_IDS) == 29 and len(set(EXPECTED_IDS)) == 29
     assert sorted(pc.CLASSES) == sorted(EXPECTED_IDS), "an id in the registry that the catalogue has not, or one of the catalogue the registry has not"
     assert all(entry.id == klass for klass, entry in pc.CLASSES.items())
 

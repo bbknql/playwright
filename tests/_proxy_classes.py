@@ -121,7 +121,7 @@ _NOT_COMPLETE = "to be remeasured: the bytes of the unexpected datagram were not
 _NOT_FIXED = "not reproducible in the lab: the family of a name changes from one round to the next by itself, and a double's policy is fixed"
 _NOT_LOCAL = "not reproducible in the lab: the lab has one local resolver, not a resolver in another country than the exit"
 
-#: Every class of the catalogue, in the order of the catalogue. ``tests/test_proxy_classes.py`` holds the list of the ids and refuses an id that is not in it or one that is missing. ``sometimes`` (the one place that says
+#: Every class of the catalogue (``classes/*.json`` on main of the study repository: 29 files), in the order of the catalogue. ``tests/test_proxy_classes.py`` holds the list of the ids and refuses an id that is not in it or one that is missing. ``sometimes`` (the one place that says
 #: how a fixed rule of the double stands for the "sometimes" of the real proxy) is filled for the classes whose double is written; the pending ones of ``test_proxy_classes.SOMETIMES_IDS`` have none yet, and are red
 #: for being pending.
 CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
@@ -139,11 +139,16 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
     ClassEntry("exit-changes-every-connection-without-session", module="_proxy_class_exit_rotates"),
     ClassEntry("exit-changes-inside-session", module="_proxy_class_exit_rotates",
                sometimes="On the real session the exit measured twice in one run differed in 4 of 8 runs (3 to 5 of 8 on the entries and cores seen) and was the same in the others; the double changes the exit after the first connection to each destination, "
-                         "so the two measurements of EVERY run see two exits, and the runs that keep their exit are the plain proxy's fixed exit, which this class does not do. Nothing is random."),
+                         "and the core's probes of its launch (three IPv4 probes by name, and the lab zone maps all echo names to one address) and its check of the exit at the first page both connect to the same destinations, so EVERY run "
+                         "meets a changed exit, and the runs that keep their exit are the plain proxy's fixed exit, which this class does not do. Nothing is random."),
     ClassEntry("exit-without-ipv6-family", module="_proxy_class_no_v6_exit"),
     ClassEntry("fails-sometimes-inside-session", module="_proxy_class_fails_sometimes", pending=True),
     ClassEntry("fixed-exit-without-session-parameter", pending=True, note="no cell judges it against retail through the same double: every proxy of the lab has one exit and no session parameter, but no cell reads that the exit is fixed; outside the matrix: Gateway with declare_exit (one fixed exit) of tests/_socks_servers.py:427"),
     ClassEntry("gateway-name-has-several-addresses", module="_proxy_class_several_addresses"),
+    ClassEntry("http-407-connection-close-without-credentials", pending=True,
+               note="no cell can judge it against retail through the same double: the retail run of the lab cannot be given a proxy that asks for credentials (tests/_dualstack_cells.py, retail_road_prefs raises RoadUnsupported); "
+                    "the way retail answers a 407 is a decision still to be taken"),
+    ClassEntry("http-454-to-ipv6-literal", pending=True, module="_proxy_class_http454"),
     ClassEntry("http-522-after-three-seconds-to-connect-by-name", module="_proxy_class_522_late",
                sometimes="The real proxy answered 522 for 11 of the 13 names the browser asked and tunnelled the other two; the double answers 522 for exactly one name, the host of the chain that signs the Remote Settings collections, on "
                          "every CONNECT to it, and tunnels every other name, so the same name fails in every run and the failing set is never drawn at random. What the cell judges is that the page the proxy does tunnel loads "

@@ -58,7 +58,10 @@ PROXY = Proxy522Late
 
 
 def cells() -> List["Cell"]:    # noqa: F821
-    """The cells of the class: the HTTP road of the class with each order of the family (the proxy of the class tunnels the page as the plain one does), the workload ``dual-only`` and the outcome judged against retail through the same double."""
+    """The cells of the class: the HTTP road of the class with each order of the family (the proxy of the class tunnels the page as the plain one does), the workload ``dual-only`` and the outcome judged against retail through the same double.
+
+    The class answers 522 to a CONNECT by NAME. Ours, on a road that takes addresses, sends the address the core's DoH resolved (``_dualstack_matrix.resolver_log``: behind an HTTP proxy the CONNECT names the address), so the
+    rule meets retail's CONNECTs by name and not those of ours. The cell judges the outcome of ours against retail through the same double, which is what the class asks."""
     import _dualstack_matrix as m
     from _proxy_classes import class_cell
     return [class_cell("http-522-late-" + policy, m.road(proxies.HTTP, policy, klass=KLASS), "dual-only") for policy in (proxies.V4FIRST, proxies.V6FIRST)]
