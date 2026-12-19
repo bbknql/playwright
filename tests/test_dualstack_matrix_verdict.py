@@ -2330,15 +2330,14 @@ def test_four_more_entries_than_main_has_are_red_where_the_file_is_checked_again
 
 REFUSED_CELL, ALLOWED_CELL = "e2-plain-http-connect-refused", "e2-https-connect-allowed"
 REFUSED_ROW = {**http_connect("name", ECHO_PORT), "outcome": "connect_port_not_allowed", "status": 403, "target": "dual.test"}
-REFUSED_PLAIN_ENTRIES = {"tcp.dual ours=error retail=ok/6/h1", "h3.dual ours=n/a retail=no-h3"}
+#: The request of an http:// page that retail sends to an HTTP proxy, in absolute form (``GET http://host/path``), and the twin CONNECT to port 80 that the core sends at its measurement of the exit (invisible_core ``_geo.py`` ``_connect_to_port_80``),
+#: which the road refuses and which is not the browser's.
+ABSOLUTE_ROW = http_connect(None, ECHO_PORT, form="absolute", command="GET")
+CORE_TWIN_ROW = {**http_connect("name", 80), "outcome": "connect_port_not_allowed", "status": 403}
 
 
-#: What the page of the refused CONNECT shows in Firefox 159 when the 403 has no body, as the lab's proxy writes it (``m.EMPTY_RESPONSE_OUTCOMES``).
-EMPTY_RESPONSE = "error:NS_ERROR_NET_EMPTY_RESPONSE"
-
-
-def refused_run(proxy_log: Sequence[Dict[str, Any]] = (REFUSED_ROW,), outcome: str = EMPTY_RESPONSE) -> m.RunData:
-    return m.RunData(record([visit("dual", 4, "h1", outcome=outcome)]), proxy_log=list(proxy_log))
+def plain_run(proxy_log: Sequence[Dict[str, Any]] = (CORE_TWIN_ROW, ABSOLUTE_ROW), outcome: str = "ok") -> m.RunData:
+    return m.RunData(record([visit("dual", 6, "h1", outcome=outcome)]), proxy_log=list(proxy_log))
 
 
 #: The port the launch of the core sends its CONNECT to behind an http or https proxy, to the echo endpoints of its measurement of the exit: ``invisible_core._geo._LITERAL_ECHOES`` (core 74.88.0, src/invisible_core/_geo.py:281-284: ``https://1.1.1.1/cdn-cgi/trace``,
@@ -2351,7 +2350,7 @@ def test_the_two_cells_of_the_connect_to_a_port_the_proxy_does_not_allow_share_a
     and the 443 itself, where the launch of the core reaches its echo endpoints."""
     refused, allowed = m.cell_by_id(REFUSED_CELL), m.cell_by_id(ALLOWED_CELL)
     assert refused.road == allowed.road == m.SSL_PORTS_ROAD and m.SSL_PORTS_ROAD.kind == proxies.HTTP and m.SSL_PORTS_ROAD.ssl_ports_only and m.SSL_PORTS_ROAD.name == "http-v6first-ssl-ports"
-    assert (refused.workload, refused.executor, refused.ref_family, refused.checks) == ("plain", m.EXECUTOR_PLAIN, m.cell_by_id("e2-plain-http").ref_family, ("connect-refused",))
+    assert (refused.workload, refused.executor, refused.ref_family, refused.checks) == ("plain", m.EXECUTOR_PLAIN, m.cell_by_id("e2-plain-http").ref_family, ("absolute-form",))
     assert (allowed.workload, allowed.executor, allowed.ref_family, allowed.checks) == ("dual-only", m.EXECUTOR_CELLS, m.Reference("cli46", "dual-only"), ("connect-allowed",))
     assert [r.name for r in m.all_roads() if r.ssl_ports_only] == [m.SSL_PORTS_ROAD.name]
     configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT)}
@@ -2377,26 +2376,22 @@ def test_the_plain_echo_of_the_cell_of_the_refused_connect_is_never_at_a_port_th
     assert m.Ports(site=SITE_PORT, hint=HINT_PORT, stun=STUN_PORT, echo=ECHO_PORT, proxies={}).echo == ECHO_PORT
 
 
-@pytest.mark.parametrize("log, outcome, columns", [
-    ([REFUSED_ROW], EMPTY_RESPONSE, []),
-    ([REFUSED_ROW], "error:NS_ERROR_PROXY_FORBIDDEN", ["connect.error ours=NS_ERROR_PROXY_FORBIDDEN expected=empty-response"]),
-    ([http_connect("name", ECHO_PORT)], EMPTY_RESPONSE, ["connect.refused ours=none expected=refused"]),
-    ([REFUSED_ROW, http_connect(None, ECHO_PORT, form="absolute", command="GET")], EMPTY_RESPONSE, ["connect.absolute ours=absolute expected=none"]),
-    ([REFUSED_ROW], "ok", ["connect.error ours=loaded expected=empty-response"]),
-    ([REFUSED_ROW], "error:dnsNotFound", ["connect.error ours=dnsNotFound expected=empty-response"]),
-    ([{**REFUSED_ROW, "port": 80}], EMPTY_RESPONSE, ["connect.refused ours=none expected=refused"]),
-    ([], EMPTY_RESPONSE, ["connect.refused ours=%s expected=refused" % m.UNMEASURED]),
+@pytest.mark.parametrize("log, columns", [
+    ([CORE_TWIN_ROW, ABSOLUTE_ROW], []),
+    ([ABSOLUTE_ROW], []),
+    ([CORE_TWIN_ROW], ["connect.absolute ours=none expected=absolute"]),
+    ([CORE_TWIN_ROW, REFUSED_ROW], ["connect.absolute ours=none expected=absolute", "connect.tunnel ours=connect expected=none"]),
+    ([CORE_TWIN_ROW, REFUSED_ROW, ABSOLUTE_ROW], ["connect.tunnel ours=connect expected=none"]),
+    ([CORE_TWIN_ROW, {**ABSOLUTE_ROW, "outcome": "connect_failed"}], ["connect.absolute ours=none expected=absolute"]),
+    ([CORE_TWIN_ROW, {**ABSOLUTE_ROW, "port": SITE_PORT}], ["connect.absolute ours=none expected=absolute"]),
+    ([{**http_connect("name", ECHO_PORT), "outcome": "ok"}, ABSOLUTE_ROW], ["connect.tunnel ours=connect expected=none"]),
+    ([], ["connect.absolute ours=%s expected=absolute" % m.UNMEASURED]),
 ])
-def test_the_refused_connect_is_read_from_the_proxy_and_the_page_and_a_fallback_to_the_absolute_form_is_a_difference(log, outcome, columns):
-    found = m.check_connect_refused(refused_run(log, outcome), fake_ports())
+def test_the_http_page_reaches_the_proxy_in_absolute_form_as_retail_does_and_a_tunnel_to_its_port_is_a_difference(log, columns):
+    """Retail sends an http:// request to an HTTP proxy in absolute form, which needs no tunnel. The twin CONNECT to port 80 of the core's measurement of the exit is the core's, on the road it is refused, and it is not read."""
+    found = m.check_absolute_form(plain_run(log), fake_ports())
     assert [d.signature for d in found] == columns, found
     assert [d.unmeasured for d in found] == [log == []] * len(found), "only the record that holds no row of the proxy is not measured"
-
-
-def test_a_page_that_has_no_visit_is_not_measured_and_never_an_agreement_for_the_error_of_the_refused_connect():
-    found = m.check_connect_refused(m.RunData(record(), proxy_log=[REFUSED_ROW]), fake_ports())
-    assert [(d.signature, d.unmeasured) for d in found] == [("connect.error ours=%s expected=empty-response" % m.UNMEASURED, True)]
-
 
 
 def the_refusal_the_lab_proxy_writes() -> Tuple[Dict[str, str], bytes]:
@@ -2425,15 +2420,11 @@ OTHER_OUTCOMES = ("ok", "error:dnsNotFound", "error:NS_ERROR_CONNECTION_REFUSED"
 
 def test_the_page_of_a_connect_refused_with_no_body_fails_as_an_empty_response_as_in_mozilla():
     """The lab's proxy answers the refused CONNECT with a 403 and ``Content-Length: 0``; Firefox 159 turns an error status with no content into NS_ERROR_NET_EMPTY_RESPONSE (uriloader/base/nsURILoader.cpp:121-152,
-    browser.http.blank_page_with_error_response.enabled false on desktop), and so does stock 159 behind the same proxy (run s19). The cell read NS_ERROR_PROXY_FORBIDDEN as the only right outcome: red with
-    ``connect.error ours=NS_ERROR_NET_EMPTY_RESPONSE expected=proxy-forbidden`` (gate-only 49986541761, Linux part 8 and Windows part 2)."""
+    browser.http.blank_page_with_error_response.enabled false on desktop), and so does stock 159 behind the same proxy (run s19). The road of the cell of the absolute form still refuses a CONNECT to the port of the page: if the browser
+    tunnelled, this is the page it would show."""
     headers, body = the_refusal_the_lab_proxy_writes()
     assert headers.get("content-length") == "0" and body == b"", (headers, body)
-    assert [d.signature for d in m.check_connect_refused(refused_run(outcome="error:NS_ERROR_NET_EMPTY_RESPONSE"), fake_ports())] == []
-    for outcome in ("error:proxyConnectFailure", "error:NS_ERROR_PROXY_FORBIDDEN") + OTHER_OUTCOMES:
-        found = [d.signature for d in m.check_connect_refused(refused_run(outcome=outcome), fake_ports())]
-        shown = "loaded" if outcome == "ok" else outcome.split(":", 1)[1]
-        assert found == ["connect.error ours=%s expected=empty-response" % shown], (outcome, found)
+    assert m.refused_connect_outcomes() == (m.EMPTY_RESPONSE_OUTCOMES, "empty-response") and m.EMPTY_RESPONSE_OUTCOMES == ("error:NS_ERROR_NET_EMPTY_RESPONSE",)
 
 
 def test_the_page_of_a_connect_refused_with_a_body_fails_only_as_proxy_forbidden(monkeypatch):
@@ -2442,39 +2433,24 @@ def test_the_page_of_a_connect_refused_with_a_body_fails_only_as_proxy_forbidden
     monkeypatch.setattr(proxies, "REFUSAL_BODY", page)
     headers, body = the_refusal_the_lab_proxy_writes()
     assert headers.get("content-length") == str(len(page)) and body == page, (headers, body)
-    for outcome in ("error:proxyConnectFailure", "error:NS_ERROR_PROXY_FORBIDDEN"):
-        assert [d.signature for d in m.check_connect_refused(refused_run(outcome=outcome), fake_ports())] == [], outcome
-    for outcome in ("error:NS_ERROR_NET_EMPTY_RESPONSE",) + OTHER_OUTCOMES:
-        found = [d.signature for d in m.check_connect_refused(refused_run(outcome=outcome), fake_ports())]
-        shown = "loaded" if outcome == "ok" else outcome.split(":", 1)[1]
-        assert found == ["connect.error ours=%s expected=proxy-forbidden" % shown], (outcome, found)
+    assert m.refused_connect_outcomes() == (m.PROXY_FORBIDDEN_OUTCOMES, "proxy-forbidden") and m.PROXY_FORBIDDEN_OUTCOMES == ("error:proxyConnectFailure", "error:NS_ERROR_PROXY_FORBIDDEN")
 
 
-@pytest.mark.parametrize("engine", [74, 75])
-def test_the_plain_page_behind_a_proxy_that_refuses_the_connect_to_its_port_is_declared_for_every_engine_and_red_when_it_changes_or_goes(engine):
-    known = m.read_known()["differences"]
-    mine = [e for e in known if e["cell"] == REFUSED_CELL]
-    assert {e["signature"] for e in mine} == REFUSED_PLAIN_ENTRIES, "the failure of the page and the reading of HTTP/3 that goes with it"
-    for e in mine:
-        assert "until_engine" not in e and "os" not in e and e["closes"].startswith("75: intended difference"), e
-    tcp = [e for e in mine if e["signature"].startswith("tcp.dual")][0]
-    for word in ("CONNECT, also to port 80", "SSL_ports", "NS_ERROR_PROXY_FORBIDDEN", "proxyConnectFailure", "nsHttp.cpp:866-872", "absolute form", "never a fallback", "connect.refused", "e2-https-connect-allowed",
-                 "test_every_cell_reads_what_retail_reads_or_its_difference_is_declared"):
-        assert word in tcp["why"], word
-    seen = [result(REFUSED_CELL, *sorted(REFUSED_PLAIN_ENTRIES))]
-    assert m.judge(seen, known, {}, [REFUSED_CELL], engine=engine, system="linux").red == []
-    gone = m.judge([result(REFUSED_CELL)], known, {}, [REFUSED_CELL], engine=engine, system="linux").red
-    assert len(gone) == 2 and all("no longer seen" in line for line in gone), gone
-    changed = m.judge([result(REFUSED_CELL, "tcp.dual ours=ok/4/h1 retail=ok/6/h1", "h3.dual ours=n/a retail=no-h3")], known, {}, [REFUSED_CELL], engine=engine, system="windows").red
-    assert any("tcp.dual ours=ok/4/h1 retail=ok/6/h1 [differs]" in line for line in changed) and any("no longer seen" in line and "tcp.dual ours=error" in line for line in changed), changed
+def test_the_plain_page_behind_a_proxy_that_refuses_the_connect_to_its_port_has_no_declared_difference():
+    """Retail and ours both send the request in absolute form, which the proxy serves: the page loads as in retail, and no difference of this cell is declared. A difference that appears is red."""
+    assert [e for e in m.read_known()["differences"] if e["cell"] == REFUSED_CELL] == []
+    gone = m.judge([result(REFUSED_CELL, "tcp.dual ours=error retail=ok/6/h1")], m.read_known()["differences"], {}, [REFUSED_CELL], engine=77, system="linux").red
+    assert gone, "a failure of the page that is not declared is red"
 
 
-def test_the_cell_of_the_refused_connect_reads_the_failure_of_the_page_against_retail_and_the_cell_beside_it_reads_that_https_goes_through_the_same_proxy():
+def test_the_cell_of_the_http_page_through_a_proxy_that_refuses_the_tunnel_reads_the_form_of_the_request_and_the_cell_beside_it_reads_that_https_goes_through_the_same_proxy():
     cell = m.cell_by_id(REFUSED_CELL)
     retail = {cell.ref_family.id: m.RunData(record([visit("dual", 6, "h1")]))}
-    found = m.judge_cell(cell, refused_run(), retail, fake_ports(), lambda a: None)
-    assert sorted(d.signature for d in found.differences) == sorted(REFUSED_PLAIN_ENTRIES) and found.reference_problems == []
-    assert m.judge([found], m.read_known()["differences"], {}, [REFUSED_CELL], engine=75, system="linux").red == []
+    found = m.judge_cell(cell, plain_run(), retail, fake_ports(), lambda a: None)
+    assert found.differences == [] and found.reference_problems == []
+    assert m.judge([found], m.read_known()["differences"], {}, [REFUSED_CELL], engine=77, system="linux").red == []
+    tunnelled = m.judge_cell(cell, plain_run([CORE_TWIN_ROW, REFUSED_ROW], "error:NS_ERROR_NET_EMPTY_RESPONSE"), retail, fake_ports(), lambda a: None)
+    assert {"connect.absolute ours=none expected=absolute", "connect.tunnel ours=connect expected=none"} <= {d.signature for d in tunnelled.differences}, tunnelled.differences
     beside = m.cell_by_id(ALLOWED_CELL)
     both = {beside.ref_family.id: m.RunData(record([visit("dual", 6, "h2")]))}
     served = m.RunData(record([visit("dual", 6, "h2")]), proxy_log=[http_connect("lit6", SITE_PORT)])
@@ -4239,7 +4215,7 @@ def test_the_columns_of_the_time_of_a_page_are_the_two_that_the_cell_of_the_http
     assert all(m.is_time_column(column) for column in ("connect.h3hint", "connect.ctx:second-context/h3hint"))
 
 
-@pytest.mark.parametrize("column", ["connect.name", "connect.target", "connect.refused", "connect.absolute", "connect.error", "connect.allowed"])
+@pytest.mark.parametrize("column", ["connect.name", "connect.target", "connect.absolute", "connect.tunnel", "connect.allowed"])
 def test_a_column_of_the_connect_of_the_proxy_that_begins_with_connect_is_not_the_time_of_a_page(column):
     """Only the columns of ``check_connect_start`` are the time of a page: the other checks of the CONNECT of the proxy begin with the same word and are differences that can be declared."""
     assert not m.is_time_column(column)

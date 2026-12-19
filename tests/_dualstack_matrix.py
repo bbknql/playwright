@@ -361,7 +361,7 @@ class Ports:
     plain_page: int = 0
 
     def __post_init__(self) -> None:
-        # The plain echo (``_dualstack_echo.EchoServer``: the wildcard, port 0, the system's pick) is the port the cell ``e2-plain-http-connect-refused`` sends its CONNECT to and the road of that cell must refuse: it must be neither
+        # The plain echo (``_dualstack_echo.EchoServer``: the wildcard, port 0, the system's pick) is the port the cell ``e2-plain-http-connect-refused`` sends its request to, in absolute form as retail does, and the road of that cell refuses a CONNECT to it, so a tunnel would fail the page: it must be neither
         # the 443 of the echo endpoints of the core's launch nor the port of the site, the two the road serves (``proxy_configs``).
         if self.echo in (services.HTTPS_PORT, self.site):
             raise ValueError("the plain echo is at port %d, which the proxy of the CONNECT to a port it does not allow serves (443 and the port of the site %d): the cell could not prove a refusal" % (self.echo, self.site))
@@ -660,7 +660,7 @@ def _extra_cells() -> List[Cell]:
         Cell("e2-plain-http", "e2", "clipx", road=PLAIN_ROAD, workload="plain", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "plain", executor=EXECUTOR_PLAIN),
              executor=EXECUTOR_PLAIN),
         Cell("e2-plain-http-connect-refused", "e2", "clipx", road=SSL_PORTS_ROAD, workload="plain", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "plain", executor=EXECUTOR_PLAIN),
-             checks=("connect-refused",), executor=EXECUTOR_PLAIN),
+             checks=("absolute-form",), executor=EXECUTOR_PLAIN),
         Cell("e2-https-connect-allowed", "e2", "clipx", road=SSL_PORTS_ROAD, workload="dual-only", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "dual-only"), checks=("connect-allowed",)),
         Cell("proxy-socks5-strict-v4", "strict", "clipx", road=STRICT_ROAD, ref_family=road_references(STRICT_ROAD)[0], prefs=_ours_proxy_prefs(), expect_v6=False,
              checks=("declaration", "atyp", "doh")),
@@ -1862,7 +1862,7 @@ def time_columns() -> frozenset:
 
 def is_time_column(column: str) -> bool:
     """Whether ``column`` is a column of the time of a page, one of ``time_columns`` (``connect.<dest>``, ``connect.ctx:<name>/<dest>`` of a cell with ``CONNECT_START_CHECK``). Not the other columns that begin with ``connect.``
-    (``connect.name``, ``connect.target``, ``connect.refused``, ``connect.absolute``, ``connect.error``, ``connect.allowed``): those are the CONNECT of the proxy, and a difference there can be declared."""
+    (``connect.name``, ``connect.target``, ``connect.absolute``, ``connect.tunnel``, ``connect.allowed``): those are the CONNECT of the proxy, and a difference there can be declared."""
     return column in time_columns()
 
 
@@ -2441,7 +2441,7 @@ def check_connect_target(proxy_log: Sequence[Dict[str, Any]], site_port: int) ->
     return Difference(CONNECT_COLUMN, "%s ours=%s expected=%s" % (CONNECT_COLUMN, reading, TARGET_LITERAL))
 
 
-CONNECT_REFUSED_COLUMN, CONNECT_ABSOLUTE_COLUMN, CONNECT_ERROR_COLUMN, CONNECT_ALLOWED_COLUMN = "connect.refused", "connect.absolute", "connect.error", "connect.allowed"
+CONNECT_ABSOLUTE_COLUMN, CONNECT_TUNNEL_COLUMN, CONNECT_ALLOWED_COLUMN = "connect.absolute", "connect.tunnel", "connect.allowed"
 #: What the page of an http:// address that went through a CONNECT the proxy refused with 403 shows: the error page ``proxyConnectFailure`` (``NS_ERROR_PROXY_FORBIDDEN``, netwerk/protocol/http/nsHttp.cpp:866-872 maps the
 #: status 403 to it; 405 is ``NS_ERROR_PROXY_METHOD_NOT_ALLOWED``, 404, 400 and 500 are ``NS_ERROR_UNKNOWN_HOST``), or the name of the error when the navigation has no page.
 PROXY_FORBIDDEN_OUTCOMES = ("error:proxyConnectFailure", "error:NS_ERROR_PROXY_FORBIDDEN")
@@ -2457,28 +2457,17 @@ def refused_connect_outcomes() -> Tuple[Tuple[str, ...], str]:
     return (PROXY_FORBIDDEN_OUTCOMES, "proxy-forbidden") if proxies.REFUSAL_BODY else (EMPTY_RESPONSE_OUTCOMES, "empty-response")
 
 
-def check_connect_refused(ours: RunData, ports: Ports) -> List[Difference]:
-    """The http:// page behind a proxy that serves a CONNECT to 443 and to the port of the https site only (``Road.ssl_ports_only``), as ours does it: the browser sent a CONNECT to the port of the page (the plain echo's, ``ports.echo``) and the proxy refused it
-    (``connect.refused``: the record of the proxy holds it, outcome ``connect_port_not_allowed``), it sent no request in absolute form (``connect.absolute``: never a fallback to the form that needs no tunnel), and the
-    page failed with the error of Mozilla for the 403 the proxy sent (``connect.error``, ``refused_connect_outcomes``). A reading the record does not hold is not measured, never an agreement."""
+def check_absolute_form(ours: RunData, ports: Ports) -> List[Difference]:
+    """The http:// page behind an HTTP proxy that serves a CONNECT to 443 and to the port of the https site only (``Road.ssl_ports_only``), as retail does it: the browser sent the request to the proxy in absolute form (``GET http://host/path``, which needs no
+    tunnel) to the port of the page (the plain echo's, ``ports.echo``) and the proxy served it (``connect.absolute``), and it sent no CONNECT to that port (``connect.tunnel``: the road refuses it, so a CONNECT would fail the page). The twin CONNECT to port 80
+    that the core sends at its measurement of the exit is the core's and goes to port 80, not to ``ports.echo``, so it is not read here. A reading the record does not hold is not measured, never an agreement."""
     log = ours.proxy_log
-    out: List[Optional[Difference]] = []
     if not log:
-        out.append(_unmeasured(CONNECT_REFUSED_COLUMN, "refused"))
-    else:
-        refused = any(r.get("command") == "CONNECT" and r.get("form") == "connect" and r.get("outcome") == proxies.PORT_NOT_ALLOWED and r.get("port") == ports.echo and r.get("status") == 403 for r in log)
-        out.append(None if refused else Difference(CONNECT_REFUSED_COLUMN, "%s ours=none expected=refused" % CONNECT_REFUSED_COLUMN))
-        absolute = any(r.get("form") == "absolute" for r in log)
-        out.append(Difference(CONNECT_ABSOLUTE_COLUMN, "%s ours=absolute expected=none" % CONNECT_ABSOLUTE_COLUMN) if absolute else None)
-    visits = [r for r in ours.record.get("visits") or [] if r.get("dest") == "dual"]
-    outcome = visits[0].get("outcome") if visits else None
-    expected, name = refused_connect_outcomes()
-    if outcome in expected:
-        out.append(None)
-    elif not isinstance(outcome, str) or outcome == UNMEASURED:
-        out.append(_unmeasured(CONNECT_ERROR_COLUMN, name))
-    else:
-        out.append(Difference(CONNECT_ERROR_COLUMN, "%s ours=%s expected=%s" % (CONNECT_ERROR_COLUMN, "loaded" if outcome == cells.OUTCOME_OK else outcome.split(":", 1)[-1], name)))
+        return [_unmeasured(CONNECT_ABSOLUTE_COLUMN, "absolute")]
+    absolute = any(r.get("form") == "absolute" and r.get("port") == ports.echo and r.get("outcome") == proxies.OK for r in log)
+    tunnel = any(r.get("command") == "CONNECT" and r.get("port") == ports.echo for r in log)
+    out: List[Optional[Difference]] = [None if absolute else Difference(CONNECT_ABSOLUTE_COLUMN, "%s ours=none expected=absolute" % CONNECT_ABSOLUTE_COLUMN)]
+    out.append(Difference(CONNECT_TUNNEL_COLUMN, "%s ours=connect expected=none" % CONNECT_TUNNEL_COLUMN) if tunnel else None)
     return [d for d in out if d is not None]
 
 
@@ -2775,8 +2764,8 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             result.reference_problems += reference_resolution_problems(cell, family_run)
         elif check == "connect-target":
             found = [check_connect_target(ours.proxy_log, ports.site)]
-        elif check == "connect-refused":
-            found = check_connect_refused(ours, ports)
+        elif check == "absolute-form":
+            found = check_absolute_form(ours, ports)
         elif check == "connect-allowed":
             found = [check_connect_allowed(ours.proxy_log, ports.site)]
         elif check == "exit-asked":
