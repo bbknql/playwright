@@ -44,7 +44,9 @@ exit of the core.
 
 THE EXIT THE CLIENT IS TAKEN FOR (``--declared-exits ADDRESS...``, one address for each family of the home the lab stands for, IPv4 first: the dual-stack home has two, the home with IPv4 only has one). On Windows every address of the lab is local to the KM-TEST adapter, so a connection to one has the
 destination itself as its source and the echoes and the STUN would answer their own address. With the option, the echoes and the STUN answer, for the family the client arrived by, the declared
-exit of that family (the STUN keeps the real port), and the plan of the lab serves only the families of the declared exits (the home with IPv4 only: IPv4 addresses, no IPv6 address is bound); without it
+exit of that family (the STUN keeps the real port) when the client arrived from the very address it reached (the direct legs: source and destination are the same address of the adapter), and the address it
+really arrived from when that is another one (a leg behind a proxy: the proxies are given the same option and leave from the declared exit of the family, so the site reads the exit the proxy has, not one the services
+say), and the plan of the lab serves only the families of the declared exits (the home with IPv4 only: IPv4 addresses, no IPv6 address is bound); without it
 (Linux, where the namespaces are real) the plan has both families and they answer the source address the request really came from. The records hold the family either way.
 
 The port numbers are the system's (port 0, the same number on every address of a service, TCP and UDP together) and are published in ``--ports-file`` (``{"site": N, "hint": 443, "doh": 443,
@@ -357,10 +359,16 @@ def parse_declared_exits(*addresses: str) -> Dict[int, str]:
     return exits
 
 
-def reported_address(source: str, exits: Optional[Dict[int, str]]) -> str:
-    """The address an echo or the STUN reports for a client that arrived from ``source``: the declared exit of its family, or, with no exits declared, the source itself."""
+def reported_address(source: str, exits: Optional[Dict[int, str]], local: Optional[str] = None) -> str:
+    """The address an echo or the STUN reports for a client that arrived from ``source`` at the address ``local`` of the service: the source itself, with no exits declared or when it is not the address the service
+    received it at (the client has an address of its own, the exit of a proxy that is bound to one), and the declared exit of its family when it is (a host whose addresses are all local to one adapter: a direct
+    connection to an address has that address as its source, so the source says nothing of where the client is). Without ``local`` (an address the caller does not know) the exit is declared, as before."""
     clean = _unmapped(source)
-    return clean if exits is None else exits[family_of(clean)]
+    if exits is None:
+        return clean
+    if local is not None and ipaddress.ip_address(_unmapped(local)) != ipaddress.ip_address(clean):
+        return clean
+    return exits[family_of(clean)]
 
 
 def _family_of_address(address: str) -> int:
@@ -1089,7 +1097,7 @@ def _classifier() -> Callable[[str], str]:
 
 
 class StunServer:
-    """A STUN server on UDP sockets (one thread each): answers every Binding request with the address it came from (the declared exit of its family when ``exits`` is given) and records the family, ``via`` (the kind
+    """A STUN server on UDP sockets (one thread each): answers every Binding request with the address it came from (the declared exit of its family when ``exits`` is given and the client came from the address it reached, ``reported_address``) and records the family, ``via`` (the kind
     of ICE server of the socket the request reached, ``via_of``), ``port`` (the source port of the request, the port the answer reports back) and ``mapped`` (the class, as ``_dualstack_cells.address_class`` gives it, of the
     address the answer reports back: never the address). ``stop`` wakes each thread with a datagram of its own
     (closing a socket does not wake a ``recvfrom`` in another thread on Linux), joins it and closes the socket."""
@@ -1116,7 +1124,7 @@ class StunServer:
                 return
             if self._closing.is_set():
                 return
-            reported = reported_address(peer[0], self._exits)
+            reported = reported_address(peer[0], self._exits, sock.getsockname()[0])
             response = binding_response(data, (peer[0], peer[1]), reported)
             if response is None:
                 continue
@@ -1284,7 +1292,7 @@ class EchoServer:
             _method, target, headers = _request_of(head)
             path = target.split("?", 1)[0]
             self._record({"service": "echo", "family": family_of(source), "host": headers.get("host", ""), "path": path, "client": lab.client_of_source(source)})
-            tls.sendall(echo_answer(path, reported_address(source, self._exits)))
+            tls.sendall(echo_answer(path, reported_address(source, self._exits, tls.getsockname()[0])))
         finally:
             tls.close()
 
@@ -1320,7 +1328,7 @@ class PlainEchoServer:
         _method, target, headers = _request_of(head)
         path = target.split("?", 1)[0]
         self._record({"service": PLAIN_ECHO_SERVICE, "family": family_of(source), "host": headers.get("host", ""), "path": path, "client": lab.client_of_source(source)})
-        connection.sendall(echo_answer(path, reported_address(source, self._exits)))
+        connection.sendall(echo_answer(path, reported_address(source, self._exits, connection.getsockname()[0])))
 
     def start(self) -> None:
         for service in self._services:

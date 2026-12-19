@@ -102,6 +102,8 @@ class FamilyTargets:
     def __init__(self) -> None:
         self.heads: List[str] = []
         self.udp_families: List[int] = []
+        #: The source address of every datagram the UDP sites received, in order: the address the peer (a proxy's relay) really sent from.
+        self.udp_sources: List[str] = []
         self._lock = threading.Lock()
         self._stop_r, self._stop_w = socket.socketpair()
         self._sockets: Dict[socket.socket, Tuple[str, int]] = {}
@@ -151,6 +153,7 @@ class FamilyTargets:
                     continue
                 with self._lock:
                     self.udp_families.append(family)
+                    self.udp_sources.append(source[0])
                 sock.sendto(str(family).encode(), source)
 
     def _answer(self, conn: socket.socket, family: int, site: str, peer: Tuple[Any, ...], test: str) -> None:
@@ -247,9 +250,9 @@ class Env:
         self.resolver = resolver
         self.proxies: List[px.Proxy] = []
 
-    def proxy(self, kind: str, host: str = LOOP4, allow: Tuple[Any, ...] = (), **options: Any) -> px.Proxy:
+    def proxy(self, kind: str, host: str = LOOP4, allow: Tuple[Any, ...] = (), declared_exits: Optional[Dict[int, str]] = None, proxy_type: Any = px.Proxy, **options: Any) -> px.Proxy:
         config = px.ProxyConfig(name="%s-%d" % (kind, len(self.proxies)), kind=kind, host=host, port=0, **options)
-        started = px.Proxy(config, self.resolver, self.records, allow)
+        started = proxy_type(config, self.resolver, self.records, allow, declared_exits=declared_exits)
         started.start()
         self.proxies.append(started)
         return started
@@ -1730,3 +1733,86 @@ def test_a_server_that_was_not_started_to_reset_refuses_the_mark_command(tmp_pat
     server = lab.ServerProcess("echo", [sys.executable, "-c", "print('READY', flush=True)"], tmp_path)
     with pytest.raises(lab.LabError, match="was not started to mark its proxies"):
         server.mark(1.0)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the exit of a host whose addresses are all local
+
+#: Two more addresses of the IPv4 loopback (all of 127/8 is the host's own, on Linux and on Windows): the exits the proxies are declared to have, other than the 127.0.0.1 the system would choose towards a site on 127.0.0.1.
+EXIT_A, EXIT_B = lab.v4(127, 0, 0, 2), lab.v4(127, 0, 0, 3)
+
+
+def _peers(proxy: px.Proxy) -> set:
+    """The addresses the sockets of ``proxy`` towards the sites were bound to on their own side: what a site sees as the address of the peer."""
+    return {address for address, _port in proxy.upstream_peers()}
+
+
+@pytest.mark.parametrize("kind", [px.SOCKS5, px.HTTP])
+def test_a_proxy_with_declared_exits_leaves_from_the_exit_of_the_family_it_dials_and_one_without_leaves_from_the_address_the_system_chooses(env, sites, kind):
+    declared, plain = env.proxy(kind, declared_exits={4: EXIT_A}), env.proxy(kind)
+    for proxy in (declared, plain):
+        got = http_connect(proxy, "%s:%d" % (LOOP4, sites.tcp_port)) if kind == px.HTTP else socks5_get(proxy, 1, LOOP4, sites.tcp_port)
+        assert got == (200 if kind == px.HTTP else 0, "4"), "the CONNECT is served through the proxy"
+    assert _peers(declared) == {EXIT_A}, "the socket towards the site must be bound to the declared exit of IPv4: %s" % _peers(declared)
+    assert _peers(plain) == {LOOP4}, "without declared exits the system chooses (Linux): %s" % _peers(plain)
+
+
+def test_a_proxy_dialling_a_family_it_declares_no_exit_for_leaves_from_the_address_the_system_chooses(env, sites):
+    proxy = env.proxy(px.SOCKS5, declared_exits={4: EXIT_A})
+    assert socks5_get(proxy, 4, LOOP6, sites.tcp_port) == (0, "6")
+    assert _peers(proxy) == {LOOP6}, "no exit is declared for IPv6: the system chooses, the lab does not invent one: %s" % _peers(proxy)
+
+
+class _KeepsItsOwnExit(px.Proxy):
+    """A class of the catalogue that overrides ``exit_source`` (the exit that rotates, the exit that is fixed): its own wins over the declared exit of the host."""
+
+    def exit_source(self, family: int, address: str, port: int) -> Optional[str]:
+        return EXIT_B
+
+
+def test_a_class_that_overrides_exit_source_keeps_its_own_exit_whatever_the_host_declares(env, sites):
+    proxy = env.proxy(px.SOCKS5, declared_exits={4: EXIT_A}, proxy_type=_KeepsItsOwnExit)
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4")
+    assert _peers(proxy) == {EXIT_B}, "the class chooses its exit, the declared one is only the default: %s" % _peers(proxy)
+
+
+def test_the_udp_relay_of_a_proxy_with_declared_exits_sends_from_the_exit_of_the_family(env, sites):
+    proxy = env.proxy(px.SOCKS5, udp=px.UDP_BOTH, declared_exits={4: EXIT_A})
+    plain = env.proxy(px.SOCKS5, udp=px.UDP_BOTH)
+    seen = []
+    for each in (proxy, plain):
+        control = associate(each, LOOP4)
+        client = udp_client(LOOP4)
+        try:
+            client.sendto(udp_request(1, LOOP4, sites.udp_port), (control.host, control.port))
+            assert udp_answer(client.recvfrom(65535)[0])[2] == b"4", "the datagram reached the IPv4 site and came back"
+        finally:
+            client.close()
+            control.sock.close()
+        seen.append(sites.udp_sources[-1])
+    assert seen == [EXIT_A, LOOP4], "the site must read the declared exit as the source of the relay (and 127.0.0.1 where nothing is declared): %s" % seen
+
+
+def test_the_serve_command_takes_the_declared_exits_of_the_host(tmp_path, sites):
+    server, found = _serve_zone({DUAL: {"A": [LOOP4], "AAAA": [LOOP6]}})
+    config, ports, log, errors = tmp_path / "config.json", tmp_path / "ports.json", tmp_path / "log.jsonl", tmp_path / "stderr.txt"
+    config.write_text(json.dumps([{"name": "web", "type": "http", "host": LOOP4, "port": 0}]), encoding="utf-8")
+    argv = [sys.executable, str(Path(px.__file__)), "serve", "--config", str(config), "--dns", LOOP4, "--dns-port", str(found.port), "--log", str(log), "--ports-file", str(ports), "--declared-exits", EXIT_A]
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    with open(errors, "w", encoding="utf-8") as stderr:
+        process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=stderr, text=True, creationflags=flags)
+    try:
+        assert lab.wait_for_line(process, lab.READY_LINE, DEAD_MAN * 3), "the command did not print %s (exit %r): %s" % (lab.READY_LINE, process.poll(), errors.read_text(encoding="utf-8")[-800:])
+        known = set(sites.threads())
+        port = json.loads(ports.read_text(encoding="utf-8"))["ports"]["web"]["port"]
+        assert http_connect(_Remote(port), "%s:%d" % (LOOP4, sites.tcp_port)) == (200, "4")
+        for thread in [t for t in sites.threads() if t not in known]:
+            thread.join(DEAD_MAN)
+        peers = [end.peer[0] for end in sites.ends() if end.thread not in known]
+        assert peers == [EXIT_A], "the site must see the exit the command was given as the peer of the connection: %s" % peers
+        process.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGTERM)
+        assert process.wait(DEAD_MAN * 3) == 0, "the command must close cleanly on the signal: %s" % errors.read_text(encoding="utf-8")[-800:]
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        server.stop()

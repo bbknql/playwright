@@ -975,6 +975,52 @@ def test_with_declared_exits_the_echoes_and_the_stun_answer_the_exit_of_the_fami
         ("echo", 4), ("echo", 4), ("stun", 4), ("echo", 6), ("echo", 6), ("stun", 6)], "the records hold the family of the client in both modes: %s" % declared.records()
 
 
+#: Another address of the IPv4 loopback (all of 127/8 is the host's own, on Linux and on Windows): a client that has an address of its own, other than the one it reached.
+OWN4 = lab.v4(127, 0, 0, 2)
+
+
+def test_reported_address_is_the_declared_exit_when_the_client_came_from_the_address_it_reached_and_the_source_when_it_came_from_another():
+    exits = services.parse_declared_exits(EXIT4, EXIT6)
+    assert services.reported_address(LOOP4, exits, LOOP4) == EXIT4 and services.reported_address(LOOP6, exits, LOOP6) == EXIT6, "source and destination are the same address: the declared exit"
+    assert services.reported_address("::ffff:" + LOOP4, exits, LOOP4) == EXIT4 and services.reported_address(LOOP6 + "%1", exits, LOOP6) == EXIT6, "the forms of the same address are the same address"
+    assert services.reported_address(OWN4, exits, LOOP4) == OWN4 and services.reported_address(lab.v4(127, 0, 0, 9), exits, LOOP4) == lab.v4(127, 0, 0, 9), "a source that is not the address reached is real: it is reported"
+    assert services.reported_address(EXIT6, exits, LOOP6) == EXIT6 and services.reported_address(EXIT4, exits, LOOP4) == EXIT4
+    assert services.reported_address(LOOP4, exits) == EXIT4, "without the address reached, the exit is declared, as before"
+    assert services.reported_address(OWN4, None, LOOP4) == OWN4 and services.reported_address(LOOP4, None, LOOP4) == LOOP4, "without declared exits the source is always the answer"
+
+
+def test_with_declared_exits_the_echo_and_the_stun_answer_the_real_source_of_a_client_that_did_not_come_from_the_address_it_reached(declared):
+    host = sorted(services.echo_hosts()[0])[0]
+    before = len(declared.records())
+    with socket.create_connection((LOOP4, declared.ports["echo"]), source_address=(OWN4, 0), timeout=DEAD_MAN) as raw:
+        with _context(declared.bundle).wrap_socket(raw, server_hostname=host) as tls:
+            tls.sendall(("GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n" % host).encode("ascii"))
+            data = b""
+            while True:
+                chunk = tls.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+    assert data.partition(b"\r\n\r\n")[2] == (OWN4 + "\n").encode(), "the echo must answer the address the client had, not the declared exit %s: %r" % (EXIT4, data)
+    transaction = os.urandom(12)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+        client.settimeout(DEAD_MAN)
+        client.bind((OWN4, 0))
+        client.sendto(b"\x00\x01\x00\x00" + b"\x21\x12\xa4\x42" + transaction, (LOOP4, declared.ports["stun"]))
+        response, _peer = client.recvfrom(2048)
+        own_port = client.getsockname()[1]
+    assert read_xor_mapped(response, transaction) == (OWN4, own_port), "the STUN must map the address the client had, with its real port"
+    assert [(r["service"], r["family"]) for r in declared.records()[before:] if r["service"] in ("echo", "stun")] == [("echo", 4), ("stun", 4)]
+
+
+@pytest.mark.parametrize("home", [lab.DUAL_STACK, "cli4"])
+def test_the_exits_a_windows_home_declares_are_addresses_of_its_adapter(home):
+    """The lab holds on the adapter the exit it declares (``--declared-exits``: ``Client.exit_address`` of each family of the home), so that a socket of the proxies can be bound to it."""
+    held = {address for address, _prefix in lab.windows_addresses(home)}
+    client = lab.client(home)
+    assert client.families and all(client.exit_address(family) in held for family in client.families), "an exit of %s is not on the adapter: %s" % (home, [client.exit_address(f) for f in client.families])
+
+
 def test_without_declared_exits_the_echo_and_the_stun_answer_the_source(running):
     host = sorted(services.echo_hosts()[0])[0]
     for address in (LOOP4, LOOP6):

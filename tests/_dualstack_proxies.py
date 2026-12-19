@@ -732,11 +732,14 @@ class _Association:
 class Proxy:
     """One proxy of the lab. ``start`` binds, listens and returns; ``stop`` closes everything it opened and returns the names of the threads that outlived it (an empty list is the
     clean close). ``resolve`` is the function of the names; ``log`` receives one dict per request. The accept loop is a thread of the proxy; each connection it accepts is handed to an idle worker of ``workers``
-    (``lab.Workers``, the pool of the process, started and stopped by its owner), never to a thread born for it. Without ``workers`` the proxy has a pool of its own, started before its listener accepts and stopped by ``stop``."""
+    (``lab.Workers``, the pool of the process, started and stopped by its owner), never to a thread born for it. Without ``workers`` the proxy has a pool of its own, started before its listener accepts and stopped by ``stop``.
+    ``declared_exits`` (``{family: address}``, ``--declared-exits``) is the exit of the host the proxy runs on where every address of the lab is local to one adapter (Windows): the sockets it opens towards the sites leave
+    from the declared exit of their family (``declared_exit``), so that the site sees that address as the peer of the connection; None (Linux, where the namespace of the proxies has its own exits) leaves the source to the system."""
 
     def __init__(self, config: ProxyConfig, resolve: Resolver, log: Optional[Log] = None, allow: Sequence["ipaddress.IPv4Network | ipaddress.IPv6Network"] = (),
-                 workers: Optional[lab.Workers] = None) -> None:
+                 workers: Optional[lab.Workers] = None, declared_exits: Optional[Dict[int, str]] = None) -> None:
         self.config, self.resolve, self.log = config, resolve, log
+        self.declared_exits = declared_exits
         self._owns_workers = workers is None
         self._workers = workers if workers is not None else lab.Workers("proxy-%s" % config.name, workers_note(log))
         #: What this proxy may reach: loopback and the documentation ranges always, and the networks of ``allow`` besides (the lab's public addresses).
@@ -972,10 +975,17 @@ class Proxy:
             seq = self._seq
         self._record(MARK, MARKED, seq=seq)
 
+    def declared_exit(self, family: int) -> Optional[str]:
+        """The address the proxy leaves from towards a site of ``family`` where the host declares its exits (``declared_exits``): the one of that family, None when the proxy has none declared or none of that family
+        (a home with IPv4 only has no IPv6 exit, and the lab binds no IPv6 address there). It is what the system would answer on a host whose addresses are all remote, and on a host whose addresses are all local to
+        one adapter it is the only way for the site to see an address other than its own as the peer: a connection from the adapter to an address of the adapter has that address as its source."""
+        return None if self.declared_exits is None else self.declared_exits.get(family)
+
     def exit_source(self, family: int, address: str, port: int) -> Optional[str]:
         """The local address a connection to ``address`` (of ``family``) leaves from: None lets the system choose, a text address binds the socket to it before it connects (``open_upstream``). The exit a class
-        wants to rotate or to fix is chosen here, from the addresses of the lab, never from the host."""
-        return None
+        wants to rotate or to fix is chosen here, from the addresses of the lab, never from the host. The default is ``declared_exit`` of the family (None without declared exits: the system chooses, as on Linux); a
+        class that overrides this keeps its own exit."""
+        return self.declared_exit(family)
 
     def open_upstream(self, family: int, address: str, port: int) -> socket.socket:
         """Open the connected socket from the proxy to ``address``:``port`` (one try of ``_dial``): no delay on the socket, the connect bounded by ``CONNECT_SECONDS``, the socket back in blocking mode. It raises ``OSError``
@@ -1684,7 +1694,7 @@ class Proxy:
             sock = socket.socket(socket.AF_INET6 if family == 6 else socket.AF_INET, socket.SOCK_DGRAM)
             if family == 6:
                 sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-            sock.bind((lab.ANY6 if family == 6 else ANY4, 0))
+            sock.bind((self.declared_exit(family) or (lab.ANY6 if family == 6 else ANY4), 0))      # the datagram leaves from the exit the TCP leaves from: the STUN behind the relay reads the same address
             association.exits[family] = sock
         try:
             sock.sendto(payload, (text, port))
@@ -1983,12 +1993,12 @@ def read_commands(proxies: Sequence[Proxy], lines: Iterable[str], answer: Callab
 
 def serve(configs: Sequence[ProxyConfig], resolve: Resolver, log: Optional[Log], stopped: threading.Event, announce: Callable[[Dict[str, Any]], None],
           allow: Sequence["ipaddress.IPv4Network | ipaddress.IPv6Network"] = (), commands: Optional[Iterable[str]] = None,
-          answer: Callable[[str], None] = lambda line: print(line, flush=True)) -> int:
+          answer: Callable[[str], None] = lambda line: print(line, flush=True), declared_exits: Optional[Dict[int, str]] = None) -> int:
     """Start every proxy, ``announce`` their ports and READY, wait for ``stopped``, close everything. 0 when every thread ended, 1 when one outlived the close. The proxies of the process share one pool of workers
     (``lab.Workers``), started before the first proxy accepts and stopped after the last has stopped. ``commands``: the lines a thread of the process reads from the moment the proxies are announced (``read_commands``:
-    ``lab.RESET_COMMAND`` answered with ``lab.RESET_LINE`` and ``lab.MARK_COMMAND`` answered with ``lab.MARK_LINE``, through ``answer``); None reads nothing."""
+    ``lab.RESET_COMMAND`` answered with ``lab.RESET_LINE`` and ``lab.MARK_COMMAND`` answered with ``lab.MARK_LINE``, through ``answer``); None reads nothing. ``declared_exits``: the exits of the host, given to every proxy (``Proxy``)."""
     workers = lab.Workers("proxies", workers_note(log))
-    proxies = [proxy_type(config.klass)(config, resolve, log, allow, workers) for config in configs]
+    proxies = [proxy_type(config.klass)(config, resolve, log, allow, workers, declared_exits=declared_exits) for config in configs]
     started: List[Proxy] = []
     workers.start()
     try:
@@ -2024,8 +2034,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     command.add_argument("--log", type=Path, required=True)
     command.add_argument("--allow", type=Path, help="a JSON list of CIDR networks the proxies may reach besides loopback and the documentation ranges")
     command.add_argument("--ports-file", type=Path, help="also write the line with the ports to this file")
+    command.add_argument("--declared-exits", nargs="+", metavar="ADDRESS", help="the exits of the host (one address for each family of the home the lab stands for, IPv4 first, as the services' own option): the sockets of the proxies "
+                         "towards the sites leave from the one of their family, instead of the address the system chooses (Windows, where every address of the lab is local to one adapter)")
     args = parser.parse_args(argv)
     configs = load_configs(args.config)
+    exits = None
+    if args.declared_exits:
+        import _dualstack_services as services      # the one parser of the option, imported where it is used: the proxies of a run without it do not load the services
+
+        exits = services.parse_declared_exits(*args.declared_exits)
     allow = load_networks(args.allow) if args.allow is not None else ()
     stopped = threading.Event()
 
@@ -2043,7 +2060,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(line, flush=True)
         lab.say_ready()
 
-    return serve(configs, DnsResolver(args.dns, args.dns_port), lab.JsonLog(args.log), stopped, announce, allow, stdin_lines())
+    return serve(configs, DnsResolver(args.dns, args.dns_port), lab.JsonLog(args.log), stopped, announce, allow, stdin_lines(), declared_exits=exits)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ writes a report (JSON and Markdown, one pair for each part) in the folder ``DUAL
 * The known differences are ``tests/gates/dualstack_known_differences.json``: a difference nobody declares is red, and a declared one that is no longer seen is red.
 * Each known difference is measured against retail in the same run: stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.
 
-Windows runs the cells it can (the dual-stack adapter with the services' ``--declared-exits``) and says, with ``lab.WINDOWS_WHY_OS``, why each other one is not there; the report holds that perimeter.
+Windows runs the cells it can (the dual-stack adapter with the ``--declared-exits`` of the services and of the proxies) and says, with ``lab.WINDOWS_WHY_OS``, why each other one is not there; the report holds that perimeter.
 
 Each cell runs in the lab of its home (``Perimeter.lab_home``): on Linux the one lab holds every home; on Windows the adapter is made for one home at a time (``lab.WindowsLab(label=...)``), so a part that has a cell of a home with IPv4
 only (``direct-cli4``) runs everything of the dual-stack home (models, references, cells, diagnoses), closes that lab, builds the lab of the other home and runs the references and cells that belong to it (``matrix.homes_of_part``,
@@ -253,7 +253,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
         config.write_text(json.dumps(configs_of[name]), encoding="utf-8")
         prefix = linux.exec_prefix(namespace) if platform == LINUX else []
         argv = [sys.executable, str(PROXIES_SCRIPT), "serve", "--config", str(config), "--dns", lab.DNS4, "--dns-port", str(lab.DNS_PORT), "--log", str(log), "--allow", str(allow),
-                "--ports-file", str(listed)]
+                "--ports-file", str(listed)] + extra_services      # on Windows the proxies leave from the exits the services declare, so a site reads the exit of the road it came by
         proxy_servers.append(_start(stack, name, prefix, argv, work, resettable=True))
         proxy_logs.append(log)
         proxy_ports.update({key: (item["host"], int(item["port"])) for key, item in _read_ports(listed)["ports"].items()})
