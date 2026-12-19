@@ -340,19 +340,25 @@ def send_udp_probe(world: World, net: str, marks: Dict[Path, int]) -> bool:
     return counted
 
 
-def _prefs_unmeasured(case: Dict[str, Any], why: str) -> Dict[str, Any]:
-    """The answer of the command ``prefs`` that could not be had: every pref of the case ``unmeasured`` and the reason, never a value and never an exception."""
-    return {"build_prefs": {name: cells.pref_reading(None) for name in case["read_prefs"]}, "errors": ["build_prefs: %s" % why], "launch": None}
+def _prefs_unmeasured(case: Dict[str, Any], why: str, seconds: Optional[float] = None) -> Dict[str, Any]:
+    """The answer of the command ``prefs`` that could not be had: every pref of the case ``unmeasured`` and the reason, never a value and never an exception. ``seconds``: how long the command ran (``read_build_prefs``)."""
+    return {"build_prefs": {name: cells.pref_reading(None) for name in case["read_prefs"]}, "errors": ["build_prefs: %s" % why], "launch": None, "seconds": seconds}
 
 
 def read_build_prefs(world: World, run_id: str, side: str, case: Dict[str, Any], case_file: Path, kept: Path, net: str) -> Dict[str, Any]:
     """The prefs of the build of ours that the case names (``read_prefs``), read from the browser itself by the command ``prefs`` of the executor (``cells.read_ours_prefs``): ours is launched once more, as the run launches it plus Marionette,
     in the same network, BEFORE the run (``execute`` calls this ahead of the marks of the run's slice, so what that launch asks of the lab is in none of the run's records, ``matrix.after_the_mark``); it is closed when the command ends, at
-    ``PREFS_DEADLINE_S`` at the latest. ``{"build_prefs": ..., "errors": ..., "launch": ...}``: a command that wrote no answer, an answer that is cut or has not the shape, is every pref ``unmeasured`` and the reason in ``errors``, never a value."""
+    ``PREFS_DEADLINE_S`` at the latest. ``{"build_prefs": ..., "errors": ..., "launch": ..., "seconds": ...}``: a command that wrote no answer, an answer that is cut or has not the shape, is every pref ``unmeasured`` and the reason in ``errors``,
+    never a value. ``seconds`` is how long the command ran (wall clock, from its start to the end of its tree): a measure that ``execute`` records (``build_prefs_launch_seconds``), never judged, so no threshold reads it.
+
+    The limit of the mark, accepted: ``execute`` takes the marks of the logs of the lab (``World.marks``) right after this returns, that is once the process tree of this launch has ended: the command came back by itself (it closed
+    its browser before it wrote its answer) or ``lab.kill_tree`` closed the tree at the deadline. The mark is taken on that event and not after a time, so nothing waits for a late record. A server may still write, after the mark, the
+    record of a connection that this launch made before the tree ended; ``World.since`` / ``matrix.after_the_mark`` leave out every record of a connection accepted before the mark, so that record is not the run's."""
     answer_file = kept / (run_id + ".prefs.json")
     answer_file.unlink(missing_ok=True)
     why = ""
     env = {k: v for k, v in os.environ.items() if k != cells.core_environment.WEBRTC_NETWORK}
+    started = time.monotonic()
     with open(kept / (run_id + ".prefs.stderr.txt"), "w", encoding="utf-8") as stderr:
         process = subprocess.Popen(world.prefix(net) + [sys.executable, str(CELLS_SCRIPT), "prefs", "--side", side, "--case", str(case_file), "--out", str(answer_file)], env=env, stdout=subprocess.DEVNULL, stderr=stderr, text=True)
         try:
@@ -361,19 +367,21 @@ def read_build_prefs(world: World, run_id: str, side: str, case: Dict[str, Any],
             lab.kill_tree(process.pid)
             process.communicate()
             why = "the command prefs of %s did not end in %.0f s" % (run_id, PREFS_DEADLINE_S)
+    seconds = round(time.monotonic() - started, 3)
     if not answer_file.is_file():
-        return _prefs_unmeasured(case, why or "the command prefs exited %s and wrote no answer" % process.returncode)
+        return _prefs_unmeasured(case, why or "the command prefs exited %s and wrote no answer" % process.returncode, seconds)
     try:
         answer = json.loads(answer_file.read_text(encoding="utf-8"))
     except (OSError, ValueError) as failure:      # a file that was cut (the tree was killed while it wrote) is not an answer
-        return _prefs_unmeasured(case, "%sthe answer of the command prefs of %s cannot be read (%s: %s)" % (why + ": " if why else "", run_id, type(failure).__name__, failure))
+        return _prefs_unmeasured(case, "%sthe answer of the command prefs of %s cannot be read (%s: %s)" % (why + ": " if why else "", run_id, type(failure).__name__, failure), seconds)
     if not isinstance(answer, dict) or not isinstance(answer.get("build_prefs"), dict) or not isinstance(answer.get("errors"), list):
-        return _prefs_unmeasured(case, "the answer of the command prefs of %s has not the shape {build_prefs, errors}" % run_id)
+        return _prefs_unmeasured(case, "the answer of the command prefs of %s has not the shape {build_prefs, errors}" % run_id, seconds)
     missing = [name for name in case["read_prefs"] if not isinstance(answer["build_prefs"].get(name), dict)]
     if missing:
         answer["build_prefs"].update({name: cells.pref_reading(None) for name in missing})
         answer["errors"] = list(answer["errors"]) + ["build_prefs: the answer of the command prefs has no entry for %s" % ", ".join(missing)]
     answer.setdefault("launch", None)
+    answer["seconds"] = seconds
     return answer
 
 
@@ -435,6 +443,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     if build is not None:      # the record of the run says which pref of the build it was measured against, and whatever went wrong in reading it
         record["build_prefs"] = build["build_prefs"]
         record["build_prefs_launch"] = build.get("launch")      # the profile of that launch and its three differences from the measured one (``cells.PREFS_LAUNCH_DIFFERENCES``)
+        record["build_prefs_launch_seconds"] = build.get("seconds")      # how long it ran: recorded, never judged
         record["errors"] = list(record.get("errors") or []) + list(build["errors"])
     if probe is not None:      # and whether the wait for the listener to hear the probe ended by itself or by its guard
         record["udp_probe"] = probe

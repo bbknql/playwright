@@ -13,6 +13,7 @@ What is held:
 """
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import os
@@ -2134,3 +2135,38 @@ def test_the_session_that_reads_the_prefs_differs_from_the_measured_one_by_the_m
     assert probe["extra_args"] == list(cells.MARIONETTE_ARGS) and measured.get("extra_args") is None
     assert {k: v for k, v in probe["extra_prefs"].items() if k not in measured["extra_prefs"]} == {"marionette.port": 0} and {k: v for k, v in probe["extra_prefs"].items() if k in measured["extra_prefs"]} == measured["extra_prefs"]
     assert [d for d in getattr(cells, "PREFS_LAUNCH_DIFFERENCES", ()) if "marionette" in d.lower()] and len(cells.PREFS_LAUNCH_DIFFERENCES) == 3, "the record lists the argument, the variable and the pref"
+
+
+@pytest.mark.parametrize("profile_model, taken", [
+    pytest.param(None, "trusting_profile", id="no-model-is-the-profile-that-trusts-the-ca-of-the-lab"),
+    pytest.param("model-dir", "returning_profile", id="a-model-is-the-copy-of-the-model-of-a-browser-that-comes-back"),
+])
+def test_the_profile_of_ours_is_chosen_by_one_function_from_the_model_of_the_case(monkeypatch, profile_model, taken):
+    sentinels = {"trusting_profile": object(), "returning_profile": object()}
+    called: List[str] = []
+    for name, sentinel in sentinels.items():
+        monkeypatch.setattr(cells, name, lambda stack, case, name=name, sentinel=sentinel: called.append(name) or sentinel)
+    assert cells.launch_profile(None, parsed(profile_model=profile_model)) is sentinels[taken] and called == [taken], called
+
+
+class Stopped(Exception):
+    """Raised by the stand-in of ``ours_session`` once it has the profile it was given: nothing is launched."""
+
+
+@pytest.mark.parametrize("launch", ["open_ours", "read_ours_prefs"])
+def test_the_launch_of_the_run_and_the_launch_that_reads_the_prefs_both_take_their_profile_from_the_one_function(monkeypatch, launch):
+    sentinel = object()
+    given: List[Any] = []
+    monkeypatch.setattr(cells, "launch_profile", lambda stack, case: sentinel)
+
+    def session(case: Dict[str, Any], profile: Any, probe: bool = False) -> Any:
+        given.append(profile)
+        raise Stopped()
+
+    monkeypatch.setattr(cells, "ours_session", session)
+    with contextlib.ExitStack() as stack, pytest.raises(Stopped):
+        if launch == "open_ours":
+            cells.open_ours(stack, parsed(read_prefs=[IDLE_PREF]))
+        else:
+            cells.read_ours_prefs(parsed(read_prefs=[IDLE_PREF]))
+    assert given == [sentinel], "the profile that ours_session gets is the one launch_profile gave, not one chosen again in %s: %s" % (launch, given)

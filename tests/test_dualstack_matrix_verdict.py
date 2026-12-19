@@ -4014,6 +4014,7 @@ def test_a_slow_load_of_retail_through_the_same_proxy_blocks_the_verdict_from_ha
     result = judged_h3(ours_connecting(QUICK_MS, QUICK_MS, seconds), names_only_h3_through(meter_seconds, meter_ms))
     assert kinds_by_column(result) == {column: expected for column in BOTH_COLUMNS}, [d.signature for d in result.differences]
     assert all(d.unmeasured for d in result.differences if " ours=blocked: " in d.signature), "a blocked reading cannot be declared away"
+    assert all(d.signature.startswith("%s ours=blocked: retail through the same proxy read %d ms" % (d.column, meter_ms)) for d in result.differences if " ours=blocked: " in d.signature), [d.signature for d in result.differences]
 
 
 @pytest.mark.parametrize("seconds, meter_seconds", [(30, 10), (10, 30)])
@@ -4038,6 +4039,35 @@ def test_a_difference_of_the_time_of_a_page_cannot_be_declared_in_the_file_of_kn
     verdict = m.judge([m.CellResult(cell, [m.Difference(column, signature, unmeasured)])], [entry(cell, signature)], {}, [cell], engine=75, system="linux")
     assert [row["status"] for row in verdict.rows] == ["unmeasured" if unmeasured else "differs"], "the entry does not declare it: %s" % verdict.rows
     assert any("declares the time of a page" in red and "cannot be declared" in red for red in verdict.red), verdict.red
+
+
+@pytest.mark.parametrize("context, prefix", CONTEXTS)
+def test_the_column_that_check_connect_start_gives_to_a_difference_is_a_column_of_the_time_of_a_page(context, prefix):
+    """The columns of the time of a page are the ones ``check_connect_start`` names, built by the same function: a page that waited is a difference in the column ``is_time_column`` recognises."""
+    first, second = in_context(context, 30096)
+    result = judged_h3(ours_connecting(first, second), names_only_h3_through())
+    assert [d.column for d in result.differences] == ["connect.%sh3hint" % prefix] == [m.connect_start_column(prefix, "h3hint")], [d.signature for d in result.differences]
+    assert m.is_time_column(result.differences[0].column)
+
+
+def test_the_columns_of_the_time_of_a_page_are_the_two_that_the_cell_of_the_https_record_reads_and_no_other():
+    assert m.time_columns() == {"connect.h3hint", "connect.ctx:second-context/h3hint"}, sorted(m.time_columns())
+    assert all(m.is_time_column(column) for column in ("connect.h3hint", "connect.ctx:second-context/h3hint"))
+
+
+@pytest.mark.parametrize("column", ["connect.name", "connect.target", "connect.refused", "connect.absolute", "connect.error", "connect.allowed"])
+def test_a_column_of_the_connect_of_the_proxy_that_begins_with_connect_is_not_the_time_of_a_page(column):
+    """Only the columns of ``check_connect_start`` are the time of a page: the other checks of the CONNECT of the proxy begin with the same word and are differences that can be declared."""
+    assert not m.is_time_column(column)
+
+
+def test_the_file_of_known_differences_declares_no_time_of_a_page_and_keeps_the_entry_of_the_connect_target_of_the_preconnect():
+    """The entry ``connect.target ours=name expected=literal`` of the cell ``preconnect-http-proxy`` is a difference of the CONNECT of the proxy, not the time of a page: ``known_problems`` does not refuse it."""
+    raw = m.read_known()
+    problems = m.known_problems(raw, m.judged_ids(), raw, "present")
+    assert [p for p in problems if "the time of a page" in p] == [], problems
+    declared = [e for e in raw["differences"] if e["cell"] == "preconnect-http-proxy" and e["signature"] == "connect.target ours=name expected=literal"]
+    assert len(declared) == 1 and not m.is_time_column("connect.target")
 
 
 def without_pref(run_data: m.RunData) -> m.RunData:

@@ -348,3 +348,4 @@ def test_an_answer_of_the_command_that_reads_the_prefs_that_is_cut_or_missing_is
     answer = e2e.read_build_prefs(world, "ours-x", "ours", case, tmp_path / "case.json", tmp_path, "cli46")
     assert answer["build_prefs"][PREF]["value"] == cells.UNMEASURED, "no value of the browser was read: %s" % answer
     assert len(answer["errors"]) == 1 and reason in answer["errors"][0], answer["errors"]
+    assert isinstance(answer["seconds"], float), "the duration of the launch that reads the prefs is a measure the record carries, in each way the command ends: %s" % answer

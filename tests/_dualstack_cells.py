@@ -1565,7 +1565,7 @@ def read_ours_prefs(case: Dict[str, Any]) -> Dict[str, Any]:
     found: Dict[str, Dict[str, Any]] = {}
     with contextlib.ExitStack() as stack:
         with mock.patch.dict(os.environ, dict(cell_environment(case, "ours"), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1"), clear=True):
-            profile = returning_profile(stack, case) if case["profile_model"] is not None else trusting_profile(stack, case)
+            profile = launch_profile(stack, case)
             with ours_session(case, profile, probe=True):
                 marionette = webfont_probe._Marionette(webfont_probe.marionette_active_port(profile))
                 try:
@@ -1698,6 +1698,12 @@ def returning_profile(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Path
     return nimbus.copy_profile_model(Path(case["profile_model"]), profile)
 
 
+def launch_profile(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Optional[Path]:
+    """The profile directory of ours for ``case``, chosen in ONE place for the launch of the run (``open_ours``) and the launch that reads the prefs (``read_ours_prefs``): a case with a ``profile_model`` comes back
+    (``returning_profile``), any other gets the profile that trusts the CA of the lab (``trusting_profile``, None for a case with no ``ca_bundle``)."""
+    return returning_profile(stack, case) if case["profile_model"] is not None else trusting_profile(stack, case)
+
+
 def ours_session(case: Dict[str, Any], profile: Optional[Path], probe: bool = False) -> Any:
     """The wrapper in process for ``case``, as every cell of ours launches it (``profile`` None: no persistent profile). ``probe``: the launch of ``read_ours_prefs``, the same one with Marionette (``MARIONETTE_ARGS``, a free port)."""
     from invisible_playwright import InvisiblePlaywright
@@ -1712,7 +1718,7 @@ def ours_session(case: Dict[str, Any], profile: Optional[Path], probe: bool = Fa
 def open_ours(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     """The wrapper in process: ``InvisiblePlaywright``, a page of a new context with ``ignore_https_errors``, and a context for each road a case adds. With a ``ca_bundle`` the launch is persistent, on a profile that
     trusts the CA (``trusting_profile``): the root is the browser's, so its own requests trust it too; the pages stay in new contexts of the browser, as they are without a profile."""
-    profile = returning_profile(stack, case) if case["profile_model"] is not None else trusting_profile(stack, case)
+    profile = launch_profile(stack, case)
     session = ours_session(case, profile)
     browser = stack.enter_context(session)
     if profile is not None:

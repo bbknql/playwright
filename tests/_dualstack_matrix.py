@@ -1651,9 +1651,29 @@ def navigation_connect_start(record: Dict[str, Any], context: str, dest: str) ->
     return None if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 else float(value)
 
 
+def connect_start_column(prefix: str, dest: str) -> str:
+    """The name of the column of the time of the page ``dest``: ``connect.<dest>`` in the default context (``prefix`` empty), ``connect.ctx:<name>/<dest>`` in another (``prefix`` is ``ctx:<name>/``). The ONE place that builds it:
+    ``check_connect_start`` names its differences and ``judge_outcome`` its readings with it, and ``time_columns`` lists the names it can give."""
+    return "%s%s%s" % (CONNECT_START_COLUMN, prefix, dest)
+
+
+def connect_start_pages(cell: Cell, dests: Sequence[str]) -> List[Tuple[str, str, str]]:
+    """``(context, prefix, dest)`` of every page whose time ``check_connect_start`` reads in ``cell``, whose default context visits ``dests`` (``judge_outcome``): the default context first (prefix empty), then each context of the cell
+    (prefix ``ctx:<name>/``), never a destination of ``Cell.unreachable`` (the page is not loaded, it has no time)."""
+    return [(context, prefix, dest) for context, prefix, destinations in [(cells.DEFAULT_CONTEXT, "", dests)] + [(c.name, "ctx:%s/" % c.name, c.destinations) for c in cell.contexts]
+            for dest in destinations if dest not in cell.unreachable]
+
+
+@functools.lru_cache(maxsize=None)
+def time_columns() -> frozenset:
+    """The columns of the time of a page that a cell of the catalogue can produce: ``connect_start_column`` of each page of ``connect_start_pages`` of each cell that has the check ``CONNECT_START_CHECK``."""
+    return frozenset(connect_start_column(prefix, dest) for cell in cells_catalogue() if CONNECT_START_CHECK in cell.checks for _, prefix, dest in connect_start_pages(cell, reads_of(cell.workload)))
+
+
 def is_time_column(column: str) -> bool:
-    """Whether ``column`` is one of the columns of ``check_connect_start`` (``connect.<dest>``, ``connect.ctx:<name>/<dest>``): the time of a page. Not ``connect.name``, the CONNECT of the proxy."""
-    return column.startswith(CONNECT_START_COLUMN) and column != CONNECT_NAME_COLUMN
+    """Whether ``column`` is a column of the time of a page, one of ``time_columns`` (``connect.<dest>``, ``connect.ctx:<name>/<dest>`` of a cell with ``CONNECT_START_CHECK``). Not the other columns that begin with ``connect.``
+    (``connect.name``, ``connect.target``, ``connect.refused``, ``connect.absolute``, ``connect.error``, ``connect.allowed``): those are the CONNECT of the proxy, and a difference there can be declared."""
+    return column in time_columns()
 
 
 def check_connect_start(ours: Dict[str, Any], retail: Dict[str, Any], context: str, dest: str, prefix: str = "") -> Tuple[List[Difference], List[str]]:
@@ -1668,7 +1688,7 @@ def check_connect_start(ours: Dict[str, Any], retail: Dict[str, Any], context: s
     T or ``c`` not in the record of ours: unmeasured, red (``_unmeasured``); T' or the reading of retail not in the record of retail: a problem of the reference (the meter is broken). NONE of these differences can be declared in the file
     of known differences: it is a defect of the page, not a difference to wait for (``known_problems`` refuses the entry and ``judge`` does not take it, ``is_time_column``).
     The visit of ours that did not load has no ``c``, and says so by its own column (``load.<dest>``): nothing is said here. The same reading of retail (its first context) is the meter of every context of ours."""
-    column = "%s%s%s" % (CONNECT_START_COLUMN, prefix, dest)
+    column = connect_start_column(prefix, dest)
     own = build_pref_ms(ours, H3_IDLE_TIMEOUT_PREF)
     if not any(r.get("context") == context and r.get("dest") == dest and r.get("n") == 1 and r.get("outcome") == cells.OUTCOME_OK for r in ours.get("visits") or []):
         return [], []
@@ -2629,16 +2649,15 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
         elif check == DIRECT_UDP_CHECK:
             result.differences += check_direct_udp(ours.site_log, cell.net, ours.record.get("udp_probe"))
         elif check == CONNECT_START_CHECK:
-            for context, prefix, destinations in [(cells.DEFAULT_CONTEXT, "", dests)] + [(c.name, "ctx:%s/" % c.name, c.destinations) for c in cell.contexts]:
-                for dest in (d for d in destinations if d not in cell.unreachable):
-                    late, broken = check_connect_start(ours.record, outcome_run.record, context, dest, prefix)
-                    result.differences += late
-                    result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
-                    reading = navigation_connect_start(ours.record, context, dest)
-                    result.readings_ours["%s%s%s" % (CONNECT_START_COLUMN, prefix, dest)] = cells.UNMEASURED if reading is None else "%.0f ms" % reading
-                    if not prefix:
-                        meter = navigation_connect_start(outcome_run.record, context, dest)
-                        result.readings_retail["%s%s" % (CONNECT_START_COLUMN, dest)] = cells.UNMEASURED if meter is None else "%.0f ms" % meter
+            for context, prefix, dest in connect_start_pages(cell, dests):
+                late, broken = check_connect_start(ours.record, outcome_run.record, context, dest, prefix)
+                result.differences += late
+                result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
+                reading = navigation_connect_start(ours.record, context, dest)
+                result.readings_ours[connect_start_column(prefix, dest)] = cells.UNMEASURED if reading is None else "%.0f ms" % reading
+                if not prefix:
+                    meter = navigation_connect_start(outcome_run.record, context, dest)
+                    result.readings_retail[connect_start_column(prefix, dest)] = cells.UNMEASURED if meter is None else "%.0f ms" % meter
     return result
 
 
