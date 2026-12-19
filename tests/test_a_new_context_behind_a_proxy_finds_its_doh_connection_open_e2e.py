@@ -17,7 +17,8 @@ The cases, each for an HTTP, an HTTPS and a SOCKS5 proxy of the lab (``_proxy_la
   (the context is given them); a page is made in it and the cell waits for a DoH tunnel on P2; then the page navigates. Measured on P2, the proxy that carries the road of the context.
 * ``test_a_context_under_the_launch_proxy_finds_its_doh_connection_open``: ours is launched behind P1; a context is made with no proxy of its own, so its road is the launch proxy; the cell waits for a DoH tunnel
   on P1 recorded since the context was made; then the page navigates. Measured on P1, counting the tunnels that came after the context was made.
-* ``test_a_context_made_without_a_page_opens_no_doh_tunnel``: the negative edge of the first two. Ours is launched behind P1; a context A with no proxy of its own is made and NO page is made in it; then, as the event that
+* ``test_a_context_made_without_a_page_opens_no_doh_tunnel``: the negative edge of the first two. Ours is launched behind P1 and the observation begins at the first question of the launch to the FakeDoh (the launch does a
+  lookup of its own through P1 and keeps that DoH connection open, so the tunnels of the launch are on P1 by then and are not the context's); a context A with no proxy of its own is made and NO page is made in it; then, as the event that
   closes the observation, a context B with a proxy P2 of its own gets a page, the cell waits for a DoH tunnel on P2 and B navigates until ``load``. No DoH tunnel was recorded on P1 since A was made: the road of A is born
   when its first page is, never when the context is, and B (whose proxy is set after A was made) finishes loading after anything A could have started. The verdict of B is not asserted here (the second case does); it is in the message.
 * ``test_a_direct_context_opens_no_doh_connection``: ours launched with NO proxy, the URI of the DoH provider pointing at the FakeDoh and the mode of the resolver left as the core derives it for a launch without a proxy
@@ -267,9 +268,13 @@ def test_a_context_under_the_launch_proxy_finds_its_doh_connection_open(kind, la
 def test_a_context_made_without_a_page_opens_no_doh_tunnel(kind, lab, echoes, trust_model, tmp_path, monkeypatch, request):
     """Ours behind P1, a context A made with no proxy of its own and no page: the launch proxy P1 records no DoH tunnel since A was made. The event that closes the observation is the ``load`` of a page of a context B made
     afterwards with a proxy P2 of its own (the same kind, with the login it is given): a warm-up of A, if the engine started one when A is made, starts before the proxy of B is set, and the load of B ends after it."""
+    questions_before_launch = len(lab.doh.queries)
     with _firefox_log(monkeypatch, request, tmp_path), _ours_browser(lab, kind, trust_model, tmp_path, echoes) as (root, launch_proxy, proxies):
         context_proxy = _start_proxy(lab, kind, kind + "-context", dsp.UDP_NONE, True, echoes)
         proxies.append(context_proxy)
+        # The start of the observation is an event too: the launch does a lookup of its own through P1 and keeps its DoH connection open, and its tunnel is not the context's. The FakeDoh got the first question of the launch
+        # once that connection is open and its tunnel recorded on P1. No page is made to wait (a page warms); the deadline is ``GUARD_S`` as for the tunnel of the cases above, and when it passes the cell goes on and says so.
+        launch_asked = wait_until(lambda: len(lab.doh.queries) > questions_before_launch, GUARD_S, lambda: time.sleep(0.05))
         since_a = time.perf_counter()
         root.new_context(ignore_https_errors=True)         # the context A: no proxy of its own and no page
         since_b = time.perf_counter()
@@ -288,9 +293,10 @@ def test_a_context_made_without_a_page_opens_no_doh_tunnel(kind, lab, echoes, tr
         on_context_proxy = [r for r in _doh_records(lab, context_proxy) if r["at"] >= since_b]
         before_b = [r for r in on_context_proxy if r["at"] < t_nav]
         outcome_of_b = _outcome(before_b, [r for r in on_context_proxy if r["at"] >= t_nav])
-        assert not on_launch_proxy, ("ours, a context made with no proxy of its own and no page: %d DoH tunnel(s) on the launch %s proxy P1 since the context was made, before the load of the page of context B (no DoH tunnel is expected: "
+        before_a = [r for r in _doh_records(lab, launch_proxy) if r["at"] < since_a]
+        assert not on_launch_proxy, ("ours, a context made with no proxy of its own and no page (the question of the launch to the FakeDoh was %s; the FakeDoh got %d question(s) since before the launch; P1 recorded before the context: %s): %d DoH tunnel(s) on the launch %s proxy P1 since the context was made, before the load of the page of context B (no DoH tunnel is expected: "
                                     "the road of a context is born with its first page); P1 records: %s; P2 (the proxy of context B, outcome %s, not asserted here) records: %s"
-                                    % (len(on_launch_proxy), kind, _records_text(on_launch_proxy, t_nav), outcome_of_b, _records_text(on_context_proxy, t_nav)))
+                                    % ("seen" if launch_asked else "NOT seen within the guard", len(lab.doh.queries) - questions_before_launch, _records_text(before_a, t_nav), len(on_launch_proxy), kind, _records_text(on_launch_proxy, t_nav), outcome_of_b, _records_text(on_context_proxy, t_nav)))
 
 
 def test_a_direct_context_opens_no_doh_connection(lab, trust_model, tmp_path, monkeypatch, request):
