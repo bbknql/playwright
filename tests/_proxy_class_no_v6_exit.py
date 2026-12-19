@@ -1,0 +1,71 @@
+"""The double of the class ``exit-without-ipv6-family``: a proxy whose exit has no IPv6.
+
+An IPv6 address (a literal the client writes) fails, and so does a name that has only IPv6 addresses (an AAAA and no A): the proxy answers the failure of a missing family, and it answers AFTER a time, not at once. A
+name that has an IPv4 address is served and arrives in IPv4. The failure is the same every time (the real entries failed 6 of 6 for the name and 2 of 2 for the address): the double has no "sometimes".
+
+The class is a road whose exit policy is ``v4``: the plain proxy of that policy already fails both at once (SOCKS5 reply 4 or 3, HTTP 502); this double changes what the entries show, the code and the time of the
+answer, and nothing else (``decide_connect``). Ingresses seen in the catalogue: ``socks5`` and ``http``. The ``https`` ingress of the catalogue answers with another status (522), which is the class
+``http-522-after-three-seconds-to-connect-by-name``.
+
+A cell is judged on the outcome against retail run through the same double (``_proxy_classes``). Retail sends an IPv6-only name to the proxy and the product measures the exit with both an IPv6 address and an
+IPv6-only name, so the two cells of the dual name load the page where the exit has IPv4, after the failures; the two others visit the IPv6 literal and the IPv6-only name of the lab, which retail through
+this double does not load (``Cell.unreachable``).
+"""
+from __future__ import annotations
+
+from typing import List, Optional
+
+import _dualstack_proxies as proxies
+
+CLASS_ID = "exit-without-ipv6-family"
+
+# The answer of the proxy for an IPv6-only name, by ingress: (the code, the wait in milliseconds before it). Each wait is the MEDIAN of the field of the entry seen on that ingress, the rule of every module of the
+# classes, and the code is the reply the entry gave.
+#   socks5: classes/exit-without-ipv6-family.json, response.refuses_ipv6_only_name[ingress_form=socks5]: reply "REP=4 host unreachable", ms.median 1156
+#   http:   classes/exit-without-ipv6-family.json, response.refuses_ipv6_only_name[ingress_form=http, reply "HTTP/1.1 400 Bad Request"]: ms.median 335
+# The other status the entries gave on the http ingress (522, ms.median 1133) is the class ``http-522-after-three-seconds-to-connect-by-name``. The longest attempt that the core's probe saw
+# (``response.today.failures.socks5_reply_4.ms.max`` 3078) is the probe's own time, with its connection and its handshake, and it is not the wait of the proxy.
+NAME_REPLY = {proxies.SOCKS5: (4, 1156), proxies.HTTP: (400, 335)}
+
+# The answer of the proxy for an IPv6 address, by ingress, with the same meaning (a median that is not a whole number of milliseconds is rounded up to one: ``ConnectDecision.delay_ms`` is an integer):
+#   socks5: classes/exit-without-ipv6-family.json, response.refuses_ipv6_address_where_informative[ingress_form=socks5]: reply "REP=4 host unreachable", ms.median 437.5 (n=2), so 438
+#   http:   classes/exit-without-ipv6-family.json, response.refuses_ipv6_address_where_informative[ingress_form=http]: reply "HTTP/1.1 400 Bad Request", ms.median 358.5 (n=2), so 359
+ADDRESS_REPLY = {proxies.SOCKS5: (4, 438), proxies.HTTP: (400, 359)}
+
+
+class NoV6ExitProxy(proxies.Proxy):
+    """A proxy whose exit has no IPv6 family: it refuses a CONNECT to an IPv6 address and to a name that has no IPv4 address, with the code and after the wait of the entries of the class; the rest is the plain proxy."""
+
+    def decide_connect(self, host: str, port: int, family: Optional[int], order: int) -> proxies.ConnectDecision:
+        kind = self.config.kind
+        if kind not in NAME_REPLY:
+            raise ValueError("the class %s has no measure for the ingress %s: the catalogue has socks5 and http" % (CLASS_ID, kind))
+        if family == 6:
+            code, after_ms = ADDRESS_REPLY[kind]
+            return proxies.reply_after(code, after_ms)
+        if family is None:
+            try:
+                found = self._resolve_name(host)
+            except (OSError, ValueError):
+                return super().decide_connect(host, port, family, order)      # a name that does not resolve fails as it does without a class
+            if not any(f == 4 and self._inside(address) for f, address in found):
+                code, after_ms = NAME_REPLY[kind]
+                return proxies.reply_after(code, after_ms)
+        return super().decide_connect(host, port, family, order)
+
+
+PROXY = NoV6ExitProxy
+
+
+def cells() -> List["Cell"]:      # noqa: F821
+    """Four cells: the dual name behind the double (the product measures the exit through the failures and the page loads in IPv4) and the IPv6 literal with the IPv6-only name (ours must fail where retail fails), each
+    behind a SOCKS5 and an HTTP ingress, whose answers are read by two paths of the product."""
+    import _dualstack_matrix as m
+    from _proxy_classes import class_cell
+    failing = ("lit6", "v6only")
+    out = []
+    for ingress, kind in (("socks5", proxies.SOCKS5), ("http", proxies.HTTP)):
+        r = m.road(kind, proxies.V4, klass=CLASS_ID)
+        out.append(class_cell("no-v6-exit-%s" % ingress, r, "dual-only"))
+        out.append(class_cell("no-v6-exit-%s-v6-destinations" % ingress, r, "h2-authority", unreachable=failing))
+    return out

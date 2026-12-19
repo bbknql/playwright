@@ -1,0 +1,89 @@
+"""The double of the class ``socks-reply-4-after-three-seconds-to-connect-by-name``: a SOCKS5 proxy that answers the CONNECT of SOME names with reply 4 (host unreachable) about three seconds after it got it, while it
+tunnels the page itself and every other name at once.
+
+What the class is (``classes/socks-reply-4-after-three-seconds-to-connect-by-name.json`` of the catalogue): the entry tunnels the page, and answers 4 after 3024-3050 ms for the resources of the page and for hosts of
+Firefox's own. Retail loads the page (200) although those CONNECTs fail; the cells below judge ours against retail through THE SAME double (``Cell.ref_outcome``), and say nothing of seconds.
+
+Which names. The rule is fixed, by name, never random (how it stands for the "sometimes" of the real proxy is ``ClassEntry.sometimes`` of ``_proxy_classes``, the one place): the names that get reply 4 are the ones a browser of the lab really asks through the proxy, so the rule touches the path of the product:
+
+* the two hosts of Mozilla that the lab answers (``_dualstack_mozilla.hosts()``: the server of Remote Settings and the host of the chain that signs its collections): the real class lists the host of that chain among
+  the names that fail. They are Firefox's own hosts, the browser asks them in every run, and the page does not need them;
+* the first name of each family that the core asks by name at its start to learn the exit (``invisible_core._geo._NAME_ECHOES``, the questions ``v4`` and ``v6``, the first name of each, read from the installed core as
+  the lab reads it, ``_dualstack_services.echo_hosts``, and never typed here): on a road that takes names only the core has no literal to ask, so its first question fails late and it goes on to the next name of the list.
+
+The name of the page (``dual.test``) is never among them: a proxy that failed it would fail retail too, and the cell would prove nothing (``judge_outcome``: a problem of the reference). Nothing here sleeps: the wait is
+the ``delay_ms`` of the decision, carried out by the proxy in the thread of the connection and ended when the proxy closes.
+"""
+from __future__ import annotations
+
+import functools
+from typing import List, Tuple
+from urllib.parse import urlsplit
+
+import _dualstack_proxies as proxies
+
+KLASS = "socks-reply-4-after-three-seconds-to-connect-by-name"
+
+#: The SOCKS5 reply of the class: 4, host unreachable.      # classes/<id>.json, double.parameters.reply (response.refuses.reply)
+REPLY_CODE = 4
+#: How long the proxy waits before it answers 4.            # classes/<id>.json, double.parameters.after_ms.median (response.refuses.after_ms.median)
+REPLY_AFTER_MS = 3029
+
+#: The questions of the core by name whose first name fails: the families of its exit (``invisible_core._geo._NAME_ECHOES`` has the keys ``v4`` and ``v6``).
+CORE_START_QUESTIONS = ("v4", "v6")
+
+
+@functools.lru_cache(maxsize=1)
+def _mozilla_hosts() -> Tuple[str, ...]:
+    """The names of the Mozilla of the lab, read where the lab keeps them (the module is loaded the first time a CONNECT is decided, not when the double is imported)."""
+    import _dualstack_mozilla as mozilla
+    return tuple(name.lower() for name in mozilla.hosts())
+
+
+@functools.lru_cache(maxsize=1)
+def _core_start_names() -> Tuple[str, ...]:
+    """The first name the core asks by name for each of ``CORE_START_QUESTIONS``, read from the table of the installed core (``_NAME_ECHOES``, the one ``_dualstack_services.echo_hosts`` reads through its
+    ``_core_module``) the first time a CONNECT is decided. It reads the core as the lab does and takes no more of the lab (``_dualstack_services`` is a heavy import for the process of the doubles). A core with no
+    such table, or a question with no name, is an error that says so: the double never falls back to a name typed here."""
+    import invisible_core._geo as geo
+    echoes = getattr(geo, "_NAME_ECHOES", None)
+    if not isinstance(echoes, dict):
+        raise ValueError("the installed core has no _NAME_ECHOES (invisible_core._geo): the double of %s cannot tell which name the core asks first" % KLASS)
+    names = []
+    for question in CORE_START_QUESTIONS:
+        if not echoes.get(question):
+            raise ValueError("_NAME_ECHOES of the installed core has no name for the question %r: the double of %s has no first name to fail" % (question, KLASS))
+        names.append((urlsplit(echoes[question][0]).hostname or "").lower())
+    return tuple(names)
+
+
+def fails_by_name(host: str) -> bool:
+    """Whether ``host`` is one of the names the double answers with reply 4: the hosts of Mozilla of the lab and the first echo names of the core. The page's own name is not."""
+    name = host.strip().lower().rstrip(".")
+    return name in _mozilla_hosts() or name in _core_start_names()
+
+
+class Reply4Late(proxies.Proxy):
+    """A SOCKS5 proxy that answers a CONNECT by name to the names of ``fails_by_name`` with reply 4 after ``REPLY_AFTER_MS``, and serves every other CONNECT at once."""
+
+    def decide_connect(self, host: str, port: int, family, order: int) -> "proxies.ConnectDecision":
+        if self.config.kind == proxies.SOCKS5 and family is None and fails_by_name(host):
+            return proxies.reply_after(REPLY_CODE, REPLY_AFTER_MS)
+        return super().decide_connect(host, port, family, order)
+
+
+PROXY = Reply4Late
+
+
+def cells() -> List["object"]:
+    """Two cells, one workload (the dual name of the page, ``dual-only``), two roads of the class:
+
+    * ``socks5-reply4-late-by-name``: a SOCKS5 proxy that takes names and addresses. The page and its addresses are tunnelled; the Mozilla hosts of the lab fail late. Ours must load the page where retail loads it.
+    * ``socks5-reply4-late-by-name-names-only``: the same proxy that takes names only, so the core asks the exit by name at its start and its first name fails late. Ours must load the page, and its question of the exit must
+      be answered through the proxy (``exit-asked``), as retail loads the page through the same proxy."""
+    import _dualstack_matrix as m
+    from _proxy_classes import class_cell
+    plain = m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_NONE, klass=KLASS)
+    names_only = m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_NONE, names_only=True, klass=KLASS)
+    return [class_cell("socks5-reply4-late-by-name", plain, "dual-only"),
+            class_cell("socks5-reply4-late-by-name-names-only", names_only, "dual-only")]

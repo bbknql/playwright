@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import functools
+import importlib
 import ipaddress
 import json
 import os
@@ -654,11 +655,42 @@ PROXY_DIAGNOSES: Tuple[ProxyDiagnosis, ...] = (ProxyDiagnosis("d-h2-authority-of
 DIAGNOSTICS: Tuple[Reference, ...] = (Reference("cli46", "hint", prefs=(("network.dns.disableIPv6", True),) + HE_PREFS),)
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------------------- THE EXPLICIT POINT OF THE EXTENSIONS
+# Two lists, in this one place, are the only door by which a module that is not this one adds to the matrix. Another module (of another coordinator) adds its rows to these two lists after the merge, one line each,
+# and touches no other line of this file. NOTHING IS FOUND BY THE NAME OF A FILE: no glob, no listing of the folder, no scan of a prefix; a module that is not named here is not in the matrix, and a module that is named
+# here and does not exist is an error that names it.
+
+#: The modules whose ``cells()`` enter the catalogue (``cells_catalogue``), in this order, after the built-in cells. A module that is registered in ``_proxy_classes.CLASSES`` and is not pending must be named here, and a
+#: ``_proxy_class_<slug>`` named here must be registered and not pending (``tests/test_proxy_classes.py``); for such a module the checks of the registry still apply to its cells (``_proxy_classes.check_cells``). The
+#: modules of the classes of proxies, in the order of the registry.
+CELL_MODULES: Tuple[str, ...] = (
+    "_proxy_class_connect_5s",
+    "_proxy_class_exit_rotates",
+    "_proxy_class_no_v6_exit",
+    "_proxy_class_522_late",
+    "_proxy_class_reply4_late",
+    "_proxy_class_unanswered",
+)
+
+#: The verifications ``judge_outcome`` runs, in this order, on every cell that has ``Cell.ref_outcome``: rows ``(module, function)``, each resolved by ``importlib`` when the cell is judged (a row that does not resolve is
+#: an error that names it: ``outcome_verifications``) and each called as ``function(cell, ours, outcome_run, ports, result) -> None``: ``ours`` and ``outcome_run`` are the ``RunData`` of ours and of the retail run through the
+#: same proxy (never None), ``result`` is the ``CellResult`` being judged, on which the verification appends its ``differences`` and ``reference_problems`` (``judge_outcome`` has already put the readings of the two runs in
+#: ``result.readings_ours`` and ``result.readings_retail``). The two rows of this module: what every destination of the workload did (``verify_outcome_loads``) and the checks of the cell (``verify_outcome_checks``).
+OUTCOME_VERIFICATIONS: Tuple[Tuple[str, str], ...] = (
+    ("_dualstack_matrix", "verify_outcome_loads"),
+    ("_dualstack_matrix", "verify_outcome_checks"),
+)
+
+
 def cells_catalogue() -> Tuple[Cell, ...]:
-    """The cells of the matrix: the direct ones, those behind each kind of proxy, the extra ones, those of the proxy that takes names only, and those of the classes of the catalogue of proxies (``_proxy_classes.class_cells``:
-    each class that has a double brings its own cells, judged on the outcome against retail through the same double). A class whose module is missing is an error here, never a cell less."""
+    """The cells of the matrix: the direct ones, those behind each kind of proxy, the extra ones, those of the proxy that takes names only, and those of each module of ``CELL_MODULES`` (the classes of the catalogue of
+    proxies: each class that has a double brings its own cells, judged on the outcome against retail through the same double). A module that is named and missing is an error here, never a cell less; the cells of a module that
+    the registry of the classes holds are checked by it (``_proxy_classes.check_cells``)."""
     import _proxy_classes      # the registry imports this module only inside its functions: no cycle
-    return tuple(_direct_cells() + _proxy_cells() + _extra_cells() + _names_only_cells() + _proxy_classes.class_cells())
+    found: List[Cell] = []
+    for name in CELL_MODULES:
+        found += _proxy_classes.check_cells(name, list(_proxy_classes.load_module(name).cells()))
+    return tuple(_direct_cells() + _proxy_cells() + _extra_cells() + _names_only_cells() + found)
 
 
 def judged_ids() -> List[str]:
@@ -2417,21 +2449,47 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     return result
 
 
+def outcome_verifications() -> List[Tuple[Tuple[str, str], Callable[..., None]]]:
+    """The rows of ``OUTCOME_VERIFICATIONS`` with their function, in order. A row that does not resolve (the module is not there, or has no such name, or the name is not callable) is an error that names the row, never a
+    verification less; an error inside a module that is there is its own error."""
+    resolved: List[Tuple[Tuple[str, str], Callable[..., None]]] = []
+    for row in OUTCOME_VERIFICATIONS:
+        module_name, function_name = row
+        try:
+            function = getattr(importlib.import_module(module_name), function_name, None)
+        except ModuleNotFoundError as failure:
+            if failure.name != module_name:
+                raise
+            function = None
+        if not callable(function):
+            raise ValueError("the row %r of OUTCOME_VERIFICATIONS (tests/_dualstack_matrix.py) does not resolve: the module %s has no function %s" % (row, module_name, function_name))
+        resolved.append((row, function))
+    return resolved
+
+
 def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], ports: Ports, result: CellResult) -> CellResult:
-    """The outcome of a cell that has ``Cell.ref_outcome``, after its launch succeeded: for each destination of its workload, the retail run through the same proxy must have loaded it (``tcp.<dest>`` is ``ok``:
-    a proxy of the lab that refuses what retail sends proves nothing, a problem of the reference) and ours must have loaded it too (a difference ``load.<dest>`` when it did not, whatever the reason), then the checks of the
-    cell (``OUTCOME_CHECKS``) on the records of ours. A destination of ``Cell.unreachable`` is the other way: retail through the proxy must not have loaded it (one that did is a problem of the reference: the proxy of the lab
-    tunnelled an address, so it does not take names only and the cell proves nothing), and ours loading it is the difference (``load.<dest> ours=ok expected=not loaded``). What the page was loaded over (family, protocol, HTTP/3, WebRTC) is not read here: ``tcp.<dest>`` of both runs is shown in the readings. A retail run that
-    was not made is already a problem of the reference (``judge_cell``), and nothing more is said. ``judge_cell`` goes on to compare the readings with the home line (``ref_family``, ``ref_udp``) only when this found
-    no difference and no problem of the reference: the outcome is the verdict, and the readings say nothing of a cell that is red here."""
+    """The outcome of a cell that has ``Cell.ref_outcome``, after its launch succeeded: the readings of the two runs (``tcp.<dest>`` of each destination of the workload) are put in ``result``, and then every row of
+    ``OUTCOME_VERIFICATIONS`` is called, in order, on the cell (``function(cell, ours, outcome_run, ports, result)``). The two rows of this module are ``verify_outcome_loads`` (for each destination of its workload, the
+    retail run through the same proxy must have loaded it (``tcp.<dest>`` is ``ok``: a proxy of the lab that refuses what retail sends proves nothing, a problem of the reference) and ours must have loaded it too (a
+    difference ``load.<dest>`` when it did not, whatever the reason); a destination of ``Cell.unreachable`` is the other way: retail through the proxy must not have loaded it (one that did is a problem of the reference:
+    the proxy of the lab tunnelled an address, so it does not take names only and the cell proves nothing), and ours loading it is the difference (``load.<dest> ours=ok expected=not loaded``)) and
+    ``verify_outcome_checks`` (the checks of the cell, ``OUTCOME_CHECKS``, on the records of ours). What the page was loaded over (family, protocol, HTTP/3, WebRTC) is not read here: ``tcp.<dest>`` of both runs is shown
+    in the readings. A retail run that was not made is already a problem of the reference (``judge_cell``), and nothing more is said. ``judge_cell`` goes on to compare the readings with the home line (``ref_family``,
+    ``ref_udp``) only when this found no difference and no problem of the reference: the outcome is the verdict, and the readings say nothing of a cell that is red here."""
     if outcome_run is None:
         return result
     dests = reads_of(cell.workload)
-    mine = readings(ours.record, dests=dests, kinds=("tcp",), webrtc=False)
-    theirs = readings(outcome_run.record, dests=dests, kinds=("tcp",), webrtc=False)
-    result.readings_ours = dict(mine)
-    result.readings_retail = dict(theirs)
-    for dest in dests:
+    result.readings_ours = dict(readings(ours.record, dests=dests, kinds=("tcp",), webrtc=False))
+    result.readings_retail = dict(readings(outcome_run.record, dests=dests, kinds=("tcp",), webrtc=False))
+    for _row, verification in outcome_verifications():
+        verification(cell, ours, outcome_run, ports, result)
+    return result
+
+
+def verify_outcome_loads(cell: Cell, ours: RunData, outcome_run: RunData, ports: Ports, result: CellResult) -> None:
+    """The first row of ``OUTCOME_VERIFICATIONS``: what each destination of the workload did in the two runs, from the readings ``judge_outcome`` put in ``result`` (``tcp.<dest>``): see ``judge_outcome``."""
+    mine, theirs = result.readings_ours, result.readings_retail
+    for dest in reads_of(cell.workload):
         column = "tcp." + dest
         if dest in cell.unreachable:
             if theirs[column].split("/")[0] == "ok":
@@ -2444,11 +2502,14 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
                                              % (cell.ref_outcome.id, dest, column, theirs[column]))
         elif mine[column].split("/")[0] != "ok":
             result.differences.append(Difference("load." + dest, "load.%s ours=%s retail=ok" % (dest, mine[column])))
+
+
+def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports: Ports, result: CellResult) -> None:
+    """The second row of ``OUTCOME_VERIFICATIONS``: the checks of the cell (``OUTCOME_CHECKS``) on the records of ours: ``exit-asked`` reads that the core asked its exit through the proxy."""
     for check in cell.checks:
         if check == "exit-asked":
             found = check_exit_asked(ours.proxy_log, ours.echo_log)
             result.differences += [found] if found is not None else []
-    return result
 
 
 def socks_proxy_resolves_names(ref: Reference) -> bool:
