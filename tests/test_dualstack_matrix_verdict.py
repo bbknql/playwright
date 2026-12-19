@@ -3734,7 +3734,7 @@ def test_a_cell_judged_on_the_outcome_refuses_what_is_not_the_outcome_of_retail_
     ref = m.Reference("clipx", "dual-only", road=road)
     home = m.Reference("cli4", "dual-only")
     good = dict(road=road, workload="dual-only", ref_family=home, ref_outcome=ref, checks=("exit-asked",))
-    assert m.Cell("x", "g", "clipx", **good).references == (home, ref) and m.OUTCOME_CHECKS == ("exit-asked", "declaration", "atyp", "doh", "doh-home", "connect-name", "direct-udp", "connect-start", "direct-after-refusal", "absolute-form")
+    assert m.Cell("x", "g", "clipx", **good).references == (home, ref) and m.OUTCOME_CHECKS == ("exit-asked", "declaration", "atyp", "doh", "doh-home", "connect-name", "direct-udp", "connect-start", "direct-after-refusal", "absolute-form", "name-address")
     assert m.Cell("x", "g", "clipx", **dict(good, ref_udp=m.Reference("cli46u", "dual-only"))).references == (home, m.Reference("cli46u", "dual-only"), ref)
     assert m.Cell("x", "g", "clipx", **dict(good, workload="dual-lit4", unreachable=("lit4",))).unreachable == ("lit4",)
     refused = {"no road": dict(good, road=None), "does not go through the road of the cell": dict(good, ref_outcome=m.Reference("clipx", "dual-only", road=other)),
@@ -4368,9 +4368,9 @@ def by_name_context_cell() -> m.Cell:
     return found[0]
 
 
-def proxy_row(road: m.Road, target: str, port: int, outcome: str = "ok") -> Dict[str, Any]:
-    """What the double of ``road`` records for a CONNECT to ``target`` (a name) at ``port``."""
-    return {"proxy": road.name, "type": road.kind, "command": "CONNECT", "target_kind": "name", "target": target, "port": port, "outcome": outcome}
+def proxy_row(road: m.Road, target: str, port: int, outcome: str = "ok", dialled: int = 0) -> Dict[str, Any]:
+    """What the double of ``road`` records for a CONNECT to ``target`` (a name) at ``port``, that came by the connection to the address ``dialled`` (an index in ``lab.GATEWAY_ADDRESSES``) of the name of its gateway: a proxy that listens at the addresses of a name records it."""
+    return {"proxy": road.name, "type": road.kind, "command": "CONNECT", "target_kind": "name", "target": target, "port": port, "outcome": outcome, "dialled": lab.GATEWAY_ADDRESSES[dialled]}
 
 
 def context_ours(cell: m.Cell, second: Optional[Dict[str, Any]] = None, launch_rows: Optional[List[Dict[str, Any]]] = None, context_rows: Optional[List[Dict[str, Any]]] = None) -> m.RunData:
@@ -4441,8 +4441,11 @@ def test_the_double_of_the_context_that_never_saw_the_page_in_the_retail_run_is_
     for rows in ([], [other_road], [proxy_row(cell.contexts[0].road, PAGE_NAME, SITE_PORT, "connect_failed")], [proxy_row(cell.contexts[0].road, "echo.test", services.HTTPS_PORT)]):
         result = judged_context(cell, context_ours(cell), through_the_context(cell, rows=rows))
         assert result.differences == [], rows
-        assert len(result.reference_problems) == 1 and result.reference_problems[0].startswith("lab error: the rule of the class proxy-given-by-name did not fire in the retail run through the road of the second-context"), (rows, result.reference_problems)
-        assert cell.contexts[0].road.name in result.reference_problems[0] and cell.id in result.reference_problems[0] and "no CONNECT served" in result.reference_problems[0]
+        lab_errors = [p for p in result.reference_problems if p.startswith("lab error:")]
+        assert len(lab_errors) == 1 and lab_errors[0].startswith("lab error: the rule of the class proxy-given-by-name did not fire in the retail run through the road of the second-context"), (rows, result.reference_problems)
+        assert cell.contexts[0].road.name in lab_errors[0] and cell.id in lab_errors[0] and "no CONNECT served" in lab_errors[0]
+        silent = not any(r.get("proxy") == cell.contexts[0].road.name for r in rows)      # a double that recorded nothing on its road has no address of the name either: the one other problem
+        assert len(result.reference_problems) == 1 + silent and (not silent or "no connection at an address of the name" in next(p for p in result.reference_problems if p not in lab_errors)), result.reference_problems
 
 
 def test_a_class_that_has_no_rule_for_the_road_of_the_context_is_an_error_of_the_lab_that_names_it(monkeypatch):
@@ -4465,3 +4468,44 @@ def test_judge_cell_hands_the_retail_run_of_the_second_context_to_the_outcome_an
     assert green.differences == [] and green.reference_problems == [], ([d.signature for d in green.differences], green.reference_problems)
     red = m.judge_cell(cell, context_ours(cell, context_rows=[proxy_row(cell.contexts[0].road, PAGE_NAME, SITE_PORT)]), {**refs, cell.ref_context_outcome.id: context}, fake_ports(), lambda a: None)
     assert [d.column for d in red.differences] == ["exit.asked.ctx:second-context"], "the column of the context is judged through judge_cell"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the addresses of the name each browser connected at (the cells of the proxy given by name)
+
+def second_context_rows(cell: m.Cell, dialled: int) -> List[Dict[str, Any]]:
+    """The records of the proxy of the second context for its exit question and its page, each by the connection to the address ``dialled`` of the name."""
+    road = cell.contexts[0].road
+    return [proxy_row(road, "echo.test", services.HTTPS_PORT, dialled=dialled), proxy_row(road, PAGE_NAME, SITE_PORT, dialled=dialled)]
+
+
+def test_the_addresses_of_the_name_that_each_browser_connected_at_are_read_on_the_road_of_the_launch_and_on_the_road_of_the_second_context_each_in_columns_of_its_own():
+    cell = by_name_context_cell()
+    green = judged_context(cell, context_ours(cell), through_the_context(cell))
+    assert green.differences == [] and green.reference_problems == []
+    assert green.readings_ours["name.address"] == green.readings_retail["name.address"] == "0" and green.readings_ours["name.addresses"] == green.readings_retail["name.addresses"] == "1"
+    assert green.readings_ours["name.address.ctx:second-context"] == green.readings_retail["name.address.ctx:second-context"] == "0"
+    launch = judged_context(cell, context_ours(cell, launch_rows=[proxy_row(cell.road, "echo.test", services.HTTPS_PORT, dialled=0), proxy_row(cell.road, PAGE_NAME, SITE_PORT, dialled=3)]), through_the_context(cell))
+    assert [d.signature for d in launch.differences] == ["name.address ours=0,3 retail=0", "name.addresses ours=2 retail=1"] and launch.reference_problems == []
+    context = judged_context(cell, context_ours(cell, context_rows=second_context_rows(cell, 2)), through_the_context(cell))
+    assert [d.signature for d in context.differences] == ["name.address.ctx:second-context ours=2 retail=0"] and context.reference_problems == []
+
+
+def test_a_proxy_of_the_context_that_retail_reached_at_no_address_of_the_name_is_a_problem_of_the_reference_and_ours_at_none_is_not_measured():
+    cell = by_name_context_cell()
+    road = cell.contexts[0].road
+    without_address = [{k: v for k, v in proxy_row(road, PAGE_NAME, SITE_PORT).items() if k != "dialled"}]
+    retail_blind = judged_context(cell, context_ours(cell), through_the_context(cell, rows=without_address))
+    assert retail_blind.differences == [] and len(retail_blind.reference_problems) == 1 and "no connection at an address of the name" in retail_blind.reference_problems[0] and road.name in retail_blind.reference_problems[0]
+    ours_blind = judged_context(cell, context_ours(cell, context_rows=[{k: v for k, v in row.items() if k != "dialled"} for row in second_context_rows(cell, 0)]), through_the_context(cell))
+    assert [(d.column, d.unmeasured) for d in ours_blind.differences] == [("name.address.ctx:second-context", True), ("name.addresses.ctx:second-context", True)] and ours_blind.reference_problems == []
+
+
+def test_judge_cell_shows_the_addresses_of_the_name_of_both_legs_when_the_outcome_is_green():
+    cell = by_name_context_cell()
+    ours, through, context = context_ours(cell), through_the_launch(cell), through_the_context(cell)
+    refs = {**home_line_runs(cell), cell.ref_outcome.id: through, cell.ref_context_outcome.id: context}
+    green = m.judge_cell(cell, ours, refs, fake_ports(), lambda a: None)
+    assert green.differences == [] and green.reference_problems == []
+    for column in ("name.address", "name.addresses", "name.address.ctx:second-context", "name.addresses.ctx:second-context"):
+        assert column in green.readings_ours and column in green.readings_retail, column
+    assert green.readings_ours["name.address"] == green.readings_retail["name.address"] == "0"

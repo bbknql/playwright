@@ -1059,7 +1059,7 @@ def test_the_class_given_by_name_has_three_cells_on_the_roads_of_a_relay_a_conte
                      "by-name-socks5-context": ("http", "v4", "none", False, True, by_name.KLASS, m.WHERE_PX, "dual-only"),
                      "by-name-http": ("http", "v4", "none", False, True, by_name.KLASS, m.WHERE_PX, "dual-only")}
     for c in found.values():
-        assert c.ref_outcome == m.Reference("clipx", "dual-only", road=c.road) and c.checks == ("exit-asked",) and c.unreachable == ()
+        assert c.ref_outcome == m.Reference("clipx", "dual-only", road=c.road) and c.checks == ("exit-asked", m.NAME_ADDRESS_CHECK) == by_name.CHECKS and c.unreachable == (), "every cell reads the addresses of the name beside the outcome"
     assert len({c.road.name for c in found.values()}) == 2 and found["by-name-http"].road.name == "http-v4-by-name-proxy-given-by-name", "the cell of the context is launched through the HTTP road of the cell of HTTP: the same double"
     assert found["by-name-socks5-context"].road == found["by-name-http"].road and by_name.context_road().name not in {c.road.name for c in found.values()}
     assert found["by-name-socks5-udp"].exit_stun_ports == (by_name.STUN_PORT,) and found["by-name-socks5-udp"].ref_udp is None, "the relay is coherent with the exit: the UDP is measured at the lab's STUN on both systems and no other reference reads it"
@@ -1383,3 +1383,106 @@ def test_the_retail_run_through_the_road_of_the_second_context_is_one_of_the_ref
     assert cell.ref_context_outcome in m.references_of([cell]), "the plan runs it"
     assert cell.ref_context_outcome in m.needed_references(cell, m.Perimeter(True, (m.UDP,), ())), "a system that cannot read the UDP slot judges the outcome all the same"
     assert cell.ref_context_outcome.id != cell.ref_outcome.id and cell.ref_context_outcome.road in m.all_roads()
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the addresses of the name each browser connected at
+
+def _row(index: int, proxy: str = "road", command: str = "CONNECT", **fields: Any) -> Dict[str, Any]:
+    """What the double of the road ``proxy`` records for a request that came by the connection to the address ``index`` of the name of its gateway."""
+    return {"proxy": proxy, "command": command, "outcome": "ok", "dialled": lab.GATEWAY_ADDRESSES[index], **fields}
+
+
+def test_the_double_records_the_address_of_the_name_the_client_dialled_when_it_listens_at_several_addresses_and_in_no_other_case():
+    records: List[Dict[str, Any]] = []
+    config = px.ProxyConfig(name="unit-by-name-record", kind=px.SOCKS5, host=LOOP4, port=0, policy=px.V4, udp=px.UDP_NONE, klass=by_name.KLASS, also_listen=(LOOP4_B,))
+    proxy = by_name.PROXY(config, _gateway_resolver, records.append)
+    proxy.start()
+    try:
+        with listening() as site:
+            for dialled in (LOOP4_B, LOOP4, LOOP4_B):
+                with contextlib.closing(socket.create_connection((dialled, proxy.port), timeout=DEAD_MAN)) as client:
+                    client.sendall(b"\x05\x01\x00")
+                    assert read_n(client, 2) == b"\x05\x00"
+                    client.sendall(bytes((5, 1, 0, 3, len(DUAL_NAME))) + DUAL_NAME.encode() + struct.pack(">H", site.getsockname()[1]))
+                    assert read_n(client, 10)[1] == 0
+                    peer, _ = site.accept()
+                    peer.close()
+    finally:
+        survivors = proxy.stop()
+    assert survivors == []
+    connects = [r for r in records if r["command"] == "CONNECT"]
+    assert sorted(r["dialled"] for r in connects) == sorted([LOOP4_B, LOOP4, LOOP4_B]), "each request carries the address of the name the client connected to, a worker of the pool that served another connection before leaves nothing of it"
+    with running(px.Proxy, px.SOCKS5) as (alone, plain):
+        with listening() as site:
+            client, answer = socks5_connect(alone, 3, DUAL_NAME, site.getsockname()[1])
+            with contextlib.closing(client):
+                assert answer[1] == 0
+                peer, _ = site.accept()
+                peer.close()
+    assert [r for r in plain if r["command"] == "CONNECT"] and not [r for r in plain if "dialled" in r], "the record of a proxy that listens at one address has no such field"
+
+
+def test_the_indices_of_the_addresses_are_read_from_the_records_of_the_road_that_carry_an_address_of_the_name_and_from_no_other():
+    rows = [_row(3), _row(0), _row(3), _row(7, proxy="another-road"), dict(_row(5), dialled="203.0.113.1"), {"proxy": "road", "command": "UDP", "outcome": "forwarded"}, dict(_row(2), dialled=None)]
+    assert m.gateway_indices(rows, "road") == (0, 3), "sorted, distinct, only the road asked for, and an address that is not one of the name or no address is not counted"
+    assert m.gateway_indices([], "road") == () and m.gateway_indices(rows, "no-such-road") == ()
+
+
+def test_the_same_addresses_of_the_name_in_both_legs_are_no_difference_and_are_shown_for_both():
+    found, problems, ours, retail = m.check_name_address([_row(0), _row(0), _row(3)], [_row(3), _row(0)], "road")
+    assert found == [] and problems == []
+    assert ours == retail == {m.NAME_ADDRESS_COLUMN: "0,3", m.NAME_ADDRESSES_COLUMN: "2"}
+
+
+@pytest.mark.parametrize("ours, retail, signatures", [
+    pytest.param([_row(0), _row(3)], [_row(0)], ["name.address ours=0,3 retail=0", "name.addresses ours=2 retail=1"], id="ours-reached-an-address-more"),
+    pytest.param([_row(2)], [_row(0), _row(1)], ["name.address ours=2 retail=0,1", "name.addresses ours=1 retail=2"], id="retail-reached-two-and-ours-one"),
+    pytest.param([_row(1)], [_row(0)], ["name.address ours=1 retail=0"], id="the-same-number-of-addresses-and-another-one"),
+])
+def test_other_addresses_of_the_name_in_ours_than_in_retail_are_a_difference_of_the_product_with_both_values(ours, retail, signatures):
+    found, problems, _mine, _theirs = m.check_name_address(ours, retail, "road")
+    assert [d.signature for d in found] == signatures and problems == [] and not any(d.unmeasured for d in found)
+
+
+def test_a_leg_with_no_connection_at_an_address_of_the_name_is_not_measured_and_red_ours_as_unmeasured_and_retail_as_a_problem_of_the_reference():
+    found, problems, ours, retail = m.check_name_address([], [_row(0)], "road")
+    assert [(d.column, d.unmeasured, d.signature) for d in found] == [("name.address", True, "name.address ours=unmeasured expected=a connection of ours at an address of the name %s" % services.GATEWAY_HOST),
+                                                                       ("name.addresses", True, "name.addresses ours=unmeasured expected=a connection of ours at an address of the name %s" % services.GATEWAY_HOST)]
+    assert problems == [] and ours == {"name.address": m.UNMEASURED, "name.addresses": m.UNMEASURED} and retail == {"name.address": "0", "name.addresses": "1"}
+    found, problems, ours, retail = m.check_name_address([_row(0)], [_row(0, proxy="another-road"), {"proxy": "road", "command": "CONNECT", "outcome": "ok"}], "road")
+    assert found == [] and len(problems) == 1 and "no connection at an address of the name" in problems[0] and retail == {"name.address": m.UNMEASURED, "name.addresses": m.UNMEASURED}
+    found, problems, _ours, _retail = m.check_name_address([], [], "road")
+    assert len(found) == 2 and all(d.unmeasured for d in found) and len(problems) == 1
+
+
+def test_the_columns_of_the_proxy_of_a_second_context_carry_the_suffix_of_the_context():
+    found, problems, ours, retail = m.check_name_address([_row(2)], [_row(0)], "road", ".ctx:second-context")
+    assert [d.signature for d in found] == ["name.address.ctx:second-context ours=2 retail=0"] and problems == []
+    assert ours == {"name.address.ctx:second-context": "2", "name.addresses.ctx:second-context": "1"} and retail == {"name.address.ctx:second-context": "0", "name.addresses.ctx:second-context": "1"}
+
+
+def test_every_cell_of_the_class_given_by_name_reads_the_addresses_of_the_name_and_no_other_cell_of_the_matrix_does():
+    assert m.NAME_ADDRESS_CHECK in m.OUTCOME_CHECKS
+    assert [c.id for c in m.cells_catalogue() if m.NAME_ADDRESS_CHECK in c.checks] == [c.id for c in by_name.cells()]
+    by_id = {c.id: c for c in by_name.cells()}
+    for cell in by_id.values():
+        ours = _run([_row(0, proxy=cell.road.name)], None)
+        retail = _run([_row(0, proxy=cell.road.name)], None)
+        result = m.CellResult(cell.id, [])
+        m.verify_outcome_checks(cell, ours, retail, None, result)
+        assert [d for d in result.differences if d.column.startswith("name.")] == [] and result.readings_ours["name.address"] == result.readings_retail["name.address"] == "0", cell.id
+        ours.proxy_log = [_row(1, proxy=cell.road.name), _row(4, proxy=cell.road.name)]
+        result = m.CellResult(cell.id, [])
+        m.verify_outcome_checks(cell, ours, retail, None, result)
+        assert [d.signature for d in result.differences if d.column.startswith("name.")] == ["name.address ours=1,4 retail=0", "name.addresses ours=2 retail=1"], cell.id
+    other = m.cell_by_id("gateway-several-addresses")
+    result = m.CellResult(other.id, [])
+    m.verify_outcome_checks(other, _run([_row(1, proxy=other.road.name)], None), _run([_row(0, proxy=other.road.name)], None), None, result)
+    assert not [k for k in list(result.readings_ours) + list(result.readings_retail) if k.startswith("name.")] and not [d for d in result.differences if d.column.startswith("name.")]
+
+
+def test_a_cell_that_reads_the_addresses_of_a_name_has_a_road_given_by_name():
+    plain = m.road(px.HTTP, px.V4)
+    good = m.cell_by_id("by-name-http")
+    with pytest.raises(ValueError, match="has the check name-address and its road .* is not given by name"):
+        dataclasses.replace(good, road=plain, ref_outcome=m.retail_through(good.workload, plain))

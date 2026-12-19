@@ -22,6 +22,13 @@ WHEN THE RULE FIRED. ``rule_fired`` reads the log of the double of a leg. The br
 a CONNECT served (outcome ``ok``) to the name of the page, in every cell (``by-name-socks5-context`` too, on the road of the launch; the road of its second context has its own rule, ``context_rule_fired``: the same CONNECT in the double of that road, in the retail run through it);
 in ``by-name-socks5-udp`` also an association accepted (``UDP_ASSOCIATE`` ``ok``) and a datagram carried to the site (``UDP`` ``out`` ``forwarded``): the relay the core checked is the one that carried its measurement of the UDP of the exit.
 
+WHAT EACH CELL READS BESIDE THE OUTCOME. Every cell has the check ``name-address`` (``_dualstack_matrix.NAME_ADDRESS_CHECK``): at which of the ten addresses of the name each browser connected, ours and retail through the same double, and how many distinct
+addresses that is, in the columns ``name.address`` (the indices in ``lab.GATEWAY_ADDRESSES``) and ``name.addresses``, and for the proxy of the second context of ``by-name-socks5-context`` in the same columns with the suffix ``.ctx:second-context``. The double writes the local
+address of each connection it accepted in the records of the requests it served (``dialled``, ``_dualstack_proxies.Proxy``), so the addresses of ours include those the core asked its exit at as well as those of the engine, and a connection that sent no request leaves nothing. The same
+addresses in both legs is no difference; different ones is a difference of the product, with both values; a leg with no connection is not measured, which is red.
+NOT READ YET: the questions of each browser for the NAME of the gateway (the DNS column of the name of the entrance). It needs the log of the resolver of the browser's machine on Windows cut by client, which the lab has not; until then the cells say nothing of how many
+times, and in which order, the name was asked.
+
 The road has no catalogue entry of the study repository of its own: ``proxy-given-by-name`` is the id of a road variant that the cells of the matrix name (``Road.klass``), not a way a real proxy answers.
 
 Imports only ``_dualstack_proxies`` at the top (the contract of ``_proxy_classes``): the matrix is imported inside ``cells()``.
@@ -44,6 +51,8 @@ if TYPE_CHECKING:
 KLASS = "proxy-given-by-name"
 #: The cells of the class, in the order of the risk (the comparison of the addresses of the relay, the proxy of a context, the plain HTTP proxy).
 CELL_UDP, CELL_CONTEXT, CELL_HTTP = "by-name-socks5-udp", "by-name-socks5-context", "by-name-http"
+#: The check of the addresses of the name every cell of the class reads (``_dualstack_matrix.NAME_ADDRESS_CHECK``, written here as it is in ``OUTCOME_CHECKS``: this module imports the matrix only inside its functions).
+CHECKS = ("exit-asked", "name-address")
 WORKLOAD = "dual-only"
 #: The fixed port of the lab's STUN at which the launch of ours measures the UDP of its exit in the cell with a relay, on Linux and on Windows (``Cell.exit_stun_ports``): the first of ``_dualstack_services.STUN_FIXED_PORTS``.
 STUN_PORT = 3478
@@ -121,12 +130,13 @@ def cells() -> List["Cell"]:    # noqa: F821
     """The three cells of the class, each judged on the outcome against retail through the same double (``_proxy_classes.class_cell``). The first measures the UDP of the exit of ours at the lab's STUN (``exit_stun_ports``, so that Windows
     asks it too); the second is launched through the HTTP road and loads the page again in a second context of the same browser (``SECOND_CONTEXT``) through ANOTHER proxy, the SOCKS5 road (``context_road``), both given by name: the core
     measures the exit of a context only when its endpoint is not already in the cache of the browser, so the same road would ask the proxy of the context nothing. Retail through the road of the context is ``Cell.ref_context_outcome``; the page of
-    the context is judged by columns of its own (``load.ctx:second-context/dual``, ``exit.asked.ctx:second-context``, ``connect.page.ctx:second-context``)."""
+    the context is judged by columns of its own (``load.ctx:second-context/dual``, ``exit.asked.ctx:second-context``, ``connect.page.ctx:second-context``). Every cell reads, beside the outcome, the addresses of the name each browser connected at
+    (``CHECKS``; the context cell reads those of its second context too)."""
     import _dualstack_matrix as m
     from _proxy_classes import class_cell
     by_cell = roads()
-    udp = dataclasses.replace(class_cell(CELL_UDP, by_cell[CELL_UDP], WORKLOAD), exit_stun_ports=(STUN_PORT,))
+    udp = dataclasses.replace(class_cell(CELL_UDP, by_cell[CELL_UDP], WORKLOAD, CHECKS), exit_stun_ports=(STUN_PORT,))
     second = context_road()
-    context = dataclasses.replace(class_cell(CELL_CONTEXT, by_cell[CELL_CONTEXT], WORKLOAD), contexts=(m.Context(m.SECOND_CONTEXT, second, tuple(m.reads_of(WORKLOAD))),),
+    context = dataclasses.replace(class_cell(CELL_CONTEXT, by_cell[CELL_CONTEXT], WORKLOAD, CHECKS), contexts=(m.Context(m.SECOND_CONTEXT, second, tuple(m.reads_of(WORKLOAD))),),
                                   ref_context_outcome=m.retail_through(WORKLOAD, second))
-    return [udp, context, class_cell(CELL_HTTP, by_cell[CELL_HTTP], WORKLOAD)]
+    return [udp, context, class_cell(CELL_HTTP, by_cell[CELL_HTTP], WORKLOAD, CHECKS)]

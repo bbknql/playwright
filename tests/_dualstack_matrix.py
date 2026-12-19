@@ -248,6 +248,12 @@ SECOND_CONTEXT = "second-context"
 #: The check of the cell of the class ``socks-reply-4-after-three-seconds-to-a-service-of-mozilla`` (and of no other cell): of the names the double of the road refused, how many the browser then asks the resolver of its own machine for (``check_direct_after_refusal``).
 #: It reads the records of ours AND those of retail through the same double: retail is the meter, as for ``CONNECT_START_CHECK``.
 DIRECT_AFTER_REFUSAL_CHECK = "direct-after-refusal"
+#: The check of the cells that give the proxy to the browser by the NAME of its gateway (``Road.by_name``): at which of the addresses of that name each browser connected, ours and retail through the same double (``check_name_address``). Like
+#: ``DIRECT_AFTER_REFUSAL_CHECK`` it reads the records of the double in both legs, and retail is the meter.
+NAME_ADDRESS_CHECK = "name-address"
+#: The columns of that check: the addresses of the name the double accepted a connection at, as indices in ``lab.GATEWAY_ADDRESSES`` (``0,3``), and how many distinct ones there are. The columns of the proxy of a second context on another road have the
+#: suffix ``.ctx:<name>``.
+NAME_ADDRESS_COLUMN, NAME_ADDRESSES_COLUMN = "name.address", "name.addresses"
 #: The time check of the same cell: the page loaded as soon as the proxy answered, and did not wait for the idle timeout of HTTP/3 (``check_connect_start``). Its threshold is a pref of the BUILD under test (``H3_IDLE_TIMEOUT_PREF``, read
 #: from the browser, never a number written here); retail through the same proxy, in the same job, is the meter of the load (``Cell.ref_outcome``).
 CONNECT_START_CHECK = "connect-start"
@@ -258,10 +264,10 @@ H3_IDLE_TIMEOUT_MS_PER_UNIT = 1000
 #: The check of the request a browser sends an HTTP proxy that refuses a CONNECT to the port of the page, read in the proxy's record of ours and of retail through the same road (``check_absolute_form``).
 ABSOLUTE_FORM_CHECK = "absolute-form"
 #: The checks a cell judged on the outcome (``Cell.ref_outcome``) may carry: each reads the records of ours only (its launch, the declaration, the log of the proxy, the echo, the DoH, the trap, the HTTPS record behind
-#: a proxy that takes names only), never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the records of ours; ``DIRECT_AFTER_REFUSAL_CHECK`` and ``ABSOLUTE_FORM_CHECK`` read the records of the double of both legs, retail's the meter).
+#: a proxy that takes names only), never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the records of ours; ``DIRECT_AFTER_REFUSAL_CHECK``, ``ABSOLUTE_FORM_CHECK`` and ``NAME_ADDRESS_CHECK`` read the records of the double of both legs, retail's the meter).
 #: ``exit-asked`` is read with the outcome (``verify_outcome_checks``); the others are read by ``judge_cell`` once the outcome is green, as in every other cell. ``doh`` is the one whose dispatcher also runs, on Windows, the control
 #: of the home line a cell keeps (``reference_resolution_problems``): that control reads ``ref_family``, which says only that the reference is broken and decides nothing about ours.
-OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK, ABSOLUTE_FORM_CHECK)
+OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK, ABSOLUTE_FORM_CHECK, NAME_ADDRESS_CHECK)
 
 
 @dataclass(frozen=True)
@@ -361,6 +367,8 @@ class Cell:
                     raise ValueError("the cell %s has a ref_outcome and contexts: a %s on another road than the cell's is judged only where both roads are given by name, with retail through its road beside it, and %s" % (self.id, SECOND_CONTEXT, "; ".join(lacking)))
         elif self.ref_context_outcome is not None:
             raise ValueError("the cell %s has a ref_context_outcome and no context on another road: retail through the road of a second context is read only where that context is not on the road of the cell" % self.id)
+        if NAME_ADDRESS_CHECK in self.checks and not self.road.by_name:
+            raise ValueError("the cell %s has the check %s and its road (%s) is not given by name (Road.by_name): the addresses of a name are read where the browser is given the name of the gateway" % (self.id, NAME_ADDRESS_CHECK, self.road.name))
         absent = [d for d in self.unreachable if d not in reads_of(self.workload)]
         if absent:
             raise ValueError("the cell %s has unreachable destinations %s that its workload %s does not visit (it visits %s)" % (self.id, absent, self.workload, reads_of(self.workload)))
@@ -1919,6 +1927,52 @@ def check_direct_after_refusal(cell: "Cell", ours: "RunData", outcome_run: "RunD
         result.differences.append(Difference(DIRECT_AFTER_REFUSAL_COLUMN, "%s ours=0 retail=at least 1" % DIRECT_AFTER_REFUSAL_COLUMN))
 
 
+def gateway_indices(proxy_log: Sequence[Dict[str, Any]], road_name: str) -> Tuple[int, ...]:
+    """The addresses of the name of the gateway (``lab.GATEWAY_ADDRESSES``) that the double of the road ``road_name`` accepted a connection at, as sorted distinct indices into that tuple. The double writes, in every record of a request
+    that reached it by a connection, the local address of that connection (``dialled``, only where it listens at several addresses: ``_dualstack_proxies.Proxy``), so a connection that sent no request leaves no trace and a record
+    without the field (a datagram of the relay, a proxy that listens at one address) says nothing. An address that is not one of the name is not counted."""
+    found = {lab.GATEWAY_ADDRESSES.index(r["dialled"]) for r in proxy_log if r.get("proxy") == road_name and r.get("dialled") in lab.GATEWAY_ADDRESSES}
+    return tuple(sorted(found))
+
+
+def check_name_address(ours_log: Sequence[Dict[str, Any]], retail_log: Sequence[Dict[str, Any]], road_name: str, suffix: str = "") -> Tuple[List[Difference], List[str], Dict[str, str], Dict[str, str]]:
+    """``(the differences, what is wrong with the reference, the readings of ours, the readings of retail)`` of ``NAME_ADDRESS_CHECK`` for the road ``road_name`` given by name: at which of the ten addresses of the name each browser connected
+    (``name.address``: the indices in ``lab.GATEWAY_ADDRESSES``, ``0,3``) and how many distinct addresses that is (``name.addresses``), read from the records of the double of that road in each leg (``ours_log`` and ``retail_log``, the slices of the
+    two runs; ``gateway_indices``). ``suffix`` is ``.ctx:<name>`` for the proxy of a second context. Retail through the same double is the meter, as for ``check_connect_start``:
+
+    * the same addresses in both legs: nothing;
+    * different ones: a difference of the product in the column, ``name.address ours=<indices> retail=<indices>`` and, when the counts differ, ``name.addresses ours=<n> retail=<n>``;
+    * ours connected nowhere (no record with an address of the name): not measured, ``unmeasured`` in both columns, red; retail connected nowhere: a problem of the reference (the double of that road never saw it, so the cell measures nothing).
+    The readings ``unmeasured`` stand for a leg without a connection."""
+    mine, theirs = gateway_indices(ours_log, road_name), gateway_indices(retail_log, road_name)
+    columns = (NAME_ADDRESS_COLUMN + suffix, NAME_ADDRESSES_COLUMN + suffix)
+
+    def shown(indices: Tuple[int, ...]) -> Dict[str, str]:
+        return {columns[0]: ",".join(str(i) for i in indices) if indices else UNMEASURED, columns[1]: str(len(indices)) if indices else UNMEASURED}
+    ours_readings, retail_readings = shown(mine), shown(theirs)
+    differences: List[Difference] = []
+    problems: List[str] = []
+    if not theirs:
+        problems.append("the retail run through the road %s has no connection at an address of the name %s in the records of the double (%s is %s): the cell measures nothing of the addresses" % (road_name, services.GATEWAY_HOST, columns[0], UNMEASURED))
+    if not mine:
+        differences += [_unmeasured(column, "a connection of ours at an address of the name %s" % services.GATEWAY_HOST) for column in columns]
+    if mine and theirs:
+        if mine != theirs:
+            differences.append(Difference(columns[0], "%s ours=%s retail=%s" % (columns[0], ours_readings[columns[0]], retail_readings[columns[0]])))
+        if len(mine) != len(theirs):
+            differences.append(Difference(columns[1], "%s ours=%d retail=%d" % (columns[1], len(mine), len(theirs))))
+    return differences, problems, ours_readings, retail_readings
+
+
+def record_name_address(result: "CellResult", ours_log: Sequence[Dict[str, Any]], retail_log: Sequence[Dict[str, Any]], road_name: str, suffix: str = "") -> None:
+    """``check_name_address`` for the road ``road_name``, its differences, problems and readings put in ``result``."""
+    found, broken, shown_ours, shown_retail = check_name_address(ours_log, retail_log, road_name, suffix)
+    result.differences += found
+    result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
+    result.readings_ours.update(shown_ours)
+    result.readings_retail.update(shown_retail)
+
+
 CONNECT_START_COLUMN = "connect."
 
 
@@ -2826,7 +2880,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     result.readings_ours = dict(mine)
     result.readings_retail = {**{k: v for k, v in udp_ref.items() if slot_of(k.split("/")[-1]) == UDP}, **{k: v for k, v in family_ref.items() if slot_of(k.split("/")[-1]) in (FAMILY, RESOLVER)}}
     for side, shown in (("ours", result.readings_ours), ("retail", result.readings_retail)):      # the time of the page, shown with the readings (``check_connect_start`` judged it)
-        shown.update({column: value for column, value in outcome[side].items() if column.startswith(CONNECT_START_COLUMN)})
+        shown.update({column: value for column, value in outcome[side].items() if column.startswith((CONNECT_START_COLUMN, NAME_ADDRESS_COLUMN))})
     problems, he_ours, he_retail = he_control(cell, ours, family_run)      # the network each browser was given (the control of ``tcp.<dest>``), shown and never compared
     result.reference_problems += problems
     result.readings_ours.update(he_ours)
@@ -2909,7 +2963,7 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
     retail run through the same proxy must have loaded it (``tcp.<dest>`` is ``ok``: a proxy of the lab that refuses what retail sends proves nothing, a problem of the reference) and ours must have loaded it too (a
     difference ``load.<dest>`` when it did not, whatever the reason); a destination of ``Cell.unreachable`` is the other way: retail through the proxy must not have loaded it (one that did is a problem of the reference:
     the proxy of the lab tunnelled an address, so it does not take names only and the cell proves nothing), and ours loading it is the difference (``load.<dest> ours=ok expected=not loaded``)) and
-    ``verify_outcome_checks`` (the question of the exit, ``exit-asked``, and the checks of the HTTPS record behind a proxy that takes names only, ``connect-name``, ``direct-udp`` and ``connect-start``, on the records of ours; the other checks of the cell, all of ``OUTCOME_CHECKS``, are read by ``judge_cell`` once this is green) and ``verify_class_rule_fired`` (the rule of the double of the class of the cell fired in each leg that was due: a lab error, in ``reference_problems``, which is red). What the page was loaded over (family, protocol, HTTP/3, WebRTC) is not read here: ``tcp.<dest>`` of both runs is shown
+    ``verify_outcome_checks`` (the question of the exit, ``exit-asked``, and the checks of the HTTPS record behind a proxy that takes names only, ``connect-name``, ``direct-udp`` and ``connect-start``, on the records of ours; ``direct-after-refusal`` and ``name-address``, which read the records of the double of both legs; the other checks of the cell, all of ``OUTCOME_CHECKS``, are read by ``judge_cell`` once this is green) and ``verify_class_rule_fired`` (the rule of the double of the class of the cell fired in each leg that was due: a lab error, in ``reference_problems``, which is red). What the page was loaded over (family, protocol, HTTP/3, WebRTC) is not read here: ``tcp.<dest>`` of both runs is shown
     in the readings. A retail run that was not made is already a problem of the reference (``judge_cell``), and nothing more is said.
 
     A cell whose second context is on ANOTHER road than the cell's (``Cell.ref_context_outcome``) has a fourth reading, which is not a row of ``OUTCOME_VERIFICATIONS`` because it needs the run of retail through the road of the context
@@ -2968,7 +3022,8 @@ def verify_context_road(cell: Cell, ours: RunData, context_run: RunData, ports: 
       sends, so the cell proves nothing of its second context), and then ours is not read (a column of ours against a reference that is broken is a finding about nothing);
     * ours must have loaded each destination in the context (``load.ctx:<name>/<dest>``);
     * the proxy of the context (the records of ``ours.proxy_log`` whose ``proxy`` is the road of the context) must have served a CONNECT to port 443, the question of the exit of the core through that proxy (``exit.asked.ctx:<name>``), and
-      one to the name of the page (``connect.page.ctx:<name>``). A proxy of the context that the core never asked, or a page that went around it, is a difference of the product with a column of its own, never a problem of the lab."""
+      one to the name of the page (``connect.page.ctx:<name>``). A proxy of the context that the core never asked, or a page that went around it, is a difference of the product with a column of its own, never a problem of the lab;
+    * in a cell with ``NAME_ADDRESS_CHECK``, the addresses of the name that each browser connected at through the proxy of the context, ours against the retail run through that road (``name.address.ctx:<name>``, ``name.addresses.ctx:<name>``: ``check_name_address``)."""
     context = other_road_context(cell)
     if context is None:
         return
@@ -2989,6 +3044,8 @@ def verify_context_road(cell: Cell, ours: RunData, context_run: RunData, ports: 
     through = [r for r in ours.proxy_log if r.get("proxy") == context.road.name]
     found = [check_context_exit_asked(through, context.name), check_context_connect(through, context.name, [destination_host(d) for d in dests], ports.site)]
     result.differences += [d for d in found if d is not None]
+    if NAME_ADDRESS_CHECK in cell.checks:
+        record_name_address(result, through, [r for r in context_run.proxy_log if r.get("proxy") == context.road.name], context.road.name, ".ctx:%s" % context.name)
 
 
 def verify_context_rule_fired(cell: Cell, ours: RunData, context_run: RunData, ports: Ports, result: CellResult) -> None:
@@ -3052,7 +3109,7 @@ def verify_outcome_loads(cell: Cell, ours: RunData, outcome_run: RunData, ports:
 
 def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports: Ports, result: CellResult) -> None:
     """The second row of ``OUTCOME_VERIFICATIONS``: the check of the cell that is part of the outcome, on the records of ours: ``exit-asked`` reads that the core asked its exit through the proxy; ``connect-name``, ``direct-udp`` and ``connect-start`` (the cell of the HTTPS
-    record behind a proxy that takes names only) are read here too, and so is ``direct-after-refusal`` (``check_direct_after_refusal``: the cell of the refused service of Mozilla, the one check that reads the records of retail). The other checks a cell judged on the outcome may carry (``OUTCOME_CHECKS``: the declaration, the ATYP, the DoH) read the records of ours too and are read by
+    record behind a proxy that takes names only) are read here too, and so are ``direct-after-refusal`` (``check_direct_after_refusal``: the cell of the refused service of Mozilla) and ``name-address`` (``check_name_address``: the cells of the proxy given by name), the checks that read the records of retail. The other checks a cell judged on the outcome may carry (``OUTCOME_CHECKS``: the declaration, the ATYP, the DoH) read the records of ours too and are read by
     ``judge_cell``, in its loop of the checks, once the outcome is green."""
     for check in cell.checks:
         if check == "exit-asked":
@@ -3067,6 +3124,8 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
             check_direct_after_refusal(cell, ours, outcome_run, result)
         elif check == ABSOLUTE_FORM_CHECK:
             result.differences += check_absolute_form(ours, outcome_run, ports)
+        elif check == NAME_ADDRESS_CHECK:
+            record_name_address(result, ours.proxy_log, outcome_run.proxy_log, cell.road.name)
         elif check == CONNECT_START_CHECK:
             for context, prefix, dest in connect_start_pages(cell, reads_of(cell.workload)):
                 late, broken = check_connect_start(ours.record, outcome_run.record, context, dest, prefix)

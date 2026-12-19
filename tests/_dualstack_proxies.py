@@ -19,7 +19,8 @@ retail and the run of ours are given the same first answer.
 
 SEVERAL ADDRESSES (``also_listen``: a list of IP literals, optional). The proxy listens at ``host`` and at each of those addresses, ALL at the one port ``host`` got (the system's pick when ``port`` is 0; when that port is taken at
 another of the addresses the whole set is bound again, at most ``PORT_ATTEMPTS`` times, a count and no wait): the host name of a gateway that has several addresses, each of which reaches the same proxy. The announced port is that port,
-and a request is served and recorded the same whichever address it arrived at.
+and a request is served the same whichever address it arrived at. It is recorded the same too, with one field more: ``dialled``, the local address of the connection the request arrived on, that is, the address of the
+name the client connected to (the record of a proxy that listens at one address has no such field).
 
 THE EXIT POLICY (``policy``): which family the proxy uses towards the sites.
 
@@ -749,6 +750,8 @@ class Proxy:
         self._live: set = set()
         #: The (address, port) every upstream connection of this proxy was bound to on its own side: what the site sees as the peer of that connection.
         self._upstream_peers: set = set()
+        #: The connection the worker thread is serving (``_serve``): ``dialled`` is the local address of that connection, which ``_record`` puts in the record of a proxy that listens at several addresses.
+        self._serving = threading.local()
         self._closing = threading.Event()
         #: How many CONNECTs reached ``decide_connect`` on this proxy (the number a class is given as ``order``).
         self._connects = 0
@@ -898,6 +901,9 @@ class Proxy:
         cfg = self.config
         record = {"proxy": cfg.name, "type": cfg.kind, "policy": cfg.policy, "udp": cfg.udp if cfg.kind == SOCKS5 else None, "command": command, "target_kind": kind,
                   "target": target, "port": port, "atyp": atyp, "family": family, "outcome": outcome}
+        dialled = getattr(getattr(self, "_serving", None), "dialled", None)      # a test that writes a record with a stand-in for the proxy has no connection
+        if dialled is not None:
+            record["dialled"] = dialled
         record.update(extra)
         self.log(record)
 
@@ -1117,6 +1123,7 @@ class Proxy:
     def _serve(self, conn: socket.socket) -> None:
         self._track(conn)
         current = conn
+        self._serving.dialled = self._dialled_address(conn)
         try:
             no_delay(conn)      # every connection the relay accepts, as Squid, nginx and a Go proxy do (see _tcp_nodelay)
             conn.settimeout(HANDSHAKE_SECONDS)
@@ -1134,11 +1141,21 @@ class Proxy:
         except (OSError, ssl.SSLError, ValueError, struct.error):
             pass       # a peer that went away or sent a short or broken stream is not a request of the proxy
         finally:
+            self._serving.dialled = None
             self._untrack(current)
             try:
                 current.close()
             except OSError:
                 pass
+
+    def _dialled_address(self, conn: socket.socket) -> Optional[str]:
+        """The address of the name of this proxy the client connected to (the local address of ``conn``) when the proxy listens at several (``ProxyConfig.also_listen``), else None: the record of a proxy at one address has no such field."""
+        if not self.config.also_listen:
+            return None
+        try:
+            return _unmapped(conn.getsockname()[0])
+        except OSError:
+            return None
 
     # ---- the exit --------------------------------------------------------------------------------------------------------------------------------
     def _resolve_name(self, name: str) -> List[Tuple[int, str]]:
