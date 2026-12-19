@@ -49,7 +49,7 @@ LOOP4 = "127.0.0.1"
 #: A socket or a wait that has not finished in this many seconds is stuck, not slow: a bound for a failure, never a pace.
 DEAD_MAN = 20.0
 
-#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``; 29 files, ``classes/*.json`` on main of the study repository, which is the source), ``proxy-given-by-name``, the road variant of the cells that give the proxy by name, which has no file of its own, and the one class of the lab that has its measure on retail 159.0.1 and no file of the catalogue yet, as the registry must have them: no more, no fewer.
+#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``; 29 files, ``classes/*.json`` on main of the catalogue of the classes, which is the source), ``proxy-given-by-name``, the road variant of the cells that give the proxy by name, which has no file of its own, and the one class of the lab that has its measure on retail 159.0.1 and no file of the catalogue yet, as the registry must have them: no more, no fewer.
 EXPECTED_IDS = (
     "accepts-connect-after-about-five-seconds", "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-family-varies",
     "dual-stack-name-resolves-to-ipv4", "dual-stack-name-resolves-to-ipv6", "exit-changes-every-connection-without-session", "exit-changes-inside-session", "exit-without-ipv6-family",
@@ -60,7 +60,7 @@ EXPECTED_IDS = (
     "udp-returns-unexpected-datagram",
     "socks-reply-4-after-three-seconds-to-a-service-of-mozilla", "socks5-takes-addresses",
 )
-#: The classes ON THE PATH of the release: the 17 that the catalogue (``classes/<id>.json`` on main of the study repository, ``seen[].provider`` and ``seen[].ingress``) has seen on P2 or on P5 over SOCKS5, and three defects that the release corrects.
+#: The classes ON THE PATH of the release: the 17 that the catalogue (``classes/<id>.json`` on main of the catalogue of the classes, ``seen[].provider`` and ``seen[].ingress``) has seen on P2 or on P5 over SOCKS5, and three defects that the release corrects.
 PATH_IDS = (
     "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-resolves-to-ipv4", "exit-changes-every-connection-without-session",
     "exit-without-ipv6-family", "fails-sometimes-inside-session", "fixed-exit-without-session-parameter", "gateway-name-has-several-addresses", "refuses-connect-to-address-accepts-name",

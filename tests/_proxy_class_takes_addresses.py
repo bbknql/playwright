@@ -12,7 +12,7 @@ THE CELL. ``socks5-takes-addresses-form`` loads three destinations of the lab, o
 (``dual:address,lit4:address,v4only:address`` for ours, ``dual:name,lit4:address,v4only:name`` for retail). Expected: those two readings; the cell is red (``differs``) until the file of known differences declares the signature a run read, and green only then, or when the two legs agree. WHAT THE RECORDS CAN TELL APART is in ``_dualstack_matrix.connect_form_reading``:
 a CONNECT by name says its site, a CONNECT by address does not (the three destinations lead to the same address), so a destination that is a name reads ``name`` when the double received a CONNECT by its name and ``address`` otherwise, and a literal reads ``address``. A leg that has no CONNECT to the site is not measured (red).
 
-The road has no catalogue entry of the study repository of its own: ``socks5-takes-addresses`` is the id of a road variant that the cell of the matrix names (``Road.klass``), as ``proxy-given-by-name`` is.
+The road has no entry of the catalogue of the classes of its own: ``socks5-takes-addresses`` is the id of a road variant that the cell of the matrix names (``Road.klass``), as ``proxy-given-by-name`` is.
 
 Imports only ``_dualstack_proxies`` at the top (the contract of ``_proxy_classes``): the matrix is imported inside ``cells()``.
 """

@@ -154,7 +154,7 @@ class Road:
     #: An ``http`` or ``socks5`` proxy that takes a destination by name and never by address (``names_only`` of ``_dualstack_proxies``): the CONNECT to a literal is refused (HTTP 403, SOCKS5 reply 2) and the CONNECT to a name is
     #: resolved by the lab's DNS and served. A proxy of a provider that resolves every name with its own resolver is such a proxy.
     names_only: bool = False
-    #: The id of a class of the catalogue of proxies (``_proxy_classes.CLASSES``, the file ``classes/<id>.json`` of the study repository): the proxy of this road is the double of that class (the subclass of ``Proxy`` of its module
+    #: The id of a class of the catalogue of proxies (``_proxy_classes.CLASSES``, the file ``classes/<id>.json`` of the catalogue of the classes): the proxy of this road is the double of that class (the subclass of ``Proxy`` of its module
     #: ``tests/_proxy_class_<slug>.py``, ``ProxyConfig.klass``). Empty: the plain proxy. It is part of the name, so two roads that differ only by class are two proxies.
     klass: str = ""
     #: The browser, ours and retail, is given the proxy BY NAME: the host of the road is ``services.GATEWAY_HOST``, a name whose A records are ``lab.GATEWAY_ADDRESSES`` (the host name of a gateway that has several addresses), and
@@ -631,7 +631,7 @@ SSL_443_ROAD = road(proxies.HTTP, proxies.V6FIRST, ssl_443_only=True)
 EXTRA_ROAD = road(proxies.SOCKS5, proxies.V4, proxies.UDP_EXTRA)
 NO_UDP_V6_ROAD = road(proxies.SOCKS5, proxies.V6FIRST, proxies.UDP_NONE)
 #: The two proxies that take names only (``Road.names_only``), with an exit that has IPv4 only: the SOCKS5 one carries no UDP (UDP ASSOCIATE is refused with reply 2, connection not allowed by ruleset: the answer a residential provider that takes names only gives
-#: on its endpoint that carries no UDP, census of 18/12/2026, a private study repository), the HTTP one has no such thing. The outcome of the cells is judged against retail run through the same proxy (``Cell.ref_outcome``), their readings against the
+#: on its endpoint that carries no UDP, census of 18/12/2026, the catalogue of the classes), the HTTP one has no such thing. The outcome of the cells is judged against retail run through the same proxy (``Cell.ref_outcome``), their readings against the
 #: user at home on the road (``road_references``).
 NAMES_ONLY_GROUP = "names-only"
 NAMES_ONLY_SOCKS5_ROAD = road(proxies.SOCKS5, proxies.V4, proxies.UDP_NONE, names_only=True)

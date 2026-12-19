@@ -31,7 +31,7 @@ address of each connection it accepted in the records of the requests it served 
 addresses in both legs is no difference; different ones is a difference of the product, with both values; a leg with no connection is not measured, which is red.
 THE QUESTIONS FOR THE NAME. The same check reads, in the column ``name.questions``, how many questions of which type (``A:1,AAAA:1``) each browser put for the name of the gateway to the resolver of its own machine, ours against retail (``_dualstack_matrix.check_name_questions``): on Linux from the trap (one client, the records marked as the gateway's), on Windows from the lab's DNS cut by the client of the machine (``records_of_the_client``). The browser of ours and its core ask from the one address of the machine, so the questions of the core are counted with ours (the retail browser has no core). No question of ours is not measured (red); different counts or types are a difference with both readings. The cell with a second context on another road reads one column for the whole run: ours asks for the two roads in one browser, so it is read against the two retail runs summed.
 
-The road has no catalogue entry of the study repository of its own: ``proxy-given-by-name`` is the id of a road variant that the cells of the matrix name (``Road.klass``), not a way a real proxy answers.
+The road has no entry of the catalogue of the classes of its own: ``proxy-given-by-name`` is the id of a road variant that the cells of the matrix name (``Road.klass``), not a way a real proxy answers.
 
 Imports only ``_dualstack_proxies`` at the top (the contract of ``_proxy_classes``): the matrix is imported inside ``cells()``.
 """
