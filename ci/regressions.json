@@ -1722,5 +1722,16 @@
   "fix": "oss-invisible/playwright@04c04e1e507b2be0581a114eadba6c9cbbaf0fd7",
   "pr": "oss-invisible/playwright#703",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_page_that_waited_for_the_http3_idle_timeout_of_its_build_is_red_in_the_context_that_waited",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "engine 76 loads h3hint behind the SOCKS5 proxy that takes names only and carries no UDP only after waiting for the HTTP/3 idle timeout (navigation connectStart ~30096 ms against ~6 ms: it tries HTTP/3 first and falls back to TCP only when the timeout ends), which no cell read: the cell names-only-h3-direct-home was green, because the page loaded; the cell now reads the connectStart of the page in each context against the idle timeout of HTTP/3 that the browser under test reports (the pref network.http.http3.idle_timeout), with retail through the same proxy as the meter of the load",
+  "fix": "oss-invisible/playwright@97c225bff048b4ddadd323e2d345e88dc4310b68",
+  "pr": "oss-invisible/playwright#703",
+  "added": "2026-12-19"
  }
 ]
