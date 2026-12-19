@@ -7,9 +7,13 @@ own and never one of the three. A name that ends with a host of the visit in the
 (``HTTPS of port 80``), so that a browser that asks the HTTPS record of the host for another origin is a difference of its own and is compared, never put in ``other``. Every other name (the connectivity check, the background services, the host
 of the DoH provider) is in ``other``: it is printed and never judged.
 
-``count`` gives, for every host of the visit (also one nobody asked about: it is there with no question), how many questions of each label it had. ``control_problems`` says why the reference run cannot be trusted (a host that has not exactly one HTTPS,
-one A and one AAAA question), and ``ours_problems`` says, for every host and every label, where ours and the reference differ: ``<role> <host>, <label>: ours n, retail m``. The comparison is by host and by label, and nothing less: a judge of
-the totals, of the set of labels, of the hosts ours asked about, or of a label summed over all the hosts would pass a browser that asks twice (or not at all) where the reference asks once.
+``count`` gives, for every host of the visit (also one nobody asked about: it is there with no question), how many questions of each label it had. The expected number is the one of the reference run of the SAME test, read host by host and label by
+label, never a number written here: retail Firefox with Happy Eyeballs on from the start asks the HTTPS record once, the A record twice and the AAAA record once for each host of names that have only an A record (run 50545071210, jobs 155961678165 on
+Linux and 155961583645 on Windows), and the one of each of an earlier catalogue was the state with Happy Eyeballs off: in that measure the questions of the page came before the rollout turned Happy Eyeballs on. ``control_problems`` says why the
+reference run cannot be trusted: a role of the visit with no host, and a type with no question where the lab has the record (A always; AAAA when the names have an AAAA record, ``dual_stack``; HTTPS only for a name for which the lab serves an HTTPS
+record, ``https_served``: the FakeDoh of the cell serves none, so the reference is not held to one). ``ours_problems`` says, for every host and every label, where ours asks MORE than the reference: ``<role> <host>, <label>: ours n, retail m``, and a
+label that the reference never asks (a type, or the HTTPS name of another port) and ours does is one more than 0. Fewer questions than the reference is not a difference a provider sees as a client that retail is not. The comparison is by host and by label, and
+nothing less: a judge of the totals, of the set of labels, or of a label summed over all the hosts would pass a browser that asks twice where the reference asks once and one host not at all.
 
 The same module judges the outcome of the visit (``outcome_problems``, ``against_stock``): a part of the visit is ``{"loaded": bool, "error": None or the text of the failed fetch, optional "why": what stopped the page}``.
 """
@@ -21,8 +25,8 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 QTYPE_A, QTYPE_AAAA, QTYPE_HTTPS = 1, 28, 65
 HTTPS, A, AAAA = "HTTPS", "A", "AAAA"
 TOP, THIRD = "top-level site", "third-party name"
-#: What the reference asks about every host of a visit: one question of each label, and no other.
-EXPECTED: Dict[str, int] = {HTTPS: 1, A: 1, AAAA: 1}
+#: The labels the reference is printed with, in this order, before any other label it has.
+LABELS = (HTTPS, A, AAAA)
 _TYPE_NAMES = {QTYPE_A: A, QTYPE_AAAA: AAAA, QTYPE_HTTPS: HTTPS}
 _HTTPS_NAME = re.compile(r"^_(\d+)\._https\.(.+)$")
 
@@ -78,7 +82,7 @@ def by_role(arm: Mapping[str, Any], hosts: Mapping[str, str]) -> Dict[str, Dict[
 
 
 def _row(row: Mapping[str, int]) -> str:
-    labels = list(EXPECTED) + sorted(set(row) - set(EXPECTED))
+    labels = list(LABELS) + sorted(set(row) - set(LABELS))
     return ", ".join("%s %d" % (label, row.get(label, 0)) for label in labels)
 
 
@@ -90,19 +94,26 @@ def table(arm: Mapping[str, Any], hosts: Mapping[str, str]) -> str:
     return "\n".join(lines)
 
 
-def control_problems(retail: Mapping[str, Any], hosts: Mapping[str, str]) -> List[str]:
-    """Why the reference run says nothing about ours (empty: it can be trusted): a host of the visit that did not have exactly one HTTPS, one A and one AAAA question and no other."""
-    return ["%s %s: retail asked %s, and exactly %s are needed" % (role, host, _row(retail["per_host"][host]), _row(EXPECTED))
-            for host, role in hosts.items() if retail["per_host"][host] != EXPECTED]
+def control_problems(retail: Mapping[str, Any], hosts: Mapping[str, str], dual_stack: bool = False, https_served: Iterable[str] = ()) -> List[str]:
+    """Why the reference run says nothing about ours (empty: it can be trusted): a role of the visit with no host, and a host for which a type has no question where the lab has the record: A always, AAAA when the names have one (``dual_stack``),
+    HTTPS for the hosts in ``https_served`` (the names for which the lab serves an HTTPS record). The number of questions of a type is not judged here: it is whatever the reference run asked."""
+    found = ["the visit has no %s: the reference says nothing of it" % role for role in (TOP, THIRD) if role not in set(hosts.values())]
+    served = set(https_served)
+    for host, role in hosts.items():
+        row = retail["per_host"][host]
+        missing = [label for label, needed in ((A, True), (AAAA, dual_stack), (HTTPS, host in served)) if needed and row.get(label, 0) == 0]
+        if missing:
+            found.append("%s %s: retail asked %s, and the lab has the %s record of the name, so at least one %s question is needed" % (role, host, _row(row), "/".join(missing), "/".join(missing)))
+    return found
 
 
 def ours_problems(ours: Mapping[str, Any], retail: Mapping[str, Any], hosts: Mapping[str, str]) -> List[str]:
-    """Where ours asks the DoH of the user a different number of questions than the reference, for every host of the visit and every label (empty: the same). ``<role> <host>, <label>: ours n, retail m``."""
+    """Where ours asks the DoH of the user MORE questions than the reference, for every host of the visit and every label (empty: no more). ``<role> <host>, <label>: ours n, retail m``. A label that the reference does not have counts as 0."""
     found: List[str] = []
     for host, role in hosts.items():
         mine, theirs = ours["per_host"][host], retail["per_host"][host]
-        for label in list(EXPECTED) + sorted((set(mine) | set(theirs)) - set(EXPECTED)):
-            if mine.get(label, 0) != theirs.get(label, 0):
+        for label in list(LABELS) + sorted((set(mine) | set(theirs)) - set(LABELS)):
+            if mine.get(label, 0) > theirs.get(label, 0):
                 found.append("%s %s, %s: ours %d, retail %d" % (role, host, label, mine.get(label, 0), theirs.get(label, 0)))
     return found
 

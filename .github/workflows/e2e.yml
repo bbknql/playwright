@@ -901,8 +901,8 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
-      # The source of the entry of the DoH questions of a visit behind a proxy (the row wrapper.e2e.doh, one file, two cases: an HTTP proxy and a SOCKS5 proxy): in a visit of four new sites each with a fetch of a new third-party name, for every host and
-      # every type (HTTPS, A, AAAA) ours asks the DoH of the lab as many questions as retail Firefox 159 connected directly (one of each), counted from the FakeDoh once the browser ended and the FakeDoh has no connection in service, and where retail
+      # The source of the entry of the DoH questions of a visit behind a proxy (the row wrapper.e2e.doh, one file, four cases: an HTTP proxy and a SOCKS5 proxy, each with names that have only an A record and with names that have an A and an AAAA record): in a visit of four new sites each with a fetch of a new third-party name, for every host and
+      # every type (HTTPS, A, AAAA) ours asks the DoH of the lab no more questions than retail Firefox 159 connected directly asks for the same shape of names (the count of the retail run of the same test, one run for each shape), counted from the FakeDoh once the browser ended and the FakeDoh has no connection in service, and where retail
       # with its default prefs behind the same proxy loads, ours loads. The retail build is the one fetched above. About 8 minutes expected (a trust model, one retail run for the module, then ours and retail behind each proxy), 10 at the most (the limit of the step).
       - name: Run the DoH questions of a visit, retail connected directly and ours behind a proxy
         if: success() || failure()
@@ -917,7 +917,7 @@ jobs:
           suite = root if root.tag == "testsuite" else root.find("testsuite")
           counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
           print(counts)
-          sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          sys.exit(0 if counts == {"tests": 4, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
       - name: The leg ran with the pinned GeoIP database
         if: always()
@@ -1071,8 +1071,8 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
-      # The source of the entry of the DoH questions of a visit behind a proxy (the row wrapper.e2e.doh, one file, two cases: an HTTP proxy and a SOCKS5 proxy): in a visit of four new sites each with a fetch of a new third-party name, for every host and
-      # every type (HTTPS, A, AAAA) ours asks the DoH of the lab as many questions as retail Firefox 159 connected directly (one of each), counted from the FakeDoh once the browser ended and the FakeDoh has no connection in service, and where retail
+      # The source of the entry of the DoH questions of a visit behind a proxy (the row wrapper.e2e.doh, one file, four cases: an HTTP proxy and a SOCKS5 proxy, each with names that have only an A record and with names that have an A and an AAAA record): in a visit of four new sites each with a fetch of a new third-party name, for every host and
+      # every type (HTTPS, A, AAAA) ours asks the DoH of the lab no more questions than retail Firefox 159 connected directly asks for the same shape of names (the count of the retail run of the same test, one run for each shape), counted from the FakeDoh once the browser ended and the FakeDoh has no connection in service, and where retail
       # with its default prefs behind the same proxy loads, ours loads. The retail build is the one fetched above. About 8 minutes expected (a trust model, one retail run for the module, then ours and retail behind each proxy), 10 at the most (the limit of the step).
       - name: Run the DoH questions of a visit, retail connected directly and ours behind a proxy
         if: success() || failure()
@@ -1087,7 +1087,7 @@ jobs:
           suite = root if root.tag == "testsuite" else root.find("testsuite")
           counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
           print(counts)
-          sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          sys.exit(0 if counts == {"tests": 4, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
       - name: The leg ran with the pinned GeoIP database
         if: always()

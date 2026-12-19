@@ -1,19 +1,25 @@
-"""E2E: the DoH questions of a visit behind a proxy are, for each host and each type, the ones retail Firefox 159 asks connected directly.
+"""E2E: the DoH questions of a visit behind a proxy are, for each host and each type, no more than the ones retail Firefox 159 asks connected directly.
 
 WHAT READS IT. No page reads these questions. The server that answers them reads them: the DoH provider of a user (the FakeDoh of the lab here). A browser that asks it for the A record of a name twice, where retail asks once, sends the
 user's environment more requests than retail does (a provider that counts or limits the requests of a client sees a client that retail is not). It is a request to the environment of the user, not a reading of a site, and this test is its measure.
 It proves what the FakeDoh counted, host by host and type by type, in a visit of new names. It does not prove what a page sees (it sees none of it), nor the questions of the names a browser asks for itself (the connectivity check, the
 background services, the host of the provider): those are printed in the message and never judged.
 
-THE VISIT. ``SEGMENTS`` parts, the same names for every arm and never resolved before: the page of a new top-level site (``Lab.new_top_level_url``) and from it one fetch of a new third-party name of the h2 site (``Lab.new_url``). Every host
+THE VISIT. ``SEGMENTS`` parts, the same names for every arm of one shape and never resolved before: the page of a new top-level site (``Lab.new_top_level_url``) and from it one fetch of a new third-party name of the h2 site (``Lab.new_url``). Every host
 of the visit is judged (the four of the pages and the four of the third parties), each with its role. The test waits for the end of every fetch (an event, with a deadline that only ends a blocked run); it counts nothing on a clock.
+TWO SHAPES OF NAMES, each with a reference of its own: ``a-only`` (the names have an A record, as the lab has always made them) and ``dual-stack`` (the names have an A and an AAAA record, as the sites of the world do: ``FakeDoh.names`` maps the name to
+``("127.0.0.1", "::1")``). The page loads in every arm of the dual-stack shape and no time decides it: nothing listens on ``::1`` at the port of the site, so retail connected directly is refused at once (or has no IPv6 loopback and fails at once) and goes
+on to the IPv4 address, and behind a proxy no browser connects to a site at all, the proxy resolves the name itself (``Lab.resolve``, IPv4) and the browser asks the DoH for it and nothing else.
 
 THE REFERENCE. Retail Firefox 159 connected DIRECTLY (``_retail_driver``), TRR mode 3 to the FakeDoh (``Lab.provider_prefs``), the prefs of a retail user that the lab turns off for retail and that decide whether a channel asks the HTTPS record of its origin
 (``_trr_columns.RETAIL_USER_PREFS``: without the connectivity service the channel does not ask it), and Happy Eyeballs on from the start: ``network.http.happy_eyeballs_enabled`` true as a pref of the user in the profile. In the release Happy Eyeballs
 is turned on by the rollout ``happy-eyeballs-release-rollout`` (bucket 10000 of 10000), which writes the default branch of that pref (toolkit/components/nimbus/FeatureManifest.yaml:3445-3450; the default of the pref is ``@IS_NIGHTLY_BUILD@``,
 modules/libpref/init/StaticPrefList.yaml:17339-17342). The lab has no Nimbus server, so the state after the rollout is given as a pref, to both arms, and never by waiting for a rollout. Before the visit retail reads its prefs back with a chrome script
-(``READ_JS``): Happy Eyeballs true on the user branch and the mode and the URI of the TRR the ones it was given, or the control is broken (``BrokenControl``) and says no finding about ours. The reference is one run for the module: both kinds of proxy are
-compared with it. It must ask, for every host, exactly one HTTPS question (``_<port>._https.<host>``), one A and one AAAA and no other (``_doh_questions_per_host.control_problems``): a reference that does not is a broken control and prints its table.
+(``READ_JS``): Happy Eyeballs true on the user branch and the mode and the URI of the TRR the ones it was given, or the control is broken (``BrokenControl``) and says no finding about ours. The reference is one run for each shape of names, made when the module first needs it: both kinds of proxy are
+compared with the run of their shape. THE EXPECTED NUMBER IS THE ONE OF THAT RUN, host by host and type by type, never a number written in the test. With Happy Eyeballs on from the start retail asks, for every host of names that have only an A record, the HTTPS
+record once (``_<port>._https.<host>``), the A record twice and the AAAA record once (the measure of run 50545071210, jobs 155961678165 on Linux and 155961583645 on Windows); the one-of-each of the catalogue that this cell replaces was the state with Happy Eyeballs off, because
+in the measure of the catalogue the questions of the page came before the rollout turned Happy Eyeballs on. The reference is a broken control (``BrokenControl``, printing its table) only when the visit lacks a role or when a type that the lab has the record of was
+never asked: A always, AAAA for the dual-stack names, and HTTPS only for a name for which the lab serves an HTTPS record (the FakeDoh of this cell serves none, so retail is not held to one) (``_doh_questions_per_host.control_problems``).
 
 WHY THE REFERENCE IS RETAIL CONNECTED DIRECTLY WITH TRR ON. The reference of these questions is the user at home: retail Firefox with its DoH provider on, on its own line. Behind a proxy the product must stay the normal user with the line he has
 at home, so what it asks the DoH of that user is what the same user asks it at home, for each host and each type, and no more (the DoH provider is part of the environment of the user, and a client that asks it more than the user's Firefox does
@@ -27,8 +33,8 @@ LIMIT: the pref of Happy Eyeballs reaches ours as a pref (the lab has no rollout
 (a profile that does not is a broken control, not a finding), so the cell does not prove that the running browser of ours holds it.
 
 WHAT IS COUNTED, AND WHEN. The questions of an arm are the ones the FakeDoh recorded from the index read before the browser started, and they are read after the browser ended and the FakeDoh has no connection in service (``FakeDoh.wait_closed``, an event with a
-deadline): a deadline that passes is a red that says ``BLOCKED`` and reads no count. For every host and every type the count of ours must be the count of the reference. The test is written to be red on an engine whose browser
-asks HTTPS 1, A 2 and AAAA 2 for every host (the counts the cell exists for): ``test_the_doh_questions_of_a_visit_are_judged_per_host_and_type.py`` holds that case on records.
+deadline): a deadline that passes is a red that says ``BLOCKED`` and reads no count. For every host and every type the count of ours must be at most the count of the reference, and a type or a name that retail does not ask and ours does is red. The test is written to be red on an engine whose browser
+asks one AAAA question more than retail for every host (ours 1, 2, 2 against retail 1, 2, 1): ``test_the_doh_questions_of_a_visit_are_judged_per_host_and_type.py`` holds that case on records.
 
 THE OUTCOME AGAINST STOCK. The rule of the cells behind a proxy: a third arm, retail Firefox 159 with its default prefs behind a NEW instance of the same proxy double (``_dualstack_cells.retail_road_prefs``, no DoH: the proxy resolves the names), is the control of
 the outcome: it must load EVERY part of the visit (the page loaded and the fetch ended with no error, ``_doh_questions_per_host.stock_problems``), and a stock that did not is a broken control (``BrokenControl``, no finding about ours, with the part and the
@@ -45,6 +51,7 @@ import _doh_questions_per_host as judge
 import _dualstack_cells as cells
 import _dualstack_matrix as matrix
 import _dualstack_nimbus as nimbus
+import _dualstack_services as services
 import _doh_servers
 import _trr_columns
 from _lab_echoes import _echoes
@@ -63,7 +70,12 @@ HAPPY_EYEBALLS = "network.http.happy_eyeballs_enabled"
 HAPPY_EYEBALLS_PREFS = {HAPPY_EYEBALLS: True}
 #: The prefs of ours: the DoH provider of the test, which the proxy ends at the FakeDoh, and Happy Eyeballs.
 OURS_PREFS = dict(_doh_servers.DOH_PROVIDER_PREFS, **HAPPY_EYEBALLS_PREFS)
-ECHO_PORT = 443
+ECHO_PORT = services.HTTPS_PORT
+#: The shapes of the names of a visit: only an A record, and an A and an AAAA record (the two stacks of the sites of the world).
+A_ONLY, DUAL_STACK = "a-only", "dual-stack"
+SHAPES = (A_ONLY, DUAL_STACK)
+#: The addresses of a dual-stack name: IPv4 and IPv6 loopback.
+DUAL_ADDRESSES = ("127.0.0.1", "::1")
 CONNECT = "CONNECT"
 
 #: What the retail browser holds before the visit: the pref of Happy Eyeballs, whether it is on the user branch, and the mode and the URI of the TRR.
@@ -86,6 +98,18 @@ def hosts_of(tops: Sequence[str], thirds: Sequence[str]) -> Dict[str, str]:
     found = {host_of(url): judge.TOP for url in tops}
     found.update({host_of(url): judge.THIRD for url in thirds})
     return found
+
+
+def make_dual_stack(lab: Lab, urls: Sequence[str]) -> None:
+    """Gives the names of ``urls`` an AAAA record next to their A record (``FakeDoh.names``: the name maps to both addresses). Nothing else of the lab changes: the sites listen on IPv4 only, as they always did."""
+    for url in urls:
+        lab.doh.names[host_of(url)] = DUAL_ADDRESSES
+
+
+def https_served_hosts(lab: Lab, hosts: Mapping[str, str]) -> List[str]:
+    """The hosts for which the FakeDoh of the lab serves an HTTPS record (the name ``_<port>._https.<host>`` is in its ``https_records`` or ``records``): a reference is held to an HTTPS question for those only. None in this cell."""
+    port = lab.h2_site.port
+    return [host for host in hosts if "_%d._https.%s" % (port, host) in lab.doh.https_records or ("_%d._https.%s" % (port, host), judge.QTYPE_HTTPS) in lab.doh.records]
 
 
 def _route_doh(lab: Lab, proxy: LabProxy) -> None:
@@ -205,36 +229,57 @@ def trust_model(lab):
 
 
 @pytest.fixture(scope="module")
-def names(lab) -> Tuple[List[str], List[str]]:
-    """The pages and the third-party names of the visit, made once: every arm visits the same ones."""
-    return [lab.new_top_level_url() for _ in range(SEGMENTS)], [lab.new_url(lab.h2_site.port) for _ in range(SEGMENTS)]
+def visits(lab) -> Dict[str, Tuple[List[str], List[str]]]:
+    """The pages and the third-party names of the visit of each shape, made once: every arm of a shape visits the same ones. The names of the two shapes are different names, so the questions of one never are the questions of the other."""
+    made: Dict[str, Tuple[List[str], List[str]]] = {}
+    for shape in SHAPES:
+        tops, thirds = [lab.new_top_level_url() for _ in range(SEGMENTS)], [lab.new_url(lab.h2_site.port) for _ in range(SEGMENTS)]
+        if shape == DUAL_STACK:
+            make_dual_stack(lab, tops + thirds)
+        made[shape] = (tops, thirds)
+    return made
+
+
+class References:
+    """The reference run of each shape of names (retail connected directly), made the first time a shape is asked for and kept: both kinds of proxy are compared with the run of their shape. A run whose control broke is ``{"broken": text}`` (the test raises it, so that
+    it is a red of the control and not an error of the setup)."""
+
+    def __init__(self, lab: Lab, visits: Mapping[str, Tuple[List[str], List[str]]]) -> None:
+        self._lab, self._visits = lab, visits
+        self._runs: Dict[str, Dict[str, Any]] = {}
+
+    def of(self, shape: str) -> Dict[str, Any]:
+        if shape not in self._runs:
+            tops, thirds = self._visits[shape]
+            try:
+                self._runs[shape] = dict(_retail_reference(self._lab, tops, thirds), broken=None)
+            except BrokenControl as broken:
+                self._runs[shape] = {"broken": str(broken)}
+        return self._runs[shape]
 
 
 @pytest.fixture(scope="module")
-def reference(lab, trust_model, names) -> Dict[str, Any]:
-    """The one run of retail for the module (both kinds of proxy are compared with it): its questions and its parts, or ``broken`` with the text of the control that broke (the test raises it, so that it is a red of the control and not an error of the setup)."""
-    tops, thirds = names
-    try:
-        return dict(_retail_reference(lab, tops, thirds), broken=None)
-    except BrokenControl as broken:
-        return {"broken": str(broken)}
+def references(lab, trust_model, visits) -> References:
+    return References(lab, visits)
 
 
 # ============================================================================================================ tests
+@pytest.mark.parametrize("shape", SHAPES)
 @pytest.mark.parametrize("kind", ("http", "socks5"))
-def test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type(kind, lab, trust_model, names, reference, tmp_path):
-    """Behind the ``kind`` proxy of the lab, for each host of a visit of four new sites and each type (HTTPS, A, AAAA), ours asks the DoH of the lab as many questions as retail Firefox 159 connected directly, and where retail loads
-    behind the same proxy with its default prefs, ours loads and ends its fetches (the question of its exit went through the proxy and an echo answered it).
+def test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type(kind, shape, lab, trust_model, visits, references, tmp_path):
+    """Behind the ``kind`` proxy of the lab, for each host of a visit of four new sites whose names have the records of ``shape`` and each type (HTTPS, A, AAAA), ours asks the DoH of the lab no more questions than retail Firefox 159 connected directly
+    asks for the same shape of names (and none that retail does not ask), and where retail loads behind the same proxy with its default prefs, ours loads and ends its fetches (the question of its exit went through the proxy and an echo answered it).
 
-    The control first (``BrokenControl`` otherwise): retail read its prefs back as given, loaded every page, ended every fetch without error, and asked exactly one HTTPS question, one A and one AAAA for every host; and stock behind the
-    same proxy loaded every page and ended every fetch."""
-    tops, thirds = names
+    The control first (``BrokenControl`` otherwise): retail read its prefs back as given, loaded every page, ended every fetch without error, asked at least one A question for every host (and one AAAA question for the dual-stack names, and one HTTPS question
+    for a name the lab serves an HTTPS record of), and stock behind the same proxy loaded every page and ended every fetch."""
+    tops, thirds = visits[shape]
     hosts = hosts_of(tops, thirds)
+    reference = references.of(shape)
     if reference["broken"]:
         raise BrokenControl(reference["broken"])
-    broken = judge.control_problems(reference, hosts) + judge.outcome_problems(reference["parts"])
+    broken = judge.control_problems(reference, hosts, shape == DUAL_STACK, https_served_hosts(lab, hosts)) + judge.outcome_problems(reference["parts"])
     if broken:
-        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159 connected directly: %s\n%s" % ("; ".join(broken), judge.table(reference, hosts)))
+        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159 connected directly, names of shape %s: %s\n%s" % (shape, "; ".join(broken), judge.table(reference, hosts)))
     ours = _ours_arm(lab, kind, trust_model, tmp_path, tops, thirds)
     stock = _stock_arm(lab, kind, tops, thirds)
     broken_stock = judge.stock_problems(stock, SEGMENTS)
@@ -244,8 +289,8 @@ def test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_di
     red += ["%s (against retail with its default prefs behind the same proxy)" % line for line in judge.against_stock(ours["parts"], stock)]
     if ours["exit"]:
         red.append(ours["exit"])
-    print("DoH questions of the visit, by host and type (%d host(s)):\n  retail, connected directly:\n%s\n  ours, behind the %s proxy:\n%s\n  by role, retail %s, ours %s"
-          % (len(hosts), judge.table(reference, hosts), kind, judge.table(ours, hosts), judge.by_role(reference, hosts), judge.by_role(ours, hosts)))
-    assert not red, ("behind the %s proxy ours does not ask the DoH of the lab what retail asks (%d problem(s)). Where: %s. What: %s. How to fix: read the questions of each host above (retail asks one HTTPS, one A and one AAAA for each) "
-                     "and correct the part of ours that asks the same name twice or not at all; never the control. %s\n  retail, connected directly:\n%s\n  ours:\n%s"
-                     % (kind, len(red), WHERE, "; ".join(red[:12]), RULE, judge.table(reference, hosts), judge.table(ours, hosts)))
+    print("DoH questions of the visit (names of shape %s), by host and type (%d host(s)):\n  retail, connected directly:\n%s\n  ours, behind the %s proxy:\n%s\n  by role, retail %s, ours %s"
+          % (shape, len(hosts), judge.table(reference, hosts), kind, judge.table(ours, hosts), judge.by_role(reference, hosts), judge.by_role(ours, hosts)))
+    assert not red, ("behind the %s proxy, with names of shape %s, ours asks the DoH of the lab more than retail (%d problem(s)). Where: %s. What: %s. How to fix: read the questions of each host above (the reference is retail connected directly, host by host and type by type) "
+                     "and correct the part of ours that asks the same name twice more than retail or asks what retail does not; never the control. %s\n  retail, connected directly:\n%s\n  ours:\n%s"
+                     % (kind, shape, len(red), WHERE, "; ".join(red[:12]), RULE, judge.table(reference, hosts), judge.table(ours, hosts)))

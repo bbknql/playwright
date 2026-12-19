@@ -50,7 +50,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, NamedTuple, Optional, Set, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
 from urllib.parse import parse_qs, urlsplit
 
 from _servers import LISTEN_QUEUE
@@ -161,17 +161,22 @@ def encode_query(name: str, qtype: int = QTYPE_A, ident: int = 0) -> bytes:
     return struct.pack("!6H", ident, 0x0100, 1, 0, 0, 0) + labels + b"\x00" + struct.pack("!HH", qtype, 1)
 
 
-def answer_for(names: Dict[str, str], query: Query) -> bytes:
-    """The response a zone made of ``names`` (name -> address) gives: A for an IPv4 value, AAAA for an IPv6 one,
+def addresses_of(value: Union[str, Sequence[str]]) -> Tuple[str, ...]:
+    """The addresses a name of the zone has: the one of a value that is an address (the form every caller has always used), or all of a sequence of addresses (a name with an IPv4 and an IPv6 address: both stacks)."""
+    return (value,) if isinstance(value, str) else tuple(value)
+
+
+def answer_for(names: Dict[str, Union[str, Sequence[str]]], query: Query) -> bytes:
+    """The response a zone made of ``names`` (name -> address, or name -> several addresses) gives: A for an IPv4 value, AAAA for an IPv6 one (every address of that family, in the order of the value),
     NOERROR with no answer for any other type of a known name, NXDOMAIN for an unknown name."""
     value = names.get(query.name)
     if value is None:
         return build_response(query, RCODE_NXDOMAIN)
-    address = ipaddress.ip_address(value)
-    if query.qtype == QTYPE_A and address.version == 4:
-        return build_response(query, RCODE_OK, ((QTYPE_A, address.packed),))
-    if query.qtype == QTYPE_AAAA and address.version == 6:
-        return build_response(query, RCODE_OK, ((QTYPE_AAAA, address.packed),))
+    addresses = [ipaddress.ip_address(item) for item in addresses_of(value)]
+    if query.qtype == QTYPE_A:
+        return build_response(query, RCODE_OK, tuple((QTYPE_A, a.packed) for a in addresses if a.version == 4))
+    if query.qtype == QTYPE_AAAA:
+        return build_response(query, RCODE_OK, tuple((QTYPE_AAAA, a.packed) for a in addresses if a.version == 6))
     return build_response(query, RCODE_OK)
 
 
@@ -252,7 +257,7 @@ class _Reply(NamedTuple):
 class FakeDoh:
     """A DoH server on 127.0.0.1 (its own port, ``via`` ``"direct"``) that also serves any socket a gateway hands it.
 
-    ``names`` maps a name to the address it resolves to; it can be changed while the server runs. ``h2=False`` makes
+    ``names`` maps a name to the address it resolves to, or to a sequence of addresses (an IPv4 and an IPv6 one answer the A and the AAAA of the name); it can be changed while the server runs. ``h2=False`` makes
     it offer HTTP/1.1 only (the way to test that a client falls back), ``h2=True`` is the default when the ``h2``
     package is importable.
     """
@@ -261,7 +266,7 @@ class FakeDoh:
                  delay_s: float = 0.0, delay_names: Optional[Dict[str, float]] = None,
                  delay_types: Optional[Dict[int, float]] = None,
                  fail_first: Optional[Dict[str, str]] = None):
-        self.names: Dict[str, str] = {k.lower(): v for k, v in (names or {}).items()}
+        self.names: Dict[str, Union[str, Sequence[str]]] = {k.lower(): v for k, v in (names or {}).items()}
         self.offers_h2 = H2_AVAILABLE if h2 is None else (h2 and H2_AVAILABLE)
         #: Latency of EVERY answer, in seconds (each response is held that long after its query arrived, not only the
         #: connection set-up); ``delay_names`` overrides it per name (a name or any name under it). Both can be changed
@@ -358,7 +363,8 @@ class FakeDoh:
         """The address ``name`` has in the zone (``names``), or None. The ONE table of names of the lab: the proxies that resolve a name
         they receive resolve it with this and with nothing else (never a second table, never the system resolver)."""
         with self._lock:
-            return self.names.get(name.lower().rstrip("."))
+            value = self.names.get(name.lower().rstrip("."))
+        return None if value is None else addresses_of(value)[0]
 
     def answered_before(self, name: str, via: str, event: int) -> bool:
         """True when an A answer for ``name`` was sent by way of ``via`` with an event lower than ``event``."""
