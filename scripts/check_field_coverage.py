@@ -33,6 +33,9 @@ implementation that reads both through a helper.
     python scripts/capture_protocol.py <binary> -o trace.json
     python scripts/check_field_coverage.py trace.json
     python scripts/check_field_coverage.py --selftest
+
+Both run by themselves in every round: `tests/test_the_server_reads_every_field_the_client_sends_e2e.py` runs the session and this check on the engine under test
+(a row of the whole-e2e suite on each system), and `tests/test_the_field_coverage_check_keeps_its_cases.py` runs the `--selftest` in the unit suite.
 """
 from __future__ import annotations
 
@@ -44,7 +47,6 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SERVER = ROOT / "src" / "invisible_playwright" / "_juggler" / "server.py"
-sys.stdout.reconfigure(encoding="utf-8")
 
 #: Fields the client sends that this server deliberately does not read, each
 #: with the reason. ⛔ A NAME GOES HERE ONLY WITH AN ARGUMENT: the list is the
@@ -357,6 +359,8 @@ def selftest() -> int:
 
 
 def main() -> int:
+    # Not at import: the test of the e2e suite imports this file inside the pytest process.
+    sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("trace", nargs="?", help="a trace from capture_protocol.py")
     p.add_argument("--selftest", action="store_true")
