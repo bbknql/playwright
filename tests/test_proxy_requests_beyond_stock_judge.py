@@ -1,0 +1,749 @@
+"""The judge of the requests ours sends a proxy beyond retail (``_proxy_requests_beyond_stock``) does what its docstring says, with synthetic records of a proxy: no browser, no lab, no network, no clock.
+
+What is held:
+
+* THE DIFFERENCE: a request of ours that retail through the same proxy did not send is beyond stock; one retail also sent is not, whatever the ATYP, the family or the outcome of its record and however many times it was sent; the datagrams that come
+  back and the end of an association are not requests; an IPv6 literal is one request in whatever form the proxy wrote it;
+* THE VERDICT: an undeclared request fails and the sentence names the run, the request (command, form, kind, target, port), retail, the file, the way to fix it and the rule; the same request declared passes; the match is global (an entry declares its request in
+  every cell, whatever cells it names); a request to a literal the lab does not hold (the proxy writes no target) is undeclared and says it is outside the lab; an association (``UDP_ASSOCIATE``) is declared whether the proxy accepted it (it writes the port) or refused
+  it (it writes none); a retail run that was not measured is unmeasured and not a pass;
+* THE TOKENS: a target or a port that starts with a dollar sign is a value ``lab_tokens`` reads at run time (the echoes and the STUN servers of the core by their question, the servers of the lab, the host of the launch counter from the binary); these tests give the tokens
+  explicitly (synthetic hosts of the documentation ranges, no binary, no core, no network) and one test reads ``lab_tokens`` from a fake core; a token that the caller did not give is refused naming the entry and the token, a token a list stands for matches each of its
+  values, and the port the lab picks matches any port;
+* THE LIMIT (``at_most_at_birth``): the same destination sent twice in the measurement of the birth of ours (the records with ``seq`` lower than that of the first ``MARK birth`` record) fails whether or not retail sent it, and the sentence names the
+  destination, the count and the rule; sent once there and once after the mark it passes (the checks of the exit that come later are declared and not limited); two requests to a destination that no entry limits pass; a ``MARK`` record is not a request (not
+  beyond stock, not counted); a limited entry with no ``MARK birth`` record, or a request record with no whole ``seq``, is red and says that the double of ``tests/_dualstack_proxies.py`` must write them (no fallback on the order of the lines, and not a
+  pass); entries that do not limit need no ``seq`` and no mark;
+* THE ROW (``verify_requests_declared``): it appends one difference for a request that is undeclared and none for one that is declared, reads the tokens with the binary of ``INVPW_BINARY_PATH`` (given here by monkeypatch, with ``lab_tokens`` replaced: no binary is read) and raises naming the variable when it is absent;
+* THE FILE (``tests/gates/proxy_requests_beyond_stock.json``): it loads; every entry has a ``decided_by`` that is a sentence (never null: the file has no undecided entry), a reason, a source and cells; an entry with no key ``decided_by``, with it null, empty or blank, with
+  no cells, with a field the check does not read, with a token that ``lab_tokens`` does not define or with a source that is neither the core nor the series is refused naming the entry; every cell it names is a cell of the catalogue of the matrix; every entry covers a
+  request built from its own description (an entry that matches nothing is a mistake); the exit probes of the core are limited to one at birth; the DoH tunnel of the engine and the launch counter are declared; no host of the internet is typed in the file.
+"""
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Dict, List, Optional
+
+import pytest
+
+import _dualstack_matrix as matrix
+import _proxy_requests_beyond_stock as judge
+
+pytestmark = pytest.mark.unit
+
+CELL = "socks5-names-only"
+OURS_RUN, RETAIL_RUN = "ours-" + CELL, "retail-clipx_socks5-names-only_dual-only"
+#: The tokens of the declared file with synthetic values (names of the ``.test`` domain and addresses of the documentation ranges): what ``lab_tokens`` would read from a core and a binary, given here so that no test needs either.
+TOKENS = {
+    "$DOH_HOST": "doh.test", "$DOH_BOOTSTRAP": "198.51.100.54", "$STUN4": "198.51.100.131", "$STUN6": "2001:db8:651::131",
+    "$ECHO_NAMES_V4": ["echo4-a.test", "echo4-b.test"], "$ECHO_NAMES_V6": ["echo6-a.test", "echo6-b.test"],
+    "$ECHO_LITERALS_V4": ["192.0.2.1", "192.0.2.2"], "$ECHO_LITERALS_V6": ["2001:db8::1", "2001:db8::2"],
+    "$CORE_STUN4": ["192.0.2.11", "192.0.2.12"], "$CORE_STUN6": ["2001:db8::11"], "$CORE_STUN_PORTS": [3478], "$COUNTER_HOST": "counter.test",
+}
+#: A port the lab picks for its STUN in a run: any number matches ``$STUN_PORT``.
+LAB_PORT = 41234
+
+
+def record(command: str = "CONNECT", kind: Optional[str] = "name", target: Optional[str] = "undeclared.example", port: Optional[int] = 443, **extra: Any) -> Dict[str, Any]:
+    """One record of a proxy, with the fields of ``_dualstack_proxies.Proxy._record``."""
+    base = {"proxy": "names-only", "type": "socks5", "policy": "v4", "udp": "none", "command": command, "target_kind": kind, "target": target, "port": port, "atyp": 3, "family": 4, "outcome": "ok"}
+    base.update(extra)
+    return base
+
+
+def mark(name: str = "birth", proxy: str = "names-only") -> Dict[str, Any]:
+    """The record a proxy double writes for ``MARK <name>`` (without its ``seq``: ``run`` gives it)."""
+    return {"proxy": proxy, "command": "MARK", "mark": name}
+
+
+def run(birth: List[Dict[str, Any]], later: Optional[List[Dict[str, Any]]] = None, marks: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """The record of a proxy of ours as the double writes it: ``birth`` (what arrived before the launch returned), the record ``MARK birth`` (``marks``: other records of the same kind after it, by default none) and ``later`` (what arrived after it),
+    each with the next ``seq`` of one counter."""
+    return [dict(item, seq=number) for number, item in enumerate(list(birth) + [mark()] + list(marks or []) + list(later or []))]
+
+
+def entry(identifier: str = "an-entry", what: Optional[Dict[str, Any]] = None, cells: Optional[List[str]] = None, decided_by: Optional[str] = "a decision that allows it", at_most: Optional[int] = None) -> Dict[str, Any]:
+    declared = {"id": identifier, "what": what if what is not None else {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["undeclared.example"], "ports": [443]},
+                "source": "core src/invisible_core/example.py:1-2", "why": "a reason", "decided_by": decided_by, "feeds": "a reading of a page", "without": "the product goes on", "cells": cells if cells is not None else [CELL]}
+    if at_most is not None:
+        declared["at_most_at_birth"] = at_most
+    return declared
+
+
+def check(ours: List[Dict[str, Any]], retail: Optional[List[Dict[str, Any]]], entries: List[Dict[str, Any]], cell_id: Optional[str] = CELL):
+    return judge.check_requests_declared(ours, retail, entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=cell_id, tokens=TOKENS)
+
+
+def check_file(ours: List[Dict[str, Any]], retail: Optional[List[Dict[str, Any]]] = None, later: Optional[List[Dict[str, Any]]] = None):
+    """The check with the real declared file and the synthetic tokens: ``ours`` is what arrived at the proxy during the birth (the real file limits entries, so the record has its ``seq`` and its ``MARK birth``), ``later`` what arrived after it."""
+    return judge.check_requests_declared(run(ours, later), [] if retail is None else retail, None, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=CELL, tokens=TOKENS)
+
+
+def write(tmp_path: Path, entries: List[Dict[str, Any]]) -> Path:
+    path = tmp_path / "declared.json"
+    path.write_text(json.dumps({"rule": "a rule", "entries": entries}), encoding="utf-8")
+    return path
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the difference
+
+def test_a_request_of_ours_that_retail_through_the_same_proxy_did_not_send_is_beyond_stock():
+    ours, retail = [record(), record(target="the-page.test")], [record(target="the-page.test")]
+    assert [r["target"] for r in judge.beyond_stock(ours, retail)] == ["undeclared.example"]
+
+
+def test_a_request_that_retail_also_sent_is_not_beyond_stock_whatever_its_atyp_family_outcome_and_count():
+    ours = [record(atyp=3, family=4, outcome="ok"), record(atyp=3, family=4, outcome="ok")]
+    retail = [record(atyp=1, family=6, outcome="family_not_allowed")]
+    assert judge.beyond_stock(ours, retail) == []
+
+
+def test_the_same_request_sent_twice_is_one_request():
+    assert len(judge.beyond_stock([record(), record(), record()], [])) == 1
+
+
+def test_the_port_and_the_form_make_another_request():
+    retail = [record(port=443, form="connect")]
+    assert len(judge.beyond_stock([record(port=80, form="connect")], retail)) == 1
+    assert len(judge.beyond_stock([record(port=443, form="h2")], retail)) == 1
+    assert judge.beyond_stock([record(port=443, form="connect")], retail) == []
+
+
+def test_the_datagrams_that_come_back_and_the_end_of_an_association_are_not_requests():
+    records = [record("UDP", "lit4", "192.0.2.1", 3478, direction="in", outcome="delivered"), record("UDP_ASSOCIATE", "lit4", None, 0, outcome="closed")]
+    assert judge.requests_of(records) == []
+
+
+def test_an_ipv6_literal_is_the_same_request_in_whatever_form_the_proxy_wrote_it():
+    ours = [record("UDP", "lit6", "2001:db8:0:0:0:0:0:11", 3478, direction="out")]
+    retail = [record("UDP", "lit6", "2001:db8::11", 3478, direction="out")]
+    assert judge.beyond_stock(ours, retail) == []
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the verdict
+
+def test_an_undeclared_request_of_ours_that_retail_did_not_send_fails_and_the_message_names_it():
+    found = check([record(form="connect")], [record(target="the-page.test")], [])
+    assert found is not None and found.column == judge.COLUMN and not found.unmeasured
+    text = found.signature
+    for wanted in (OURS_RUN, RETAIL_RUN, "CONNECT", "form connect", "kind name", "undeclared.example", "port 443", "did not send it", "tests/gates/proxy_requests_beyond_stock.json", "decided_by", "stop sending it"):
+        assert wanted in text, "%r is not in the message: %s" % (wanted, text)
+    assert "\u2014" not in text
+
+
+def test_each_undeclared_request_has_a_sentence_of_its_own():
+    found = check([record(target="first.example"), record(target="second.example", port=80)], [], [])
+    assert found is not None and "first.example" in found.signature and "second.example" in found.signature and "ours=2 undeclared" in found.signature
+
+
+def test_the_same_request_declared_passes():
+    assert check([record(form="connect")], [], [entry()]) is None
+
+
+def test_a_request_retail_also_sent_passes_with_nothing_declared():
+    assert check([record()], [record()], []) is None
+
+
+def test_a_declared_entry_covers_only_what_it_says_the_port_the_kind_and_the_command_included():
+    declared = [entry()]
+    for other in (record(port=80), record(kind="lit4", target="192.0.2.9"), record("GET", form="absolute"), record(target="another.example")):
+        found = check([other], [], declared)
+        assert found is not None, "an entry for undeclared.example:443 must not cover %s" % other
+
+
+def test_an_entry_declares_its_request_in_every_cell_whatever_cells_it_names():
+    declared = [entry(cells=["http-names-only"])]
+    assert check([record()], [], declared, cell_id=CELL) is None
+    assert check([record()], [], declared, cell_id="http-names-only") is None
+    assert check([record()], [], declared, cell_id=None) is None
+
+
+def test_the_cell_is_only_in_the_message():
+    found = check([record()], [], [], cell_id=CELL)
+    assert found is not None and "(cell %s)" % CELL in found.signature
+    assert "(cell " not in check([record()], [], [], cell_id=None).signature
+
+
+def test_a_form_list_with_null_covers_a_socks_request_that_has_no_form():
+    declared = [entry(what={"command": ["CONNECT", "GET"], "form": [None, "connect", "absolute"], "targets": ["undeclared.example"], "ports": [443]})]
+    assert check([record(form=None)], [], declared) is None
+    assert check([record(form="h2")], [], declared) is not None
+
+
+def test_a_token_in_a_target_is_each_of_its_values_and_a_port_the_lab_picks_is_any_port():
+    declared = [entry(what={"command": ["UDP"], "target_kind": ["lit4"], "targets": ["$CORE_STUN4"], "ports": ["$STUN_PORT"]})]
+    for stun in TOKENS["$CORE_STUN4"]:
+        assert judge.undeclared(judge.requests_of([record("UDP", "lit4", stun, LAB_PORT, direction="out")]), declared, TOKENS) == [], stun
+    assert judge.undeclared(judge.requests_of([record("UDP", "lit4", "192.0.2.77", LAB_PORT, direction="out")]), declared, TOKENS) != []
+
+
+def test_a_token_that_stands_for_ports_matches_those_ports_and_no_other():
+    declared = [entry(what={"command": ["UDP"], "target_kind": ["lit4"], "targets": ["$CORE_STUN4"], "ports": ["$CORE_STUN_PORTS"]})]
+    stun = TOKENS["$CORE_STUN4"][0]
+    assert judge.undeclared(judge.requests_of([record("UDP", "lit4", stun, 3478, direction="out")]), declared, TOKENS) == []
+    assert judge.undeclared(judge.requests_of([record("UDP", "lit4", stun, LAB_PORT, direction="out")]), declared, TOKENS) != []
+
+
+def test_a_token_the_caller_did_not_give_is_refused_naming_the_entry_and_the_token():
+    declared = [entry("needs-a-token", what={"command": ["CONNECT"], "targets": ["$COUNTER_HOST"], "ports": [443]})]
+    with pytest.raises(ValueError, match="needs-a-token") as refused:
+        judge.undeclared(judge.requests_of([record()]), declared, {})
+    assert "$COUNTER_HOST" in str(refused.value) and "lab_tokens" in str(refused.value) and "rule:" in str(refused.value)
+    with pytest.raises(ValueError, match="needs-a-token"):
+        judge.repeated([record()], declared, {})
+
+
+def test_a_request_to_a_literal_the_lab_does_not_hold_is_undeclared_and_the_message_says_it_is_outside_the_lab():
+    declared = [entry(what={"command": ["CONNECT"], "target_kind": ["lit4"], "targets": ["$ECHO_LITERALS_V4"], "ports": [443]})]
+    outside = record("CONNECT", "lit4", None, 443, outcome="refused_outside_lab", form="connect")
+    found = check([outside], [], declared)
+    assert found is not None and "outside the lab" in found.signature and "lit4" in found.signature
+
+
+def test_a_retail_run_that_was_not_measured_is_unmeasured_and_not_a_pass():
+    found = check([record()], None, [entry()])
+    assert found is not None and found.unmeasured and found.column == judge.COLUMN
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the limit at birth
+
+PROBE = {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["probe.example"], "ports": [443]}
+ON_THE_DOUBLE = "double of tests/_dualstack_proxies.py"
+
+
+def probe(**extra: Any) -> Dict[str, Any]:
+    return record(target="probe.example", form="connect", **extra)
+
+
+def test_two_connects_to_the_same_probe_destination_before_the_mark_fail_and_the_message_names_the_destination_the_count_and_the_rule():
+    found = check(run([probe(), probe()]), [], [entry("a-probe", what=PROBE, at_most=1)])
+    assert found is not None and found.column == judge.COLUMN and not found.unmeasured
+    text = found.signature
+    for wanted in (OURS_RUN, "CONNECT", "probe.example", "port 443", "2 times", "at most 1", "a-probe", "tests/gates/proxy_requests_beyond_stock.json", "measurement of its birth", "before the mark 'birth'",
+                   "the core measures the exit once at the birth of the launch", "second address of the proxy's host name only when the TCP connect to the first one fails", "as Firefox does",
+                   "the check of the exit at a new context comes after the mark and is not counted", "at_most_at_birth", "ours=1 repeated"):
+        assert wanted in text, "%r is not in the message: %s" % (wanted, text)
+    assert "ours=1 undeclared" not in text and "\u2014" not in text
+
+
+def test_one_connect_to_a_probe_destination_before_the_mark_passes():
+    assert check(run([probe()]), [], [entry("a-probe", what=PROBE, at_most=1)]) is None
+
+
+def test_one_connect_before_the_mark_and_one_after_it_pass():
+    declared = [entry("a-probe", what=PROBE, at_most=1)]
+    assert check(run([probe()], later=[probe()]), [], declared) is None
+    assert check(run([], later=[probe(), probe(), probe()]), [], declared) is None, "the checks of the exit that come later are declared and not limited"
+
+
+def test_the_requests_after_the_mark_are_not_counted_and_the_ones_before_it_are():
+    found = check(run([probe(), probe()], later=[probe()]), [], [entry("a-probe", what=PROBE, at_most=1)])
+    assert found is not None and "2 times" in found.signature and "3 times" not in found.signature
+
+
+def test_the_birth_ends_at_the_first_mark_birth_whatever_the_order_of_the_lines():
+    """The boundary is the ``seq``, not the place in the list: a request that arrived before the mark but is written after it (another proxy's log) is at birth."""
+    declared = [entry("a-probe", what=PROBE, at_most=1)]
+    records = run([probe(), probe()])
+    assert check(list(reversed(records)), [], declared) is not None
+    assert check(run([probe()], later=[probe()])[::-1], [], declared) is None
+
+
+def test_another_mark_than_birth_does_not_end_the_birth():
+    records = [dict(probe(), seq=0), dict(mark("warm"), seq=1), dict(probe(), seq=2)]
+    found = check(records, [], [entry("a-probe", what=PROBE, at_most=1)])
+    assert found is not None and "MARK" in found.signature and ON_THE_DOUBLE in found.signature
+
+
+def test_the_limit_holds_whether_or_not_retail_sent_the_request():
+    declared = [entry("a-probe", what=PROBE, at_most=1)]
+    assert check(run([probe(), probe()]), [probe()], declared) is not None
+    assert check(run([probe(), probe()]), [probe(), probe()], declared) is not None
+
+
+def test_the_limit_needs_no_retail_run_and_a_run_within_it_with_no_retail_is_still_unmeasured():
+    declared = [entry("a-probe", what=PROBE, at_most=1)]
+    over = check(run([probe(), probe()]), None, declared)
+    assert over is not None and not over.unmeasured and "2 times" in over.signature
+    within = check(run([probe()]), None, declared)
+    assert within is not None and within.unmeasured
+
+
+def test_two_page_connects_to_a_destination_no_entry_limits_pass():
+    page = [record(target="the-page.test", form="connect"), record(target="the-page.test", form="connect")]
+    assert check(run(page), [record(target="the-page.test", form="connect")], [entry("a-probe", what=PROBE, at_most=1)]) is None
+    assert check(run(page), [], [entry("declared-without-a-limit", what={"command": ["CONNECT"], "targets": ["the-page.test"], "ports": [443]})]) is None
+
+
+def test_a_declared_request_with_no_limit_may_be_sent_twice():
+    assert check(run([probe(), probe()]), [], [entry("a-probe", what=PROBE)]) is None
+
+
+def test_the_limit_is_for_one_destination_and_not_for_the_entry():
+    declared = [entry("a-probe", what={"command": ["CONNECT"], "target_kind": ["name"], "targets": ["probe.example", "other-probe.example"], "ports": [443, 80]}, at_most=1)]
+    other = record(target="other-probe.example", form="connect")
+    twin = record(target="probe.example", port=80, form="connect")
+    assert check(run([probe(), other, twin]), [], declared) is None, "three destinations, one each"
+    found = check(run([probe(), other, other, twin]), [], declared)
+    assert found is not None and "other-probe.example" in found.signature and "ours=1 repeated" in found.signature
+
+
+def test_each_destination_over_its_limit_has_a_sentence_of_its_own():
+    declared = [entry("a-probe", what={"command": ["CONNECT"], "targets": ["probe.example", "other-probe.example"], "ports": [443]}, at_most=1)]
+    other = record(target="other-probe.example", form="connect")
+    found = check(run([probe(), probe(), probe(), other, other]), [], declared)
+    assert found is not None and "3 times" in found.signature and "2 times" in found.signature and "ours=2 repeated" in found.signature
+
+
+def test_the_smallest_limit_of_the_entries_that_match_is_the_limit():
+    declared = [entry("loose", what=PROBE, at_most=3), entry("tight", what=PROBE, at_most=1)]
+    found = check(run([probe(), probe()]), [], declared)
+    assert found is not None and "at most 1" in found.signature and "loose, tight" in found.signature
+    assert check(run([probe(), probe()]), [], [entry("loose", what=PROBE, at_most=3)]) is None
+
+
+def test_the_datagrams_that_come_back_and_the_end_of_an_association_are_not_counted_against_a_limit():
+    udp = {"command": ["UDP"], "target_kind": ["lit4"], "targets": ["192.0.2.1"], "ports": [3478]}
+    out = record("UDP", "lit4", "192.0.2.1", 3478, direction="out")
+    back = record("UDP", "lit4", "192.0.2.1", 3478, direction="in", outcome="delivered")
+    assert check(run([out, back, back]), [], [entry("a-stun", what=udp, at_most=1)]) is None
+    assert check(run([out, out]), [], [entry("a-stun", what=udp, at_most=1)]) is not None
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the mark of the birth
+
+def test_a_mark_is_not_a_request():
+    one = dict(mark(), seq=3)
+    assert judge.request_of(one) is None and judge.requests_of([one, dict(one)]) == []
+    assert judge.beyond_stock([one], []) == [], "a mark is not beyond stock"
+    assert check([one], [], []) is None and check([one], [one], []) is None
+
+
+def test_a_mark_is_not_counted_against_a_limit_even_when_an_entry_matches_its_command():
+    declared = [entry("a-probe", what=PROBE, at_most=1), entry("any-mark", what={"command": ["MARK"]}, at_most=1)]
+    records = [dict(mark("warm"), seq=0), dict(mark("warm"), seq=1), dict(probe(), seq=2), dict(mark(), seq=3), dict(mark(), seq=4)]
+    assert judge.repeated(records, declared, TOKENS) == []
+    assert check(records, [], declared) is None
+
+
+def test_the_marks_of_the_proxies_are_one_birth_when_each_proxy_writes_its_own_with_the_same_seq():
+    declared = [entry("a-probe", what=PROBE, at_most=1)]
+    first, second = probe(), dict(probe(), proxy="another")
+    records = [dict(first, seq=0), dict(second, seq=1), dict(mark(proxy="names-only"), seq=2), dict(mark(proxy="another"), seq=2), dict(first, seq=3)]
+    found = check(records, [], declared)
+    assert found is not None and "2 times" in found.signature
+
+
+def test_a_limited_entry_with_no_mark_birth_fails_and_the_message_names_the_double():
+    declared = [entry("a-probe", what=PROBE, at_most=1)]
+    unmarked = [dict(probe(), seq=0)]
+    found = check(unmarked, [], declared)
+    assert found is not None and found.column == judge.COLUMN and not found.unmeasured, "not a pass"
+    text = found.signature
+    for wanted in (OURS_RUN, "MARK", "birth", "seq", ON_THE_DOUBLE, "must write 'seq' at the arrival", "at_most_at_birth", "ours=1 birth_unmarked", "tests/gates/proxy_requests_beyond_stock.json"):
+        assert wanted in text, "%r is not in the message: %s" % (wanted, text)
+    assert "times" not in text and "\u2014" not in text
+    assert check([], [], declared) is not None, "no record at all is no mark either"
+
+
+def test_a_limited_entry_with_no_mark_birth_fails_with_no_retail_run_too_and_is_not_unmeasured():
+    found = check([dict(probe(), seq=0)], None, [entry("a-probe", what=PROBE, at_most=1)])
+    assert found is not None and not found.unmeasured and "birth_unmarked" in found.signature
+
+
+def test_a_mark_birth_with_no_whole_seq_is_no_mark():
+    declared = [entry("a-probe", what=PROBE, at_most=1)]
+    for seq in (None, "3", 1.5, True):
+        records = [dict(probe(), seq=0), dict(mark(), seq=seq), dict(probe(), seq=1)]
+        found = check(records, [], declared)
+        assert found is not None and ON_THE_DOUBLE in found.signature, seq
+
+
+def test_a_request_with_no_whole_seq_fails_and_the_message_names_the_double():
+    declared = [entry("a-probe", what=PROBE, at_most=1)]
+    records = run([probe()])
+    for seq in (None, "0", 0.5, True):
+        broken = [dict(records[0], seq=seq)] + records[1:]
+        found = check(broken, [], declared)
+        assert found is not None and not found.unmeasured, seq
+        assert ON_THE_DOUBLE in found.signature and "seq" in found.signature and "1 request record" in found.signature, found.signature
+    lacking = [{key: value for key, value in records[0].items() if key != "seq"}] + records[1:]
+    found = check(lacking, [], declared)
+    assert found is not None and ON_THE_DOUBLE in found.signature and "birth_unmarked" in found.signature
+
+
+def test_the_order_of_the_lines_is_no_fallback_for_a_birth_that_is_not_marked():
+    """Two probes written one after the other with no ``seq`` and no mark: the lines say nothing about the birth, so the check does not guess."""
+    found = check([probe(), probe()], [], [entry("a-probe", what=PROBE, at_most=1)])
+    assert found is not None and ON_THE_DOUBLE in found.signature and "2 times" not in found.signature
+
+
+def test_an_entry_that_does_not_limit_needs_no_seq_and_no_mark():
+    assert check([probe(), probe()], [], [entry("a-probe", what=PROBE)]) is None
+    assert check([probe()], [probe()], [entry("a-probe", what=PROBE)]) is None
+    undeclared = check([probe()], [], [])
+    assert undeclared is not None and "ours=1 undeclared" in undeclared.signature and "birth_unmarked" not in undeclared.signature
+
+
+def test_an_undeclared_request_and_an_unmarked_birth_are_two_sentences_of_one_difference():
+    found = check([dict(record(target="not-declared.example"), seq=0)], [], [entry("a-probe", what=PROBE, at_most=1)])
+    assert found is not None and "ours=1 undeclared" in found.signature and "ours=1 birth_unmarked" in found.signature
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the row of the matrix
+
+BINARY = "INVPW_BINARY_PATH"
+
+
+def cell_and_runs(ours_log: List[Dict[str, Any]], retail_log: List[Dict[str, Any]]):
+    cell = SimpleNamespace(id=CELL, ref_outcome=SimpleNamespace(id="clipx_socks5-names-only_dual-only"))
+    return cell, SimpleNamespace(proxy_log=ours_log), SimpleNamespace(proxy_log=retail_log)
+
+
+@pytest.fixture
+def row_environment(monkeypatch):
+    """The binary of ours is the one input the row reads; ``lab_tokens`` is replaced so that no binary and no core is read, and the binary it was asked with is kept."""
+    asked: List[Any] = []
+    monkeypatch.setenv(BINARY, "a-binary-nobody-opens")
+    monkeypatch.setattr(judge, "lab_tokens", lambda firefox_binary=None, core=None: asked.append(firefox_binary) or TOKENS)
+    return asked
+
+
+def judged(ours_log: List[Dict[str, Any]], retail_log: List[Dict[str, Any]]) -> Any:
+    cell, ours, outcome_run = cell_and_runs(ours_log, retail_log)
+    result = SimpleNamespace(differences=[], reference_problems=[])
+    assert judge.verify_requests_declared(cell, ours, outcome_run, None, result) is None
+    return result
+
+
+def test_the_row_appends_one_difference_for_an_undeclared_request(row_environment):
+    result = judged(run([record("CONNECT", "name", "not-declared.example", 443)]), run([]))
+    assert len(result.differences) == 1
+    found = result.differences[0]
+    assert found.column == judge.COLUMN and "not-declared.example" in found.signature
+    assert "ours-" + CELL in found.signature and "retail-clipx_socks5-names-only_dual-only" in found.signature and "(cell %s)" % CELL in found.signature
+    assert row_environment == ["a-binary-nobody-opens"], "the tokens are read with the binary of INVPW_BINARY_PATH"
+
+
+def test_the_row_appends_nothing_for_a_declared_request(row_environment):
+    doh = record("CONNECT", "name", TOKENS["$DOH_HOST"], 443, form="connect")
+    assert judged(run([doh]), run([])).differences == []
+
+
+def test_the_row_appends_nothing_for_what_retail_sent_too(row_environment):
+    page = record("CONNECT", "name", "the-page.test", 443, form="connect")
+    assert judged(run([page]), [page]).differences == []
+
+
+def test_the_row_appends_the_difference_of_a_birth_that_is_not_marked(row_environment):
+    result = judged([dict(record("CONNECT", "name", TOKENS["$DOH_HOST"], 443, form="connect"), seq=0)], [])
+    assert len(result.differences) == 1 and "birth_unmarked" in result.differences[0].signature
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_the_row_raises_naming_the_variable_when_the_binary_is_not_given(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv(BINARY, raising=False)
+    else:
+        monkeypatch.setenv(BINARY, value)
+    monkeypatch.setattr(judge, "lab_tokens", lambda *a, **k: pytest.fail("the tokens are not read without the binary"))
+    cell, ours, outcome_run = cell_and_runs(run([]), [])
+    with pytest.raises(RuntimeError, match=BINARY):
+        judge.verify_requests_declared(cell, ours, outcome_run, None, SimpleNamespace(differences=[]))
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the file
+
+def test_the_declared_file_loads_and_every_entry_has_its_reason_its_source_its_cells_and_the_key_decided_by():
+    entries = judge.load_declared()
+    assert entries, "the file declares nothing"
+    for declared in entries:
+        assert "decided_by" in declared and declared["cells"] and declared["why"].strip() and declared["source"].strip(), declared["id"]
+
+
+def test_an_entry_without_the_key_decided_by_is_refused_naming_the_entry(tmp_path):
+    broken = entry("no-decision-key")
+    del broken["decided_by"]
+    with pytest.raises(ValueError, match="no-decision-key") as refused:
+        judge.load_declared(write(tmp_path, [broken]))
+    assert "decided_by" in str(refused.value)
+
+
+def test_an_entry_with_no_cells_is_refused_naming_the_entry(tmp_path):
+    with pytest.raises(ValueError, match="no-cells"):
+        judge.load_declared(write(tmp_path, [entry("no-cells", cells=[])]))
+
+
+def test_an_entry_with_a_field_the_check_does_not_read_is_refused_naming_the_entry(tmp_path):
+    with pytest.raises(ValueError, match="misspelt"):
+        judge.load_declared(write(tmp_path, [entry("misspelt", what={"comand": ["CONNECT"]})]))
+    with pytest.raises(ValueError, match="bad-kind"):
+        judge.load_declared(write(tmp_path, [entry("bad-kind", what={"target_kind": ["literal"]})]))
+
+
+def test_two_entries_with_the_same_id_are_refused(tmp_path):
+    with pytest.raises(ValueError, match="twice"):
+        judge.load_declared(write(tmp_path, [entry("same-id"), entry("same-id")]))
+
+
+def test_an_entry_that_is_not_kebab_case_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="Not_Kebab"):
+        judge.load_declared(write(tmp_path, [entry("Not_Kebab")]))
+
+
+@pytest.mark.parametrize("decision", [None, "", "   ", 3])
+def test_an_entry_whose_decided_by_is_null_empty_or_not_a_sentence_is_refused_naming_the_entry(tmp_path, decision):
+    undecided = entry("undecided")
+    undecided["decided_by"] = decision
+    with pytest.raises(ValueError, match="undecided") as refused:
+        judge.load_declared(write(tmp_path, [undecided]))
+    assert "decided_by" in str(refused.value) and "stop sending the request" in str(refused.value) and "rule:" in str(refused.value)
+
+
+def test_an_entry_with_a_blank_feeds_or_without_is_refused_naming_the_entry(tmp_path):
+    for key in ("feeds", "without"):
+        broken = entry("blank-" + key)
+        broken[key] = "  "
+        with pytest.raises(ValueError, match="blank-" + key):
+            judge.load_declared(write(tmp_path, [broken]))
+
+
+def test_an_entry_needs_no_feeds_and_no_without(tmp_path):
+    decided = entry("decided", decided_by="a document that allows it")
+    del decided["feeds"], decided["without"]
+    assert [e["id"] for e in judge.load_declared(write(tmp_path, [decided]))] == ["decided"]
+
+
+@pytest.mark.parametrize("source", ["a path nobody can open", "wrapper tests/_dualstack_matrix.py:1-2", "src/invisible_core/_geo.py:1-2", ""])
+def test_an_entry_whose_source_is_neither_the_core_nor_the_series_is_refused_naming_the_entry(tmp_path, source):
+    broken = entry("elsewhere")
+    broken["source"] = source
+    with pytest.raises(ValueError, match="elsewhere"):
+        judge.load_declared(write(tmp_path, [broken]))
+
+
+@pytest.mark.parametrize("limit", [0, -1, 1.5, "1", True, None])
+def test_an_entry_whose_limit_is_not_a_whole_number_of_at_least_one_is_refused_naming_the_entry(tmp_path, limit):
+    broken = entry("bad-limit")
+    broken["at_most_at_birth"] = limit
+    with pytest.raises(ValueError, match="bad-limit"):
+        judge.load_declared(write(tmp_path, [broken]))
+
+
+def test_every_cell_the_declared_file_names_is_a_cell_of_the_catalogue_of_the_matrix():
+    catalogue = {c.id for c in matrix.cells_catalogue()}
+    for declared in judge.load_declared():
+        unknown = [c for c in declared["cells"] if c not in catalogue]
+        assert not unknown, "the entry %s names the cells %s, which are not cells of the catalogue" % (declared["id"], unknown)
+
+
+def test_the_cells_the_declared_file_names_are_judged_against_retail_through_the_same_proxy():
+    judged = {c.id for c in matrix.cells_catalogue() if c.ref_outcome is not None}
+    for declared in judge.load_declared():
+        assert set(declared["cells"]) <= judged, "the entry %s names cells that have no retail run through the same proxy: %s" % (declared["id"], sorted(set(declared["cells"]) - judged))
+
+
+def test_an_entry_that_uses_a_token_lab_tokens_does_not_define_is_refused_naming_the_entry(tmp_path):
+    with pytest.raises(ValueError, match="mistyped-token") as refused:
+        judge.load_declared(write(tmp_path, [entry("mistyped-token", what={"command": ["CONNECT"], "targets": ["$ECHO_NAME_V4"], "ports": [443]})]))
+    assert "$ECHO_NAME_V4" in str(refused.value) and "lab_tokens" in str(refused.value)
+    with pytest.raises(ValueError, match="mistyped-port"):
+        judge.load_declared(write(tmp_path, [entry("mistyped-port", what={"command": ["UDP"], "ports": ["$A_PORT"]})]))
+
+
+def _first_of(value: Any) -> Any:
+    return judge._as_list(value)[0]
+
+
+def test_every_entry_of_the_declared_file_covers_a_request_built_from_its_own_description():
+    for declared in judge.load_declared():
+        what = copy.deepcopy(declared["what"])
+        target = (what.get("targets") or [None])[0]
+        port = next((TOKENS[p][0] if p in TOKENS else LAB_PORT if p in judge.LAB_PICKED_PORTS else p for p in what.get("ports") or []), 1)
+        built = {"command": what["command"][0] if isinstance(what.get("command"), list) else what.get("command", "CONNECT"), "form": (what.get("form") or [None])[0], "target_kind": (what.get("target_kind") or ["name"])[0],
+                 "target": judge._host(_first_of(TOKENS[target]) if isinstance(target, str) and target in TOKENS else target), "port": port}
+        assert judge.undeclared([built], [declared], TOKENS) == [], "the entry %s does not cover the request built from its own description: %s" % (declared["id"], built)
+
+
+def _tokens_of_the_file() -> set:
+    used = set()
+    for declared in judge.load_declared():
+        for item in judge._as_list(declared["what"].get("targets")) + judge._as_list(declared["what"].get("ports")):
+            if isinstance(item, str) and item.startswith("$"):
+                used.add(item)
+    return used
+
+
+def test_the_tokens_of_the_declared_file_are_the_tokens_lab_tokens_defines_and_the_test_gives():
+    assert set(TOKENS) == set(judge.TOKEN_NAMES), "TOKENS of this test and TOKEN_NAMES of the judge must be the same list: %s" % sorted(set(TOKENS) ^ set(judge.TOKEN_NAMES))
+    used = _tokens_of_the_file()
+    assert used, "the file uses no token: the hosts it declares would be copies"
+    assert used <= set(judge.TOKEN_NAMES) | set(judge.LAB_PICKED_PORTS), sorted(used - set(judge.TOKEN_NAMES) - set(judge.LAB_PICKED_PORTS))
+
+
+def test_no_host_of_the_internet_is_typed_in_the_declared_file():
+    for declared in judge.load_declared():
+        for target in judge._as_list(declared["what"].get("targets")):
+            assert target.startswith("$"), "the entry %s types the target %r: a target is a token that lab_tokens reads from its source" % (declared["id"], target)
+
+
+class FakeCore:
+    """What ``lab_tokens`` reads of a core: the echoes by question and the STUN servers (synthetic hosts, documentation addresses)."""
+    _NAME_ECHOES = {"v4": ("https://echo4-a.test", "https://echo4-b.test"), "v6": ("https://echo6-a.test",)}
+    _LITERAL_ECHOES = {"v4": ("https://192.0.2.1/cdn-cgi/trace",), "v6": ("https://[2001:db8::1]/cdn-cgi/trace",)}
+    DEFAULT_STUN_SERVERS = ("192.0.2.11:3478", "[2001:db8::11]:3479")
+
+
+@pytest.fixture
+def families_of_the_fake_core(monkeypatch):
+    import _dualstack_services as services
+
+    for host, families in (("echo4-a.test", (4,)), ("echo4-b.test", (4,)), ("echo6-a.test", (6,))):
+        monkeypatch.setitem(services.ECHO_DNS_FAMILIES, host, families)
+
+
+def test_lab_tokens_reads_the_echoes_and_the_stun_servers_of_the_core_by_their_question(families_of_the_fake_core):
+    tokens = judge.lab_tokens(core=FakeCore)
+    assert tokens["$ECHO_NAMES_V4"] == ["echo4-a.test", "echo4-b.test"] and tokens["$ECHO_NAMES_V6"] == ["echo6-a.test"]
+    assert tokens["$ECHO_LITERALS_V4"] == ["192.0.2.1"] and tokens["$ECHO_LITERALS_V6"] == ["2001:db8::1"]
+    assert tokens["$CORE_STUN4"] == ["192.0.2.11"] and tokens["$CORE_STUN6"] == ["2001:db8::11"] and tokens["$CORE_STUN_PORTS"] == [3478, 3479]
+    assert set(tokens) == set(judge.TOKEN_NAMES) - {"$COUNTER_HOST"}, "without the binary the counter's host is not a token"
+
+
+def test_lab_tokens_reads_the_host_of_the_launch_counter_from_the_binary_under_test(families_of_the_fake_core, monkeypatch):
+    import _launch_counter_address as counter
+
+    monkeypatch.setattr(counter, "counter_address", lambda binary: "https://counter.test/a/release/asset.txt")
+    assert judge.lab_tokens("a-binary", core=FakeCore)["$COUNTER_HOST"] == "counter.test"
+
+
+def test_lab_tokens_refuses_an_echo_host_the_lab_has_no_family_for():
+    import _dualstack_services as services
+
+    with pytest.raises(services.UnknownEchoHost):
+        judge.lab_tokens(core=FakeCore)
+
+
+#: ``(token, command, kind, port, the extra fields of the record)``: the requests the file declares, one for each kind of thing it names.
+DECLARED_REQUESTS = [
+    ("$ECHO_LITERALS_V4", "CONNECT", "lit4", 443, {}),
+    ("$ECHO_LITERALS_V6", "CONNECT", "lit6", 443, {}),
+    ("$ECHO_NAMES_V4", "CONNECT", "name", 443, {}),
+    ("$ECHO_NAMES_V6", "CONNECT", "name", 443, {}),
+    ("$ECHO_NAMES_V4", "CONNECT", "name", 80, {"form": "connect"}),
+    ("$ECHO_NAMES_V6", "GET", "name", 80, {"form": "absolute"}),
+    ("$ECHO_LITERALS_V4", "CONNECT", "lit4", 80, {"form": "connect"}),
+    ("$ECHO_LITERALS_V6", "GET", "lit6", 80, {"form": "absolute"}),
+    ("$CORE_STUN4", "UDP", "lit4", 3478, {"direction": "out"}),
+    ("$CORE_STUN6", "UDP", "lit6", 3478, {"direction": "out"}),
+    ("$STUN4", "UDP", "lit4", LAB_PORT, {"direction": "out"}),
+    ("$STUN6", "UDP", "lit6", LAB_PORT, {"direction": "out"}),
+    ("$DOH_HOST", "CONNECT", "name", 443, {"form": "connect"}),
+    ("$DOH_BOOTSTRAP", "CONNECT", "lit4", 443, {"form": "connect"}),
+    ("$DOH_BOOTSTRAP", "CONNECT", "name", 443, {}),
+    ("$COUNTER_HOST", "CONNECT", "name", 443, {"form": "connect"}),
+]
+#: The requests of the file that are the exit probes of the core (limited to one at birth).
+PROBES = DECLARED_REQUESTS[:8]
+
+
+def _ids(case) -> str:
+    return "%s-%s-%s-%s" % (case[0], case[1], case[2], case[3])
+
+
+@pytest.mark.parametrize("token,command,kind,port,extra", DECLARED_REQUESTS, ids=[_ids(c) for c in DECLARED_REQUESTS])
+def test_the_exit_probes_of_the_core_and_the_requests_of_the_engine_are_declared_in_the_file(token, command, kind, port, extra):
+    for target in judge._as_list(TOKENS[token]):
+        found = check_file([record(command, kind, target, port, **extra)])
+        assert found is None, found.signature if found is not None else ""
+
+
+@pytest.mark.parametrize("outcome,port", [("ok", 0), ("udp_refused", None)])
+def test_a_udp_association_is_declared_whether_the_proxy_accepted_it_or_refused_it(outcome, port):
+    """The proxy writes the port of an association it accepted and none for one it refused (``_dualstack_proxies.Proxy._socks5_associate``)."""
+    found = check_file([record("UDP_ASSOCIATE", "lit4", None, port, outcome=outcome, atyp=1)])
+    assert found is None, found.signature if found is not None else ""
+
+
+def test_a_request_the_file_does_not_declare_fails_with_the_real_file():
+    found = check_file([record("CONNECT", "name", "not-declared.example", 443)])
+    assert found is not None and "not-declared.example" in found.signature
+
+
+EXIT_PROBES = ("exit-probe-ipv4-by-address", "exit-probe-ipv4-by-name", "exit-probe-ipv6-by-address-and-by-name", "exit-probe-port-80-twins")
+
+
+def test_the_exit_probes_of_the_core_are_limited_to_one_at_birth_and_nothing_else_is():
+    limited = {e["id"]: e.get("at_most_at_birth") for e in judge.load_declared() if "at_most_at_birth" in e}
+    assert limited == {identifier: 1 for identifier in EXIT_PROBES}, limited
+
+
+@pytest.mark.parametrize("token,command,kind,port,extra", PROBES, ids=[_ids(c) for c in PROBES])
+def test_a_probe_of_the_core_sent_twice_at_birth_fails_with_the_real_file_and_once_passes(token, command, kind, port, extra):
+    for target in judge._as_list(TOKENS[token]):
+        sent = record(command, kind, target, port, **extra)
+        once = check_file([sent])
+        twice = check_file([sent, sent], [sent])
+        later = check_file([sent], [sent], later=[sent, sent])
+        assert once is None, once.signature if once is not None else ""
+        assert later is None, "the checks of the exit after the birth are declared and not limited: %s" % (later.signature if later is not None else "")
+        assert twice is not None and "2 times" in twice.signature and target in twice.signature
+
+
+def test_the_page_requests_the_engine_sends_may_repeat_with_the_real_file():
+    doh = record("CONNECT", "name", TOKENS["$DOH_HOST"], 443, form="connect")
+    counter = record("CONNECT", "name", TOKENS["$COUNTER_HOST"], 443, form="connect")
+    assert check_file([doh, doh, counter, counter]) is None
+
+
+def test_the_declared_file_has_no_entry_without_a_decision():
+    entries = judge.load_declared()
+    assert entries, "the file declares nothing"
+    for declared in entries:
+        assert isinstance(declared["decided_by"], str) and declared["decided_by"].strip(), "the entry %s has no decision: it is not declared, it is stopped" % declared["id"]
+
+
+def test_the_launch_counter_is_declared_with_the_document_that_makes_it_mandatory_in_the_cells_of_names_only():
+    counter = [e for e in judge.load_declared() if e["id"] == "launch-counter-get-tunnel"]
+    assert len(counter) == 1 and counter[0]["decided_by"], "the launch counter is a request of every launch through the proxy of the user: it is declared, with its decision"
+    assert counter[0]["what"] == {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$COUNTER_HOST"], "ports": [443]}
+    assert set(counter[0]["cells"]) == {"socks5-names-only", "http-names-only", "names-only-literal"}
+
+
+def test_every_source_of_the_declared_file_points_at_the_core_or_at_the_series():
+    for declared in judge.load_declared():
+        assert declared["source"].startswith(judge.SOURCE_PREFIXES), declared["id"]
+
+
+def test_an_entry_that_names_the_wrapper_in_its_source_is_accepted_and_one_that_names_something_else_of_it_is_not(tmp_path):
+    accepted = entry("from-the-wrapper")
+    accepted["source"] = "invisible_playwright src/invisible_playwright/launcher.py:1-2"
+    assert [e["id"] for e in judge.load_declared(write(tmp_path, [accepted]))] == ["from-the-wrapper"]
+    refused = entry("from-its-tests")
+    refused["source"] = "invisible_playwright tests/_dualstack_matrix.py:1-2"
+    with pytest.raises(ValueError, match="from-its-tests"):
+        judge.load_declared(write(tmp_path, [refused]))
+
+
+def test_the_old_name_of_the_limit_is_a_key_the_check_does_not_read(tmp_path):
+    old = entry("old-limit")
+    old["at_most_per_run"] = 1
+    with pytest.raises(ValueError, match="old-limit") as refused:
+        judge.load_declared(write(tmp_path, [old]))
+    assert "at_most_per_run" in str(refused.value)
+
+
+def test_the_exit_probes_name_where_the_wrapper_repeats_them_and_the_twins_are_at_birth_only():
+    by_id = {e["id"]: e for e in judge.load_declared()}
+    for identifier in EXIT_PROBES:
+        assert "at_most_at_birth" in by_id[identifier] and "at launch" in by_id[identifier]["why"], identifier
+    for identifier in EXIT_PROBES[:3]:
+        source = by_id[identifier]["source"]
+        assert "invisible_playwright src/invisible_playwright/launcher.py:" in source and "_session.py:449-454" in source and "no twin, no UDP" in source, identifier
+        assert "at the check of the exit" in by_id[identifier]["why"], identifier
+    twins = by_id["exit-probe-port-80-twins"]
+    assert "at birth only" in twins["source"] and "never at the check of the exit" in twins["why"] and "launcher.py" not in twins["source"]
+
