@@ -54,6 +54,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Set, Tuple
 from urllib.parse import parse_qs, urlsplit
 
+from _lab_echo import is_destination
 from _servers import LISTEN_QUEUE
 from _socks_servers import EXIT, UNKNOWN_NAME_REASON, Gateway, WEB_NAME, WHOAMI4, WHOAMI6, _REQUEST
 from _tcp_nodelay import no_delay
@@ -1028,7 +1029,7 @@ def declared_forms_problems(double: object) -> List[str]:
 
     The road the core declared for ``double.proxy`` (``_udp_line.declared_road_or_absent``) says ``forms.address`` ``accepted`` exactly
     when the lab answered the echoes of that proxy (:func:`expected_form` ``"address"``). With no road declared at all the double must have
-    carried nothing but the DoH: a CONNECT of a page to a proxy the core declared nothing for would be a road nobody measured. When the forms agree
+    carried nothing but the DoH (and the question of the exit, to an echo of the core): a CONNECT of a page to a proxy the core declared nothing for would be a road nobody measured. When the forms agree
     and the road accepts addresses, the exit of the road must say IPv4 exactly when the exit the lab declared is IPv4: the form in which the engine
     reaches the DoH server depends on it (:func:`doh_server_target`)."""
     from _udp_line import declared_road_or_absent
@@ -1036,7 +1037,7 @@ def declared_forms_problems(double: object) -> List[str]:
     form = expected_form(double)
     road = declared_road_or_absent(double.proxy)
     if road is None:
-        carried = [t for t in list(double.connects) if t not in DOH_TARGETS]
+        carried = [t for t in list(double.connects) if t not in DOH_TARGETS and not is_destination(*t)]   # the question of the exit is not a road of a page
         if carried:
             return ["the core declared no road for %s, which carried CONNECTs besides the DoH: %s" % (double.server, carried[:6])]
         return []
@@ -1079,12 +1080,12 @@ def road_form_problems(double: object, doh: FakeDoh, zone: Optional[object] = No
     """What a test of the e2e files asks of the form of the road in one call: :func:`zone_name_problems` (``zone`` defaults to the zone of ``doh``,
     names added by the test included) and :func:`declared_forms_problems`, and, on a road that accepts addresses, that no CONNECT carried a name
     at all (the engine connects to what the DoH answered), but the name of the DoH server where :func:`doh_server_target` is that name (the road
-    accepts addresses and its exit has no IPv4). On a road that is not measured a name is the form, and the order is the rule."""
+    accepts addresses and its exit has no IPv4) and the CONNECTs of the question of the exit (to an echo of the core, :func:`_lab_echo.is_destination`: the lab's, not the site's). On a road that is not measured a name is the form, and the order is the rule."""
     problems = zone_name_problems(double, doh, doh.names if zone is None else zone) + declared_forms_problems(double)
     if expected_form(double) == "address":
         doh_may_be_named = doh_server_target(double)[0] == DOH_HOST
-        named = [host for _event, host, _port in list(double.connect_events)
-                 if not _is_address(host) and not (doh_may_be_named and host == DOH_HOST)]
+        named = [host for _event, host, port in list(double.connect_events)
+                 if not _is_address(host) and not (doh_may_be_named and host == DOH_HOST) and not is_destination(host, port)]   # the question of the exit is not a form of the road of the site
         if named:
             problems.append("%s was sent a NAME in a CONNECT on a road that accepts addresses: %s" % (double.name, named))
     return problems

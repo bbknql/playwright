@@ -11,7 +11,7 @@ import gzip
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import pytest
 
@@ -108,13 +108,16 @@ def test_a_name_the_lab_dns_was_asked_and_the_zone_does_not_have_is_information_
     assert not hasattr(matrix, "names_asked_problems"), "a name the lab refused is no longer a column that can turn red"
 
 
-def _world(tmp_path: Path, asked: List[str], structure: Optional[Dict[str, Any]] = None) -> Any:
-    """A world with a lab's DNS log that was asked ``asked``, and nothing else (no server, no browser)."""
+def _world(tmp_path: Path, asked: List[str], structure: Optional[Dict[str, Any]] = None, services_rows: Sequence[Dict[str, Any]] = ()) -> Any:
+    """A world with a lab's DNS log that was asked ``asked``, the records ``services_rows`` in the log of its services, and nothing else (no server, no browser)."""
     import test_dualstack_matrix_e2e as e2e
 
     dns = tmp_path / "dns-log.jsonl"
     dns.write_text("".join(json.dumps({"name": name}) + "\n" for name in asked), encoding="utf-8")
-    world = e2e.World("windows", tmp_path, None, tmp_path / "ca", tmp_path / "geo", lambda net: [], tmp_path / "s.jsonl", [], None, {}, dns)
+    services_log = tmp_path / "s.jsonl"
+    if services_rows:
+        services_log.write_text("".join(json.dumps(row) + "\n" for row in services_rows), encoding="utf-8")
+    world = e2e.World("windows", tmp_path, None, tmp_path / "ca", tmp_path / "geo", lambda net: [], services_log, [], None, {}, dns)
     world.structure = structure if structure is not None else good_structure()
     return world
 
@@ -147,6 +150,31 @@ def test_a_name_a_firefox_log_shows_resolved_that_the_lab_never_saw_is_red_in_th
     problems, report = e2e.judge_names(world, {"retail-x": run})
     assert len(problems) == 1 and problems[0].startswith("names.control retail-x: ") and "incoming.telemetry.mozilla.org" in problems[0] and "firefox.settings" not in problems[0], problems
     assert report["names_asked_outside_the_zone"] == []
+
+
+def test_a_name_the_lab_doh_answered_after_the_nxdomain_of_its_dns_is_a_name_the_lab_answered(tmp_path: Path) -> None:
+    """Source: run 50507016959 (job 155843003600): a browser that is refused a name by the lab's DNS (NXDOMAIN) falls back to the DoH, which the lab answers from its zone and records in the log of its services
+    (``service == "doh"``, the name in ``name``). The name is in no record of the DNS, and ``names.control`` said the lab never answered it."""
+    import test_dualstack_matrix_e2e as e2e
+
+    doh = [{"service": "doh", "name": "incoming.telemetry.mozilla.org", "type": "A", "family": 4, "method": "POST"}]
+    world = _world(tmp_path, ["dual.test", "v6only.test"], services_rows=doh)
+    assert "incoming.telemetry.mozilla.org" in e2e.known_names(world)
+    run = matrix.RunData(record={}, declared=None, mozlog=[LOG])
+    problems, _report = e2e.judge_names(world, {"retail-x": run})
+    assert problems == [], problems
+
+
+def test_only_the_records_of_the_doh_name_a_name_the_lab_answered(tmp_path: Path) -> None:
+    """The rows of the other services of the lab, and a row of the DoH with no name, make no name known: the name of the Firefox log stays red."""
+    import test_dualstack_matrix_e2e as e2e
+
+    rows = [{"service": "site", "name": "incoming.telemetry.mozilla.org"}, {"service": "doh", "type": "A"}, {"service": "echo", "family": 4}]
+    world = _world(tmp_path, ["dual.test", "v6only.test"], services_rows=rows)
+    assert "incoming.telemetry.mozilla.org" not in e2e.known_names(world)
+    run = matrix.RunData(record={}, declared=None, mozlog=[LOG])
+    problems, _report = e2e.judge_names(world, {"retail-x": run})
+    assert len(problems) == 1 and "incoming.telemetry.mozilla.org" in problems[0], problems
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the diagnostic runs: each selected run has its log, and it holds the resolver's lines
@@ -191,7 +219,7 @@ def test_the_run_of_the_resolver_free_modules_needs_a_log_and_no_resolver_line(t
     """The retail run of ``proxy-socks4-v6`` is logged with ``signaling`` and ``mtransport`` (``mozlog.SOCKS4_V6_MOZ_LOG``): it must have a log, and a log without ``nsHostResolver`` is what it was asked for."""
     import test_dualstack_matrix_e2e as e2e
 
-    run_id = "retail-clipx_socks4-v6_standard"
+    run_id = "retail-cli46_pxa-socks4-v6_standard"
     assert not mozlog.logs_names(run_id) and mozlog.logs_names("ours-direct-cli46")
     world = _world(tmp_path, ["dual.test"])
     made = matrix.RunData(record={}, declared=None, mozlog=_log(tmp_path / "ice.moz.log", "2026-12-16 06:28:52.659000 UTC - [Parent 6852: Main Thread]: D/signaling something\n"))

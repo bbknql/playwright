@@ -234,7 +234,8 @@ def test_the_installing_action_reads_the_artifact_of_the_round_and_does_nothing_
     assert "using: composite" in text
     steps = re.split(r"(?m)^    - ", text)[1:]
     assert len(steps) == 2 and all(s.startswith("if: inputs.artifact != ''\n") for s in steps), "with no artifact (the pin is on the index) the action changes nothing"
-    assert re.search(r"uses: actions/download-artifact@[0-9a-f]{40} # v4", steps[0]) and "name: ${{ inputs.artifact }}" in steps[0]
+    # the download is the script that reads the error and tries again on a dropped connection (tests/test_the_download_of_the_core_wheel_is_tried_again_only_when_the_network_dropped_it.py)
+    assert "bash scripts/ci_download_artifact.sh" in steps[0] and "ARTIFACT: ${{ inputs.artifact }}" in steps[0] and "RUN_ID: ${{ github.run_id }}" in steps[0]
     assert "python -m pip install" in steps[1] and "invisible_core-*.whl" in steps[1] and "--no-deps" not in steps[1], (
         "the wheel is installed with its dependencies, from the index: only the core itself is not there")
     assert "shell: bash" in steps[1]

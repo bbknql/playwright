@@ -76,6 +76,7 @@ import time
 
 import pytest
 
+import _lab_echo
 from _ipv6_documentation import V6_EXIT
 from _servers import LocalServer
 from _socks_servers import EXIT, Gateway, _REQUEST
@@ -180,6 +181,9 @@ class _GatewayToALocalListener(Gateway):
         return self._carried.get((host, port), (host, port))
 
     def _admits(self, host, port, atyp, protocol, target=None):
+        if protocol == "tcp" and _lab_echo.is_destination(host, port):   # the question of the exit: carried to the echo of the lab (base class), judged as the echo
+            self._current.record["outcome"] = "carried to the echo of the lab"
+            return super()._admits(host, port, atyp, protocol, target)
         if (target or (host, port)) not in self._carried.values():
             self.guard.refuse(host, port, atyp, protocol, reason="not the listener of the lab this gateway maps a destination to")
             self._current.record["outcome"] = "refused"

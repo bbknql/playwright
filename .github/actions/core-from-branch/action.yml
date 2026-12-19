@@ -12,11 +12,18 @@ inputs:
 runs:
   using: composite
   steps:
+    # The download is tried again, at most three times in all, ONLY when the network dropped it (scripts/ci_download_artifact.sh reads the error of
+    # `gh run download` to tell); any other error ends the step at once. `actions/download-artifact` keeps its error out of reach of a later step,
+    # so it cannot tell the two. The token needs `actions: read`, which the workflows that use this action grant.
     - if: inputs.artifact != ''
-      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-      with:
-        name: ${{ inputs.artifact }}
-        path: ${{ runner.temp }}/core-wheel
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        RUN_ID: ${{ github.run_id }}
+        ARTIFACT: ${{ inputs.artifact }}
+        DEST: ${{ runner.temp }}/core-wheel
+      run: bash scripts/ci_download_artifact.sh
     - if: inputs.artifact != ''
       shell: bash
       run: |
