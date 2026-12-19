@@ -3,6 +3,9 @@
 The e2e reads the records of a proxy that asks for credentials: for each part of a visit (between two ``MARK`` records), the CONNECTs to the sites that the proxy answered ``auth_failed`` (sent with no ``Proxy-Authorization``)
 and the ones it served. Retail has a few at the start and none after; ours must have no more than retail in EVERY part. A judge that looked at the first part only would pass a driver of tunnels that sends its CONNECTs
 with no credentials in every later part, which is the defect the e2e exists for (``test_a_judge_of_the_first_part_alone_passes_the_defect``).
+
+The exit of ours is discovered through the double and the verdict of ours holds that the question went through it and an echo answered it (``exit_problem``): the questions of the exit are CONNECTs to ports that are not the one of the
+sites and come before the first ``MARK``, so they move no count of a part (``test_the_questions_of_the_exit_move_no_count_of_a_part``).
 """
 from __future__ import annotations
 
@@ -10,6 +13,7 @@ from typing import Any, Dict, List
 
 import pytest
 
+import _proxy_lab
 import test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e as e2e
 
 pytestmark = pytest.mark.unit
@@ -152,3 +156,72 @@ def test_a_record_with_no_seq_is_before_the_first_part_and_counts_for_none():
 def test_one_number_for_each_mark_and_none_with_no_mark():
     assert e2e.count_by_part([record("CONNECT", "ok", 1)], PORT, "ok") == []
     assert e2e.count_by_part([mark(1, 1), mark(2, 2), mark(3, 3)], PORT, "ok") == [0, 0, 0]
+
+
+# ------------------------------------------------------------------------------------------------------- the exit of ours
+ECHO = 443
+
+
+def asked(outcome: str = "ok", port: Any = ECHO, command: str = "CONNECT") -> Dict[str, Any]:
+    return {"command": command, "outcome": outcome, "port": port}
+
+
+def test_the_question_of_the_exit_that_went_through_the_proxy_and_was_answered_is_green():
+    assert e2e.exit_problem([asked(), asked(port=80, outcome="refused_by_the_lab")], [{"service": "echo"}], []) is None
+
+
+@pytest.mark.parametrize("proxy_records,echo_records", [
+    ([], [{"service": "echo"}]),                                   # nothing asked through the proxy (the exit was declared, or asked another way)
+    ([asked("auth_failed")], [{"service": "echo"}]),               # asked, and the proxy never served it
+    ([asked(port=PORT)], [{"service": "echo"}]),                   # a CONNECT served, but not to the port of the echoes
+    ([asked(command="GET")], [{"service": "echo"}]),               # not a CONNECT
+    ([asked()], []),                                               # served by the proxy, and no echo recorded a question
+])
+def test_a_question_of_the_exit_that_did_not_go_through_the_proxy_or_got_no_answer_is_red(proxy_records, echo_records):
+    red = e2e.exit_problem(proxy_records, echo_records, [])
+    assert red is not None and "did not discover its exit" in red and "Where:" in red and "What:" in red and "How to fix:" in red, red
+
+
+def test_the_red_of_the_exit_says_what_the_proxy_and_the_echoes_saw_and_why_the_echoes_could_not_serve():
+    red = e2e.exit_problem([asked("auth_failed"), asked("auth_failed")], [], ["echoes: SSLError: certificate verify failed"])
+    assert "2 CONNECT(s) to port 443" in red and "0 question(s)" in red and "certificate verify failed" in red and "auth_failed" in red, red
+
+
+def test_the_exit_of_ours_is_one_more_red_of_ours_and_an_arm_with_no_exit_to_say_is_as_it_was():
+    arm = an_arm([0, 0, 0, 0])
+    assert e2e.ours_problems(arm, RETAIL) == []
+    assert e2e.ours_problems(dict(arm, exit=None), RETAIL) == []
+    red = e2e.ours_problems(dict(arm, exit="the exit was not asked"), RETAIL)
+    assert red == ["the exit was not asked"], red
+
+
+def test_the_questions_of_the_exit_move_no_count_of_a_part():
+    """The probes of the exit are CONNECTs to the port of the echoes (443) and to port 80, written during the launch, before the first MARK and with no seq or a seq below it: the parts count the port of the h2 site and nothing else."""
+    probes = [record("CONNECT", "ok", port=ECHO), record("CONNECT", "auth_failed", port=80), record("CONNECT", "ok", 1, port=ECHO), record("CONNECT", "refused_by_the_lab", 2, port=80)]
+    visit = [mark(1, 3), record("CONNECT", "auth_failed", 4), record("CONNECT", "ok", 5), mark(2, 6), record("CONNECT", "ok", 7)]
+    for outcome in ("auth_failed", "ok"):
+        assert e2e.count_by_part(probes + visit, PORT, outcome) == e2e.count_by_part(visit, PORT, outcome)
+
+
+# ------------------------------------------------------------------------------------------------------- the trust the core is given for the question of the exit
+def test_the_core_is_given_the_authority_of_the_echoes_and_the_one_that_signed_the_proxy(tmp_path):
+    echoes_pem, lab_pem = tmp_path / "echoes.pem", tmp_path / "lab.pem"
+    echoes_pem.write_bytes(b"-----BEGIN CERTIFICATE-----\nECHOES\n-----END CERTIFICATE-----\n")
+    lab_pem.write_bytes(b"-----BEGIN CERTIFICATE-----\nLAB\n-----END CERTIFICATE-----\n")
+
+    class Ca:
+        ca_pem = lab_pem
+
+    class Lab:
+        ca = Ca()
+
+    class Echoes:
+        bundle = echoes_pem
+
+    folder = tmp_path / "trust"
+    folder.mkdir()
+    bundle = _proxy_lab._trust_of(folder, Echoes(), Lab())
+    assert bundle.parent == folder
+    text = bundle.read_text(encoding="ascii")
+    assert text.count("-----BEGIN CERTIFICATE-----") == 2 and "ECHOES" in text and "LAB" in text, text
+    assert text.index("ECHOES") < text.index("LAB") and "END CERTIFICATE-----\n-----BEGIN" in text, "each certificate on lines of its own: %r" % text

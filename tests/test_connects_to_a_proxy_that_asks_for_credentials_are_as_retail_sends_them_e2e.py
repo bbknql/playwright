@@ -24,9 +24,20 @@ How retail is given the credentials. A retail user types them in the dialog the 
 default of ``signon.autologin.proxy`` is false (read from the browser at the run and asserted, ``LOGIN_JS``), and the pref only skips the dialog when a saved login is found (``LoginManagerAuthPrompter.sys.mjs`` ``promptAuth``,
 the branch that sets ``canAutologin``), as a click on its OK button does; the network is the same, a ``407`` and then the request with the header. ``signon.rememberSignons`` is true, which is the default of retail, and the
 recommended prefs of Marionette turn it off. The road of retail is the one a user's proxy settings write: ``network.proxy.*`` for the HTTP proxy, a PAC that names ``HTTPS host:port`` for the HTTPS one
-(``_dualstack_cells.retail_road_prefs``), no DoH (the proxy resolves the names).
+(``_dualstack_cells.retail_road_prefs``), no DoH (the proxy resolves the names). stock-test: tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py::test_connects_to_a_proxy_that_asks_for_credentials_carry_them_as_retail_sends_them
+(the test that measures it: it reads the default of the pref from retail, ``LOGIN_JS``, and runs retail with the pref).
 
-Ours is launched as the product launches it, with ``proxy={"server", "username", "password"}``, the DoH provider of the lab, and the exit declared (the lookups of the exit are the subject of other cells).
+Ours is launched as the product launches it, with ``proxy={"server", "username", "password"}`` and the DoH provider of the lab.
+
+The exit of ours is DISCOVERED through the double, never declared (the rule of the cells behind a proxy; the cell of the fake web does the same): the core asks where it leaves from, through the proxy, with the credentials it was given, and
+the echoes of the lab answer (``_lab_echoes``: ``Echoes.served_by`` ends the CONNECTs to port 443 of every echo name and literal at the echoes, ``REQUESTS_CA_BUNDLE`` gives the core the authority of the echoes for the length of the session, both
+done by ``ours_tab(echoes=...)`` before the launch). Nothing of the launch is replaced. The verdict of ours has one more part: the question of the exit went through the double and an echo answered it (``_dualstack_matrix.check_exit_asked``: a CONNECT to
+port 443 served and a record of the echoes). Retail asks no such question and the control is not given the echoes.
+
+What the questions of the exit do to the count. The core asks them while it launches: the probes are CONNECTs to port 443 (the echoes) and to port 80 (their twin), never to the port of the h2 site, which is chosen by the system at the start of the lab
+and is none of those, and ``count_by_part`` reads only that port. They come before the first ``MARK`` too: ``ours_tab`` returns after the launch and the first page of the session, ``_visit`` writes its first ``MARK`` after that, and the
+records written before ``number_records`` have no ``seq`` and belong to no part. The check of the drift of the exit (``_assert_uscita_invariata``) runs when a context or a page is made, and the visit makes none. So the CONNECTs without
+credentials and the CONNECTs served that the parts count are the same as with the exit declared.
 """
 from __future__ import annotations
 
@@ -37,12 +48,11 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import pytest
 
 import _dualstack_cells as cells
-import _lab_egress
+import _dualstack_matrix as matrix
+from _lab_echoes import _echoes
 from _proxy_lab import FETCH_DEADLINE_S, Lab, _retail_driver, _start_proxy, ours_tab
 from _stock_twin import BrokenControl
 from _waits import wait_until
-from invisible_core import SessionGeo, decide_session_locale
-from invisible_playwright import InvisiblePlaywright
 
 pytestmark = pytest.mark.e2e
 
@@ -54,10 +64,11 @@ PASSWORD = "lab_proxy_pw_42"
 #: The realm the lab proxy names in its demand (``_dualstack_proxies``, the ``Proxy-Authenticate`` header of the 407).
 REALM = "lab"
 CONNECT = "CONNECT"
+#: The port the lab answers the echoes of the core on (``_dualstack_services.HTTPS_PORT``): the question of the exit is a CONNECT to it.
+ECHO_PORT = 443
 AUTH_FAILED = "auth_failed"
 SERVED = "ok"
 MARK = "MARK"
-GEO = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
 
 #: Saves the login of the proxy in the profile, as a user who let Firefox remember it, and reads the default of the pref that skips the dialog.
 LOGIN_JS = """
@@ -103,6 +114,17 @@ def count_by_part(records: Sequence[Mapping[str, Any]], port: int, outcome: str)
     return counts[1:]
 
 
+def exit_problem(proxy_records: Sequence[Mapping[str, Any]], echo_records: Sequence[Mapping[str, Any]], echo_failures: Sequence[str]) -> Optional[str]:
+    """Why the question of the exit of ours did not go through the double and was not answered by an echo (None: it did). Where, what, how to correct."""
+    unasked = matrix.check_exit_asked(list(proxy_records), list(echo_records))
+    if unasked is None:
+        return None
+    return ("ours did not discover its exit through the proxy that asks for credentials. Where: the records of the proxy of the leg of ours (the CONNECTs to port 443) and the records of the echoes of the lab "
+            "(tests/_dualstack_matrix.py check_exit_asked; the echoes could not serve: %s). What: %s (the proxy recorded %d CONNECT(s) to port 443 and the echoes %d question(s)). How to fix: read what the proxy did with the CONNECTs "
+            "to port 443 of the echo names and literals (it serves one that carries the credentials) and correct the part of ours that asks; the question of the exit is never declared in this cell"
+            % (list(echo_failures) or "none", unasked.signature, sum(1 for r in proxy_records if r.get("command") == CONNECT and r.get("port") == ECHO_PORT), len(echo_records)))
+
+
 def _vectors(arm: Mapping[str, Any]) -> str:
     return "without credentials by part %s, served by part %s" % (arm["unsigned"], arm["served"])
 
@@ -125,6 +147,8 @@ def control_problems(retail: Mapping[str, Any]) -> List[str]:
 def ours_problems(ours: Mapping[str, Any], retail: Mapping[str, Any]) -> List[str]:
     """Why ours is red against a retail run that can be trusted (empty: it is not)."""
     problems = list(ours["problems"])
+    if ours.get("exit"):
+        problems.append(ours["exit"])
     if len(ours["unsigned"]) != SEGMENTS or len(ours["served"]) != SEGMENTS:
         return problems + ["the proxy of ours recorded %d MARK records, %d are needed" % (len(ours["unsigned"]), SEGMENTS)]
     for part, (o, r, served) in enumerate(zip(ours["unsigned"], retail["unsigned"], ours["served"]), 1):
@@ -182,10 +206,13 @@ def _retail_arm(lab: Lab, kind: str, tops: Sequence[str], thirds: Sequence[str])
 
 
 def _ours_arm(lab: Lab, kind: str, trust_model: Any, directory: Any, tops: Sequence[str], thirds: Sequence[str]) -> Dict[str, Any]:
-    with ours_tab(lab, kind, trust_model, directory, credentials=(USER, PASSWORD)) as (evaluate, pause, goto, proxy):
-        proxy.number_records()
-        problems = _visit(evaluate, pause, goto, proxy, tops, thirds)
-        return _read(proxy, lab, problems)
+    with _echoes(lab) as echoes:
+        with ours_tab(lab, kind, trust_model, directory, credentials=(USER, PASSWORD), echoes=echoes) as (evaluate, pause, goto, proxy):
+            proxy.number_records()
+            problems = _visit(evaluate, pause, goto, proxy, tops, thirds)
+            arm = _read(proxy, lab, problems)
+            arm["exit"] = exit_problem(list(proxy.records), list(echoes.records), list(echoes.failures))
+            return arm
 
 
 # ------------------------------------------------------------------------------------------------------- fixtures
@@ -210,18 +237,10 @@ def names(lab) -> Tuple[List[str], List[str]]:
     return [lab.new_top_level_url() for _ in range(SEGMENTS)], [lab.new_url(lab.h2_site.port) for _ in range(SEGMENTS)]
 
 
-@pytest.fixture(autouse=True)
-def _hermetic_session(monkeypatch):
-    """No egress lookup on the internet and no egress drift check through the proxy: this test is about the CONNECTs to the sites, so the exit is declared."""
-    monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: GEO)
-    monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None)
-    monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(GEO.exit.v4))
-
-
 # ============================================================================================================ tests
 @pytest.mark.parametrize("kind", ("http", "https"))
 def test_connects_to_a_proxy_that_asks_for_credentials_carry_them_as_retail_sends_them(kind, lab, trust_model, names, tmp_path):
-    """Behind a ``kind`` proxy that asks for credentials, in every part of a visit of several sites ours sends no more CONNECTs without credentials than retail does (none, after the first part), and has a tunnel served in every part.
+    """Behind a ``kind`` proxy that asks for credentials, in every part of a visit of several sites ours sends no more CONNECTs without credentials than retail does (none, after the first part), and has a tunnel served in every part; and the question of its exit went through the proxy and an echo answered it (``exit_problem``).
 
     The control first (``BrokenControl`` otherwise): retail loads every page, the proxy asked it for the credentials in the first part, and retail had a tunnel served in every part. On an engine whose driver of tunnels sends its
     CONNECTs with no ``Proxy-Authorization``, ``o[k]`` is above ``r[k] = 0`` in a part after the first."""
