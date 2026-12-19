@@ -1437,13 +1437,22 @@ def test_a_declared_difference_that_is_no_longer_seen_is_red():
 def test_ours_gets_the_lab_stun_in_every_cell_on_linux_and_in_the_e1_cells_on_windows_over_ipv6_too_only_from_the_engine_that_takes_it(cell, platform):
     e1 = cell.id in ("e1-permission", "e1e-permission-no-udp")
     assert cell.exit_stun is e1
+    # The cell of the class that carries UDP to every port reads all of them: its expected value is the catalogue's, classes/udp-carries-every-port.json, request.ports [3478, 19302, 443], the lab's STUN over IPv4 at each (the class has no IPv6 on
+    # the road: its IPv6 STUN target never answers and its exit has no IPv6), on both systems and from any engine. Every other cell keeps what it had.
+    every_port = cell.id == "udp-every-port-socks5"
+    assert (cell.exit_stun_ports == (3478, 19302, 443)) is every_port and (cell.exit_stun_ports == ()) is not every_port
     asked = platform == "linux" or e1
     wanted = ["%s:%d" % (cells.services.STUN4, STUN_PORT), "[%s]:%d" % (cells.services.STUN6, STUN_PORT)]
     on_74 = m.build_case(cell, fake_ports(), "ca.pem", "geoip.mmdb", engine=74, platform=platform)
-    assert on_74.get("udp_stun") == (wanted if asked else None)
-    assert cells.parse_case(on_74, cell.side)["udp_stun"] == (wanted if asked else [])
     on_73 = m.build_case(cell, fake_ports(), "ca.pem", "geoip.mmdb", engine=73, platform=platform)
-    assert on_73.get("udp_stun") == (wanted[:1] if platform == "linux" else None), "the core of the engine 73 refuses an IPv6 literal: on Linux the lab's STUN over IPv4 alone, on Windows nothing changes there"
+    if every_port:
+        ports_of_the_class = ["%s:%d" % (cells.services.STUN4, port) for port in (3478, 19302, 443)]
+        assert on_74.get("udp_stun") == ports_of_the_class and on_73.get("udp_stun") == ports_of_the_class
+        assert cells.parse_case(on_74, cell.side)["udp_stun"] == ports_of_the_class
+    else:
+        assert on_74.get("udp_stun") == (wanted if asked else None)
+        assert cells.parse_case(on_74, cell.side)["udp_stun"] == (wanted if asked else [])
+        assert on_73.get("udp_stun") == (wanted[:1] if platform == "linux" else None), "the core of the engine 73 refuses an IPv6 literal: on Linux the lab's STUN over IPv4 alone, on Windows nothing changes there"
     for reference in cell.references:
         assert "udp_stun" not in m.build_reference_case(reference, fake_ports(), "ca.pem"), "the retail browser is given nothing"
 

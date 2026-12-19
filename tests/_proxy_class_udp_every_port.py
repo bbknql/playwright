@@ -15,16 +15,16 @@ NO "SOMETIMES". Every datagram of the census was answered (48 of 48) and the cor
 
 THE ROAD AND THE CELL (``cells``): SOCKS5 (``seen[].ingress``), the exit policy ``v4`` (the exit has no IPv6; ``ingress.by_entry.p2-socks5-a.ipv6_by_name`` 0 of 6), ``udp`` ``both``, and the dual-name page of the lab loaded through the
 double. ``road_references`` gives such a road the home line of its families (an exit with IPv4 only) and no reference of the UDP of its own: the relay carries the families of the exit, as the home does. The outcome is judged against
-retail through THE SAME double (``_proxy_classes.class_cell``). The launch of ours in this cell measures the UDP of its exit at the lab's STUN of the system's port (``_dualstack_matrix.build_case``: the same in every cell), so the
-cell proves that the page loads and the exit is measured through a relay that carries UDP; the fixed ports are proved by the test of the module, which sends a datagram to each through the double.
+retail through THE SAME double (``_proxy_classes.class_cell``). The launch of ours in this cell measures the UDP of its exit at the lab's STUN at EVERY port the class carries (``Cell.exit_stun_ports`` = ``PORTS``, set in ``cells()``; ``_dualstack_matrix.build_case`` writes ``udp_stun_servers`` as the lab's STUN over IPv4 at 3478, 19302 and 443 on Linux and on Windows, from any engine): the core sends each transmission of its Binding request to every server of the list (``_udp_exit.probe_udp_exit``, one association) and the engine asks every server at once (``StealthExitStun.cpp``, ``StealthExitStunBinding::Begin``), so the relay carries a datagram toward each port. The list has no IPv6 entry because the class has none: its IPv6 STUN target never answers (``seen[].what``, 6 of 6) and its exit has no IPv6, so nothing on the road could answer one and the double drops an IPv6 literal. ``rule_fired`` reads the log of the double of a leg and says which of the three ports the relay carried nothing toward; ``LEGS_WITHOUT_THE_REQUEST`` names the leg that sends no UDP at all.
 
 Imports only ``_dualstack_proxies`` at the top (the contract of ``_proxy_classes``): the matrix is imported inside ``cells()``.
 """
 from __future__ import annotations
 
+import dataclasses
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -51,8 +51,32 @@ class UdpEveryPortProxy(proxies.Proxy):
 PROXY = UdpEveryPortProxy
 
 
+#: The legs of the cell that send no datagram through the relay: retail. Its workload is ``dual-only``: no WebRTC (``_dualstack_matrix.WORKLOADS["dual-only"]["webrtc"]`` is None, and ``measure_webrtc`` of ``_dualstack_cells`` runs only when the case has one) and no visit
+#: looking for HTTP/3 (``h3_visits`` 0, and ``quic_road`` is false for a reference with a road), and the measurement of the UDP of the exit is the core's: retail has none. The catalogue has not measured stock for datagrams (``request.sent_by.stock``), so this is
+#: the workload's and the code's statement, and the test of the module reads each of those facts. Ours is not here: its launch sends the request.
+LEGS_WITHOUT_THE_REQUEST = ("retail",)
+
+
+def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
+    """Whether the rule of the class, a relay that carries a datagram to every port of ``PORTS``, fired on ``leg`` (``ours`` or ``retail``) of ``cell``: ``records`` are the records of the log of the double of that leg on the road of the cell.
+
+    None when the relay carried a datagram toward each of the three ports (a record of ``command`` ``UDP``, ``direction`` ``out`` and ``outcome`` ``forwarded``, written by ``_dualstack_proxies.Proxy._udp_out``), otherwise the text that
+    names the ports it carried nothing toward. A datagram the class dropped (an IPv6 literal) or one that was only delivered back is not a datagram carried toward a port. The caller does not ask a leg of ``LEGS_WITHOUT_THE_REQUEST``."""
+    if cell.id != CELL_ID:
+        raise ValueError("rule_fired is the rule of the cell %s, not of %s" % (CELL_ID, cell.id))
+    if leg not in ("ours", "retail"):
+        raise ValueError("the leg is ours or retail, not %r" % (leg,))
+    carried = {record.get("port") for record in records if record.get("command") == "UDP" and record.get("direction") == "out" and record.get("outcome") == proxies.FORWARDED}
+    missing = [port for port in PORTS if port not in carried]
+    if not missing:
+        return None
+    return "the relay of the class carried no datagram of %s toward port%s %s (it carried %s)" % (
+        leg, "s" if len(missing) > 1 else "", ", ".join(str(port) for port in missing), ", ".join(str(port) for port in sorted(p for p in carried if p is not None)) or "none")
+
+
 def cells() -> List["Cell"]:    # noqa: F821
-    """The cell of the class: the dual-name page loaded through the SOCKS5 road with the exit policy ``v4`` and ``udp`` ``both``, the workload ``dual-only`` and the outcome judged against retail through the same double."""
+    """The cell of the class: the dual-name page loaded through the SOCKS5 road with the exit policy ``v4`` and ``udp`` ``both``, the workload ``dual-only`` and the outcome judged against retail through the same double; ours measures the UDP of its exit at
+    the lab's STUN at the ports of the class (``exit_stun_ports``)."""
     import _dualstack_matrix as m
     from _proxy_classes import class_cell
-    return [class_cell(CELL_ID, m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_BOTH, klass=KLASS), "dual-only")]
+    return [dataclasses.replace(class_cell(CELL_ID, m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_BOTH, klass=KLASS), "dual-only"), exit_stun_ports=PORTS)]
