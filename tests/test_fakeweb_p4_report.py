@@ -646,8 +646,10 @@ def test_the_workflow_has_four_legs_and_one_verdict_job():
 
 
 def test_every_action_is_pinned_to_a_commit():
+    # A local path (`./.github/workflows/...`, `./.github/actions/...`) is read from the commit of the run itself, so it is pinned by construction: the rule of
+    # tests/test_every_action_is_pinned_by_commit_sha.py for every workflow ("a local path, or a full commit SHA"), applied here to the fake web's.
     uses = re.findall(r"uses: (\S+)", WORKFLOW)
-    assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) or u.startswith("./.github/workflows/") for u in uses), uses
+    assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", u) or u.startswith("./") for u in uses), uses
 
 
 def test_the_workflow_runs_stock_and_ours_and_never_reruns_or_forgives():
