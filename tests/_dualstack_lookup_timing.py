@@ -49,14 +49,6 @@ BOTH = "ds>f,de>ds"
 SHAPES = (SAME, LATE_START, LOOKUP_TIME, BOTH)
 LAB_ERROR = "lab-error"
 
-#: The text to put in the record of the differences of a cell that goes through a proxy that takes names only (a CONNECT to the name of the site): the registration in the file of the differences of the
-#: matrix is made when this reading is a column of a round, with this text and this test as its reference.
-NAMES_ROAD_DIFFERENCE = (
-    "On the road that takes names, the browser connects to a site by sending the proxy a CONNECT to the name of the site, so the proxy's own resolution of that name happens inside the connection phase. "
-    "The DNS phase a page reads (domainLookupStart and domainLookupEnd of Navigation Timing) is therefore not the lookup phase of the user at home, whose browser resolves the name before it connects. "
-    "Reference: tests/test_dualstack_lookup_timing.py (the form of the lookup of the first visit of each destination, ours against the retail Firefox connected directly on the home line of the road)."
-)
-
 
 class LabError(NamedTuple):
     """A reading that cannot happen: the column and what is wrong (whose reading, which order)."""

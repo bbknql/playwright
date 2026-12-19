@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import pytest
@@ -193,11 +192,6 @@ def test_the_columns_follow_the_order_of_the_destinations():
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the text and its type
-
-def test_the_text_of_the_road_that_takes_names_names_this_test():
-    assert Path(__file__).name in lt.NAMES_ROAD_DIFFERENCE
-    assert "CONNECT" in lt.NAMES_ROAD_DIFFERENCE and "domainLookupStart" in lt.NAMES_ROAD_DIFFERENCE
-
 
 def test_a_finding_has_the_shape_of_the_difference_of_the_matrix():
     assert [f.name for f in dataclasses.fields(lt.Finding)] == [f.name for f in dataclasses.fields(matrix.Difference)]
