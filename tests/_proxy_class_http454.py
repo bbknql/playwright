@@ -28,8 +28,13 @@ make retail send the same CONNECT and meet the same 454, and hide the difference
 
 WHAT THE CELL IS EXPECTED TO SAY (read in the core, ``git show <sha>:src/invisible_core/_geo.py``; not run: nothing runs on this PC).
 * Core 660360e: ``judge_probes`` (``_geo.py:1097-1126``) declares the form ``address`` ``accepted`` when ANY probe by address answered (``form_of``, :1116-1119). The IPv4 probes of the core (``_LITERAL_ECHOES["v4"]``,
-  :294-296) answer through the double, so the road is by addresses; the CONNECT of the page goes to the IPv6 literal (:910-930), gets 454 and the page ends with NS_ERROR_NET_EMPTY_RESPONSE while retail, by name, loads:
-  RED (``product.cause`` of the catalogue).
+  :294-296) answer through the double, so the road is by addresses, with IPv6 in the exit (by name). RED, and in the lab the red comes before the page (the catalogue's real gateway saw the page end with
+  NS_ERROR_NET_EMPTY_RESPONSE, ``product.cause``): the check of the exit at the first ``new_context`` (wrapper ``launcher.py:256-260``, at once) asks the probes of ONE form, by address; the CONNECT to an IPv6 literal gets
+  454, IPv6 leaves the exit, and the launch ends with ``ProxyEgressDrifted`` while retail, by name, loads. The same defect of the declaration, seen by another part of the product. Measured in the dispatch run 50514662542
+  (core 660360e, job 155866673074, artifact ``dualstack-linux-4``, part 8, ``proxies-px-log``, road ``http-v6first-http-454-to-ipv6-literal``): during the launch (lines 768-791, before the mark that the executor asks once
+  its launch has returned, ``test_dualstack_matrix_e2e.py:334``) the IPv4 literals and the IPv4 and IPv6 names are tunnelled and the IPv6 literals get 454 (784-787); after the mark, the check asks by address at 443
+  only: the IPv4 literals are tunnelled (847-849) and line 850, ``CONNECT [2001:db8:651::84]:443`` -> ``scripted_reply`` 454 after 1217 ms, then 851-852 the same for the two IPv6 echo literals; the run's
+  ``launch.error`` is ``ProxyEgressDrifted``.
 * Core c569679 (a181f1a, "the road is by addresses only when the proxy tunnels to the addresses of every family the exit has, else the names"): the IPv6 probes of the core are the ``CONNECT`` to the two IPv6 echo literals of the
   core at 443 (``_LITERAL_ECHOES["v6"]``, :296) and their twins ``CONNECT [..]:80`` (``_connect_to_port_80``, :736-737, and ``_probe_the_road``, :1228) through the HTTP proxy
   (``Road.address_families=(4, 6)``, ``_proxy.py:113``); the lab serves those echoes at 443 (``_dualstack_services.default_plan``, ``echo_port=HTTPS_PORT``), so each of them reaches this double as a CONNECT to an IPv6
