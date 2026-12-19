@@ -30,10 +30,17 @@ Two tests, one launch each, on Linux and on Windows:
 * the first input in full: on the served page, the move is the first event, and every event of it is trusted, at (x, y) in
   client coordinates, and of a kind a move alone makes.
 
+The coordinates the page is expected to hear are those of the physical pixel nearest to the point, at the scale of the seed (`window.devicePixelRatio`,
+1.25 on some seeds): the test's CSS point goes to whole physical pixels and comes back to CSS. A pointer event carries that point as it is (211 * 1.25 = 263.75
+-> 264 -> 211.2), a mouse event carries it rounded (211); both are what Firefox does with a real mouse at that scale. The test asked for a move at scale 1 only
+while every seed was scale 1.
+
 The listeners are on `window` in the capture phase (a `mouseenter` does not bubble) and on `document`. The humaniser is off:
 the move is one move, not a stroke from somewhere else.
 """
 from __future__ import annotations
+
+import math
 
 import pytest
 from _fission_frames import Sites
@@ -86,6 +93,24 @@ def _heard(page):
     return page.evaluate("() => window.__ev")
 
 
+def _dpr(page):
+    return page.evaluate("() => window.devicePixelRatio")
+
+
+def _expected(point, dpr):
+    """What the page hears of a move to `point` (CSS px) at scale `dpr`: {"pointer": (x, y), "mouse": (x, y)}. The point goes to the nearest whole
+    physical pixel, and comes back to CSS: a pointer event keeps the fraction, a mouse event is rounded to a whole CSS pixel."""
+    phys = [math.floor(c * dpr + 0.5) for c in point]
+    return {"pointer": tuple(c / dpr for c in phys), "mouse": tuple(math.floor(c / dpr + 0.5) for c in phys)}
+
+
+def _is_at(event, expected):
+    """The event is where the move put it: exact for a mouse event, within the float's representation (1e-6) for a pointer event."""
+    if event["t"].startswith("pointer"):
+        return all(abs(got - want) < 1e-6 for got, want in zip((event["x"], event["y"]), expected["pointer"]))
+    return (event["x"], event["y"]) == expected["mouse"]
+
+
 def _launch(binary, seed):
     from invisible_playwright import InvisiblePlaywright
 
@@ -95,12 +120,13 @@ def _launch(binary, seed):
 def _the_move_is_the_first_event(page, point, where):
     """One move after the frames; it must be recorded, and be the first event the page recorded."""
     _frames(page)
+    expected = _expected(point, _dpr(page))
     page.mouse.move(*point)
     page.wait_for_function("([x, y]) => window.__ev.some(e => e.t === 'mousemove' && e.x === x && e.y === y)",
-                           arg=list(point), timeout=30_000)
+                           arg=list(expected["mouse"]), timeout=30_000)
     events = _heard(page)
     first = events[0]
-    assert first["t"] in FIRST_KINDS and (first["x"], first["y"]) == point and first["trusted"], (
+    assert first["t"] in FIRST_KINDS and _is_at(first, expected) and first["trusted"], (
         "%s: the first event the page recorded is %r, not an over, an enter or a move of the move at %r; all: %r" % (where, first, point, events))
 
 
@@ -134,17 +160,18 @@ def test_the_first_event_a_page_sees_is_the_one_the_first_mouse_move_makes(firef
             page = browser.new_page()
             page.goto(sites.url("A", "/listening"), wait_until="load", timeout=30_000)
             _frames(page)
+            expected = _expected((X, Y), _dpr(page))
 
             page.mouse.move(X, Y)
             page.wait_for_function("([x, y]) => window.__ev.some(e => e.t === 'mousemove' && e.x === x && e.y === y)",
-                                   arg=[X, Y], timeout=30_000)
+                                   arg=list(expected["mouse"]), timeout=30_000)
             events = _heard(page)
 
     assert events, "the page heard nothing of the move"
     first = events[0]
-    assert first["t"] in FIRST_KINDS and (first["x"], first["y"]) == (X, Y), (
-        "the first event of the page is %r, not an over, an enter or a move at the move's point %r; all: %r" % (first, (X, Y), events))
+    assert first["t"] in FIRST_KINDS and _is_at(first, expected), (
+        "the first event of the page is %r, not an over, an enter or a move at the move's point %r (as %r); all: %r" % (first, (X, Y), expected, events))
     assert all(e["trusted"] for e in events), "an event of the move is not trusted: %r" % [e for e in events if not e["trusted"]]
-    assert all((e["x"], e["y"]) == (X, Y) for e in events), "an event of the move is not at %r: %r" % ((X, Y), events)
+    assert all(_is_at(e, expected) for e in events), "an event of the move is not at %r (as %r): %r" % ((X, Y), expected, events)
     assert {e["t"] for e in events} <= set(FIRST_KINDS), (
         "a move made an event a move does not make: %r" % sorted({e["t"] for e in events} - set(FIRST_KINDS)))
