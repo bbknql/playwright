@@ -11,7 +11,8 @@ blocklisted with FEATURE_FAILURE_VM_VENDOR, and on Windows the core sets `gfx.we
 3. no byte a page reads of canvas 2D, WebGL, WebGPU, text and the declared values changes: the keys of the probe (the 86 of the first
    hunt, WebGPU features and limits read by name, and the canvas 2D scenes added for the canvas blocklist: drawImage scaled up and down
    with imageSmoothing off and on at three qualities, text filled and stroked with gradients of three kinds) equal the reference of the
-   operating system, tests/data/page_bytes_<os>.json. On Windows 16 keys are the exception (tests/_page_bytes.py, HOST_KEYS): the 11 text keys
+   operating system, tests/data/page_bytes_<os>.json. The reference was taken on the persona the generator before core issue #419 gave seed 42 (Intel HD, 8 threads, render noise seed 19), so this test pins
+   those fields (REFERENCE_PERSONA) on seed 42; the rest of the persona is what the reference holds. On Windows 16 keys are the exception (tests/_page_bytes.py, HOST_KEYS): the 11 text keys
    are drawn by the dwrite.dll of the host and the 5 WebGL keys by its WARP, so they are compared with stock Firefox 159.0 launched in the same
    job (tests/_page_bytes_stock.py): the 4 RGBA/UNSIGNED_BYTE texture keys with the projection that the engine applies to the bytes of stock, the
    float target and the text with stock's value. The text keys that ours draws with other bytes than stock are declared one by one, with the
@@ -46,6 +47,21 @@ MARIONETTE_ARGS = ["-marionette", "-remote-allow-system-access"]
 
 #: What a launch is given in the hunt that measured the Windows reference (same seed, locale and timezone, so the same persona).
 LAUNCH = dict(seed=42, headless=True, locale="en-US", timezone="Europe/Rome")
+
+#: The persona the reference of test 3 (tests/data/page_bytes_<os>.json) was taken on: the one the generator before the one-draw-per-field
+#: rewrite (core issue #419) gave seed 42. The rewritten generator gives seed 42 another machine, so test 3 pins these fields of it and
+#: the rest of the persona is what the references hold: with these pins `translate_profile_to_prefs(generate_profile(42, pin=...))` gives
+#: the same prefs as the old core's seed 42 (249 prefs, the path of the branding archive aside). Tests 1 and 2 read no persona bytes: they stay on LAUNCH.
+REFERENCE_PERSONA = {
+    "gpu.vendor": "Google Inc. (Intel)",
+    "gpu.renderer": "ANGLE (Intel, Intel(R) HD Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "gpu.device": "icl_2145",
+    "hardware.concurrency": 8,
+    "hardware.media_enumeration_ms": 543,
+    "webgl.render_noise_seed": 19,
+    "codec.webm_encoder_enabled": False,
+}
+LAUNCH_REFERENCE = dict(LAUNCH, pin=REFERENCE_PERSONA)
 
 # --------------------------------------------------------------------------------------------------------- the privileged reads
 
@@ -277,13 +293,13 @@ def test_the_bytes_a_page_reads_are_the_reference_of_the_system(firefox_binary):
 
             retail = _retail_reference.retail_executable()      # no retail Firefox 159: red (MissingReference), never a skip
             stock = _page_bytes_stock.stock_launches(retail, expression, url)
-            raw = _page_bytes_stock.ours_launch(firefox_binary, expression, url, LAUNCH, _page_bytes_stock.OURS_RAW_PREFS)
-            measured, projected = _page_bytes_stock.ours_and_projections(firefox_binary, expression, url, LAUNCH,
+            raw = _page_bytes_stock.ours_launch(firefox_binary, expression, url, LAUNCH_REFERENCE, _page_bytes_stock.OURS_RAW_PREFS)
+            measured, projected = _page_bytes_stock.ours_and_projections(firefox_binary, expression, url, LAUNCH_REFERENCE,
                                                                          {"stock": stock[0], "raw": raw})
             host_problems = _page_bytes.host_verdict(_page_bytes.load_declared().get("keys", {}), stock, measured,
                                                      projected["stock"], projected["raw"], _page_bytes.host_facts())
         else:
-            with InvisiblePlaywright(binary_path=firefox_binary, **LAUNCH) as browser:
+            with InvisiblePlaywright(binary_path=firefox_binary, **LAUNCH_REFERENCE) as browser:
                 page = browser.new_page()
                 page.goto(url, wait_until="load", timeout=60000)
                 measured = page.evaluate(expression)
