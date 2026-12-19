@@ -4634,6 +4634,8 @@ WINDOWS_RUN = "49951965644"
 UPDATE_VERSION = "c:\\programdata\\mozilla-1de4eec8-1241-4177-a864-e594e8d1fb38\\updates\\bb481e43cafac064\\updates\\0\\update.version"
 UPDATE_STATUS = UPDATE_VERSION[:-len("version")] + "status"
 LIVE_ROWS = Path(__file__).resolve().parents[1] / "ci" / "ab-host-expected.json"
+#: The row ci/ab-host-expected.json held while the published engine was firefox-74 and the candidate firefox-75 (byte for byte): the tests of that row read it here. Since firefox-75 is published the live file declares no Windows row (run 49951965644).
+WINDOWS_RUN_ROWS = Path(__file__).resolve().parent / "data" / "ab_host_expected_firefox_75.json"
 WINDOWS_FILES = ["c:\\windows\\system32\\dwmapi.dll", "c:\\windows\\system32\\kernel32.dll", "c:\\windows\\system32\\user32.dll", UPDATE_STATUS]
 
 
@@ -4642,7 +4644,7 @@ def windows_diff():
 
 
 def windows_rows():
-    return [r for r in host.load_expected(LIVE_ROWS) if r["os"] == "windows"]
+    return [r for r in host.load_expected(WINDOWS_RUN_ROWS) if r["os"] == "windows"]
 
 
 def windows_footprint(engine, files):
@@ -4651,7 +4653,8 @@ def windows_footprint(engine, files):
 
 def test_the_host_only_row_of_windows_is_what_the_script_writes_from_the_diff_of_the_run_not_typed():
     derived, refused = retail.derive_host_only(windows_diff(), WINDOWS_RUN, retail.sha256_file(WINDOWS_DIFF), os_name="windows")
-    assert refused == [] and derived == windows_rows() == host.load_expected(LIVE_ROWS), "the live file is the script's output on the diff of the run: rerun `ci_ab_retail.py host-only --os windows --write`"
+    assert refused == [] and derived == windows_rows() == host.load_expected(WINDOWS_RUN_ROWS), "the file of the run is the script's output on the diff of the run: rerun `ci_ab_retail.py host-only --os windows --write`"
+    assert [r for r in host.load_expected(LIVE_ROWS) if r["os"] == "windows"] == [], "the published engine is firefox-75: the live file declares no Windows row"
     (row,) = derived
     assert (row["os"], row["category"], row["name"], row["published"], row["candidate"], row["reason"]) == ("windows", "file", UPDATE_VERSION, "present", "absent", "host only")
     assert row["note"] == retail.NOTE_UPDATE_VERSION and "no page can read it" in row["note"] and "49951965644" in row["note"]
