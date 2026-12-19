@@ -32,6 +32,7 @@ Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and
 """
 from __future__ import annotations
 
+import itertools
 import json
 import math
 from typing import Any, Callable, Dict, List, Optional
@@ -133,6 +134,10 @@ class Arm:
 
     def __init__(self, top: Callable[[str], Any], frame: Optional[Callable[[str], Any]], pump: Callable[[], None], click_open: Optional[Callable[[], None]] = None) -> None:
         self.top, self.frame, self.pump, self.click_open = top, frame, pump, click_open
+        #: What each surface read at each look of a wait, in order: what a red says it saw.
+        self.trail: Dict[str, List[Any]] = {}
+        #: A number for each question put to a worker, so that an answer is never an older one.
+        self.asked = itertools.count(1)
 
     def answer(self, evaluate: Callable[[str], Any], expression: str, what: str) -> Any:
         """The value of ``expression`` once it is not None, polled while the browser goes on; ``{"absent": what}`` when the deadline passes first: an absence is a mismatch, never an agreement."""
@@ -149,39 +154,78 @@ class Arm:
         if not wait_until(lambda: evaluate("typeof window.__ask") == "function", DEADLINE_S, self.pump):
             pytest.fail("the page of %s never defined its functions: it did not load" % what, pytrace=False)
 
-    def window_and_worker(self, evaluate: Callable[[str], Any], tag: str, name: str) -> Dict[str, Any]:
-        """What the document reads, and what its dedicated worker reads when asked ``tag`` (the worker's answer carries the id of the instance)."""
-        evaluate("window.__ask(%s)" % json.dumps(tag))
-        return {"%s window" % name: self.answer(evaluate, "window.__read_self()", "the document of the %s" % name),
-                "%s worker" % name: self.answer(evaluate, "window.__answers[%s]" % json.dumps(tag), "the worker of the %s" % name)}
+    def settle(self, name: str, attempt: Callable[[], Any], good: Optional[Callable[[Any], bool]]) -> Any:
+        """The reading of a surface once it says what the product promises (``good``): the engine carries a new zone to the content processes by events of its own, so one reading taken at once after the change is a race, and the
+        wait is for the condition, never for a time. ``attempt()`` makes one fresh reading. With no ``good`` it is one reading. When the guard expires the last reading is returned, and ``trail`` keeps what the surface read at each look."""
+        seen: List[Any] = []
+        trail = self.trail.setdefault(name, [])
 
-    def service_worker(self, tag: str) -> Dict[str, Any]:
-        self.top("window.__sw_ask(%s)" % json.dumps(tag))
-        return {"service worker": self.answer(self.top, "window.__sw.answers[%s]" % json.dumps(tag), "the service worker")}
+        def done() -> bool:
+            seen[:] = [attempt()]
+            value = values_of({name: seen[0]})[name]
+            trail.append(value.get("zone", value.get("lat", "absent")) if isinstance(value, dict) else repr(value))
+            return good is None or good(seen[0])
 
-    def popup(self) -> Dict[str, Any]:
-        """A popup opened by a click and read by the opener in the same task, as a page that opens a window reads it."""
-        index = self.top("window.__popups.length")
-        self.click_open()
-        return {"popup": self.answer(self.top, "window.__popups[%d]" % index, "the popup")}
+        wait_until(done, DEADLINE_S, self.pump)
+        return seen[0]
 
-    def position(self) -> Dict[str, Any]:
-        self.top("window.__geo_ask()")
-        return {"position": self.answer(self.top, "window.__geo", "the position")}
+    def window_and_worker(self, evaluate: Callable[[str], Any], tag: str, name: str, expected: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """What the document reads, and what its dedicated worker reads when asked (the worker's answer carries the id of the instance); each until it says ``expected``'s zone."""
+        good = says(expected)
 
-    def read(self, tag: str, popup: bool = True, service_worker: bool = True, position: bool = True) -> Dict[str, Any]:
-        """Every surface of the page, one reading each, under ``tag``."""
+        def ask() -> Any:
+            tag_now = "%s-%d" % (tag, next(self.asked))
+            evaluate("window.__ask(%s)" % json.dumps(tag_now))
+            return self.answer(evaluate, "window.__answers[%s]" % json.dumps(tag_now), "the worker of the %s" % name)
+
+        return {"%s window" % name: self.settle("%s window" % name, lambda: self.answer(evaluate, "window.__read_self()", "the document of the %s" % name), good),
+                "%s worker" % name: self.settle("%s worker" % name, ask, good)}
+
+    def service_worker(self, tag: str, expected: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        def ask() -> Any:
+            tag_now = "%s-%d" % (tag, next(self.asked)) if tag != "hold" else tag
+            self.top("window.__sw_ask(%s)" % json.dumps(tag_now))
+            return self.answer(self.top, "window.__sw.answers[%s]" % json.dumps(tag_now), "the service worker")
+
+        return {"service worker": self.settle("service worker", ask, says(expected))}
+
+    def popup(self, expected: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """A popup opened by a click and read by the opener in the same task, as a page that opens a window reads it; while it does not say ``expected``'s zone, another one is opened (each is a new window, born now)."""
+        def open_one() -> Any:
+            index = self.top("window.__popups.length")
+            self.click_open()
+            return self.answer(self.top, "window.__popups[%d]" % index, "the popup")
+
+        return {"popup": self.settle("popup", open_one, says(expected))}
+
+    def position(self, point=None) -> Dict[str, Any]:
+        def ask() -> Any:
+            self.top("window.__geo_ask()")
+            return self.answer(self.top, "window.__geo", "the position")
+
+        return {"position": self.settle("position", ask, None if point is None else (lambda reading: not problems_of_position(reading, point)))}
+
+    def read(self, tag: str, expected: Optional[Dict[str, Any]] = None, point=None, popup: bool = True, service_worker: bool = True, position: bool = True) -> Dict[str, Any]:
+        """Every surface of the page, each read until it says the zone (and the point) the product promises: ``expected`` is the zone of the exit, ``point`` its city."""
         readings: Dict[str, Any] = {}
-        readings.update(self.window_and_worker(self.top, tag, "top"))
+        readings.update(self.window_and_worker(self.top, tag, "top", expected))
         if self.frame is not None:
-            readings.update(self.window_and_worker(self.frame, tag, "frame"))
+            readings.update(self.window_and_worker(self.frame, tag, "frame", expected))
         if service_worker:
-            readings.update(self.service_worker(tag))
+            readings.update(self.service_worker(tag, expected))
         if popup:
-            readings.update(self.popup())
+            readings.update(self.popup(expected))
         if position:
-            readings.update(self.position())
+            readings.update(self.position(point))
         return readings
+
+
+def says(expected: Optional[Dict[str, Any]]) -> Optional[Callable[[Any], bool]]:
+    """The condition on the reading of a surface: it reads the zone of ``expected`` (None: no condition)."""
+    if expected is None:
+        return None
+    return lambda reading: values_of({"s": reading})["s"].get("zone") == expected["zone"]
+
 
 
 def values_of(readings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -262,7 +306,7 @@ def ours(firefox_binary, _the_lab_declares_the_exit):
             record: Dict[str, Any] = {"registered": registered}
             # The service worker is held alive by an event that waits for ``release``: the instance read after the change is the one read before.
             record["held"] = arm.service_worker("hold")
-            record["before"] = arm.read("before")
+            record["before"] = arm.read("before", NEW_YORK, NEW_YORK_POINT)
             # The change. The exit the gateway declares is the second one; the check is DUE (the 120 s between two checks is the cost limit of the product, not the behaviour under proof); a new page in
             # the same context starts it.
             asked = len(declared.proxied_questions)
@@ -270,7 +314,7 @@ def ours(firefox_binary, _the_lab_declares_the_exit):
             session._ultimo_controllo_uscita = 0.0
             second = context.new_page()
             record["asked_after_change"] = len(declared.proxied_questions) - asked
-            record["after"] = arm.read("after")
+            record["after"] = arm.read("after", LONDON, LONDON_POINT)
             second.goto(sites.url("A", "/plain"), wait_until="load")
 
             def pump_second() -> None:
@@ -278,7 +322,8 @@ def ours(firefox_binary, _the_lab_declares_the_exit):
 
             fresh = Arm(second.evaluate, None, pump_second)
             fresh.ready(second.evaluate, "the page opened after the change")
-            record["fresh"] = fresh.window_and_worker(second.evaluate, "fresh", "top")
+            record["fresh"] = fresh.window_and_worker(second.evaluate, "fresh", "top", LONDON)
+            record["trail"] = dict(arm.trail, **{"fresh " + name: seen for name, seen in fresh.trail.items()})
             page.evaluate("window.__sw.reg.active.postMessage('release')")
             yield record
 
@@ -306,8 +351,8 @@ def tokyo(firefox_binary):
             arm.ready(frame.evaluate, "the other site")
             page.evaluate("window.__sw_register()")
             registered = arm.answer(page.evaluate, "(window.__sw.ready || window.__sw.error) || null", "the registration of the service worker")
-            readings = arm.read("tokyo", position=False)
-            yield {"registered": registered, "readings": readings}
+            readings = arm.read("tokyo", TOKYO, position=False)
+            yield {"registered": registered, "readings": readings, "trail": arm.trail}
 
 
 @pytest.fixture(scope="module")
@@ -330,11 +375,14 @@ def retail_reading():
             arm.ready(driver.eval, "the top site")
             arm.ready(driver.eval_in_frame, "the other site")
             record: Dict[str, Any] = {"before": arm.read("before", popup=False, service_worker=False, position=False)}
+            # Retail has no exit: what it reads after is what it read before, on the same page and on a new one (the condition of the waits below).
+            first = values_of(record["before"]).get("top window", {})
+            same = {"zone": first["zone"]} if "zone" in first else None
             declare_exit(gateway.server, SECOND_EXIT)
-            record["after_same_page"] = arm.read("after", popup=False, service_worker=False, position=False)
+            record["after_same_page"] = arm.read("after", same, popup=False, service_worker=False, position=False)
             driver.goto(sites.url("A", "/plain"))
             arm.ready(driver.eval, "the page loaded after the change")
-            record["after_new_page"] = arm.window_and_worker(driver.eval, "new", "top")
+            record["after_new_page"] = arm.window_and_worker(driver.eval, "new", "top", same)
             record["carried"] = sorted(port for host, port in gateway.connects if host in ("127.0.0.1", "127.0.0.2"))
             record["ports"] = [int(sites.url(site).rsplit(":", 1)[1]) for site in ("A", "C")]
             yield record
@@ -345,14 +393,14 @@ def test_before_the_change_every_surface_says_the_zone_and_the_position_of_the_l
     """The control: the launch's exit is New York and every surface, the popup and the service worker among them, says so, and the position is a fix of New York."""
     assert ours["registered"] is True, "the service worker was not registered: %r" % (ours["registered"],)
     problems = problems_of_zone(ours["before"], NEW_YORK) + problems_of_position(ours["before"]["position"], NEW_YORK_POINT)
-    assert not problems, "before the exit changes, the surfaces do not read New York as one:\n  " + "\n  ".join(problems) + "\nreadings: %r" % (ours["before"],)
+    assert not problems, "before the exit changes, the surfaces do not read New York as one:\n  " + "\n  ".join(problems) + "\nreadings: %r\nwhat each surface read at each look: %r" % (ours["before"], ours["trail"])
 
 
 def test_after_the_change_every_surface_says_the_zone_of_the_new_exit(ours):
     """Every surface, on the page that was open, on a popup opened now and on a page opened after the change, reads Europe/London with the offsets and the ``toString`` of London, and they agree."""
     assert ours["asked_after_change"] > 0, "the check of the exit asked nothing through the gateway after it declared the second exit: the check did not run (the new page did not start it)"
     problems = problems_of_zone(ours["after"], LONDON) + problems_of_zone(ours["fresh"], LONDON, surfaces=("top window", "top worker"))
-    assert not problems, "after the exit changed to London, the surfaces do not read London as one:\n  " + "\n  ".join(problems) + "\nreadings: %r\nthe page opened after: %r" % (ours["after"], ours["fresh"])
+    assert not problems, "after the exit changed to London, the surfaces do not read London as one:\n  " + "\n  ".join(problems) + "\nreadings: %r\nthe page opened after: %r\nwhat each surface read at each look, in order: %r" % (ours["after"], ours["fresh"], ours["trail"])
 
 
 def test_after_the_change_the_position_is_that_of_the_new_exit(ours):
@@ -393,7 +441,7 @@ def test_a_zone_written_for_the_context_reaches_the_popup_and_the_service_worker
     """No exit changes here: a context made with ``timezone_id="Asia/Tokyo"`` in a session of New York says Asia/Tokyo on every surface, the popup read at once by its opener and the service worker among them."""
     assert tokyo["registered"] is True, "the service worker was not registered: %r" % (tokyo["registered"],)
     problems = problems_of_zone(tokyo["readings"], TOKYO)
-    assert not problems, "the zone written for the context is not the one every surface reads:\n  " + "\n  ".join(problems) + "\nreadings: %r" % (tokyo["readings"],)
+    assert not problems, "the zone written for the context is not the one every surface reads:\n  " + "\n  ".join(problems) + "\nreadings: %r\nwhat each surface read at each look: %r" % (tokyo["readings"], tokyo["trail"])
 
 
 # ------------------------------------------------------------------------------------------------------------ retail
