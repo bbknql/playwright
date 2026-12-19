@@ -1823,7 +1823,7 @@
   "added": "2026-12-19"
  },
  {
-  "test": "tests/test_dualstack_cells.py::test_a_webrtc_whose_connection_fails_ends_at_that_state_with_no_error_and_no_wait_for_the_deadline",
+  "test": "tests/test_dualstack_cells.py::test_the_webrtc_script_keeps_the_two_connection_states_and_ends_at_the_failed_one_as_at_the_complete_gathering",
   "os": [
    "linux",
    "windows"

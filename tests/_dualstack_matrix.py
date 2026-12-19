@@ -2994,8 +2994,7 @@ def no_gathering_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:
     PeerConnectionImpl.cpp:4752-4777 hands it to nICEr as the target of the search for the default address; nICEr connects a UDP socket to that target (dom/media/webrtc/transport/third_party/nICEr/src/ice/ice_ctx.cpp:582-626); Windows refuses a UDP connect to 0.0.0.0
     (WSAEADDRNOTAVAIL, 10049; measured with a socket of a script, not inside the browser), so there is no default address and the gathering stops (ice_ctx.cpp:784-786, ABORT(R_FAILED)). On Linux the connect to 0.0.0.0 succeeds and the gathering of the same run completes.
     Measured on retail 159 on Windows, one page and one variable: with the name resolved by the proxy (SOCKS4 and SOCKS5) the state stays ``new``, there is no candidate and the browser's log says "ICE FAILED: Couldn't gather ICE candidates"; with the name resolved by the browser, through the same proxy, and with no proxy, the gathering completes.
-    Ours gathers as the home user does, which is what the reference of a reading behind a proxy is: this is a declared difference of the retail reference on Windows behind SOCKS, and the retail run of the lab is its own proof.
-    stock-test: tests/test_dualstack_matrix_e2e.py::test_the_lab_is_built_and_retail_reads_what_the_lab_promises
+    Ours gathers as the home user does, which is what the reference of a reading behind a proxy is: this is a declared difference of the retail reference on Windows behind SOCKS. The proof is the comparison of the columns of ours behind the proxy with the retail run direct, as the home user, on the same runner (``road_references`` and ``judge_cell``).
     stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared"""
     rtc = record.get("webrtc")
     state = rtc.get("gathering") if isinstance(rtc, dict) else None

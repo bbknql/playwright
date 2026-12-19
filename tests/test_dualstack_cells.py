@@ -574,13 +574,13 @@ class FailedGatheringTab(FakeTab):
         return super().page_eval(code)
 
 
-def test_a_webrtc_whose_connection_fails_ends_at_that_state_with_no_error_and_no_wait_for_the_deadline(monkeypatch):
+def test_a_webrtc_whose_connection_failed_carries_the_two_states_and_no_error(monkeypatch):
     tab = FailedGatheringTab(lambda url: {"family": 4, "protocol": "h2"}, {"candidates": [], "gum": None, "error": None})
-    monkeypatch.setattr(cells, "WEBRTC_DEADLINE_S", 0.0)       # the deadline is over at the first look: the measurement is finished because the page said so, and the guard is not what ended it
+    monkeypatch.setattr(cells, "WEBRTC_DEADLINE_S", 0.0)       # the deadline is over at the first look: the page already said it was finished
     record = measure(tab, destinations=["v4only"], webrtc={"permission": False, "stun": [], "stun_port": None})
     assert tab.reads == 1
     assert record["webrtc"]["gathering"] == "new" and record["webrtc"]["ice_connection"] == "failed" and record["webrtc"]["connection"] == "failed" and record["webrtc"]["candidates"] == []
-    assert record["errors"] == [], "a connection that failed is a reading, not the error of the deadline"
+    assert record["errors"] == [], "a connection that failed is a reading, not an error"
 
 
 def test_a_webrtc_that_never_completes_says_so_and_keeps_what_it_has(monkeypatch):
