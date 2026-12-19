@@ -44,6 +44,7 @@ from typing import Any, Dict, Optional
 
 import pytest
 
+import _dualstack_nimbus as nimbus
 import _dualstack_proxies as dsp
 import _lab_egress
 import _proxy_lab as lab_of
@@ -51,8 +52,8 @@ import _trr_columns as shared
 from _doh_servers import QTYPE_A
 from invisible_core import SessionGeo, decide_session_locale
 from invisible_core._exit import ACCEPTED, Forms
-from test_a_new_name_costs_dns_time_behind_a_proxy_e2e import NAME_ROAD_DIFFERENCE, NAME_ROAD_TIMES
-from _proxy_lab import Lab, ours_page, retail_page, stock_page, visit
+from test_a_new_name_costs_dns_time_behind_a_proxy_e2e import NAME_ROAD_TIMES
+from _proxy_lab import Lab, _retail_driver, ours_page, retail_page, stock_page, visit
 from _stock_twin import BrokenControl
 from _waits import wait_until
 
@@ -127,7 +128,17 @@ def test_a_slow_doh_ends_a_lookup_at_the_trr_only_timeout_behind_a_proxy_as_reta
 #: The prefs both browsers of the cell get besides the provider of the lab: Happy Eyeballs on, as the cells of the matrix give it to both sides (``_dualstack_matrix.HAPPY_EYEBALLS``, ``tests/_dualstack_matrix.py:122``, taken by ``HE_PREFS``
 #: of the cells that need it and put on both browsers by ``_dualstack_cells.side_prefs``, ``tests/_dualstack_cells.py:504-506``). It is off in a release build (modules/libpref/init/StaticPrefList.yaml:17339) and Nimbus turns it on for a
 #: retail user (``tests/_dualstack_cells.py``, "THE MODEL"), so the user at home is read with it on.
-HAPPY_EYEBALLS = {"network.http.happy_eyeballs_enabled": True}
+HAPPY_EYEBALLS_PREF = "network.http.happy_eyeballs_enabled"
+HAPPY_EYEBALLS = {HAPPY_EYEBALLS_PREF: True}
+#: What the browser of home holds before the visit, read from chrome scope: Happy Eyeballs, whether it is a pref of the user, and the mode and the URI of the TRR (the form of ``READ_JS`` of the cell of the DoH questions, ``tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py``).
+READ_JS = """
+return JSON.stringify({
+  happyEyeballs: Services.prefs.getBoolPref("network.http.happy_eyeballs_enabled"),
+  onUserBranch: Services.prefs.prefHasUserValue("network.http.happy_eyeballs_enabled"),
+  mode: Services.prefs.getIntPref("network.trr.mode"),
+  uri: Services.prefs.getStringPref("network.trr.uri"),
+});
+"""
 #: What the user at home is given: the two checks of the network at the value of a retail user's Firefox (``_trr_columns.RETAIL_USER_PREFS``, ``tests/_trr_columns.py:25-28``: they decide whether a channel asks the HTTPS record of its origin) and Happy Eyeballs.
 HOME_PREFS: Dict[str, Any] = dict(shared.RETAIL_USER_PREFS, **HAPPY_EYEBALLS)
 DELAY_MS = DELAY_S * 1000.0
@@ -151,10 +162,11 @@ _ENTRY = "(() => { const e = performance.getEntriesByName(%s)[0]; return e ? {st
 
 
 def _timed_arm(lab: Lab, evaluate: Any, pause: Any) -> Dict[str, Any]:
-    """``_arm`` plus the three numbers of the entry of the fetch: ``gap`` (``domainLookupStart - startTime``), ``dns`` (``domainLookupEnd - domainLookupStart``) and ``ttfb`` (``responseStart - startTime``); None when the fetch failed or has no entry."""
+    """``_arm`` plus the three numbers of the entry of the fetch: ``gap`` (``domainLookupStart - startTime``), ``dns`` (``domainLookupEnd - domainLookupStart``) and ``ttfb`` (``responseStart - startTime``); None when the fetch failed or has no entry; and ``https``, whether the FakeDoh received the type 65 question of the name."""
     reading = _arm(lab, evaluate, pause)
     entry = evaluate(_ENTRY % json.dumps(reading["url"])) if reading["class"] == "ok" else None
-    reading.update(gap=entry["ds"] - entry["start"] if entry else None, dns=entry["de"] - entry["ds"] if entry else None, ttfb=entry["rs"] - entry["start"] if entry else None)
+    reading.update(gap=entry["ds"] - entry["start"] if entry else None, dns=entry["de"] - entry["ds"] if entry else None, ttfb=entry["rs"] - entry["start"] if entry else None,
+                   https=lab_of.asked_the_https_record(lab, reading["url"]))
     return reading
 
 
@@ -182,7 +194,16 @@ def _numbers(label: str, reading: Dict[str, Any], road: Optional[str] = None) ->
     text = "%s: %s" % (label, _line_of(reading))
     if reading["dns"] is None:
         return text
-    return text + "; gap %.1f ms, dns %.1f ms, first byte %.1f ms -> %s" % (reading["gap"], reading["dns"], reading["ttfb"], _outcome(reading, road) or "the held time is nowhere")
+    return text + "; gap %.1f ms, dns %.1f ms, first byte %.1f ms -> %s; the HTTPS record question: %s" % (reading["gap"], reading["dns"], reading["ttfb"], _outcome(reading, road) or "the held time is nowhere",
+                                                                                                         "received" if reading["https"] else "never received")
+
+
+def _record(record_property: Any, who: str, reading: Dict[str, Any]) -> None:
+    """The numbers of an arm in the report of the run, green or red: the outcome, ``gap``, ``dns`` and the first byte in ms, and whether the FakeDoh had the HTTPS record question of the name."""
+    record_property("%s_outcome_of_the_load" % who, reading["class"])
+    for key, name in (("gap", "gap_ms"), ("dns", "dns_ms"), ("ttfb", "first_byte_ms")):
+        record_property("%s_%s" % (who, name), None if reading[key] is None else round(reading[key], 1))
+    record_property("%s_the_https_record_question_was_asked" % who, reading["https"])
 
 
 def _line_of(reading: Dict[str, Any]) -> str:
@@ -198,58 +219,76 @@ def slow_lab(tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def home(slow_lab):
-    """The user at home: retail Firefox 159 connected directly, TRR mode 3 to the slow FakeDoh, the default timeouts, ``HOME_PREFS``. Read once for the cases of the module."""
-    with retail_page(slow_lab, prefs=HOME_PREFS) as (evaluate, pause):
-        return _timed_arm(slow_lab, evaluate, pause)
+    """The user at home: retail Firefox 159 connected directly, TRR mode 3 to the slow FakeDoh, the default timeouts, ``HOME_PREFS``. Read once for the cases of the module, with what the browser holds before the visit (``read``, ``READ_JS``)."""
+    with _retail_driver(slow_lab, prefs=HOME_PREFS) as (driver, pause):
+        driver.goto(slow_lab.page_url())
+        read = driver.chrome.script(READ_JS, ())
+        return dict(_timed_arm(slow_lab, driver.eval, pause), read=read)
 
 
 @pytest.mark.parametrize("road", sorted(ROADS))
-def test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3(road, slow_lab, home, tmp_path, monkeypatch):
-    """A fetch of a new name whose DoH answer comes ``DELAY_S`` seconds late, from a page behind a SOCKS5 proxy, reads what the same fetch reads at home (the cell ``doh.slow.home``): the page loads, the held time is in the lookup it reads, and the first byte comes after it.
+def test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3(road, slow_lab, home, tmp_path, monkeypatch, record_property):
+    """A fetch of a new name whose DoH answer comes ``DELAY_S`` seconds late, from a page behind a SOCKS5 proxy, reads what the same fetch reads at home (the cell ``doh.slow.home``): the page loads, the held time is in the lookup it reads, and the first byte comes after it, once.
 
-    What it measures. The user at home (``home``): retail Firefox 159 connected DIRECTLY, with ``network.trr.mode`` 3 and the provider of the lab, the model of a user at the exit (the docstring of ``tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py``:
-    "the model of a user at the exit"), Happy Eyeballs on (``HAPPY_EYEBALLS``, the pref the cells of the matrix give both sides) and NO timeout pref: the defaults are 30000 ms for ``network.trr.request_timeout_mode_trronly_ms`` and 1500 ms for
-    ``network.trr.request_timeout_ms`` (modules/libpref/init/StaticPrefList.yaml:16240 and :16246), and ``DELAY_S`` (5 s) is under the first, so the DoH request ends with its answer and the page loads. ``ours`` (``_proxy_lab.ours_page``): launched as the product
-    launches it behind the SOCKS5 proxy of the lab (the proxy goes to the core, the provider and Happy Eyeballs are its ``extra_prefs``), once on each road of the engine, chosen by the exit the core measured: the ADDRESS road (the CONNECT carries an address) and the
-    NAME road (it carries the name); the lab proxy's record of the CONNECTs to the site must say that the road ran, else it is a failure of the lab and never a finding about ours. This cell is the one the docstring of the module asks for: it compares the reading of ours with the user at home, which the cell of the timeout does not.
+    The arms. Home (``home``): retail Firefox 159 connected DIRECTLY, ``network.trr.mode`` 3 and the provider of the lab, the model of a user at the exit (the docstring of ``tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py``: "the model of a user at the exit"), Happy Eyeballs
+    on as a pref of the user (``HAPPY_EYEBALLS``, the pref the cells of the matrix give both sides) and NO timeout pref: the defaults are 30000 ms for ``network.trr.request_timeout_mode_trronly_ms`` and 1500 ms for ``network.trr.request_timeout_ms``
+    (modules/libpref/init/StaticPrefList.yaml:16240 and :16246), and ``DELAY_S`` (5 s) is under the first, so the DoH request ends with its answer and the page loads. Ours (``_proxy_lab.ours_page``): launched as the product launches it behind the SOCKS5 proxy of the lab (the
+    proxy goes to the core, the provider and Happy Eyeballs are its ``extra_prefs``), once on each road of the engine, chosen by the exit the core measured: the ADDRESS road (the CONNECT carries an address) and the NAME road (it carries the name); the lab proxy's record of
+    the CONNECTs to the site must say that the road ran, else it is a failure of the lab and never a finding about ours. The cell of the timeout, in this file, compares ours with retail behind the same proxy; this one compares ours with the user at home.
 
-    Why TRR mode 3 is the mode of the user at home here. The core leaves the global mode at Firefox's default, 0 (``invisible_core/prefs.py:455-463`` of the line ``e76/road-on-the-wire``, 5785fb35, the comment of the DoH prefs, and :473-474 for the provider), and
-    the engine decides the mode of each lookup from its context: a context with a proxy resolves TRR_ONLY, mode 3, with no fallback to the resolver of the machine (``network/doh/src/netwerk/dns/StealthSessionResolver.h:26-37`` of the engine). So the lookups of
-    ours behind a proxy are mode 3, and the control that does the same lookup without a proxy is retail in mode 3 with the same provider; default retail has no DoH and would resolve with the resolver of the machine.
+    Why TRR mode 3 is the mode of home. The core leaves the global mode at Firefox's default, 0 (``invisible_core/prefs.py:455-463``, the comment of the DoH prefs, and :473-474 for the provider), and the engine decides the mode of each lookup from its context: a context with a
+    proxy resolves TRR_ONLY, mode 3, with no fallback to the resolver of the machine (``network/doh/src/netwerk/dns/StealthSessionResolver.h:26-37`` of the engine). So the lookups of ours behind a proxy are mode 3, and the control that does the same lookup without a proxy is
+    retail in mode 3 with the same provider; default retail has no DoH and would resolve with the resolver of the machine.
 
-    What a page reads, per arm, of its fetch of a new name (Resource Timing, ``startTime`` the beginning of the fetch): the outcome of the load (``ok`` or ``error``), ``dns`` (``domainLookupEnd - domainLookupStart``), and the time to the first byte
-    (``responseStart - startTime``), with ``gap`` (``domainLookupStart - startTime``) beside ``dns`` to say where the held time is.
+    What the code compares, per arm, of its fetch of a new name (Resource Timing, ``startTime`` the beginning of the fetch):
+    * the outcome of the load, ``ok`` or ``error``: ours loads as home does;
+    * the first byte (``responseStart - startTime``): at or after the floor ``DELAY_MS - CLAMP_MS`` in ours as at home (``CLAMP_MS`` is the one millisecond clamp of the timings of the page, the ``DELAY_MS - 1`` of the DNS-time cell), and at most ``SERIAL_RATIO`` (1.5) times the first
+      byte of home read in the same run, so that the HTTPS record and the A question waited for one after the other (two waits of the stimulus against one) are red whatever the load of the machine;
+    * the DNS phase (``dns = domainLookupEnd - domainLookupStart``, with ``gap = domainLookupStart - startTime`` beside it): only whether the pair is one of the three forms that retail connected directly gives (``_outcome``: the prefetch's times, the connection's times, the times of a
+      lookup that started late; which of the first two a visit gets is a race of Firefox that retail loses in some visits), where a lookup that took ``DELAY_MS`` and a page that reads none of it is red. On the NAME road only, a fourth form is admitted, the numbers of ``NAME_ROAD_TIMES`` of the
+      DNS-time cell (``dns <= CLAMP_MS`` and ``gap + dns < DELAY_MS - CLAMP_MS``: ``NAME_ROAD_DIFFERENCE`` and ``_is_the_name_road_numbers``, ``tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py:61``, :132 and :209); never on the address road and never at home.
+    On the address road a load of ours whose A question the FakeDoh never received is red: ours reached the address without asking the DoH for it. The numbers of both arms, and whether the FakeDoh received the HTTPS record question of each, are in the message of every case and in the
+    report of the run (``record_property``), green or red.
 
-    The verdict, ours against home, with the tolerance of the cells of the lab that read the time of a lookup: ``CLAMP_MS``, one millisecond (the clamp of the timings of the page). (1) ours loads as home does. (2) the held time is in the lookup that the page reads, in one of
-    the three outcomes that retail connected directly gives (``_outcome``: the prefetch's times, the connection's times, the times of a lookup that started late), where which of the first two a visit gets is a race of Firefox that retail loses in some visits, so
-    the set of the three is the same for both arms; a fetch whose lookup took ``DELAY_MS`` and whose page reads none of it (``dns`` and ``gap`` under ``DELAY_MS - CLAMP_MS``) is red, except on the NAME road, where the numbers of ``NAME_ROAD_DIFFERENCE`` of the DNS-time cell (``dns <= CLAMP_MS`` and ``gap + dns < DELAY_MS - CLAMP_MS``, the same form as ``_is_the_name_road_numbers``, :209 of that file) are admitted and
-    never on the address road nor at home. (3) the first byte comes after the held time: ``first byte >= DELAY_MS - CLAMP_MS``, as it does at home; and it does not come after two waits where home has one: ``ours first byte <= home first byte * SERIAL_RATIO`` (1.5), the HTTPS
-    record and the A question in series being the defect it catches (the ceiling scales with home, so it holds at any load). The numbers of both arms are in the message of every case.
+    The controls (``BrokenControl`` otherwise: the lab or the reference is broken and that says nothing about ours). Home reads Happy Eyeballs true as a pref of the user, TRR mode 3 and the URI of the lab before the visit (``READ_JS``, from chrome scope); it loads, the FakeDoh answered its A question,
+    its outcome is one of the three forms and its first byte is at or after ``DELAY_MS - CLAMP_MS`` and under ``DELAY_MS * SERIAL_RATIO``: one wait of the stimulus, never widened. Ours: the ``user.js`` the core wrote in its profile (``_proxy_lab.py:941``, ``profile-socks5`` in the directory of
+    the test) holds Happy Eyeballs true before the visit. LIMIT, as in the cell of the DoH questions: for ours what is read is that file and not the running browser, so the cell does not prove that the browser of ours holds the pref. A load of ours whose A question the FakeDoh did not answer (never asked on the NAME road, or cancelled on either road) is a failure of the lab:
+    the case did not run the lookup it is about.
 
-    The controls (``BrokenControl`` otherwise, the lab or the reference is broken and that says nothing about ours). Home loads, the FakeDoh answered its type A question (the DoH request was not cancelled), its outcome is one of the three and its first byte is
-    at or after ``DELAY_MS - CLAMP_MS``. A visit of ours whose DoH request was not answered is a failure of the lab: the case did not run the path it is about.
-
-    Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail), on the engine under test of the series' gate.
+    Where it runs. The step of the jobs ``e2e-network`` (Linux) and ``e2e-network-windows`` of ``.github/workflows/e2e.yml``, on the published engine, and the row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail), on the engine under test of the series' gate.
     """
     arm_home = home
     listing = _numbers("home", arm_home)
-    if arm_home["class"] != "ok" or arm_home["doh"] != "answered" or _outcome(arm_home) is None or arm_home["ttfb"] < DELAY_MS - CLAMP_MS:
-        raise BrokenControl("retail Firefox 159 connected directly in TRR mode 3 to a FakeDoh that holds every answer %.0f s, with the default timeouts, did not load the page, or the FakeDoh did not send the answer of the A question, or the page read "
-                            "neither the held time in its lookup nor a first byte after it, so the lab or the reference is broken and this says nothing about ours. %s" % (DELAY_S, listing))
+    _record(record_property, "home", arm_home)
+    read = arm_home["read"]
+    if read["happyEyeballs"] is not True or read["onUserBranch"] is not True or read["mode"] != 3 or read["uri"] != slow_lab.provider_prefs()["network.trr.uri"]:
+        raise BrokenControl("retail Firefox 159 was given %s true as a pref of the user, TRR mode 3 and the URI %s, and reads %r before the visit, so the reference is broken and this says nothing about ours. %s" % (HAPPY_EYEBALLS_PREF, slow_lab.provider_prefs()["network.trr.uri"], read, listing))
+    if arm_home["class"] != "ok" or arm_home["doh"] != "answered" or _outcome(arm_home) is None or arm_home["ttfb"] < DELAY_MS - CLAMP_MS or arm_home["ttfb"] >= DELAY_MS * SERIAL_RATIO:
+        raise BrokenControl("retail Firefox 159 connected directly in TRR mode 3 to a FakeDoh that holds every answer %.0f s, with the default timeouts, did not load the page, or the FakeDoh did not send the answer of the A question, or the page read neither the held time in its lookup "
+                            "nor a first byte in [%.0f ms, %.0f ms) (one wait of the stimulus), so the lab or the reference is broken and this says nothing about ours. %s" % (DELAY_S, DELAY_MS - CLAMP_MS, DELAY_MS * SERIAL_RATIO, listing))
     geo, atyps = ROADS[road]
     shared.make_hermetic(monkeypatch, geo)
     with ours_page(slow_lab, "socks5", slow_lab.trust_model(), tmp_path, extra_prefs=HAPPY_EYEBALLS) as (evaluate, pause, proxy):
+        written = nimbus.pref_value_in_prefs_js(tmp_path / "profile-socks5" / "user.js", HAPPY_EYEBALLS_PREF)
+        if written is not True:
+            raise BrokenControl("the user.js the core wrote in the profile of ours holds %s as %r, and the control gives it true, so this says nothing about ours. %s" % (HAPPY_EYEBALLS_PREF, written, listing))
         ours = _timed_arm(slow_lab, evaluate, pause)
         connects = [r for r in proxy.records if r.get("command") == "CONNECT" and r.get("port") == slow_lab.site_port]
     listing += "; " + _numbers("ours, %s road" % road, ours, road)
+    _record(record_property, "ours", ours)
+    if ours["class"] == "ok" and arm_home["ttfb"]:
+        record_property("ours_first_byte_over_home_first_byte", round(ours["ttfb"] / arm_home["ttfb"], 2))
     if not connects or any(r.get("atyp") not in atyps for r in connects):
         pytest.fail("LAB FAILURE, no finding about ours: the case did not run the %s road (the CONNECTs to the site recorded by the proxy carry the ATYP %s). %s" % (road, [r.get("atyp") for r in connects], listing), pytrace=False)
-    if ours["class"] == "ok" and ours["doh"] != "answered":
+    never_asked = road == "address" and ours["doh"] == "not asked"
+    if ours["class"] == "ok" and ours["doh"] != "answered" and not never_asked:
         pytest.fail("LAB FAILURE, no finding about ours: the FakeDoh did not send the answer of the A question of the page's fetch (%s), so ours did not run the lookup by DoH the case is about. %s" % (ours["doh"], listing), pytrace=False)
     problems = []
     if ours["class"] != arm_home["class"]:
         problems.append("the fetch of ours ended %s where it ends ok at home" % ours["class"])
     else:
+        if never_asked:
+            problems.append("ours loaded the page on the address road with the address and without asking the DoH for it: the FakeDoh never received the A question of the name")
         if _outcome(ours, road) is None:
             problems.append("the lookup of ours took the delay of the DoH (%.0f ms) and the page reads none of it: gap %.1f ms and dns %.1f ms are both under %.0f ms (DELAY_MS - CLAMP_MS), where at home one of the three outcomes holds it" % (DELAY_MS, ours["gap"], ours["dns"], DELAY_MS - CLAMP_MS))
         if ours["ttfb"] > arm_home["ttfb"] * SERIAL_RATIO:
