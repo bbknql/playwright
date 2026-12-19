@@ -1766,5 +1766,38 @@
   "fix": "oss-invisible/playwright@016badeaa28585b10972f1b4465bf020210292f1",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_every_leg_has_its_double_routed_to_the_fakedoh_before_its_browser_starts",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the legs of the fake web behind a double did not resolve by the same DoH provider of the test on doh.gateway.test:443: ours was given the provider of the lab on the random port of the FakeDoh and the control had none, and no double ended a CONNECT to the DoH at the FakeDoh, so the second assertion was red with CONNECTs to the FakeDoh on a random port that no entry declares",
+  "fix": "oss-invisible/playwright@4cd365a1415f527543d629dd1ddc5b617957a772",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_the_control_is_a_persistent_context_with_the_prefs_of_ours_and_the_trust_of_the_default_context",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of the fake web was a plain launch of the stock client with no DoH: it resolved the sites by another road than ours, so the requests of the two legs for the sites took different forms; stock does not carry the user context into the TRR channel, so its DoH runs in the user context 0 and only a persistent context with ignore_https_errors gives that context the trust in the FakeDoh",
+  "fix": "oss-invisible/playwright@cdae30b12233224f80af0ecf6f59a9cfa9331e67",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_background_services_the_control_turns_off_are_declared_as_a_class_read_from_the_binary",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fake web behind a double was red on the second assertion (undeclared requests) for the CONNECTs by name that ours sends to the background services of Mozilla (updates, telemetry, remote settings, add-ons, safe browsing, codecs, captive portal detection), which the retail sends through the proxy and the control (the Firefox of Playwright) turns off with its prefs: the class was not declared, and its hosts were not read from the binary under test",
+  "fix": "oss-invisible/playwright@d0884207e085e9d79320c28b3971931177b0ff9e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
  }
 ]
