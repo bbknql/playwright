@@ -2359,7 +2359,7 @@ def test_the_two_cells_of_the_connect_to_a_port_the_proxy_does_not_allow_share_a
     assert [r.name for r in m.all_roads() if r.ssl_ports_only] == [m.SSL_PORTS_ROAD.name]
     configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT)}
     assert proxies.ProxyConfig.from_dict(configs[m.SSL_PORTS_ROAD.name]).connect_ports == (SITE_PORT, CORE_LAUNCH_CONNECT_PORT)      # the 443 is the core's, see CORE_LAUNCH_CONNECT_PORT
-    assert [name for name, config in configs.items() if "connect_ports" in config] == [m.SSL_PORTS_ROAD.name], "no other road limits the ports of a CONNECT"
+    assert [name for name, config in configs.items() if "connect_ports" in config] == [m.SSL_PORTS_ROAD.name, m.SSL_443_ROAD.name], "no other road limits the ports of a CONNECT: this one and the road of the https page that is refused"
     with pytest.raises(ValueError, match="needs that port"):
         m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"))
 
@@ -2451,6 +2451,103 @@ def test_the_page_of_a_connect_refused_with_a_body_fails_only_as_proxy_forbidden
     headers, body = the_refusal_the_lab_proxy_writes()
     assert headers.get("content-length") == str(len(page)) and body == page, (headers, body)
     assert m.refused_connect_outcomes() == (m.PROXY_FORBIDDEN_OUTCOMES, "proxy-forbidden") and m.PROXY_FORBIDDEN_OUTCOMES == ("error:proxyConnectFailure", "error:NS_ERROR_PROXY_FORBIDDEN")
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the https page whose CONNECT the proxy refuses
+
+REFUSED_HTTPS_CELL = "e2-https-connect-refused"
+#: The CONNECT of the https page to the port of the site, refused by the road of 443 only, and the CONNECT of the core's launch to 443 that the same road serves.
+REFUSED_HTTPS_ROW = {**http_connect("name", SITE_PORT), "outcome": "connect_port_not_allowed", "status": 403, "target": "dual.test"}
+SERVED_LAUNCH_ROW = {**http_connect("lit4", CORE_LAUNCH_CONNECT_PORT), "target": str(lab.SITE4)}
+EMPTY_RESPONSE = "error:NS_ERROR_NET_EMPTY_RESPONSE"
+
+
+def refused_https_run(outcome: Optional[str] = EMPTY_RESPONSE, proxy_log: Optional[Sequence[Dict[str, Any]]] = None) -> m.RunData:
+    visits = [] if outcome is None else [visit("dual", outcome=outcome)]
+    return m.RunData(record(visits), proxy_log=list([SERVED_LAUNCH_ROW, REFUSED_HTTPS_ROW] if proxy_log is None else proxy_log))
+
+
+def test_the_cell_of_the_https_page_through_a_proxy_that_serves_443_only_is_judged_against_retail_through_the_same_road_and_the_page_is_not_loaded_on_either_side():
+    cell, plain = m.cell_by_id(REFUSED_HTTPS_CELL), m.cell_by_id(REFUSED_CELL)
+    road = m.SSL_443_ROAD
+    assert cell.road == road and road.kind == proxies.HTTP and road.ssl_443_only and not road.ssl_ports_only and road.name == "http-v6first-ssl-443" and road != m.SSL_PORTS_ROAD
+    assert (cell.group, cell.net, cell.workload, cell.executor, cell.ref_family, cell.checks, cell.unreachable) == ("e2", "clipx", "dual-only", m.EXECUTOR_CELLS, m.Reference("cli46", "dual-only"), ("connect-refused",), ("dual",))
+    assert cell.ref_outcome == m.retail_through("dual-only", road) and cell.ref_outcome.road == road and cell.ref_outcome in cell.references, "retail goes through the same double"
+    assert plain.road == m.SSL_PORTS_ROAD, "the cell of the plain page keeps its road"
+    assert [r.name for r in m.all_roads() if r.ssl_443_only] == [road.name] and [r.name for r in m.all_roads() if r.ssl_ports_only] == [m.SSL_PORTS_ROAD.name]
+    assert [e for e in m.read_known()["differences"] if e["cell"] == REFUSED_HTTPS_CELL] == [], "the expected is the same outcome as retail: nothing is declared"
+    with pytest.raises(ValueError, match="not both"):
+        m.road(proxies.HTTP, proxies.V6FIRST, ssl_ports_only=True, ssl_443_only=True)
+
+
+def test_the_road_of_443_only_serves_the_connect_of_the_launch_of_the_core_and_refuses_the_port_of_the_site_of_the_lab():
+    """Red when the road lists the port of the site (the https page would be served, and retail with it) or does not list 443 (the launch of the core is refused 403 on its CONNECT to the echo endpoints and fails with GeoTimezoneError)."""
+    configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT)}
+    config = proxies.ProxyConfig.from_dict(configs[m.SSL_443_ROAD.name])
+    assert config.connect_ports == (CORE_LAUNCH_CONNECT_PORT,)
+    served = [port for port in (CORE_LAUNCH_CONNECT_PORT, SITE_PORT, ECHO_PORT, 80) if port in config.connect_ports]
+    assert served == [CORE_LAUNCH_CONNECT_PORT], "only the 443 of the core's launch is served; the port of the site, the plain echo's and 80 are refused: %s" % served
+
+
+@pytest.mark.parametrize("body, expected, rule", [(b"", m.EMPTY_RESPONSE_OUTCOMES, "empty-response"), (b"<html><body>Forbidden</body></html>", m.PROXY_FORBIDDEN_OUTCOMES, "proxy-forbidden")])
+def test_the_page_outcome_the_cell_expects_is_the_rule_of_mozilla_on_the_refusal_the_lab_proxy_writes(monkeypatch, body, expected, rule):
+    """The expected is read from ``refused_connect_outcomes`` (the body the proxy writes, ``proxies.REFUSAL_BODY``), not written in the check: with the body of the refusal changed, the expected changes with it."""
+    monkeypatch.setattr(proxies, "REFUSAL_BODY", body)
+    assert m.refused_connect_outcomes() == (expected, rule)
+    for outcome in expected:
+        assert m.check_connect_refused(refused_https_run(outcome), refused_https_run(outcome), fake_ports()) == [], outcome
+    other = next(o for o in (m.EMPTY_RESPONSE_OUTCOMES + m.PROXY_FORBIDDEN_OUTCOMES) if o not in expected)
+    found = m.check_connect_refused(refused_https_run(other), refused_https_run(other), fake_ports())
+    assert [d.signature for d in found] == ["connect.refused.page ours=%s retail=%s expected=%s" % (other, other, rule)], "the same outcome on both sides, but not the one of Mozilla for this refusal"
+
+
+@pytest.mark.parametrize("ours, retail, signatures, unmeasured", [
+    (refused_https_run(), refused_https_run(), [], False),
+    (refused_https_run(proxy_log=[REFUSED_HTTPS_ROW]), refused_https_run(proxy_log=[REFUSED_HTTPS_ROW, REFUSED_HTTPS_ROW]), [], False),
+    (refused_https_run("error:proxyConnectFailure"), refused_https_run(), ["connect.refused.page ours=error:proxyConnectFailure retail=%s expected=empty-response" % EMPTY_RESPONSE], False),
+    (refused_https_run(), refused_https_run("error:proxyConnectFailure"), ["connect.refused.page ours=%s retail=error:proxyConnectFailure expected=empty-response" % EMPTY_RESPONSE], False),
+    (refused_https_run("ok"), refused_https_run(), ["connect.refused.page ours=ok retail=%s expected=empty-response" % EMPTY_RESPONSE], False),
+    (refused_https_run("error:dnsNotFound"), refused_https_run("error:dnsNotFound"), ["connect.refused.page ours=error:dnsNotFound retail=error:dnsNotFound expected=empty-response"], False),
+    (refused_https_run(proxy_log=[SERVED_LAUNCH_ROW, {**REFUSED_HTTPS_ROW, "outcome": "ok"}]), refused_https_run(),
+     ["connect.refused.proxy ours=connect retail=connect/connect_port_not_allowed expected=connect/connect_port_not_allowed"], False),
+    (refused_https_run(), refused_https_run(proxy_log=[SERVED_LAUNCH_ROW, {**REFUSED_HTTPS_ROW, "form": "absolute"}]),
+     ["connect.refused.proxy ours=connect/connect_port_not_allowed retail=absolute/connect_port_not_allowed expected=connect/connect_port_not_allowed"], False),
+    (refused_https_run(None), refused_https_run(), ["connect.refused.page ours=%s retail=%s expected=empty-response" % (U, EMPTY_RESPONSE)], True),
+    (refused_https_run(), refused_https_run(None), ["connect.refused.page ours=%s retail=%s expected=empty-response" % (EMPTY_RESPONSE, U)], True),
+    (refused_https_run(proxy_log=[SERVED_LAUNCH_ROW]), refused_https_run(), ["connect.refused.proxy ours=%s retail=connect/connect_port_not_allowed expected=connect/connect_port_not_allowed" % U], True),
+    (refused_https_run(), refused_https_run(proxy_log=[]), ["connect.refused.proxy ours=connect/connect_port_not_allowed retail=%s expected=connect/connect_port_not_allowed" % U], True),
+])
+def test_the_refused_https_page_is_green_when_both_fail_as_mozilla_does_and_both_asked_for_the_tunnel_and_red_otherwise_and_a_reading_that_is_absent_is_not_measured(ours, retail, signatures, unmeasured):
+    found = m.check_connect_refused(ours, retail, fake_ports())
+    assert [d.signature for d in found] == signatures, found
+    assert [d.unmeasured for d in found] == [unmeasured] * len(found), "a reading that one record does not hold is not measured, never an agreement"
+
+
+def test_a_retail_run_that_was_not_made_leaves_both_readings_of_the_refused_https_page_not_measured():
+    found = m.check_connect_refused(refused_https_run(), None, fake_ports())
+    assert [(d.signature, d.unmeasured) for d in found] == [("connect.refused.page ours=%s retail=%s expected=empty-response" % (EMPTY_RESPONSE, U), True),
+                                                           ("connect.refused.proxy ours=connect/connect_port_not_allowed retail=%s expected=connect/connect_port_not_allowed" % U, True)]
+
+
+def test_the_cell_of_the_refused_https_page_is_green_when_ours_and_retail_fail_alike_and_red_when_ours_loads_the_page_or_fails_otherwise():
+    cell = m.cell_by_id(REFUSED_HTTPS_CELL)
+    home = {cell.ref_family.id: m.RunData(record([visit("dual", 6, "h2")]))}
+
+    def judged(ours: m.RunData, retail: m.RunData):
+        return m.judge_cell(cell, ours, {**home, cell.ref_outcome.id: retail}, fake_ports(), lambda a: None)
+
+    green = judged(refused_https_run(), refused_https_run())
+    assert green.differences == [] and green.reference_problems == []
+    assert m.judge([green], m.read_known()["differences"], {}, [REFUSED_HTTPS_CELL], engine=77, system="linux").red == []
+    loaded = judged(m.RunData(record([visit("dual", 6, "h2")]), proxy_log=[SERVED_LAUNCH_ROW, {**REFUSED_HTTPS_ROW, "outcome": "ok"}]), refused_https_run())
+    assert "load.dual ours=ok expected=not loaded" in [d.signature for d in loaded.differences], loaded.differences
+    other = judged(refused_https_run("error:proxyConnectFailure"), refused_https_run())
+    assert [d.signature for d in other.differences] == ["connect.refused.page ours=error:proxyConnectFailure retail=%s expected=empty-response" % EMPTY_RESPONSE]
+    assert m.judge([other], m.read_known()["differences"], {}, [REFUSED_HTTPS_CELL], engine=77, system="linux").red, "a difference nobody declares is red"
+    served = judged(refused_https_run(), m.RunData(record([visit("dual", 6, "h2")]), proxy_log=[SERVED_LAUNCH_ROW]))
+    assert any("the retail run" in p for p in served.reference_problems), "a retail run that loaded the page proves nothing: a problem of the reference"
+    silent = judged(refused_https_run(None, []), refused_https_run())
+    assert [d.column for d in silent.differences] == ["connect.refused.page", "connect.refused.proxy"] and all(d.unmeasured for d in silent.differences)
 
 
 def test_the_plain_page_behind_a_proxy_that_refuses_the_connect_to_its_port_has_no_declared_difference():
@@ -3718,7 +3815,7 @@ def test_the_cells_of_the_proxy_that_takes_names_only_are_judged_on_the_outcome_
         assert windows.skip_slots == (m.UDP,) and [key for key, _why, _cost in windows.why_os] == ["dual-stack network that filters UDP"], "the UDP columns need the network that filters UDP, which Windows cannot make: read on Linux only"
         needed = m.needed_references(cell, windows)
         assert cell.ref_family in needed and cell.ref_outcome in needed and cell.ref_udp not in needed, "on Windows: the family reference and the outcome through the proxy, not the reference of the UDP"
-    assert {c.id: c.unreachable for c in m.cells_catalogue() if c.unreachable} == {"names-only-literal": ("lit4",), **NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS, **PLAIN_CELLS_THAT_DECLARE_UNREACHABLE}, "the one cell that visits the IPv4 literal declares it unreachable, the cells of the exit with no IPv6 that visit the IPv6 literal and the IPv6-only name declare them, and so do the cells of the plain proxy whose exit lacks a family or whose protocol cannot name the destination"
+    assert {c.id: c.unreachable for c in m.cells_catalogue() if c.unreachable} == {"names-only-literal": ("lit4",), **NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS, **PLAIN_CELLS_THAT_DECLARE_UNREACHABLE, REFUSED_HTTPS_CELL: ("dual",)}, "the one cell that visits the IPv4 literal declares it unreachable, the cell of the https page whose CONNECT is refused declares the name of the page, the cells of the exit with no IPv6 that visit the IPv6 literal and the IPv6-only name declare them, and so do the cells of the plain proxy whose exit lacks a family or whose protocol cannot name the destination"
     assert m.WORKLOADS["dual-lit4"] == {"destinations": ["dual", "lit4"], "h3_visits": 0, "session": False, "webrtc": None}
     assert m.NAMES_ONLY_SOCKS5_ROAD.name == "socks5-none-v4-names-only" and m.NAMES_ONLY_HTTP_ROAD.name == "http-v4-names-only"
     configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT)}
@@ -3737,7 +3834,7 @@ def test_a_cell_judged_on_the_outcome_refuses_what_is_not_the_outcome_of_retail_
     ref = m.Reference("clipx", "dual-only", road=road)
     home = m.Reference("cli4", "dual-only")
     good = dict(road=road, workload="dual-only", ref_family=home, ref_outcome=ref, checks=("exit-asked",))
-    assert m.Cell("x", "g", "clipx", **good).references == (home, ref) and m.OUTCOME_CHECKS == ("exit-asked", "declaration", "atyp", "doh", "doh-home", "connect-name", "direct-udp", "connect-start", "direct-after-refusal", "absolute-form", "name-address", "connect-form")
+    assert m.Cell("x", "g", "clipx", **good).references == (home, ref) and m.OUTCOME_CHECKS == ("exit-asked", "declaration", "atyp", "doh", "doh-home", "connect-name", "direct-udp", "connect-start", "direct-after-refusal", "absolute-form", "name-address", "connect-form", "connect-refused")
     assert m.Cell("x", "g", "clipx", **dict(good, ref_udp=m.Reference("cli46u", "dual-only"))).references == (home, m.Reference("cli46u", "dual-only"), ref)
     assert m.Cell("x", "g", "clipx", **dict(good, workload="dual-lit4", unreachable=("lit4",))).unreachable == ("lit4",)
     refused = {"no road": dict(good, road=None), "does not go through the road of the cell": dict(good, ref_outcome=m.Reference("clipx", "dual-only", road=other)),
