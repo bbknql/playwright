@@ -2,7 +2,7 @@
 
 `updateSubscription` (which arms the engine for `fileChooser`) is sent with `send_no_reply`: the client does not wait for it and the next message
 (the `click`) follows at once. Both transports ran the messages of a connection on a pool of workers, so a worker could take the click before
-the subscription had been applied, and the click reached the engine first (the `filechooser` event was lost).
+the subscription had been applied, and the click reached the engine first, before the interception was armed.
 
 NO BROWSER HERE: a scripted server behind each real transport.
 

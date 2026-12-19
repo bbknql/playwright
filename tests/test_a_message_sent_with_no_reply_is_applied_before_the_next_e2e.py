@@ -2,8 +2,8 @@
 
 `page.expect_file_chooser()` subscribes with `updateSubscription` (the client's `send_no_reply`: it waits for no answer) and the click comes
 right after on the same connection. The server ran the messages of a connection on a pool of workers in no order, so the click could reach
-the engine BEFORE the subscription had armed `Page.setInterceptFileChooserDialog`, and when the dialog opens before the late subscription arrives,
-nothing intercepts it and the `filechooser` event is never sent. The fix is in the transport (`Turns`): a message without a reply holds back every message that comes
+the engine BEFORE the subscription had armed `Page.setInterceptFileChooserDialog`, and a click that opens the dialog before the late subscription arrives
+finds nothing that intercepts it (the native dialog would open). The fix is in the transport (`Turns`): a message without a reply holds back every message that comes
 after it on the connection until it has been applied.
 
 On the old code this test makes the bad order certain instead of waiting for a machine on which it happens: the handler of the subscription is held
@@ -11,16 +11,16 @@ until the click has been APPLIED by the engine, so the click always goes first. 
 first to open it is recorded:
 
     old code    the click is applied while the subscription waits -> the click returns from the engine before the subscription is applied -> red on
-                the order. Whether the event is then lost depends on whether the engine opened the dialog before the late subscription armed it: on
-                the branch that ran this test on the old code (run 50538958902, Linux and Windows) the event still came, so this test proves the
-                order, not the loss.
+                the order. The event itself is not what this test proves: the engine notifies `file-input-picker-opening` before it decides whether
+                to intercept, and Juggler sends `Page.fileChooserOpened` without reading the interception, so a late subscription changes only whether
+                the native dialog opens, and on the old code (run 50538958902, Linux and Windows) the event still came.
     new code    the click is about to wait for a turn that is still open (the subscription's) and says so -> the gate opens -> the subscription arms
                 the engine and returns -> the click enters -> the event
 
 What it proves on the new code: the click was held back by an open turn (`Turns.wait` was called for it with a previous turn not yet closed), it entered
 its handler only after the subscription's handler had returned, and the event came. A code that calls `Turns.wait` for the click and holds nothing is red:
 nothing marks the hold, the gate is opened by the click's own return, and the click enters its handler before the subscription has returned (the
-event may then be lost too).
+order is then broken).
 
 Every wait of the test has a bound with a name (`GUARD_S`, `DEADLINE_MS`) that only keeps a stuck run from hanging: a bound that runs out is reported as BLOCKED (the
 test machinery did not move) or as LOST (the event did not come), never as a verdict on the order.
@@ -107,7 +107,7 @@ def test_the_subscription_of_the_file_chooser_arms_the_engine_before_the_click_t
         def wait(self, ticket, message):
             if message.get("method") == "click":
                 # Only a click that is really about to wait: a turn before it that is not closed. A code that calls `wait` and holds nothing
-                # marks nothing here, the gate is opened by the click's own return, and the event is lost.
+                # marks nothing here, the gate is opened by the click's own return, and the click returns before the subscription has.
                 before = getattr(ticket, "before", None)
                 if before is not None and not before.is_set():
                     record.note(HELD)
@@ -129,7 +129,7 @@ def test_the_subscription_of_the_file_chooser_arms_the_engine_before_the_click_t
                         % (GUARD_S, seen, type(failure).__name__, failure), pytrace=False)
         if not clicked:
             pytest.fail("the click itself failed before any event could come: %s: %s; what was seen: %r" % (type(failure).__name__, failure, seen), pytrace=False)
-        pytest.fail("LOST: the click reached the engine before the subscription (the `filechooser` event never came within %d s); what was seen, in order: %r; "
+        pytest.fail("LOST: the `filechooser` event did not come within %d s; what was seen, in order: %r; "
                     "the gate was opened by %r; the wait said %s: %s" % (DEADLINE_MS // 1000, seen, record.opened_by, type(failure).__name__, failure), pytrace=False)
 
     seen = list(record.seen)

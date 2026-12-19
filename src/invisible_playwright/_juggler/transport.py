@@ -45,8 +45,8 @@ pool's. And a message the client sends with NO REPLY (`NO_REPLY_METHODS`:
 `updateSubscription` first of all) is applied, up to its handler's return, before
 the next message of the same connection starts: the client does not wait for
 it, so the next one follows at once (the click after the subscription of
-`fileChooser`), and on a pool the click could reach the engine first and the
-event would never come. That is `Turns`, one per connection, below.
+`fileChooser`), and on a pool the click could reach the engine first, before the
+interception was armed (the native dialog would open). That is `Turns`, one per connection, below.
 """
 from __future__ import annotations
 
@@ -111,7 +111,7 @@ class Turns:
 
     ⛔ A MESSAGE WITH NO REPLY HOLDS BACK THE ONES AFTER IT, UP TO ITS HANDLER'S RETURN, AND NOTHING ELSE. The client sends
     `updateSubscription` (it arms the engine for `fileChooser`) with no reply, and the click follows at once; the workers took the two
-    in no order, so the click could reach the engine before the subscription and the event was lost. `admit` is called by the thread
+    in no order, so the click could reach the engine before the subscription, with the interception not yet armed. `admit` is called by the thread
     that reads the connection's messages, IN THE CLIENT'S ORDER: a message whose method is in `NO_REPLY_METHODS` gets a turn of its own,
     which becomes the last turn of the connection, and every message (with a reply or without) carries the last turn that was open when
     it was admitted. A worker `wait`s for that turn before the handler, and closes its own (`done`) after the handler, in a `finally`.
