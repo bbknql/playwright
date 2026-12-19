@@ -2195,5 +2195,27 @@
   "fix": "oss-invisible/playwright@b3ea8301ae0b93d384f6d803f3073dafa64f99dd",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dns_timing_lab_holds.py::test_the_connection_accepted_first_is_held_until_the_second_connect_arrives",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the number of the records of a LabProxy and the count of the arrivals of the proxy it extends were one attribute, so on a proxy whose number_records() was not called the None of the first met the += of the second and the thread of the proxy died with a TypeError (11 cases of the file, job 155964780989 of run 50546103076)",
+  "fix": "oss-invisible/playwright@63a8f391d9dad3424e4886b2150eb00248d65122",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py::test_the_limits_of_the_steps_of_a_part_add_up_to_no_more_than_the_limit_of_the_job",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the two steps that follow the matrix in the job e2e-dualstack-linux had limits of 6 and 12 minutes that, with the 2 minutes of the steps that have none, passed the 15 of the job (18 + 2), against steps that measured 10 s and 74 s",
+  "fix": "oss-invisible/playwright@629abac19d5ae60c9e1fd7a3d9098867f4ab9a9c",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
  }
 ]
