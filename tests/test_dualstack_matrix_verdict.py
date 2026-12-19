@@ -1528,13 +1528,11 @@ def test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_wr
     assert {(e["cell"], e["signature"], e["os"]) for e in named} == (
         {("direct-cli46", "webrtc.ports ours=consecutive retail=apart", "linux"), ("e1-permission", "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True", "linux")}
         | {(c, m.difference_of("https_rr.h3hint", "no", "yes").signature, "linux") for c in HTTPS_QUESTION_PROXY_CELLS}      # behind an HTTP or an HTTPS proxy ours asks no HTTPS question until the engine 75 (the entries have until_engine 75)
-        | {(c, m.difference_of("https_rr.pre", "no", "yes").signature, "linux") for c in PRE_HTTPS_QUESTION_PROXY_CELLS}
-        | {(PRECONNECT_NAMES_CELL, m.difference_of("https_rr.pre", "yes", "no").signature, "linux")})      # behind the proxy that takes the name ours asks the HTTPS record, which the system resolver of a Linux home does not (on Windows 11 retail asks it)
+        | {(c, m.difference_of("https_rr.pre", "no", "yes").signature, "linux") for c in PRE_HTTPS_QUESTION_PROXY_CELLS})
     for e in named:
         assert m.perimeter(m.cell_by_id(e["cell"]), e["os"]).runs, e
         until_75 = e.get("until_engine") == 75 and e["os"] == "linux"
-        names_cell = (e["cell"], e["signature"]) == (PRECONNECT_NAMES_CELL, "https_rr.pre ours=yes retail=no")
-        assert e["closes"].startswith("77: H5, intended difference" if names_cell else "75: " if e["os"] == "windows" or until_75 else "74: E1, intended difference") and e["why"].strip(), e
+        assert e["closes"].startswith("75: " if e["os"] == "windows" or until_75 else "74: E1, intended difference") and e["why"].strip(), e
         assert until_75 == (e["signature"].startswith(("https_rr.h3hint ours=no", "https_rr.pre ours=no"))), e
     assert not [e for e in named if e["closes"] == CLOSES_76_WINDOWS], "no entry closes with the 76: the entries that did are gone"
     assert not [e for e in known if e["signature"].startswith("h3.lit6")], "from the engine 75 Happy Eyeballs goes through the SOCKS5 proxy of the session, so the HTTP/3 of the IPv6 literal is the same as retail's and that difference is no longer declared"
@@ -3876,24 +3874,19 @@ def test_on_the_road_that_sends_the_name_the_lookups_of_pre_test_are_read_agains
     assert judged(other, ours_preconnect(other, dns=("A",)), retail) == ["preconnect.dns ours=A expected=A+AAAA", "https_rr.pre ours=no retail=yes"], "the SOCKS5 cell of the group preconnect keeps its constant"
 
 
-def test_the_https_question_of_the_session_through_the_proxy_that_takes_the_name_is_a_declared_difference_from_the_home_and_red_when_it_is_gone():
-    """Behind the proxy that takes the name ours asks the HTTPS record, as retail asks it on Windows 11 (``IsWin11OrLater``), where the two sides agree; the resolver of the system of the home on Linux asks A and AAAA only: the file of the declared
-    entries has ``https_rr.pre ours=yes retail=no`` on this cell, of Linux. Ours that no longer asks it on Linux is the entry no longer seen (red, the entry goes); on Windows the same difference is red, and the entry is not 'no longer seen' there."""
+def test_the_https_question_of_the_preconnect_through_the_proxy_that_takes_the_name_is_read_against_the_home_and_declares_nothing():
+    """The reference of the readings of this cell is the user at home, direct: its DNS asks the HTTPS record of ``_<port>._https.pre.test`` on Linux and on Windows alike (runs 50511049325 and 50517319458, ``retail-cli4/preconnect-plain``).
+    Ours that asks it agrees with the home, so the file declares no ``https_rr.pre`` entry for the cell, and ours that does not ask it is the red difference ``ours=no retail=yes`` on both systems."""
     cell_id = PRECONNECT_NAMES_CELL
     known = m.read_known()["differences"]
-    declared = [e for e in known if e["cell"] == cell_id]
-    assert [e["signature"] for e in declared] == ["https_rr.pre ours=yes retail=no"] and declared[0].get("os") == "linux", "one entry, of Linux: on Windows 11 retail asks the HTTPS record too"
-    assert declared[0]["closes"].startswith("77: H5, intended difference") and "IsWin11OrLater" in declared[0]["why"] and "resolver of the system" in declared[0]["why"] and cell_id in m.judged_ids()
-    assert m.known_problems(m.read_known(), m.judged_ids(), None, "absent") == []
-    seen = result_of_the_names_cell(ours_preconnect(cell_id), retail_preconnect(True, dns=("A", "AAAA")))
-    assert [d.signature for d in seen.differences] == ["https_rr.pre ours=yes retail=no"]
-    gone = result_of_the_names_cell(ours_preconnect(cell_id, dns=("A", "AAAA")), retail_preconnect(True, dns=("A", "AAAA")))
-    assert gone.differences == [] and gone.reference_problems == []
-    verdict = m.judge([seen], known, {}, [cell_id], engine=77, system="linux")
-    assert verdict.red == [] and [r["status"] for r in verdict.rows] == ["declared"], verdict.red
-    verdict = m.judge([gone], known, {}, [cell_id], engine=77, system="linux")
-    assert len(verdict.red) == 1 and "'https_rr.pre ours=yes retail=no' is no longer seen" in verdict.red[0], verdict.red
-    assert [r["status"] for r in verdict.rows] == ["no longer seen"]
-    windows = m.judge([seen], known, {}, [cell_id], engine=77, system="windows")
-    assert len(windows.red) == 1 and "[differs]" in windows.red[0], "the entry is of Linux: the same difference on Windows is red"
-    assert m.judge([gone], known, {}, [cell_id], engine=77, system="windows").red == [], "and an entry of Linux is not 'no longer seen' on Windows"
+    assert not [e for e in known if e["cell"] == cell_id and e["signature"].startswith("https_rr.pre")], "nothing is declared for the HTTPS question of the preconnect of this cell: the home asks it"
+    assert cell_id in m.judged_ids() and m.known_problems(m.read_known(), m.judged_ids(), None, "absent") == []
+    agree = result_of_the_names_cell(ours_preconnect(cell_id), retail_preconnect(True))
+    assert agree.differences == [] and agree.reference_problems == [], "ours asks the HTTPS record and so does the home: no difference"
+    silent = result_of_the_names_cell(ours_preconnect(cell_id, dns=("A", "AAAA")), retail_preconnect(True))
+    assert [d.signature for d in silent.differences] == ["https_rr.pre ours=no retail=yes"]
+    for system in ("linux", "windows"):
+        verdict = m.judge([agree], known, {}, [cell_id], engine=77, system=system)
+        assert verdict.red == [], (system, verdict.red)
+        verdict = m.judge([silent], known, {}, [cell_id], engine=77, system=system)
+        assert len(verdict.red) == 1 and "https_rr.pre ours=no retail=yes" in verdict.red[0] and "[differs]" in verdict.red[0], (system, verdict.red)
