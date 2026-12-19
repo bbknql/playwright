@@ -837,16 +837,24 @@ def seen_by_the_proxy(lab: Lab, url: str) -> List[Any]:
 
 # ------------------------------------------------------------------------------------------------------- the two browsers
 @contextlib.contextmanager
-def _retail_driver(lab: Lab, native: bool = False, prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tuple[Any, Callable[[], Any]]]:
+def _retail_driver(lab: Lab, native: bool = False, prefs: Optional[Dict[str, Any]] = None, profile_model: Optional[Path] = None) -> Iterator[Tuple[Any, Callable[[], Any]]]:
     """Retail Firefox 159, directly connected, resolving by DoH to the FakeDoh, on its first page: ``(driver, pause)``. With ``native`` it is given no TRR pref at all (``network.trr.mode`` stays at its
     default, and the provider is not named), so every lookup goes to the resolver of the machine, as it does for a retail user who has not turned DoH on. ``prefs`` are put on top of all of those (a test
     that restores a pref of a retail user's Firefox, or gives a timeout): none by default.
 
     It starts on a profile that already trusts the CA of the lab (``Lab.trust_model``), never on one that imports the CA after the start: with DoH the browser connects to the FakeDoh at start, and an import made
-    meanwhile can lose against the trust cache (see ``cells.CellRetailSession``), which leaves the CA refused for the whole session."""
+    meanwhile can lose against the trust cache (see ``cells.CellRetailSession``), which leaves the CA refused for the whole session.
+
+    ``profile_model`` (none by default: the profile is new, from the trust model of the lab) is the copy of a profile that a retail browser of this lab has already run and left by a clean quit: it is copied into the profile of
+    this launch, so the browser comes back as a user's does, with what the first run saved (a login). It holds the files that trust the CA (the first run started from the trust model), and the trust model is NOT copied over it: its
+    ``key4.db`` would replace the one whose key encrypts the saved logins."""
     given = dict(RETAIL_PREFS) if native else dict(RETAIL_PREFS, **{"network.trr.mode": 3}, **lab.provider_prefs())
     given.update(prefs or {})
-    with cells.CellRetailSession(retail.retail_executable(), given, {}, trust_model=lab.trust_model(), marionette_recommended=True) as session:
+    if profile_model is None:
+        session = cells.CellRetailSession(retail.retail_executable(), given, {}, trust_model=lab.trust_model(), marionette_recommended=True)
+    else:
+        session = cells.CellRetailSession(retail.retail_executable(), given, {}, profile_model=profile_model, marionette_recommended=True)
+    with session as session:
         driver = retail.RetailDriver(session)
 
         def pause() -> None:

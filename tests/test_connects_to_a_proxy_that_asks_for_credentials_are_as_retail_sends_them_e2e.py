@@ -29,20 +29,34 @@ first part (the proxy did ask), and retail had a CONNECT served in every part. T
   3. a CONNECT served at the port of the site in every part 1..``SEGMENTS`` (a client that sends no CONNECT at all would also have no ``auth_failed``).
 The message prints both vectors at the port of the site, both vectors at every destination, and the destinations (``host:port``) of the requests without credentials.
 
-How retail is given the credentials. A retail user types them in the dialog the proxy's ``407`` opens, and Firefox may save them; the login manager then fills the dialog. This control saves the login of the proxy (origin
-``moz-proxy://127.0.0.1:<port>``, the realm the proxy names) in the profile through chrome scope, and gives the profile ``signon.autologin.proxy`` true and ``signon.rememberSignons`` true. DECLARED DIFFERENCE OF THE CONTROL: the
-default of ``signon.autologin.proxy`` is false (``modules/libpref/init/all.js:2974``, read from the browser at the run and asserted, ``LOGIN_JS``), and the pref only skips the dialog when a saved login is found
-(``toolkit/components/passwordmgr/LoginManagerAuthPrompter.sys.mjs:683-692`` in ``promptAuth``, the branch that sets ``canAutologin``), as a click on its OK button does; the network is the same, a ``407`` and then the request with the
-header. ``signon.rememberSignons`` is true, which is the default of retail (``all.js:2970``), and the recommended prefs of Marionette turn it off (``remote/shared/RecommendedPreferences.sys.mjs:429``). The road of retail is the one a
-user's proxy settings write: ``network.proxy.*`` for the HTTP proxy, a PAC that names ``HTTPS host:port`` for the HTTPS one (``_dualstack_cells.retail_road_prefs``), no DoH (the proxy resolves the names).
+How retail is given the credentials: TWO launches of one profile, as a user who saved the login and comes back. A retail user types the credentials in the dialog the proxy's ``407`` opens and lets Firefox save them; the login
+manager then has them. A control that saved the login in the launch that also visits the lab failed before any of ours ran (run 50549935938, Firefox 159: a navigation that never ended on Linux, an unexpected alert on Windows): the browser's own
+traffic at the start reaches the proxy before the login exists, the ``407`` opens the authentication dialog of the proxy, and every request after it waits behind that dialog. So:
+  1. FIRST LAUNCH (``_save_the_login``): the prefs of the road point at a closed local port (``_closed_port``: a TCP socket bound and not listening, held for the whole launch), so every connection is refused, nothing reaches the proxy of the
+     lab and no dialog opens. The login of the proxy (origin ``moz-proxy://127.0.0.1:<port of the proxy of the lab>``, the realm the proxy names) is saved in the profile through chrome scope (``LOGIN_JS``), and the browser is left as a
+     user leaves it (``RetailSession.quit``: ``Marionette:Quit``, the profile is written). A profile whose ``logins.json`` does not name the origin, or a lab proxy that saw a request from this launch, is a broken control.
+  2. SECOND LAUNCH (``_visit_with_the_login_saved``): the same profile (copied into the new one: ``profile_model`` of ``_proxy_lab._retail_driver``), the prefs of the road to the proxy of the lab, ``signon.autologin.proxy`` true and
+     ``signon.rememberSignons`` true. The traffic of its start counts in the start of the verdict (the birth and part 1), as for a user who comes back with the login saved; then the visit.
+Not done: changing the proxy of a browser that is already open (the traffic of its start would be missing from the start of retail).
+Every failure of the retail arm is a ``BrokenControl`` that names its type and message (``retail_failure``), never a bare ``RuntimeError`` or ``TimeoutError``. A second launch that opens the authentication dialog of the proxy anyway
+(Marionette's ``unexpected alert open: Unexpected promptUserAndPass dialog detected``, ``remote/marionette/driver.sys.mjs:4594`` with ``promptType: "promptUserAndPass"`` at ``toolkit/components/prompts/src/Prompter.sys.mjs:1534``; or, at a
+timeout, ``WebDriver:GetAlertText`` answering the text of an open dialog that says the proxy is requesting a username and password, ``EnterLoginForProxy3`` of ``commonDialogs.properties``) is a ``BrokenControl`` that says so.
+CONDITION OF THE REFERENCE, not a behaviour of a user at home, who does not have this pref: ``signon.autologin.proxy`` is false by default (``modules/libpref/init/all.js:2974``, read from the browser at the run and asserted,
+``LOGIN_JS``), and with it false Firefox 159 shows the authentication dialog of the proxy even when a login is saved for it, filled in. In ``promptAuthInternal`` (``toolkit/components/passwordmgr/LoginManagerAuthPrompter.sys.mjs``)
+``canAutologin`` starts false (line 641) and is set true only at 683-692: inside the branch that found a saved login, for a proxy demand (``AUTH_PROXY``) that is not a retry (``PREVIOUS_FAILED``), with ``signon.autologin.proxy`` true and
+no permanent private browsing; ``ok`` starts as ``canAutologin`` (705) and the dialog is opened (``asyncPromptAuth``, 738) only when ``!ok`` (718). So it is this pref true that makes the control send the saved login at the first ``407`` with no
+dialog and no wait for a user, as a click on the OK button does; the network is the same, a ``407`` and then the request with the header. The login is looked up by the origin and the realm of ``PromptUtils.getAuthTarget``
+(``toolkit/components/prompts/src/PromptUtils.sys.mjs:52-76``): ``moz-proxy://<host>:<port>`` and the realm of the proxy's ``Proxy-Authenticate``. ``signon.rememberSignons`` is true, which is the default of retail (``all.js:2970``), and the
+recommended prefs of Marionette turn it off (``remote/shared/RecommendedPreferences.sys.mjs:429``). The road of retail is the one a user's proxy settings write: ``network.proxy.*`` for the HTTP proxy, a PAC that names ``HTTPS host:port`` for
+the HTTPS one (``_dualstack_cells.retail_road_prefs``), no DoH (the proxy resolves the names).
 stock-test: tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py::test_connects_to_a_proxy_that_asks_for_credentials_carry_them_as_retail_sends_them
 (the test that measures it: it reads the default of the pref from retail, ``LOGIN_JS``, and runs retail with the pref).
 
 Every pref retail carries in this control, and which way each one moves the count of CONNECTs without credentials of retail. The profile of retail is ``_proxy_lab._retail_driver`` with ``native`` true and ``marionette_recommended`` true
 (``_dualstack_cells.CellRetailSession``): ``_retail_reference.PROFILE_PREFS``, ``_proxy_lab.RETAIL_PREFS``, the prefs of the road and of the login (this module), and the prefs that Marionette applies on the default branch at the start
 (``remote.prefs.recommended`` is true by default, ``all.js:3927``; ``RecommendedPreferences.sys.mjs``). Defaults are read in the source of Firefox 159 (``modules/libpref/init/all.js``, ``StaticPrefList.yaml``, ``browser/app/profile/firefox.js``).
-  * The login: ``signon.autologin.proxy`` true (default false): the 407 is answered from the saved login with no dialog and no wait for a user, so retail learns the credentials at once and sends FEWER CONNECTs without them than a user
-    who types them. ``signon.rememberSignons`` true (default true, ``all.js:2970``; Marionette would set false): no move. ``signon.autofillForms`` is false by Marionette (default true, ``all.js:2971``): it fills forms of pages and is
+  * The login, saved by the first launch: ``signon.autologin.proxy`` true (default false): the 407 is answered from the saved login with no dialog and no wait for a user, so retail learns the credentials at once and sends FEWER CONNECTs
+    without them than a user who types them. ``signon.rememberSignons`` true (default true, ``all.js:2970``; Marionette would set false): no move. ``signon.autofillForms`` is false by Marionette (default true, ``all.js:2971``): it fills forms of pages and is
     not read by a proxy demand: no move.
   * The services of the background, off here and on in a retail user's Firefox: ``network.captive-portal-service.enabled`` false (``firefox.js:1492`` true), ``network.connectivity-service.enabled`` false (``all.js:3261`` true),
     ``security.OCSP.enabled`` 0 (``StaticPrefList.yaml:19089`` 1 on the desktop), ``browser.safebrowsing.downloads.remote.enabled`` false (``all.js:3383`` true), ``browser.region.network.url`` empty (``all.js:3092`` an address of
@@ -75,13 +89,18 @@ the launch and before any page, and ``_visit`` writes its first ``MARK`` after t
 from __future__ import annotations
 
 import bisect
+import contextlib
 import json
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+import socket
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
 import _dualstack_cells as cells
 import _dualstack_matrix as matrix
+import _dualstack_nimbus as nimbus
 import _dualstack_services as services
 from _lab_echoes import _echoes
 from _proxy_lab import FETCH_DEADLINE_S, Lab, _retail_driver, _start_proxy, ours_tab
@@ -118,6 +137,25 @@ return Services.logins.addLoginAsync(info).then(() => JSON.stringify({
   remember: Services.prefs.getBoolPref("signon.rememberSignons"),
 }));
 """
+
+#: What the second launch reads before the visit: the same prefs, and how many logins the login manager finds for the origin and the realm the proxy demand names (the lookup ``promptAuthInternal`` makes).
+CHECK_JS = """
+const [origin, realm] = arguments;
+return Services.logins.searchLoginsAsync({origin, httpRealm: realm}).then(found => JSON.stringify({
+  autologinDefault: Services.prefs.getDefaultBranch("").getBoolPref("signon.autologin.proxy"),
+  autologin: Services.prefs.getBoolPref("signon.autologin.proxy"),
+  remember: Services.prefs.getBoolPref("signon.rememberSignons"),
+  saved: found.length,
+}));
+"""
+
+#: Where a failure of the retail arm happened, in the message of the broken control.
+FIRST_LAUNCH = "first launch (the proxy of the road is a closed port, the login is saved there)"
+SECOND_LAUNCH = "second launch (the profile has the login saved, the road goes to the proxy of the lab)"
+#: The type Marionette names for the authentication dialog of a proxy (``Prompter.sys.mjs:1534``), and the sentence its text holds (``EnterLoginForProxy3``).
+PROXY_DIALOG_TYPE = "promptUserAndPass"
+PROXY_DIALOG_TEXT = "is requesting a username and password"
+DIALOG_OPENED = "the authentication dialog of the proxy opened though the login is saved and signon.autologin.proxy is true"
 
 
 # ------------------------------------------------------------------------------------------------------- what the proxy recorded
@@ -309,19 +347,111 @@ def number_the_birth(proxy: Any) -> None:
     proxy.number_records()
 
 
+@contextlib.contextmanager
+def _closed_port() -> Iterator[int]:
+    """A local TCP port that refuses every connection: a socket bound to it and not listening, held until the block ends so that no other process takes the port meanwhile."""
+    holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        holder.bind(("127.0.0.1", 0))
+        yield holder.getsockname()[1]
+    finally:
+        holder.close()
+
+
+def _road_prefs(kind: str, port: int) -> Dict[str, Any]:
+    """The prefs of the retail road to a proxy of ``kind`` at ``port`` and the two prefs of the login (the condition of the reference)."""
+    return dict(cells.retail_road_prefs({"kind": kind, "host": "127.0.0.1", "port": port}), **{"signon.autologin.proxy": True, "signon.rememberSignons": True})
+
+
+def _open_dialog(session: Any) -> Optional[str]:
+    """The text of the dialog that is open in retail, from Marionette (``WebDriver:GetAlertText``, which does not wait on a prompt); None when none is open or the browser cannot say."""
+    try:
+        answer = session.call("content", "WebDriver:GetAlertText", {})
+    except Exception:       # noqa: BLE001  nothing open, or the browser is gone: the failure that came first is the one to report
+        return None
+    text = answer.get("value") if isinstance(answer, dict) else answer
+    return text if isinstance(text, str) else None
+
+
+def proxy_dialog_opened(failure: BaseException, dialog: Optional[str]) -> bool:
+    """Whether ``failure`` (or the dialog still open when it was seen) says that the authentication dialog of the proxy opened: Marionette's ``unexpected alert open`` for a ``promptUserAndPass`` dialog, or the text of an open dialog
+    that says the proxy is requesting a username and password."""
+    return ("Unexpected %s dialog" % PROXY_DIALOG_TYPE) in str(failure) or (dialog is not None and PROXY_DIALOG_TEXT in dialog)
+
+
+def retail_failure(kind: str, failure: BaseException, stage: str, dialog: Optional[str] = None) -> BrokenControl:
+    """The broken control a failure of the retail arm is: its type and message, never a bare ``RuntimeError`` or ``TimeoutError`` (a navigation that timed out, an alert Marionette did not expect, a socket of Marionette that timed
+    out, a browser that did not start). In the second launch an authentication dialog of the proxy that opened though the login is saved says that."""
+    head = "BROKEN CONTROL, no finding about ours: retail Firefox 159 behind the %s proxy that asks for credentials, %s: " % (kind, stage)
+    detail = "%s: %s" % (type(failure).__name__, str(failure)[:500])
+    if stage == SECOND_LAUNCH and proxy_dialog_opened(failure, dialog):
+        return BrokenControl(head + DIALOG_OPENED + " (%s%s)" % (detail, "; text of the dialog: %s" % dialog if dialog else ""))
+    return BrokenControl(head + detail)
+
+
+@contextlib.contextmanager
+def _as_broken_control(kind: str, stage: str) -> Iterator[None]:
+    """Whatever the retail browser does wrong in ``stage`` is a ``BrokenControl`` (one that is already is left as it is)."""
+    try:
+        yield
+    except BrokenControl:
+        raise
+    except (Exception, pytest.fail.Exception) as failure:
+        raise retail_failure(kind, failure, stage) from failure
+
+
+def _check_premise(premise: Mapping[str, Any], second: bool) -> None:
+    if premise["autologinDefault"] is not False:
+        raise BrokenControl("BROKEN CONTROL, no finding about ours: the default of signon.autologin.proxy of retail Firefox 159 is %r, the control declares it false" % (premise["autologinDefault"],))
+    if premise["autologin"] is not True or premise["remember"] is not True:
+        raise BrokenControl("BROKEN CONTROL, no finding about ours: the profile of retail was not given the login prefs of the control (read %r)" % (premise,))
+    if second and premise.get("saved") != 1:
+        raise BrokenControl("BROKEN CONTROL, no finding about ours: the login manager of the second launch of retail found %r login(s) for the proxy, the first launch saved one" % (premise.get("saved"),))
+
+
+def _save_the_login(lab: Lab, kind: str, proxy: Any, model: Path) -> None:
+    """The first launch: retail on a road to a closed port, the login of the proxy saved, the browser left by a clean quit, and its profile copied into ``model``."""
+    origin = "moz-proxy://127.0.0.1:%d" % proxy.port
+    with _closed_port() as closed:
+        with _retail_driver(lab, native=True, prefs=_road_prefs(kind, closed)) as (driver, pause):
+            session = driver.session
+            _check_premise(driver.chrome.script(LOGIN_JS, (origin, REALM, USER, PASSWORD)), second=False)
+            code = session.quit()
+            if code != 0:
+                raise RuntimeError("the retail browser that saved the login ended with code %s" % code)
+            saved = session.profile_directory / "logins.json"
+            if not saved.is_file() or origin not in saved.read_text(encoding="utf-8", errors="replace"):
+                raise BrokenControl("BROKEN CONTROL, no finding about ours: the profile of the first launch of retail has no logins.json that names %s after the clean quit" % origin)
+            nimbus.copy_profile_model(session.profile_directory, model)
+            nimbus.strip_prefs(model / "prefs.js", session.profile_prefs())
+    if proxy.records:
+        raise BrokenControl("BROKEN CONTROL, no finding about ours: the proxy of the lab recorded %d request(s) from the first launch of retail, whose road was a closed port" % len(proxy.records))
+
+
+def _visit_with_the_login_saved(lab: Lab, kind: str, proxy: Any, model: Path, tops: Sequence[str], thirds: Sequence[str]) -> Dict[str, Any]:
+    """The second launch: retail on a copy of the profile with the login saved, the road to the proxy of the lab, the visit."""
+    origin = "moz-proxy://127.0.0.1:%d" % proxy.port
+    with _retail_driver(lab, native=True, prefs=_road_prefs(kind, proxy.port), profile_model=model) as (driver, pause):
+        try:
+            _check_premise(driver.chrome.script(CHECK_JS, (origin, REALM)), second=True)
+            problems = _visit(driver.eval, pause, driver.goto, proxy, tops, thirds)
+            return _read(proxy, lab, problems)
+        except BrokenControl:
+            raise
+        except (Exception, pytest.fail.Exception) as failure:
+            raise retail_failure(kind, failure, SECOND_LAUNCH, _open_dialog(driver.session)) from failure
+
+
 def _retail_arm(lab: Lab, kind: str, tops: Sequence[str], thirds: Sequence[str]) -> Dict[str, Any]:
     proxy = _start_proxy(lab, kind, "retail-" + kind, credentials=(USER, PASSWORD))
     try:
         proxy.number_records()
-        prefs = dict(cells.retail_road_prefs({"kind": kind, "host": "127.0.0.1", "port": proxy.port}), **{"signon.autologin.proxy": True, "signon.rememberSignons": True})
-        with _retail_driver(lab, native=True, prefs=prefs) as (driver, pause):
-            premise = driver.chrome.script(LOGIN_JS, ("moz-proxy://127.0.0.1:%d" % proxy.port, REALM, USER, PASSWORD))
-            if premise["autologinDefault"] is not False:
-                raise BrokenControl("BROKEN CONTROL, no finding about ours: the default of signon.autologin.proxy of retail Firefox 159 is %r, the control declares it false" % (premise["autologinDefault"],))
-            if premise["autologin"] is not True or premise["remember"] is not True:
-                raise BrokenControl("BROKEN CONTROL, no finding about ours: the profile of retail was not given the login prefs of the control (read %r)" % (premise,))
-            problems = _visit(driver.eval, pause, driver.goto, proxy, tops, thirds)
-            return _read(proxy, lab, problems)
+        with tempfile.TemporaryDirectory(prefix="invpw-retail-login-", ignore_cleanup_errors=True) as directory:
+            model = Path(directory) / "profile"
+            with _as_broken_control(kind, FIRST_LAUNCH):
+                _save_the_login(lab, kind, proxy, model)
+            with _as_broken_control(kind, SECOND_LAUNCH):
+                return _visit_with_the_login_saved(lab, kind, proxy, model, tops, thirds)
     finally:
         proxy.stop()
 

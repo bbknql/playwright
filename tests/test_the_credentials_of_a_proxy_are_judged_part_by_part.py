@@ -8,10 +8,14 @@ request without credentials to the DoH, to the echoes of the exit, to port 80 or
 
 The exit of ours is discovered through the double and the verdict of ours holds that the question went through it and an echo answered it (``exit_problem``): the questions of the exit are CONNECTs to ports that are not the one of the
 sites and come before the first ``MARK``, so they move no count of a part (``test_the_questions_of_the_exit_move_no_count_of_a_part``).
+
+The retail arm is two launches of one profile and every failure of it is a ``BrokenControl`` (no browser here: a fake driver and a fake session stand for the retail browser, and a fake lab proxy records what reaches it).
 """
 from __future__ import annotations
 
 import contextlib
+import shutil
+import socket
 import types
 from typing import Any, Dict, List
 
@@ -438,3 +442,229 @@ def test_the_port_of_the_echoes_is_the_one_the_lab_serves_them_on():
     import _dualstack_services
 
     assert e2e.ECHO_PORT == _dualstack_services.HTTPS_PORT
+
+
+# ------------------------------------------------------------------------------------------------------- the retail arm: two launches of one profile, and every failure of it is a broken control
+PROXY_PORT = 18080
+ORIGIN = "moz-proxy://127.0.0.1:%d" % PROXY_PORT
+A_DIALOG = "The proxy 127.0.0.1:%d is requesting a username and password. The site says: \u201clab\u201d" % PROXY_PORT
+ALERT_OF_THE_PROXY = RuntimeError('unexpected alert open: Unexpected promptUserAndPass dialog detected. Performed handler "dismiss"')
+
+
+class FakeProxy:
+    """What the retail arm uses of ``LabProxy``: a port, the records, the numbering, the marks and the stop."""
+
+    def __init__(self) -> None:
+        self.port, self.records, self.marks, self.numbered, self.stopped = PROXY_PORT, [], [], False, False
+
+    def number_records(self) -> None:
+        self.numbered = True
+
+    def mark(self, name: str) -> None:
+        self.marks.append(name)
+
+    def stop(self) -> None:
+        self.stopped = True
+
+
+class FakeRetailSession:
+    """The part of ``CellRetailSession`` the arm uses: a clean quit, the directory of the profile, the prefs, and ``WebDriver:GetAlertText`` (an open dialog, or ``no such alert``)."""
+
+    def __init__(self, directory, events: List[str], alert: Any) -> None:
+        self.directory, self.events, self.alert = directory, events, alert
+
+    def quit(self, seconds: float = 90.0) -> int:
+        self.events.append("quit")
+        return 0
+
+    @property
+    def profile_directory(self):
+        return self.directory
+
+    def profile_prefs(self) -> Dict[str, Any]:
+        return {"network.proxy.type": 1}
+
+    def call(self, context: str, command: str, params: Dict[str, Any]) -> Any:
+        assert command == "WebDriver:GetAlertText", command
+        if self.alert is None:
+            raise RuntimeError("no such alert: no dialog is open")
+        return {"value": self.alert}
+
+
+class FakeRetail:
+    """The retail browser of the arm: ``driver`` replaces ``_proxy_lab._retail_driver``. A launch is on the road to the lab proxy when its prefs name the port of the fake proxy; the failures are raised there (in the old arm, which has only
+    that launch, they are raised where it visits), so the same fake judges the arm before and after its two launches. ``options``: ``goto``, ``script`` (what the browser raises), ``alert`` (the dialog still open when it is asked),
+    ``launch`` (what the start of the road launch raises), ``logins`` (False: the first launch writes no ``logins.json``), ``saved`` (what the second launch finds), ``reaches`` (the first launch leaves a record at the proxy)."""
+
+    def __init__(self, tmp_path, **options: Any) -> None:
+        self.tmp_path, self.options, self.events, self.launches, self.proxy, self.login_args = tmp_path, options, [], [], FakeProxy(), None
+
+    @contextlib.contextmanager
+    def driver(self, lab: Any, native: bool = False, prefs: Any = None, profile_model: Any = None):
+        on_road = (prefs or {}).get("network.proxy.http_port") == PROXY_PORT
+        self.events.append("launch on the road" if on_road else "launch on a closed port")
+        launch = {"prefs": dict(prefs or {}), "profile_model": profile_model, "model_has_login": bool(profile_model) and (profile_model / "logins.json").is_file(), "on_road": on_road}
+        self.launches.append(launch)
+        if on_road and self.options.get("launch"):
+            raise self.options["launch"]
+        directory = self.tmp_path / ("profile-%d" % len(self.launches))
+        if profile_model is not None:
+            shutil.copytree(profile_model, directory)
+        else:
+            directory.mkdir()
+            (directory / "prefs.js").write_text('user_pref("network.proxy.type", 1);\n', encoding="utf-8")
+            if self.options.get("logins", True):
+                (directory / "logins.json").write_text('{"logins":[{"hostname":"%s"}]}' % ORIGIN, encoding="utf-8")
+            if self.options.get("reaches"):
+                self.proxy.records.append({"command": "CONNECT", "outcome": "auth_failed"})
+        session = FakeRetailSession(directory, self.events, self.options.get("alert") if on_road else None)
+
+        def script(source: str, args: Any = ()) -> Dict[str, Any]:
+            self.events.append("save the login" if source is e2e.LOGIN_JS else "read the login")
+            if source is e2e.LOGIN_JS:
+                self.login_args = args
+            if on_road and self.options.get("script"):
+                raise self.options["script"]
+            return {"autologinDefault": False, "autologin": True, "remember": True, "saved": self.options.get("saved", 1)}
+
+        def goto(url: str) -> None:
+            if on_road and self.options.get("goto"):
+                raise self.options["goto"]
+
+        yield types.SimpleNamespace(session=session, chrome=types.SimpleNamespace(script=script), goto=goto, eval=lambda expression: None), (lambda: None)
+
+
+def the_arm(monkeypatch, tmp_path, **options: Any):
+    """``(retail, run)``: ``run()`` is ``_retail_arm`` for an HTTP proxy on a lab with the fake browser and the fake proxy; the visit itself is the real ``_visit`` unless a test replaces it."""
+    retail = FakeRetail(tmp_path, **options)
+    monkeypatch.setattr(e2e, "_retail_driver", retail.driver)
+    monkeypatch.setattr(e2e, "_start_proxy", lambda lab, kind, name, **kwargs: retail.proxy)
+    lab = types.SimpleNamespace(h2_site=types.SimpleNamespace(port=PORT))
+    return retail, lambda: e2e._retail_arm(lab, "http", ["https://top.test/"], ["https://third.test/x"])
+
+
+def broken(run) -> str:
+    with pytest.raises(e2e.BrokenControl) as seen:
+        run()
+    return str(seen.value)
+
+
+@pytest.mark.parametrize("failure", [
+    pytest.param(RuntimeError("timeout: Navigation timed out after 300000 ms"), id="a navigation that timed out (Linux, run 50549935938)"),
+    pytest.param(TimeoutError("timed out"), id="the socket of Marionette timed out (Windows, run 50549935938)"),
+    pytest.param(OSError("Marionette did not answer on port 1 in 120 s"), id="Marionette did not answer"),
+    pytest.param(pytest.fail.Exception("the fetch of https://third.test/x did not end within 30 s"), id="a fetch that does not end"),
+])
+def test_a_failure_of_the_retail_visit_is_a_broken_control_that_names_it_never_the_bare_error(monkeypatch, tmp_path, failure):
+    _, run = the_arm(monkeypatch, tmp_path, goto=failure)
+    message = broken(run)
+    assert message.startswith("BROKEN CONTROL, no finding about ours: retail Firefox 159 behind the http proxy that asks for credentials, " + e2e.SECOND_LAUNCH + ": "), message
+    assert "%s: %s" % (type(failure).__name__, failure) in message, message
+    assert e2e.DIALOG_OPENED not in message, "no dialog was open: the message must not blame one"
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("no such window"), OSError("closed")])
+def test_a_failure_of_a_chrome_script_of_retail_is_a_broken_control(monkeypatch, tmp_path, failure):
+    _, run = the_arm(monkeypatch, tmp_path, script=failure)
+    assert "%s: %s" % (type(failure).__name__, failure) in broken(run)
+
+
+@pytest.mark.parametrize("where", ["script", "goto"])
+def test_the_authentication_dialog_of_the_proxy_that_opens_though_the_login_is_saved_is_a_broken_control_that_says_so(monkeypatch, tmp_path, where):
+    _, run = the_arm(monkeypatch, tmp_path, **{where: ALERT_OF_THE_PROXY})
+    message = broken(run)
+    assert e2e.DIALOG_OPENED in message and "promptUserAndPass" in message and "TimeoutError" not in message, message
+
+
+def test_a_timeout_with_the_authentication_dialog_of_the_proxy_still_open_says_so_with_the_text_of_the_dialog(monkeypatch, tmp_path):
+    _, run = the_arm(monkeypatch, tmp_path, goto=RuntimeError("timeout: Navigation timed out after 300000 ms"), alert=A_DIALOG)
+    message = broken(run)
+    assert e2e.DIALOG_OPENED in message and "Navigation timed out" in message and A_DIALOG in message, message
+
+
+def test_an_alert_that_is_not_the_one_of_the_proxy_is_not_named_so(monkeypatch, tmp_path):
+    _, run = the_arm(monkeypatch, tmp_path, goto=RuntimeError('unexpected alert open: Unexpected alert dialog detected. Performed handler "dismiss"'), alert="A page says hello")
+    message = broken(run)
+    assert e2e.DIALOG_OPENED not in message and "Unexpected alert dialog" in message, message
+
+
+@pytest.mark.parametrize("launch", [OSError("Marionette never wrote MarionetteActivePort in 120 s"), RuntimeError("the retail browser did not end")])
+def test_a_retail_browser_that_does_not_start_is_a_broken_control(monkeypatch, tmp_path, launch):
+    _, run = the_arm(monkeypatch, tmp_path, launch=launch)
+    message = broken(run)
+    assert "%s: %s" % (type(launch).__name__, launch) in message and message.startswith("BROKEN CONTROL, no finding about ours: retail Firefox 159"), message
+
+
+def test_the_retail_arm_saves_the_login_on_a_closed_port_and_comes_back_on_the_same_profile_to_the_proxy_of_the_lab(monkeypatch, tmp_path):
+    retail, run = the_arm(monkeypatch, tmp_path)
+    monkeypatch.setattr(e2e, "_visit", lambda *args, **kwargs: [])
+    arm = run()
+    assert retail.events == ["launch on a closed port", "save the login", "quit", "launch on the road", "read the login"], retail.events
+    first, second = retail.launches
+    assert first["profile_model"] is None and second["profile_model"] is not None and second["model_has_login"], "the second launch is a copy of the profile the first one left, with its login"
+    closed = first["prefs"]["network.proxy.http_port"]
+    assert closed != PROXY_PORT and first["prefs"]["network.proxy.http"] == "127.0.0.1", "the road of the first launch is a port that is not the one of the lab proxy"
+    assert second["prefs"]["network.proxy.http_port"] == PROXY_PORT and second["prefs"]["network.proxy.ssl_port"] == PROXY_PORT
+    for launch in (first, second):
+        assert launch["prefs"]["signon.autologin.proxy"] is True and launch["prefs"]["signon.rememberSignons"] is True
+    assert retail.login_args == (ORIGIN, e2e.REALM, e2e.USER, e2e.PASSWORD), "the login is saved for the proxy of the lab, not for the closed port"
+    assert retail.proxy.numbered and retail.proxy.stopped and arm["problems"] == []
+
+
+def test_the_closed_port_refuses_every_connection():
+    with e2e._closed_port() as port:
+        with pytest.raises(OSError):
+            socket.create_connection(("127.0.0.1", port), timeout=10).close()
+
+
+@pytest.mark.parametrize("options,said", [
+    pytest.param({"logins": False}, "logins.json", id="the first launch left no login in its profile"),
+    pytest.param({"reaches": True}, "closed port", id="the first launch reached the proxy of the lab"),
+    pytest.param({"saved": 0}, "found 0 login(s)", id="the second launch does not find the login"),
+])
+def test_a_first_launch_that_did_not_save_the_login_or_reached_the_proxy_is_a_broken_control(monkeypatch, tmp_path, options, said):
+    _, run = the_arm(monkeypatch, tmp_path, **options)
+    monkeypatch.setattr(e2e, "_visit", lambda *args, **kwargs: [])
+    message = broken(run)
+    assert message.startswith("BROKEN CONTROL, no finding about ours:") and said in message, message
+
+
+def test_a_broken_control_of_the_arm_is_left_as_it_is_and_not_wrapped_again(monkeypatch, tmp_path):
+    _, run = the_arm(monkeypatch, tmp_path, goto=e2e.BrokenControl("BROKEN CONTROL, no finding about ours: the page of retail did not load"))
+    assert broken(run) == "BROKEN CONTROL, no finding about ours: the page of retail did not load"
+
+
+# ------------------------------------------------------------------------------------------------------- the driver of retail: a profile that has run before, and the default as it was
+class RecordedSession:
+    made: List[Dict[str, Any]] = []
+
+    def __init__(self, executable: str, prefs: Dict[str, Any], capabilities: Dict[str, Any], **kwargs: Any) -> None:
+        self.made.append(dict(kwargs, prefs=prefs))
+
+    def __enter__(self) -> "RecordedSession":
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        return None
+
+
+class ALabThatWouldMakeTheTrustModel:
+    def __init__(self, allowed: bool) -> None:
+        self.allowed = allowed
+
+    def trust_model(self) -> str:
+        assert self.allowed, "the trust model was asked for a profile that already holds the files that trust the CA"
+        return "the trust model"
+
+
+def test_a_driver_of_retail_given_a_profile_that_has_run_does_not_copy_the_trust_model_over_it(monkeypatch, tmp_path):
+    RecordedSession.made = []
+    monkeypatch.setattr(_proxy_lab.cells, "CellRetailSession", RecordedSession)
+    monkeypatch.setattr(_proxy_lab.retail, "retail_executable", lambda: "firefox")
+    with _proxy_lab._retail_driver(ALabThatWouldMakeTheTrustModel(False), native=True, profile_model=tmp_path):
+        pass
+    with _proxy_lab._retail_driver(ALabThatWouldMakeTheTrustModel(True), native=True):
+        pass
+    given, default = RecordedSession.made
+    assert given["profile_model"] == tmp_path and "trust_model" not in given and given["marionette_recommended"] is True
+    assert default["trust_model"] == "the trust model" and "profile_model" not in default, "the callers that pass no profile are given the launch they always got"
