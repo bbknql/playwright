@@ -28,7 +28,7 @@ from __future__ import annotations
 import threading
 from typing import Any, Dict, Optional, Tuple
 
-from invisible_core import GeoTimezoneError, SessionLocale
+from invisible_core import SessionLocale
 from invisible_core._exit import Exit
 from invisible_core._udp_exit import ExitCache, _written
 
@@ -163,12 +163,9 @@ class ExitFollow:
         """The zone and the position (None: the exit has no point) the context declares for the exit the endpoint is at."""
         if endpoint.exit_now is endpoint.birth:
             return follower.birth_zone, follower.birth_position
-        from invisible_core import _geo
-        try:
-            geo = _geo.session_geo_of(endpoint.exit_now, follower.zone_request, endpoint.proxy, follower.language, seed=self._browser.geo_seed)
-        except GeoTimezoneError:
-            return follower.zone, follower.position
-        return geo.timezone, geo.geolocation_override()
+        from invisible_playwright import _session
+        decided = _session.decided_geo_of(endpoint.exit_now, follower.zone_request, endpoint.proxy, follower.language, self._browser.geo_seed)
+        return (follower.zone, follower.position) if decided is None else decided
 
     def _send(self, endpoint: _Endpoint, context_id: Optional[str], follower: _Follower, zone: Optional[str],
               position: Optional[Dict[str, float]]) -> None:
