@@ -2,7 +2,7 @@
 
 * ``dualstack_mozlog`` (boolean, off): the Firefox log of the five diagnostic runs (``tests/_dualstack_mozlog.py``). Both jobs, Linux and Windows, hand it to the tests as ``DUALSTACK_MOZLOG``, the variable the
   module reads; a run that nobody dispatched with the option on is a normal run, with no ``MOZ_LOG``.
-* the core of the "ours" leg: both jobs install, in every run and not only in a dispatch, the commit ``DUALSTACK_CORE_REF`` of ``oss-invisible/core`` (75.90.0); the input ``core_ref`` of a dispatch replaces it.
+* the core of the "ours" leg: both jobs install, in every run and not only in a dispatch, the commit ``DUALSTACK_CORE_REF`` of ``oss-invisible/core`` (76.90.0); the input ``core_ref`` of a dispatch replaces it.
 * ``mozilla_unreachable`` (boolean, off): a step before the lab, in both jobs, blocks in the firewall of the runner the addresses of the production names of Mozilla and proves the block
   (``scripts/dualstack_mozilla_unreachable.py``); a step that always runs takes the rules away at the end of the job; the report of the matrix says whether the input was on (``mozilla_unreachable``).
 
@@ -42,8 +42,8 @@ import dualstack_mozilla_unreachable as unreachable  # noqa: E402
 
 pytestmark = pytest.mark.unit
 
-#: The core of the lab: the commit of oss-invisible/core that is 75.90.0 (the version ``pyproject.toml`` pins), the "ours" leg of the matrix.
-CORE_COMMIT = "6d44bc97f5df437cf993e4c7ce1746b2f4135b82"
+#: The core of the lab: the commit of oss-invisible/core that is 76.90.0 (the version ``pyproject.toml`` pins), the "ours" leg of the matrix.
+CORE_COMMIT = "b2d31a1de487a1f5b343dfaeb98b87aa2c5d6602"
 WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "e2e.yml"
 JOBS = ("e2e-dualstack-linux", "e2e-dualstack-windows")
 
@@ -98,7 +98,7 @@ def test_the_core_of_the_lab_is_one_commit_of_the_workflow_and_both_jobs_install
 
 def test_the_commit_of_the_lab_is_the_core_the_wrapper_pins_and_no_other_place_of_the_workflow_names_a_core_commit() -> None:
     pin = re.search(r'"invisible_core==([0-9.]+)"', (WORKFLOW.parent.parent.parent / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pin is not None and pin.group(1) == "75.90.0", "the commit of the lab is the 75.90.0 of the pin: change both together"
+    assert pin is not None and pin.group(1) == "76.90.0", "the commit of the lab is the 76.90.0 of the pin: change both together"
     text = WORKFLOW.read_text(encoding="utf-8")
     assert re.findall(r"\b[0-9a-f]{40}\b(?=\s*$)", text, flags=re.M).count(CORE_COMMIT) == 1
 
