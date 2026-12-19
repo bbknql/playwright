@@ -15,19 +15,19 @@ The visit. ``SEGMENTS`` parts, the same in both browsers: a ``MARK``, the page o
 named once for both browsers), so that every part opens at least one tunnel to a name the browser has not seen. The test waits for the end of the fetch (an event, with a deadline that only ends a blocked run).
 
 What is counted, in two places, and no CONNECT without credentials of ours escapes both.
-  * The port of the h2 site, part by part, with the BIRTH as part 0 (the records before the first ``MARK``: the launch, and everything the browser sends before the visit): the CONNECTs the proxy answered ``auth_failed`` (``r`` for
-    retail, ``o`` for ours) and the ones it served (``outcome`` ``ok``: it serves only a CONNECT that has the credentials, so a served one is the proof that they arrived).
-  * Every other record the proxy answered ``auth_failed``, of any port, any host and any command (the DoH of the user, the echoes of the question of the exit, port 80, the counter, a service of the background), the birth
-    included: the total of the session, and the destinations (``host:port``) that make it.
+  * At EVERY destination: the records the proxy answered ``auth_failed`` of any port, any host and any command (the site, the DoH of the user, the echoes of the question of the exit, port 80, the counter, a service of the
+    background), for the birth and each part of the visit. The birth is part 0: the records before the first ``MARK`` (the launch, and everything the browser sends before the visit). ``o`` is ours, ``r`` is retail.
+  * At the port of the h2 site, part by part, birth included: the CONNECTs answered ``auth_failed`` and the ones served (``outcome`` ``ok``: the proxy serves only a CONNECT that has the credentials, so a served one is the proof that they
+    arrived). It is the detail of the message and the proof that a tunnel was opened in every part.
 
-The verdict. The control first (``BrokenControl`` otherwise, no finding about ours): every record of retail has a ``seq``, every page of retail loaded and every fetch ended, ``r`` of the first part is at least 1 (the proxy did ask retail for
-the credentials), and retail had a CONNECT served in every part. Then ours:
-  1. at the port of the site, part by part, birth included: ``o[k] <= r[k]`` for ``k`` = 0..``SEGMENTS`` (retail has none after the first part, so ours has none there, and none more than retail at the birth), and a CONNECT served in every
-     part 1..``SEGMENTS`` (a client that sends no CONNECT at all would also have no ``auth_failed``);
-  2. everywhere else: the total of ours is at most the total of retail on the same records that are not of the site; and for a destination retail never contacts in this cell the limit of ours is 0: the DoH of the lab (its name,
-     its bootstrap address and its port) and the echoes of the question of the exit (their names and addresses). Retail of this cell has no DoH (the proxy resolves the names) and is not given the echoes.
-The message prints both vectors of the site port, the two totals of the other records, and the destinations of the CONNECTs without credentials. The number of CONNECTs without credentials at the start is not fixed: it depends on how many
-connections a browser opens in parallel before the first answer, so ours may have as many as retail at the start and no more.
+The verdict. The control first (``BrokenControl`` otherwise, no finding about ours): every record of retail has a ``seq``, every page of retail loaded and every fetch ended, retail was asked for the credentials at the port of the site in the
+first part (the proxy did ask), and retail had a CONNECT served in every part. The expected numbers are the ones of the retail run of the same test, never what the code of ours gives today. Then ours, at every destination:
+  1. THE START, the birth and part 1 together: the requests without credentials of ours are not more than the ones of retail in the same two. The first challenge of the proxy can fall on any port: retail meets it on a tunnel to a
+     site, ours may meet it first on another (the tunnel of the DoH of the user at the birth, the question of the exit), so the two are counted together and by destination, and the number is not fixed (it depends on how many
+     connections a browser opens in parallel before the first answer);
+  2. EVERY LATER PART (2..``SEGMENTS``): ``o[k] <= r[k]`` at every destination. Retail has none after the first answer taught it the credentials, so ours has none: a CONNECT without credentials to a new tunnel is red whatever its port;
+  3. a CONNECT served at the port of the site in every part 1..``SEGMENTS`` (a client that sends no CONNECT at all would also have no ``auth_failed``).
+The message prints both vectors at the port of the site, both vectors at every destination, and the destinations (``host:port``) of the requests without credentials.
 
 How retail is given the credentials. A retail user types them in the dialog the proxy's ``407`` opens, and Firefox may save them; the login manager then fills the dialog. This control saves the login of the proxy (origin
 ``moz-proxy://127.0.0.1:<port>``, the realm the proxy names) in the profile through chrome scope, and gives the profile ``signon.autologin.proxy`` true and ``signon.rememberSignons`` true. DECLARED DIFFERENCE OF THE CONTROL: the
@@ -70,8 +70,7 @@ port 443 served and a record of the echoes). Retail asks no such question and th
 
 What the questions of the exit do to the count. The core asks them while it launches: the probes are CONNECTs to port 443 (the echoes) and to port 80 (their twin), never to the port of the h2 site, which is chosen by the system at the start of the lab
 and is none of those, so the vectors of the site port do not see them. They are in the birth: ``ours_tab`` is called here with ``start`` false (``_ours`` in ``tests/_proxy_lab.py`` takes the browser to the page of the lab only when ``start`` is true), so it returns after
-the launch and before any page, and ``_visit`` writes its first ``MARK`` after that. They are numbered (``routes``), and a probe the proxy answered ``auth_failed`` is a record of the other kind: ours has no right to one, because retail of this
-cell asks none (the limit of the echoes is 0). The check of the drift of the exit (``_assert_uscita_invariata``) runs when a context or a page is made, and the visit makes none.
+the launch and before any page, and ``_visit`` writes its first ``MARK`` after that. They are numbered (``routes``), and a probe the proxy answered ``auth_failed`` is a request without credentials at a destination: in the start it is counted with the rest, in a later part it is red. The check of the drift of the exit (``_assert_uscita_invariata``) runs when a context or a page is made, and the visit makes none.
 """
 from __future__ import annotations
 
@@ -81,9 +80,9 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import pytest
 
-import _doh_servers
 import _dualstack_cells as cells
 import _dualstack_matrix as matrix
+import _dualstack_services as services
 from _lab_echoes import _echoes
 from _proxy_lab import FETCH_DEADLINE_S, Lab, _retail_driver, _start_proxy, ours_tab
 from _stock_twin import BrokenControl
@@ -101,7 +100,7 @@ PASSWORD = "lab_proxy_pw_42"
 REALM = "lab"
 CONNECT = "CONNECT"
 #: The port the lab answers the echoes of the core on (``_dualstack_services.HTTPS_PORT``): the question of the exit is a CONNECT to it.
-ECHO_PORT = 443
+ECHO_PORT = services.HTTPS_PORT
 AUTH_FAILED = "auth_failed"
 SERVED = "ok"
 MARK = "MARK"
@@ -111,12 +110,13 @@ LOGIN_JS = """
 const [origin, realm, user, password] = arguments;
 const info = Cc["@mozilla.org/login-manager/loginInfo;1"].createInstance(Ci.nsILoginInfo);
 info.init(origin, null, realm, user, password, "", "");
-Services.logins.addLogin(info);
-return JSON.stringify({
+// Firefox 159 has no addLogin on nsILoginManager: it is addLoginAsync (nsILoginManager.idl:45), which returns a Promise, and Marionette's ExecuteScript waits for a Promise a script returns (evaluate.sys.mjs: the result of
+// the script is raced with the timeout, and the command is answered when it settles).
+return Services.logins.addLoginAsync(info).then(() => JSON.stringify({
   autologinDefault: Services.prefs.getDefaultBranch("").getBoolPref("signon.autologin.proxy"),
   autologin: Services.prefs.getBoolPref("signon.autologin.proxy"),
   remember: Services.prefs.getBoolPref("signon.rememberSignons"),
-});
+}));
 """
 
 
@@ -173,27 +173,26 @@ def destination(record: Mapping[str, Any]) -> str:
     return "%s:%d" % (target.lower() if isinstance(target, str) and target else "?", port)
 
 
-def split_destination(text: str) -> Tuple[str, Optional[int]]:
-    """``(host, port)`` of a ``destination`` (the port is None when it has none; the brackets of an IPv6 literal are taken off)."""
-    host, _, port = text.rpartition(":")
-    if not host or not port.isdigit():
-        return text, None
-    return host.strip("[]"), int(port)
-
-
-def other_unsigned(records: Sequence[Mapping[str, Any]], port: int) -> Dict[str, int]:
-    """``{destination: n}`` of every record the proxy answered ``auth_failed`` that is not a CONNECT to ``port`` (any port, any host, any command), birth included."""
-    found: Dict[str, int] = {}
+def everywhere_by_part(records: Sequence[Mapping[str, Any]], outcome: str) -> Tuple[List[int], List[Dict[str, int]]]:
+    """For the birth and each part (as ``count_with_birth``), how many records of ANY port, host and command the proxy answered with ``outcome``, and the destinations that make each number (``{destination: n}`` by part)."""
+    marks = sorted(r["seq"] for r in records if r.get("command") == MARK and isinstance(r.get("seq"), int))
+    counts = [0] * (len(marks) + 1)
+    where: List[Dict[str, int]] = [{} for _ in counts]
     for record in records:
-        if record.get("outcome") == AUTH_FAILED and not is_site_connect(record, port):
-            key = destination(record)
-            found[key] = found.get(key, 0) + 1
-    return found
+        if record.get("outcome") != outcome:
+            continue
+        seq = record.get("seq")
+        part = bisect.bisect_left(marks, seq) if isinstance(seq, int) else 0
+        counts[part] += 1
+        key = destination(record)
+        where[part][key] = where[part].get(key, 0) + 1
+    return counts, where
 
 
 def read_arm(records: Sequence[Mapping[str, Any]], port: int, problems: List[str]) -> Dict[str, Any]:
-    """What a proxy recorded for one browser: the vectors of the site port (birth first), the other records without credentials, and the records that have no ``seq``."""
-    return {"unsigned": count_with_birth(records, port, AUTH_FAILED), "served": count_with_birth(records, port, SERVED), "other": other_unsigned(records, port),
+    """What a proxy recorded for one browser: the vectors at the port of the site (birth first), the requests without credentials at every destination by part (``all``) and where they went (``where``), and the records that have no ``seq``."""
+    everywhere, where = everywhere_by_part(records, AUTH_FAILED)
+    return {"unsigned": count_with_birth(records, port, AUTH_FAILED), "served": count_with_birth(records, port, SERVED), "all": everywhere, "where": where,
             "unnumbered": sum(1 for r in records if not isinstance(r.get("seq"), int)), "problems": problems}
 
 
@@ -206,12 +205,18 @@ def lab_problem(arm: Mapping[str, Any]) -> Optional[str]:
             "(ours: the routes of ours_tab; retail: before the launch of the driver). How to fix: number the records before the first one is written" % unnumbered)
 
 
-def part_name(part: int) -> str:
-    return "birth" if part == BIRTH else "part %d" % part
+def _destinations(where: Mapping[str, int]) -> str:
+    return ", ".join("%s x%d" % (key, where[key]) for key in sorted(where)) or "none"
 
 
-def _destinations(other: Mapping[str, int]) -> str:
-    return ", ".join("%s x%d" % (key, other[key]) for key in sorted(other)) or "none"
+def _where(arm: Mapping[str, Any], parts: Sequence[int]) -> str:
+    """The destinations of the requests without credentials of ``parts`` of an arm, merged."""
+    merged: Dict[str, int] = {}
+    for part in parts:
+        if part < len(arm.get("where", ())):
+            for key, n in arm["where"][part].items():
+                merged[key] = merged.get(key, 0) + n
+    return _destinations(merged)
 
 
 def exit_problem(proxy_records: Sequence[Mapping[str, Any]], echo_records: Sequence[Mapping[str, Any]], echo_failures: Sequence[str]) -> Optional[str]:
@@ -226,8 +231,9 @@ def exit_problem(proxy_records: Sequence[Mapping[str, Any]], echo_records: Seque
 
 
 def _vectors(arm: Mapping[str, Any]) -> str:
-    return ("at the port of the site, without credentials: birth %s, parts %s; served: birth %s, parts %s; elsewhere, without credentials: total %d (%s)"
-            % (arm["unsigned"][:1], arm["unsigned"][1:], arm["served"][:1], arm["served"][1:], sum(arm.get("other", {}).values()), _destinations(arm.get("other", {}))))
+    seen = [(part, _destinations(arm["where"][part])) for part in range(len(arm.get("where", ()))) if arm["where"][part]]
+    return ("at the port of the site, without credentials: birth %s, parts %s; served: birth %s, parts %s; at every destination, without credentials: birth %s, parts %s; destinations: %s"
+            % (arm["unsigned"][:1], arm["unsigned"][1:], arm["served"][:1], arm["served"][1:], arm["all"][:1], arm["all"][1:], "; ".join("%s: %s" % ("birth" if part == BIRTH else "part %d" % part, text) for part, text in seen) or "none"))
 
 
 def control_problems(retail: Mapping[str, Any]) -> List[str]:
@@ -236,7 +242,7 @@ def control_problems(retail: Mapping[str, Any]) -> List[str]:
     lab = lab_problem(retail)
     if lab:
         problems.append(lab)
-    for name in ("unsigned", "served"):
+    for name in ("unsigned", "served", "all"):
         if len(retail[name]) != SEGMENTS + 1:
             problems.append("the proxy of retail recorded %d MARK records, %d are needed" % (len(retail[name]) - 1, SEGMENTS))
             return problems
@@ -248,37 +254,26 @@ def control_problems(retail: Mapping[str, Any]) -> List[str]:
     return problems
 
 
-def other_problems(ours: Mapping[str, Any], retail: Mapping[str, Any]) -> List[str]:
-    """Where a record of ours without credentials is to a destination that is not the site and retail does not have it: a destination retail never contacts in this cell (``ours["forbidden"]``: ``hosts`` and ``ports``, the limit
-    of ours is 0), and the total of the session, which is at most the total of retail."""
-    found: List[str] = []
-    mine, theirs = ours.get("other", {}), retail.get("other", {})
-    forbidden = ours.get("forbidden", {})
-    hosts, ports = {h.lower() for h in forbidden.get("hosts", ())}, set(forbidden.get("ports", ()))
-    blocked = {key: n for key, n in mine.items() if split_destination(key)[0] in hosts or split_destination(key)[1] in ports}
-    if blocked:
-        found.append("%d CONNECT(s) without credentials to the DoH of the lab or to the echoes of the exit (%s): retail of this cell contacts none of them, the limit is 0" % (sum(blocked.values()), _destinations(blocked)))
-    if sum(mine.values()) > sum(theirs.values()):
-        found.append("%d request(s) without credentials to destinations that are not the site (any port, any host, birth included): %s; retail sent %d" % (sum(mine.values()), _destinations(mine), sum(theirs.values())))
-    return found
-
-
 def ours_problems(ours: Mapping[str, Any], retail: Mapping[str, Any]) -> List[str]:
-    """Why ours is red against a retail run that can be trusted (empty: it is not)."""
+    """Why ours is red against a retail run that can be trusted (empty: it is not): the requests without credentials of the start (the birth and part 1 together) and of every later part, at every destination, and a part with no CONNECT served."""
     problems = list(ours["problems"])
     if ours.get("exit"):
         problems.append(ours["exit"])
     lab = lab_problem(ours)
     if lab:
         return problems + [lab]
-    if len(ours["unsigned"]) != SEGMENTS + 1 or len(ours["served"]) != SEGMENTS + 1:
+    if any(len(ours[name]) != SEGMENTS + 1 for name in ("unsigned", "served", "all")):
         return problems + ["the proxy of ours recorded %d MARK records, %d are needed" % (len(ours["unsigned"]) - 1, SEGMENTS)]
-    for part, (o, r, served) in enumerate(zip(ours["unsigned"], retail["unsigned"], ours["served"])):
-        if o > r:
-            problems.append("%s: %d CONNECT(s) without credentials sent to the proxy, retail sent %d" % (part_name(part), o, r))
-        if part != BIRTH and served < 1:
+    for part in range(1, SEGMENTS + 1):
+        if part == 1:
+            started, allowed = ours["all"][BIRTH] + ours["all"][1], retail["all"][BIRTH] + retail["all"][1]
+            if started > allowed:
+                problems.append("part 1: %d request(s) without credentials sent to the proxy from the birth to the end of part 1, at any destination (%s); retail sent %d" % (started, _where(ours, (BIRTH, 1)), allowed))
+        elif ours["all"][part] > retail["all"][part]:
+            problems.append("part %d: %d request(s) without credentials sent to the proxy, at any destination (%s); retail sent %d" % (part, ours["all"][part], _where(ours, (part,)), retail["all"][part]))
+        if ours["served"][part] < 1:
             problems.append("part %d: no CONNECT served to the site (the proxy serves only a CONNECT that has the credentials)" % part)
-    return problems + other_problems(ours, retail)
+    return problems
 
 
 # ------------------------------------------------------------------------------------------------------- the visit
@@ -314,12 +309,6 @@ def number_the_birth(proxy: Any) -> None:
     proxy.number_records()
 
 
-def forbidden_destinations(lab: Lab, echoes: Any) -> Dict[str, List[Any]]:
-    """What ours has no right to contact without credentials, because retail of this cell contacts none of it: the DoH of the lab (its name, its bootstrap address, its port) and the echoes of the question of the exit."""
-    hosts = sorted({_doh_servers.DOH_HOST, _doh_servers.DOH_BOOTSTRAP} | set(echoes.hosts) | set(echoes.literals))
-    return {"hosts": hosts, "ports": [lab.doh.port]}
-
-
 def _retail_arm(lab: Lab, kind: str, tops: Sequence[str], thirds: Sequence[str]) -> Dict[str, Any]:
     proxy = _start_proxy(lab, kind, "retail-" + kind, credentials=(USER, PASSWORD))
     try:
@@ -343,7 +332,6 @@ def _ours_arm(lab: Lab, kind: str, trust_model: Any, directory: Any, tops: Seque
             problems = _visit(evaluate, pause, goto, proxy, tops, thirds)
             arm = _read(proxy, lab, problems)
             arm["exit"] = exit_problem(list(proxy.records), list(echoes.records), list(echoes.failures))
-            arm["forbidden"] = forbidden_destinations(lab, echoes)
             return arm
 
 
@@ -372,12 +360,11 @@ def names(lab) -> Tuple[List[str], List[str]]:
 # ============================================================================================================ tests
 @pytest.mark.parametrize("kind", ("http", "https"))
 def test_connects_to_a_proxy_that_asks_for_credentials_carry_them_as_retail_sends_them(kind, lab, trust_model, names, tmp_path):
-    """Behind a ``kind`` proxy that asks for credentials, ours sends no more CONNECTs without credentials than retail does: at the port of the site in the birth and in every part of a visit of several sites (none, after the first part),
-    to any other destination in the whole session (the DoH of the lab and the echoes: none), and it has a tunnel served in every part; and the question of its exit went through the proxy and an echo answered it (``exit_problem``).
+    """Behind a ``kind`` proxy that asks for credentials, ours sends no more requests without credentials than retail does, at every destination: in the start (the birth and part 1 together) no more than retail, and in each later part
+    none where retail has none; and it has a tunnel served in every part; and the question of its exit went through the proxy and an echo answered it (``exit_problem``).
 
     The control first (``BrokenControl`` otherwise): retail loads every page, every record of the proxy has a ``seq``, the proxy asked retail for the credentials in the first part, and retail had a tunnel served in every part. On an engine whose
-    driver of tunnels sends its CONNECTs with no ``Proxy-Authorization``, ``o[k]`` is above ``r[k] = 0`` in a part after the first; on one that sends the DoH or the question of the exit without them, the record is in the birth and is
-    above the limit of the other records."""
+    driver of tunnels sends its CONNECTs with no ``Proxy-Authorization``, ``o[k]`` is above ``r[k] = 0`` in a part after the first; on one that sends the DoH or the question of the exit without them in a later part, the same."""
     tops, thirds = names
     retail = _retail_arm(lab, kind, tops, thirds)
     broken = control_problems(retail)
