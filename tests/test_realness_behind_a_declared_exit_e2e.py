@@ -7,8 +7,8 @@ a lab CA that the profile of the launch trusts, so the whole browser accepts it,
 local site that reads the same values a page on the internet reads. The truth for the zone and the country of an exit is the
 core's own offline geo database (``ip_to_timezone`` and ``ip_to_country``, asked at test time), not a second service: the tests
 ask whether the pages say what the path ``prepare_session_geo`` takes says, for six exits in six countries. The session geo is
-NOT stubbed: the only replaced step is the HTTPS question "what is my address" (``egress_by_proxy``), which no local gateway can
-answer as itself; the zone, the language and the srflx are decided by the core from that answer.
+NOT stubbed and neither is the measurement of the exit: the gateway declares its exit (``_socks_servers.declare_exit``) and carries the HTTPS question "what is my address"
+to the echo of the lab, which answers that exit; the zone, the language and the srflx are decided by the core from that answer.
 
 One launch per exit (``observed``, six of them) is read by the tests below; each test judges one thing:
 
@@ -53,8 +53,8 @@ from _dualstack_cells import copy_trust_model
 from _host_address import this_host_address
 from _lab_pki import LabCa, add_ca_to_profile, launch_on_profile
 from _leaks import ResolverTrap, Watcher
-from _socks_servers import STUN_NUMBER, STUN_PORT
-from _udp_line import egress_by_proxy, measure_servers
+from _socks_servers import STUN_NUMBER, STUN_PORT, declare_exit
+from _udp_line import measure_servers
 from _waits import wait_until
 from test_webrtc_realness import _RELAY_PROBE_JS
 
@@ -153,8 +153,6 @@ def observed(request, firefox_binary, lab_ca):
 
     When the launch fails (or ``INVPW_REALNESS_EVIDENCE=always``) one JSON record of it is written under ``$RUNNER_TEMP`` (see
     ``rs.launch_evidence``): the instants of each step, the requests the context saw, and what the gateway, the DoH and the site recorded."""
-    from invisible_core import _geo
-
     perf0, mono0, wall0 = time.perf_counter(), time.monotonic(), time.time()
     instants = {}
     events = []
@@ -171,18 +169,17 @@ def observed(request, firefox_binary, lab_ca):
     zone, country = _truth_of(exit_ip)
     relay_host = this_host_address()          # before any server: a host with no route skips with nothing left listening
     seen = rs.Observation(label=label, exit_ip=exit_ip, zone=zone, country=country, host=rs.host_addresses() | {relay_host})
-    patch = pytest.MonkeyPatch()
     leaf, model = lab_ca
     doh = FakeDoh(rs.ZONE_NAMES)
     doh.use_certificate(*leaf)
     profile = Path(tempfile.mkdtemp(prefix="invpw-realness-profile-"))
     copy_trust_model(model, profile)
     gateway = rs.ExitGateway("exit", doh, udp="relay", tcp_exit=exit_ip, udp_exit=exit_ip, relay_host=relay_host)
+    declare_exit(gateway.server, exit_ip)      # the question of the exit crosses the gateway to the echo of the lab, which answers this exit
     site = rs.Site(gateway)
     trap = None
     watcher = Watcher(match=("firefox", Path(firefox_binary).stem.lower()))
     try:
-        patch.setattr(_geo, "_http_get", egress_by_proxy(gateway))
         trap = _start_trap()
         watcher.start()
         mark("launch_start")
@@ -261,7 +258,6 @@ def observed(request, firefox_binary, lab_ca):
         watcher.stop()
         if trap is not None:
             trap.__exit__(None, None, None)
-        patch.undo()
         site.close()
         gateway.close()
         doh.close()
@@ -275,10 +271,7 @@ def observed_in_the_default_context(request, firefox_binary, lab_ca):
     DEFAULT context it gives back, read once: the plain data of what it showed (the browser and the servers are closed before this returns).
 
     The trap is started FIRST: where the gate requires it and it cannot run, the fixture fails with the reason before anything else is made."""
-    from invisible_core import _geo
-
     trap = _start_trap()
-    patch = pytest.MonkeyPatch()
     watcher = Watcher(match=("firefox", Path(firefox_binary).stem.lower()))
     doh = gateway = site = profile = None
     try:
@@ -293,8 +286,8 @@ def observed_in_the_default_context(request, firefox_binary, lab_ca):
         profile = Path(tempfile.mkdtemp(prefix="invpw-realness-default-"))
         copy_trust_model(model, profile)
         gateway = rs.ExitGateway("exit", doh, udp="relay", tcp_exit=exit_ip, udp_exit=exit_ip, relay_host=relay_host)
+        declare_exit(gateway.server, exit_ip)      # the question of the exit crosses the gateway to the echo of the lab, which answers this exit
         site = rs.Site(gateway)
-        patch.setattr(_geo, "_http_get", egress_by_proxy(gateway))
         watcher.start()
         with EndingPlaywright(seed=42, headless=True, binary_path=firefox_binary, proxy=gateway.proxy, udp_stun_servers=measure_servers(gateway),
                               extra_prefs=dict(PREFS), profile_dir=profile) as session:
@@ -315,7 +308,6 @@ def observed_in_the_default_context(request, firefox_binary, lab_ca):
         watcher.stop()
         if trap is not None:
             trap.__exit__(None, None, None)
-        patch.undo()
         for server in (site, gateway, doh):
             if server is not None:
                 server.close()

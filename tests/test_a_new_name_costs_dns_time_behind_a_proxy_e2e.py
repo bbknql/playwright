@@ -19,7 +19,7 @@ are not touched):
   the first command of the launch): the ADDRESS road (forms ``accepted``: the proxy answered the exit echoes and tunnels addresses; the engine resolves the name with its DoH through the proxy and the
   CONNECT carries the address, SOCKS5 ATYP 1) and the NAME road (forms ``unmeasured``: the CONNECT carries the name, ATYP 3). The ``socks5`` case of the parametrized test runs the address road, the
   common one in production, and the proxy's record of every CONNECT to the site must say so (else it is a failure of the lab); the name road is the test described in "The name road" below;
-* ours behind the lab SOCKS5 proxy on the name road (the arm ``socks5-name``), launched with the default session geo of this file, whose exit has every form ``unmeasured``.
+* ours behind the lab SOCKS5 proxy on the name road (the arm ``socks5-name``): a proxy that declared no exit and answers no exit echo, so the core measures nothing through it and every form of its exit is ``unmeasured``.
 
 The DoH of the lab answers like a real one where it matters here. The HTTPS-record question of the connectivity check (``cloudflare-dns.com``) gets a record (``1 . alpn=h3,h2``), as it does on a real
 network: with the NXDOMAIN of a bare lab the browser marks ``DNS_HTTPS`` as not available, and ``canUseHTTPSRRonNetwork`` then stops the HTTPS-record lookup of every channel when the global TRR mode is
@@ -90,19 +90,14 @@ A round in which the site did not record one stream for each of the two fetches 
 """
 from __future__ import annotations
 
-import dataclasses
 import statistics
 from typing import Any, Dict, List, Optional
 
 import pytest
 
-from invisible_core import SessionGeo, decide_session_locale
-from invisible_core._exit import ACCEPTED, Forms
 from _stock_twin import BrokenControl
-from invisible_playwright import InvisiblePlaywright
 
 import _dualstack_proxies as dsp
-import _lab_egress
 import _proxy_lab as lab_of
 from _doh_servers import QTYPE_HTTPS
 from _proxy_lab import KINDS, Lab, ours_page, retail_page, visit
@@ -125,15 +120,12 @@ PARALLEL_CONNECTIONS = {"retail": 1, "ours": 2}
 #: The serialized times, the name of the third outcome (``dns >= DELAY_MS - 1`` and ``gap >= DELAY_MS``) behind a proxy of the session (http, https, socks5), where ours gives it by construction; every other arm gives the same numbers as ``LATE_TIMES`` (it is the sentence of the module docstring, "The third outcome behind a proxy"). It is an open defect, not a declared difference: no test turns red when it goes away.
 SERIAL_DIFFERENCE = "open defect, not a declared difference: no stimulus in the lab makes ResolveProxy slow without changing the product path; the test of 76 closes it, red on the old code. What happens: behind a proxy of the session the lookup of the origin starts in BeginConnect, after the proxy of the request is resolved (ResolveProxy, OnProxyAvailable), for http, https and socks5, where retail connected directly starts it when the channel opens, so a slow resolution of the proxy comes before the whole lookup. Retail gives the same numbers only when something delays the start of its lookup (published-gate 50315334890, retail_direct, visit 5: gap 74 ms, dns 60 ms, the lookup that started late); ours behind a proxy gives them by construction, because BeginConnect, where the lookup starts, runs after ResolveProxy"
 SERIAL_KINDS = ("http", "https", "socks5")
-#: The arm of ours behind the lab SOCKS5 proxy on the name road (the session geo ``GEO``, forms ``unmeasured``): the third outcome is the serialized times there as in the arms of ``SERIAL_KINDS``, which is a tuple that another test of the lab pins, so the name has its own rule (``_in_series``).
+#: The arm of ours behind the lab SOCKS5 proxy on the name road (a proxy that declared no exit: the echoes are refused, forms ``unmeasured``): the third outcome is the serialized times there as in the arms of ``SERIAL_KINDS``, which is a tuple that another test of the lab pins, so the name has its own rule (``_in_series``).
 NAME_ROAD_ARM = "socks5-name"
 #: What the arm ``NAME_ROAD_ARM`` admits besides the outcomes of every arm, the sentence of the module docstring ("The name road"): the open defect that the next engine corrects. It is intermittent (2 visits of 8 on Windows, candidate run 50425391584), so the test admits it in every visit and never requires it; the count of visits that show it is only printed.
 #: stock-test: tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py::test_a_new_name_given_by_name_to_a_socks5_proxy_reads_the_declared_difference_of_the_dns_phase
 NAME_ROAD_DIFFERENCE = ("declared difference, closes with the correction of the DNS phase on the name road in the next engine: behind a SOCKS5 proxy whose road is not measured the name goes to the proxy and the transaction is held for the engine's own lookup, "
                         "so in some visits the page reads a DNS phase of almost zero attached to connectStart (dns <= 1 and gap + dns < DELAY_MS - 1), where retail Firefox 159 connected directly reads the resolution as DNS time")
-GEO = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
-#: The exit as the core measures it for a proxy that answered the exit echoes and tunnels every form: the engine takes the address road (it resolves the name with its DoH through the proxy and the CONNECT carries the address). The ``socks5`` case of the parametrized test launches ours with it.
-ADDRESS_ROAD_GEO = SessionGeo("America/New_York", dataclasses.replace(_lab_egress.an_exit(), forms=Forms(ACCEPTED, ACCEPTED, ACCEPTED)), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
 #: What the CONNECT to the site carries on each SOCKS5 road (``_dualstack_proxies``: ATYP 1 and 4 an address, 3 the name).
 ADDRESS_ATYPS = (dsp.ATYP_V4, dsp.ATYP_V6)
 NAME_ATYPS = (dsp.ATYP_NAME,)
@@ -152,14 +144,6 @@ def lab(tmp_path_factory):
 def trust_model(lab):
     """The files of a profile that trusts the CA of the lab (``Lab.trust_model``, made once by the retail browser) and copied into the profile of every launch of ours."""
     return lab.trust_model()
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_session(monkeypatch):
-    """No egress lookup on the internet and no egress drift check through the proxy: this test is about the browser's resolution, so the exit is declared."""
-    monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: GEO)
-    monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None)
-    monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(GEO.exit.v4))
 
 
 # ------------------------------------------------------------------------------------------------------- what an arm reads
@@ -367,7 +351,7 @@ def retail_arm(lab):
 
 # ============================================================================================================ tests
 @pytest.mark.parametrize("kind", KINDS)
-def test_a_new_name_costs_dns_time_behind_a_proxy(kind, lab, retail_arm, trust_model, engine_at_least, tmp_path, monkeypatch):
+def test_a_new_name_costs_dns_time_behind_a_proxy(kind, lab, retail_arm, trust_model, engine_at_least, tmp_path):
     """The time of resolving a name never seen is read by a page as DNS time in every fetch behind a ``kind`` proxy, as on retail connected directly: each visit gives one of the two outcomes of ``nsHttpChannel::OnStopRequest``.
 
     The source is ``netwerk/protocol/http/nsHttpChannel.cpp:10426-10434``: the channel copies the times of its DNS prefetch into the timings of the transaction only when the prefetch ended no later than ``connectStart``,
@@ -377,13 +361,11 @@ def test_a_new_name_costs_dns_time_behind_a_proxy(kind, lab, retail_arm, trust_m
     first: retail follows the same criterion (every visit one of the two outcomes or the lookup that started late, at least one the prefetch's times) and the FakeDoh must have received its type 65 question, else it is a lab failure and nothing
     is said about ours. A visit that lacks what the lab needs is a failure of the lab, not a finding.
 
-    The ``socks5`` case runs the ADDRESS road, the common one in production: ours is launched with the exit as the core measures it for a proxy that answered the exit echoes and tunnels every form (``ADDRESS_ROAD_GEO``,
-    forms ``accepted``), so the engine resolves the name with its DoH through the proxy and the CONNECT carries the address; the lab proxy's record of every CONNECT to the site must say so (ATYP 1 or 4), else it is a failure
-    of the lab and never a finding about ours. The name road, where the CONNECT carries the name, is the test ``test_a_new_name_given_by_name_to_a_socks5_proxy_reads_the_declared_difference_of_the_dns_phase``."""
+    The ``socks5`` case runs the ADDRESS road, the common one in production: the lab proxy declares its exit and the core measures it THROUGH the proxy (the question of the exit crosses it to the echo of the lab), so the exit is the one
+    of a proxy that answered the exit echoes and tunnels every form (forms ``accepted``) and the engine resolves the name with its DoH through the proxy and the CONNECT carries the address; the lab proxy's record of every CONNECT to the site must
+    say so (ATYP 1 or 4), else it is a failure of the lab and never a finding about ours. The name road, where the CONNECT carries the name, is the test ``test_a_new_name_given_by_name_to_a_socks5_proxy_reads_the_declared_difference_of_the_dns_phase``."""
     engine_at_least("firefox-74")
     _require_the_retail_control(lab, retail_arm)
-    if kind == "socks5":
-        monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: ADDRESS_ROAD_GEO)
     with ours_page(lab, kind, trust_model, tmp_path) as (evaluate, pause, proxy):
         lab.arms[kind] = _arm(_visits(lab, evaluate, pause, proxy=proxy, hold=kind == "socks5"), kind)
         connects = _site_connects(lab, proxy) if kind == "socks5" else []
@@ -411,7 +393,7 @@ def test_a_new_name_given_by_name_to_a_socks5_proxy_reads_the_declared_differenc
     type 65 question of the name); on top of that every CONNECT the proxy recorded to the site must carry the NAME (ATYP 3), else the case did not run the name road, a failure of the lab and never a finding about ours."""
     engine_at_least("firefox-74")
     _require_the_retail_control(lab, retail_arm)
-    with ours_page(lab, "socks5", trust_model, tmp_path) as (evaluate, pause, proxy):
+    with ours_page(lab, "socks5", trust_model, tmp_path, exit_ip=None) as (evaluate, pause, proxy):      # a proxy that answers no echo: the core measures nothing, every form is ``unmeasured``
         lab.arms[NAME_ROAD_ARM] = _arm(_visits(lab, evaluate, pause, proxy=proxy, hold=True), NAME_ROAD_ARM)
         connects = _site_connects(lab, proxy)
     arm = lab.arms[NAME_ROAD_ARM]

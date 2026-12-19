@@ -43,7 +43,6 @@ from typing import Any, Dict
 import pytest
 
 import _proxy_lab as lab_of
-import _trr_columns as shared
 from _doh_servers import QTYPE_A
 from _proxy_lab import Lab, ours_page, retail_page, stock_page, visit
 from _stock_twin import BrokenControl
@@ -61,11 +60,6 @@ DOH_OUTCOME_GUARD_S = lab_of.FETCH_DEADLINE_S
 
 class DohOutcomeBlocked(AssertionError):
     """BLOCKED: the FakeDoh logged neither an answer nor a cancellation of the A question within ``DOH_OUTCOME_GUARD_S``. The test is red under this name and no outcome of the comparison is read from it."""
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_session(monkeypatch):
-    shared.make_hermetic(monkeypatch)
 
 
 def _arm(lab: Lab, evaluate: Any, pause: Any) -> Dict[str, Any]:
