@@ -62,6 +62,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   command as `(method, params)`; `connection.launch(..., proxy_command=...)` and `instance.launch(..., exit=...)` take it with no default,
   and a first command without `road`, or with another method, is a `ValueError` before any process starts. A launch that has no exit
   says so with `exit=None`; nothing is refused for it. This core speaks only to an engine that declares `road`.
+- Each seed gives another machine than before: the core draws each value of a profile once, from a table a script writes from its
+  source, and no seed gives a value that no real Windows machine has (invisible-core, issue #419). A pin that makes such a machine is
+  refused with a `ValueError` that names the pin and the invariant it breaks: for example `codec.webm_encoder_enabled: False`, an odd
+  `hardware.concurrency`, or a `screen.taskbar_px` other than `48` (the Windows 11 taskbar, in CSS pixels at every scale) or `0` (a
+  taskbar that hides). The version of Windows is drawn from the seed and is not a pin.
+- A seed is an `int` from 0 to 2**31 - 1 on every road, the profile and the hand: a seed outside that range, or of another type (`42.0`,
+  `"42"`, `True`), is refused instead of converted.
+- **For code that uses invisible-core directly:** `Profile.to_prefs_dict()` keeps the keys it had, with the values of the new generator,
+  except `intra_tier`, a label of the old generator's draw that the new one does not make. The method will be removed, with a notice
+  first.
 
 ### Fixed
 - On a new profile the engine re-pointed the entries of its startup script cache from the thread that writes the cache file, while the
