@@ -17,6 +17,11 @@ The legs, stock first and then ours (``scripts/run_fakeweb.py``, the same client
 (``launch_server(proxy=...)``, the launch of ``run_on_candidate``) behind the double with the DoH provider of the lab, the exit of its session discovered through the double, driven by the same stock client. Ours is not driven in process because the profiles reach the stock
 client's own objects (``profile_p2.navigate``: ``page._sync``, ``page._impl_obj``).
 
+Ours trusts the FakeDoh of the lab by ``launch_server(context_options={"ignoreHTTPSErrors": True})``, the way ``test_doh_through_the_proxy_e2e.py`` does, and NOT by the trust model of the other cells (``Lab.trust_model``,
+``_dualstack_cells.prepare_trust_model``): that model is written by the retail Firefox, and the legs of the row ``wrapper.e2e.fakeweb`` do not have one (the ``e2e-fakeweb`` jobs of ``.github/workflows/e2e.yml`` install only
+the Firefox of Playwright, and the leg of the row in the gate of the engine is not given the retail reference), so with the model the cell would be red with "MISSING REFERENCE". It is needed because behind a proxy the engine resolves
+every name by DoH only, and the FakeDoh has a certificate of the CA of the lab: with no trust no name resolves (run 50520439567: "OURS DID NOT GO THROUGH THE DOUBLE", nothing served on the port of the site).
+
 Both legs must have reached the site through the double (a record of the double that served the site's port): a control that did not is a broken control, and ours that did not has left by another road.
 
 The exit of ours is DISCOVERED through the double, never declared: the core asks where it leaves from by the road the double allows (``invisible_core._geo``: the echoes by name and the echoes by literal, ``_dualstack_services.echo_hosts``),
@@ -53,6 +58,7 @@ import _dualstack_services as services
 import _lab_egress
 import _proxy_lab as lab_of
 import _proxy_requests_beyond_stock as beyond
+from _doh_servers import DOH_HOST
 from _proxy_lab import Lab
 from fakeweb import journey_site, profile_p2, profile_p4, sites
 
@@ -162,11 +168,17 @@ def _control(sync_playwright: Any, proxy: lab_of.LabProxy, kind: str, drive: Any
 def _ours(sync_playwright: Any, lab: Lab, proxy: lab_of.LabProxy, kind: str, binary: str, drive: Any, echoes: Echoes) -> Any:
     """Ours, served behind the double (the proxy goes to the core, the DoH provider is the FakeDoh's), driven by the stock client as ``run_on_candidate`` drives it. No zone, no language and no exit are given: the core asks where it leaves
     from through the double, and the authority of the echoes is the one it is given for that question (``REQUESTS_CA_BUNDLE``, as the dual-stack lab gives it), for the length of the session. The birth of ours ends when the launch returns:
-    the double is marked there, before the first page."""
+    the double is marked there, before the first page.
+
+    The server is given ``context_options={"ignoreHTTPSErrors": True}`` and nothing else new: it applies them to every context the stock client creates, the engine implements them per user context, and the DoH request of a
+    resolution carries the user context of that resolution (``test_doh_through_the_proxy_e2e.py``), so the resolutions of the pages accept the certificate of the FakeDoh, which is a leaf of the CA of the lab. The trust model of
+    the other cells is not used: it is written by the retail Firefox, which the legs of the row ``wrapper.e2e.fakeweb`` do not have (it would end "MISSING REFERENCE"). The resolutions of the default context (the background
+    activity of the browser) do not accept it, and their TLS failures at the FakeDoh are expected: no assertion counts them."""
     from invisible_playwright._juggler.remote import launch_server
 
     with mock.patch.dict(os.environ, {cells.CA_BUNDLE_VARIABLE: str(echoes.bundle)}):
-        server = launch_server(headless=True, binary_path=binary, proxy={"server": "%s://127.0.0.1:%d" % (kind, proxy.port)}, extra_prefs=lab.provider_prefs())
+        server = launch_server(headless=True, binary_path=binary, proxy={"server": "%s://127.0.0.1:%d" % (kind, proxy.port)}, extra_prefs=lab.provider_prefs(),
+                               context_options={"ignoreHTTPSErrors": True})
         proxy.mark("birth")
         try:
             with sync_playwright() as p:
@@ -240,6 +252,7 @@ def _legs(lab: Lab, kind: str, names_only: bool, binary: str, drive_of: Any, dou
             proxy.number_records()
             echoes.served_by(proxy)
             asked = len(echoes.records)
+            marked = len(lab.doh.tls_failures)
             try:
                 run = drive_of(leg)
                 if leg == "control":
@@ -248,15 +261,17 @@ def _legs(lab: Lab, kind: str, names_only: bool, binary: str, drive_of: Any, dou
                     outcome = _ours(sync_playwright, lab, proxy, kind, binary, run, echoes)
             finally:
                 proxy.stop()
-            out[leg] = _checked(leg, double, port, outcome, list(proxy.records))
+            out[leg] = _checked(leg, double, port, outcome, list(proxy.records), doh_port=lab.doh.port, tls_failures=lab.doh.tls_failures[marked:])
             if leg == "ours":
                 out["echo_log"] = list(echoes.records[asked:])
         out["echo_failures"] = list(echoes.failures)
     return out
 
 
-def _checked(leg: str, double: str, port: int, outcome: Any, records: List[Dict[str, Any]]) -> Tuple[Any, List[Dict[str, Any]]]:
-    """``(outcome, records)`` of a leg that reached the site through its double; a leg that did not is a failure of the lab or of the leg, said where it is."""
+def _checked(leg: str, double: str, port: int, outcome: Any, records: List[Dict[str, Any]], doh_port: Any = None,
+             tls_failures: Any = None) -> Tuple[Any, List[Dict[str, Any]]]:
+    """``(outcome, records)`` of a leg that reached the site through its double; a leg that did not is a failure of the lab or of the leg, said where it is, with what the double saw: the number of records, every record of the
+    site's port, every record of the DoH host or of the port of the FakeDoh, the TLS handshakes the FakeDoh could not complete during the leg, and what the drive returned (cut)."""
     if not _served_the_site(records, port):
         who = ("BROKEN CONTROL: Playwright's Firefox did not reach the fake web through the double (the double recorded: %s). Where: the control leg of %s, port %d. What: no request of the site was served by the "
                "double, so the control cannot say what stock does behind it (it may resolve the name itself instead of sending it to a double that takes names only). How to fix: read what the double refused and make the "
@@ -264,8 +279,16 @@ def _checked(leg: str, double: str, port: int, outcome: Any, records: List[Dict[
                if leg == "control" else
                "OURS DID NOT GO THROUGH THE DOUBLE: the double recorded %s and served nothing for the site's port %d. Where: the leg of ours of %s. What: our browser did not load the fake web through the proxy it was given "
                "(or the double refused it). How to fix: read the record of the double and the refusal of the launch. " % (_seen(records), port, double))
-        pytest.fail(who + RULE, pytrace=False)
+        site = [_full(r) for r in records if r.get("port") == port]
+        doh = [_full(r) for r in records if r.get("target") == DOH_HOST or (doh_port is not None and r.get("port") == doh_port)]
+        saw = ("%d record(s) in all. Records of the site's port %d: %s. Records of the DoH (%s, port %s): %s. TLS handshakes the FakeDoh could not complete during the leg: %s. What the drive returned: %s. "
+               % (len(records), port, site, DOH_HOST, doh_port, doh, list(tls_failures or []), repr(outcome)[:1500]))
+        pytest.fail(who + saw + RULE, pytrace=False)
     return outcome, records
+
+
+def _full(record: Dict[str, Any]) -> Tuple[Any, ...]:
+    return (record.get("command"), record.get("target_kind"), record.get("target"), record.get("port"), record.get("outcome"))
 
 
 def _seen(records: List[Dict[str, Any]]) -> List[Tuple[Any, ...]]:
