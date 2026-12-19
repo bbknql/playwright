@@ -65,6 +65,16 @@ FLUSHED_LINE = "FLUSHED"
 #: process gives: it waits for the line, never for a time.
 RESET_COMMAND = "reset"
 RESET_LINE = "RESET"
+#: The line the process of the fake proxies reads on its standard input to make every proxy write a record ``{"command": "MARK", "seq": <the count of the requests that had arrived>}`` (``Proxy.mark``), and the line it prints,
+#: alone, after the last of them (``ServerProcess.mark``). A run that wants its own requests told from the ones before it asks for a mark at the moment its browser has been launched, before its first page.
+MARK_COMMAND = "mark"
+MARK_LINE = "MARK"
+#: The channel between the executor of a cell (the child process of ``execute``) and its parent, for a run of ours that has a road of its own: the executor cannot write on the standard input of the proxies, so on
+#: its standard output it writes ``MARK_REQUEST`` alone on a line and waits for a line on its standard input; the parent asks every process of proxies for a mark and answers ``MARK_ANSWER`` (done) or ``MARK_FAILED``
+#: (a process of proxies did not answer: the run is a lab error). Only a case with ``mark_channel`` true has the channel (``execute`` writes it); a run without it asks nothing and waits for nothing.
+MARK_REQUEST = "MARK_REQUEST"
+MARK_ANSWER = "MARK_DONE"
+MARK_FAILED = "MARK_FAILED"
 #: How long ``ServerProcess.flush``, ``reset`` and ``stop`` wait for their answer line: a bound for a server that is stuck, never the pace of a server that works.
 FLUSH_DEADLINE = 60.0
 #: How many characters of the end of a failed server's stderr go into the message of the error.
@@ -553,6 +563,13 @@ class ServerProcess:
         if not self.resettable:
             raise LabError("the %s server was not started to reset its proxies" % self.name)
         self._ask(RESET_COMMAND, RESET_LINE, seconds, "its proxies cannot be reset", "its proxies may still hold the state of the run before")
+
+    def mark(self, seconds: float = FLUSH_DEADLINE) -> None:
+        """Returns once every proxy of this process has written its mark record (``Proxy.mark``): the line ``MARK`` is printed after the last one. ``LabError`` when the process is not one that marks (it is the one that
+        resets), is gone, or does not say ``MARK``: the run that asked would have no mark to cut its requests by."""
+        if not self.resettable:
+            raise LabError("the %s server was not started to mark its proxies" % self.name)
+        self._ask(MARK_COMMAND, MARK_LINE, seconds, "its proxies cannot be marked", "its proxies may not have written their marks")
 
     def _ask(self, command: str, answer: str, seconds: float, unasked: str, unanswered: str) -> None:
         """Writes ``command`` on the standard input of the server and returns once it has printed ``answer`` alone on a line: the wait is on that line, ``seconds`` is only the guard that turns a server that is stuck into a

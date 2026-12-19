@@ -32,6 +32,10 @@ first page. The runs that ``he.control`` judges come back: ``model`` runs launch
 (``prepare_nimbus_model`` for retail, ``prepare_ours_model`` for ours); the file ``<out>.result.json`` says what was made. A model with no active enrollment that sets ``network.http.happy_eyeballs_enabled`` is refused. A run with a
 ``profile_model`` is launch 2, on a copy of it, and its record has a ``timeline`` (``start_timeline``).
 
+THE MARK. A run of ours in process on a road that is a proxy (``mark_channel`` true in its case, which ``execute`` writes and only for that run) writes ``lab.MARK_REQUEST`` alone on its standard output once its launch has returned
+and before its first page (``open_ours``, ``ask_for_mark``), and waits for the answer line of its parent on its standard input: the parent asks every process of the fake proxies for a mark (``lab.MARK_COMMAND``) and answers
+``lab.MARK_ANSWER``. A run without the channel (``mark_channel`` absent or false, the executor run by hand) asks nothing and waits for nothing; a case that has it where the run could not ask is refused.
+
 THE FIRST STARTUP. ours-remote (``launch_server``) serves no persistent profile, so it cannot come back and stays on a new profile; its retail reference is retail on a new profile as well, started with ``-first-startup``: on a profile
 that Firefox sees as new the flag makes it hold the first window until Normandy.init ends, which includes the first Nimbus update (``FirstStartup.sys.mjs``; ``BrowserContentHandler.sys.mjs`` 706-712), bounded by the pref
 ``first-startup.timeout``. The run waits for nothing: the first window is the event (Marionette answers once it exists), and the record's ``timeline`` (``first_startup_timeline``) says what the rollout pref held at that moment.
@@ -48,7 +52,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -228,7 +234,7 @@ def lab_retail_prefs(dpr: float) -> Dict[str, Any]:
 #: The environment variables of the core's process that a case puts in (names from the core, ``REQUESTS_CA_BUNDLE`` is the one of ``requests``).
 CA_BUNDLE_VARIABLE = "REQUESTS_CA_BUNDLE"
 
-CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model", "first_startup", "model_reads")
+CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model", "first_startup", "model_reads", "mark_channel")
 WEBRTC_KEYS = ("permission", "stun", "stun_port")
 CONTEXT_KEYS = ("name", "road", "destinations")
 ROAD_KEYS = ("kind", "host", "port", "user", "password")
@@ -329,7 +335,8 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
     destinations = parse_destinations("destinations", case.get("destinations", []))
     out: Dict[str, Any] = {"name": name, "road": parse_road("road", case.get("road", {"kind": ROAD_DIRECT})), "destinations": destinations,
                            "h3_visits": 0, "quic_road": False, "webrtc": None, "session": bool(case.get("session", False)), "prefs": {}, "declaration": None, "contexts": [],
-                           "ca_bundle": None, "geoip_mmdb": None, "seed": DEFAULT_SEED, "site_log": None, "udp_stun": [], "profile_model": None, "first_startup": False, "model_reads": False}
+                           "ca_bundle": None, "geoip_mmdb": None, "seed": DEFAULT_SEED, "site_log": None, "udp_stun": [], "profile_model": None, "first_startup": False, "model_reads": False,
+                           "mark_channel": False}
     out["contexts"] = parse_contexts(case.get("contexts", []), side)
     used = set(destinations).union(*[set(c["destinations"]) for c in out["contexts"]])
     if used & set(SITE_DESTINATIONS):
@@ -392,11 +399,54 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
         if case["model_reads"] and not destinations:
             raise _refuse("model_reads", "is true and the case visits no destination (the reads are made on the document of the first visit of the first destination of the default context)", "name a destination, or leave it out")
         out["model_reads"] = case["model_reads"]
+    if "mark_channel" in case:
+        if not isinstance(case["mark_channel"], bool):
+            raise _refuse("mark_channel", "is %r" % (case["mark_channel"],), "write true or false")
+        if case["mark_channel"] and not marks_its_road(side, out["road"]):
+            raise _refuse("mark_channel", "is true and the run is not one of ours in process on a road that is a proxy (it asks nothing of its parent, which would wait for a request that never comes)", "leave it out of the case of %s on this road" % side)
+        out["mark_channel"] = case["mark_channel"]
     if side == "retail" and out["declaration"] is not None:
         raise _refuse("declaration", "is for ours only (retail has no declaration)", "leave it out of the retail case")
     if side == "retail" and out["udp_stun"]:
         raise _refuse("udp_stun", "is for ours only (the retail browser is given nothing)", "leave it out of the retail case")
     return out
+
+
+def marks_its_road(side: str, road: Dict[str, Any]) -> bool:
+    """Whether a run asks its parent for a mark of the proxies (``ask_for_mark``): ours in process, on a road that is a proxy. ``execute`` gives the executor the channel (``mark_channel`` of the case) for exactly these runs."""
+    return side == "ours" and road.get("kind", ROAD_DIRECT) != ROAD_DIRECT
+
+
+#: The bound of the wait of the executor for the answer of its parent to a request for a mark: a guard that turns a parent that is stuck into a ``LabError``, never the pace of one that answers.
+MARK_DEADLINE = 120.0
+
+
+def ask_for_mark(out: Any = None, source: Any = None, seconds: float = MARK_DEADLINE) -> None:
+    """Ask the parent of this executor for a mark of the fake proxies and return once it has answered: ``lab.MARK_REQUEST`` alone on a line on ``out`` (the standard output), then the wait is for a line on ``source`` (the
+    standard input), read by a thread of its own so that the wait is on the line (``seconds`` only bounds a parent that is stuck). ``lab.LabError`` when the request cannot be written, when the standard input ends or the
+    parent does not answer in ``seconds``, or when its answer is not ``lab.MARK_ANSWER``: the run that asked would not have its requests told from the ones before it, which is a lab error and not a finding about ours."""
+    out = sys.stdout if out is None else out
+    source = sys.stdin if source is None else source
+    try:
+        out.write(lab.MARK_REQUEST + "\n")
+        out.flush()
+    except (OSError, ValueError) as failure:
+        raise lab.LabError("the request for a mark cannot be written to the parent: %s: %s" % (type(failure).__name__, failure)) from failure
+    reply: List[str] = []
+    arrived = threading.Event()
+
+    def read() -> None:
+        try:
+            reply.append(source.readline().strip())
+        except (OSError, ValueError):
+            reply.append("")
+        arrived.set()
+
+    threading.Thread(target=read, name="mark-answer", daemon=True).start()
+    if not arrived.wait(seconds):
+        raise lab.LabError("the parent did not answer the request for a mark in %.0f s" % seconds)
+    if reply[0] != lab.MARK_ANSWER:
+        raise lab.LabError("the parent answered the request for a mark with %r (its standard input ended, or a process of proxies did not mark): the proxies were not marked" % reply[0])
 
 
 def effective_prefs(case: Dict[str, Any]) -> Dict[str, Any]:
@@ -1626,6 +1676,8 @@ def open_ours(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     profile = returning_profile(stack, case) if case["profile_model"] is not None else trusting_profile(stack, case)
     session = ours_session(case, profile)
     browser = stack.enter_context(session)
+    if case["mark_channel"] and ours_proxy(case["road"]) is not None:
+        ask_for_mark()      # the launch has returned and the first page is not made: what the proxy of the road has received up to here (the launch of the core) is told from the requests of the run by the mark
     if profile is not None:
         # A persistent launch gives back its default context; the contexts of the cell are made by the browser that owns it, and ``new_context`` / ``new_page`` of that browser get the defaults of the profile (viewport, locale,
         # timezone) only when the session patches them, as it does for a launch that is not persistent.

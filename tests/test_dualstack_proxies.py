@@ -1574,3 +1574,159 @@ def test_the_addresses_a_proxy_also_listens_at_are_ip_literals_that_are_not_its_
     for bad in ([LOOP4], [LOOP4_B, LOOP4_B], ["not-an-address.test"], "127.0.0.2", [2]):
         with pytest.raises(ValueError, match="also_listen"):
             px.ProxyConfig.from_dict(dict(base, also_listen=bad))
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the order of arrival (seq), the mark, and a wait whose client went away
+
+#: A wait that nothing but an event ends (the client going away, the proxy closing): 10 minutes is the size of a wait no test lets run its course, never a pace.
+LONG_WAIT_MS = 600000
+
+
+def socks5_open(proxy: px.Proxy, atyp: int, host: str, port: int) -> socket.socket:
+    """A SOCKS5 CONNECT written and not answered: the socket, with the request sent, for a client that goes away before the proxy answers."""
+    sock = connect_to_proxy(proxy.port)
+    sock.sendall(b"\x05\x01\x00")
+    assert recv_exact(sock, 2) == b"\x05\x00", "the greeting was not answered with no authentication"
+    sock.sendall(bytes((5, 1, 0, atyp)) + address_bytes(atyp, host) + struct.pack(">H", port))
+    return sock
+
+
+def http_connect_open(proxy: px.Proxy, target: str) -> socket.socket:
+    """An HTTP CONNECT written and not answered."""
+    sock = connect_to_proxy(proxy.port)
+    sock.sendall(("CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n" % (target, target)).encode())
+    return sock
+
+
+class WaitsAtFirst(px.Proxy):
+    """A double whose first CONNECT waits (``action`` ``serve`` or ``reply``, ``LONG_WAIT_MS``) and says, with ``first_arrived``, that it reached the decision: the wait is for the client or for the closing, and the others are served at once."""
+
+    action = px.SERVE
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.first_arrived = threading.Event()
+
+    def decide_connect(self, host: str, port: int, family: Optional[int], order: int) -> px.ConnectDecision:
+        if order != 1:
+            return px.SERVE_NOW
+        self.first_arrived.set()
+        return px.serve_after(LONG_WAIT_MS) if self.action == px.SERVE else px.reply_after(502 if self.config.kind == px.HTTP else 0x05, LONG_WAIT_MS)
+
+
+class RepliesAtFirst(WaitsAtFirst):
+    action = px.REPLY
+
+
+def test_seq_is_the_order_of_arrival_even_when_the_records_are_written_in_another_order(doubles, sites):
+    """The first CONNECT waits and its client closes after the second was served: its record is written last and says it arrived first."""
+    proxy = doubles.make(WaitsAtFirst)
+    first = socks5_open(proxy, 1, LOOP4, sites.tcp_port)
+    try:
+        assert proxy.first_arrived.wait(DEAD_MAN), "the first CONNECT did not reach the decision in %.0f s" % DEAD_MAN
+        assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4"), "the second CONNECT is served at once"
+    finally:
+        first.close()
+    doubles.records.wait_for(proxy, "the CONNECT whose client went away", outcome=px.CLIENT_GONE)
+    connects = [r for r in doubles.records.of(proxy) if r["command"] == "CONNECT"]
+    assert [(r["outcome"], r["seq"]) for r in connects] == [(px.OK, 2), (px.CLIENT_GONE, 1)], "written in this order, with the number of their arrival: %s" % connects
+    assert [r["seq"] for r in sorted(connects, key=lambda r: r["seq"])] == [1, 2] and [r["outcome"] for r in sorted(connects, key=lambda r: r["seq"])] == [px.CLIENT_GONE, px.OK]
+
+
+def test_a_mark_separates_the_requests_before_it_from_the_ones_after_it(doubles, sites):
+    proxy = doubles.make(px.Proxy)
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4")
+    proxy.mark()
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4")
+    written = [(r["command"], r["seq"]) for r in doubles.records.of(proxy)]
+    assert written == [("CONNECT", 1), (px.MARK, 1), ("CONNECT", 2)], "the mark says how many requests had arrived when it was written: %s" % written
+    mark = doubles.records.of(proxy)[1]
+    assert (mark["proxy"], mark["outcome"]) == (proxy.config.name, px.MARKED), "the mark has the fields every record has: %s" % mark
+
+
+@pytest.mark.parametrize("action", [px.SERVE, px.REPLY])
+@pytest.mark.parametrize("kind", [px.SOCKS5, px.HTTP])
+def test_a_connect_that_waits_and_whose_client_goes_away_is_recorded_client_gone_and_never_dialled_or_answered(doubles, sites, kind, action):
+    proxy = doubles.make(WaitsAtFirst if action == px.SERVE else RepliesAtFirst, kind)
+    ends, heads = len(sites.ends()), len(sites.heads)
+    client = socks5_open(proxy, 1, LOOP4, sites.tcp_port) if kind == px.SOCKS5 else http_connect_open(proxy, "%s:%d" % (LOOP4, sites.tcp_port))
+    try:
+        assert proxy.first_arrived.wait(DEAD_MAN), "the CONNECT did not reach the decision in %.0f s" % DEAD_MAN
+    finally:
+        client.close()
+    record = doubles.records.wait_for(proxy, "the CONNECT whose client went away", outcome=px.CLIENT_GONE)
+    assert (record["command"], record["seq"], record["order"]) == ("CONNECT", 1, 1), record
+    assert [r["outcome"] for r in doubles.records.of(proxy)] == [px.CLIENT_GONE], "nothing else was recorded: no dial, no answer"
+    assert proxy.upstream_peers() == set() and len(sites.ends()) == ends and len(sites.heads) == heads, "the site was given no connection"
+
+
+def test_a_connect_that_waits_ends_when_the_proxy_stops_without_waiting_for_its_time(doubles, sites):
+    proxy = doubles.make(WaitsAtFirst)
+    client = socks5_open(proxy, 1, LOOP4, sites.tcp_port)
+    try:
+        assert proxy.first_arrived.wait(DEAD_MAN), "the CONNECT did not reach the decision in %.0f s" % DEAD_MAN
+        doubles.proxies.remove(proxy)      # stopped here, not by the fixture
+        assert proxy.stop() == [], "the thread of the waiting CONNECT ended with the proxy, long before its %d ms" % LONG_WAIT_MS
+    finally:
+        client.close()
+    assert doubles.records.of(proxy) == [], "a proxy that closes neither dials, nor answers, nor records the CONNECT that waited"
+
+
+def test_begin_run_puts_seq_back_to_zero(doubles, sites):
+    proxy = doubles.make(px.Proxy)
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4")
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4")
+    proxy.begin_run()
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (0, "4")
+    proxy.mark()
+    assert [r["seq"] for r in doubles.records.of(proxy)] == [1, 2, 1, 1], "the first request after begin_run is the first again, and the mark counts from it"
+
+
+def test_every_kind_of_request_to_a_proxy_carries_its_seq(env, sites):
+    web, tunnel = env.proxy(px.HTTP), env.proxy(px.SOCKS5)
+    assert http_connect(web, "%s:%d" % (LOOP4, sites.tcp_port)) == (200, "4")
+    assert http_absolute(web, url_of("lit4", sites)) == (200, "4")
+    assert socks5_get(tunnel, 1, LOOP4, sites.tcp_port) == (0, "4")
+    control = associate(tunnel, LOOP4)
+    control.sock.close()
+    env.records.wait_for(tunnel, "the end of the association", command="UDP_ASSOCIATE", outcome=px.CLOSED)
+    assert [(r["command"], r["seq"]) for r in env.records.of(web)] == [("CONNECT", 1), ("GET", 2)], "an HTTP CONNECT and a request of the absolute form"
+    assert [(r["command"], r["outcome"], r["seq"]) for r in env.records.of(tunnel)] == [("CONNECT", px.OK, 1), ("UDP_ASSOCIATE", px.OK, 2), ("UDP_ASSOCIATE", px.CLOSED, 2)], "a SOCKS5 CONNECT and a UDP ASSOCIATE (opened and closed: the one request)"
+
+
+def test_the_mark_command_makes_every_proxy_write_its_mark_and_is_answered_after_the_last_one():
+    class Stub:
+        def __init__(self) -> None:
+            self.marked = 0
+            self.begun = 0
+
+        def mark(self) -> None:
+            self.marked += 1
+
+        def begin_run(self) -> None:
+            self.begun += 1
+
+    stubs = [Stub(), Stub()]
+    said: List[Tuple[str, List[int], List[int]]] = []
+    px.read_commands(stubs, [lab.MARK_COMMAND, "noise", lab.MARK_LINE, lab.RESET_COMMAND, lab.MARK_COMMAND + "\r"], lambda line: said.append((line, [s.marked for s in stubs], [s.begun for s in stubs])))
+    assert said == [(lab.MARK_LINE, [1, 1], [0, 0]), (lab.RESET_LINE, [1, 1], [1, 1]), (lab.MARK_LINE, [2, 2], [1, 1])], "each command is answered once, after every proxy did it; the answer line itself is ignored"
+
+
+#: A stand-in for the process of the proxies: READY, then ``MARK`` for each line ``mark``.
+MARKER = "import sys\nprint('READY', flush=True)\nfor line in sys.stdin:\n    if line.strip() == 'mark':\n        print('MARK', flush=True)\n"
+
+
+def test_a_server_started_to_reset_answers_the_mark_command(tmp_path):
+    server = lab.ServerProcess("marker", [sys.executable, "-c", MARKER], tmp_path, resettable=True)
+    server.start(DEAD_MAN)
+    try:
+        server.mark(DEAD_MAN)
+        server.mark(DEAD_MAN)
+    finally:
+        server.stop()
+
+
+def test_a_server_that_was_not_started_to_reset_refuses_the_mark_command(tmp_path):
+    server = lab.ServerProcess("echo", [sys.executable, "-c", "print('READY', flush=True)"], tmp_path)
+    with pytest.raises(lab.LabError, match="was not started to mark its proxies"):
+        server.mark(1.0)
