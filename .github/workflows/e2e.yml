@@ -280,6 +280,10 @@ jobs:
       # /etc/resolv.conf is pointed at, which needs root, so as the runner user of a part it was missing and nothing said so.
       - name: The root e2e (wrapper.e2e.udp.exit), as root, as the gate runs them
         if: matrix.part == 1 && (success() || failure())
+        # The limit of this step is PROVISIONAL, not a measure: it holds the run of the suite wrapper.e2e.udp.exit and the run of the trap tests (59), and it is added to the
+        # 30 minutes of the run of the part and to the sandbox step inside the 40 minutes of the job. Its job is to end a stuck run before the job does, so that the steps with
+        # `if: always()` still upload the evidence; the real duration is read from the first round of this change (run 50515832747) and the value is set from it.
+        timeout-minutes: 25
         env:
           PYTHONUNBUFFERED: "1"
           ROOT_FILES: tests/test_a_proxy_that_cannot_carry_udp_leaks_nothing_direct_e2e.py
@@ -370,6 +374,10 @@ jobs:
       # where the trap can run and is required (INVPW_REQUIRE_TRAP=1). After the run of the runner user, like the root step.
       - name: The e2e of the context rows that ask for the resolver trap, as root, with the trap required
         if: matrix.part == 3 && (success() || failure())
+        # The limit of this step is PROVISIONAL, not a measure: 49 tests that open a browser behind a proxy, after the run of the part (30 minutes) inside the 40 minutes of the
+        # job. Its job is to end a stuck run before the job does, so that the steps with `if: always()` still upload the evidence; the real duration is read from the first
+        # round of this change (run 50515832747) and the value is set from it.
+        timeout-minutes: 20
         env:
           PYTHONUNBUFFERED: "1"
           TRAP_NODES: >-

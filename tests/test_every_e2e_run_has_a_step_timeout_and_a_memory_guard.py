@@ -8,6 +8,10 @@ evidence of what the run was doing, or of the memory of the machine.
 * A command that runs `scripts/run_e2e.py` goes through `scripts/e2e_memory_guard.py --log PATH -- ...`: a machine that has no memory left is then a red with the
   list of its processes in PATH, and not a part that stops answering.
 
+* The same timeout holds for the steps that run the tests that ask for the resolver trap again as root (`python -m pytest $TRAP_NODES`, the root step of part 1 and the root step of
+  part 3 of e2e.yml): they are added to the jobs of 40 minutes, and a stuck one must end before its job. They do not go through the memory guard (it wraps `scripts/run_e2e.py`
+  only). The value of each is written with its reason in the workflow, provisional until a round measures it.
+
 The workflows are read as text, by indentation (no YAML library is a dependency of the tests). A command is a line of a `run:` with its continuations joined (`\\` at
 the end of a line), comments left out. The test does not import the guard: it reads only the workflows, so that it fails by its assertions on a tree that has no guard.
 """
@@ -21,6 +25,8 @@ pytestmark = pytest.mark.unit
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 RUN_E2E = re.compile(r"(?<![\w./-])scripts/run_e2e\.py(?![\w-])")
 #: the guard, then `--log VALUE` before the first ` -- `, then ` -- ` and the run after it
+#: the run of the trap tests as root (e2e.yml: the root steps of parts 1 and 3)
+TRAP_RUN = re.compile(r"-m\s+pytest\s+\$TRAP_NODES(?![\w-])")
 GUARDED = re.compile(r"(?<![\w./-])scripts/e2e_memory_guard\.py\s(?:(?!\s--\s).)*?--log\s+\S+(?:(?!\s--\s).)*\s--\s.*(?<![\w./-])scripts/run_e2e\.py(?![\w-])")
 HOW = ("how to fix: give the step `timeout-minutes: N` with N under the `timeout-minutes` of its job (30 in a job of 40), and write the command as "
        '`python scripts/e2e_memory_guard.py --log "$RUNNER_TEMP/invpw-evidence/memory-guard.log" -- <the old command>` (the log in a folder that a step with `if: always()` uploads)')
@@ -110,17 +116,29 @@ def steps_to_check(text):
     return [step for step in steps(text) if any(RUN_E2E.search(command) for _, command in commands(step["run"]))]
 
 
+def trap_steps_to_check(text):
+    """The steps that have a command with `python -m pytest $TRAP_NODES`."""
+    return [step for step in steps(text) if any(TRAP_RUN.search(command) for _, command in commands(step["run"]))]
+
+
+def timeout_problems(step, where):
+    if step["timeout"] is None:
+        return ["%s: the step has no timeout-minutes of its own" % where]
+    if step["job_timeout"] is None:
+        return ["%s: the job has no timeout-minutes to compare the step's %d with" % (where, step["timeout"])]
+    if step["timeout"] >= step["job_timeout"]:
+        return ["%s: the step's timeout-minutes %d is not under the job's %d" % (where, step["timeout"], step["job_timeout"])]
+    return []
+
+
 def violations(text, name="workflow.yml"):
     """What is wrong in the steps that run `scripts/run_e2e.py`: a line per fault, with the file and the line of the step."""
     bad = []
+    for step in trap_steps_to_check(text):
+        bad += timeout_problems(step, "%s:%d (job %s)" % (name, step["start"], step["job"]))
     for step in steps_to_check(text):
         where = "%s:%d (job %s)" % (name, step["start"], step["job"])
-        if step["timeout"] is None:
-            bad.append("%s: the step has no timeout-minutes of its own" % where)
-        elif step["job_timeout"] is None:
-            bad.append("%s: the job has no timeout-minutes to compare the step's %d with" % (where, step["timeout"]))
-        elif step["timeout"] >= step["job_timeout"]:
-            bad.append("%s: the step's timeout-minutes %d is not under the job's %d" % (where, step["timeout"], step["job_timeout"]))
+        bad += timeout_problems(step, where)
         for _, command in commands(step["run"]):
             if RUN_E2E.search(command) and not GUARDED.search(command):
                 bad.append("%s: `%s` does not go through scripts/e2e_memory_guard.py with --log and `--`" % (where, command.strip()))
@@ -132,6 +150,34 @@ def test_every_step_that_runs_the_e2e_has_a_timeout_under_its_job_and_the_memory
     for path in sorted(WORKFLOWS.glob("*.yml")):
         bad += violations(path.read_text(encoding="utf-8"), path.name)
     assert not bad, "%d fault(s) in the steps that run scripts/run_e2e.py:\n  %s\n%s\n%s" % (len(bad), "\n  ".join(bad), HOW, RULE)
+
+
+def test_the_steps_that_run_the_trap_nodes_as_root_are_seen_and_have_a_timeout_under_their_job():
+    """The detection must find the two steps of e2e.yml (a parser that sees none says fine to everything), and each has a limit of its own under its job's 40 minutes."""
+    found = trap_steps_to_check((WORKFLOWS / "e2e.yml").read_text(encoding="utf-8"))
+    assert len(found) == 2, "e2e.yml has %d steps that run $TRAP_NODES, expected the root step of part 1 and the root step of part 3" % len(found)
+    for step in found:
+        assert timeout_problems(step, "e2e.yml:%d" % step["start"]) == [], step
+
+
+TRAP_STEP = '''
+jobs:
+  one:
+    timeout-minutes: 40
+    steps:
+      - name: Again as root
+        timeout-minutes: 20
+        run: |
+          sudo -H -E env INVPW_REQUIRE_TRAP=1 python -m pytest $TRAP_NODES -m e2e
+'''
+
+
+def test_a_step_that_runs_the_trap_nodes_without_a_timeout_under_its_job_is_refused():
+    assert violations(TRAP_STEP) == []
+    for text, fault in ((TRAP_STEP.replace("        timeout-minutes: 20\n", ""), "no timeout-minutes of its own"),
+                        (TRAP_STEP.replace("timeout-minutes: 20", "timeout-minutes: 40"), "not under the job's 40"),
+                        (TRAP_STEP.replace("    timeout-minutes: 40\n", ""), "the job has no timeout-minutes")):
+        assert any(fault in line for line in violations(text)), (fault, violations(text))
 
 
 def test_the_workflows_have_steps_that_run_the_e2e_to_check():
