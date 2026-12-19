@@ -25,7 +25,7 @@ literal of the same port; for a memory per destination that literal is a new des
 say so. Measured: dispatch 50525539956 (core df4818cf), artifact ``dualstack-linux-1``, part-1, ``proxies-px-log``: ours CONNECT ``[2001:db8:651::65]:43315`` held (seq 63), the backup ``198.51.100.65:43315`` held (seq 77), no third
 attempt in 60 s; retail ``dual.test`` held (seq 24), the backup ``dual.test`` served (seq 30).
 
-WHY NOT "THE FIRST N OF THE SESSION". In the same run the first CONNECTs are the probes of the launch of the core (ours: the page is CONNECT number 56) and the services of Firefox (retail: the page is number 24): the page would never be
+WHY NOT "THE FIRST N OF THE SESSION". In the same run the first CONNECTs are the probes of the launch of the core (ours: the page is the CONNECT of order 56, seq 63) and the services of Firefox (retail: the page is the CONNECT of order 24, seq 24): the page would never be
 held, and a browser that does not try again would stay green.
 
 WHY PER PORT. In the lab the page has a port of its own (``ports.site``), while the probes of the core, the DoH and the services of the browser are at 443 and 80 (``REQUEST_PORTS``, the ports of the request of the catalogue). So the first
@@ -34,7 +34,7 @@ own backup to the same address (core df4818cf, ``src/invisible_core/_geo.py``: `
 ``ClassEntry.sometimes`` of ``_proxy_classes``).
 
 WHAT THE CELL IS EXPECTED TO SHOW (reasoned, not run). Ours on the road by addresses loads in IPv4 (the backup to the IPv4 literal is served); retail loads by name (the proxy chooses the family); the outcome is the same. The readings against
-the line of home (``ref_family``) will show family 4 against 6: it is the difference of the road by addresses, to declare in ``tests/gates/dualstack_known_differences.json`` with the signature the run prints (not in this commit).
+the home line (``ref_family``) will show family 4 against 6: it is the difference of the road by addresses, to declare in ``tests/gates/dualstack_known_differences.json`` with the signature the run prints (not in this commit).
 
 NOT COVERED. The runs in which every attempt stays unanswered (the catalogue: ``runs_with_every_attempt_timed_out``, [1] on b5cb55d p1-socks5-b, 1 of 16).
 """

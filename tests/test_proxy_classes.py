@@ -769,7 +769,7 @@ def test_a_client_that_tries_once_gets_no_answer_from_the_class_of_the_connect_l
     with listening() as site, running(pc.proxy_class(klass), px.SOCKS5, on_record, klass=klass) as (proxy, records):
         port = site.getsockname()[1]
         client, _ = socks5_connect(proxy, atyp, host, port, wait_for_reply=False)
-        assert events["connect"].wait(DEAD_MAN), "bloccato: the proxy never held the first CONNECT to the port"
+        assert events["connect"].wait(DEAD_MAN), "blocked: the proxy never held the first CONNECT to the port"
     with contextlib.closing(client):
         try:
             data = client.recv(16)
@@ -789,11 +789,11 @@ def test_a_client_that_tries_again_to_the_same_port_in_another_form_is_served_on
         port = site.getsockname()[1]
         first, _ = socks5_connect(proxy, 1, LOOP4, port, wait_for_reply=False)
         with contextlib.closing(first):
-            assert events["connect"].wait(DEAD_MAN), "bloccato: the proxy never held the first CONNECT to the port"
+            assert events["connect"].wait(DEAD_MAN), "blocked: the proxy never held the first CONNECT to the port"
             second = socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN)
             with contextlib.closing(second):
                 second.sendall(b"\x05\x01\x00")
-                assert events["greeting"].wait(DEAD_MAN), "bloccato: the proxy never held the greeting of the second connection"
+                assert events["greeting"].wait(DEAD_MAN), "blocked: the proxy never held the greeting of the second connection"
             third, answer = socks5_connect(proxy, 3, "a.test", port)
             with contextlib.closing(third):
                 assert answer[1] == 0, "the CONNECT to the same port by another form is served"
