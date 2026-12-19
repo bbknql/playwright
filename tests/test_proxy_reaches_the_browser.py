@@ -56,7 +56,7 @@ def _endpoint(proxy):
 
 @pytest.fixture
 def http_proxy(doh):
-    """The lab's HTTP proxy: it carries the DoH to the FakeDoh and relays a CONNECT to the loopback, and resolves nothing."""
+    """The lab's HTTP proxy: it carries the DoH to the FakeDoh and relays a CONNECT to the loopback, and resolves a name with the zone of the FakeDoh and nothing else."""
     proxy = HttpProxy("http1", doh)
     try:
         yield proxy

@@ -134,16 +134,21 @@ def _launch(binary, proxy, **kwargs):
     return EndingPlaywright(seed=42, binary_path=binary, proxy=proxy, extra_prefs=dict(PREFS), **{"headless": True, **kwargs})
 
 
+def declare_context_proxy(proxy):
+    """Say what the lab knows of the proxy of a context made with ``browser.new_context(proxy=...)``: the core measures its exit through the echo seam, which
+    `_hermetic_session` answers for every proxy, so the road of this proxy is measured (it accepts addresses) and the lab declares it (`expected_form`), so that
+    what it expects and what the core puts on the wire agree. Forgotten when the test ends. The proxy of the LAUNCH is not measured here (its exit is the declared
+    `GEO`, forms not measured), and the lab says nothing of it. `_page_in` does this; a test that makes its context by `new_context(proxy=...)` calls it."""
+    declare_exit(proxy["server"], GEO.exit.v4)
+    _CONTEXT_PROXIES_DECLARED.append(proxy["server"])
+
+
 def _page_in(browser, proxy=None):
     """A page in a new context, with its own proxy when given and the FakeDoh's certificate accepted."""
     options = {"ignore_https_errors": True}
     if proxy is not None:
         options["proxy"] = proxy
-        # The core measures the exit of the proxy of a context through the echo seam, which `_hermetic_session` answers for every proxy: the road of this
-        # proxy is then measured (it accepts addresses), and the lab says so (`expected_form`), so that what it expects and what the core declares agree.
-        # The proxy of the LAUNCH is not measured here (its exit is the declared `GEO`, forms not measured), and the lab says nothing of it.
-        declare_exit(proxy["server"], GEO.exit.v4)
-        _CONTEXT_PROXIES_DECLARED.append(proxy["server"])
+        declare_context_proxy(proxy)
     context = browser.new_context(**options)
     return context, context.new_page()
 

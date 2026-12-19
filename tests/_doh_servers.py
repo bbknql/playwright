@@ -52,7 +52,7 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Set, Tuple
 from urllib.parse import parse_qs, urlsplit
 
 from _servers import LISTEN_QUEUE
-from _socks_servers import EXIT, Gateway, WEB_NAME, WHOAMI4, WHOAMI6, _REQUEST
+from _socks_servers import EXIT, UNKNOWN_NAME_REASON, Gateway, WEB_NAME, WHOAMI4, WHOAMI6, _REQUEST
 from _tcp_nodelay import no_delay
 
 try:  # the HTTP/2 side needs it; a test that wants h2 says pytest.importorskip("h2")
@@ -737,7 +737,7 @@ class DohGateway(Gateway):
         self.killed = False
         self._live: List[socket.socket] = []
         self._live_lock = threading.Lock()
-        options = dict(udp="refuse", tcp_exit=EXIT, udp_exit=EXIT)
+        options = dict(udp="refuse", tcp_exit=EXIT, udp_exit=EXIT, resolver=doh.address_of)
         options.update(gateway)
         super().__init__(user=user, password=password, **options)
 
@@ -804,7 +804,7 @@ class DohGateway(Gateway):
             if target is None:
                 self.connects.append((host, port))
                 self.refused.append((host, port))
-                self.guard.refuse(host, port, getattr(_REQUEST, "atyp", 3), "tcp", reason="a name the resolver of the lab does not know")
+                self.guard.refuse(host, port, getattr(_REQUEST, "atyp", 3), "tcp", reason=UNKNOWN_NAME_REASON)
                 self._send(c, self._reply(4))
                 return
         if not is_loopback(target):
@@ -890,8 +890,9 @@ def expected_form(double: object) -> str:
 
 def page_target(double: object, doh: FakeDoh, host: str, port: int) -> Tuple[str, int]:
     """The CONNECT target a page ``host:port`` of the zone has at ``double``, in the form of its road (:func:`expected_form`): the address the zone
-    gives ``host`` on a road that accepts addresses, ``host`` itself where the road is not measured. ``AssertionError`` for a name the zone lacks."""
-    if expected_form(double) == "name":
+    gives ``host`` on a road that accepts addresses, ``host`` itself where the road is not measured; an IP literal is itself on both, there is no other form for it.
+    ``AssertionError`` for a name the zone lacks."""
+    if expected_form(double) == "name" or _is_address(host):
         return (host, port)
     address = doh.address_of(host)
     assert address is not None, "the zone of the FakeDoh has no address for %s" % host
