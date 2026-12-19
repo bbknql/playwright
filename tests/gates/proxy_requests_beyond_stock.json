@@ -58,7 +58,7 @@
     {
       "id": "exit-probe-stun-datagrams",
       "what": {"command": ["UDP"], "target_kind": ["lit4", "lit6"], "targets": ["$CORE_STUN4", "$CORE_STUN6", "$STUN4", "$STUN6"], "ports": ["$CORE_STUN_PORTS", "$STUN_PORT"]},
-      "source": "core src/invisible_core/_udp_exit.py:111 (DEFAULT_STUN_SERVERS), 414-421 (the binding requests), 432-436 (sent to the relay)",
+      "source": "core src/invisible_core/_udp_exit.py:115-116 (DEFAULT_STUN_SERVERS), 419-426 (the binding requests), 437-441 (sent to the relay)",
       "why": "The core sends STUN binding requests through the relay of the association to read the address the exit's UDP leaves from (the servers of the case in the lab, the public ones by default): retail sends none at launch.",
       "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
       "feeds": "The address the exit's UDP leaves from, which the core compares with the address of the exit's TCP to decide the UDP verdict, hence whether the browser lets the UDP of a page through the relay (_udp_exit.py:11-17).",
