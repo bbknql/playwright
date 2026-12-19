@@ -32,7 +32,20 @@ Two tests, one launch each, on Linux and on Windows:
 
 The coordinates the page is expected to hear are those of the physical pixel nearest to the point, at the scale of the seed (`window.devicePixelRatio`,
 1.25 on some seeds): the test's CSS point goes to whole physical pixels and comes back to CSS. A pointer event carries that point as it is (211 * 1.25 = 263.75
--> 264 -> 211.2), a mouse event carries it rounded (211); both are what Firefox does with a real mouse at that scale. The test asked for a move at scale 1 only
+-> 264 -> 211.2), a mouse event carries it rounded (211). The three rules are in the code of Firefox 159 (engine source, paths from its root):
+
+* the point goes to a whole physical pixel, rounded half up: `nsContentUtils::ToWidgetPoint` (dom/base/nsContentUtils.cpp:10368-10372) takes the CSS point to
+  app units (`CSSPoint::ToAppUnits`, 60 per CSS px, layout/base/Units.h:365-367) and `LayoutDeviceIntPoint::FromAppUnitsRounded` divides by the app units per
+  device pixel (48 at 1.25) and rounds (`NSAppUnitsToIntPixels` -> `NSToIntRound`, gfx/src/nsCoord.h:334-336); a real mouse hands the widget the
+  physical pixel directly and from there on the path is the same;
+* a pointer event keeps the fraction, as a 32-bit float: the pref `dom.event.pointer.fractional_coordinates.enabled` is `true`
+  (modules/libpref/init/StaticPrefList.yaml:3097-3101) and `WidgetMouseEventBase::DOMEventShouldUseFractionalCoords` (widget/WidgetEventImpl.cpp:1079-1090) answers
+  true for a pointer event that is not click, auxclick or contextmenu; `Event::GetClientCoords` computes the point as a `CSSPoint`, which is float
+  (`const CSSPoint pt = CSSPixel::FromAppUnits(...)`, dom/events/Event.cpp:730-734; `FromAppUnits` is `float(app units) / 60`, layout/base/Units.h:304-305),
+  and only then widens it to `CSSDoublePoint` (double);
+* a mouse event is rounded: `dom.event.mouse.fractional_coordinates.trusted.enabled` is `false` (StaticPrefList.yaml:3070-3074), so `MouseEvent::ClientPoint`
+  returns `mUseFractionalCoords ? clientPoint : RoundedToInt(clientPoint)` (dom/events/MouseEvent.cpp:404), and `RoundedToInt` is `floor(x + 0.5)`
+  (gfx/2d/Point.h:86-88, 181-183). The test asked for a move at scale 1 only
 while every seed was scale 1.
 
 The listeners are on `window` in the capture phase (a `mouseenter` does not bubble) and on `document`. The humaniser is off:
