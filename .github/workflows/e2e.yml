@@ -1983,8 +1983,8 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
         run: |
-          mkdir -p "$RUNNER_TEMP/dualstack-report/doh-warm"
-          GEOIP_USED_OUT="$(dirname "$GEOIP_USED_OUT")/geoip-used-doh-warm.json" env -u PYTEST_ADDOPTS DOH_WARM_REPORT_DIR="$RUNNER_TEMP/dualstack-report/doh-warm" INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/doh-warm-e2e.xml"
+          mkdir -p "$RUNNER_TEMP/doh-warm-report"
+          GEOIP_USED_OUT="$(dirname "$GEOIP_USED_OUT")/geoip-used-doh-warm.json" env -u PYTEST_ADDOPTS DOH_WARM_REPORT_DIR="$RUNNER_TEMP/doh-warm-report" INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/doh-warm-e2e.xml"
           python - "$RUNNER_TEMP/doh-warm-e2e.xml" <<'PY'
           import sys, xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
@@ -2032,6 +2032,7 @@ jobs:
             ${{ runner.temp }}/dualstack-report
             ${{ runner.temp }}/dualstack-e2e-*.xml
             ${{ runner.temp }}/doh-warm-e2e.xml
+            ${{ runner.temp }}/doh-warm-report
           if-no-files-found: warn
           retention-days: 14
 
@@ -2202,8 +2203,8 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
         run: |
-          mkdir -p "$RUNNER_TEMP/dualstack-report/doh-warm"
-          GEOIP_USED_OUT="$(dirname "$GEOIP_USED_OUT")/geoip-used-doh-warm.json" DOH_WARM_REPORT_DIR="$RUNNER_TEMP/dualstack-report/doh-warm" INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/doh-warm-e2e.xml"
+          mkdir -p "$RUNNER_TEMP/doh-warm-report"
+          GEOIP_USED_OUT="$(dirname "$GEOIP_USED_OUT")/geoip-used-doh-warm.json" DOH_WARM_REPORT_DIR="$RUNNER_TEMP/doh-warm-report" INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/doh-warm-e2e.xml"
           python - "$RUNNER_TEMP/doh-warm-e2e.xml" <<'PY'
           import sys, xml.etree.ElementTree as ET
           root = ET.parse(sys.argv[1]).getroot()
@@ -2242,6 +2243,7 @@ jobs:
             ${{ runner.temp }}/dualstack-report
             ${{ runner.temp }}/dualstack-e2e.xml
             ${{ runner.temp }}/doh-warm-e2e.xml
+            ${{ runner.temp }}/doh-warm-report
             ${{ runner.temp }}/invpw-evidence
           if-no-files-found: warn
           retention-days: 14
