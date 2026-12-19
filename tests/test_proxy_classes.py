@@ -1609,14 +1609,17 @@ def test_the_rule_of_the_class_that_takes_addresses_fired_when_the_double_served
         takes.rule_fired(by_name.cells()[0], "ours", [])
 
 
-def test_the_column_reads_the_form_of_each_site_in_each_leg_and_the_expected_forms_give_the_declared_signature_which_the_judge_takes_green():
+def test_the_column_reads_the_form_of_each_site_in_each_leg_and_the_expected_forms_give_the_one_signature_which_the_judge_takes_red_until_a_run_declares_it():
     result = _form_judged(OURS_FORM, RETAIL_FORM)
     assert result.readings_ours[m.CONNECT_FORM_COLUMN] == FORM_OURS and result.readings_retail[m.CONNECT_FORM_COLUMN] == FORM_RETAIL, "destinations in alphabetical order"
     assert _form_differences(result) == [(m.CONNECT_FORM_COLUMN, FORM_SIGNATURE, False)] and not result.reference_problems
-    declared = [e for e in m.read_known()["differences"] if e["cell"] == TAKES_CELL]
-    assert [e["signature"] for e in declared] == [FORM_SIGNATURE] and declared[0]["closes"].startswith("77: intended difference")
     verdict = _form_verdict(result)
-    assert verdict.red == [] and [row["status"] for row in verdict.rows] == ["declared"] and verdict.known[0]["status"] == "seen"
+    assert [row["status"] for row in verdict.rows] == ["differs"] and len(verdict.red) == 1 and FORM_SIGNATURE in verdict.red[0], "no entry declares the signature: the cell is red until a run has read it"
+    declared = [(e["signature"], e["closes"]) for e in m.read_known()["differences"] if e["cell"] == TAKES_CELL]
+    assert all(signature == FORM_SIGNATURE and closes.startswith("77: intended difference") for signature, closes in declared), "an entry of the cell, once there is one, declares this signature and no other"
+    entry = {"cell": TAKES_CELL, "signature": FORM_SIGNATURE, "why": "w", "closes": "77: intended difference (x)"}
+    declared_verdict = m.judge([result], [entry], {}, [TAKES_CELL], engine=77, system="linux")
+    assert declared_verdict.red == [] and [row["status"] for row in declared_verdict.rows] == ["declared"] and declared_verdict.known[0]["status"] == "seen", "the signature the check writes is the one an entry declares"
 
 
 def test_the_column_reads_only_the_connects_of_the_road_of_the_cell_at_the_port_of_the_site_and_to_the_site():
@@ -1627,13 +1630,15 @@ def test_the_column_reads_only_the_connects_of_the_road_of_the_cell_at_the_port_
     assert m.connect_form_reading(_by_name(NAME_DUAL.upper() + ".") + _by_address("[%s]" % lab.SITE6), FORM_SITE_PORT, ["dual", "lit4", "v4only"]) == {"dual": "name", "lit4": "address", "v4only": "address"}, "case and the final dot of a name do not matter, nor the brackets of an IPv6 literal"
 
 
-def test_a_browser_of_ours_that_sends_the_name_as_retail_does_agrees_and_the_declared_difference_is_no_longer_seen():
+def test_a_browser_of_ours_that_sends_the_name_as_retail_does_agrees_and_is_green_and_an_entry_for_the_signature_is_no_longer_seen():
     result = _form_judged(RETAIL_FORM, RETAIL_FORM)
     assert result.readings_ours[m.CONNECT_FORM_COLUMN] == result.readings_retail[m.CONNECT_FORM_COLUMN] == FORM_RETAIL
     assert _form_differences(result) == [] and not result.reference_problems
     verdict = _form_verdict(result)
-    assert verdict.known[0]["status"] == "not seen" and len(verdict.red) == 1 and "is no longer seen" in verdict.red[0] and FORM_SIGNATURE in verdict.red[0], verdict.red
-    assert [row["status"] for row in verdict.rows] == ["no longer seen"]
+    assert verdict.red == [] and verdict.rows == [], "the two legs agree: nothing is red"
+    entry = {"cell": TAKES_CELL, "signature": FORM_SIGNATURE, "why": "w", "closes": "77: intended difference (x)"}
+    declared_verdict = m.judge([result], [entry], {}, [TAKES_CELL], engine=77, system="linux")
+    assert declared_verdict.known[0]["status"] == "not seen" and len(declared_verdict.red) == 1 and "is no longer seen" in declared_verdict.red[0] and FORM_SIGNATURE in declared_verdict.red[0], declared_verdict.red
 
 
 def test_a_difference_in_one_site_only_is_another_signature_than_the_declared_one_and_is_red():
@@ -1643,7 +1648,9 @@ def test_a_difference_in_one_site_only_is_another_signature_than_the_declared_on
     assert _form_differences(result) == [(m.CONNECT_FORM_COLUMN, "connect.form ours=dual:name,lit4:address,v4only:address retail=%s" % FORM_RETAIL, False)]
     verdict = _form_verdict(result)
     assert verdict.rows[0]["status"] == "differs" and any("connect.form ours=dual:name,lit4:address,v4only:address" in red for red in verdict.red), verdict.red
-    assert any("is no longer seen" in red for red in verdict.red), "and the declared signature is not seen"
+    entry = {"cell": TAKES_CELL, "signature": FORM_SIGNATURE, "why": "w", "closes": "77: intended difference (x)"}
+    declared_verdict = m.judge([result], [entry], {}, [TAKES_CELL], engine=77, system="linux")
+    assert any("is no longer seen" in red for red in declared_verdict.red), "and an entry for the expected signature is not seen"
     # the other way: retail sends an address for a name
     retail_address = _form_judged(OURS_FORM, _by_name(NAME_DUAL) + _by_address(lab.SITE4, lab.SITE4))
     assert [d.signature for d in retail_address.differences] == ["connect.form ours=%s retail=dual:name,lit4:address,v4only:address" % FORM_OURS]
@@ -1659,7 +1666,7 @@ def test_a_leg_with_no_connect_to_the_site_is_unmeasured_and_never_an_agreement(
     assert len(found) == 1 and found[0][2] is True and found[0][1].startswith("connect.form %s=unmeasured" % silent) and "dual,lit4,v4only" in found[0][1], found
     assert result.readings_ours[m.CONNECT_FORM_COLUMN] != result.readings_retail[m.CONNECT_FORM_COLUMN]
     verdict = _form_verdict(result)
-    assert verdict.rows[0]["status"] == "unmeasured" and verdict.red, "an unmeasured leg is red, and the declared difference does not take it"
+    assert verdict.rows[0]["status"] == "unmeasured" and verdict.red, "an unmeasured leg is red"
     both = _form_judged(other_port, other_port)
     assert [d[2] for d in _form_differences(both)] == [True, True], "two legs with no CONNECT are not equal readings"
 

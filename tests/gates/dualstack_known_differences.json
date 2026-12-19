@@ -197,12 +197,6 @@
       "signature": "tcp.dual ours=ok/4/h2 retail=ok/6/h2",
       "why": "Behind a SOCKS5 proxy that leaves the first attempt to a port unanswered (tests/_proxy_class_unanswered.py), ours is on the road by addresses: its first CONNECT to the page goes to the IPv6 literal and is held, and Mozilla's backup, opened 250 ms later with IPv6 off (network.http.fast-fallback-to-IPv4, netwerk/protocol/http/DnsAndConnectSocket.cpp:230-231), goes to the IPv4 literal of the same port and is served, so the page loads over IPv4 (tcp.dual ours=ok/4/h2). The home line of the lab, which holds no attempt, loads it over IPv6 (tcp.dual retail=ok/6/h2). Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared (cell unanswered-socks5 on Linux and on Windows, core df4818cf: dispatch runs 50529785561 and 50532553804).",
       "closes": "77: intended difference (on the road by addresses the backup of Mozilla goes to the IPv4 literal of the same port)"
-    },
-    {
-      "cell": "socks5-takes-addresses-form",
-      "signature": "connect.form ours=dual:address,lit4:address,v4only:address retail=dual:name,lit4:address,v4only:name",
-      "why": "Behind a SOCKS5 proxy that serves a CONNECT by address as well as by name (tests/_proxy_class_takes_addresses.py), ours is on the road by addresses: it resolves each name of the page itself and sends the proxy the address of the site, so the CONNECT to dual.test and the one to v4only.test name the IPv4 address of the site (connect.form ours=dual:address and v4only:address), and the CONNECT to the IPv4 literal names the same address. Retail sends the proxy the name of each site (network.proxy.socks5_remote_dns is true, modules/libpref/init/StaticPrefList.yaml:16020-16022; netwerk/base/nsProtocolProxyService.cpp:2135-2139 leaves the resolution of the name to the proxy), so its CONNECTs name dual.test and v4only.test (connect.form retail=dual:name and v4only:name), and the IPv4 literal as an address, as ours does (lit4:address on both sides). Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
-      "closes": "77: intended difference (behind a SOCKS5 proxy that takes addresses, the road by addresses sends the proxy the address of each site)"
     }
   ]
 }
