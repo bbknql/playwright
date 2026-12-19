@@ -157,16 +157,21 @@ class Road:
     #: ``tests/_proxy_class_<slug>.py``, ``ProxyConfig.klass``). Empty: the plain proxy. It is part of the name, so two roads that differ only by class are two proxies.
     klass: str = ""
     #: The browser, ours and retail, is given the proxy BY NAME: the host of the road is ``services.GATEWAY_HOST``, a name whose A records are ``lab.GATEWAY_ADDRESSES`` (the host name of a gateway that has several addresses), and
-    #: the proxy listens at all of them at its one port (``ProxyConfig.also_listen``). A road in the namespace of the proxies (``WHERE_PX``) only. It is part of the name.
+    #: the proxy listens at all of them at its one port (``ProxyConfig.also_listen``; at all but the first on a road with ``first_dead``). A road in the namespace of the proxies (``WHERE_PX``) only. It is part of the name.
     by_name: bool = False
+    #: A road given by name whose proxy does NOT listen at the first address of the name (``lab.GATEWAY_ADDRESSES[0]``) and listens at the other nine: the namespace holds that address, so the TCP connection to it is refused at once (a reset: an event,
+    #: neither a wait nor a black hole) and the browser has to go on to the second address. A browser that tries the next address only when the TCP connection to the previous one failed ends up at the second. It is part of the name.
+    first_dead: bool = False
 
     def __post_init__(self) -> None:
         if self.by_name and self.where != WHERE_PX:
             raise ValueError("a road given by name is in the namespace of the proxies (%s), not in %s: the addresses of its name are held there" % (WHERE_PX, self.where))
+        if self.first_dead and not self.by_name:
+            raise ValueError("a road whose first address is dead is given by name (Road.by_name): it is the first address of the name that nothing listens at")
 
     @property
     def name(self) -> str:
-        parts = ([] if self.where == WHERE_PX else [self.where]) + [self.kind] + (["h2"] if self.h2 else []) + ([self.udp] if self.kind == proxies.SOCKS5 else []) + [self.policy] + (["ssl-ports"] if self.ssl_ports_only else []) + (["names-only"] if self.names_only else []) + (["by-name"] if self.by_name else []) + ([self.klass] if self.klass else [])
+        parts = ([] if self.where == WHERE_PX else [self.where]) + [self.kind] + (["h2"] if self.h2 else []) + ([self.udp] if self.kind == proxies.SOCKS5 else []) + [self.policy] + (["ssl-ports"] if self.ssl_ports_only else []) + (["names-only"] if self.names_only else []) + (["by-name"] if self.by_name else []) + (["first-dead"] if self.first_dead else []) + ([self.klass] if self.klass else [])
         return "-".join(parts)
 
     @property
@@ -175,8 +180,8 @@ class Road:
         return self.kind != proxies.SOCKS4
 
 
-def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_PX, h2: bool = False, ssl_ports_only: bool = False, names_only: bool = False, klass: str = "", by_name: bool = False) -> Road:
-    return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2, ssl_ports_only, names_only, klass, by_name)
+def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_PX, h2: bool = False, ssl_ports_only: bool = False, names_only: bool = False, klass: str = "", by_name: bool = False, first_dead: bool = False) -> Road:
+    return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2, ssl_ports_only, names_only, klass, by_name, first_dead)
 
 
 #: The last part of the id of a ``Reference`` that is started with ``-first-startup``.
@@ -1425,7 +1430,8 @@ def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]],
             continue
         item: Dict[str, Any] = {"name": r.name, "type": r.kind, "host": host, "port": 0, "policy": r.policy}
         if r.by_name:
-            item["host"], item["also_listen"] = lab.GATEWAY_ADDRESSES[0], list(lab.GATEWAY_ADDRESSES[1:])
+            listening = lab.GATEWAY_ADDRESSES[1:] if r.first_dead else lab.GATEWAY_ADDRESSES      # a road with a dead first address leaves it with no listener: the connection to it is refused
+            item["host"], item["also_listen"] = listening[0], list(listening[1:])
         if r.kind == proxies.SOCKS5:
             item["udp"] = r.udp
         if r.h2:

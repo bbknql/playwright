@@ -3226,7 +3226,7 @@ CLASS_CELLS_OF_AN_EXIT_WITH_ONE_FAMILY_AND_NO_UDP_RELAY = [
     "no-v6-exit-http", "no-v6-exit-http-v6-destinations",      # HTTP, v4 (the SOCKS5 ones have udp both: no reference of the UDP)
     "exit-rotates-http", "exit-rotates-https", "exit-rotates-socks5", "exit-changes-in-session-http", "exit-changes-in-session-socks5",      # HTTP, HTTPS and SOCKS5 with udp none, v4
     "gateway-several-addresses",      # SOCKS5 by name, udp none, v4
-    "by-name-socks5-context", "by-name-http",      # SOCKS5 by name with udp none (the proxy of the second context), and HTTP by name, v4 (the SOCKS5 one with a relay, by-name-socks5-udp, has udp both: no reference of the UDP)
+    "by-name-socks5-context", "by-name-http", "by-name-socks5-first-dead",      # HTTP by name (with the SOCKS5 proxy of a second context, udp none), HTTP by name, and SOCKS5 by name with udp none and the first address dead, v4 (the SOCKS5 one with a relay, by-name-socks5-udp, has udp both: no reference of the UDP)
     "udp-associate-refused-names-only", "udp-associate-silent-names-only",      # SOCKS5 that takes names only, udp none and udp both with every datagram dropped (cli46u by the cell), v4
     "http-525-late",      # HTTP, v4
     "http-522-late-names-only",      # HTTP that takes names only, v4
@@ -4509,3 +4509,32 @@ def test_judge_cell_shows_the_addresses_of_the_name_of_both_legs_when_the_outcom
     for column in ("name.address", "name.addresses", "name.address.ctx:second-context", "name.addresses.ctx:second-context"):
         assert column in green.readings_ours and column in green.readings_retail, column
     assert green.readings_ours["name.address"] == green.readings_retail["name.address"] == "0"
+
+
+def dead_first_ours(cell: m.Cell, dialled: Sequence[int]) -> m.RunData:
+    rows = [proxy_row(cell.road, "echo.test", services.HTTPS_PORT, dialled=dialled[0])] + [proxy_row(cell.road, PAGE_NAME, SITE_PORT, dialled=index) for index in dialled]
+    return run(record([visit("dual", 4, "h2")]), proxy_log=rows, echo_log=[{"service": "echo", "family": 4}])
+
+
+def dead_first_retail(cell: m.Cell, dialled: Sequence[int]) -> m.RunData:
+    return run(record([visit("dual", 4, "h2")]), proxy_log=[proxy_row(cell.road, PAGE_NAME, SITE_PORT, dialled=index) for index in dialled])
+
+
+def test_the_cell_with_a_dead_first_address_is_green_when_both_browsers_went_on_to_the_same_address_and_red_when_ours_went_to_another_or_to_more():
+    cell = next(c for c in m.cells_catalogue() if c.id == "by-name-socks5-first-dead")
+    assert cell.road.first_dead and m.NAME_ADDRESS_CHECK in cell.checks
+    judged = lambda ours, retail: m.judge_outcome(cell, ours, retail, fake_ports(), m.CellResult(cell.id, []))      # noqa: E731
+    green = judged(dead_first_ours(cell, [1, 1]), dead_first_retail(cell, [1]))
+    assert green.differences == [] and green.reference_problems == [] and green.readings_ours["name.address"] == green.readings_retail["name.address"] == "1"
+    another = judged(dead_first_ours(cell, [2]), dead_first_retail(cell, [1]))
+    assert [d.signature for d in another.differences] == ["name.address ours=2 retail=1"] and another.reference_problems == []
+    more = judged(dead_first_ours(cell, [1, 2]), dead_first_retail(cell, [1]))
+    assert [d.signature for d in more.differences] == ["name.address ours=1,2 retail=1", "name.addresses ours=2 retail=1"]
+
+
+def test_a_retail_run_that_was_accepted_at_the_dead_first_address_is_an_error_of_the_lab_and_no_finding_about_ours():
+    cell = next(c for c in m.cells_catalogue() if c.id == "by-name-socks5-first-dead")
+    result = m.judge_outcome(cell, dead_first_ours(cell, [1]), dead_first_retail(cell, [0]), fake_ports(), m.CellResult(cell.id, []))
+    assert [p for p in result.reference_problems if p.startswith("lab error:") and "FIRST address" in p and "retail" in p], result.reference_problems
+    ours_at_the_first = m.judge_outcome(cell, dead_first_ours(cell, [0]), dead_first_retail(cell, [1]), fake_ports(), m.CellResult(cell.id, []))
+    assert [p for p in ours_at_the_first.reference_problems if "FIRST address" in p and "ours" in p], "a proxy that listens at the dead address is a fault of the lab in either leg"
