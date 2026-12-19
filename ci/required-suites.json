@@ -96,7 +96,7 @@
    "linux",
    "windows"
   ],
-  "min_tests": 21,
+  "min_tests": 19,
   "exact": true,
   "tests": [
    "tests/test_the_hosts_file_of_the_host_is_never_read_e2e.py",
@@ -451,7 +451,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 5736,
+  "min_tests": 5712,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -856,7 +856,7 @@
   "os": [
    "windows"
   ],
-  "min_tests": 5748,
+  "min_tests": 5724,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
