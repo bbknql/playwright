@@ -1678,5 +1678,16 @@
   "fix": "oss-invisible/playwright@44122bf9f05869fff3b0b571bcfe212d5c821d29",
   "pr": "oss-invisible/playwright#700",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_log_of_a_server_is_read_up_to_its_last_whole_record.py::test_a_log_whose_last_record_is_still_being_written_gives_the_whole_records_before_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "read_jsonl parsed every line of a server's log, the last one included, while the probe read it from its own process and the server, another process, was writing it: a reading between the text of a record and its newline saw a last line cut short and json.loads refused it; in candidate run 50482067959 (gate wrapper.e2e.dualstack.linux.4) the cell ours / proxy-socks5-both-v4 fell with a JSONDecodeError and 15 cells of the matrix differed from retail; the test is red on the parent of the fix by its first assertion (JSONDecodeError on the cut third record), green on the fix",
+  "fix": "oss-invisible/playwright@38d6946f04f9c999a290b6c9e962b1b1754fa951",
+  "pr": "oss-invisible/playwright#700",
+  "added": "2026-12-19"
  }
 ]
