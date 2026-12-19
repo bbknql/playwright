@@ -1309,7 +1309,7 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     if cell.declaration is not None:
         case["declaration"] = cell.declaration
     number = engine_number() if engine is None else engine
-    # TODO(75): every cell on Windows too. On Windows ours is given the lab's STUN only in the cells that set it: the four cells of a class, all of which ``perimeter(cell, "windows")`` runs, with no slot skipped (``exit_stun_ports``: udp-every-port-socks5 and udp-every-port-socks5-names-only, in
+    # TODO(75): every cell on Windows too. On Windows ours is given the lab's STUN only in the cells that set it: the two cells of each of two classes, all four of which ``perimeter(cell, "windows")`` runs, with no slot skipped (``exit_stun_ports``: udp-every-port-socks5 and udp-every-port-socks5-names-only, in
     # the lab of the home cli4; ``exit_stun_core``: udp-443-socks5 and udp-443-socks5-webrtc, in the dual-stack lab), and the cells that set ``exit_stun`` from the engine that takes it (none runs on Windows: e1-permission is Linux only and e1e-permission-no-udp is off Windows with its reference). A run that hangs names itself: ``CASE_DEADLINE_S`` (600 s) cuts it, its record
     # names it and the last phase it wrote, and its record, its phase file and the servers' records are kept in the report folder.
     if cell.exit_stun_ports and cell.exit_stun_core:

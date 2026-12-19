@@ -109,6 +109,24 @@ def test_a_windows_part_without_its_cells_of_another_home_is_one_group(total: in
     assert total != 3 or stripped_of_cli4, "the division in 3 has cells of the home cli4 to take out"
 
 
+def windows_parts_of_the_registry() -> int:
+    """The number of parts the Windows job runs: the rows ``wrapper.e2e.dualstack.windows.*`` of ci/required-suites.json, one part each (the step of e2e.yml that sets DUALSTACK_PARTS counts them the same way)."""
+    rows = json.loads((Path(__file__).resolve().parent.parent / "ci" / "required-suites.json").read_text(encoding="utf-8"))
+    return len([row for row in rows if row["id"].startswith("wrapper.e2e.dualstack.windows.")])
+
+
+def test_every_windows_part_of_the_division_the_job_runs_has_cells_and_is_divided_by_home() -> None:
+    """The division the Windows job runs (as many parts as its rows in the registry): every part has a cell, so no job runs an empty part, and ``homes_of_part`` divides each one by home without the error of a reference asked by
+    cells of two homes; the groups hold every cell and every reference of the part once."""
+    total = windows_parts_of_the_registry()
+    assert total >= 1
+    for _part, plan in parts_of("windows", total):
+        assert plan.cells, "part %d/%d of the Windows division has no cell" % (plan.index, total)
+        groups = matrix.homes_of_part(plan, "windows")
+        assert sorted(c.id for g in groups for c in g.cells) == sorted(c.id for c in plan.cells), "part %d/%d: no cell is lost or run twice" % (plan.index, total)
+        assert sorted(r.id for g in groups for r in g.references) == sorted(r.id for r in plan.references), "part %d/%d: no reference is lost or run twice" % (plan.index, total)
+
+
 def test_a_reference_that_cells_of_two_homes_ask_is_an_error_that_names_it_and_the_cells() -> None:
     dual = matrix.cell_by_id("direct-cli46")
     other = dataclasses.replace(matrix.cell_by_id("direct-cli4"), id="direct-cli4-twin", ref_family=dual.ref_family)      # a cell of the home cli4 that is read against the retail run of cli46
