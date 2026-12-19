@@ -40,11 +40,11 @@ The generator draws each field knowing the ones it depends on:
 
 When you pin a field:
 
-1. The pinned value is written as it is given.
+1. The pinned value is written as it is given, when the machine it makes is one a real Windows machine can be (see below); otherwise it is refused.
 2. **The fields drawn for it read it.** Pin `gpu.renderer`, and the device, the screen and the thread count are drawn for that renderer.
 3. **Fields drawn together stay one fact.** The screen is one draw of width, height and scale, and the GPU one draw of vendor and renderer. A pin of one part keeps the options of the core's table that agree with it and draws among them. When none agrees, the `ValueError` names the keys to pin together, and with all of them pinned any value is taken.
 
-A value you write is never drawn again, so an implausible pairing can still be built by pinning both halves: `hardware.concurrency: 32` beside an integrated GPU whose processors stop at 8 threads gives exactly that.
+A value you write is never drawn again, so a pin can be a rare machine: a small disk, a taskbar that hides, an unusual screen. What it cannot be is a machine no real Windows machine is. That is checked when the session is built: the core holds a list of invariants, each with its source in `invisible_core/_invariants.py` (the vendor is its renderer's, the renderer is a GPU's and not a software rasterizer, the device is one Firefox shows for that renderer, the thread count is even and one of the processors of the GPU's family, the scale is one Windows offers on that screen, the work area ends at the taskbar of Windows 11 or is the whole screen, the four codecs are on, WebGL asks for 4 MSAA samples, touch points, touch events and `any-pointer` tell one story, the render-noise seed is one measured as clean, no site is in the history twice). A pin that breaks one is refused with a `ValueError` that names the pin and the invariant: `hardware.concurrency: 32` beside an integrated GPU whose processors stop at 8 threads is refused as breaking `family`.
 
 **Rule of thumb:** pin the field the others depend on and let them follow, or pin the whole of what you describe.
 
@@ -124,7 +124,7 @@ profile disagree with the browser, on about 12% of seeds.
 
 | Key | Type | Example | Notes |
 |-----|------|---------|-------|
-| `hardware.concurrency` | int | `16` | [`navigator.hardwareConcurrency`](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/hardwareConcurrency). Unpinned, it is a thread count of the family of processors the device comes with; a pin is taken as it is. |
+| `hardware.concurrency` | int | `16` | [`navigator.hardwareConcurrency`](https://developer.mozilla.org/en-US/docs/Web/API/Navigator/hardwareConcurrency). Unpinned, it is a thread count of the family of processors the device comes with. A pin must be an even count of at least 2 and, beside an integrated GPU, a thread count of a processor of its family; another count is refused. |
 | `hardware.storage_quota_mb` | int | `10_000` | `navigator.storage.estimate().quota / 1024**2`. |
 | `hardware.max_touch_points` | int | `0` | `navigator.maxTouchPoints`. `0` is what a desktop without a touchscreen reports, which is what the personas claim; it was a constant compiled into the binary until 2026-08-08, correct but not inspectable and not overridable. |
 | `hardware.voices` | str | *(the session language's voices)* | The speechSynthesis voice list, as the engine parses it: `name\|lang\|default\|localService`, comma separated. Unpinned, it follows the session's first language: English gives the English (United States) set, Italian the set of a Windows with English UI and Italian added, as measured on one; a language without a measured set keeps the English one, because a table has to be measured on a real install, not invented. A pin wins over the table. |
@@ -133,7 +133,7 @@ profile disagree with the browser, on about 12% of seeds.
 | `hardware.storage_enabled` | bool | `True` | Whether cookies, localStorage, sessionStorage and indexedDB all work. One field for four booleans because Gecko exposes them through two levers, not four. They used to be true because nobody touched `network.cookie.cookieBehavior` or `dom.storage.enabled`, i.e. because the upstream defaults happened to be right. |
 | `hardware.generics` | str | *(20 rows)* | The CSS generic families, as `generic\|lang\|family` records separated by newlines. It was ten rows compiled into gfxPlatformFontList.cpp; the `x-math` row is load-bearing and easy to lose, because without it every MathML glyph renders in Times New Roman on every host, which no cross-OS gate can see. |
 | `hardware.accessibility_overrides` | bool | `False` | Reduced motion, reduced transparency and inverted colours. Content-exposed media features that read the HOST through different code on each platform. They agreed across our two builds when measured - by luck, both machines having no accessibility settings on - and nothing declared them. Costs nothing to close: Firefox reads these generic prefs before the native path. |
-| `screen.taskbar_px` | int | `48` | How much shorter `availHeight` is than `height`. It was the literal 48 in three places - the generator, nsScreen.cpp and nsGlobalWindowOuter.cpp - kept in step by hand. |
+| `screen.taskbar_px` | int | `48`, `0` | The height of the taskbar in CSS pixels. `48` is the taskbar of Windows 11, the same at every display scale, so `availHeight` is `height` less 48 CSS pixels; `0` is a taskbar set to hide, and the work area is the whole screen. Any other value is refused: no Windows 11 taskbar has another height. |
 
 The window around the page is not a pin: since 0.29.0 (core 38) it is a frame measured on Windows Firefox at each display scale, so `outerWidth`, `screenX` and `mozInnerScreenY` follow `screen.dpr`, which takes 1, 1.25, 1.5 or 2. A maximized window answers `screenX` -8 and is 16 wider than the work area at 100%, and a popup answers its own frame. The keys `screen.chrome_w`, `screen.chrome_h`, `screen.window_x` and `screen.window_y` are gone.
 
@@ -150,12 +150,12 @@ share of Windows outputs is measured. Another output is a pin.
 
 ### `codec.*` (booleans)
 
-Not sampled: the four are on, as Firefox ships them. A pin turns one off.
+Not sampled: the four are on in every Firefox on Windows. A pin of `true` is the value itself; a pin of `false` is refused.
 
 | Key | Effect |
 |-----|--------|
-| `codec.av1_enabled` | `true` -> `canPlayType('video/av01')` returns `"probably"`. |
-| `codec.webm_encoder_enabled` | `MediaRecorder` advertises WebM support. |
+| `codec.av1_enabled` | `true` -> `canPlayType('video/av01')` returns `"probably"`. AV1 is always on in Firefox. |
+| `codec.webm_encoder_enabled` | `MediaRecorder` advertises WebM support. The WebM encoder is always on in Firefox. |
 | `codec.mediasource_webm` | `MediaSource.isTypeSupported('video/webm')`. |
 | `codec.mediasource_mp4` | `MediaSource.isTypeSupported('video/mp4')`. |
 
@@ -163,7 +163,7 @@ Not sampled: the four are on, as Firefox ships them. A pin turns one off.
 
 | Key | Type | Example | Notes |
 |-----|------|---------|-------|
-| `webgl.render_noise_seed` | int | `9` | The seed of the canvas and WebGL readback noise. Unpinned, it is one of the values the core measured as clean. A pin may name another positive value; `0` is refused, because the engine reads it as noise and spoofing off. |
+| `webgl.render_noise_seed` | int | `9` | The seed of the canvas and WebGL readback noise. Unpinned, it is one of the values the core measured as clean. A pin must be one of those values; any other, and `0` (the engine reads it as noise and spoofing off), is refused. |
 
 `webgl.msaa_samples` is not a pin. It was one until 2026-09-15,
 and pinning it did nothing on Windows: the emitted sample count is held at 4 so
