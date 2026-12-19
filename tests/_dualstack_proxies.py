@@ -9,6 +9,11 @@ HTTP/1.1 or h2; absent or null: every port. A CONNECT to another port gets 403 a
 ``http_access deny CONNECT !SSL_ports``, which many real proxies keep: the CONNECT is served to 443 only, and refused to 80. A SOCKS proxy has no such rule and a config that gives it the key is refused). The server prints one JSON line with the ports it got (``{"ports": {name: {"host": ..., "port": ...}}}``), then ``READY`` alone on a line once every
 socket listens. SIGTERM, SIGINT and CTRL_BREAK close everything: the listeners, the connections, the UDP relays and every thread (the exit code is 1 if a thread outlived the close).
 
+A CLASS (``klass``: the id of a class of the catalogue of proxies, ``_proxy_classes.CLASSES``). The proxy is then an instance of the subclass of ``Proxy`` that the module of the class gives (``proxy_type``), which
+overrides the points of ``Proxy`` listed in ``_proxy_classes``: the SOCKS5 greeting (``socks5_negotiate``), the decision on a CONNECT (``decide_connect``: serve, serve late, answer with a code after a time, or hold),
+the socket towards the site (``open_upstream``, ``exit_source``), the UDP relay (``udp_forwards``) and the request and the answer of the absolute form (``request_headers``, ``relay_response``). A proxy without a class
+is the plain ``Proxy``: the points do what the proxy did before they existed.
+
 THE EXIT POLICY (``policy``): which family the proxy uses towards the sites.
 
 * ``v4`` / ``v6``: only that family. A literal of the other family fails (SOCKS5 reply 0x03, SOCKS4 0x5B, HTTP 502); a name with no address of the family fails (SOCKS5 0x04, HTTP 502).
@@ -118,6 +123,12 @@ FORWARDED = "forwarded"
 DELIVERED = "delivered"
 SEND_FAILED = "send_failed"
 CLOSED = "closed"
+#: The outcome of a CONNECT that a class of the catalogue of proxies answered with its own code or held (``Proxy.decide_connect``), and of a UDP datagram it dropped (``Proxy.udp_forwards``): they exist only on a road that has a class.
+SCRIPTED_REPLY = "scripted_reply"
+HELD = "held"
+DROPPED_CLASS = "dropped_class"
+#: What a proxy does with a CONNECT (``ConnectDecision.action``).
+SERVE, REPLY, HOLD = "serve", "reply", "hold"
 
 #: Bounds on a peer that goes silent (a dead-man, never a wait for an event): a handshake, a dial, a DNS answer.
 HANDSHAKE_SECONDS = 30.0
@@ -229,6 +240,8 @@ class ProxyConfig:
     h2: bool = False
     connect_ports: Optional[Tuple[int, ...]] = None
     names_only: bool = False
+    #: The id of a class of the catalogue of proxies (``_proxy_classes.CLASSES``): the proxy is an instance of the subclass of ``Proxy`` that the module of the class gives (``proxy_type``); empty: the plain ``Proxy``.
+    klass: str = ""
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -255,7 +268,7 @@ class ProxyConfig:
 
     @classmethod
     def from_dict(cls, raw: Dict[str, Any]) -> "ProxyConfig":
-        known = {"name", "type", "host", "port", "policy", "udp", "user", "password", "cert", "key", "h2", "connect_ports", "names_only"}
+        known = {"name", "type", "host", "port", "policy", "udp", "user", "password", "cert", "key", "h2", "connect_ports", "names_only", "klass"}
         extra = sorted(set(raw) - known)
         if extra:
             raise ValueError("proxy %r: unknown keys %s (known: %s)" % (raw.get("name"), ", ".join(extra), ", ".join(sorted(known))))
@@ -266,7 +279,7 @@ class ProxyConfig:
             raise ValueError("proxy %r: connect_ports must be a list of ports or null, got %r" % (raw.get("name"), ports))
         return cls(name=str(raw.get("name", "")), kind=raw["type"], host=raw["host"], port=int(raw.get("port", 0)), policy=raw.get("policy", V6FIRST),
                    udp=raw.get("udp", UDP_BOTH), user=raw.get("user"), password=raw.get("password"), cert=raw.get("cert"), key=raw.get("key"), h2=bool(raw.get("h2", False)),
-                   connect_ports=None if ports is None else tuple(ports), names_only=bool(raw.get("names_only", False)))
+                   connect_ports=None if ports is None else tuple(ports), names_only=bool(raw.get("names_only", False)), klass=str(raw.get("klass") or ""))
 
 
 def load_configs(path: Path) -> List[ProxyConfig]:
@@ -599,6 +612,49 @@ class Dial:
     detail: str = ""
 
 
+@dataclass(frozen=True)
+class ConnectDecision:
+    """What a proxy does with a CONNECT before it answers (``Proxy.decide_connect``): ``SERVE`` it (dial the destination and tunnel it), ``REPLY`` with ``code`` (the REP byte of SOCKS5, the status of HTTP) and close, or ``HOLD``
+    (answer nothing until the client closes or the proxy stops). ``delay_ms`` is how long the proxy waits BEFORE it serves or answers (0: no wait at all); a ``HOLD`` has no end of its own. The wait is in the thread that serves
+    the connection, tied to the closing of the proxy (``Proxy._hold``): it never keeps a proxy from stopping."""
+    action: str = SERVE
+    code: int = 0
+    delay_ms: int = 0
+
+    def __post_init__(self) -> None:
+        if self.action not in (SERVE, REPLY, HOLD):
+            raise ValueError("a decision is one of %s, got %r" % (", ".join((SERVE, REPLY, HOLD)), self.action))
+        if self.delay_ms < 0:
+            raise ValueError("a delay is not negative, got %r" % self.delay_ms)
+        if self.action == REPLY and not 0 < self.code < 600:
+            raise ValueError("a reply decision carries the code to answer with (a SOCKS5 REP or an HTTP status), got %r" % self.code)
+        if self.action == HOLD and self.delay_ms:
+            raise ValueError("a hold has no delay: it lasts until the client closes or the proxy stops")
+
+
+#: The decision of a proxy that has no class: serve at once.
+SERVE_NOW = ConnectDecision()
+
+
+def serve_after(delay_ms: int) -> ConnectDecision:
+    """Serve the CONNECT, ``delay_ms`` milliseconds after it arrived."""
+    return ConnectDecision(SERVE, 0, delay_ms)
+
+
+def reply_after(code: int, delay_ms: int = 0) -> ConnectDecision:
+    """Answer the CONNECT with ``code`` (a SOCKS5 REP or an HTTP status), ``delay_ms`` milliseconds after it arrived, and do not tunnel."""
+    return ConnectDecision(REPLY, code, delay_ms)
+
+
+def hold_until_closed() -> ConnectDecision:
+    """Answer nothing: wait until the client closes the connection or the proxy stops."""
+    return ConnectDecision(HOLD)
+
+
+#: The reason phrase of the statuses a class may answer a CONNECT with; any other status says ``Error``.
+STATUS_REASONS = {400: "Bad Request", 403: "Forbidden", 407: "Proxy Authentication Required", 502: "Bad Gateway", 503: "Service Unavailable", 504: "Gateway Timeout", 522: "Connection Timed Out"}
+
+
 class _Tunnel:
     """One CONNECT stream of an HTTP/2 connection: the socket to the site (not blocking), the bytes of the client the socket has not taken yet (``to_site``), the flow control the client is owed for them
     (``acks``: where in the bytes handed to ``to_site`` each data frame ends, and its flow-controlled length: it is acknowledged when the socket has taken them), and which of the two directions is still open."""
@@ -656,6 +712,8 @@ class Proxy:
         #: The (address, port) every upstream connection of this proxy was bound to on its own side: what the site sees as the peer of that connection.
         self._upstream_peers: set = set()
         self._closing = threading.Event()
+        #: How many CONNECTs reached ``decide_connect`` on this proxy (the number a class is given as ``order``).
+        self._connects = 0
         self._stop_r, self._stop_w = socket.socketpair()
         self._listener: Optional[socket.socket] = None
         self._accepting: Optional[threading.Thread] = None
@@ -801,6 +859,110 @@ class Proxy:
         self._record(command, LITERAL_REFUSED, kind=kind_of(literal[0]), target=host if self._inside(host) else None, port=port, atyp=atyp, **extra)
         return True
 
+    # ---- the points a class of the catalogue overrides ------------------------------------------------------------------------------------------------
+    # ``_proxy_classes`` gives a subclass of this proxy to a road that has a class (``ProxyConfig.klass``). Each method below does, as it is written here, what the proxy did before the points existed: a proxy
+    # without a class takes none of them differently, in what it answers or in when. A subclass overrides the point of its class and nothing else.
+    def socks5_negotiate(self, conn: socket.socket) -> bool:
+        """The SOCKS5 phase before the request: the greeting (version and methods) and the authentication (RFC 1929 where the proxy has credentials). True: the request follows. False: the connection is over (the refusal of
+        the method or of the credentials is already answered and recorded). A class that answers the greeting late or never, or that refuses a method, overrides this and calls ``super().socks5_negotiate(conn)`` for the rest."""
+        _version, count = recv_opening(conn, 2, 5, "SOCKS5")
+        methods = recv_exact(conn, count)
+        wanted = 2 if self.config.user is not None else 0
+        if wanted not in methods:
+            self._record("AUTH", NO_METHOD)
+            conn.sendall(b"\x05\xff")
+            return False
+        conn.sendall(bytes((5, wanted)))
+        return not (wanted == 2 and not self._socks5_login(conn))
+
+    def decide_connect(self, host: str, port: int, family: Optional[int], order: int) -> ConnectDecision:
+        """What the proxy does with a CONNECT before it answers (SOCKS5 CONNECT and HTTP/1.1 CONNECT, after the refusals of the port, of the literal of a proxy that takes names only and of the credentials).
+        ``host`` is the name or the address the client wrote, ``port`` its port, ``family`` 4 or 6 when ``host`` is an address and None when it is a name, ``order`` the number of this CONNECT on this proxy (1 for the
+        first; the proxy counts every CONNECT that reaches this point, whatever the answer). The answer is a ``ConnectDecision``: ``serve_after(ms)`` (``SERVE_NOW`` is the default), ``reply_after(code, ms)`` or
+        ``hold_until_closed()``. Any wait is in the thread of the connection and ends when the proxy closes (``_hold``)."""
+        return SERVE_NOW
+
+    def exit_source(self, family: int, address: str, port: int) -> Optional[str]:
+        """The local address a connection to ``address`` (of ``family``) leaves from: None lets the system choose, a text address binds the socket to it before it connects (``open_upstream``). The exit a class
+        wants to rotate or to fix is chosen here, from the addresses of the lab, never from the host."""
+        return None
+
+    def open_upstream(self, family: int, address: str, port: int) -> socket.socket:
+        """Open the connected socket from the proxy to ``address``:``port`` (one try of ``_dial``): no delay on the socket, the connect bounded by ``CONNECT_SECONDS``, the socket back in blocking mode. It raises ``OSError``
+        when the connection fails (``_dial`` goes on with the next address). A class that changes the source address overrides ``exit_source``; one that has to change the socket itself overrides this."""
+        sock = socket.socket(socket.AF_INET6 if family == 6 else socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            no_delay(sock)      # every socket the relay opens, before the connect
+            sock.settimeout(CONNECT_SECONDS)
+            source = self.exit_source(family, address, port)
+            if source is not None:
+                sock.bind((source, 0))
+            sock.connect((address, port))
+            sock.settimeout(None)
+        except BaseException:
+            sock.close()
+            raise
+        return sock
+
+    def udp_forwards(self, host: str, port: int, family: Optional[int]) -> bool:
+        """Whether the UDP relay forwards a datagram addressed to ``host``:``port`` (``family``: 4 or 6 for an address, None for a name): False drops it, recorded as ``dropped_class``. It is asked for each datagram of
+        a whole, unfragmented request, before the destination is resolved."""
+        return True
+
+    def request_headers(self, method: str, target: str, headers: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
+        """The header lines of a request of the absolute form (``GET http://host/path``) that the proxy writes to the site, in the order it writes them. ``headers`` are the lines of the client as they were split at the first
+        colon (the value keeps its leading space), in the order they arrived; the proxy writes the request line in the form of the origin and ``Connection: close`` after what this returns. By default the lines
+        ``Connection``, ``Keep-Alive`` and ``Proxy-*`` are left out and every other line is passed unchanged."""
+        return [(k, v) for k, v in headers if k.strip().lower() not in ("connection", "keep-alive") and not k.strip().lower().startswith("proxy-")]
+
+    def relay_response(self, conn: socket.socket, upstream: socket.socket) -> None:
+        """Carry the answer of the site to the client after a request of the absolute form was written to ``upstream``, until either side closes or the proxy stops. By default the bytes pass as they are
+        (``relay``: the head and the body, chunked or with a length, untouched). A class that reorders or rewrites the headers of the answer, or turns a chunked body into one with ``Content-Length``, overrides this: it
+        reads the head from ``upstream`` (``_read_head``), writes its own to ``conn`` and passes the rest of the body (``relay`` passes whatever remains)."""
+        relay(conn, upstream, self._stop_r)
+
+    # ---- how a decision of ``decide_connect`` is carried out ----------------------------------------------------------------------------------------------
+    def _hold(self, delay_ms: int) -> bool:
+        """Wait ``delay_ms`` milliseconds, or until the proxy closes: True when the wait ran its course, False when the proxy is closing. No wait (``delay_ms`` 0) returns True at once."""
+        if delay_ms <= 0:
+            return True
+        return not self._closing.wait(delay_ms / 1000.0)
+
+    def _hold_until_closed(self, conn: socket.socket) -> None:
+        """Answer nothing and read what the client sends until it closes, or until the proxy stops."""
+        while not self._closing.is_set():
+            try:
+                ready, _, _ = select.select([conn, self._stop_r], [], [])
+            except (OSError, ValueError):
+                return
+            if self._stop_r in ready:
+                return
+            try:
+                if not conn.recv(4096):
+                    return
+            except OSError:
+                return
+
+    def _connect_settled(self, conn: socket.socket, command: str, host: str, port: int, answer: Callable[[int], None], atyp: Optional[int] = None, **extra: Any) -> bool:
+        """Ask ``decide_connect`` and carry it out. False: serve the CONNECT (the wait of a late ``SERVE`` is over): the caller dials. True: the connection is settled (answered with the code of the class and recorded, held until the
+        client closed, or the proxy is closing): the caller returns. ``answer(code)`` writes the answer of the protocol of the caller."""
+        literal = address_of(host)
+        with self._lock:
+            self._connects += 1
+            order = self._connects
+        decision = self.decide_connect(host, port, literal[0] if literal else None, order)
+        if decision.action == SERVE:
+            return not self._hold(decision.delay_ms)
+        shown = dict(kind=kind_of(literal[0]) if literal else KIND_NAME, target=host if literal is None or self._inside(host) else None, port=port, atyp=atyp, order=order, **extra)
+        if decision.action == HOLD:
+            self._record(command, HELD, **shown)
+            self._hold_until_closed(conn)
+            return True
+        if self._hold(decision.delay_ms):
+            self._record(command, SCRIPTED_REPLY, code=decision.code, delay_ms=decision.delay_ms, **shown)
+            answer(decision.code)
+        return True
+
     # ---- one connection --------------------------------------------------------------------------------------------------------------------------
     def _serve(self, conn: socket.socket) -> None:
         self._track(conn)
@@ -862,16 +1024,15 @@ class Proxy:
             return dial
         failures = []
         for family, text in candidates:
-            sock = socket.socket(socket.AF_INET6 if family == 6 else socket.AF_INET, socket.SOCK_STREAM)
             try:
-                no_delay(sock)      # every socket the relay opens, before the connect
-                sock.settimeout(CONNECT_SECONDS)
-                sock.connect((text, port))
-                sock.settimeout(None)
-                with self._lock:
-                    self._upstream_peers.add(tuple(sock.getsockname()[:2]))
+                sock = self.open_upstream(family, text, port)
+                try:
+                    with self._lock:
+                        self._upstream_peers.add(tuple(sock.getsockname()[:2]))
+                except OSError:
+                    sock.close()
+                    raise
             except OSError as failure:
-                sock.close()
                 failures.append("%s" % type(failure).__name__)
                 continue
             dial.family, dial.upstream = family, sock
@@ -932,6 +1093,8 @@ class Proxy:
                 self._record(method, AUTH_FAILED, kind=kind_of(literal[0]) if literal else KIND_NAME, target=host if literal is None or self._inside(host) else None, port=port, form=form)
                 self._status(conn, 407, "Proxy Authentication Required", 'Proxy-Authenticate: Basic realm="lab"\r\n')
                 return
+        if method == "CONNECT" and self._connect_settled(conn, method, host, port, lambda code: self._status(conn, code, STATUS_REASONS.get(code, "Error")), form=form):
+            return
         dial = self._dial(host, port)
         self._record_dial(method, dial, port, form=form)
         if dial.outcome != OK:
@@ -948,11 +1111,14 @@ class Proxy:
             else:
                 assert split is not None
                 path = (split.path or "/") + ("?" + split.query if split.query else "")
-                passed = "".join("%s:%s\r\n" % (k, v) for k, v in headers if k.strip().lower() not in ("connection", "keep-alive") and not k.strip().lower().startswith("proxy-"))
+                passed = "".join("%s:%s\r\n" % (k, v) for k, v in self.request_headers(method, target, headers))
                 outgoing = ("%s %s HTTP/1.1\r\n%sConnection: close\r\n\r\n" % (method, path, passed)).encode("latin-1") + rest
             if outgoing:
                 upstream.sendall(outgoing)
-            relay(conn, upstream, self._stop_r)
+            if method == "CONNECT":
+                relay(conn, upstream, self._stop_r)
+            else:
+                self.relay_response(conn, upstream)
         finally:
             upstream.close()
 
@@ -1188,15 +1354,7 @@ class Proxy:
 
     # ---- SOCKS5 ----------------------------------------------------------------------------------------------------------------------------------
     def _serve_socks5(self, conn: socket.socket) -> None:
-        _version, count = recv_opening(conn, 2, 5, "SOCKS5")
-        methods = recv_exact(conn, count)
-        wanted = 2 if self.config.user is not None else 0
-        if wanted not in methods:
-            self._record("AUTH", NO_METHOD)
-            conn.sendall(b"\x05\xff")
-            return
-        conn.sendall(bytes((5, wanted)))
-        if wanted == 2 and not self._socks5_login(conn):
+        if not self.socks5_negotiate(conn):
             return
         version, command, _reserved, atyp = recv_exact(conn, 4)
         if version != 5:
@@ -1237,6 +1395,8 @@ class Proxy:
     def _socks5_connect(self, conn: socket.socket, atyp: int, host: str, port: int) -> None:
         if self._literal_refused("CONNECT", host, port, atyp):
             conn.sendall(socks5_reply(0x02))
+            return
+        if self._connect_settled(conn, "CONNECT", host, port, lambda code: conn.sendall(socks5_reply(code)), atyp):
             return
         dial = self._dial(host, port, declared_name=atyp == ATYP_NAME)
         self._record_dial("CONNECT", dial, port, atyp)
@@ -1338,6 +1498,9 @@ class Proxy:
         if frag != 0:
             self._udp_record("out", DROPPED_FRAGMENT, atyp=atyp, host=host, kind=kind, port=port, size=len(payload))
             return
+        if not self.udp_forwards(host, port, literal[0] if literal else None):
+            self._udp_record("out", DROPPED_CLASS, atyp=atyp, host=host, kind=kind, port=port, size=len(payload))
+            return
         if self.config.udp in (UDP_BOTH, UDP_STRICT):
             allowed = preference(self.config.policy)
         elif self.config.udp == UDP_EXTRA:
@@ -1411,12 +1574,21 @@ def workers_note(log: Optional[Log]) -> Callable[[Dict[str, Any]], None]:
     return lambda record: log(dict(record, proxy=None))
 
 
+def proxy_type(klass: str) -> type:
+    """The class that serves a proxy of the class ``klass`` of the catalogue (``_proxy_classes.proxy_class``: the subclass of ``Proxy`` of its module), and ``Proxy`` itself when ``klass`` is empty. ``_proxy_classes`` is
+    imported here and not at the top: it imports this module."""
+    if not klass:
+        return Proxy
+    import _proxy_classes
+    return _proxy_classes.proxy_class(klass)
+
+
 def serve(configs: Sequence[ProxyConfig], resolve: Resolver, log: Optional[Log], stopped: threading.Event, announce: Callable[[Dict[str, Any]], None],
           allow: Sequence["ipaddress.IPv4Network | ipaddress.IPv6Network"] = ()) -> int:
     """Start every proxy, ``announce`` their ports and READY, wait for ``stopped``, close everything. 0 when every thread ended, 1 when one outlived the close. The proxies of the process share one pool of workers
     (``lab.Workers``), started before the first proxy accepts and stopped after the last has stopped."""
     workers = lab.Workers("proxies", workers_note(log))
-    proxies = [Proxy(config, resolve, log, allow, workers) for config in configs]
+    proxies = [proxy_type(config.klass)(config, resolve, log, allow, workers) for config in configs]
     started: List[Proxy] = []
     workers.start()
     try:

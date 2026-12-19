@@ -148,10 +148,13 @@ class Road:
     #: An ``http`` or ``socks5`` proxy that takes a destination by name and never by address (``names_only`` of ``_dualstack_proxies``): the CONNECT to a literal is refused (HTTP 403, SOCKS5 reply 2) and the CONNECT to a name is
     #: resolved by the lab's DNS and served. A proxy of a provider that resolves every name with its own resolver is such a proxy.
     names_only: bool = False
+    #: The id of a class of the catalogue of proxies (``_proxy_classes.CLASSES``, the file ``classes/<id>.json`` of the study repository): the proxy of this road is the double of that class (the subclass of ``Proxy`` of its module
+    #: ``tests/_proxy_class_<slug>.py``, ``ProxyConfig.klass``). Empty: the plain proxy. It is part of the name, so two roads that differ only by class are two proxies.
+    klass: str = ""
 
     @property
     def name(self) -> str:
-        parts = ([] if self.where == WHERE_PX else [self.where]) + [self.kind] + (["h2"] if self.h2 else []) + ([self.udp] if self.kind == proxies.SOCKS5 else []) + [self.policy] + (["ssl-ports"] if self.ssl_ports_only else []) + (["names-only"] if self.names_only else [])
+        parts = ([] if self.where == WHERE_PX else [self.where]) + [self.kind] + (["h2"] if self.h2 else []) + ([self.udp] if self.kind == proxies.SOCKS5 else []) + [self.policy] + (["ssl-ports"] if self.ssl_ports_only else []) + (["names-only"] if self.names_only else []) + ([self.klass] if self.klass else [])
         return "-".join(parts)
 
     @property
@@ -160,8 +163,8 @@ class Road:
         return self.kind != proxies.SOCKS4
 
 
-def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_PX, h2: bool = False, ssl_ports_only: bool = False, names_only: bool = False) -> Road:
-    return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2, ssl_ports_only, names_only)
+def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_PX, h2: bool = False, ssl_ports_only: bool = False, names_only: bool = False, klass: str = "") -> Road:
+    return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2, ssl_ports_only, names_only, klass)
 
 
 #: The last part of the id of a ``Reference`` that is started with ``-first-startup``.
@@ -652,7 +655,10 @@ DIAGNOSTICS: Tuple[Reference, ...] = (Reference("cli46", "hint", prefs=(("networ
 
 
 def cells_catalogue() -> Tuple[Cell, ...]:
-    return tuple(_direct_cells() + _proxy_cells() + _extra_cells() + _names_only_cells())
+    """The cells of the matrix: the direct ones, those behind each kind of proxy, the extra ones, those of the proxy that takes names only, and those of the classes of the catalogue of proxies (``_proxy_classes.class_cells``:
+    each class that has a double brings its own cells, judged on the outcome against retail through the same double). A class whose module is missing is an error here, never a cell less."""
+    import _proxy_classes      # the registry imports this module only inside its functions: no cycle
+    return tuple(_direct_cells() + _proxy_cells() + _extra_cells() + _names_only_cells() + _proxy_classes.class_cells())
 
 
 def judged_ids() -> List[str]:
@@ -1153,6 +1159,8 @@ def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]],
             item["h2"] = True
         if r.names_only:
             item["names_only"] = True
+        if r.klass:
+            item["klass"] = r.klass
         if r.ssl_ports_only:
             if site_port is None:
                 raise ValueError("a road that serves a CONNECT to 443 and to the port of the site needs that port")
