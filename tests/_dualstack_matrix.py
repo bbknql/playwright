@@ -1047,20 +1047,23 @@ def diagnosis_runs() -> List[int]:
 
 
 SECONDS_RELATIVE = "tests/gates/dualstack_run_seconds.json"
+SECONDS_RELATIVE_WINDOWS = "tests/gates/dualstack_run_seconds_windows.json"
+SECONDS_FILES = {"linux": SECONDS_RELATIVE, "windows": SECONDS_RELATIVE_WINDOWS}
 
 
 @functools.lru_cache(maxsize=None)
-def run_seconds() -> Dict[str, float]:
-    """The seconds each browser run of the Linux legs took, as measured (``SECONDS_RELATIVE``: the run they come from and the way they were read are written in the file), by run name."""
-    return {name: float(seconds) for name, seconds in json.loads((ROOT / SECONDS_RELATIVE).read_text(encoding="utf-8"))["seconds"].items()}
+def run_seconds(platform: str = "linux") -> Dict[str, float]:
+    """The seconds each browser run of the legs of ``platform`` took, as measured (``SECONDS_FILES``: the run they come from and the way they were read are written in each file), by run name. The same run takes another
+    time on each system: the retail references behind a SOCKS5 proxy take 6 to 8 s on Linux and 95 s on Windows."""
+    return {name: float(seconds) for name, seconds in json.loads((ROOT / SECONDS_FILES[platform]).read_text(encoding="utf-8"))["seconds"].items()}
 
 
 @functools.lru_cache(maxsize=None)
-def longest_measured_run() -> float:
-    """The seconds of the longest run in ``run_seconds``: what a run with no measure (a cell or a reference added after the run the file comes from) costs, never zero and never a count of visits."""
-    seconds = run_seconds()
+def longest_measured_run(platform: str = "linux") -> float:
+    """The seconds of the longest run in ``run_seconds(platform)``: what a run with no measure on that system (a cell or a reference added after the run the file comes from) costs, never zero and never a count of visits."""
+    seconds = run_seconds(platform)
     if not seconds:
-        raise ValueError("%s measures no run: a run with no measure has nothing to cost as" % SECONDS_RELATIVE)
+        raise ValueError("%s measures no run: a run with no measure has nothing to cost as" % SECONDS_FILES[platform])
     return max(seconds.values())
 
 
@@ -1071,6 +1074,7 @@ class PartPlan:
     cells: Tuple[Cell, ...]
     references: Tuple[Reference, ...]
     diagnostics: bool = False
+    platform: str = "linux"
 
     @property
     def named_runs(self) -> List[Tuple[str, int]]:
@@ -1099,18 +1103,19 @@ class PartPlan:
 
     @property
     def seconds(self) -> float:
-        """The estimated time of the part, in seconds: each run takes the seconds measured for it (``run_seconds``), and a run with no measure the seconds of the longest measured run (``longest_measured_run``)."""
-        measured, longest = run_seconds(), longest_measured_run()
+        """The estimated time of the part, in seconds: each run takes the seconds measured for it on the system of the part (``run_seconds``), and a run with no measure the seconds of the longest run measured there
+        (``longest_measured_run``)."""
+        measured, longest = run_seconds(self.platform), longest_measured_run(self.platform)
         return sum(measured.get(name, longest) for name, _visits in self.named_runs)
 
 
 def weigh_visits(part: PartPlan) -> float:
-    """The weight of a part in visits (``PartPlan.cost``): what the division of Windows uses."""
+    """The weight of a part in visits (``PartPlan.cost``): a count, no clock. No division uses it by default: the seconds of a run differ from system to system and from run to run, and the visits do not tell them."""
     return part.cost
 
 
 def weigh_seconds(part: PartPlan) -> float:
-    """The weight of a part in seconds (``PartPlan.seconds``): what the division of Linux uses."""
+    """The weight of a part in seconds (``PartPlan.seconds``): what the division of every system uses, with the seconds measured on that system."""
     return part.seconds
 
 
@@ -1118,8 +1123,8 @@ def plan_parts(all_cells: Sequence[Cell], total: int, platform: str = "linux", w
     """The division of the cells of ``platform`` in ``total`` parts: disjoint, together every cell that runs there, the same on every call (no hash, no order of a set).
 
     A part runs its cells (ours) and, once each, the retail references they ask (``needed_references``: on Windows a cell that does not run there and a reference it does not read there do not count), so
-    cells that ask the same references belong together. The cost of a part is its weight (``weigh``; by default ``weigh_seconds`` on Linux, the seconds measured for each run (a run with no measure takes those of the longest measured run), and ``weigh_visits`` on Windows,
-    a count of visits, no clock). The algorithm:
+    cells that ask the same references belong together. The cost of a part is its weight (``weigh``; by default ``weigh_seconds`` on both systems: the seconds measured for each run on ``platform`` (a run with no measure takes those of the longest run measured there), never
+    a count of visits, which does not tell a run of 95 s on Windows from one of 6 s). The algorithm:
 
     1. the cells that run on ``platform`` are grouped by the set of references they need; the diagnoses are one more group, with no cell;
     2. the groups are taken the most costly first (ties: the place in the catalogue); the mean cost is that of everything done once, divided by ``total``;
@@ -1133,13 +1138,13 @@ def plan_parts(all_cells: Sequence[Cell], total: int, platform: str = "linux", w
     """
     if total < 1:
         raise ValueError("the number of parts is %r: it must be at least 1" % total)
-    weigh = weigh or (weigh_seconds if platform == "linux" else weigh_visits)
+    weigh = weigh or weigh_seconds
     place = {cell.id: n for n, cell in enumerate(all_cells)}
     perimeters = {cell.id: perimeter(cell, platform) for cell in all_cells}
 
     def make(index: int, members: Sequence[Cell], diagnostics: bool) -> PartPlan:
         ordered = sorted(members, key=lambda c: place[c.id])
-        return PartPlan(index, tuple(ordered), tuple(dict.fromkeys(r for c in ordered for r in needed_references(c, perimeters[c.id]))), diagnostics)
+        return PartPlan(index, tuple(ordered), tuple(dict.fromkeys(r for c in ordered for r in needed_references(c, perimeters[c.id]))), diagnostics, platform)
 
     by_references: Dict[Tuple[Reference, ...], List[Cell]] = {}
     for cell in all_cells:
