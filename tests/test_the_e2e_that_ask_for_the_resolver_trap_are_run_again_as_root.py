@@ -21,7 +21,8 @@ but exactly that many tests, all passed. This test holds them together, reading 
   bound more than once (a `def` at the top and a nested one, two imports of one name) counts as asking if ANY of its bindings asks: which one a call means depends on the scope, and
   the search does not resolve scopes, so it takes the reading that never loses a request (the cost is at most a test run again as root that did not need it, never one missed). What
   counts as a test of a file, and what makes a module "classified as asking", stay the functions of its top level, so a trap named only inside a method stays RED as before.
-  LIMIT, from the same line: a function is followed by its name (`name(...)`, a fixture parameter, `module.name(...)`), so a call through an object (`Helper().use()`) reaches nothing;
+  A class is RED too when a method of it asks for the trap through what it reaches (an import anywhere in the file, a `def`, conftest, `module.name`), with the same reading of `asks`: a
+  method is not a test this search follows, so a trap that only a method reaches would be missed in silence;
 * a file that names the trap in a form the search does not know how to classify is RED with its name, never ignored: a method of a class, an async function, the fixture asked by
   its name (`usefixtures("trap")`, `getfixturevalue("trap")`, a `getfixturevalue` with a name that is not a literal), an autouse fixture that asks (in the file or in
   tests/conftest.py), a star import of something that asks. A new form is a line of the search, with its known-bad input here;
@@ -202,38 +203,35 @@ class Modules:
             return False
         if name in info["memo"]:
             return info["memo"][name]
-        found = False
-        for node in info["defs"].get(name, []):
-            found = self.direct(info, node)
-            if not found:
-                params = {a.arg for a in _params(node)}
-                used = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
-                for other in sorted((params | used) - {name}):
-                    bound = False
-                    if other in info["defs"]:
-                        bound = True
-                        found = self.asks(path, other, stack + (key,))
-                    if not found and other in info["imports"]:
-                        bound = True
-                        found = any(self.asks(self.path_of(module), original, stack + (key,)) for module, original in info["imports"][other])
-                    if not found and not bound and other != TRAP_PARAMETER and self.path_of("conftest") and self.path_of("conftest") != info["path"]:
-                        found = other in self.info(self.path_of("conftest"))["defs"] and self.asks(self.path_of("conftest"), other, stack + (key,))
-                    if found:
-                        break
-                if not found:
-                    for n in ast.walk(node):          # `import module` then `module.name(...)`
-                        if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in info["modules"]:
-                            for module in info["modules"][n.value.id]:
-                                target = self.path_of(module)
-                                if target and n.attr in self.info(target)["defs"] and self.asks(target, n.attr, stack + (key,)):
-                                    found = True
-                                    break
-                        if found:
-                            break
-            if found:
-                break
+        found = any(self.node_asks(path, info, key, node, stack) for node in info["defs"].get(name, []))
         info["memo"][name] = found
         return found
+
+    def node_asks(self, path, info, key, node, stack=()):
+        """Does this one `def` ask for the trap: directly, or through what it reaches (the reading of `asks`, for one binding)?"""
+        if self.direct(info, node):
+            return True
+        params = {a.arg for a in _params(node)}
+        used = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+        for other in sorted((params | used) - {node.name}):
+            found, bound = False, False
+            if other in info["defs"]:
+                bound = True
+                found = self.asks(path, other, stack + (key,))
+            if not found and other in info["imports"]:
+                bound = True
+                found = any(self.asks(self.path_of(module), original, stack + (key,)) for module, original in info["imports"][other])
+            if not found and not bound and other != TRAP_PARAMETER and self.path_of("conftest") and self.path_of("conftest") != info["path"]:
+                found = other in self.info(self.path_of("conftest"))["defs"] and self.asks(self.path_of("conftest"), other, stack + (key,))
+            if found:
+                return True
+        for n in ast.walk(node):          # `import module` then `module.name(...)`
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in info["modules"]:
+                for module in info["modules"][n.value.id]:
+                    target = self.path_of(module)
+                    if target and n.attr in self.info(target)["defs"] and self.asks(target, n.attr, stack + (key,)):
+                        return True
+        return False
 
     def asks_name(self, path, name):
         """Does the name, as the module at `path` sees it (its own function, an imported one, or one of conftest), ask for the trap?"""
@@ -263,6 +261,8 @@ class Modules:
                 out.append("%s: the async function %s names the trap" % (where, n.name))
             if isinstance(n, ast.ClassDef) and self.direct(info, n):
                 out.append("%s: the class %s names the trap (a method is not a test this search follows)" % (where, n.name))
+            elif isinstance(n, ast.ClassDef) and any(self.node_asks(info["path"], info, (info["path"], n.name + "." + m.name), m) for m in ast.walk(n) if isinstance(m, ast.FunctionDef)):
+                out.append("%s: a method of the class %s asks for the trap through what it reaches (a method is not a test this search follows)" % (where, n.name))
             if isinstance(n, ast.Call) and _callee(n) in ("getfixturevalue", "usefixtures"):
                 literals = [a.value for a in n.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
                 if TRAP_PARAMETER in literals:
@@ -737,7 +737,8 @@ def test_an_import_inside_a_try_a_function_a_class_or_an_if_is_followed_like_one
     assert modules.tests_that_ask("in_if.py") == ["test_it"]
     assert modules.tests_that_ask("in_function.py") == ["test_it"]                    # the one that imports the quiet helper is not derived
     assert modules.tests_that_ask("module_in_function.py") == ["test_it"]
-    assert modules.tests_that_ask("in_class.py") == []                                 # LIMIT that is not about imports: a call through an object (`Helper().use()`) names no function, so it is not followed
+    assert modules.tests_that_ask("in_class.py") == []                                 # a call through an object (`Helper().use()`) names no function: it is not followed, and it is RED
+    assert modules.unclassified("in_class.py") == ["in_class.py: a method of the class Helper asks for the trap through what it reaches (a method is not a test this search follows)"]
     for name in ("in_try.py", "in_if.py", "in_function.py", "module_in_function.py", "in_class.py"):
         assert "base.py" in modules.closure([name]), name                              # the module an import names is in the closure wherever the import is
     assert modules.named_but_not_asking(["in_function.py"]) == []
