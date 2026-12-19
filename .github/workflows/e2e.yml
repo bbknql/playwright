@@ -2002,7 +2002,7 @@ jobs:
           PY
       # Closing a context ends the DoH lookups it holds, once for the system (first pair): tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py, a file of the row wrapper.e2e.doh, which no other job of this file runs.
       # One case: a context with a SOCKS5 proxy of its own whose page has a query for each of ten names in the hand of a DoH that holds them (held_names: no time decides when they end), closed; the verdict is read from events of the lab (the close
-      # answered, the connections of its road closed at the DoH, every held query given up by the client when the last connection ended, and no query on a connection opened after that end and no CONNECT after it), never from a time. The
+      # answered, the connections of its road closed at the DoH, every held query given up by the client when the last connection ended, and, read after the browser exited, no query on a connection opened after that end and no CONNECT after it: the window holds the visit of a second context), never from a time. The
       # time-outs of a TRR lookup (network.trr.request_timeout_mode_trronly_ms and network.trr.request_timeout_ms) and the idle time of the FakeDoh are put out of reach (600000), so an engine that does not cancel never ends the connection: the waits
       # have a guard of 60 s that decides nothing on an engine that keeps the contract, and on one that does not it expires and the cell is red as "blocked".
       # On loopback, as root with the engine copied to /opt/ff, the way the matrix above launches it (`sudo -H -E env -u XDG_RUNTIME_DIR`; no namespace is made here; the session is headless), on the engine the core of the lab seals. Its verdict is its own: it runs whatever the matrix said, and its own GeoIP record keeps the record of the part apart.
@@ -2255,7 +2255,7 @@ jobs:
           PY
       # Closing a context ends the DoH lookups it holds, once for the system (second part): tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py, a file of the row wrapper.e2e.doh, which no other job of this file runs.
       # One case: a context with a SOCKS5 proxy of its own whose page has a query for each of ten names in the hand of a DoH that holds them (held_names: no time decides when they end), closed; the verdict is read from events of the lab (the close
-      # answered, the connections of its road closed at the DoH, every held query given up by the client when the last connection ended, and no query on a connection opened after that end and no CONNECT after it), never from a time. The
+      # answered, the connections of its road closed at the DoH, every held query given up by the client when the last connection ended, and, read after the browser exited, no query on a connection opened after that end and no CONNECT after it: the window holds the visit of a second context), never from a time. The
       # time-outs of a TRR lookup (network.trr.request_timeout_mode_trronly_ms and network.trr.request_timeout_ms) and the idle time of the FakeDoh are put out of reach (600000), so an engine that does not cancel never ends the connection: the waits
       # have a guard of 60 s that decides nothing on an engine that keeps the contract, and on one that does not it expires and the cell is red as "blocked".
       # On loopback, as the runner's user (no namespace), on the engine the core of the lab seals. Its verdict is its own: it runs whatever the matrix said, and its own GeoIP record keeps the record of the part apart.

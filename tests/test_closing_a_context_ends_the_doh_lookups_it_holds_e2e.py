@@ -10,16 +10,18 @@ command that removes the browser context). From that moment nothing of the conte
 3. nothing new is started for the context after the end of its last DoH connection. The boundary is that end, the lab event ``FakeDoh.closed_connections`` records when ``wait_until_closed`` returns true
    (``FakeDoh.last_closed_event``), not the moment a call returned or a moment the test read the lab: a query written before the close and read after it is not late. New activity is a query that arrived on a TLS
    connection OPENED after that event (``FakeDoh.query_events``, the event of the opening of its connection is its fifth field), or a CONNECT to the gateway of the road with a lab event after it
-   (``DohGateway.connect_events``, numbered by the same counter), so the lookups are not retried on a new connection and nothing is connected for a removed context;
-4. a context made afterwards, under a name the DoH answers at once, loads its page (a check of its own: the page of the second context is a visit, not a synchronisation with anything of the first).
+   (``DohGateway.connect_events``, numbered by the same counter), so the lookups are not retried on a new connection and nothing is connected for a removed context. The window in which this is read runs from the end of
+   the last DoH connection of the road to the exit of the browser, and it holds the visit of the second context (4) and the closing of that context: the lab is read for it after the browser has exited;
+4. a context made afterwards, under a name the DoH answers at once, loads its page (a check of its own: the page of the second context is a visit, not a synchronisation with anything of the first; it comes after the end of the last
+   DoH connection of the first road, so what it does there is inside the window of (3)).
 
-The test reads events, never a time. It waits for a query for EACH of the ten names (``wait_for_names``, notified by the arrival of each query, a name counting through its HTTPS record) and for the end of the last DoH
+The test reads events, never a time (the points (1) and (2) are read at the end of the last DoH connection, (3) after the exit of the browser). It waits for a query for EACH of the ten names (``wait_for_names``, notified by the arrival of each query, a name counting through its HTTPS record) and for the end of the last DoH
 connection of the road (``wait_until_closed``, notified by the end of each connection). The deadline of those waits is a guard that decides nothing on an engine that keeps the contract. On an engine that does not
 cancel, the connection never ends by itself in this cell, so the guard expires and the cell is red as "blocked": the engine gives a lookup up on its own after ``network.trr.request_timeout_mode_trronly_ms`` (30 s; the
 lookup of a context with a proxy is a TRR-only request: ``TRRService::GetRequestTimeout`` reads the mode of the request, TRRService.cpp:494-496 with the hook of the series ``network/doh/HOOKS.json:177-181``, and the timer is set at TRR.cpp:411-415), and after
 ``network.trr.request_timeout_ms`` (TRRService.cpp:513) when the mode of the request is not the TRR-only one. This cell puts both out of reach (``OUT_OF_REACH``), so a connection that is gone was ended by the engine
 for the removed context, not by the time of a lookup; and it puts out of reach the idle time after which the FakeDoh itself ends an h2 connection with nothing held (``FakeDoh.idle_s``, 60 s), so a connection
-the engine leaves open with its streams reset is not counted as closed by the server. The message of a red says what the DoH and the gateway saw (connections still open with their road, queries and CONNECTs after the end).
+the engine leaves open with its streams reset is not counted as closed by the server. The message of a red says what the DoH and the gateway saw (connections still open with their road, queries and CONNECTs from the end of the last connection to the exit of the browser).
 
 Red by assertion on an engine that does not hear the removal of the context in its resolver and its sockets (the 76 engine): the DoH connection of the road of the context stays open (red as "blocked"), or its held
 queries are never given up, or a lookup that ended is asked again on a new connection (a query on a connection opened after the end of the last one, a CONNECT after it). Green on the engine that hears it: the lookups of
@@ -78,24 +80,25 @@ def test_closing_a_context_ends_its_doh_lookups_closes_its_connections_and_start
         context_a.close()                                             # (1) the close command is answered: the call returns
         answered = ds.lab_event()
 
-        context_b, page_b = _page_in(browser, proxy=road_b.proxy)     # (4) a new context loads its page
-        page_b.goto(pages.url("page-b.test"), wait_until="load", timeout=30000)
-        text_b = _text(page_b)
-
-        # (2) The last DoH connection of the first road ends. Everything is read NOW, before the browser exits: `cancelled` is complete for the connections that ended (a connection records the queries it still holds before
-        # it leaves `open_connections`), and a read after the exit of the browser would see only what the exit itself gave up.
+        # (2) The last DoH connection of the first road ends. It is read NOW, before the visit of the second context and before the browser exits: `cancelled` is complete for the connections that ended (a connection records
+        # the queries it still holds before it leaves `open_connections`), and a read after the exit of the browser would see only what the exit itself gave up.
         closed = doh.wait_until_closed(road_a.name, GUARD_S)
         ended = doh.last_closed_event(road_a.name) if closed else None
         still_open = doh.open_connections(road_a.name)
         queries = doh.queries_under(road_a.name, LABEL)
         asked = Counter((name, qtype) for _e, name, qtype, _via, _opened in queries)
         given_up = Counter((a.name, a.qtype) for a in list(doh.cancelled) if a.via == road_a.name and (a.name == LABEL or a.name.endswith("." + LABEL)))
-        # (3) New activity: a query on a connection opened after the end of the last one, a CONNECT with an event after it.
-        late_queries = [(e, name, qtype, opened) for e, name, qtype, via, opened in list(doh.query_events) if via == road_a.name and ended is not None and opened > ended]
-        late_connects = [(e, host, port) for e, host, port in list(road_a.connect_events) if ended is not None and e > ended]
         connections_served = len([1 for via, _p in doh.connections if via == road_a.name])
+
+        # (4) Only now a new context loads its page: it is the window in which the lookups of the first context could be started again, and the closing of that context ends it.
+        context_b, page_b = _page_in(browser, proxy=road_b.proxy)
+        page_b.goto(pages.url("page-b.test"), wait_until="load", timeout=30000)
+        text_b = _text(page_b)
         context_b.close()
 
+    # (3) New activity, read after the exit of the browser: from the end of the last DoH connection of the first road to here. A query on a connection opened after that end, a CONNECT with an event after it.
+    late_queries = [(e, name, qtype, opened) for e, name, qtype, via, opened in list(doh.query_events) if via == road_a.name and ended is not None and opened > ended]
+    late_connects = [(e, host, port) for e, host, port in list(road_a.connect_events) if ended is not None and e > ended]
     problems = []
     if "HOST=page-b.test:%d" % pages.port not in text_b:
         problems.append("the second context did not load its page: %r" % text_b)
