@@ -8,8 +8,8 @@ of the origin: a browser that has the record when it chooses its connection (``a
 
 Why ours reads what it reads (the reasons of the test, not a thing it asserts). A request of a context with a proxy reads TRR mode 3, so the channel waits for the HTTPS record (``NS_HTTP_FORCE_WAIT_HTTP_RR``,
 netwerk/protocol/http/nsHttpChannel.cpp:8336-8352) and its transaction takes the ALPN of the record (``noHttp3`` is ``NS_HTTP_DISALLOW_HTTP3``, netwerk/protocol/http/nsHttpTransaction.cpp:3835). Behind a SOCKS5 proxy the
-engine allows HTTP/3 only when the road the core declared for the proxy is ``whole`` (``road.exit.udp``): the QUIC datagrams then go through the relay of the proxy, and the proxy here relays UDP (``udp`` ``both``, the default
-of the lab). An engine that does not wait for the record connects with TCP at once and reads ``h2`` at the first visit.
+engine allows HTTP/3 only when the road the core declared for the proxy is ``whole`` (``road.exit.udp``), and the proxy here relays UDP (``udp`` ``both``, the default of the lab); this test reads the protocol of the
+first visit and the connection the server saw, not the road of the datagrams. An engine that does not wait for the record connects with TCP at once and reads ``h2`` at the first visit.
 
 The exit ours declares. The exit is declared, not measured (in the e2e the exit is declared, so that no lookup of the egress goes to the internet), and a declared exit carries the UDP verdict of the relay it
 describes. This file declares ``GEO`` with the verdict ``coherent`` (``_lab_egress.an_exit(verdict="coherent")``), because the relay of the lab carries UDP (``udp`` ``both``): the core then tells the engine ``road.exit.udp`` ``whole``.
