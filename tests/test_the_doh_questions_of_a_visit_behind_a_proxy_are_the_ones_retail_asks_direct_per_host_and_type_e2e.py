@@ -39,6 +39,8 @@ asks one AAAA question more than retail for every host (ours 1, 2, 2 against ret
 THE OUTCOME AGAINST STOCK. The rule of the cells behind a proxy: a third arm, retail Firefox 159 with its default prefs behind a NEW instance of the same proxy double (``_dualstack_cells.retail_road_prefs``, no DoH: the proxy resolves the names), is the control of
 the outcome: it must load EVERY part of the visit (the page loaded and the fetch ended with no error, ``_doh_questions_per_host.stock_problems``), and a stock that did not is a broken control (``BrokenControl``, no finding about ours, with the part and the
 reason), never a part that ours is excused from. Then ours loads every part too (``_doh_questions_per_host.against_stock``). It says nothing of the questions: stock has no DoH there.
+
+Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail) and part 2 of the jobs ``e2e-network-cells`` and ``e2e-network-cells-windows`` of .github/workflows/e2e.yml (part 1 is the CONNECTs to a proxy that asks for credentials), with the retail build they fetch. The step has 3 minutes: its duration was 51 seconds on Linux and 64 seconds on Windows in run 50549935938, and 3 minutes is the double of the longest rounded up to a whole minute.
 """
 from __future__ import annotations
 

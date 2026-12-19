@@ -659,11 +659,11 @@ def _linux_deps_e2e_packages(text):
 def test_the_e2e_workflow_runs_the_step_on_a_pull_request_in_the_jobs_that_run_the_oracles_and_the_e2e_tests_read_its_variables():
     root = Path(__file__).resolve().parents[1]
     text = (root / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
-    legs = {name: _job(text, name) for name in ("e2e-linux", "e2e-windows-control-a", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows")}
+    legs = {name: _job(text, name) for name in ("e2e-linux", "e2e-windows-control-a", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-network-cells", "e2e-network-cells-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows")}
     step = ('      - name: How many seeds the A/A of each oracle visits (all of them when the pull request touches the oracle)\n'
             "        if: github.event_name == 'pull_request'\n        shell: bash\n        env:\n          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n"
             '        run: python scripts/ci_ab_pr_seeds.py "$BASE_SHA" >> "$GITHUB_ENV"\n')
-    assert [name for name, body in legs.items() if step in body] == ["e2e-linux", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows"], "the jobs that run the oracles' tests, and only those"
+    assert [name for name, body in legs.items() if step in body] == ["e2e-linux", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows"], "the jobs that run the oracles' tests, and only those (the network cells run no oracle)"
     for name in ("e2e-linux", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows"):
         assert legs[name].index("actions/setup-python") < legs[name].index(step) < legs[name].index("Fetch the published firefox binary")
     assert text.count("run: python scripts/ci_ab_pr_seeds.py") == 8 and "uses:" not in step
@@ -679,8 +679,9 @@ def test_the_network_oracle_has_a_job_of_its_own_on_each_system_and_the_shared_j
     linux, windows = _job(text, "e2e-network"), _job(text, "e2e-network-windows")
     assert "runs-on: ubuntu-24.04" in linux and "runs-on: windows-latest" in windows
     for body in (linux, windows):
-        assert body.count(network) == 1 and "scripts/run_e2e.py" not in body and "timeout-minutes: 65" in body and _needs_core_on_index(body, body is linux)
+        assert body.count(network) == 1 and "scripts/run_e2e.py" not in body and "timeout-minutes: 50" in body and _needs_core_on_index(body, body is linux)
         assert "      - name: Run the network oracle's A/A\n" in body and "skipped\": 0" in body, "the job refuses a skipped test: one test, passed"
+        assert NETWORK_CELL_FILES[1] not in body and NETWORK_CELL_FILES[2] not in body, "the two cells run in the jobs of the network cells, not in the oracle's"
     assert "xvfb-run -a" in linux
     shared_linux, shared_windows = _job(text, "e2e-linux"), _job(text, "e2e-windows")
     host_file = "tests/test_ab_host_e2e.py"
@@ -697,10 +698,53 @@ def test_the_network_oracle_has_a_job_of_its_own_on_each_system_and_the_shared_j
     assert not [t for t in suite_entries if t.split("::")[0] in (network, host_file, page_file, "tests/test_ab_host_crash_linux_e2e.py")]
     assert network not in _job(text, "e2e-windows-control-a")
     # the budget of the test itself fits the job with room for a slow runner: 5 seeds, two engine runs, the worker's 120 s after it and the job's own steps (48 s before the
-    # test and 6 s after it in run 45153612447, Windows), in the minutes of the job (the job has 65, the sum of the limits of its steps; the bound below is the old 50 and holds a fortiori)
+    # test and 6 s after it in run 45153612447, Windows), in the minutes of the job (the job has 50, the bound below: the cells of the network are in jobs of their own, so the limits of the steps of this job add up to 32)
     import test_ab_network_e2e as network_e2e
 
     assert network_e2e.budget_s(5, 2) == 2197 and network_e2e.budget_s(5, 2) + 120 + 60 + 10 * 60 <= 50 * 60
+
+
+#: The two cells of the network and the part of the jobs of the network cells that each one is, with the number of tests its step counts.
+NETWORK_CELL_FILES = {1: "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py",
+                      2: "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py"}
+NETWORK_CELL_TESTS = {1: 2, 2: 4}
+#: Run 50549935938: the DoH step took 51 s on Linux and 64 s on Windows; its limit is the double of the longest (128 s) rounded up to a whole minute. The 15 of part 1 is an estimate, to be set with the first measure.
+NETWORK_CELL_LIMITS = {1: 15, 2: 3}
+
+
+def _step_of(body, needle):
+    """The text of the step of a job that holds ``needle`` (from its ``- name:`` to the next step)."""
+    at = body.index(needle)
+    start = body.rindex("\n      - ", 0, at) + 1
+    end = body.find("\n      - ", at)
+    return body[start:end if end != -1 else len(body)]
+
+
+def test_the_cells_of_the_network_run_in_a_job_of_their_own_on_each_system_with_a_part_for_each_and_the_limits_of_the_run_that_measured_them():
+    root = Path(__file__).resolve().parents[1]
+    text = (root / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
+    import re
+
+    for system, name, runner, oracle in (("linux", "e2e-network-cells", "ubuntu-24.04", "e2e-network"), ("windows", "e2e-network-cells-windows", "windows-latest", "e2e-network-windows")):
+        body = _job(text, name)
+        label = "network-cells" if system == "linux" else "network-cells-windows"
+        assert "    name: e2e (network cells, %s, part ${{ matrix.part }})\n" % system in body and "runs-on: %s" % runner in body and _needs_core_on_index(body, system == "linux"), name
+        condition = lambda job: re.search(r"^    if: (.+)$", job, re.M).group(1)
+        assert condition(body) == condition(_job(text, oracle)), "the cells run when the jobs of the network oracle run"
+        assert "    strategy:\n      fail-fast: false\n      matrix:\n        part: [1, 2]\n" in body, "a part for each cell, the others go on when one is red"
+        assert "    timeout-minutes: 27\n" in body, "the most a part needs: the retail fetch (10) + its step (15 for part 1) + 2 minutes for the steps that have no limit"
+        assert "tests/test_ab_network_e2e.py" not in body and "scripts/run_e2e.py" not in body and "uses: ./.github/actions/retail-firefox" in body
+        for part, file in NETWORK_CELL_FILES.items():
+            assert body.count(file) == 1, (name, file)
+            step = _step_of(body, file)
+            assert "        if: matrix.part == %d\n" % part in step, "the step of the cell of part %d runs in that part only" % part
+            assert "        timeout-minutes: %d\n" % NETWORK_CELL_LIMITS[part] in step, "the limit is a number written in the step, as the guard of the sums reads it"
+            assert '{"tests": %d, "failures": 0, "errors": 0, "skipped": 0}' % NETWORK_CELL_TESTS[part] in step, "the step refuses a skipped test and counts the tests of the file"
+        assert "invpw-evidence-%s-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}" % label in body, "one name of artifact for each part"
+        assert "${{ runner.temp }}/proxy-credentials-e2e.xml" in body and "${{ runner.temp }}/doh-questions-e2e.xml" in body
+        assert body.index("ci_lab_geoip.py build") < body.index(NETWORK_CELL_FILES[1]) < body.index("ci_lab_geoip.py verify"), "the GeoIP database is made before and verified after"
+    for name in ("e2e-network", "e2e-network-windows"):
+        assert "proxy-credentials-e2e.xml" not in _job(text, name) and "doh-questions-e2e.xml" not in _job(text, name), "the junit of the cells are uploaded by the jobs that run them"
 
 
 def test_the_host_oracle_has_a_job_of_its_own_on_each_system_with_the_tools_it_traces_with():
@@ -759,7 +803,7 @@ def test_the_windows_host_job_turns_on_the_location_service_of_the_runner_before
 def test_the_linux_jobs_of_the_three_oracles_install_gdb_and_elfutils_and_point_the_kernel_s_core_pattern_at_a_folder_of_the_job():
     root = Path(__file__).resolve().parents[1]
     text = (root / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
-    for name in ("e2e-network", "e2e-host", "e2e-page", "e2e-page-final"):
+    for name in ("e2e-network", "e2e-network-cells", "e2e-host", "e2e-page", "e2e-page-final"):
         body = _job(text, name)
         step = body[body.index("      - name: Cores of a browser that did not end with 0"):]
         step = step[:step.index("      - name: The security state")]
@@ -767,7 +811,7 @@ def test_the_linux_jobs_of_the_three_oracles_install_gdb_and_elfutils_and_point_
         assert 'INVPW_CORE_DIR=$RUNNER_TEMP/cores' in step, name
         assert body.index("System deps (xvfb") < body.index("Cores of a browser") < body.index("Fetch the published firefox binary"), "after the apt update, before any launch"
         assert "MOZ_CRASHREPORTER" not in body and "extra_prefs" not in step, "no environment variable of the browser, no pref, no crash reporter option"
-    for name in ("e2e-network-windows", "e2e-host-windows", "e2e-page-windows", "e2e-page-final-windows"):
+    for name in ("e2e-network-windows", "e2e-network-cells-windows", "e2e-host-windows", "e2e-page-windows", "e2e-page-final-windows"):
         assert "Cores of a browser" not in _job(text, name), "Windows reads the `.extra` and the minidump names: no core, no gdb"
 
 

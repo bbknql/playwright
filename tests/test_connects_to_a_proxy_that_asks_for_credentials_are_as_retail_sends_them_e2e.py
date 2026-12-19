@@ -75,6 +75,9 @@ Every pref retail carries in this control, and which way each one moves the coun
 So every pref that moves the count moves it down: retail of this control sends fewer CONNECTs without credentials than the retail of a user, never more, and the limit for ours (retail's count) is stricter than a user's, not looser. A red of
 ours here is never the pref of the control.
 
+Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail) and part 1 of the jobs ``e2e-network-cells`` and ``e2e-network-cells-windows`` of .github/workflows/e2e.yml (part 2 is the DoH questions
+of a visit), with the retail build they fetch. The step has 15 minutes, an estimate to be set with the first measure.
+
 Ours is launched as the product launches it, with ``proxy={"server", "username", "password"}`` and the DoH provider of the lab.
 
 The exit of ours is DISCOVERED through the double, never declared (the rule of the cells behind a proxy; the cell of the fake web does the same): the core asks where it leaves from, through the proxy, with the credentials it was given, and
