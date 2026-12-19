@@ -42,7 +42,8 @@ The points of ``Proxy`` that a class overrides (all in ``tests/_dualstack_proxie
 
 SOCKS4 and the HTTP/2 CONNECT have no point of decision: a class that needs one adds it to ``Proxy`` first, with a default that does what the proxy did, and a test of that default.
 
-THE ROAD. A class has a road: ``road(kind, policy, udp, names_only=..., klass=<id>)`` of ``_dualstack_matrix`` with the kind and the options the real proxies of the class have (the catalogue says the ingress, ``seen[].ingress``).
+THE ROAD. A class has a road: ``road(kind, policy, udp, names_only=..., by_name=..., klass=<id>)`` of ``_dualstack_matrix`` with the kind and the options the real proxies of the class have (the catalogue says the ingress, ``seen[].ingress``).
+``by_name`` gives the proxy to the browser, ours and retail, by the name of a gateway that has several addresses (``_dualstack_services.GATEWAY_HOST``) and not by an address.
 The class is part of the name of the road, so the double is a proxy of its own.
 
 THE CELLS. A cell of a class is made as the cells of the proxy that takes names only (``_names_only_cells``): ours loads the workload through the road; retail loads it through THE SAME road, that is, through the same
@@ -140,7 +141,7 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
     ClassEntry("exit-without-ipv6-family", module="_proxy_class_no_v6_exit"),
     ClassEntry("fails-sometimes-inside-session", module="_proxy_class_fails_sometimes", pending=True),
     ClassEntry("fixed-exit-without-session-parameter", pending=True, note="no cell judges it against retail through the same double: every proxy of the lab has one exit and no session parameter, but no cell reads that the exit is fixed; outside the matrix: Gateway with declare_exit (one fixed exit) of tests/_socks_servers.py:427"),
-    ClassEntry("gateway-name-has-several-addresses", pending=True, note="no cell judges it against retail through the same double: the class is a count of the CONNECTs a gateway gets per address, and the matrix has no road whose name has several addresses; outside the matrix: the test of the core that counts them (tests/_tunnel_lab.py of its branch)"),
+    ClassEntry("gateway-name-has-several-addresses", module="_proxy_class_several_addresses"),
     ClassEntry("http-522-after-three-seconds-to-connect-by-name", module="_proxy_class_522_late",
                sometimes="The real proxy answered 522 for 11 of the 13 names the browser asked and tunnelled the other two; the double answers 522 for exactly one name, the host of the chain that signs the Remote Settings collections, on "
                          "every CONNECT to it, and tunnels every other name, so the same name fails in every run and the failing set is never drawn at random. What the cell judges is that the page the proxy does tunnel loads "

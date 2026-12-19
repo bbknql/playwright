@@ -88,6 +88,8 @@ from _tcp_nodelay import no_delay  # noqa: E402
 #: The names of the services in the zone (``zone_records``): the STUN of the lab, and the site that carries an HTTPS record (RFC 9460) with h3 in it.
 STUN_HOST = "stun.test"
 HINT_HOST = "h3hint.test"
+#: The host name of a SOCKS5 gateway that has several addresses (``lab.GATEWAY_ADDRESSES``, all A records, no AAAA): the road ``by_name`` of ``_dualstack_matrix`` gives it to the browser, ours and retail, as the host of its proxy.
+GATEWAY_HOST = "multi-gateway.test"
 #: A name of the site that no page asks for: the page of ``PRECONNECT_PATH`` names it in a ``<link rel="preconnect">`` only, so a connection to it is the browser's own anticipation.
 PRE_HOST = "pre.test"
 #: The port a client uses when the HTTPS record names none: the hint site and the echoes are served there (the DoH has its own, ``_doh_servers.DOH_PORT``).
@@ -372,6 +374,13 @@ def connectivity_zone() -> Dict[str, Dict[str, List[str]]]:
     }
 
 
+def gateway_zone() -> Dict[str, Dict[str, List[str]]]:
+    """The name of the gateway that has several addresses (``GATEWAY_HOST``): one A record for each of ``lab.GATEWAY_ADDRESSES``, in that order, and no AAAA (the entry that has ten addresses has IPv4 ones only: ``seen[].gateway_addresses``
+    of classes/gateway-name-has-several-addresses.json is ``{"v4": 10, "v6": 0}`` for ``p5-socks5-a``). The one table of that answer: the zone of the lab and the resolver trap of the browser behind a proxy (``_dualstack_trap``) both
+    serve it, because a browser given its proxy by name asks the resolver of its own machine for the name."""
+    return {GATEWAY_HOST: {"A": list(lab.GATEWAY_ADDRESSES)}}
+
+
 def mozilla_zone() -> Dict[str, Dict[str, List[str]]]:
     """The two names of the Mozilla of the lab (``_dualstack_mozilla.hosts``), each with the two addresses of the server: the production names the browser asks for the record of Nimbus, answered with the lab's address."""
     return {host: {"A": [MOZILLA4], "AAAA": [MOZILLA6]} for host in mozilla.hosts()}
@@ -401,6 +410,7 @@ def zone_records(core: Any = None) -> Dict[str, Dict[str, List[str]]]:
         **page_zone_records(),
         DOH_HOST: {"A": [DOH_BOOTSTRAP], "AAAA": [DOH6]},
         **connectivity_zone(),
+        **gateway_zone(),
         **mozilla_zone(),
     }
     stun_names, _stun_literals = core_stun(core)

@@ -152,10 +152,17 @@ class Road:
     #: The id of a class of the catalogue of proxies (``_proxy_classes.CLASSES``, the file ``classes/<id>.json`` of the study repository): the proxy of this road is the double of that class (the subclass of ``Proxy`` of its module
     #: ``tests/_proxy_class_<slug>.py``, ``ProxyConfig.klass``). Empty: the plain proxy. It is part of the name, so two roads that differ only by class are two proxies.
     klass: str = ""
+    #: The browser, ours and retail, is given the proxy BY NAME: the host of the road is ``services.GATEWAY_HOST``, a name whose A records are ``lab.GATEWAY_ADDRESSES`` (the host name of a gateway that has several addresses), and
+    #: the proxy listens at all of them at its one port (``ProxyConfig.also_listen``). A road in the namespace of the proxies (``WHERE_PX``) only. It is part of the name.
+    by_name: bool = False
+
+    def __post_init__(self) -> None:
+        if self.by_name and self.where != WHERE_PX:
+            raise ValueError("a road given by name is in the namespace of the proxies (%s), not in %s: the addresses of its name are held there" % (WHERE_PX, self.where))
 
     @property
     def name(self) -> str:
-        parts = ([] if self.where == WHERE_PX else [self.where]) + [self.kind] + (["h2"] if self.h2 else []) + ([self.udp] if self.kind == proxies.SOCKS5 else []) + [self.policy] + (["ssl-ports"] if self.ssl_ports_only else []) + (["names-only"] if self.names_only else []) + ([self.klass] if self.klass else [])
+        parts = ([] if self.where == WHERE_PX else [self.where]) + [self.kind] + (["h2"] if self.h2 else []) + ([self.udp] if self.kind == proxies.SOCKS5 else []) + [self.policy] + (["ssl-ports"] if self.ssl_ports_only else []) + (["names-only"] if self.names_only else []) + (["by-name"] if self.by_name else []) + ([self.klass] if self.klass else [])
         return "-".join(parts)
 
     @property
@@ -164,8 +171,8 @@ class Road:
         return self.kind != proxies.SOCKS4
 
 
-def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_PX, h2: bool = False, ssl_ports_only: bool = False, names_only: bool = False, klass: str = "") -> Road:
-    return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2, ssl_ports_only, names_only, klass)
+def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_PX, h2: bool = False, ssl_ports_only: bool = False, names_only: bool = False, klass: str = "", by_name: bool = False) -> Road:
+    return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2, ssl_ports_only, names_only, klass, by_name)
 
 
 #: The last part of the id of a ``Reference`` that is started with ``-first-startup``.
@@ -667,6 +674,7 @@ CELL_MODULES: Tuple[str, ...] = (
     "_proxy_class_connect_5s",
     "_proxy_class_exit_rotates",
     "_proxy_class_no_v6_exit",
+    "_proxy_class_several_addresses",
     "_proxy_class_522_late",
     "_proxy_class_reply4_late",
     "_proxy_class_unanswered",
@@ -1119,6 +1127,8 @@ def _road_json(r: Optional[Road], ports: Ports) -> Dict[str, Any]:
     if r is None:
         return {"kind": cells.ROAD_DIRECT}
     host, port = ports.proxies[r.name]
+    if r.by_name:
+        host = services.GATEWAY_HOST      # the proxy is given by its name: the address it announced is one of the name's, and the browser is never told it
     return {"kind": r.kind, "host": host, "port": port}
 
 
@@ -1185,6 +1195,8 @@ def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]],
         if r.where != where:
             continue
         item: Dict[str, Any] = {"name": r.name, "type": r.kind, "host": host, "port": 0, "policy": r.policy}
+        if r.by_name:
+            item["host"], item["also_listen"] = lab.GATEWAY_ADDRESSES[0], list(lab.GATEWAY_ADDRESSES[1:])
         if r.kind == proxies.SOCKS5:
             item["udp"] = r.udp
         if r.h2:

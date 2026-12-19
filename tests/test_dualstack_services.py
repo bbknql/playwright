@@ -28,6 +28,7 @@ import ast
 import asyncio
 import base64
 import http.client
+import inspect
 import ipaddress
 import json
 import os
@@ -1443,3 +1444,33 @@ def test_the_zone_and_the_trap_serve_the_same_table_of_the_connectivity_names():
     table = services.connectivity_zone()
     assert tuple(table) == services.CONNECTIVITY_HOSTS, "one entry for each name of the service, in the order of CONNECTIVITY_HOSTS"
     assert all(services.zone_records()[name] == records for name, records in table.items()) and set(table) <= set(services.build_zone())
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the name of a gateway that has several addresses
+
+def test_the_zone_gives_the_name_of_a_gateway_exactly_the_addresses_of_the_lab_and_no_aaaa_on_each_system():
+    """The name has ten A records (the most a SOCKS5 entry of the catalogue has: ``classes/gateway-name-has-several-addresses.json``, ``ingress.name_addresses.p5-socks5-a``) and no AAAA; the DNS server answers all of them, in
+    the order of the table, and no record of the other type; the table does not read the system (the zone of Linux and that of Windows hold the same addresses, which the two labs hold: ``lab.GATEWAY_ADDRESSES``)."""
+    from _proxy_class_several_addresses import ADDRESSES
+
+    expected = {services.GATEWAY_HOST: {"A": list(lab.GATEWAY_ADDRESSES)}}
+    assert services.gateway_zone() == expected and len(lab.GATEWAY_ADDRESSES) == len(set(lab.GATEWAY_ADDRESSES)) == ADDRESSES == 10
+    assert services.GATEWAY_HOST.endswith(lab.ZONE_SUFFIX) and all(ipaddress.ip_address(a).version == 4 for a in lab.GATEWAY_ADDRESSES)
+    assert services.zone_records()[services.GATEWAY_HOST] == expected[services.GATEWAY_HOST] == services.build_zone()[services.GATEWAY_HOST]
+    assert list(inspect.signature(services.gateway_zone).parameters) == [], "the table takes no system: the zone of Linux and that of Windows are the same"
+    assert _ask_zone(services.GATEWAY_HOST, QTYPE_A) == (0, [(QTYPE_A, socket.inet_pton(socket.AF_INET, address)) for address in lab.GATEWAY_ADDRESSES])
+    assert _ask_zone(services.GATEWAY_HOST, QTYPE_AAAA) == (0, []), "the name has no IPv6 address"
+    taken = {services.STUN4, services.STUN_NAME4, services.ECHO4, services.EXAMPLE4, services.HTTPS_CHECK4, services.PORTAL4, services.MOZILLA4, lab.SITE4, lab.DNS4}
+    assert not taken & set(lab.GATEWAY_ADDRESSES), "no address of a service of the lab is one of the gateway's"
+
+
+def test_the_trap_answers_the_name_of_a_gateway_as_the_zone_does_and_it_is_no_leak():
+    """A browser given its proxy by name asks the resolver of its own machine for it, and is answered with the A records of the lab; the record is marked as the gateway's, not as a leak and not as the connectivity service's."""
+    questions = [(services.GATEWAY_HOST, QTYPE_A), (services.GATEWAY_HOST, QTYPE_AAAA), ("a-name-of-a-leak.test", QTYPE_A), ("example.org", QTYPE_A)]
+    answers, records = _ask_trap(questions)
+    assert answers[:2] == [_ask_zone(services.GATEWAY_HOST, QTYPE_A), _ask_zone(services.GATEWAY_HOST, QTYPE_AAAA)] and answers[2] == (5, []), "the name is answered as the zone answers it, any other name is refused"
+    leaks, service = lab.trap_queries(records)
+    asked = lab.trap_gateway_queries(records)
+    assert [r["name"] for r in asked] == [services.GATEWAY_HOST] * 2 and all(r[lab.TRAP_GATEWAY_FIELD] is True and lab.TRAP_CONNECTIVITY_FIELD not in r for r in asked)
+    assert [r["name"] for r in leaks] == ["a-name-of-a-leak.test"] and [r["name"] for r in service] == ["example.org"], "the question of the gateway is neither a leak nor a question of the connectivity service"
+    assert lab.trap_gateway_queries([]) == [] and lab.trap_gateway_queries([{"name": "x"}]) == []

@@ -310,6 +310,11 @@ ROUTERS: Tuple[Router, ...] = (
 #: The LAN of the proxies (the namespace of the proxies is the gateway of ``clipx``): where the proxies listen and where the DNS trap listens.
 PROXY_LAN4 = v4(192, 168, 200, 1)
 PROXY_LAN6 = v6(0x3000, 0x651, 0xC, 0, 0, 0, 0, 1)
+#: The IPv4 addresses of the host name of a SOCKS5 gateway that has several (``_dualstack_services.GATEWAY_HOST``): all reach the same proxy at the same port (``ProxyConfig.also_listen``). TEN, the most any SOCKS5 entry of the
+#: catalogue has (classes/gateway-name-has-several-addresses.json, ``ingress.name_addresses.p5-socks5-a``: 10; ``tests/_proxy_class_several_addresses.ADDRESSES`` is the same number and a test compares them). Documentation
+#: addresses (RFC 5737) of the lab's own range, at host numbers no service of the lab uses (``_dualstack_services``: .53 .65 .77 .81-.84 .131 .132). The same on both systems: Linux holds them on the LAN device of the proxies'
+#: namespace (``LinuxLab._gateway``), Windows on its adapter (``windows_addresses``), and the zone gives the name exactly these.
+GATEWAY_ADDRESSES: Tuple[str, ...] = tuple(v4(198, 51, 100, 91 + index) for index in range(10))
 
 #: THE table of the clients (the one place their addresses are written). Homes: ``cli4`` (IPv4 only, NAT44), ``cli46`` (dual stack: NAT44 and IPv6 routed without NAT), ``cli46u`` (as cli46,
 #: and the router drops every forwarded UDP datagram except those to port 53 of the lab's DNS), ``cli6`` (IPv6 only, linked to the server without a router), ``clipx`` (the browser behind a
@@ -776,6 +781,7 @@ class LinuxLab:
             self._router(r)
         for c in CLIENTS:
             self._client(c)
+        self._gateway()
         self.permanent_neighbours()
         for r in ROUTERS:
             self._firewall(r)
@@ -852,6 +858,13 @@ class LinuxLab:
             prefix = ipaddress.ip_interface("%s/%d" % (c.v6.client, c.v6.prefix)).network
             self.ip("-6", "route", "add", str(prefix), "via", home.wan6.client, "dev", "s-" + home.label, ns=server_ns())
             self.gateway_is(server_ns(), "s-" + home.label, home.wan6.client, home.ns, "wan0")
+
+    def _gateway(self) -> None:
+        """The addresses of the name of a gateway that has several (``GATEWAY_ADDRESSES``), held by the namespace of the proxies on its LAN device (``lan0``, the one ``_client`` made for ``clipx``) as host addresses: a connection of
+        the browser's namespace to one of them goes to the proxies' namespace by its default route (the namespace of the proxies is its gateway) and is delivered locally there. The reject rule of the entrance (``_firewall``)
+        takes ``fib daddr type unicast`` only: an address the namespace holds is ``local`` and passes."""
+        for address in GATEWAY_ADDRESSES:
+            self.add_address(router("px").ns, "lan0", address, 32)
 
     # ------------------------------------------------------------------------------------------------------------------------------------ NAT and filters
 
@@ -1222,6 +1235,7 @@ def windows_addresses(label: str = DUAL_STACK) -> List[Tuple[str, int]]:
     families = home.families
     out: List[Tuple[str, int]] = [(SITE4, 32), (DNS4, 32)] + ([(SITE6, 128), (DNS6, 128)] if 6 in families else [])
     out += [(address, 32 if family == 4 else 128) for family, address in held_addresses(families)]
+    out += [(address, 32) for address in GATEWAY_ADDRESSES]
     out += [(leg.client, leg.prefix) for leg in (home.v4, home.v6) if leg is not None]
     wan = router(home.router).wan4 if home.router is not None else None
     if wan is not None:
@@ -1922,12 +1936,21 @@ def read_jsonl(path: Path) -> List[Dict[str, Any]]:
 #: The field the DNS trap writes (true) in the record of a question of Firefox's connectivity service, which the trap answers: a question the browser asks of the system's resolver at any road, which a retail
 #: Firefox behind a proxy asks of the resolver of its home too. Every other record of the trap is a leak.
 TRAP_CONNECTIVITY_FIELD = "connectivity"
+#: The field the DNS trap writes (true) in the record of a question for the host name of a gateway (``_dualstack_services.GATEWAY_HOST``), which the trap answers: a user's browser (retail or ours) that is given its proxy BY NAME
+#: asks that name of the resolver of its own machine, the home's, and is answered; it is no leak of a name the proxy should resolve.
+TRAP_GATEWAY_FIELD = "gateway"
 
 
 def trap_queries(records: Sequence[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """``(the leaks, the questions of the connectivity service)`` of the records of the DNS trap: the second are the ones it answered and marked ``TRAP_CONNECTIVITY_FIELD``."""
+    """``(the leaks, the questions of the connectivity service)`` of the records of the DNS trap: the second are the ones it answered and marked ``TRAP_CONNECTIVITY_FIELD``. A question for the name of a gateway
+    (``TRAP_GATEWAY_FIELD``, ``trap_gateway_queries``) is neither."""
     service = [r for r in records if r.get(TRAP_CONNECTIVITY_FIELD) is True]
-    return [r for r in records if r.get(TRAP_CONNECTIVITY_FIELD) is not True], service
+    return [r for r in records if r.get(TRAP_CONNECTIVITY_FIELD) is not True and r.get(TRAP_GATEWAY_FIELD) is not True], service
+
+
+def trap_gateway_queries(records: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The questions of the records of the DNS trap that it answered and marked ``TRAP_GATEWAY_FIELD``: the browser asking the name of its proxy."""
+    return [r for r in records if r.get(TRAP_GATEWAY_FIELD) is True]
 
 
 def resolve_families(name: str, port: int) -> Dict[str, Any]:

@@ -28,8 +28,10 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 import pytest
 
+import _dualstack_lab as lab
 import _dualstack_matrix as m
 import _dualstack_proxies as px
+import _proxy_class_several_addresses as several
 import _proxy_classes as pc
 
 pytestmark = pytest.mark.unit
@@ -604,3 +606,89 @@ def test_a_class_whose_exit_changes_with_the_count_of_its_connections_starts_the
         assert exits() != first, "without the reset the proxy goes on from its count"
         proxy.reset_state()
         assert exits() == first
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the gateway whose name has several addresses
+
+V4_NAME, V6_NAME, DUAL_NAME, NO_NAME, FAILING_NAME = "v4.test", "v6.test", "dual.test", "nowhere.test", "fails.test"
+
+
+def _gateway_resolver(name: str) -> List[Tuple[int, str]]:
+    """The lab's DNS as the gateway asks it: one name with IPv4, one with IPv6 only, one with both, one the zone has not, and one whose lookup fails."""
+    if name == FAILING_NAME:
+        raise OSError("the DNS server did not answer")
+    return {V4_NAME: [(4, LOOP4)], V6_NAME: [(6, "::1")], DUAL_NAME: [(4, LOOP4), (6, "::1")]}.get(name, [])
+
+
+@contextlib.contextmanager
+def gateway(on_record: Optional[Callable[[Dict[str, Any]], None]] = None) -> Iterator[Tuple[Any, List[Dict[str, Any]]]]:
+    """The double of the class started as the road makes it (SOCKS5, exit ``v4``, no UDP, names only), on the IPv4 loopback, with the resolver above; stopped when the block ends, with no thread left."""
+    records: List[Dict[str, Any]] = []
+
+    def log(record: Dict[str, Any]) -> None:
+        records.append(record)
+        if on_record is not None:
+            on_record(record)
+
+    config = px.ProxyConfig(name="unit-gateway", kind=px.SOCKS5, host=LOOP4, port=0, policy=px.V4, udp=px.UDP_NONE, names_only=True)
+    proxy = several.PROXY(config, _gateway_resolver, log)
+    proxy.start()
+    try:
+        yield proxy, records
+    finally:
+        survivors = proxy.stop()
+    assert survivors == [], "threads of the proxy outlived its close: %s" % survivors
+
+
+def socks5_connect(proxy: Any, atyp: int, host: str, port: int, wait_for_reply: bool = True) -> Tuple[socket.socket, bytes]:
+    """The greeting and a CONNECT to ``host`` (ATYP 1, 3 or 4) through ``proxy``: the client socket and the 10 bytes of the reply (empty when ``wait_for_reply`` is False)."""
+    client = socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN)
+    client.sendall(b"\x05\x01\x00")
+    assert read_n(client, 2) == b"\x05\x00"
+    address = {1: socket.inet_pton(socket.AF_INET, host), 4: socket.inet_pton(socket.AF_INET6, host), 3: bytes((len(host),)) + host.encode()}[atyp]
+    client.sendall(bytes((5, 1, 0, atyp)) + address + struct.pack(">H", port))
+    return client, read_n(client, 10) if wait_for_reply else b""
+
+
+def test_the_gateway_with_several_addresses_holds_what_its_exit_lacks_and_serves_the_rest():
+    """IPv6 (an address of the family, a name with no A record, a name the zone has not) is held; IPv4 (an address, a name with an A record, a name of both families) is served at once; a lookup that fails is served (the
+    plain path answers its own error)."""
+    with gateway() as (proxy, _records):
+        for family, host in ((6, "::1"), (None, V6_NAME), (None, NO_NAME)):
+            assert proxy.decide_connect(host, 443, family, 1) == px.hold_until_closed(), host
+        for family, host in ((4, LOOP4), (None, V4_NAME), (None, DUAL_NAME), (None, FAILING_NAME)):
+            assert proxy.decide_connect(host, 443, family, 1) is px.SERVE_NOW, host
+    assert several.PROXY.__mro__[1] is px.Proxy and [name for name in vars(several.PROXY) if not name.startswith("__")] == ["decide_connect"], "it overrides decide_connect and nothing else"
+
+
+def test_a_connect_of_the_gateway_to_an_ipv6_name_is_held_without_an_answer_while_an_ipv4_one_is_served_and_an_ipv6_literal_is_refused_by_the_names_only_rule():
+    reached = threading.Event()
+    with listening() as site, gateway(lambda record: reached.set() if record.get("outcome") == px.HELD else None) as (proxy, records):
+        client, answer = socks5_connect(proxy, 3, V4_NAME, site.getsockname()[1])
+        with contextlib.closing(client):
+            assert answer[1] == 0, "the CONNECT to a name with an A record is served"
+            peer, _ = site.accept()
+            peer.close()
+        literal, refused = socks5_connect(proxy, 4, "::1", 9)
+        with contextlib.closing(literal):
+            assert refused[1] == 2, "the road takes names only: the literal is refused (reply 2) before the class is asked"
+        held, _ = socks5_connect(proxy, 3, V6_NAME, 9, wait_for_reply=False)
+        assert reached.wait(DEAD_MAN), "the proxy never held the CONNECT to the IPv6 name"
+    with contextlib.closing(held):
+        try:
+            data = held.recv(16)
+        except OSError:
+            data = b""
+    assert data == b"", "a held CONNECT is never answered"
+    connects = sorted((r["outcome"], r["target"]) for r in records if r["command"] == "CONNECT")
+    assert connects == sorted([(px.OK, V4_NAME), (px.LITERAL_REFUSED, "::1"), (px.HELD, V6_NAME)])
+
+
+def test_the_cell_of_the_gateway_with_several_addresses_goes_through_a_road_given_by_name_with_the_options_of_its_catalogue_entry():
+    assert several.ADDRESSES == len(lab.GATEWAY_ADDRESSES) == 10 and pc.CLASSES[several.KLASS].module == "_proxy_class_several_addresses" and not pc.CLASSES[several.KLASS].pending
+    found = several.cells()
+    assert [c.id for c in found] == [several.CELL_ID] and found[0].workload == "dual-only"
+    road = found[0].road
+    assert (road.kind, road.policy, road.udp, road.names_only, road.by_name, road.klass, road.where) == ("socks5", "v4", "none", True, True, several.KLASS, m.WHERE_PX)
+    assert road.name == "socks5-none-v4-names-only-by-name-" + several.KLASS and found[0].ref_outcome == m.Reference("clipx", "dual-only", road=road)
+    assert pc.proxy_class(several.KLASS) is several.PROXY

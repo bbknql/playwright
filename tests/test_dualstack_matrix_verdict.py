@@ -3137,6 +3137,7 @@ CLASS_CELLS_OF_AN_EXIT_WITH_ONE_FAMILY_AND_NO_UDP_RELAY = [
     "connect-5s-doh", "connect-5s-page-name",      # HTTP, v4
     "no-v6-exit-http", "no-v6-exit-http-v6-destinations",      # HTTP, v4 (the SOCKS5 ones have udp both: no reference of the UDP)
     "exit-rotates-http", "exit-rotates-https", "exit-rotates-socks5", "exit-changes-in-session-http", "exit-changes-in-session-socks5",      # HTTP, HTTPS and SOCKS5 with udp none, v4
+    "gateway-several-addresses",      # SOCKS5 by name, udp none, v4
 ]
 
 
@@ -3578,8 +3579,8 @@ def test_a_request_of_the_preconnect_that_never_reaches_the_record_is_a_blocked_
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the proxy that takes names only
 
 NAMES_ONLY_CELLS = ("socks5-names-only", "http-names-only", "names-only-literal")
-#: The classes of proxies (``tests/_proxy_class_*.py``) whose road takes names only besides its class: the cells ``socks5-reply4-late-by-name-names-only`` and ``connect-5s-page-name``, in a group of their own.
-NAMES_ONLY_CLASS_IDS = ("socks-reply-4-after-three-seconds-to-connect-by-name", "accepts-connect-after-about-five-seconds")
+#: The classes of proxies (``tests/_proxy_class_*.py``) whose road takes names only besides its class: the cells ``socks5-reply4-late-by-name-names-only``, ``connect-5s-page-name`` and ``gateway-several-addresses``, in a group of their own.
+NAMES_ONLY_CLASS_IDS = ("socks-reply-4-after-three-seconds-to-connect-by-name", "accepts-connect-after-about-five-seconds", "gateway-name-has-several-addresses")
 #: The cells of the exit with no IPv6 that visit the IPv6 literal and the name that has only IPv6 (``_proxy_class_no_v6_exit``): what each declares unreachable, because retail through the same double does not load them.
 NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS = {"no-v6-exit-socks5-v6-destinations": ("lit6", "v6only"), "no-v6-exit-http-v6-destinations": ("lit6", "v6only")}
 NAMES_ONLY_DUAL_CELLS = NAMES_ONLY_CELLS[:2]      # the ones that load the dual name alone
@@ -3771,3 +3772,37 @@ def test_the_ip_literal_a_road_that_takes_names_only_cannot_reach_is_declared_by
 def test_no_entry_of_the_file_of_known_differences_names_the_cells_of_the_proxy_that_takes_names_only():
     """The outcome of these cells is the whole of what they say: a difference of ours there is red, never declared."""
     assert not [e for e in m.read_known()["differences"] if e["cell"] in NAMES_ONLY_CELLS]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- a road given by the name of the gateway
+
+def test_a_road_given_by_name_names_the_gateway_to_ours_and_to_retail_and_its_proxy_listens_at_every_address_of_the_name_while_a_road_without_the_option_is_unchanged():
+    import _proxy_class_several_addresses as several
+
+    named = several.road()
+    plain = m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_NONE, names_only=True, klass=several.KLASS)
+    assert named.by_name and not plain.by_name and named.name == plain.name.replace(several.KLASS, "by-name-" + several.KLASS) and plain.name == "socks5-none-v4-names-only-" + several.KLASS
+    assert m.NAMES_ONLY_SOCKS5_ROAD.name == "socks5-none-v4-names-only" and not m.NAMES_ONLY_SOCKS5_ROAD.by_name, "a road without the option keeps its name"
+    ports = m.Ports(SITE_PORT, HINT_PORT, STUN_PORT, ECHO_PORT, {named.name: (lab.GATEWAY_ADDRESSES[0], 4242), m.NAMES_ONLY_SOCKS5_ROAD.name: (FAKE_HOST, 4243)}, PLAIN_PORT, PLAIN_PAGE_PORT)
+    assert m._road_json(named, ports) == {"kind": "socks5", "host": services.GATEWAY_HOST, "port": 4242}, "the browser is given the name and never the address the proxy announced"
+    assert m._road_json(m.NAMES_ONLY_SOCKS5_ROAD, ports) == {"kind": "socks5", "host": FAKE_HOST, "port": 4243}, "a road without the option is given by the address it listens at"
+    cell = next(c for c in m.cells_catalogue() if c.road == named)
+    full = m.Ports(SITE_PORT, HINT_PORT, STUN_PORT, ECHO_PORT, {r.name: (FAKE_HOST, 41000 + n) for n, r in enumerate(m.all_roads())}, PLAIN_PORT, PLAIN_PAGE_PORT)
+    ours, retail = m.build_case(cell, full, "ca.pem", "geoip.mmdb")["road"], m.build_reference_case(cell.ref_outcome, full, "lab-trust.pem")["road"]
+    assert ours["host"] == retail["host"] == services.GATEWAY_HOST and ours["port"] == retail["port"] == full.proxies[named.name][1] and ours["kind"] == retail["kind"] == "socks5"
+    assert cells.ours_proxy(ours)["server"] == "socks5://%s:%d" % (services.GATEWAY_HOST, ours["port"])
+    prefs = cells.retail_road_prefs(retail)
+    assert prefs["network.proxy.socks"] == services.GATEWAY_HOST and prefs["network.proxy.socks_port"] == ours["port"] and prefs["network.proxy.socks_remote_dns"] is True
+    configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT)}
+    config = configs[named.name]
+    assert config["host"] == lab.GATEWAY_ADDRESSES[0] and config["also_listen"] == list(lab.GATEWAY_ADDRESSES[1:]) and config["port"] == 0
+    parsed = proxies.ProxyConfig.from_dict(config)
+    assert (parsed.host,) + parsed.also_listen == lab.GATEWAY_ADDRESSES and parsed.names_only and parsed.klass == several.KLASS and parsed.policy == proxies.V4
+    assert [name for name, item in configs.items() if "also_listen" in item] == [named.name], "no other road listens at more than one address"
+    assert all(item["host"] == FAKE_HOST for name, item in configs.items() if name != named.name), "the other roads listen at the host they are given"
+
+
+def test_a_road_given_by_name_lives_in_the_namespace_of_the_proxies_where_the_addresses_of_its_name_are_held():
+    with pytest.raises(ValueError, match="namespace of the proxies"):
+        m.road(proxies.SOCKS5, proxies.V4, where=m.WHERE_CTX, by_name=True)
+    assert m.road(proxies.SOCKS5, proxies.V4, by_name=True).by_name and not m.road(proxies.SOCKS5, proxies.V4).by_name
