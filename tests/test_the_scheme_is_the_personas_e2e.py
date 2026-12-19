@@ -4,8 +4,10 @@ The core declares the theme (`ui.systemUsesDarkTheme` and the
 `prefers-color-scheme` content override, both from `profile.dark_theme`). A page
 must read exactly that: a light persona on a dark PC reads light, a dark persona
 on a light PC reads dark. A value that follows the host is a value the persona
-did not declare. Every seed is light until the share of dark desktops is measured
-(invisible_core #419), so the dark persona is a pin.
+did not declare, and one that is the same for every seed is a value that links
+them. Today every seed is light: the theme is a constant until the share of dark
+desktops is measured (invisible_core #419), work that is still open, so the dark
+persona is a pin.
 
 Two browsers over two tests, one per persona, so that whichever theme this host
 has, one of the two disagrees with it and fails if the page follows the host.
