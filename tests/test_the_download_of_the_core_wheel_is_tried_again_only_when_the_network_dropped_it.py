@@ -84,6 +84,8 @@ def _run(tmp_path, answers, **env_changes):
     bindir.mkdir(parents=True)
     with open(bindir / "gh", "w", encoding="utf-8", newline="\n") as f:
         f.write(_GH)
+    # Executable, or the bash of a Linux runner skips it on PATH and runs the real gh (14 cases red on Linux in run 50547913050, the real gh answering 401).
+    os.chmod(bindir / "gh", 0o755)
     with open(fake / "sleep.sh", "w", encoding="utf-8", newline="\n") as f:
         f.write(_SLEEP)
     for i, (rc, text) in enumerate(answers, start=1):
