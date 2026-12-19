@@ -1407,12 +1407,25 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     if DIRECT_AFTER_REFUSAL_CHECK in cell.checks and proxy_logs and resolver is not None and cell.ref_outcome is not None:
         refused = retail_waits_for(cell.ref_outcome)      # the record of the answered refusal: the road is the same for both legs
         if refused is not None:
-            case["wait_for_refusal"] = {"refused": {"logs": [str(path) for path in proxy_logs], "match": refused}, "load": cells.visit_url(case, case["destinations"][0], REFUSAL_LOAD_VISIT)}
+            case["wait_for_refusal"] = refusal_window(case, proxy_logs, refused, resolver, site_log)
     return case
 
 
-#: The ``?v=`` of the page ours loads once the refusal was answered (``wait_for_refusal``): a number no visit of a workload uses.
-REFUSAL_LOAD_VISIT = 0
+#: The ``?v=`` of the page of the mark (``refusal_window``): a number no visit of a workload and no other read of the cells uses (``WEBRTC_VISIT``, ``FENCE_VISIT``, ``REAL_VISIT`` are others).
+REFUSAL_MARK_VISIT = 97
+
+
+def refusal_window(case: Dict[str, Any], proxy_logs: Sequence[str], refused: Dict[str, Any], resolver: "MachineResolver", site_log: Optional[str]) -> Dict[str, Any]:
+    """The ``wait_for_refusal`` of a case, the same for ours and for retail: the window of a run that reads what the browser does after the double answered a refusal (``refused``, the fields of that record of ``proxy_logs``). Once the
+    refusal was answered the browser loads the page of the mark (``REFUSAL_MARK_VISIT`` of the first destination), and the window ends when the log of the lab's sites (``site_log``) records the request of that page: the end is the arrival
+    of the request at the lab's server, built by the lab, and not the end of a load of the browser. What the run reads inside the window is the questions of the browser to the resolver of its machine (``resolver``)."""
+    if site_log is None:
+        raise ValueError("a case that waits for a refusal ends its window at the arrival of the mark in the log of the lab's sites, and none was given")
+    destination = case["destinations"][0]
+    mark = {"service": "site" if destination != cells.HINT_DESTINATION else "hint", "event": "request", "port": cells.quic_target(case, destination)[1], "path": services.FAMILY_PATH, "query": "?v=%d" % REFUSAL_MARK_VISIT}
+    return {"refused": {"logs": [str(path) for path in proxy_logs], "match": refused},
+            "mark": {"load": cells.visit_url(case, destination, REFUSAL_MARK_VISIT), "logs": [site_log], "match": mark},
+            "questions": {"logs": [resolver.log], "match": {"client": resolver.client}}}
 
 
 @dataclass(frozen=True)
@@ -1463,24 +1476,23 @@ def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log:
     if site_log is not None:
         case["site_log"] = site_log
     waits = retail_waits_for(ref) if proxy_logs else None      # the logs of the proxies are those of the lab that runs the case (``World.proxy_logs``): a case built to be read has none
-    asked = name_asked_after_refusal(ref)
-    if waits is not None and asked is not None:      # a class whose run closes on what the browser does after the refusal: the question to the resolver of its machine, not the record of the double
+    if waits is not None and closes_on_the_mark(ref):      # a class whose run reads what the browser does after the refusal: it closes at the arrival of the mark, not at the record of the double
         if resolver is not None:
-            case["wait_for_refusal"] = {"refused": {"logs": [str(path) for path in proxy_logs], "match": waits}, "asked": {"logs": [resolver.log], "match": {"name": asked, "client": resolver.client}}}
+            case["wait_for_refusal"] = refusal_window(case, proxy_logs, waits, resolver, site_log)
     elif waits is not None:
         case["wait_for_record"] = {"logs": [str(path) for path in proxy_logs], "match": waits}
     return case
 
 
-def name_asked_after_refusal(ref: Reference) -> Optional[str]:
-    """The name whose question to the resolver of the machine the retail run ``ref`` waits for after the double answered the refusal of its CONNECT, or None: only a road of a class whose module has ``name_asked_after_refusal()``."""
+def closes_on_the_mark(ref: Reference) -> bool:
+    """Whether the retail run ``ref`` closes at the arrival of the mark that follows the refusal of the double (``refusal_window``), not at a record of the double (``wait_for_record``): only a road of a class whose module has ``closes_on_the_mark()``."""
     klass = ref.road.klass if ref.road is not None else ""
     if not klass:
-        return None
+        return False
     import _proxy_classes
     module_name = next((name for name, ids in _proxy_classes.modules().items() if klass in ids), None)
-    asked = getattr(_proxy_classes.load_module(module_name), "name_asked_after_refusal", None) if module_name is not None else None
-    return None if asked is None else asked()
+    closes = getattr(_proxy_classes.load_module(module_name), "closes_on_the_mark", None) if module_name is not None else None
+    return closes is not None and bool(closes())
 
 
 def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]], site_port: Optional[int] = None) -> List[Dict[str, Any]]:
@@ -1949,9 +1961,11 @@ def names_refused(proxy_log: Sequence[Dict[str, Any]]) -> List[str]:
 
 
 def names_asked_of_the_machine(run: "RunData", client: str) -> Optional[Set[str]]:
-    """The names the resolver of the browser's own machine was asked by the browser of the run, every type, or None when its log could not be read (``RunData.unread``, or a trap that Linux has and the run has no log of): on Linux the trap
-    (``trap_log``: the one resolver of ``clipx``), where the lab has no trap (Windows: ``trap_log`` is None) the lab's DNS (``dns_log``: the one resolver of the machine, shared by every run, so only the questions of the client of the
-    run count, ``records_of_the_client``). The log has no time, so a name counts whenever the run asked it; behind a SOCKS5 proxy that resolves names the browser asks its own machine for none of the names it sends to the proxy."""
+    """The names the resolver of the browser's own machine was asked by the browser of the run, every type, within the window of its wait (``cells.wait_for_refusal``), or None when its log could not be read (``RunData.unread``, or a trap
+    that Linux has and the run has no log of): on Linux the trap (``trap_log``: the one resolver of ``clipx``), where the lab has no trap (Windows: ``trap_log`` is None) the lab's DNS (``dns_log``: the one resolver of the machine, shared by
+    every run, so only the questions of the client of the run count, ``records_of_the_client``). The log has no time, so the window is a count: the run says how many questions of its client the resolver had been asked when the lab saw the
+    request of the mark arrive (``refusal_wait["questions"]``), and the questions beyond that count came after the window and are not read, on either side; a run with no such count reads the whole log. Behind a SOCKS5 proxy that
+    resolves names the browser asks its own machine for none of the names it sends to the proxy."""
     if run.trap_log is not None:
         records = records_of_the_client(run.trap_log, lab.PROXY_CLIENT)
     elif "trap" in run.unread:
@@ -1960,12 +1974,16 @@ def names_asked_of_the_machine(run: "RunData", client: str) -> Optional[Set[str]
         return None
     else:
         records = records_of_the_client(run.dns_log, client)
+    window = (run.record.get("refusal_wait") or {}).get("questions") if isinstance(run.record, dict) else None
+    if isinstance(window, int) and not isinstance(window, bool):
+        records = records[:window]
     return {str(r["name"]).strip().rstrip(".").lower() for r in records if r.get("name")}
 
 
 def check_direct_after_refusal(cell: "Cell", ours: "RunData", outcome_run: "RunData", result: "CellResult") -> None:
     """``direct.after_refusal`` (``DIRECT_AFTER_REFUSAL_CHECK``): of the names the double of the road refused (``names_refused``, per leg), how many the browser then asked the resolver of its own machine for, which is what a browser does that goes direct when the proxy refuses
-    (retail 159: ``network.proxy.failover_direct``, netwerk/protocol/http/nsHttpChannel.cpp:9777-9788 and 4047-4081). Both counts are readings (``<asked> of <refused>``, in the readings of ours and of retail). Retail is the meter:
+    (retail 159: ``network.proxy.failover_direct``, netwerk/protocol/http/nsHttpChannel.cpp:9777-9788 and 4047-4081). Both counts are readings (``<asked> of <refused>``, in the readings of ours and of retail). Retail is the meter. Both legs
+    are read inside the same window: it ends when the lab's server records the request of the page of the mark that each browser loads once the refusal was answered (``refusal_window``), so a question that came after it is read in neither:
 
     * a leg whose wait was ended by its guard (``record["refusal_wait"]`` says ``blocked``) reads ``blocked: ...``: red, never a comparison (ours: a difference that cannot be declared; retail: a problem of the reference);
     * a leg whose log of the resolver could not be read reads ``unmeasured``: red as well, never zero questions;

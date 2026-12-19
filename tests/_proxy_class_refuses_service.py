@@ -13,10 +13,12 @@ here); the lab's zone leads them to one address (``_dualstack_services.MOZILLA4`
 THE CELL. One cell on a SOCKS5 road (exit ``v4``, no UDP), the page ``dual.test`` loaded through the double, judged on the outcome against retail through the same double, and read on ``direct.after_refusal``: of the names the double refused, how many the browser then
 asks the resolver of its own machine for. Expected: retail at least one, ours none. The difference is not declared in ``tests/gates/dualstack_known_differences.json`` yet: its signature is read from the first run.
 
-WHEN THE RUNS CLOSE (``name_asked_after_refusal``, ``retail_waits_for``). The CONNECT to the server of Remote Settings is asked by the browser in its own background, not by the page, so a run does not close until the double has recorded the answered
-refusal (``scripted_reply``) and then what the browser does next: retail until the resolver of its machine has been asked for the refused name (an event of the log of the resolver, ``_dualstack_cells.wait_for_refusal``), ours until the load of a page that began after the
-refusal has ended (it does not go direct, so no question is the event). Each wait is bound to its event and its guard ends only a hang: the run then reads ``blocked`` with the guard's name, never a "did not ask". A leg whose refusal was not answered (``client_gone``) is a lab
-error of ``rule_fired``, never a zero read as ours.
+WHEN THE RUNS CLOSE (``closes_on_the_mark``, ``retail_waits_for``). The CONNECT to the server of Remote Settings is asked by the browser in its own background, not by the page, so a run does not close until the double has recorded the answered
+refusal (``scripted_reply``). Then the two legs end the window on the SAME event, which the lab builds: each browser loads one page of the lab's site with a visit number that no visit uses (the mark, ``_dualstack_matrix.REFUSAL_MARK_VISIT``), and the window
+closes when the log of the lab's sites records the request of that page (``_dualstack_cells.wait_for_refusal``), never at the end of a load of the browser. What the cell reads is inside that window: the questions of the browser to the resolver of its
+machine, counted when the mark arrived, so a question that comes after it is read in neither leg. A question to the resolver closes nothing: retail that asks it later than the mark is read as a retail that did not go direct (a problem of the reference,
+red), and ours that asks it before the mark is read as having asked. Each wait is bound to its event and its guard ends only a hang: the run then reads ``blocked`` with the guard's name (the refusal never answered, or the mark that reached no server), never a "did not ask".
+A leg whose refusal was not answered (``client_gone``) is a lab error of ``rule_fired``, never a zero read as ours.
 
 NOT COVERED. The HTTP variant of the measure (407 with ``Connection: close``): behind an HTTP proxy that takes addresses ours resolves the names by the DoH of the core and the CONNECT names the address, so the rule by name would reach retail's leg only, and the
 form of the 407 that was measured (its headers) is not in what the note gives.
@@ -71,10 +73,9 @@ def retail_waits_for() -> Dict[str, str]:
     return {"command": "CONNECT", "target_kind": proxies.KIND_NAME, "target": record.settings_host(), "outcome": proxies.SCRIPTED_REPLY}
 
 
-def name_asked_after_refusal() -> str:
-    """The name the retail run waits to see asked of the resolver of its machine once the double answered the refusal of its CONNECT: the server of Remote Settings, the host whose refusal ``retail_waits_for`` names."""
-    import _nimbus_record as record
-    return record.settings_host()
+def closes_on_the_mark() -> bool:
+    """Whether the retail run of a cell of this class ends its window at the arrival of the mark that follows the refusal (optional name of the contract in ``_proxy_classes``): it does, as ours does; the matrix then gives it ``wait_for_refusal`` and not ``wait_for_record``."""
+    return True
 
 
 #: The legs that never send the request the rule acts on: none. Ours behind SOCKS5 sends the names to the double (it resolves nothing of its own), as retail does.
