@@ -78,24 +78,6 @@
       "until_engine": 74
     },
     {
-      "cell": "direct-cli46u",
-      "signature": "webrtc.host -host/tcp/-/mdns -host/udp/-/mdns",
-      "why": "An open defect of ours. On an exit that has IPv6 and carries no UDP, ours has no IPv6 host candidate: its address is the one a STUN binding observed on the exit, no binding is answered there, and dom/media/webrtc/transport/StealthExitReflex.cpp:102-110 gathers on IPv4 alone. Retail reads the address from its own interface and needs no packet, so it has the IPv4 and the IPv6 host candidates. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
-      "closes": "76: the IPv6 address of the exit is observed without UDP too (STUN over TCP)"
-    },
-    {
-      "cell": "e1e-permission-no-udp",
-      "signature": "webrtc.host -host/tcp/6/public -host/udp/6/public -rel:ports_consecutive=False +rel:ports_consecutive=None",
-      "why": "An open defect of ours. On an exit that has IPv6 and carries no UDP, ours has no IPv6 host candidate: its address is the one a STUN binding observed on the exit, and this road observes nothing: a SOCKS5 proxy that carries no UDP is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Retail reads the address from its own interface and needs no packet, so it has the IPv4 and the IPv6 host candidates. With one family there are no two ports to compare either. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
-      "closes": "76: the IPv6 address of the exit is observed without UDP too (STUN over TCP)"
-    },
-    {
-      "cell": "e1e-permission-no-udp",
-      "signature": "webrtc.relation.host +host6=none -host6=public",
-      "why": "An open defect of ours. On an exit that has IPv6 and carries no UDP, ours has no IPv6 host candidate: its address is the one a STUN binding observed on the exit, and this road observes nothing: a SOCKS5 proxy that carries no UDP is a blocked road (netwerk/socket/StealthPcUdpProxy.cpp:87-96), a blocked road has no exit key (dom/media/webrtc/transport/StealthExitReflex.cpp:145-149), and with no exit key ReflexOfTheExit gives no IPv6 host address (StealthExitReflex.cpp:98-100). Retail reads the address from its own interface and needs no packet, so it has the IPv4 and the IPv6 host candidates. Measured by this cell of tests/_dualstack_matrix.py against the retail of the lab in the same run (tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).",
-      "closes": "76: the IPv6 address of the exit is observed without UDP too (STUN over TCP)"
-    },
-    {
       "cell": "e4-v6off",
       "signature": "h3.h3hint ours=h3/6 retail=h3/4",
       "why": "With IPv6 declared off and Happy Eyeballs on, the HTTPS record of the hint site (alpn h3, ipv6hint) still sends QUIC over IPv6; retail on an IPv4-only network with the same pref reads everything over IPv4.",

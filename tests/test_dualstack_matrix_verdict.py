@@ -2674,32 +2674,32 @@ def test_the_signatures_of_the_known_file_are_the_ones_the_checks_write_and_the_
 
 def test_the_declared_differences_of_e1_are_the_ones_the_columns_write_and_say_the_fact():
     """The engine 73 builds the IPv6 host candidate from the declared prefix and a random identifier (run 48654348789, e1-permission: ``host6=other`` against the public address of retail). The engine 74 gives it the address
-    a STUN binding observed, so on an exit with IPv6 and no UDP it has none (run 49106034642, part 6: e1e-permission-no-udp and direct-cli46u), an open defect; the consecutive ports of e1-permission are those of Windows."""
+    a STUN binding observed; the engine 77 observes it over TCP too, so on an exit with IPv6 and no UDP (e1e-permission-no-udp, direct-cli46u) ours has the IPv4 and the IPv6 host candidates as retail does and nothing is declared there;
+    the consecutive ports of e1-permission are those of Windows."""
     entries = {}
     for e in m.read_known()["differences"]:
         if e["cell"] in ("e1-permission", "e1e-permission-no-udp", "direct-cli46u"):
             entries.setdefault(e["cell"], {})[e["signature"]] = e
+    assert sorted(entries) == ["e1-permission"], "the two cells of the exit with no UDP declare nothing: ours reads what retail reads"
     retail = webrtc([candidate("host", 4, "cli46.lan4"), candidate("host", 6, "cli46.lan6"), candidate("srflx", 4, "rt46.wan4")], [{"family": 4, "protocol": "udp", "matches_host": False}], consecutive=False)
     with_udp = webrtc([candidate("host", 4, "private"), candidate("host", 6, "other"), candidate("srflx", 4, "rt46.wan4"), candidate("srflx", 6, "cli46.lan6"), candidate("srflx", 6, "cli46.lan6")],
                       [{"family": 4, "protocol": "udp", "matches_host": False}] + [{"family": 6, "protocol": "udp", "matches_host": False}] * 2, consecutive=True)
     no_udp_retail = webrtc([candidate("host", 4, "cli46u.lan4"), candidate("host", 6, "cli46u.lan6")], consecutive=False)
-    no_udp = webrtc([candidate("host", 4, "private")], consecutive=None)
+    no_udp = webrtc([candidate("host", 4, "cli46u.lan4"), candidate("host", 6, "cli46u.lan6")], consecutive=False)
     for c in (retail, with_udp, no_udp_retail, no_udp):      # each host has a TCP candidate beside the UDP one
         c["candidates"] += [{**h, "protocol": "tcp", "port": 9} for h in c["candidates"] if h["type"] == "host"]
-    one, two = (webrtc([{**candidate("host", None, "mdns"), "protocol": kind} for kind in ("udp", "tcp")] * n) for n in (1, 2))
-    for cell_id, ours, reference in (("e1-permission", with_udp, retail), ("e1e-permission-no-udp", no_udp, no_udp_retail), ("direct-cli46u", one, two)):
+    two = webrtc([{**candidate("host", None, "mdns"), "protocol": kind} for kind in ("udp", "tcp")] * 2)
+    for cell_id, ours, reference in (("e1-permission", with_udp, retail), ("e1e-permission-no-udp", no_udp, no_udp_retail), ("direct-cli46u", two, two)):
         got, ref = m.readings(record(rtc=ours), dests=[]), m.readings(record(rtc=reference), dests=[])
         written = [d.signature for d in m.compare(got, ref, ref)[0]]
-        assert sorted(entries[cell_id]) == sorted(written), "%s: the file declares what the columns write for the measured shape: %s" % (cell_id, written)
-        for entry in entries[cell_id].values():
-            if cell_id != "e1-permission":
-                assert entry["closes"] == "76: the IPv6 address of the exit is observed without UDP too (STUN over TCP)" and entry["why"].startswith("An open defect of ours.") and "until_engine" not in entry
-            elif "ports_consecutive" in entry["signature"]:
-                assert entry["os"] == "linux" and "until_engine" not in entry and "direct-cli46" in entry["why"] and "not yet found" not in entry["why"]
-            else:
-                assert entry["closes"] == "74: E1" and entry["until_engine"] == 74 and entry["why"].strip()
+        assert sorted(entries.get(cell_id, {})) == sorted(written), "%s: the file declares what the columns write for the measured shape: %s" % (cell_id, written)
+    for entry in entries["e1-permission"].values():
+        if "ports_consecutive" in entry["signature"]:
+            assert entry["os"] == "linux" and "until_engine" not in entry and "direct-cli46" in entry["why"] and "not yet found" not in entry["why"]
+        else:
+            assert entry["closes"] == "74: E1" and entry["until_engine"] == 74 and entry["why"].strip()
     assert entries["e1-permission"]["webrtc.relation.host +host6=other -host6=public"]["why"].count("random identifier") == 1
-    assert "webrtc.relation +host6=none -host6=public" not in entries["e1e-permission-no-udp"] and not any(sig.startswith("webrtc.relation +") for e in entries.values() for sig in e), "no entry is of the old column"
+    assert not any(sig.startswith("webrtc.relation +") for e in entries.values() for sig in e), "no entry is of the old column"
 
 
 def test_the_host_ports_are_compared_on_both_systems_and_only_linux_declares_that_retail_has_them_apart():
