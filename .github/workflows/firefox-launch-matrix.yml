@@ -189,9 +189,10 @@ jobs:
           from invisible_playwright.async_api import InvisiblePlaywright
 
           # The lowest build the core declares: the engine takes its threshold (`kStealthLowestHostBuild`) from the lowest build of these data.
-          data = importlib.resources.files("invisible_core") / "_fpforge" / "data" / "windows_version.json"
+          # The table of the generator (core #437): each row is a declared version "10.0.<build>.<ubr>" with its weight.
+          data = importlib.resources.files("invisible_core") / "_fpforge" / "data" / "windows_versions.json"
           rows = json.loads(data.read_text(encoding="utf-8"))["rows"]
-          floor = min(int(r["build"]) for r in rows)
+          floor = min(int(r["value"].split(".")[2]) for r in rows)
           host = int(os.environ["HOST_BUILD"])
 
 
