@@ -27,8 +27,8 @@ STATE. The count of the IPv4 literals asked at port 443 (``_literals``) is what 
 THE CELL (``cells``): the dual-name page loaded through the double on the HTTP road with an exit that has IPv4 only (the policy ``v4``: ``exit_families_seen_by_the_core`` of the entry is v4 in 3 of 3 sessions and v6 in none).
 The outcome is judged against retail through THE SAME double.
 
-WHAT THE CELL SAID (measured, the same double on both cores). Core c569679: red, ``load.dual ours=error retail=ok`` (branch run 50527066501, Linux pair 2 part 4 and Windows part 3). Core df4818cf: green on Linux and on
-Windows, the outcome of retail (dispatch run 50525539956, e2e ``only=dualstack`` with ``core_ref`` df4818cf, part 3 of each system: ``same``). The cell is the test that is red on the old core and green on the new one.
+WHAT THE CELL SAID (measured, the same double on both cores). Core c569679: red, ``load.dual ours=error retail=ok`` (branch run 50527066501, cell http-525-late on Linux and on Windows). Core df4818cf: green on Linux and on
+Windows, the outcome of retail (dispatch run 50525539956, e2e ``only=dualstack`` with ``core_ref`` df4818cf, cell http-525-late on each system: ``same``). The cell is the test that is red on the old core and green on the new one.
 """
 from __future__ import annotations
 
