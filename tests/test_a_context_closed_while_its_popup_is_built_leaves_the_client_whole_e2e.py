@@ -20,6 +20,12 @@ What is measured, in-process (`InvisiblePlaywright`) and served (`launch_server`
 Cases: `race` (no hold, 40 rounds: the natural race of the dispose against the popup's build), `opener-held` and `context-held` (3 rounds
 each: the build is parked until the dispose, then goes on). Every wait is bounded and on an event; none is a verdict.
 
+In the held cases the context is closed only AFTER the hook says the popup's adoption thread is parked (`parked`, set in the hook of
+`_main_frame_unless_gone` just before it waits for the dispose): the adoption thread and the driver are two threads, and a close that
+wins the order makes the product leave in silence before the hold (it is right to: a popup whose context is gone is dropped), which the
+check of the holds would then call red. The wait for `parked` is a guard of the test (15 s, and the red says what the hooks saw), not an
+outcome; the check that every round was held stays as it was.
+
 Red on the server that builds the popup after the dispose: the held cases send the popup's `__create__` under the disposed context, or a
 Page initializer naming the disposed opener, and the oracle records it (the Python client raises on both).
 """
@@ -92,6 +98,7 @@ class _Round:
         self.context_guid = None
         self.target_id = None
         self.building = threading.Event()       # the popup's adoption started its build
+        self.parked = threading.Event()         # the popup's adoption thread is inside the hold of its main frame, about to wait (held cases)
         self.opener_gone = threading.Event()    # the opener PageDispatcher was disposed
         self.context_gone = threading.Event()   # the BrowserContextDispatcher was disposed
         self.finished = threading.Event()       # the popup's adoption thread ended
@@ -195,6 +202,7 @@ class _Rig:
                 mine = rig.rounds.get(threading.current_thread().name)
             event_name = HOLD[rig.case]
             if mine is not None and event_name is not None:
+                mine.parked.set()
                 if not getattr(mine, event_name).wait(WAIT_S):
                     rig.finding(mine.label, "[hook] the popup's build was held for %.0f s and the %s event never came" % (WAIT_S, event_name))
                 else:
@@ -242,6 +250,11 @@ def _rounds(rig, case, site, new_context):
             page.click("#late")
             if not this.building.wait(WAIT_S):
                 rig.finding(label, "the popup's adoption never started")
+            elif HOLD[case] is not None and not this.parked.wait(WAIT_S):
+                # The close of a held case waits for the thread to be parked: it is what makes every round held, whatever the order of the threads.
+                rig.finding(label, "[hook] the popup's adoption started but its build never reached the hold of its main frame within %.0f s "
+                            "(adoption thread ended: %s, opener disposed: %s, context disposed: %s)"
+                            % (WAIT_S, this.finished.is_set(), this.opener_gone.is_set(), this.context_gone.is_set()))
             context.close()
         except Exception as exc:
             rig.finding(label, "[driver] the round stopped with %r" % (exc,))

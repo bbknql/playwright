@@ -63,7 +63,7 @@ def test_the_part_that_has_remote_cli46_runs_its_reference_once_next_to_the_one_
             found += 1
             assert plan.references.count(first()) == 1
             assert matrix.run_name("retail-" + first().id) in dict(plan.named_runs), "the part counts the run, with the seconds the code gives a run with no measure"
-            assert matrix.run_name("retail-" + first().id) not in matrix.run_seconds(), "no number was invented for it: the longest measured run stands in"
+            assert matrix.run_name("retail-" + first().id) in matrix.run_seconds(), "the job of the seconds measured it (run 50518071631): the part counts its measure, not the longest"
             others = sum(matrix.run_seconds().get(name, matrix.longest_measured_run()) for name, _ in plan.named_runs)
             assert plan.seconds == others
     assert found == 1

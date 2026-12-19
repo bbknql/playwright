@@ -9,7 +9,8 @@ The counterpart of :class:`_doh_servers.DohGateway` for the ``http`` scheme:
   NAME is resolved with the zone of the FakeDoh (``doh.address_of``, the one table of names of the lab, never another
   resolver), like the GET below: a name that maps to a loopback address is relayed to it (the request is recorded with the
   name as it was received), a name the zone does not know answers ``502`` (what a real proxy answers when it cannot
-  resolve), any other CONNECT is refused (``403``) and recorded;
+  resolve), any other CONNECT is refused (``403``) and recorded; the question of the exit (a CONNECT to an echo of the core, on 443 or 80) is carried to the echo of
+  the lab (``_lab_echo``) from the source address of the proxy when a test declared its exit (``_socks_servers.declare_exit``), and refused as any other when it did not;
 * a plain ``GET http://host:port/path`` (the form of a proxy that resolves the name itself: the NAME travels to the
   proxy) is forwarded for real to a loopback address. The proxy "resolves" the name with the zone of the FakeDoh
   and never asks any other resolver; a name that is not in the zone answers ``502``. The browser of
@@ -34,7 +35,9 @@ from urllib.parse import urlsplit
 
 from _doh_servers import (DOH_TARGETS, QTYPE_A, FakeDoh, declared_forms_problems, expected_form, is_loopback, lab_event,
                           relay, zone_name_problems)
+from _lab_echo import NoRoute, connect, route
 from _servers import LISTEN_QUEUE
+from _socks_servers import echo_source_of
 
 _REASONS = {200: "Connection Established", 403: "Forbidden", 405: "Method Not Allowed",
             407: "Proxy Authentication Required", 502: "Bad Gateway"}
@@ -198,19 +201,26 @@ class HttpProxy:
             self._answer(conn, 200)
             self.doh.serve(conn, self.name)
             return
+        source = echo_source_of(self.server)
+        try:
+            echo = route(source, host, port) if source is not None else None   # the question of the exit, when this proxy declared its exit
+        except NoRoute:
+            self._record("CONNECT", host, port, authorization, 502)             # no route: an echo of IPv6 and the exit has no IPv6
+            self._answer(conn, 502)
+            return
         target = host
-        if not is_loopback(host) and not _is_address(host):    # a name: resolved with the zone of the FakeDoh and nothing else
+        if echo is None and not is_loopback(host) and not _is_address(host):    # a name: resolved with the zone of the FakeDoh and nothing else
             target = self.doh.address_of(host)
             if target is None:
                 self._record("CONNECT", host, port, authorization, 502)
                 self._answer(conn, 502)
                 return
-        if not is_loopback(target):
+        if echo is None and not is_loopback(target):
             self._record("CONNECT", host, port, authorization, 403)
             self._answer(conn, 403)
             return
         try:
-            upstream = socket.create_connection((target, port), timeout=30)
+            upstream = connect(source, echo) if echo is not None else socket.create_connection((target, port), timeout=30)
         except OSError:
             self._record("CONNECT", host, port, authorization, 502)
             self._answer(conn, 502)

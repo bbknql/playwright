@@ -1,0 +1,1685 @@
+"""The registry of the classes of proxies (``_proxy_classes``) and the points of ``Proxy`` that a class overrides (``_dualstack_proxies``).
+
+* Every class of the catalogue is in the registry and nothing else is; each has a module with its double and its cells, or a reason why it has none, or cells of the matrix that already measure it (and those exist).
+  A class that is none of these is red: somebody has to decide it. A module that is registered and missing is red, and so is every test that reads the catalogue of cells (``cells_catalogue``), by design.
+* Every class says whether it is on the path of the release (``ClassEntry.path``): the classes on the path are exactly ``PATH_IDS``, none of them is pending or has a reason, and a pending class has its ``due`` and its note.
+* ``covered_by`` names only cells that exist and have a ``ref_outcome`` through their own road (stock behind the same double); ``check_cells`` holds every module of ``CELL_MODULES`` to the same, the registry's or not.
+* Every module of a class has ``rule_fired(cell, leg, records)`` and may declare ``LEGS_WITHOUT_THE_REQUEST``; each class is proven by at least one cell in which ours sends the request (``check_rule_contract``).
+* The points of ``Proxy`` that a class overrides do, by default, what the proxy did before they existed (a plain proxy tunnels, answers the greeting, passes the headers, forwards the datagrams), and an override
+  of each is taken (a code answered, a connection held, a source address, a datagram dropped, a request and an answer written by the class).
+* A wait of a double ends when the proxy closes; no test waits for a time, and none asserts a number of seconds: a test that has to know a double reached its wait is told by an event.
+* The matrix names the modules of the classes in one list (``_dualstack_matrix.CELL_MODULES``) and the verifications of an outcome in another (``OUTCOME_VERIFICATIONS``); nothing is found by the name of a file. Every module of the
+  registry that is written is in the first, every ``_proxy_class_*`` in it is a module of the registry, and every row of the second resolves and is called by ``judge_outcome``, in order.
+* A double that keeps a state between its connections puts it back with ``reset_state`` (called at the birth of every browser run): the same sequence of decisions after the reset is answered as the first time.
+
+Loopback only (the IPv4 one).
+"""
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import inspect
+import ipaddress
+import re
+import select
+import socket
+import struct
+import sys
+import threading
+import types
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+
+import pytest
+
+import _dualstack_cells as cells
+import _dualstack_lab as lab
+import _dualstack_matrix as m
+import _dualstack_proxies as px
+import _dualstack_services as services
+import _proxy_class_proxy_by_name as by_name
+import _proxy_class_several_addresses as several
+import _proxy_class_takes_addresses as takes
+import _proxy_classes as pc
+
+pytestmark = pytest.mark.unit
+
+TESTS = Path(__file__).resolve().parent
+LOOP4 = "127.0.0.1"
+#: A socket or a wait that has not finished in this many seconds is stuck, not slow: a bound for a failure, never a pace.
+DEAD_MAN = 20.0
+
+#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``; 29 files, ``classes/*.json`` on main of the study repository, which is the source), ``proxy-given-by-name``, the road variant of the cells that give the proxy by name, which has no file of its own, and the one class of the lab that has its measure on retail 159.0.1 and no file of the catalogue yet, as the registry must have them: no more, no fewer.
+EXPECTED_IDS = (
+    "accepts-connect-after-about-five-seconds", "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-family-varies",
+    "dual-stack-name-resolves-to-ipv4", "dual-stack-name-resolves-to-ipv6", "exit-changes-every-connection-without-session", "exit-changes-inside-session", "exit-without-ipv6-family",
+    "fails-sometimes-inside-session", "fixed-exit-without-session-parameter", "gateway-name-has-several-addresses", "http-407-connection-close-without-credentials", "http-454-to-ipv6-literal",
+    "http-522-after-three-seconds-to-connect-by-name", "http-525-after-about-ten-seconds", "ipv6-literal-fails-name-works", "proxy-given-by-name",
+    "refuses-connect-to-address-accepts-name", "refuses-udp-associate", "resolves-names-at-resolver-in-another-country", "response-chunked-to-content-length", "response-headers-reordered",
+    "rewrites-request-headers-absolute-form", "socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-unanswered-within-three-seconds", "udp-carries-every-port", "udp-only-to-port-443",
+    "udp-returns-unexpected-datagram",
+    "socks-reply-4-after-three-seconds-to-a-service-of-mozilla", "socks5-takes-addresses",
+)
+#: The classes ON THE PATH of the release: the 17 that the catalogue (``classes/<id>.json`` on main of the study repository, ``seen[].provider`` and ``seen[].ingress``) has seen on P2 or on P5 over SOCKS5, and three defects that the release corrects.
+PATH_IDS = (
+    "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-resolves-to-ipv4", "exit-changes-every-connection-without-session",
+    "exit-without-ipv6-family", "fails-sometimes-inside-session", "fixed-exit-without-session-parameter", "gateway-name-has-several-addresses", "refuses-connect-to-address-accepts-name",
+    "refuses-udp-associate", "socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-unanswered-within-three-seconds", "udp-carries-every-port",
+    "accepts-connect-after-about-five-seconds", "http-525-after-about-ten-seconds", "http-454-to-ipv6-literal",
+)
+PENDING_DUE = "2026-12-23"
+MODULES = tuple(sorted(pc.modules()))      # the modules that are written: a pending class has no module here
+
+
+def cell_ids_without_classes() -> set:
+    """The ids of the cells the matrix had before the classes: the ones a ``covered_by`` may name."""
+    return {c.id for c in m._direct_cells() + m._proxy_cells() + m._extra_cells() + m._names_only_cells()}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the registry
+
+def test_the_registry_has_the_ids_of_the_catalogue_and_no_other():
+    assert len(EXPECTED_IDS) == 32 and len(set(EXPECTED_IDS)) == 32
+    assert sorted(pc.CLASSES) == sorted(EXPECTED_IDS), "an id in the registry that the catalogue has not, or one of the catalogue the registry has not"
+    assert all(entry.id == klass for klass, entry in pc.CLASSES.items())
+
+
+def test_the_classes_on_the_path_of_the_release_are_exactly_the_ones_the_catalogue_puts_there():
+    assert len(PATH_IDS) == 17 and len(set(PATH_IDS)) == 17 and set(PATH_IDS) <= set(EXPECTED_IDS)
+    assert sorted(klass for klass, entry in pc.CLASSES.items() if entry.path) == sorted(PATH_IDS), "a class on the path with no path written, or a path written on a class that is not on it"
+
+
+@pytest.mark.parametrize("klass", PATH_IDS)
+def test_a_class_on_the_path_is_measured_by_a_double_or_cells_and_says_where_it_was_seen(klass):
+    entry = pc.CLASSES[klass]
+    assert not entry.pending and not entry.reason and (entry.module or entry.covered_by), "the class %s is on the path of the release and is not measured: it has a module or covered_by" % klass
+    assert entry.path.isascii() and "seen[]" in entry.path, "the path of %s says where the catalogue has it seen" % klass
+
+
+@pytest.mark.parametrize("klass", [klass for klass, entry in pc.CLASSES.items() if entry.pending])
+def test_a_pending_class_is_off_the_path_and_has_its_due_date_and_the_reason_it_is_off(klass):
+    entry = pc.CLASSES[klass]
+    assert not entry.path and klass not in PATH_IDS and not entry.reason and not entry.covered_by
+    assert entry.due == PENDING_DUE, "the class %s is pending and its double is due on %s" % (klass, PENDING_DUE)
+    assert entry.note.isascii() and "not on the path of the release" in entry.note and "seen" in entry.note, "the note of %s says on which providers and ingresses it was seen and why that is not the path" % klass
+
+
+def test_only_a_pending_class_has_a_due_date_and_a_class_on_the_path_is_never_pending_or_a_reason():
+    assert [klass for klass, entry in pc.CLASSES.items() if entry.due and not entry.pending] == []
+    for given in (dict(pending=True, note="a note"), dict(reason="not reproducible in the lab: x")):
+        with pytest.raises(ValueError, match="on the path"):
+            pc.ClassEntry("a-class", path="seen on P2", **given)
+    with pytest.raises(ValueError, match="due date"):
+        pc.ClassEntry("a-class", module="_proxy_class_x", due=PENDING_DUE)
+    assert pc.ClassEntry("a-class", path="seen on P2", module="_proxy_class_x").path and pc.ClassEntry("a-class", pending=True, note="a note", due=PENDING_DUE).due == PENDING_DUE
+
+
+@pytest.mark.parametrize("klass", EXPECTED_IDS)
+def test_every_class_has_its_module_or_its_reason_or_cells_that_exist(klass):
+    entry = pc.CLASSES[klass]
+    if entry.pending:      # allowed only with its reason written: the pending classes are the list of what is not measured, which blocks the publication from the sheet of the release, not the verdict of a round
+        assert entry.note.strip() and entry.note.isascii(), "the class %s is pending with no reason written" % klass
+        return
+    if entry.module is not None:
+        assert (TESTS / (entry.module + ".py")).is_file(), "tests/%s.py is the module of the class %s and does not exist" % (entry.module, klass)
+    elif entry.reason is not None:
+        assert entry.reason.isascii() and entry.reason.startswith(("not reproducible in the lab: ", "to be remeasured: ")), entry.reason
+    else:
+        missing = [cell for cell in entry.covered_by if cell not in cell_ids_without_classes()]
+        assert not missing, "the cells %s that cover the class %s are not in the matrix" % (", ".join(missing), klass)
+
+
+@pytest.mark.parametrize("klass", [klass for klass, entry in pc.CLASSES.items() if entry.covered_by])
+def test_a_class_covered_by_cells_of_the_matrix_has_them_judged_against_retail_through_the_same_double(klass):
+    """A class that has no module of its own is the cells of the matrix it names (``covered_by``): each is judged on the outcome against retail run through its own double (``Cell.ref_outcome``), as the cells of a module are. The double of the retail is the one ``retail_through`` gives: the road itself, or behind SOCKS4 its home twin (``home_twin``, tests/_dualstack_matrix.py:214-230)."""
+    cells_by_id = {c.id: c for c in m.cells_catalogue()}
+    for cell_id in pc.CLASSES[klass].covered_by:
+        cell = cells_by_id[cell_id]
+        assert cell.road is not None and cell.ref_outcome is not None
+        expected = m.retail_through(cell.workload, cell.road).road
+        assert cell.ref_outcome.road == expected, "the cell %s of the class %s is not judged against retail through its own double: expected %r, found %r" % (cell_id, klass, expected, cell.ref_outcome.road)
+
+
+@pytest.mark.parametrize("module", MODULES)
+def test_a_module_of_a_class_has_its_proxy_and_cells_judged_against_retail_through_the_same_double(module):
+    ids = pc.modules()[module]
+    for klass in ids:
+        proxy = pc.proxy_class(klass)
+        assert issubclass(proxy, px.Proxy) and proxy is not px.Proxy, "PROXY of %s is a subclass of Proxy of its own" % module
+    found = list(pc.load_module(module).cells())
+    assert found, "%s has no cell" % module
+    assert len({c.id for c in found}) == len(found), "two cells of %s have the same id" % module
+    for cell in found:
+        assert cell.road is not None and cell.road.klass in ids, "the road of the cell %s is not of a class of %s" % (cell.id, module)
+        assert cell.ref_outcome is not None and cell.ref_outcome.road == cell.road, "the cell %s is not judged against retail through its own double" % cell.id
+    for klass in ids:
+        assert any(c.road.klass == klass for c in found), "%s has no cell of the class %s" % (module, klass)
+
+
+def cells_of_the_classes() -> List[Any]:
+    """The cells of the modules the matrix names (``CELL_MODULES``), taken the way ``cells_catalogue`` takes them."""
+    return [cell for name in m.CELL_MODULES for cell in pc.load_module(name).cells()]
+
+
+def test_the_catalogue_of_cells_holds_the_cells_of_the_classes_once_each():
+    ids = [c.id for c in m.cells_catalogue()]
+    assert len(ids) == len(set(ids))
+    assert {c.id for c in cells_of_the_classes()} <= set(ids)
+    assert not ({c.id for c in cells_of_the_classes()} & cell_ids_without_classes()), "a cell of a class takes the id of a cell that the matrix already had"
+
+
+def test_a_module_that_is_registered_and_missing_is_an_error_and_never_a_class_or_a_cell_less(monkeypatch):
+    monkeypatch.setattr(pc, "CLASSES", {"a-class": pc.ClassEntry("a-class", module="_proxy_class_that_is_not_there")})
+    monkeypatch.setattr(m, "CELL_MODULES", ("_proxy_class_that_is_not_there",))
+    with pytest.raises(pc.MissingClassModule, match="_proxy_class_that_is_not_there"):
+        m.cells_catalogue()
+    with pytest.raises(pc.MissingClassModule, match="_proxy_class_that_is_not_there"):
+        pc.proxy_class("a-class")
+
+
+def test_the_modules_the_matrix_names_are_the_modules_of_the_registry_that_are_written():
+    absent = [name for name in pc.modules() if name not in m.CELL_MODULES]
+    assert not absent, "%s is a registered module that is written (not pending) and CELL_MODULES of the matrix does not name it: its cells are not in the catalogue" % ", ".join(absent)
+    assert len(set(m.CELL_MODULES)) == len(m.CELL_MODULES), "a module is named once"
+    unregistered = [name for name in m.CELL_MODULES if name.startswith("_proxy_class_") and name not in pc.modules()]
+    assert not unregistered, "%s is named in CELL_MODULES and is not a registered module that is written: register it (not pending), or take it out" % ", ".join(unregistered)
+
+
+def test_a_module_the_registry_does_not_hold_is_not_checked_and_one_it_holds_is_checked_cell_by_cell():
+    cell = cells_of_the_classes()[0]
+    assert pc.check_cells("_proxy_class_that_the_registry_does_not_hold", [cell]) == [cell]
+    module, ids = next(iter(pc.modules().items()))
+    other = next(c for c in cells_of_the_classes() if c.road.klass not in ids)
+    with pytest.raises(ValueError, match=other.id):
+        pc.check_cells(module, [other])
+    with pytest.raises(ValueError, match="has no cell for the class"):
+        pc.check_cells(module, [])
+
+
+def test_every_module_of_the_matrix_is_checked_cell_by_cell_the_registry_s_or_not():
+    """``check_cells`` holds EVERY module of ``CELL_MODULES`` to a road and a ``ref_outcome`` through it, also a module that the registry does not hold (another coordinator's)."""
+    good = cells_of_the_classes()[0]
+    no_outcome = dataclasses.replace(good, ref_outcome=None, unreachable=())
+    no_road = dataclasses.replace(good, road=None, ref_outcome=None, unreachable=())
+    held = next(iter(pc.modules()))
+    assert pc.check_cells("_proxy_class_that_the_registry_does_not_hold", [good]) == [good]
+    with pytest.raises(ValueError, match="no ref_outcome through its own road"):
+        pc.check_cells("_proxy_class_that_the_registry_does_not_hold", [no_outcome])
+    with pytest.raises(ValueError, match="has no road"):
+        pc.check_cells("_proxy_class_that_the_registry_does_not_hold", [no_road])
+    with pytest.raises(ValueError, match=no_outcome.id):
+        pc.check_cells(held, [no_outcome])
+    for name in m.CELL_MODULES:
+        found = list(pc.load_module(name).cells())
+        assert pc.check_cells(name, found) == found
+        assert all(cell.road is not None and cell.ref_outcome is not None and cell.ref_outcome.road == cell.road for cell in found), name
+
+
+def test_every_cell_a_class_is_covered_by_exists_and_has_stock_behind_the_same_double():
+    pc.check_covered_by(m.cells_catalogue())
+
+
+def test_a_class_covered_by_a_cell_that_is_missing_or_has_no_ref_outcome_is_an_error_that_names_both(monkeypatch):
+    cells = list(m.cells_catalogue())
+    covered = next(entry for entry in pc.CLASSES.values() if entry.covered_by)
+    cell = next(c for c in cells if c.id == covered.covered_by[0])
+    without = [dataclasses.replace(cell, ref_outcome=None, unreachable=()) if c.id == cell.id else c for c in cells]
+    with pytest.raises(ValueError, match="%s.*%s" % (covered.id, cell.id)):
+        pc.check_covered_by(without)
+    with pytest.raises(ValueError, match="%s.*%s" % (covered.id, cell.id)):
+        pc.check_covered_by([c for c in cells if c.id != cell.id])
+    monkeypatch.setattr(pc, "CLASSES", {"a-class": pc.ClassEntry("a-class", covered_by=("a-cell-that-is-not-there",))})
+    with pytest.raises(ValueError, match="a-class.*a-cell-that-is-not-there"):
+        pc.check_covered_by(cells)
+
+
+def test_every_row_of_the_verifications_of_an_outcome_resolves_to_a_function():
+    rows = m.outcome_verifications()
+    assert [row for row, _function in rows] == list(m.OUTCOME_VERIFICATIONS) and len(set(m.OUTCOME_VERIFICATIONS)) == len(m.OUTCOME_VERIFICATIONS)
+    assert [function for _row, function in rows] == [m.verify_outcome_loads, m.verify_outcome_checks, m.verify_class_rule_fired], "today the three rows are the load of each destination, the checks of the cell and the rule of the class that fired, in this order"
+    for row, function in rows:
+        assert list(inspect.signature(function).parameters) == ["cell", "ours", "outcome_run", "ports", "result"], row
+
+
+@pytest.mark.parametrize("row", [("_module_of_a_row_that_is_not_there", "verify"), ("_dualstack_matrix", "a_function_that_is_not_there")], ids=["module", "function"])
+def test_a_row_of_the_verifications_that_does_not_resolve_is_an_error_that_names_the_row(monkeypatch, row):
+    monkeypatch.setattr(m, "OUTCOME_VERIFICATIONS", tuple(m.OUTCOME_VERIFICATIONS) + (row,))
+    with pytest.raises(ValueError, match=re.escape(repr(row))):
+        m.outcome_verifications()
+    cell = m.cell_by_id("socks5-names-only")
+    monkeypatch.setattr(m, "readings", lambda *args, **kwargs: {})
+    with pytest.raises(ValueError, match=re.escape(repr(row))):
+        m.judge_outcome(cell, types.SimpleNamespace(record={}), types.SimpleNamespace(record={}), object(), m.CellResult(cell.id, []))
+
+
+def test_judge_outcome_calls_every_row_of_the_verifications_in_order_with_the_cell_the_runs_the_ports_and_the_result(monkeypatch):
+    calls: List[Tuple[str, Tuple[Any, ...]]] = []
+    module = types.ModuleType("_module_of_the_rows_of_the_test")
+    module.first = lambda *args: calls.append(("first", args))
+    module.second = lambda *args: calls.append(("second", args))
+    monkeypatch.setitem(sys.modules, "_module_of_the_rows_of_the_test", module)
+    monkeypatch.setattr(m, "OUTCOME_VERIFICATIONS", (("_module_of_the_rows_of_the_test", "first"), ("_module_of_the_rows_of_the_test", "second")))
+    monkeypatch.setattr(m, "readings", lambda record, **kwargs: {"tcp.dual": record["reading"]})
+    cell = m.cell_by_id("socks5-names-only")
+    ours, retail, ports, result = types.SimpleNamespace(record={"reading": "ok/4"}), types.SimpleNamespace(record={"reading": "ok/6"}), object(), m.CellResult(cell.id, [])
+    assert m.judge_outcome(cell, ours, retail, ports, result) is result
+    assert [name for name, _args in calls] == ["first", "second"]
+    assert all(args[0] is cell and args[1] is ours and args[2] is retail and args[3] is ports and args[4] is result for _name, args in calls)
+    assert result.readings_ours == {"tcp.dual": "ok/4"} and result.readings_retail == {"tcp.dual": "ok/6"}, "the readings are in the result before the first row is called"
+    calls.clear()
+    assert m.judge_outcome(cell, ours, None, ports, result) is result and calls == [], "a retail run that was not made is a problem of the reference already, and no row is called"
+
+
+@pytest.mark.parametrize("klass", ["udp-returns-unexpected-datagram", "refuses-connect-to-address-accepts-name", "udp-only-to-port-443"])
+def test_a_class_without_a_module_has_no_proxy_class(klass):
+    with pytest.raises(ValueError, match=klass):
+        pc.proxy_class(klass)
+    with pytest.raises(KeyError, match="no-such-class"):
+        pc.proxy_class("no-such-class")
+
+
+def test_an_entry_has_exactly_one_of_a_module_a_reason_cells_or_nothing_yet():
+    for given in ({}, {"module": "_proxy_class_x", "reason": "not reproducible in the lab: x"}, {"reason": "not reproducible in the lab: x", "covered_by": ("a",)}):
+        with pytest.raises(ValueError, match="exactly one"):
+            pc.ClassEntry("a-class", **given)
+    with pytest.raises(ValueError, match="_proxy_class_"):
+        pc.ClassEntry("a-class", module="other_name")
+    with pytest.raises(ValueError, match="pending"):
+        pc.ClassEntry("a-class", pending=True, reason="not reproducible in the lab: x")
+    with pytest.raises(ValueError, match="pending"):
+        pc.ClassEntry("a-class", pending=True)
+    with pytest.raises(ValueError, match="pending with no note"):
+        pc.ClassEntry("a-class", pending=True, module="_proxy_class_x")
+    assert pc.ClassEntry("a-class", pending=True, module="_proxy_class_x", note="a note").pending and pc.ClassEntry("a-class", pending=True, note="a note").pending
+
+
+def test_a_pending_class_is_no_cell_of_the_matrix_and_no_error_while_the_class_with_a_missing_module_is_one(monkeypatch):
+    monkeypatch.setattr(pc, "CLASSES", {"a-class": pc.ClassEntry("a-class", module="_proxy_class_that_is_not_there", pending=True, note="a note"), "b-class": pc.ClassEntry("b-class", pending=True, note="a note")})
+    assert pc.check_cells("_proxy_class_that_is_not_there", []) == [] and pc.modules() == {} and pc.pending_ids() == ["a-class", "b-class"], "a pending class is not checked: it brings no cell and asks for none"
+    for klass in ("a-class", "b-class"):
+        with pytest.raises(ValueError, match="no double yet"):
+            pc.proxy_class(klass)
+
+
+#: The classes that were seen to answer differently from one time to the next on the real proxy: each says how a fixed rule of its double (by name or by order number, never random) stands for that.
+SOMETIMES_IDS = ("socks-reply-4-after-three-seconds-to-a-service-of-mozilla", "socks-reply-4-after-three-seconds-to-connect-by-name", "http-522-after-three-seconds-to-connect-by-name", "accepts-connect-after-about-five-seconds",
+                 "socks-reply-unanswered-within-three-seconds", "exit-changes-inside-session", "fails-sometimes-inside-session", "ipv6-literal-fails-name-works",
+                 "http-525-after-about-ten-seconds", "http-454-to-ipv6-literal")
+
+
+@pytest.mark.parametrize("klass", SOMETIMES_IDS)
+def test_a_class_that_answers_differently_from_one_time_to_the_next_says_how_a_fixed_rule_stands_for_it(klass):
+    if pc.CLASSES[klass].pending:      # no double yet: its reason is written (test_every_class_has_its_module_or_its_reason_or_cells_that_exist), and the rule comes with the double
+        return
+    assert pc.CLASSES[klass].sometimes.strip(), "the entry of %s has no `sometimes`: say how a rule fixed and declared (by name or by order number, never random) represents what the real proxy does sometimes" % klass
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the contract of a module about the rule of its class
+
+def _a_module_and_one_class_of_it():
+    """A module of the registry, one of its classes, and the cells of that class."""
+    module, ids = next(iter(pc.modules().items()))
+    found = [cell for cell in pc.load_module(module).cells() if cell.road.klass == ids[0]]
+    return module, ids[0], found
+
+
+def _fake_module(rule: Any = lambda cell, leg, records: None, **names: Any) -> Any:
+    return types.SimpleNamespace(rule_fired=rule, **names)
+
+
+@pytest.mark.parametrize("module", MODULES)
+def test_a_module_says_when_the_rule_of_its_class_fired_and_proves_the_class_where_ours_sends_the_request(module):
+    """``rule_fired`` is callable on every module; every key of ``LEGS_WITHOUT_THE_REQUEST`` is a cell of the module and every leg is ours or retail; every class has a cell where ours is NOT declared without the request."""
+    loaded = pc.load_module(module)
+    assert callable(getattr(loaded, "rule_fired", None)), "%s has no rule_fired(cell, leg, records)" % module
+    found = list(loaded.cells())
+    without = getattr(loaded, "LEGS_WITHOUT_THE_REQUEST", {})
+    assert set(without) <= {cell.id for cell in found} and all(set(legs) <= set(pc.LEGS) for legs in without.values())
+    for klass in pc.modules()[module]:
+        assert any(cell.road.klass == klass and "ours" not in without.get(cell.id, {}) for cell in found), "every cell of %s declares ours without the request" % klass
+    pc.check_rule_contract(module, loaded, found, pc.modules()[module])
+
+
+def test_the_contract_of_the_rule_of_a_class_refuses_what_it_does_not_allow():
+    module, klass, found = _a_module_and_one_class_of_it()
+    cell = found[0]
+    pc.check_rule_contract(module, _fake_module(), found, (klass,))
+    pc.check_rule_contract(module, _fake_module(LEGS_WITHOUT_THE_REQUEST={cell.id: {"retail": "retail asks by name"}}), found, (klass,))
+    for fake, match in ((types.SimpleNamespace(), "no callable rule_fired"), (types.SimpleNamespace(rule_fired=None), "no callable rule_fired"), (_fake_module(lambda cell: None), "takes"),
+                        (_fake_module(LEGS_WITHOUT_THE_REQUEST={"a-cell-that-is-not-there": {"ours": "x"}}), "not a cell of the module"),
+                        (_fake_module(LEGS_WITHOUT_THE_REQUEST={cell.id: {"both": "x"}}), "the leg 'both'"),
+                        (_fake_module(LEGS_WITHOUT_THE_REQUEST={cell.id: {"retail": " "}}), "no reason"),
+                        (_fake_module(LEGS_WITHOUT_THE_REQUEST={c.id: {"ours": "x"} for c in found}), "declares ours without the request")):
+        with pytest.raises(ValueError, match=match):
+            pc.check_rule_contract(module, fake, found, (klass,))
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- from the road to the process of the doubles
+
+def test_a_road_with_a_class_is_a_proxy_of_its_own_and_its_configuration_names_the_class():
+    plain, named = m.road(px.SOCKS5, px.V4, px.UDP_NONE), m.road(px.SOCKS5, px.V4, px.UDP_NONE, klass="a-class")
+    assert plain.klass == "" and plain.name == "socks5-none-v4" and m.NAMES_ONLY_SOCKS5_ROAD.name == "socks5-none-v4-names-only", "a road without a class keeps its name"
+    assert named.name == "socks5-none-v4-a-class" and named != plain and named != m.road(px.SOCKS5, px.V4, px.UDP_NONE, klass="another-class")
+    assert px.ProxyConfig.from_dict({"name": "n", "type": "http", "host": LOOP4, "klass": "a-class"}).klass == "a-class"
+    assert px.ProxyConfig.from_dict({"name": "n", "type": "http", "host": LOOP4}).klass == ""
+
+
+def test_the_process_of_the_doubles_builds_the_proxy_from_the_module_of_the_class(monkeypatch):
+    class Double(px.Proxy):
+        pass
+
+    module = types.ModuleType("_proxy_class_double_for_the_test")
+    module.PROXY = Double
+    monkeypatch.setitem(sys.modules, "_proxy_class_double_for_the_test", module)
+    monkeypatch.setattr(pc, "CLASSES", {"a-class": pc.ClassEntry("a-class", module="_proxy_class_double_for_the_test")})
+    assert px.proxy_type("a-class") is Double and px.proxy_type("") is px.Proxy
+
+
+def test_a_decision_on_a_connect_is_checked_where_it_is_made():
+    assert px.SERVE_NOW == px.ConnectDecision() and px.serve_after(5) == px.ConnectDecision(px.SERVE, 0, 5)
+    assert px.reply_after(4, 7) == px.ConnectDecision(px.REPLY, 4, 7) and px.hold_until_closed() == px.ConnectDecision(px.HOLD)
+    for bad in (dict(action="burn"), dict(action=px.REPLY), dict(action=px.REPLY, code=700), dict(action=px.HOLD, delay_ms=1), dict(action=px.SERVE, delay_ms=-1)):
+        with pytest.raises(ValueError):
+            px.ConnectDecision(**bad)
+
+
+def test_the_points_a_class_overrides_have_the_signatures_the_contract_gives_and_a_docstring():
+    points = {"socks5_negotiate": ["self", "conn"], "decide_connect": ["self", "host", "port", "family", "order"], "exit_source": ["self", "family", "address", "port"],
+              "open_upstream": ["self", "family", "address", "port"], "udp_forwards": ["self", "host", "port", "family"], "request_headers": ["self", "method", "target", "headers"],
+              "relay_response": ["self", "conn", "upstream"]}
+    for name, parameters in points.items():
+        point = getattr(px.Proxy, name)
+        assert list(inspect.signature(point).parameters) == parameters, name
+        assert point.__doc__ and len(point.__doc__) > 40, "%s has no docstring" % name
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- a proxy and its client, on loopback
+
+@contextlib.contextmanager
+def running(cls: type, kind: str, on_record: Optional[Callable[[Dict[str, Any]], None]] = None, **options: Any) -> Iterator[Tuple[Any, List[Dict[str, Any]]]]:
+    """A started proxy of ``cls`` (the IPv4 loopback only, exit policy ``v4``) and the records it wrote; stopped when the block ends, with no thread left."""
+    records: List[Dict[str, Any]] = []
+
+    def log(record: Dict[str, Any]) -> None:
+        records.append(record)
+        if on_record is not None:
+            on_record(record)
+
+    config = px.ProxyConfig(name="unit-%s" % kind, kind=kind, host=LOOP4, port=0, policy=px.V4, **options)
+    proxy = cls(config, lambda name: [(4, LOOP4)], log)
+    proxy.start()
+    try:
+        yield proxy, records
+    finally:
+        survivors = proxy.stop()
+    assert survivors == [], "threads of the proxy outlived its close: %s" % survivors
+
+
+@contextlib.contextmanager
+def listening() -> Iterator[socket.socket]:
+    """A TCP site: a listening socket (the kernel completes the connections; ``accept`` hands them over)."""
+    site = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    site.bind((LOOP4, 0))
+    site.listen(8)
+    site.settimeout(DEAD_MAN)
+    try:
+        yield site
+    finally:
+        site.close()
+
+
+def read_n(sock: socket.socket, count: int) -> bytes:
+    data = b""
+    while len(data) < count:
+        chunk = sock.recv(count - len(data))
+        if not chunk:
+            break
+        data += chunk
+    return data
+
+
+def read_all(sock: socket.socket) -> bytes:
+    data = b""
+    while True:
+        chunk = sock.recv(65536)
+        if not chunk:
+            return data
+        data += chunk
+
+
+def socks5_request(proxy: Any, port: int, wait_for_reply: bool = True) -> Tuple[socket.socket, bytes]:
+    """The greeting and a CONNECT to ``LOOP4``:``port`` (ATYP 1) through ``proxy``: the client socket and the 10 bytes of the reply (empty when ``wait_for_reply`` is False)."""
+    client = socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN)
+    client.sendall(b"\x05\x01\x00")
+    assert read_n(client, 2) == b"\x05\x00"
+    client.sendall(b"\x05\x01\x00\x01" + socket.inet_aton(LOOP4) + struct.pack(">H", port))
+    return client, read_n(client, 10) if wait_for_reply else b""
+
+
+def http_connect(proxy: Any, port: int) -> Tuple[socket.socket, bytes]:
+    """A CONNECT to ``LOOP4``:``port`` through ``proxy`` (HTTP/1.1): the client socket and the head of the answer."""
+    client = socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN)
+    client.sendall(("CONNECT %s:%d HTTP/1.1\r\nHost: %s:%d\r\n\r\n" % (LOOP4, port, LOOP4, port)).encode("ascii"))
+    head = b""
+    while b"\r\n\r\n" not in head:
+        chunk = client.recv(4096)
+        if not chunk:
+            break
+        head += chunk
+    return client, head
+
+
+def scripted(decision: px.ConnectDecision, seen: Optional[List[Tuple[Any, ...]]] = None, reached: Optional[threading.Event] = None) -> type:
+    """A class of proxy that answers every CONNECT with ``decision``, notes what it was asked in ``seen`` and sets ``reached`` before it returns."""
+    class Scripted(px.Proxy):
+        def decide_connect(self, host: str, port: int, family: Optional[int], order: int) -> px.ConnectDecision:
+            if seen is not None:
+                seen.append((host, port, family, order))
+            if reached is not None:
+                reached.set()
+            return decision
+
+    return Scripted
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- what the points do by default
+
+def test_by_default_a_proxy_serves_every_connect_forwards_every_datagram_and_leaves_from_the_address_the_system_chooses():
+    with running(px.Proxy, px.SOCKS5) as (proxy, _records):
+        assert proxy.decide_connect("a.test", 443, None, 1) is px.SERVE_NOW and proxy.decide_connect(LOOP4, 80, 4, 9) is px.SERVE_NOW
+        assert px.SERVE_NOW.delay_ms == 0 and px.SERVE_NOW.action == px.SERVE
+        assert proxy.udp_forwards("a.test", 443, None) is True and proxy.udp_forwards(LOOP4, 1, 4) is True
+        assert proxy.exit_source(4, LOOP4, 443) is None
+
+
+def test_by_default_the_headers_of_a_request_of_the_absolute_form_are_the_clients_without_connection_and_proxy_lines():
+    sent = [("Host", " a"), ("Connection", " keep-alive"), ("Keep-Alive", " 1"), ("Proxy-Connection", " x"), ("proxy-authorization", " y"), ("X-One", " 1")]
+    with running(px.Proxy, px.HTTP) as (proxy, _records):
+        assert proxy.request_headers("GET", "http://a.test/", sent) == [("Host", " a"), ("X-One", " 1")]
+
+
+def test_by_default_the_socks5_greeting_answers_the_method_and_refuses_the_one_the_proxy_has_not():
+    with running(px.Proxy, px.SOCKS5) as (proxy, records):
+        client = socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN)
+        with contextlib.closing(client):
+            client.sendall(b"\x05\x01\x02")      # username and password only: a proxy without credentials has no such method
+            assert read_n(client, 2) == b"\x05\xff"
+        assert [r["outcome"] for r in records] == [px.NO_METHOD]
+
+
+@pytest.mark.parametrize("kind", [px.SOCKS5, px.HTTP])
+def test_a_plain_proxy_tunnels_a_connect(kind):
+    with listening() as site, running(px.Proxy, kind) as (proxy, records):
+        client, answer = socks5_request(proxy, site.getsockname()[1]) if kind == px.SOCKS5 else http_connect(proxy, site.getsockname()[1])
+        with contextlib.closing(client):
+            assert (answer[1] == 0) if kind == px.SOCKS5 else answer.startswith(b"HTTP/1.1 200 Connection Established\r\n")
+            peer, _ = site.accept()
+            peer.close()
+        assert [r["outcome"] for r in records if r["command"] == "CONNECT"] == [px.OK]
+
+
+@pytest.mark.parametrize("kind", [px.SOCKS5, px.HTTP])
+def test_a_class_that_answers_a_connect_with_a_code_sends_that_code_and_records_it_without_dialling(kind):
+    code = 4 if kind == px.SOCKS5 else 522
+    seen: List[Tuple[Any, ...]] = []
+    with listening() as site, running(scripted(px.reply_after(code), seen), kind) as (proxy, records):
+        port = site.getsockname()[1]
+        client, answer = socks5_request(proxy, port) if kind == px.SOCKS5 else http_connect(proxy, port)
+        with contextlib.closing(client):
+            assert (answer[1] == code) if kind == px.SOCKS5 else answer.startswith(b"HTTP/1.1 522 Connection Timed Out\r\n")
+        scripted_records = [r for r in records if r["outcome"] == px.SCRIPTED_REPLY]
+        assert len(scripted_records) == 1 and scripted_records[0]["code"] == code and scripted_records[0]["order"] == 1 and scripted_records[0]["target"] == LOOP4
+        assert [r for r in records if r["outcome"] == px.OK] == [], "the proxy answered with the code of the class and did not dial the site"
+    assert seen == [(LOOP4, port, 4, 1)]
+
+
+def test_the_order_a_class_is_given_counts_the_connects_that_reach_the_decision_on_the_proxy():
+    seen: List[Tuple[Any, ...]] = []
+    with listening() as site, running(scripted(px.SERVE_NOW, seen), px.SOCKS5) as (proxy, _records):
+        port = site.getsockname()[1]
+        for _ in range(2):
+            client, answer = socks5_request(proxy, port)
+            with contextlib.closing(client):
+                assert answer[1] == 0
+    assert [entry[3] for entry in seen] == [1, 2] and {entry[:3] for entry in seen} == {(LOOP4, port, 4)}
+
+
+def test_a_connect_that_is_held_gets_no_answer_and_does_not_keep_the_proxy_from_stopping():
+    reached = threading.Event()
+    with running(scripted(px.hold_until_closed(), reached=reached), px.SOCKS5) as (proxy, records):
+        client, _ = socks5_request(proxy, 9, wait_for_reply=False)
+        assert reached.wait(DEAD_MAN), "the proxy never asked the class what to do with the CONNECT"
+    with contextlib.closing(client):
+        try:
+            data = client.recv(16)
+        except OSError:
+            data = b""
+    assert data == b"", "a held CONNECT is never answered"
+    assert [r["outcome"] for r in records if r["command"] == "CONNECT"] == [px.HELD]
+
+
+def test_an_answer_that_waits_for_a_time_does_not_keep_the_proxy_from_stopping_and_is_not_sent_when_the_proxy_closes():
+    reached = threading.Event()
+    an_hour = 3600 * 1000
+    with running(scripted(px.reply_after(4, an_hour), reached=reached), px.SOCKS5) as (proxy, records):
+        client, _ = socks5_request(proxy, 9, wait_for_reply=False)
+        assert reached.wait(DEAD_MAN), "the proxy never asked the class what to do with the CONNECT"
+    with contextlib.closing(client):
+        try:
+            data = client.recv(16)
+        except OSError:
+            data = b""
+    assert data == b"" and [r for r in records if r["outcome"] == px.SCRIPTED_REPLY] == []
+
+
+class _FromTheSecondLoopbackAddress(px.Proxy):
+    def exit_source(self, family: int, address: str, port: int) -> Optional[str]:
+        return "127.0.0.2"
+
+
+@pytest.mark.parametrize("cls, source", [(px.Proxy, "127.0.0.1"), (_FromTheSecondLoopbackAddress, "127.0.0.2")], ids=["default", "class"])
+def test_the_socket_towards_the_site_leaves_from_the_source_the_class_chooses(cls, source):
+    with listening() as site, running(cls, px.SOCKS5) as (proxy, _records):
+        client, answer = socks5_request(proxy, site.getsockname()[1])
+        with contextlib.closing(client):
+            assert answer[1] == 0
+            peer, address = site.accept()
+            peer.close()
+    assert address[0] == source, "the site sees the connection of the proxy come from the address the class chose"
+
+
+class _DropsEveryDatagram(px.Proxy):
+    def udp_forwards(self, host: str, port: int, family: Optional[int]) -> bool:
+        return False
+
+
+class _UdpEcho:
+    """A UDP site on the loopback that answers every datagram with ``echo:`` and it."""
+
+    def __init__(self) -> None:
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind((LOOP4, 0))
+        self.port = self.sock.getsockname()[1]
+        self._stop_r, self._stop_w = socket.socketpair()
+        self._thread = threading.Thread(target=self._loop, daemon=True, name="udp-echo-of-the-test")
+        self._thread.start()
+
+    def _loop(self) -> None:
+        while True:
+            ready, _, _ = select.select([self.sock, self._stop_r], [], [])
+            if self._stop_r in ready:
+                return
+            try:
+                data, source = self.sock.recvfrom(65535)
+                self.sock.sendto(b"echo:" + data, source)
+            except OSError:
+                continue
+
+    def close(self) -> None:
+        self._stop_w.send(b"x")
+        self._thread.join(DEAD_MAN)
+        for sock in (self.sock, self._stop_r, self._stop_w):
+            sock.close()
+
+
+@pytest.mark.parametrize("cls, forwarded", [(px.Proxy, True), (_DropsEveryDatagram, False)], ids=["default", "class"])
+def test_the_udp_relay_forwards_a_datagram_unless_the_class_drops_it(cls, forwarded):
+    dropped = threading.Event()
+    echo = _UdpEcho()
+    try:
+        with running(cls, px.SOCKS5, on_record=lambda r: dropped.set() if r.get("outcome") == px.DROPPED_CLASS else None, udp=px.UDP_BOTH) as (proxy, records):
+            control = socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN)
+            with contextlib.closing(control):
+                control.sendall(b"\x05\x01\x00")
+                assert read_n(control, 2) == b"\x05\x00"
+                control.sendall(b"\x05\x03\x00\x01" + bytes(4) + bytes(2))
+                reply = read_n(control, 10)
+                assert reply[1] == 0
+                relay = (socket.inet_ntoa(reply[4:8]), struct.unpack(">H", reply[8:10])[0])
+                client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                with contextlib.closing(client):
+                    client.bind((LOOP4, 0))
+                    client.settimeout(DEAD_MAN)
+                    client.sendto(b"\x00\x00\x00\x01" + socket.inet_aton(LOOP4) + struct.pack(">H", echo.port) + b"ping", relay)
+                    if forwarded:
+                        data, _ = client.recvfrom(65535)
+                        assert data.endswith(b"echo:ping")
+                    else:
+                        assert dropped.wait(DEAD_MAN), "the proxy never dropped the datagram"
+        outcomes = [r["outcome"] for r in records if r["command"] == "UDP"]
+        assert (px.FORWARDED in outcomes and px.DROPPED_CLASS not in outcomes) if forwarded else (outcomes == [px.DROPPED_CLASS])
+    finally:
+        echo.close()
+
+
+class _WritesTheRequestAndTheAnswerItself(px.Proxy):
+    def request_headers(self, method: str, target: str, headers: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
+        return list(reversed(super().request_headers(method, target, headers)))
+
+    def relay_response(self, conn: socket.socket, upstream: socket.socket) -> None:
+        conn.sendall(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
+
+
+@pytest.mark.parametrize("cls", [px.Proxy, _WritesTheRequestAndTheAnswerItself], ids=["default", "class"])
+def test_a_request_of_the_absolute_form_is_written_and_answered_through_the_two_points(cls):
+    heads: List[bytes] = []
+    with listening() as site, running(cls, px.HTTP) as (proxy, _records):
+        def answer() -> None:
+            conn, _ = site.accept()
+            with contextlib.closing(conn):
+                head = b""
+                while b"\r\n\r\n" not in head:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    head += chunk
+                heads.append(head)
+                try:
+                    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                except OSError:
+                    pass      # the class answered the client itself and the proxy has closed its side: the site has nobody to answer
+
+        site_thread = threading.Thread(target=answer, daemon=True, name="site-of-the-test")
+        site_thread.start()
+        client = socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN)
+        with contextlib.closing(client):
+            client.sendall(("GET http://%s:%d/p HTTP/1.1\r\nHost: a.test\r\nConnection: keep-alive\r\nProxy-Connection: x\r\nX-One: 1\r\nX-Two: 2\r\n\r\n" % (LOOP4, site.getsockname()[1])).encode("ascii"))
+            received = read_all(client)
+        site_thread.join(DEAD_MAN)
+    lines = heads[0].decode("latin-1").split("\r\n")[1:-2]
+    if cls is px.Proxy:
+        assert lines == ["Host: a.test", "X-One: 1", "X-Two: 2", "Connection: close"] and received.startswith(b"HTTP/1.1 200 OK\r\n") and received.endswith(b"ok")
+    else:
+        assert lines == ["X-Two: 2", "X-One: 1", "Host: a.test", "Connection: close"] and received.startswith(b"HTTP/1.1 204 No Content\r\n")
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the state of a class is put back at the birth of a run
+
+def decisions(proxy: Any, sequence: List[Tuple[str, int, Optional[int]]]) -> List[px.ConnectDecision]:
+    """What ``decide_connect`` answers, one after the other, to the CONNECTs ``(host, port, family)`` of ``sequence`` on ``proxy`` (``order`` counts from 1 as the proxy would)."""
+    return [proxy.decide_connect(host, port, family, order) for order, (host, port, family) in enumerate(sequence, 1)]
+
+
+def greeting(proxy: Any) -> bool:
+    """The answer of ``socks5_negotiate`` to one greeting (no authentication) on a pair of connected sockets: True when the request would follow, False when the connection is over (a greeting that is held ends when the client closes, and the client of the test has already closed its side)."""
+    server, client = socket.socketpair()
+    with contextlib.closing(server), contextlib.closing(client):
+        server.settimeout(DEAD_MAN)
+        client.sendall(b"\x05\x01\x00")
+        client.shutdown(socket.SHUT_WR)
+        return proxy.socks5_negotiate(server)
+
+
+def test_a_class_that_makes_the_first_connect_to_each_form_wait_makes_it_wait_again_after_reset_state():
+    import _doh_servers as doh
+    klass = "accepts-connect-after-about-five-seconds"
+    page = px.lab.NAMES["dual"]
+    sequence = [(doh.DOH_HOST, 443, None), (doh.DOH_HOST, 443, None), (doh.DOH_BOOTSTRAP, 443, ipaddress.ip_address(doh.DOH_BOOTSTRAP).version), (page, 443, None), (page, 443, None),
+                ("another.test", 443, None), ("another.test", 443, None), (LOOP4, 443, 4)]
+    with running(pc.proxy_class(klass), px.HTTP, klass=klass) as (proxy, _records):
+        first = decisions(proxy, sequence)
+        assert first != [px.SERVE_NOW] * len(sequence), "the first CONNECT of some forms waits"
+        assert decisions(proxy, sequence) != first, "without the reset the proxy remembers the forms that waited"
+        proxy.reset_state()
+        assert decisions(proxy, sequence) == first
+
+
+def test_a_class_that_holds_the_first_connect_to_each_port_and_one_greeting_does_so_again_after_reset_state():
+    klass = "socks-reply-unanswered-within-three-seconds"
+    page_port = 43315
+    sequence = [("a.test", 443, None), ("a.test", 443, None), ("b.test", 443, None), (LOOP4, 443, 4), (LOOP4, 443, 4), ("a.test", 80, None), ("::1", 80, 6),
+                ("c.test", page_port, None), (LOOP4, page_port, 4), ("::1", page_port, 6), ("c.test", page_port, None)]
+    with running(pc.proxy_class(klass), px.SOCKS5, klass=klass) as (proxy, _records):
+        held, greetings = decisions(proxy, sequence), [greeting(proxy) for _ in range(3)]
+        first_of_each_port = [px.hold_until_closed() if index in (0, 5, 7) else px.SERVE_NOW for index in range(len(sequence))]
+        assert held == first_of_each_port, "only the first CONNECT to each port is held, whatever its form (a name, an IPv4 literal, an IPv6 literal)"
+        assert greetings == [True, False, True], "the second greeting is held and the others are the plain proxy's"
+        assert (decisions(proxy, sequence), [greeting(proxy) for _ in range(3)]) != (held, greetings), "without the reset the proxy remembers what it held"
+        proxy.reset_state()
+        assert (decisions(proxy, sequence), [greeting(proxy) for _ in range(3)]) == (held, greetings)
+
+
+@pytest.mark.parametrize("klass", ["exit-changes-every-connection-without-session", "exit-changes-inside-session"])
+def test_a_class_whose_exit_changes_with_the_count_of_its_connections_starts_the_count_again_after_reset_state(klass):
+    sequence = [("198.51.100.7", 443)] * 3 + [("198.51.100.8", 443)] + [("198.51.100.7", 443)] * 4
+
+    with running(pc.proxy_class(klass), px.HTTP, klass=klass) as (proxy, _records):
+        def exits() -> List[Optional[str]]:
+            return [proxy.exit_source(4, address, port) for address, port in sequence]
+
+        first = exits()
+        assert len(set(first)) > 1, "the exit changes along the sequence"
+        assert exits() != first, "without the reset the proxy goes on from its count"
+        proxy.reset_state()
+        assert exits() == first
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the class of the CONNECT left unanswered, on the wire
+
+def _held_events() -> Tuple[Dict[str, threading.Event], Callable[[Dict[str, Any]], None]]:
+    """An event for each held record the proxy writes, ``connect`` for a CONNECT and ``greeting`` for a greeting, and the callback that sets them: the test waits for the record, never for a time."""
+    events = {"connect": threading.Event(), "greeting": threading.Event()}
+
+    def on_record(record: Dict[str, Any]) -> None:
+        if record.get("outcome") == px.HELD:
+            events["greeting" if record.get("command") == "AUTH" else "connect"].set()
+
+    return events, on_record
+
+
+@pytest.mark.parametrize("atyp, host", [(3, "a.test"), (1, LOOP4), (4, "::1")], ids=["name", "ipv4-literal", "ipv6-literal"])
+def test_a_client_that_tries_once_gets_no_answer_from_the_class_of_the_connect_left_unanswered_whatever_the_form(atyp, host):
+    klass = "socks-reply-unanswered-within-three-seconds"
+    events, on_record = _held_events()
+    with listening() as site, running(pc.proxy_class(klass), px.SOCKS5, on_record, klass=klass) as (proxy, records):
+        port = site.getsockname()[1]
+        client, _ = socks5_connect(proxy, atyp, host, port, wait_for_reply=False)
+        assert events["connect"].wait(DEAD_MAN), "blocked: the proxy never held the first CONNECT to the port"
+    with contextlib.closing(client):
+        try:
+            data = client.recv(16)
+        except socket.timeout:
+            pytest.fail("blocked: the proxy was stopped and the connection of the client stayed open for %s s, neither answered nor closed" % DEAD_MAN)
+        except OSError:
+            data = b""
+    assert data == b"", "the only attempt of the client is never answered"
+    connects = [r for r in records if r["command"] == "CONNECT"]
+    assert [(r["outcome"], r["port"]) for r in connects] == [(px.HELD, port)]
+
+
+def test_a_client_that_tries_again_to_the_same_port_in_another_form_is_served_on_the_third_connection_because_the_second_greeting_is_held():
+    """The first CONNECT to the port (the IPv4 literal) is held; the second connection of the client is the one whose greeting the class holds (``GREETING_HELD_ORDER``); the third connection asks the same port by a
+    NAME, a destination the proxy has not seen, and is served: the memory of the class is the port, not the destination."""
+    klass = "socks-reply-unanswered-within-three-seconds"
+    events, on_record = _held_events()
+    with listening() as site, running(pc.proxy_class(klass), px.SOCKS5, on_record, klass=klass) as (proxy, records):
+        port = site.getsockname()[1]
+        first, _ = socks5_connect(proxy, 1, LOOP4, port, wait_for_reply=False)
+        with contextlib.closing(first):
+            assert events["connect"].wait(DEAD_MAN), "blocked: the proxy never held the first CONNECT to the port"
+            second = socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN)
+            with contextlib.closing(second):
+                second.sendall(b"\x05\x01\x00")
+                assert events["greeting"].wait(DEAD_MAN), "blocked: the proxy never held the greeting of the second connection"
+            third, answer = socks5_connect(proxy, 3, "a.test", port)
+            with contextlib.closing(third):
+                assert answer[1] == 0, "the CONNECT to the same port by another form is served"
+                peer, _ = site.accept()
+                peer.close()
+    rows = [(r["command"], r["outcome"], r.get("target"), r.get("port")) for r in records if r["outcome"] in (px.HELD, px.OK)]
+    assert rows == [("CONNECT", px.HELD, LOOP4, port), ("AUTH", px.HELD, None, None), ("CONNECT", px.OK, "a.test", port)]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the gateway whose name has several addresses
+
+V4_NAME, V6_NAME, DUAL_NAME, NO_NAME, FAILING_NAME = "v4.test", "v6.test", "dual.test", "nowhere.test", "fails.test"
+
+
+def _gateway_resolver(name: str) -> List[Tuple[int, str]]:
+    """The lab's DNS as the gateway asks it: one name with IPv4, one with IPv6 only, one with both, one the zone has not, and one whose lookup fails."""
+    if name == FAILING_NAME:
+        raise OSError("the DNS server did not answer")
+    return {V4_NAME: [(4, LOOP4)], V6_NAME: [(6, "::1")], DUAL_NAME: [(4, LOOP4), (6, "::1")]}.get(name, [])
+
+
+@contextlib.contextmanager
+def gateway(on_record: Optional[Callable[[Dict[str, Any]], None]] = None) -> Iterator[Tuple[Any, List[Dict[str, Any]]]]:
+    """The double of the class started as the road makes it (SOCKS5, exit ``v4``, no UDP, names only), on the IPv4 loopback, with the resolver above; stopped when the block ends, with no thread left."""
+    records: List[Dict[str, Any]] = []
+
+    def log(record: Dict[str, Any]) -> None:
+        records.append(record)
+        if on_record is not None:
+            on_record(record)
+
+    config = px.ProxyConfig(name="unit-gateway", kind=px.SOCKS5, host=LOOP4, port=0, policy=px.V4, udp=px.UDP_NONE, names_only=True)
+    proxy = several.PROXY(config, _gateway_resolver, log)
+    proxy.start()
+    try:
+        yield proxy, records
+    finally:
+        survivors = proxy.stop()
+    assert survivors == [], "threads of the proxy outlived its close: %s" % survivors
+
+
+def socks5_connect(proxy: Any, atyp: int, host: str, port: int, wait_for_reply: bool = True) -> Tuple[socket.socket, bytes]:
+    """The greeting and a CONNECT to ``host`` (ATYP 1, 3 or 4) through ``proxy``: the client socket and the 10 bytes of the reply (empty when ``wait_for_reply`` is False)."""
+    client = socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN)
+    client.sendall(b"\x05\x01\x00")
+    assert read_n(client, 2) == b"\x05\x00"
+    address = {1: lambda: socket.inet_pton(socket.AF_INET, host), 4: lambda: socket.inet_pton(socket.AF_INET6, host), 3: lambda: bytes((len(host),)) + host.encode()}[atyp]()
+    client.sendall(bytes((5, 1, 0, atyp)) + address + struct.pack(">H", port))
+    return client, read_n(client, 10) if wait_for_reply else b""
+
+
+def test_the_gateway_with_several_addresses_holds_what_its_exit_lacks_and_serves_the_rest():
+    """IPv6 (an address of the family, a name with no A record, a name the zone has not) is held; IPv4 (an address, a name with an A record, a name of both families) is served at once; a lookup that fails is served (the
+    plain path answers its own error)."""
+    with gateway() as (proxy, _records):
+        for family, host in ((6, "::1"), (None, V6_NAME), (None, NO_NAME)):
+            assert proxy.decide_connect(host, 443, family, 1) == px.hold_until_closed(), host
+        for family, host in ((4, LOOP4), (None, V4_NAME), (None, DUAL_NAME), (None, FAILING_NAME)):
+            assert proxy.decide_connect(host, 443, family, 1) is px.SERVE_NOW, host
+    assert several.PROXY.__mro__[1] is px.Proxy and [name for name in vars(several.PROXY) if not name.startswith("__")] == ["decide_connect"], "it overrides decide_connect and nothing else"
+
+
+def test_a_connect_of_the_gateway_to_an_ipv6_name_is_held_without_an_answer_while_an_ipv4_one_is_served_and_an_ipv6_literal_is_refused_by_the_names_only_rule():
+    reached = threading.Event()
+    with listening() as site, gateway(lambda record: reached.set() if record.get("outcome") == px.HELD else None) as (proxy, records):
+        client, answer = socks5_connect(proxy, 3, V4_NAME, site.getsockname()[1])
+        with contextlib.closing(client):
+            assert answer[1] == 0, "the CONNECT to a name with an A record is served"
+            peer, _ = site.accept()
+            peer.close()
+        literal, refused = socks5_connect(proxy, 4, "::1", 9)
+        with contextlib.closing(literal):
+            assert refused[1] == 2, "the road takes names only: the literal is refused (reply 2) before the class is asked"
+        held, _ = socks5_connect(proxy, 3, V6_NAME, 9, wait_for_reply=False)
+        assert reached.wait(DEAD_MAN), "the proxy never held the CONNECT to the IPv6 name"
+    with contextlib.closing(held):
+        try:
+            data = held.recv(16)
+        except OSError:
+            data = b""
+    assert data == b"", "a held CONNECT is never answered"
+    connects = sorted((r["outcome"], r["target"]) for r in records if r["command"] == "CONNECT")
+    assert connects == sorted([(px.OK, V4_NAME), (px.LITERAL_REFUSED, "::1"), (px.HELD, V6_NAME)])
+
+
+def test_the_cell_of_the_gateway_with_several_addresses_goes_through_a_road_given_by_name_with_the_options_of_its_catalogue_entry():
+    assert several.ADDRESSES == len(lab.GATEWAY_ADDRESSES) == 10 and pc.CLASSES[several.KLASS].module == "_proxy_class_several_addresses" and not pc.CLASSES[several.KLASS].pending
+    found = several.cells()
+    assert [c.id for c in found] == [several.CELL_ID] and found[0].workload == "dual-only"
+    road = found[0].road
+    assert (road.kind, road.policy, road.udp, road.names_only, road.by_name, road.klass, road.where) == ("socks5", "v4", "none", True, True, several.KLASS, m.WHERE_PX)
+    assert road.name == "socks5-none-v4-names-only-by-name-" + several.KLASS and found[0].ref_outcome == m.Reference("clipx", "dual-only", road=road)
+    assert pc.proxy_class(several.KLASS) is several.PROXY
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the class of the refused CONNECT to a service of Mozilla
+
+REFUSES = "socks-reply-4-after-three-seconds-to-a-service-of-mozilla"
+REFUSES_CELL = "socks5-refused-service-of-mozilla"
+
+
+def _mozilla_names() -> Tuple[str, ...]:
+    import _dualstack_mozilla as mozilla
+    return mozilla.hosts()
+
+
+def test_the_class_of_the_refused_service_is_registered_with_its_module_and_its_cell_and_is_named_in_the_matrix():
+    entry = pc.CLASSES[REFUSES]
+    assert entry.module == "_proxy_class_refuses_service" and not entry.pending and not entry.reason and entry.sometimes.strip()
+    assert "retail 159.0.1" in entry.sometimes and "nsHttpChannel.cpp" in entry.sometimes and "failover_direct" in entry.sometimes, "the entry carries the measure on retail and the lines of Mozilla it stands on"
+    assert "_proxy_class_refuses_service" in m.CELL_MODULES and "_proxy_class_refuses_service" in pc.modules()
+    assert [c.id for c in pc.load_module("_proxy_class_refuses_service").cells()] == [REFUSES_CELL]
+
+
+def test_the_double_of_the_refused_service_refuses_every_connect_by_name_to_the_two_hosts_of_mozilla_at_443_with_reply_4_and_serves_the_rest():
+    import _proxy_class_refuses_service as refuses
+    names = _mozilla_names()
+    assert len(names) == 2 and refuses.REPLY_CODE == 4 and refuses.REPLY_AFTER_MS == 3000 and refuses.PORT == 443
+    sequence = ([(name, 443, None) for name in names] * 2 + [(names[0].upper() + ".", 443, None)]
+                + [(names[0], 80, None), (names[1], 8443, None), ("dual.test", 443, None), (LOOP4, 443, 4), ("::1", 443, 6)])
+    with running(pc.proxy_class(REFUSES), px.SOCKS5, klass=REFUSES) as (proxy, _records):
+        found = decisions(proxy, sequence)
+    refused = px.reply_after(4, 3000)
+    assert found == [refused] * 5 + [px.SERVE_NOW] * 5, "every CONNECT by name to a host of Mozilla at 443 is refused, whatever its order, case or final dot; the same name at another port, any other name and a literal are served"
+
+
+def test_the_double_of_the_refused_service_is_a_socks5_proxy_and_an_http_proxy_of_its_class_serves_every_connect():
+    names = _mozilla_names()
+    with running(pc.proxy_class(REFUSES), px.HTTP, klass=REFUSES) as (proxy, _records):
+        assert decisions(proxy, [(name, 443, None) for name in names]) == [px.SERVE_NOW] * 2, "the class is measured over SOCKS5 only: an HTTP road is not refused"
+
+
+def test_the_rule_of_the_refused_service_fired_when_the_double_answered_reply_4_to_a_host_of_mozilla_and_says_what_was_missing_otherwise():
+    import _proxy_class_refuses_service as refuses
+    name = _mozilla_names()[0]
+    cell = types.SimpleNamespace(id=REFUSES_CELL)
+
+    def record(outcome: str = px.SCRIPTED_REPLY, **fields: Any) -> Dict[str, Any]:
+        return {"command": "CONNECT", "target_kind": "name", "target": name, "port": 443, "outcome": outcome, "code": 4, "delay_ms": 3000, **fields}
+
+    for leg in pc.LEGS:
+        assert refuses.rule_fired(cell, leg, [record()]) is None
+    for records, why in (([], "no record"), ([record(px.OK, code=None, delay_ms=None)], "served"), ([record(px.CLIENT_GONE, code=None, delay_ms=None)], "the client left during the wait: nothing was answered"),
+                         ([record(target="dual.test")], "another name"), ([record(port=80)], "another port"), ([record(code=5)], "another code")):
+        text = refuses.rule_fired(cell, "ours", records)
+        assert text and REFUSES_CELL in text and "ours" in text, why
+
+
+def test_the_retail_run_of_the_refused_service_closes_after_the_double_answered_the_refusal_to_the_server_of_remote_settings():
+    import _proxy_class_refuses_service as refuses
+    import _nimbus_record as nimbus
+    assert refuses.retail_waits_for() == {"command": "CONNECT", "target_kind": px.KIND_NAME, "target": nimbus.settings_host(), "outcome": px.SCRIPTED_REPLY}
+    ref = m.retail_through("dual-only", pc.load_module("_proxy_class_refuses_service").cells()[0].road)
+    assert m.retail_waits_for(ref) == dict(refuses.retail_waits_for(), proxy=ref.road.name)
+
+
+def _refusal(name: str, outcome: str = px.SCRIPTED_REPLY, proxy: str = "road") -> Dict[str, Any]:
+    return {"proxy": proxy, "command": "CONNECT", "target_kind": "name", "target": name, "port": 443, "outcome": outcome, "code": 4 if outcome == px.SCRIPTED_REPLY else None}
+
+
+def _asked(name: str, kind: str = "A", client: str = lab.PROXY_CLIENT) -> Dict[str, Any]:
+    return {"name": name, "type": kind, "client": client, "family": 4}
+
+
+def _run(proxy_log: List[Dict[str, Any]], trap: Optional[List[Dict[str, Any]]], dns: Optional[List[Dict[str, Any]]] = None, unread: Tuple[str, ...] = (), record: Optional[Dict[str, Any]] = None) -> m.RunData:
+    return m.RunData(record=record or {}, proxy_log=proxy_log, trap_log=trap, dns_log=dns or [], unread=unread)
+
+
+#: The client of the browser on Windows in the lab of the cell of the refused service: the home it is built for (``Perimeter.lab_home``), never ``clipx`` (Windows has no trap).
+WINDOWS_CLIENT = "cli4"
+
+
+def _cell_of_the_refused_service() -> m.Cell:
+    return pc.load_module("_proxy_class_refuses_service").cells()[0]
+
+
+def _judged(ours: m.RunData, retail: m.RunData) -> m.CellResult:
+    cell = _cell_of_the_refused_service()
+    ours.proxy_log, retail.proxy_log = [dict(r, proxy=cell.road.name) for r in ours.proxy_log], [dict(r, proxy=cell.road.name) for r in retail.proxy_log]
+    result = m.CellResult(cell.id, [])
+    m.verify_outcome_checks(cell, ours, retail, None, result)
+    return result
+
+
+def test_the_cell_of_the_refused_service_reads_direct_after_refusal_and_no_other_cell_of_the_matrix_does():
+    cell = _cell_of_the_refused_service()
+    assert m.DIRECT_AFTER_REFUSAL_CHECK in cell.checks and m.DIRECT_AFTER_REFUSAL_CHECK in m.OUTCOME_CHECKS
+    assert [c.id for c in m.cells_catalogue() if m.DIRECT_AFTER_REFUSAL_CHECK in c.checks] == [cell.id]
+    other = m.cell_by_id("socks5-reply4-late-by-name")
+    names = _mozilla_names()
+    ours, retail = _run([_refusal(names[0])], [], []), _run([_refusal(names[0])], [_asked(names[0])])
+    result = m.CellResult(other.id, [])
+    m.verify_outcome_checks(other, ours, retail, None, result)
+    assert m.DIRECT_AFTER_REFUSAL_COLUMN not in result.readings_ours and m.DIRECT_AFTER_REFUSAL_COLUMN not in result.readings_retail
+    assert not [d for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] and not result.reference_problems
+
+
+def test_a_browser_that_asks_the_resolver_of_its_machine_for_none_of_the_names_the_double_refused_where_retail_asks_is_a_difference():
+    names = _mozilla_names()
+    ours = _run([_refusal(names[0]), _refusal(names[1])], [_asked("api.example.test")])
+    retail = _run([_refusal(names[0]), _refusal(names[1])], [_asked(names[0]), _asked(names[0], "AAAA")])
+    result = _judged(ours, retail)
+    assert result.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 2" and result.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 2", "the names asked once, whatever the types and how many times"
+    assert [(d.column, d.signature, d.unmeasured) for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] == [(m.DIRECT_AFTER_REFUSAL_COLUMN, "direct.after_refusal ours=0 retail=at least 1", False)]
+    assert not result.reference_problems
+
+
+def test_a_browser_that_asks_for_a_refused_name_as_retail_does_agrees_whatever_the_count():
+    names = _mozilla_names()
+    result = _judged(_run([_refusal(names[0])], [_asked(names[0].upper() + ".")]), _run([_refusal(names[0]), _refusal(names[1])], [_asked(names[0]), _asked(names[1])]))
+    assert result.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 1" and result.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "2 of 2"
+    assert not [d for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] and not result.reference_problems
+
+
+def test_a_retail_run_that_asked_none_of_the_refused_names_is_a_problem_of_the_reference_and_never_a_finding_about_ours():
+    names = _mozilla_names()
+    result = _judged(_run([_refusal(names[0])], []), _run([_refusal(names[0])], [_asked("api.example.test")]))
+    assert [p for p in result.reference_problems if m.DIRECT_AFTER_REFUSAL_COLUMN in p] and not [d for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN]
+
+
+@pytest.mark.parametrize("leg", ["ours", "retail"])
+def test_a_leg_whose_refusal_was_never_answered_is_left_to_the_rule_of_the_class_and_reads_nothing_here(leg):
+    names = _mozilla_names()
+    runs = {"ours": _run([_refusal(names[0])], []), "retail": _run([_refusal(names[0])], [_asked(names[0])])}
+    runs[leg] = _run([_refusal(names[0], px.CLIENT_GONE)], [_asked(names[0])])
+    result = _judged(runs["ours"], runs["retail"])
+    assert not [d for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] and not [p for p in result.reference_problems if m.DIRECT_AFTER_REFUSAL_COLUMN in p], "a refusal that was not answered says nothing of what the browser does after it"
+
+
+def test_the_questions_read_are_those_of_the_resolver_of_the_machine_of_the_browser():
+    """On Linux the browser's resolver is the trap (``trap_log``, one client: ``clipx``); where the lab has no trap (Windows) it is the lab's DNS (``dns_log``). A name asked by another client, or a name nobody refused, does not count."""
+    names = _mozilla_names()
+    on_linux = _judged(_run([_refusal(names[0])], [_asked(names[0], client="cli46")], dns=[_asked(names[0])]), _run([_refusal(names[0])], [_asked(names[0])]))
+    assert on_linux.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1", "the question of another client, and the lab's DNS where there is a trap, are not the browser's resolver"
+    on_windows = _judged(_run([_refusal(names[0])], None, dns=[]), _run([_refusal(names[0])], None, dns=[_asked(names[0], client=WINDOWS_CLIENT)]))
+    assert on_windows.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1" and on_windows.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 1"
+    other_name = _judged(_run([_refusal(names[0])], [_asked(names[1])]), _run([_refusal(names[0])], [_asked(names[0])]))
+    assert other_name.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1", "a name the double did not refuse is not counted"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the proxy given by name on the roads where the name decides something else
+
+LOOP4_B = "127.0.0.2"
+BY_NAME_PORTS = m.Ports(40001, 443, 40002, 40003, {}, 40004, 40005)
+
+
+def by_name_ports() -> Any:
+    return dataclasses.replace(BY_NAME_PORTS, proxies={r.name: (lab.PROXY_LAN4, 41000 + n) for n, r in enumerate(m.all_roads())})
+
+
+def test_the_class_given_by_name_has_four_cells_on_the_roads_of_a_relay_a_context_an_http_proxy_and_a_name_whose_first_address_is_dead_each_given_by_name_and_judged_on_the_outcome_against_retail_through_the_same_double():
+    assert pc.CLASSES[by_name.KLASS].module == "_proxy_class_proxy_by_name" and not pc.CLASSES[by_name.KLASS].pending and not pc.CLASSES[by_name.KLASS].path
+    found = {c.id: c for c in by_name.cells()}
+    assert list(found) == [by_name.CELL_UDP, by_name.CELL_CONTEXT, by_name.CELL_HTTP, by_name.CELL_FIRST_DEAD] == ["by-name-socks5-udp", "by-name-socks5-context", "by-name-http", "by-name-socks5-first-dead"]
+    shape = {cell_id: (c.road.kind, c.road.policy, c.road.udp, c.road.names_only, c.road.by_name, c.road.first_dead, c.road.klass, c.road.where, c.workload) for cell_id, c in found.items()}
+    assert shape == {"by-name-socks5-udp": ("socks5", "v4", "both", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only"),
+                     "by-name-socks5-context": ("http", "v4", "none", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only"),
+                     "by-name-http": ("http", "v4", "none", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only"),
+                     "by-name-socks5-first-dead": ("socks5", "v4", "none", False, True, True, by_name.KLASS, m.WHERE_PX, "dual-only")}
+    for c in found.values():
+        assert c.ref_outcome == m.Reference("clipx", "dual-only", road=c.road) and c.checks == ("exit-asked", m.NAME_ADDRESS_CHECK) == by_name.CHECKS and c.unreachable == (), "every cell reads the addresses of the name beside the outcome"
+    assert found["by-name-socks5-first-dead"].road.name == "socks5-none-v4-by-name-first-dead-proxy-given-by-name" and len({c.road.name for c in found.values()}) == 3 and found["by-name-http"].road.name == "http-v4-by-name-proxy-given-by-name", "the cell of the context is launched through the HTTP road of the cell of HTTP: the same double"
+    assert found["by-name-socks5-context"].road == found["by-name-http"].road and by_name.context_road().name not in {c.road.name for c in found.values()}
+    assert found["by-name-socks5-udp"].exit_stun_ports == (by_name.STUN_PORT,) and found["by-name-socks5-udp"].ref_udp is None, "the relay is coherent with the exit: the UDP is measured at the lab's STUN on both systems and no other reference reads it"
+    second = by_name.context_road()
+    assert (second.kind, second.policy, second.udp, second.names_only, second.by_name, second.klass, second.where) == ("socks5", "v4", "none", False, True, by_name.KLASS, m.WHERE_PX)
+    assert found["by-name-socks5-context"].contexts == (m.Context(m.SECOND_CONTEXT, second, ("dual",)),) and second != found["by-name-socks5-context"].road, "the second context goes through ANOTHER proxy than the launch: the core asks the exit of a context only for an endpoint the browser does not hold"
+    assert found["by-name-socks5-context"].ref_context_outcome == m.retail_through("dual-only", second) == m.Reference("clipx", "dual-only", road=second) and found["by-name-socks5-context"].ref_context_outcome in found["by-name-socks5-context"].references
+    assert all(c.ref_context_outcome is None for c in (found["by-name-socks5-udp"], found["by-name-http"]))
+    assert found["by-name-socks5-udp"].contexts == () and found["by-name-http"].contexts == () and found["by-name-http"].exit_stun_ports == ()
+    assert pc.proxy_class(by_name.KLASS) is by_name.PROXY and pc.check_cells("_proxy_class_proxy_by_name", list(found.values())) == list(found.values())
+    assert [c.id for c in m.cells_catalogue() if c.road is not None and c.road.klass == by_name.KLASS] == list(found)
+
+
+def test_the_cells_given_by_name_give_ours_and_retail_the_name_of_the_gateway_and_never_an_address_and_their_proxies_listen_at_every_address_of_the_name():
+    ports = by_name_ports()
+    configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, lab.PROXY_LAN4, ("c", "k"), 40001)}
+    for c in by_name.cells():
+        ours, retail = m.build_case(c, ports, "ca.pem", "geoip.mmdb")["road"], m.build_reference_case(c.ref_outcome, ports, "lab-trust.pem")["road"]
+        assert ours["host"] == retail["host"] == services.GATEWAY_HOST and ours["port"] == retail["port"] == ports.proxies[c.road.name][1] and ours["kind"] == retail["kind"] == c.road.kind, c.id
+        assert cells.ours_proxy(ours)["server"] == "%s://%s:%d" % (c.road.kind, services.GATEWAY_HOST, ours["port"]), "the proxy of ours (and of its context) is given by name"
+        parsed = px.ProxyConfig.from_dict(configs[c.road.name])
+        listening = lab.GATEWAY_ADDRESSES[1:] if c.road.first_dead else lab.GATEWAY_ADDRESSES      # the road with a dead first address leaves it with no listener
+        assert (parsed.host,) + parsed.also_listen == listening and parsed.klass == by_name.KLASS and not parsed.names_only and parsed.policy == px.V4, c.id
+    http_prefs = cells.retail_road_prefs(m.build_reference_case(m.cell_by_id("by-name-http").ref_outcome, ports, "lab-trust.pem")["road"])
+    assert http_prefs["network.proxy.http"] == http_prefs["network.proxy.ssl"] == services.GATEWAY_HOST, "retail is given the HTTP proxy by the name, as a user writes it in the settings"
+    context = m.build_case(m.cell_by_id("by-name-socks5-context"), ports, "ca.pem", "geoip.mmdb")["contexts"]
+    second = m.cell_by_id("by-name-socks5-context").contexts[0].road
+    assert context == [{"name": m.SECOND_CONTEXT, "road": {"kind": "socks5", "host": services.GATEWAY_HOST, "port": ports.proxies[second.name][1]}, "destinations": ["dual"]}], "the proxy of the context is given by name, and it is not the proxy of the launch"
+    retail_context = m.build_reference_case(m.cell_by_id("by-name-socks5-context").ref_context_outcome, ports, "lab-trust.pem")["road"]
+    assert retail_context["host"] == services.GATEWAY_HOST and retail_context["port"] == ports.proxies[second.name][1] and retail_context["kind"] == "socks5", "retail is given the proxy of the context by name too"
+    assert sorted(name for name, item in configs.items() if "also_listen" in item) == sorted(r.name for r in m.all_roads() if r.by_name) and len([r for r in m.all_roads() if r.by_name]) == 5
+
+
+def test_the_double_of_the_class_given_by_name_is_the_plain_proxy_and_its_relay_answers_with_the_address_of_the_name_the_client_dialled():
+    """The one point the class asks of the lab beyond the plain proxy: with a name that has several addresses the UDP ASSOCIATE is answered with the address the client connected to (BND.ADDR is the local address of the control connection), not with the first
+    of the name, so the comparison of the core finds the address it dialled. A CONNECT to a name is served as by every plain proxy."""
+    assert by_name.PROXY.__mro__[1] is px.Proxy and [name for name in vars(by_name.PROXY) if not name.startswith("__")] == [], "it overrides no point"
+    records: List[Dict[str, Any]] = []
+    config = px.ProxyConfig(name="unit-by-name", kind=px.SOCKS5, host=LOOP4, port=0, policy=px.V4, udp=px.UDP_BOTH, klass=by_name.KLASS, also_listen=(LOOP4_B,))
+    proxy = by_name.PROXY(config, _gateway_resolver, records.append)
+    proxy.start()
+    try:
+        for dialled in (LOOP4, LOOP4_B):
+            with contextlib.closing(socket.create_connection((dialled, proxy.port), timeout=DEAD_MAN)) as client:
+                client.sendall(b"\x05\x01\x00")
+                assert read_n(client, 2) == b"\x05\x00"
+                client.sendall(bytes((5, 3, 0, 1)) + socket.inet_aton("0.0.0.0") + struct.pack(">H", 0))
+                reply = read_n(client, 10)
+                assert reply[1] == 0 and reply[3] == 1 and socket.inet_ntoa(reply[4:8]) == dialled, "the relay answers with the address the client dialled: %s" % dialled
+        with listening() as site:
+            client, answer = socks5_connect(proxy, 3, DUAL_NAME, site.getsockname()[1])
+            with contextlib.closing(client):
+                assert answer[1] == 0
+                peer, _ = site.accept()
+                peer.close()
+    finally:
+        survivors = proxy.stop()
+    assert survivors == []
+    assert by_name.rule_fired(by_name.cells()[2], "ours", records) is None, "the records the double wrote for the CONNECT to the name of the page are what the rule reads"
+    assert [r["outcome"] for r in records if r["command"] == "UDP_ASSOCIATE" and r["outcome"] != px.CLOSED] == [px.OK, px.OK] and [r["outcome"] for r in records if r["command"] == "CONNECT"] == [px.OK]
+
+
+def _connect(outcome: str = "ok", target: str = lab.NAMES["dual"], kind: str = "name") -> Dict[str, Any]:
+    return {"proxy": "p", "command": "CONNECT", "target_kind": kind, "target": target, "outcome": outcome}
+
+
+UDP_ASSOCIATED = {"proxy": "p", "command": "UDP_ASSOCIATE", "target_kind": "lit4", "outcome": "ok"}
+UDP_CARRIED = {"proxy": "p", "command": "UDP", "direction": "out", "outcome": "forwarded"}
+
+
+def test_the_rule_of_the_class_given_by_name_fired_when_the_double_served_the_page_and_for_the_relay_when_it_accepted_the_association_and_carried_a_datagram():
+    by_id = {c.id: c for c in by_name.cells()}
+    for cell_id in (by_name.CELL_CONTEXT, by_name.CELL_HTTP):
+        for leg in ("ours", "retail"):
+            assert by_name.rule_fired(by_id[cell_id], leg, [_connect()]) is None
+            for records in ([], [_connect("connect_failed")], [_connect(target="echo.test")], [_connect(target=lab.SITE4, kind="lit4")], [UDP_ASSOCIATED, UDP_CARRIED]):
+                assert "no CONNECT served" in by_name.rule_fired(by_id[cell_id], leg, records) and leg in by_name.rule_fired(by_id[cell_id], leg, records), (cell_id, records)
+    relay = by_id[by_name.CELL_UDP]
+    assert by_name.rule_fired(relay, "ours", [_connect(), UDP_ASSOCIATED, UDP_CARRIED]) is None
+    assert "no UDP ASSOCIATE accepted" in by_name.rule_fired(relay, "ours", [_connect(), UDP_CARRIED]) and "no datagram carried" in by_name.rule_fired(relay, "ours", [_connect(), UDP_ASSOCIATED])
+    assert "no datagram carried" in by_name.rule_fired(relay, "ours", [_connect(), UDP_ASSOCIATED, dict(UDP_CARRIED, outcome="dropped_class")])
+    assert by_name.LEGS_WITHOUT_THE_REQUEST == {by_name.CELL_UDP: {"retail": by_name._RETAIL_SENDS_NO_DATAGRAM}}, "only the retail leg of the relay is without the request"
+    assert by_name.rule_fired(relay, "retail", [_connect()]) is not None, "retail sends no datagram: its leg of the relay is the declared absence the matrix reads as a false declaration if the rule fired there"
+    with pytest.raises(ValueError, match="a leg is ours or retail"):
+        by_name.rule_fired(relay, "both", [])
+    with pytest.raises(ValueError, match="rule_fired is the rule of the cells"):
+        by_name.rule_fired(several.cells()[0], "ours", [])
+
+
+def test_the_client_of_the_browser_on_each_system_is_the_one_whose_questions_are_read():
+    cell = _cell_of_the_refused_service()
+    assert m.machine_client(cell, "linux") == lab.PROXY_CLIENT and m.machine_client(cell, "windows") == WINDOWS_CLIENT == m.perimeter(cell, "windows").lab_home
+
+
+def test_the_questions_of_the_client_of_a_run_are_those_whose_source_is_its_address_and_no_others():
+    own, other_run, other_process = _asked("a.test", client=WINDOWS_CLIENT), _asked("b.test", client="cli46"), _asked("c.test", client="unknown")
+    assert m.records_of_the_client([other_run, own, other_process, own], WINDOWS_CLIENT) == [own, own]
+    assert m.records_of_the_client([other_run, other_process], WINDOWS_CLIENT) == [] and m.records_of_the_client([], WINDOWS_CLIENT) == []
+    assert m.records_of_the_client([own, {"name": "d.test"}], WINDOWS_CLIENT) == [own], "a record with no client is no client's"
+    assert lab.client_of_source(lab.client(WINDOWS_CLIENT).seen[0]) == WINDOWS_CLIENT, "the label of a record is the client of the source address of the question"
+
+
+def test_on_windows_a_question_of_another_client_of_the_lab_dns_is_not_the_browsers():
+    """RED before the filter: the DNS of the lab is the one resolver of the machine and is shared by every run, so a question of another run or process was counted as the browser's."""
+    names = _mozilla_names()
+    mixed = [_asked(names[0], client="cli46"), _asked(names[0], client="unknown")]
+    result = _judged(_run([_refusal(names[0])], None, dns=mixed), _run([_refusal(names[0])], None, dns=mixed + [_asked(names[0], client=WINDOWS_CLIENT)]))
+    assert result.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1" and result.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 1"
+    assert [d.signature for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] == ["direct.after_refusal ours=0 retail=at least 1"]
+
+
+@pytest.mark.parametrize("platform, unread", [("linux", ("trap",)), ("windows", ("dns",))])
+def test_a_log_of_the_resolver_that_could_not_be_read_is_unmeasured_and_never_zero_questions(platform, unread):
+    """RED before: a missing log was an empty list, ``0 of 1``, and ours read as a browser that did not go direct."""
+    names = _mozilla_names()
+    asked_where = {"linux": dict(trap=[_asked(names[0])]), "windows": dict(trap=None, dns=[_asked(names[0], client=WINDOWS_CLIENT)])}[platform]
+    unread_run = _run([_refusal(names[0])], None, unread=unread)
+    good_run = _run([_refusal(names[0])], **asked_where)
+    ours_missing = _judged(unread_run, good_run)
+    found = [d for d in ours_missing.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN]
+    assert ours_missing.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == m.UNMEASURED and len(found) == 1 and found[0].unmeasured and "ours=unmeasured" in found[0].signature
+    retail_missing = _judged(_run([_refusal(names[0])], **asked_where), _run([_refusal(names[0])], None, unread=unread))
+    assert retail_missing.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == m.UNMEASURED and [p for p in retail_missing.reference_problems if m.DIRECT_AFTER_REFUSAL_COLUMN in p and "no reading" in p]
+    assert not [d for d in retail_missing.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN]
+
+
+def test_a_wait_ended_by_its_guard_is_a_blocked_of_its_own_and_never_a_leg_that_did_not_ask():
+    names = _mozilla_names()
+    blocked = {"refusal_wait": {"ended_by": cells.ENDED_BLOCKED, "why": "the resolver of the machine was asked no question within the guard"}}
+    result = _judged(_run([_refusal(names[0])], [], record=blocked), _run([_refusal(names[0])], [_asked(names[0])]))
+    found = [d for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN]
+    assert len(found) == 1 and found[0].unmeasured and "blocked:" in found[0].signature and "ours=0" not in found[0].signature
+    assert cells.is_blocked(result.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN])
+    result = _judged(_run([_refusal(names[0])], [_asked(names[0])]), _run([_refusal(names[0])], [], record=blocked))
+    assert [p for p in result.reference_problems if "blocked:" in p] and not [d for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the wait after the refusal
+
+def _write_record(path: Path, **fields: Any) -> None:
+    import json
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(fields) + "\n")
+
+
+class _Looks(cells.Tab):
+    """A tab whose looks are the steps of the wait: ``at_look`` says what happens in the logs at each one; ``goto`` says that a page was loaded."""
+
+    def __init__(self, events: List[str], at_look: Dict[int, Callable[[], None]], load_problem: Optional[str] = None) -> None:
+        self.events, self.at_look, self.looks, self.load_problem = events, at_look, 0, load_problem
+
+    def pause(self) -> None:
+        self.looks += 1
+        self.events.append("look")
+        if self.looks in self.at_look:
+            self.at_look[self.looks]()
+
+    def goto(self, url: str) -> Optional[str]:
+        self.events.append("goto " + url)
+        return self.load_problem
+
+
+def _wait_case(tmp_path: Path, side: str) -> Dict[str, Any]:
+    """The wait of the case as the matrix builds it for the refused service, parsed as the executor reads it."""
+    cell = _cell_of_the_refused_service()
+    proxy_log, resolver_log = tmp_path / "proxies.jsonl", tmp_path / "resolver.jsonl"
+    resolver = m.MachineResolver(str(resolver_log), WINDOWS_CLIENT)
+    if side == "retail":
+        case = m.build_reference_case(cell.ref_outcome, PORTS, "ca.pem", proxy_logs=[str(proxy_log)], resolver=resolver)
+    else:
+        case = m.build_case(cell, PORTS, "ca.pem", "g.mmdb", proxy_logs=[str(proxy_log)], resolver=resolver)
+    return cells.parse_case(case, side)["wait_for_refusal"]
+
+
+def _refused_record(log: Path, cell: Any, **fields: Any) -> None:
+    import _nimbus_record as nimbus
+    _write_record(log, proxy=cell.road.name, command="CONNECT", target_kind=px.KIND_NAME, target=nimbus.settings_host(), outcome=px.SCRIPTED_REPLY, **fields)
+
+
+PORTS = m.Ports(40001, 443, 40002, 40003, {r.name: (lab.PROXY_LAN4, 41000 + n) for n, r in enumerate(m.all_roads())}, 40004, 40005)
+
+
+def test_the_wait_of_retail_is_bound_to_the_question_for_the_refused_name_in_the_log_of_the_resolver_of_the_machine(tmp_path):
+    """The run used to close when the double had recorded the refusal, before the browser could ask: ``closed`` came with the refusal and the question was not read."""
+    import _nimbus_record as nimbus
+    cell, wait = _cell_of_the_refused_service(), _wait_case(tmp_path, "retail")
+    proxy_log, resolver_log = Path(wait["refused"]["logs"][0]), Path(wait["asked"]["logs"][0])
+    assert wait["asked"]["match"] == {"name": nimbus.settings_host(), "client": WINDOWS_CLIENT} and wait["load"] is None
+    _write_record(resolver_log, name=nimbus.settings_host(), client=WINDOWS_CLIENT)      # a question of a run before this one: it does not count
+    before = (cells.records_waited_for(wait["refused"]), cells.records_waited_for(wait["asked"]))
+    events: List[str] = []
+    tab = _Looks(events, {1: lambda: _refused_record(proxy_log, cell), 2: lambda: _write_record(resolver_log, name="other.test", client=WINDOWS_CLIENT),
+                          3: lambda: _write_record(resolver_log, name=nimbus.settings_host(), client="cli46"), 4: lambda: _write_record(resolver_log, name=nimbus.settings_host().upper() + ".", client=WINDOWS_CLIENT)})
+    assert cells.wait_for_refusal(tab, wait, before) == {"ended_by": cells.ENDED_BY_QUESTION, "why": None} and tab.looks == 4, "the refusal, a question for another name, one of another client and then the question of the browser"
+    assert not [e for e in events if e.startswith("goto")]
+
+
+def test_the_wait_of_ours_is_bound_to_the_end_of_the_load_of_a_page_that_began_after_the_refusal(tmp_path):
+    cell, wait = _cell_of_the_refused_service(), _wait_case(tmp_path, "ours")
+    proxy_log = Path(wait["refused"]["logs"][0])
+    assert wait["asked"] is None and wait["load"].startswith("https://") and "dual.test" in wait["load"]
+    events: List[str] = []
+    tab = _Looks(events, {2: lambda: _refused_record(proxy_log, cell)})
+    assert cells.wait_for_refusal(tab, wait, (0, 0)) == {"ended_by": cells.ENDED_BY_LOAD, "why": None}
+    assert events == ["look", "look", "goto " + wait["load"]], "the page is loaded only once the refusal is answered, and the wait ends with its load"
+
+
+def test_a_wait_whose_guard_ends_it_says_blocked_and_what_it_waited_for_and_never_ends_as_a_question_not_asked(tmp_path):
+    cell = _cell_of_the_refused_service()
+    now = [0.0]
+
+    def clock() -> float:
+        return now[0]
+
+    class Slow(_Looks):
+        def pause(self) -> None:
+            now[0] += cells.SETTLE_DEADLINE_S / 3
+            super().pause()
+
+    retail, ours = _wait_case(tmp_path, "retail"), _wait_case(tmp_path, "ours")
+    nothing = cells.wait_for_refusal(Slow([], {}), retail, (0, 0), clock)
+    assert nothing["ended_by"] == cells.ENDED_BLOCKED and "no refusal" in nothing["why"], "no refusal was answered"
+    _refused_record(Path(retail["refused"]["logs"][0]), cell)
+    now[0] = 0.0
+    silent = cells.wait_for_refusal(Slow([], {}), retail, (0, 0), clock)
+    assert silent["ended_by"] == cells.ENDED_BLOCKED and "no question" in silent["why"], "the refusal was answered and the resolver was never asked"
+    _refused_record(Path(ours["refused"]["logs"][0]), cell)
+    assert cells.wait_for_refusal(_Looks([], {}, load_problem="net::ERR_CONNECTION_REFUSED"), ours, (0, 0), clock) == {"ended_by": cells.ENDED_BY_LOAD, "why": None}, "the error page of a navigation is its end"
+    blocked = cells.wait_for_refusal(_Looks([], {}, load_problem="Timeout 60000ms exceeded."), ours, (0, 0), clock)
+    assert blocked["ended_by"] == cells.ENDED_BLOCKED and "did not finish loading" in blocked["why"]
+
+
+def test_the_run_of_a_side_writes_how_its_wait_ended_in_its_record(monkeypatch, tmp_path):
+    wait = _wait_case(tmp_path, "retail")
+    monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 0.0)
+    events: List[str] = []
+
+    def open_retail(stack: Any, given: Dict[str, Any]) -> cells.Opened:
+        stack.callback(events.append, "closed")
+        return cells.Opened(_Looks(events, {}))
+
+    monkeypatch.setitem(cells.OPENERS, "retail", open_retail)
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, given, record: events.append("read"))
+    record = cells.new_record("retail", "unit")
+    cells.run_side("retail", cells.parse_case({"name": "unit", "destinations": [], "wait_for_refusal": wait}, "retail"), record)
+    assert record["refusal_wait"]["ended_by"] == cells.ENDED_BLOCKED and "no refusal" in record["refusal_wait"]["why"] and events[-2:] == ["read", "closed"], "the run waited, read its guard and closed"
+
+
+def test_the_case_parser_gives_the_wait_after_a_refusal_to_each_side_in_its_own_form_and_refuses_the_other_forms():
+    refused = {"logs": ["p.jsonl"], "match": {"command": "CONNECT"}}
+    asked = {"logs": ["r.jsonl"], "match": {"name": "a.test"}}
+    base = {"name": "unit", "destinations": []}
+    assert cells.parse_case(dict(base, wait_for_refusal={"refused": refused, "asked": asked}), "retail")["wait_for_refusal"] == {"refused": refused, "asked": asked, "load": None}
+    assert cells.parse_case(dict(base, wait_for_refusal={"refused": refused, "load": "https://dual.test/"}), "ours")["wait_for_refusal"] == {"refused": refused, "asked": None, "load": "https://dual.test/"}
+    for side, bad in (("retail", {"refused": refused}), ("retail", {"refused": refused, "asked": asked, "load": "https://dual.test/"}), ("ours", {"refused": refused}), ("ours", {"refused": refused, "load": "https://dual.test/", "asked": asked}),
+                      ("ours", {"refused": refused, "load": ""}), ("retail", {"asked": asked}), ("retail", {"refused": {"logs": [], "match": {"a": "b"}}, "asked": asked}), ("retail", {"refused": refused, "asked": {"logs": ["r"], "match": {}}}),
+                      ("retail", {"refused": refused, "asked": asked, "seconds": 3})):
+        with pytest.raises(cells.CaseError):
+            cells.parse_case(dict(base, wait_for_refusal=bad), side)
+    assert cells.parse_case(base, "ours")["wait_for_refusal"] is None
+
+
+def test_only_the_cell_of_the_refused_service_waits_for_the_question_and_every_other_case_has_no_such_wait(tmp_path):
+    only = _cell_of_the_refused_service()
+    proxy_logs, resolver = [str(tmp_path / "p.jsonl")], m.MachineResolver(str(tmp_path / "r.jsonl"), WINDOWS_CLIENT)
+    for cell in m.cells_catalogue():
+        assert ("wait_for_refusal" in m.build_case(cell, PORTS, "ca.pem", "g.mmdb", proxy_logs=proxy_logs, resolver=resolver)) == (cell.id == only.id), cell.id
+        assert "wait_for_refusal" not in m.build_case(cell, PORTS, "ca.pem", "g.mmdb"), "a case built with no logs waits for nothing"
+    for cell in m.cells_catalogue():
+        for ref in (cell.ref_family, cell.ref_udp, cell.ref_outcome):
+            if ref is not None:
+                assert ("wait_for_refusal" in m.build_reference_case(ref, PORTS, "ca.pem", proxy_logs=proxy_logs, resolver=resolver)) == (ref.id == only.ref_outcome.id), ref.id
+    assert "wait_for_record" not in m.build_reference_case(only.ref_outcome, PORTS, "ca.pem", proxy_logs=proxy_logs, resolver=resolver), "its wait is the one after the refusal, not the record of the double"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the second context on ANOTHER proxy than the launch
+
+CONTEXT_CELL = "by-name-socks5-context"
+
+
+def test_a_second_context_on_another_road_is_valid_only_where_both_roads_are_given_by_name_and_retail_through_the_road_of_the_context_is_beside_it():
+    """The core measures the exit of a context only when the endpoint of its proxy is not in the cache of the browser, and the proxy of the launch is: a second context on the road of the launch asks its proxy nothing. A cell whose second
+    context is on another road is valid only with both roads given by name and ``ref_context_outcome`` = retail through the road of the context, with no prefs of its own."""
+    cell = m.cell_by_id(CONTEXT_CELL)
+    second = cell.contexts[0].road
+    assert second != cell.road and cell.road.by_name and second.by_name and cell.ref_context_outcome == m.retail_through(cell.workload, second)
+    assert dataclasses.replace(cell) == cell, "the cell of the catalogue is valid as it is"
+    plain_http, plain_socks = m.road(px.HTTP, px.V4, where=m.WHERE_PX), m.road(px.SOCKS5, px.V4, px.UDP_NONE, where=m.WHERE_PX)
+    other_context = lambda road: m.Context(m.SECOND_CONTEXT, road, tuple(m.reads_of(cell.workload)))    # noqa: E731
+    cases = [
+        ("the road of the cell is not given by name", dict(road=plain_http, ref_outcome=m.retail_through(cell.workload, plain_http)), "the road of the cell .* is not given by name"),
+        ("the road of the context is not given by name", dict(contexts=(other_context(plain_socks),), ref_context_outcome=m.retail_through(cell.workload, plain_socks)), "the road of the second-context .* is not given by name"),
+        ("no retail through the road of the context", dict(ref_context_outcome=None), "it has no ref_context_outcome"),
+        ("retail through the road of the launch instead", dict(ref_context_outcome=m.retail_through(cell.workload, cell.road)), "its ref_context_outcome is not retail through the road of the second-context"),
+        ("retail with prefs of its own", dict(ref_context_outcome=dataclasses.replace(cell.ref_context_outcome, prefs=(("a.pref", 1),))), "its ref_context_outcome is not retail through the road of the second-context"),
+        ("retail of another workload", dict(ref_context_outcome=m.retail_through("standard", second)), "its ref_context_outcome is not retail through the road of the second-context"),
+    ]
+    for why, change, pattern in cases:
+        with pytest.raises(ValueError, match="has a ref_outcome and contexts: .*" + pattern) as caught:
+            dataclasses.replace(cell, **change)
+        assert "the cell %s" % cell.id in str(caught.value), why
+
+
+def test_a_retail_run_through_the_road_of_a_second_context_is_a_reference_only_of_a_cell_with_a_context_on_another_road():
+    cell = m.cell_by_id(CONTEXT_CELL)
+    with pytest.raises(ValueError, match="has a ref_outcome and contexts: its second-context is on the road of the cell"):
+        dataclasses.replace(cell, contexts=(m.Context(m.SECOND_CONTEXT, cell.road, ("dual",)),))
+    with pytest.raises(ValueError, match="has a ref_context_outcome and no context on another road"):
+        dataclasses.replace(cell, contexts=())
+    with pytest.raises(ValueError, match="has a ref_context_outcome and no ref_outcome"):
+        dataclasses.replace(cell, ref_outcome=None)
+    h3 = m.cell_by_id(m.NAMES_ONLY_H3_CELL)
+    assert h3.contexts[0].road == h3.road and h3.ref_context_outcome is None and dataclasses.replace(h3) == h3, "the cell of the HTTPS record keeps its context on the road of the cell, with no second reference"
+    with pytest.raises(ValueError, match="has a ref_outcome and contexts: its second-context is on the road of the cell"):
+        dataclasses.replace(h3, ref_context_outcome=m.retail_through(h3.workload, cell.contexts[0].road))
+    assert dataclasses.replace(cell, contexts=(m.Context(m.SECOND_CONTEXT, cell.road, ("dual",)),), ref_context_outcome=None).contexts[0].road == cell.road, "the same road with no second reference is the case of today"
+
+
+def test_the_retail_run_through_the_road_of_the_second_context_is_one_of_the_references_of_the_cell_and_a_system_that_cannot_read_udp_still_makes_it():
+    cell = m.cell_by_id(CONTEXT_CELL)
+    assert cell.ref_context_outcome in cell.references and cell.ref_outcome in cell.references
+    assert cell.ref_context_outcome in m.references_of([cell]), "the plan runs it"
+    assert cell.ref_context_outcome in m.needed_references(cell, m.Perimeter(True, (m.UDP,), ())), "a system that cannot read the UDP slot judges the outcome all the same"
+    assert cell.ref_context_outcome.id != cell.ref_outcome.id and cell.ref_context_outcome.road in m.all_roads()
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the addresses of the name each browser connected at
+
+def _row(index: int, proxy: str = "road", command: str = "CONNECT", **fields: Any) -> Dict[str, Any]:
+    """What the double of the road ``proxy`` records for a request that came by the connection to the address ``index`` of the name of its gateway."""
+    return {"proxy": proxy, "command": command, "outcome": "ok", "dialled": lab.GATEWAY_ADDRESSES[index], **fields}
+
+
+def test_the_double_records_the_address_of_the_name_the_client_dialled_when_it_listens_at_several_addresses_and_in_no_other_case():
+    records: List[Dict[str, Any]] = []
+    config = px.ProxyConfig(name="unit-by-name-record", kind=px.SOCKS5, host=LOOP4, port=0, policy=px.V4, udp=px.UDP_NONE, klass=by_name.KLASS, also_listen=(LOOP4_B,))
+    proxy = by_name.PROXY(config, _gateway_resolver, records.append)
+    proxy.start()
+    try:
+        with listening() as site:
+            for dialled in (LOOP4_B, LOOP4, LOOP4_B):
+                with contextlib.closing(socket.create_connection((dialled, proxy.port), timeout=DEAD_MAN)) as client:
+                    client.sendall(b"\x05\x01\x00")
+                    assert read_n(client, 2) == b"\x05\x00"
+                    client.sendall(bytes((5, 1, 0, 3, len(DUAL_NAME))) + DUAL_NAME.encode() + struct.pack(">H", site.getsockname()[1]))
+                    assert read_n(client, 10)[1] == 0
+                    peer, _ = site.accept()
+                    peer.close()
+    finally:
+        survivors = proxy.stop()
+    assert survivors == []
+    connects = [r for r in records if r["command"] == "CONNECT"]
+    assert sorted(r["dialled"] for r in connects) == sorted([LOOP4_B, LOOP4, LOOP4_B]), "each request carries the address of the name the client connected to, a worker of the pool that served another connection before leaves nothing of it"
+    with running(px.Proxy, px.SOCKS5) as (alone, plain):
+        with listening() as site:
+            client, answer = socks5_connect(alone, 3, DUAL_NAME, site.getsockname()[1])
+            with contextlib.closing(client):
+                assert answer[1] == 0
+                peer, _ = site.accept()
+                peer.close()
+    assert [r for r in plain if r["command"] == "CONNECT"] and not [r for r in plain if "dialled" in r], "the record of a proxy that listens at one address has no such field"
+
+
+def test_the_indices_of_the_addresses_are_read_from_the_records_of_the_road_that_carry_an_address_of_the_name_and_from_no_other():
+    rows = [_row(3), _row(0), _row(3), _row(7, proxy="another-road"), dict(_row(5), dialled="203.0.113.1"), {"proxy": "road", "command": "UDP", "outcome": "forwarded"}, dict(_row(2), dialled=None)]
+    assert m.gateway_indices(rows, "road") == (0, 3), "sorted, distinct, only the road asked for, and an address that is not one of the name or no address is not counted"
+    assert m.gateway_indices([], "road") == () and m.gateway_indices(rows, "no-such-road") == ()
+
+
+def test_the_same_addresses_of_the_name_in_both_legs_are_no_difference_and_are_shown_for_both():
+    found, problems, ours, retail = m.check_name_address([_row(0), _row(0), _row(3)], [_row(3), _row(0)], "road")
+    assert found == [] and problems == []
+    assert ours == retail == {m.NAME_ADDRESS_COLUMN: "0,3", m.NAME_ADDRESSES_COLUMN: "2"}
+
+
+@pytest.mark.parametrize("ours, retail, signatures", [
+    pytest.param([_row(0), _row(3)], [_row(0)], ["name.address ours=0,3 retail=0", "name.addresses ours=2 retail=1"], id="ours-reached-an-address-more"),
+    pytest.param([_row(2)], [_row(0), _row(1)], ["name.address ours=2 retail=0,1", "name.addresses ours=1 retail=2"], id="retail-reached-two-and-ours-one"),
+    pytest.param([_row(1)], [_row(0)], ["name.address ours=1 retail=0"], id="the-same-number-of-addresses-and-another-one"),
+])
+def test_other_addresses_of_the_name_in_ours_than_in_retail_are_a_difference_of_the_product_with_both_values(ours, retail, signatures):
+    found, problems, _mine, _theirs = m.check_name_address(ours, retail, "road")
+    assert [d.signature for d in found] == signatures and problems == [] and not any(d.unmeasured for d in found)
+
+
+def test_a_leg_with_no_connection_at_an_address_of_the_name_is_not_measured_and_red_ours_as_unmeasured_and_retail_as_a_problem_of_the_reference():
+    found, problems, ours, retail = m.check_name_address([], [_row(0)], "road")
+    assert [(d.column, d.unmeasured, d.signature) for d in found] == [("name.address", True, "name.address ours=unmeasured expected=a connection of ours at an address of the name %s" % services.GATEWAY_HOST),
+                                                                       ("name.addresses", True, "name.addresses ours=unmeasured expected=a connection of ours at an address of the name %s" % services.GATEWAY_HOST)]
+    assert problems == [] and ours == {"name.address": m.UNMEASURED, "name.addresses": m.UNMEASURED} and retail == {"name.address": "0", "name.addresses": "1"}
+    found, problems, ours, retail = m.check_name_address([_row(0)], [_row(0, proxy="another-road"), {"proxy": "road", "command": "CONNECT", "outcome": "ok"}], "road")
+    assert found == [] and len(problems) == 1 and "no connection at an address of the name" in problems[0] and retail == {"name.address": m.UNMEASURED, "name.addresses": m.UNMEASURED}
+    found, problems, _ours, _retail = m.check_name_address([], [], "road")
+    assert len(found) == 2 and all(d.unmeasured for d in found) and len(problems) == 1
+
+
+def test_the_columns_of_the_proxy_of_a_second_context_carry_the_suffix_of_the_context():
+    found, problems, ours, retail = m.check_name_address([_row(2)], [_row(0)], "road", ".ctx:second-context")
+    assert [d.signature for d in found] == ["name.address.ctx:second-context ours=2 retail=0"] and problems == []
+    assert ours == {"name.address.ctx:second-context": "2", "name.addresses.ctx:second-context": "1"} and retail == {"name.address.ctx:second-context": "0", "name.addresses.ctx:second-context": "1"}
+
+
+def test_every_cell_of_the_class_given_by_name_reads_the_addresses_of_the_name_and_no_other_cell_of_the_matrix_does():
+    assert m.NAME_ADDRESS_CHECK in m.OUTCOME_CHECKS
+    assert [c.id for c in m.cells_catalogue() if m.NAME_ADDRESS_CHECK in c.checks] == [c.id for c in by_name.cells()]
+    by_id = {c.id: c for c in by_name.cells()}
+    for cell in by_id.values():
+        ours = _run([_row(0, proxy=cell.road.name)], None)
+        retail = _run([_row(0, proxy=cell.road.name)], None)
+        result = m.CellResult(cell.id, [])
+        m.verify_outcome_checks(cell, ours, retail, None, result)
+        assert [d for d in result.differences if d.column.startswith("name.")] == [] and result.readings_ours["name.address"] == result.readings_retail["name.address"] == "0", cell.id
+        ours.proxy_log = [_row(1, proxy=cell.road.name), _row(4, proxy=cell.road.name)]
+        result = m.CellResult(cell.id, [])
+        m.verify_outcome_checks(cell, ours, retail, None, result)
+        assert [d.signature for d in result.differences if d.column.startswith("name.")] == ["name.address ours=1,4 retail=0", "name.addresses ours=2 retail=1"], cell.id
+    other = m.cell_by_id("gateway-several-addresses")
+    result = m.CellResult(other.id, [])
+    m.verify_outcome_checks(other, _run([_row(1, proxy=other.road.name)], None), _run([_row(0, proxy=other.road.name)], None), None, result)
+    assert not [k for k in list(result.readings_ours) + list(result.readings_retail) if k.startswith("name.")] and not [d for d in result.differences if d.column.startswith("name.")]
+
+
+def test_a_cell_that_reads_the_addresses_of_a_name_has_a_road_given_by_name_and_a_road_whose_first_address_is_dead_is_given_by_name():
+    plain = m.road(px.HTTP, px.V4)
+    good = m.cell_by_id("by-name-http")
+    with pytest.raises(ValueError, match="has the check name-address and its road .* is not given by name"):
+        dataclasses.replace(good, road=plain, ref_outcome=m.retail_through(good.workload, plain))
+    with pytest.raises(ValueError, match="first address is dead is given by name"):
+        m.road(px.HTTP, px.V4, first_dead=True)
+    assert m.road(px.HTTP, px.V4, by_name=True, first_dead=True).name == "http-v4-by-name-first-dead" and m.road(px.HTTP, px.V4, by_name=True).name == "http-v4-by-name"
+
+
+def test_the_proxy_of_the_cell_with_a_dead_first_address_listens_at_the_nine_others_and_every_other_proxy_given_by_name_at_all_ten():
+    configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, lab.PROXY_LAN4, ("c", "k"), 40001)}
+    dead = m.cell_by_id(by_name.CELL_FIRST_DEAD).road
+    listening_at = {name: [item["host"]] + item["also_listen"] for name, item in configs.items() if "also_listen" in item}
+    assert listening_at[dead.name] == list(lab.GATEWAY_ADDRESSES[1:]) and len(lab.GATEWAY_ADDRESSES) == 10
+    assert all(addresses == list(lab.GATEWAY_ADDRESSES) for name, addresses in listening_at.items() if name != dead.name)
+    assert [r.name for r in m.all_roads() if r.first_dead] == [dead.name], "one road has a dead first address"
+
+
+def test_the_rule_of_the_cell_with_a_dead_first_address_fired_when_the_double_served_the_page_at_an_address_of_the_name_that_is_not_the_first():
+    cell = m.cell_by_id(by_name.CELL_FIRST_DEAD)
+    page = {"command": "CONNECT", "outcome": "ok", "target_kind": "name", "target": lab.NAMES["dual"]}
+    for leg in ("ours", "retail"):
+        assert by_name.rule_fired(cell, leg, [dict(page, dialled=lab.GATEWAY_ADDRESSES[1])]) is None
+        assert by_name.rule_fired(cell, leg, [dict(page, dialled=lab.GATEWAY_ADDRESSES[1]), dict(page, dialled=lab.GATEWAY_ADDRESSES[6])]) is None
+        assert "FIRST address" in by_name.rule_fired(cell, leg, [dict(page, dialled=lab.GATEWAY_ADDRESSES[0])]), "a connection accepted at the dead address: the cell does not walk the failure it is for"
+        assert "no request recorded with the address" in by_name.rule_fired(cell, leg, [page])
+        assert "no CONNECT served" in by_name.rule_fired(cell, leg, [dict(page, outcome="connect_failed", dialled=lab.GATEWAY_ADDRESSES[1])])
+    assert by_name.rule_fired(m.cell_by_id(by_name.CELL_HTTP), "ours", [dict(page, dialled=lab.GATEWAY_ADDRESSES[0])]) is None, "the other cells listen at the first address"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the proxy that takes addresses: what each CONNECT to a site names
+
+TAKES_CELL = takes.CELL_ID
+FORM_SITE_PORT = by_name_ports().site
+NAME_DUAL, NAME_V4ONLY = lab.NAMES["dual"], lab.NAMES["v4only"]
+#: What the column reads in each leg of the declared difference: ours sends an address for each site, retail the name of each name and the address of the literal.
+FORM_OURS, FORM_RETAIL = "dual:address,lit4:address,v4only:address", "dual:name,lit4:address,v4only:name"
+FORM_SIGNATURE = "connect.form ours=%s retail=%s" % (FORM_OURS, FORM_RETAIL)
+
+
+def _form_cell() -> m.Cell:
+    return takes.cells()[0]
+
+
+def _form_connect(target: str, kind: str, outcome: str = "ok", port: int = FORM_SITE_PORT, proxy: Optional[str] = None) -> Dict[str, Any]:
+    return {"proxy": proxy or _form_cell().road.name, "command": "CONNECT", "target_kind": kind, "target": target, "port": port, "outcome": outcome}
+
+
+def _by_name(*names: str) -> List[Dict[str, Any]]:
+    return [_form_connect(name, "name") for name in names]
+
+
+def _by_address(*addresses: str) -> List[Dict[str, Any]]:
+    return [_form_connect(address, "lit4" if "." in address else "lit6") for address in addresses]
+
+
+#: The CONNECTs of each leg of the declared difference: ours sends the address of dual and of v4only and of the literal; retail sends the two names and the address of the literal.
+OURS_FORM = _by_address(lab.SITE4, lab.SITE4, lab.SITE4)
+RETAIL_FORM = _by_name(NAME_DUAL, NAME_V4ONLY) + _by_address(lab.SITE4)
+
+
+def _form_judged(ours_log: List[Dict[str, Any]], retail_log: List[Dict[str, Any]]) -> m.CellResult:
+    cell = _form_cell()
+    result = m.CellResult(cell.id, [])
+    ours = _run([_form_connect("echo.test", "name", port=443)] + list(ours_log), [])      # ours asked its exit through the proxy (``exit-asked``), which is not what these cases read
+    ours.echo_log = [{"service": "echo"}]
+    m.verify_outcome_checks(cell, ours, _run(list(retail_log), []), by_name_ports(), result)
+    return result
+
+
+def _form_differences(result: m.CellResult) -> List[Tuple[str, str, bool]]:
+    return [(d.column, d.signature, d.unmeasured) for d in result.differences if d.column == m.CONNECT_FORM_COLUMN]
+
+
+def _form_verdict(result: m.CellResult) -> m.Verdict:
+    known = [e for e in m.read_known()["differences"] if e["cell"] == TAKES_CELL]
+    return m.judge([result], known, {}, [TAKES_CELL], engine=77, system="linux")
+
+
+def test_the_class_that_takes_addresses_is_registered_with_its_module_and_its_one_cell_and_is_named_in_the_matrix():
+    entry = pc.CLASSES[takes.KLASS]
+    assert takes.KLASS == "socks5-takes-addresses" and entry.module == "_proxy_class_takes_addresses" and not entry.pending and not entry.reason and not entry.path and not entry.covered_by
+    assert "_proxy_class_takes_addresses" in m.CELL_MODULES and "_proxy_class_takes_addresses" in pc.modules() and takes.KLASS in EXPECTED_IDS
+    found = takes.cells()
+    assert [c.id for c in found] == [TAKES_CELL] == ["socks5-takes-addresses-form"] and pc.check_cells("_proxy_class_takes_addresses", list(found)) == list(found)
+    cell = found[0]
+    road = cell.road
+    assert (road.kind, road.policy, road.udp, road.names_only, road.by_name, road.klass, road.where) == ("socks5", "v4", "none", False, False, takes.KLASS, m.WHERE_PX), "the road is the one by addresses: not names_only, not by_name"
+    assert cell.workload == takes.WORKLOAD == "dual-v4only-lit4" and m.WORKLOADS[cell.workload] == {"destinations": ["dual", "v4only", "lit4"], "h3_visits": 0, "session": False, "webrtc": None}
+    assert cell.ref_outcome == m.Reference("clipx", takes.WORKLOAD, road=road) and cell.checks == ("exit-asked", m.CONNECT_FORM_CHECK) and cell.unreachable == ()
+    assert pc.proxy_class(takes.KLASS) is takes.PROXY and [c.id for c in m.cells_catalogue() if c.road is not None and c.road.klass == takes.KLASS] == [TAKES_CELL]
+
+
+def test_the_double_of_the_class_that_takes_addresses_is_the_plain_proxy_and_serves_a_connect_by_name_and_by_address():
+    assert takes.PROXY.__mro__[1] is px.Proxy and [name for name in vars(takes.PROXY) if not name.startswith("__")] == [], "it overrides no point"
+    with running(pc.proxy_class(takes.KLASS), px.SOCKS5, klass=takes.KLASS) as (proxy, records):
+        with listening() as site:
+            port = site.getsockname()[1]
+            for atyp, host in ((3, DUAL_NAME), (1, LOOP4)):
+                client, answer = socks5_connect(proxy, atyp, host, port)
+                with contextlib.closing(client):
+                    assert answer[1] == 0, "the CONNECT with ATYP %d is served" % atyp
+                    peer, _ = site.accept()
+                    peer.close()
+    connects = [r for r in records if r["command"] == "CONNECT"]
+    assert [(r["target_kind"], r["outcome"]) for r in connects] == [("name", px.OK), ("lit4", px.OK)]
+
+
+def test_the_rule_of_the_class_that_takes_addresses_fired_when_the_double_served_a_connect_to_a_site_by_name_or_by_address_and_says_what_was_missing_otherwise():
+    cell = _form_cell()
+    assert takes.LEGS_WITHOUT_THE_REQUEST == {}, "both legs send the request"
+    for leg in pc.LEGS:
+        for records in (OURS_FORM, RETAIL_FORM, _by_name(NAME_V4ONLY), _by_address("[%s]" % lab.SITE6)):
+            assert takes.rule_fired(cell, leg, records) is None, (leg, records)
+        for records, why in (([], "no record"), ([_form_connect(NAME_DUAL, "name", "connect_failed")], "not served"), (_by_name("echo.test"), "a name of another service"),
+                             (_by_address("203.0.113.9"), "an address that is not the site's"), ([dict(_form_connect(NAME_DUAL, "name"), command="UDP_ASSOCIATE")], "not a CONNECT")):
+            text = takes.rule_fired(cell, leg, records)
+            assert text and leg in text and "no CONNECT served" in text, why
+    with pytest.raises(ValueError, match="a leg is ours or retail"):
+        takes.rule_fired(cell, "both", [])
+    with pytest.raises(ValueError, match="rule_fired is the rule of the cell"):
+        takes.rule_fired(by_name.cells()[0], "ours", [])
+
+
+def test_the_column_reads_the_form_of_each_site_in_each_leg_and_the_expected_forms_give_the_one_signature_which_the_judge_takes_red_until_a_run_declares_it():
+    result = _form_judged(OURS_FORM, RETAIL_FORM)
+    assert result.readings_ours[m.CONNECT_FORM_COLUMN] == FORM_OURS and result.readings_retail[m.CONNECT_FORM_COLUMN] == FORM_RETAIL, "destinations in alphabetical order"
+    assert _form_differences(result) == [(m.CONNECT_FORM_COLUMN, FORM_SIGNATURE, False)] and not result.reference_problems
+    verdict = _form_verdict(result)
+    assert [row["status"] for row in verdict.rows] == ["differs"] and len(verdict.red) == 1 and FORM_SIGNATURE in verdict.red[0], "no entry declares the signature: the cell is red until a run has read it"
+    declared = [(e["signature"], e["closes"]) for e in m.read_known()["differences"] if e["cell"] == TAKES_CELL]
+    assert all(signature == FORM_SIGNATURE and closes.startswith("77: intended difference") for signature, closes in declared), "an entry of the cell, once there is one, declares this signature and no other"
+    entry = {"cell": TAKES_CELL, "signature": FORM_SIGNATURE, "why": "w", "closes": "77: intended difference (x)"}
+    declared_verdict = m.judge([result], [entry], {}, [TAKES_CELL], engine=77, system="linux")
+    assert declared_verdict.red == [] and [row["status"] for row in declared_verdict.rows] == ["declared"] and declared_verdict.known[0]["status"] == "seen", "the signature the check writes is the one an entry declares"
+
+
+def test_the_column_reads_only_the_connects_of_the_road_of_the_cell_at_the_port_of_the_site_and_to_the_site():
+    noise = [_form_connect(NAME_DUAL, "name", proxy="another-road"), _form_connect(NAME_V4ONLY, "name", port=443), _form_connect("echo.test", "name"), _form_connect("203.0.113.9", "lit4")]
+    result = _form_judged(noise + OURS_FORM, noise + RETAIL_FORM)
+    assert result.readings_ours[m.CONNECT_FORM_COLUMN] == FORM_OURS and result.readings_retail[m.CONNECT_FORM_COLUMN] == FORM_RETAIL, "a CONNECT of another road, of another port or to another host is not the site's"
+    assert [d.signature for d in result.differences if d.column == m.CONNECT_FORM_COLUMN] == [FORM_SIGNATURE]
+    assert m.connect_form_reading(_by_name(NAME_DUAL.upper() + ".") + _by_address("[%s]" % lab.SITE6), FORM_SITE_PORT, ["dual", "lit4", "v4only"]) == {"dual": "name", "lit4": "address", "v4only": "address"}, "case and the final dot of a name do not matter, nor the brackets of an IPv6 literal"
+
+
+def test_a_browser_of_ours_that_sends_the_name_as_retail_does_agrees_and_is_green_and_an_entry_for_the_signature_is_no_longer_seen():
+    result = _form_judged(RETAIL_FORM, RETAIL_FORM)
+    assert result.readings_ours[m.CONNECT_FORM_COLUMN] == result.readings_retail[m.CONNECT_FORM_COLUMN] == FORM_RETAIL
+    assert _form_differences(result) == [] and not result.reference_problems
+    verdict = _form_verdict(result)
+    assert verdict.red == [] and verdict.rows == [], "the two legs agree: nothing is red"
+    entry = {"cell": TAKES_CELL, "signature": FORM_SIGNATURE, "why": "w", "closes": "77: intended difference (x)"}
+    declared_verdict = m.judge([result], [entry], {}, [TAKES_CELL], engine=77, system="linux")
+    assert declared_verdict.known[0]["status"] == "not seen" and len(declared_verdict.red) == 1 and "is no longer seen" in declared_verdict.red[0] and FORM_SIGNATURE in declared_verdict.red[0], declared_verdict.red
+
+
+def test_a_difference_in_one_site_only_is_another_signature_than_the_declared_one_and_is_red():
+    one_name = _by_name(NAME_DUAL) + _by_address(lab.SITE4, lab.SITE4)      # ours names dual and sends an address for v4only and for the literal
+    result = _form_judged(one_name, RETAIL_FORM)
+    assert result.readings_ours[m.CONNECT_FORM_COLUMN] == "dual:name,lit4:address,v4only:address"
+    assert _form_differences(result) == [(m.CONNECT_FORM_COLUMN, "connect.form ours=dual:name,lit4:address,v4only:address retail=%s" % FORM_RETAIL, False)]
+    verdict = _form_verdict(result)
+    assert verdict.rows[0]["status"] == "differs" and any("connect.form ours=dual:name,lit4:address,v4only:address" in red for red in verdict.red), verdict.red
+    entry = {"cell": TAKES_CELL, "signature": FORM_SIGNATURE, "why": "w", "closes": "77: intended difference (x)"}
+    declared_verdict = m.judge([result], [entry], {}, [TAKES_CELL], engine=77, system="linux")
+    assert any("is no longer seen" in red for red in declared_verdict.red), "and an entry for the expected signature is not seen"
+    # the other way: retail sends an address for a name
+    retail_address = _form_judged(OURS_FORM, _by_name(NAME_DUAL) + _by_address(lab.SITE4, lab.SITE4))
+    assert [d.signature for d in retail_address.differences] == ["connect.form ours=%s retail=dual:name,lit4:address,v4only:address" % FORM_OURS]
+
+
+@pytest.mark.parametrize("silent", ["ours", "retail"])
+def test_a_leg_with_no_connect_to_the_site_is_unmeasured_and_never_an_agreement(silent):
+    other_port = [_form_connect(NAME_DUAL, "name", port=443)]
+    logs = {"ours": OURS_FORM, "retail": RETAIL_FORM}
+    logs[silent] = other_port
+    result = _form_judged(logs["ours"], logs["retail"])
+    found = _form_differences(result)
+    assert len(found) == 1 and found[0][2] is True and found[0][1].startswith("connect.form %s=unmeasured" % silent) and "dual,lit4,v4only" in found[0][1], found
+    assert result.readings_ours[m.CONNECT_FORM_COLUMN] != result.readings_retail[m.CONNECT_FORM_COLUMN]
+    verdict = _form_verdict(result)
+    assert verdict.rows[0]["status"] == "unmeasured" and verdict.red, "an unmeasured leg is red"
+    both = _form_judged(other_port, other_port)
+    assert [d[2] for d in _form_differences(both)] == [True, True], "two legs with no CONNECT are not equal readings"
+
+
+def test_a_leg_that_reached_only_some_sites_is_unmeasured():
+    only_names = _form_judged(_by_name(NAME_DUAL, NAME_V4ONLY), RETAIL_FORM)
+    assert [(d[1], d[2]) for d in _form_differences(only_names)] == [("connect.form ours=unmeasured expected=a CONNECT to each site of the workload (none: lit4)", True)], "the literal was never asked in ours"
+
+
+def test_no_other_cell_of_the_catalogue_carries_the_check_of_the_form_of_the_connect_and_the_column_is_read_by_no_other_check():
+    assert m.CONNECT_FORM_CHECK == "connect-form" and m.CONNECT_FORM_COLUMN == "connect.form" and m.CONNECT_FORM_CHECK in m.OUTCOME_CHECKS
+    assert [c.id for c in m.cells_catalogue() if m.CONNECT_FORM_CHECK in c.checks] == [TAKES_CELL]
+    other = m.cell_by_id("by-name-http")
+    result = m.CellResult(other.id, [])
+    m.verify_outcome_checks(other, _run(list(OURS_FORM), []), _run(list(RETAIL_FORM), []), by_name_ports(), result)
+    assert m.CONNECT_FORM_COLUMN not in result.readings_ours and m.CONNECT_FORM_COLUMN not in result.readings_retail and not [d for d in result.differences if d.column == m.CONNECT_FORM_COLUMN]

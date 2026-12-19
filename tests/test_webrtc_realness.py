@@ -37,7 +37,7 @@ from _evidence_on_failure import FailureEvidence
 from _far_away_probes import FarAwayProbes
 from _host_address import this_host_address
 from _socks_servers import EXIT, MEASURE_NUMBER, STUN_NUMBER, STUN_PORT, Socks5TcpOnly
-from _udp_line import bench_report, declared_udp, declared_udp_or_absent, egress_by_proxy, measure_servers
+from _udp_line import bench_report, declared_udp, declared_udp_or_absent, measure_servers
 
 # ──────────────────────────────────────────────────────────────────────────
 #  Pure SDP / ICE-candidate helpers (no I/O) - the heart of the sentinels.
@@ -889,7 +889,6 @@ def _gather_behind_a_coherent_gateway(monkeypatch, credentials, ice_prefs, rtt_m
     binary = _e2e_binary()
     if not binary:
         pytest.skip("no patched binary (set STEALTHFOX_E2E_BINARY)")
-    from invisible_core import _geo
 
     from _socks_servers import STUN_NUMBER, STUN_PORT, coherent
     stun = f"stun:{STUN_NUMBER}:{STUN_PORT}"
@@ -899,9 +898,8 @@ def _gather_behind_a_coherent_gateway(monkeypatch, credentials, ice_prefs, rtt_m
     relay_host = this_host_address()
     with coherent(user=user, password=password, relay_host=relay_host, rtt_ms=rtt_ms) as gateway,             _Watch(gateway, monkeypatch, evidence, relay_host) as watch:
         exit_ip = gateway.tcp_exit
-        # The session asks the gateway for its TCP exit over HTTPS, which no local gateway can answer as itself: the
-        # answer is the gateway's. The UDP probe that follows is NOT replaced: it runs through the relay, for real.
-        monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(gateway))
+        # The session asks the gateway for its TCP exit over HTTPS: the gateway declared its exit, the question crosses it to the echo of the lab
+        # and the answer is the gateway's. The UDP probe that follows runs through the relay, for real.
         extra_prefs = {"media.peerconnection.ice.obfuscate_host_addresses": True, **ice_prefs}
         watch.arm()
         launched = _launch_behind(gateway, binary_path=binary, extra_prefs=extra_prefs)
@@ -1018,7 +1016,7 @@ _START_A_GATHER_JS = r"""async (stun) => {
 @pytest.mark.wall_clock
 @pytest.mark.parametrize("ice_prefs", _ICE_PREFS, ids=_ICE_IDS)
 @pytest.mark.usefixtures("the_udp_line")
-def test_the_first_candidate_of_a_gather_does_not_wait_for_a_gateway_that_is_far_away(monkeypatch, ice_prefs):
+def test_the_first_candidate_of_a_gather_does_not_wait_for_a_gateway_that_is_far_away(ice_prefs):
     """⛔ THE KNOWN-BAD INPUT: a gateway 250 ms away. The layer made its associations one after the other on the thread of
     the ICE sockets, a connect, a greeting, an authentication and the ASSOCIATE each, so the first candidate of the page
     came out after about twelve round trips (host candidate at 2.3 s on Linux and 3.0 s on Windows, against well under a
@@ -1031,13 +1029,11 @@ def test_the_first_candidate_of_a_gather_does_not_wait_for_a_gateway_that_is_far
     binary = _e2e_binary()
     if not binary:
         pytest.skip("no patched binary (set STEALTHFOX_E2E_BINARY)")
-    from invisible_core import _geo
 
     from _socks_servers import STUN_NUMBER, coherent
     from _waits import watch
     stun = f"stun:{STUN_NUMBER}:{STUN_PORT}"
     with coherent(user="alice", password="s3cret", relay_host=this_host_address()) as gateway:
-        monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(gateway))
         extra_prefs = {"media.peerconnection.ice.obfuscate_host_addresses": True, **ice_prefs}
         with _launch_behind(gateway, binary_path=binary, extra_prefs=extra_prefs) as browser:
             page = browser.new_context().new_page()
@@ -1077,7 +1073,6 @@ def test_a_gather_after_the_page_loaded_through_the_gateway_costs_only_the_road_
     binary = _e2e_binary()
     if not binary:
         pytest.skip("no patched binary (set STEALTHFOX_E2E_BINARY)")
-    from invisible_core import _geo
 
     from _e2e_verdicts import cold_association_problem
     from _socks_servers import STUN_NUMBER, STUN_PORT, WEB_ADDRESS, coherent
@@ -1092,7 +1087,6 @@ def test_a_gather_after_the_page_loaded_through_the_gateway_costs_only_the_road_
         evidence.note_cells(cells)
         with coherent(user="alice", password="s3cret", relay_host=relay_host, rtt_ms=250) as gateway, \
                 _Watch(gateway, monkeypatch, evidence, relay_host) as record:
-            monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(gateway))
             extra_prefs = {"media.peerconnection.ice.obfuscate_host_addresses": True}
             launched = _launch_behind(gateway, binary_path=binary, extra_prefs=extra_prefs)
             record.mark("launch starts")
@@ -1127,21 +1121,19 @@ def test_a_gather_after_the_page_loaded_through_the_gateway_costs_only_the_road_
 
 @pytest.mark.e2e
 @pytest.mark.usefixtures("the_udp_line")
-def test_two_contexts_with_two_proxies_each_gets_the_srflx_of_its_own(monkeypatch):
+def test_two_contexts_with_two_proxies_each_gets_the_srflx_of_its_own():
     """⛔ THE KNOWN-BAD INPUT: a session whose proxy is one gateway and a context whose proxy is another. The proxy a
     page's traffic takes is the one of its context, UDP included: the srflx of each context is the exit of its own
     gateway. (The engine took one proxy for the whole session and handed over nothing when two differed.)"""
     binary = _e2e_binary()
     if not binary:
         pytest.skip("no patched binary (set STEALTHFOX_E2E_BINARY)")
-    from invisible_core import _geo
 
     from _socks_servers import SECOND_EXIT, STUN_NUMBER, STUN_PORT, coherent
     stun = f"stun:{STUN_NUMBER}:{STUN_PORT}"
     host = this_host_address()
     with coherent(exit_ip=EXIT, user="alice", password="s3cret", relay_host=host) as first,             coherent(exit_ip=SECOND_EXIT, user="bob", password="hunter2", relay_host=host) as second:
-        # Each gateway reports the TCP exit of its own: the context proxy is measured against ITS exit, not the session's.
-        monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(first, second))
+        # Each gateway declares the TCP exit of its own: the question of the exit crosses the proxy it is asked through, so the context proxy is measured against ITS exit, not the session's.
         extra_prefs = {"media.peerconnection.ice.obfuscate_host_addresses": True}
         with _launch_behind(first, binary_path=binary, extra_prefs=extra_prefs) as browser:
             of_the_session = browser.new_context().new_page()
@@ -1158,7 +1150,7 @@ def test_two_contexts_with_two_proxies_each_gets_the_srflx_of_its_own(monkeypatc
 
 @pytest.mark.e2e
 @pytest.mark.usefixtures("the_udp_line")
-def test_the_turn_over_tcp_of_a_context_goes_through_the_proxy_of_that_context(monkeypatch):
+def test_the_turn_over_tcp_of_a_context_goes_through_the_proxy_of_that_context():
     """⛔ THE KNOWN-BAD INPUT: the proxy lookup of the TCP socket of a TURN server was made with a channel of the system
     principal, so the filter of the session answered for context 0 and a SOCKS5 proxy of the context was not the one the
     TURN connection took. The page below sits in a context with a proxy of its own and asks for a TURN server over TCP:
@@ -1166,14 +1158,12 @@ def test_the_turn_over_tcp_of_a_context_goes_through_the_proxy_of_that_context(m
     binary = _e2e_binary()
     if not binary:
         pytest.skip("no patched binary (set STEALTHFOX_E2E_BINARY)")
-    from invisible_core import _geo
 
     from _socks_servers import SECOND_EXIT, coherent
     from _waits import wait_until
     host = this_host_address()
     turn_host, turn_port = "198.51.100.9", 3478
     with coherent(exit_ip=EXIT, user="alice", password="s3cret", relay_host=host) as session,             coherent(exit_ip=SECOND_EXIT, user="bob", password="hunter2", relay_host=host) as context:
-        monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(session, context))
         extra_prefs = {"media.peerconnection.ice.obfuscate_host_addresses": True}
         with _launch_behind(session, binary_path=binary, extra_prefs=extra_prefs) as browser:
             page = browser.new_context(proxy=context.proxy).new_page()
@@ -1194,7 +1184,7 @@ def test_the_turn_over_tcp_of_a_context_goes_through_the_proxy_of_that_context(m
         f"by the gateway of the session {session.connects}")
 
 
-def _gather_where_the_udp_is_dropped(gateway, monkeypatch, measured):
+def _gather_where_the_udp_is_dropped(gateway, measured):
     """Launch behind ``gateway`` (a SOCKS5 proxy whose UDP is not coherent), gather with a STUN server only its relay could
     reach, and say what the target must look like: a retail Windows at home on a network that blocks UDP.
 
@@ -1205,11 +1195,9 @@ def _gather_where_the_udp_is_dropped(gateway, monkeypatch, measured):
     binary = _e2e_binary()
     if not binary:
         pytest.skip("no patched binary (set STEALTHFOX_E2E_BINARY)")
-    from invisible_core import _geo
 
     from _socks_servers import STUN_NUMBER
     stun = f"stun:{STUN_NUMBER}:{STUN_PORT}"
-    monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(gateway))
     extra_prefs = {"media.peerconnection.ice.obfuscate_host_addresses": True}
     with _launch_behind(gateway, binary_path=binary, extra_prefs=extra_prefs) as browser:
         page = browser.new_context().new_page()
@@ -1237,34 +1225,34 @@ def _gather_where_the_udp_is_dropped(gateway, monkeypatch, measured):
 
 @pytest.mark.e2e
 @pytest.mark.usefixtures("the_udp_line")
-def test_a_proxy_that_does_not_relay_udp_gives_no_srflx_at_all(monkeypatch):
+def test_a_proxy_that_does_not_relay_udp_gives_no_srflx_at_all():
     """⛔ THE KNOWN-BAD INPUT: a gateway that refuses UDP ASSOCIATE (reply 7). The core measures it ``no``: the target is a
     retail Windows at home on a network that blocks UDP (see :func:`_gather_where_the_udp_is_dropped`)."""
     from _socks_servers import tcp_only
     with tcp_only(user="alice", password="s3cret") as gateway:
-        _gather_where_the_udp_is_dropped(gateway, monkeypatch, "no")
+        _gather_where_the_udp_is_dropped(gateway, "no")
 
 
 @pytest.mark.e2e
 @pytest.mark.usefixtures("the_udp_line")
-def test_a_proxy_whose_udp_leaves_from_another_address_gives_no_srflx_at_all(monkeypatch):
+def test_a_proxy_whose_udp_leaves_from_another_address_gives_no_srflx_at_all():
     """⛔ THE KNOWN-BAD INPUT: a gateway that grants UDP ASSOCIATE and answers STUN, but with an address that is not its TCP
     exit: the classic leak (a srflx that is not the address of the page's HTTP). The core measures it ``no`` and the engine
     treats it as a router that drops UDP: the relay is granted but the page's datagrams never go to it."""
     from _socks_servers import mismatched
     with mismatched(user="alice", password="s3cret", relay_host=this_host_address()) as gateway:
-        _gather_where_the_udp_is_dropped(gateway, monkeypatch, "no")
+        _gather_where_the_udp_is_dropped(gateway, "no")
 
 
 @pytest.mark.e2e
 @pytest.mark.usefixtures("the_udp_line")
-def test_a_proxy_whose_relay_never_answers_gives_no_srflx_at_all(monkeypatch):
+def test_a_proxy_whose_relay_never_answers_gives_no_srflx_at_all():
     """⛔ THE KNOWN-BAD INPUT: a gateway that grants UDP ASSOCIATE and carries datagrams, but no STUN server ever answers (a
     router that drops UDP behind a working handshake). The measurement ends within its budget in ``unmeasured``: not a
     refusal, but the engine acts on ``coherent`` only, so the page is where it is on a network that blocks UDP."""
     from _socks_servers import silent_udp
     with silent_udp(user="alice", password="s3cret", relay_host=this_host_address()) as gateway:
-        _gather_where_the_udp_is_dropped(gateway, monkeypatch, "unmeasured")
+        _gather_where_the_udp_is_dropped(gateway, "unmeasured")
 
 
 
@@ -1399,11 +1387,7 @@ def test_both_classes_are_checked(monkeypatch):
 # missing.
 # ---------------------------------------------------------------------------
 
-def _with_probe(monkeypatch, behavior):
-    """Replaces the network probe with `behavior`, which may also raise."""
-    monkeypatch.setattr("invisible_core.measure_exit", behavior)
-
-
+@pytest.mark.unit
 def test_a_dropped_probe_is_not_a_confirmation(monkeypatch):
     """⛔ THE DEFECT THIS TEST EXISTS TO KEEP CLOSED.
 
@@ -1420,7 +1404,7 @@ def test_a_dropped_probe_is_not_a_confirmation(monkeypatch):
     def explode(*a, **k):
         raise OSError("network is down")
 
-    _with_probe(monkeypatch, explode)
+    monkeypatch.setattr("invisible_core.measure_exit", explode)      # a unit test of the check: no browser and no road, the probe is the thing under test
     outcome, ip = _session.egress_ancora_valido({"server": "socks5://x"}, an_exit(v4="203.0.113.5"))
     assert outcome == _session.USCITA_NON_MISURABILE, (
         "a dropped probe cannot answer 'holds': it measured nothing")
@@ -1428,22 +1412,23 @@ def test_a_dropped_probe_is_not_a_confirmation(monkeypatch):
     assert ip is None
 
 
+@pytest.mark.unit
 def test_the_three_outcomes_are_distinct_and_all_reachable(monkeypatch):
     from invisible_playwright import _session
     from _lab_egress import an_exit
 
     launched = an_exit(v4="203.0.113.5")
-    _with_probe(monkeypatch, lambda *a, **k: an_exit(v4="203.0.113.5"))
+    monkeypatch.setattr("invisible_core.measure_exit", lambda *a, **k: an_exit(v4="203.0.113.5"))
     assert _session.egress_ancora_valido({"server": "s"}, launched)[0] == _session.USCITA_REGGE
 
-    _with_probe(monkeypatch, lambda *a, **k: an_exit(v4="198.51.100.9"))
+    monkeypatch.setattr("invisible_core.measure_exit", lambda *a, **k: an_exit(v4="198.51.100.9"))
     drifted = _session.egress_ancora_valido({"server": "s"}, launched)
     assert drifted[0] == _session.USCITA_DERIVATA
     assert drifted[1].seen == "198.51.100.9", "the exit measured now feeds the rejection message"
 
     def explode(*a, **k):
         raise RuntimeError("boom")
-    _with_probe(monkeypatch, explode)
+    monkeypatch.setattr("invisible_core.measure_exit", explode)
     assert (_session.egress_ancora_valido({"server": "s"}, launched)[0]
             == _session.USCITA_NON_MISURABILE)
 
