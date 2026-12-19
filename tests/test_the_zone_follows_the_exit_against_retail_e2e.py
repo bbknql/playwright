@@ -1,6 +1,6 @@
 """E2E: when the exit of a proxy changes while a session is open, the zone and the position that every surface of a page reads follow the new exit, and the language does not; retail Firefox behind the same gateway goes on and reads what it read before.
 
-The decision is wrapper-08 (rewritten on 19/12, D5): a launch decides the zone, the position and the language from the exit it measured; at most every 120 s the call that opens a context or a page measures the exit again, and when it
+The decision is wrapper-08: a launch decides the zone, the position and the language from the exit it measured; at most every 120 s the call that opens a context or a page measures the exit again, and when it
 changed, the zone and the position are what the core decides for the new exit, for every context that took them from the session. This test is the proof from a page, with the retail browser behind the same double as the reference.
 
 What a site can read, and where. ``Intl.DateTimeFormat().resolvedOptions().timeZone``, ``getTimezoneOffset`` of a January and of a July instant, ``Date.prototype.toString`` of a fixed instant, ``navigator.language`` and
@@ -14,18 +14,19 @@ dual-stack lab are not used: they stay in one /24 with one zone and the launch a
 
 The arms (one launch each, read by the tests below):
 
-* ours, behind the gateway, reads every surface (``before``); then the gateway declares the second exit, the instance marks the check as due (``_ultimo_controllo_uscita = 0.0``: the 120 s between two checks is the cost limit of the
-  product and not the behaviour under proof) and ``context.new_page()`` in the same context starts the check; then every surface is read again (``after``), the same page, the same workers, the same service worker (it was held alive by
+* ours, behind the gateway, reads every surface (``before``); then the gateway declares the second exit, the instance makes the check due (``_ultimo_controllo_uscita = time.monotonic() - _INTERVALLO_CONTROLLO_USCITA_S - 1``: the 120 s between two checks are the cost limit of the
+  product and not the behaviour under proof, and the time of the last check is set back from the monotonic clock because 0.0 is due only once the clock has run for more than 120 s) and ``context.new_page()`` in the same context starts the check; then every surface is read again (``after``), the same page, the same workers, the same service worker (it was held alive by
   an event it waits on, and its identity is read: a restarted worker would have been born in London and proves nothing), and a popup opened now, and a page opened after the change.
-* ours with ``timezone_id="Asia/Tokyo"`` in a New York session (no change of exit): the popup read at once and the service worker say Asia/Tokyo.
+* ours with ``timezone_id="Asia/Tokyo"`` in a New York session: first with no change of exit, the popup read at once and the service worker say Asia/Tokyo; then the exit changes to London (the same way, the check made due and a new context starts it),
+  a second context with no zone of its own says Europe/London (the control: the session did follow), and every surface of the first, the same page, the same workers, the same service worker and a popup opened now, still says Asia/Tokyo.
 * retail Firefox 159 (``INVPW_RETAIL_FIREFOX``; a missing reference is red, never a skip), directly the browser of a user but with the SOCKS5 proxy of the gateway given by its prefs (loopback goes through it, so the gateway carries
   the pages), reads the surfaces it has without a user (document, worker, frame of another site), the gateway declares the second exit, it reads them again on the same page, and loads a new page after the change.
 
 The declared difference from retail: the zone and the position of ours follow the exit of the proxy, those of retail do not (retail has no exit: the zone is that of the system of the machine, whatever the proxy does).
-It is the decision wrapper-08 of D5 (19/12). The test is red if the difference disappears (ours no longer follows) and red where it is not declared (the language of ours changes, or retail moves).
+It is the decision wrapper-08. The test is red if the difference disappears (ours no longer follows) and red where it is not declared (the language of ours changes, or retail moves).
 It measures the difference from retail: stock-test: tests/test_the_zone_follows_the_exit_against_retail_e2e.py::test_the_zone_of_ours_follows_the_exit_and_the_one_of_retail_does_not
 
-Red on an engine without the change of D5 (the finale 2 before it): the popup read at once says America/New_York after the exit changed (and, in the second case, with a zone written for the context), because the ``about:blank`` of a popup takes its
+Red on an engine without the zone per container: the popup read at once says America/New_York after the exit changed (and, in the second case, with a zone written for the context), because the ``about:blank`` of a popup takes its
 zone where it is born and not from the zone the session declared last.
 
 Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail).
@@ -35,6 +36,7 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import time
 from typing import Any, Callable, Dict, List, Optional
 
 import pytest
@@ -49,7 +51,8 @@ from _waits import wait_until
 
 pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("the_udp_line")]
 
-#: The guard against a hang of a wait for a condition, never a measure: a healthy run is far inside it.
+#: The guard against a hang of a wait for a condition, never a measure: a healthy run is far inside it. At the deadline ``wait_until`` stops and returns False, and the waits of the test (``settle``, ``answer``) ignore that and return
+#: the last reading, so the red does not come from the wait but from the assertion that judges that reading afterwards.
 DEADLINE_S = 60.0
 
 #: What each zone reads, from the tz database: the zone, the offset of 15 January and of 15 July 2024 at 12:00 UTC (``getTimezoneOffset``, minutes west) and the start of ``toString`` of the July instant.
@@ -65,7 +68,7 @@ LANGUAGE_FIELDS = ("language", "languages")
 #: The surfaces a page reads the zone from, in the order they are named in a message.
 SURFACES = ("top window", "top worker", "frame window", "frame worker", "service worker", "popup")
 
-#: THE DECLARED DIFFERENCE (decision wrapper-08, D5, 19/12): what the zone does when the exit of the proxy changes, ours and retail's. Ours follows, retail has no exit and stays.
+#: THE DECLARED DIFFERENCE (decision wrapper-08): what the zone does when the exit of the proxy changes, ours and retail's. Ours follows, retail has no exit and stays.
 #: stock-test: tests/test_the_zone_follows_the_exit_against_retail_e2e.py::test_the_zone_of_ours_follows_the_exit_and_the_one_of_retail_does_not
 FOLLOWS, STAYS = "follows the exit", "stays"
 DECLARED = {"ours": FOLLOWS, "retail": STAYS}
@@ -117,6 +120,11 @@ window.__open = () => {
   catch (e) { window.__popups.push({error: String(e)}); }
 };
 </script><button id="open" onclick="window.__open()">open</button>@FRAME@"""
+
+
+def make_the_check_due(session: Any) -> None:
+    """The check of the exit is due at the next context or page: the time of the last check is set back by the interval and one second from the monotonic clock (the value 0.0 is due only once the clock has run for more than the interval, which a clock that counts from the start of the machine does not on a fresh one)."""
+    session._ultimo_controllo_uscita = time.monotonic() - session._INTERVALLO_CONTROLLO_USCITA_S - 1
 
 
 def serve(sites: Sites) -> None:
@@ -312,7 +320,7 @@ def ours(firefox_binary, _the_lab_declares_the_exit):
             # the same context starts it.
             asked = len(declared.proxied_questions)
             declare_exit(gateway.server, SECOND_EXIT)
-            session._ultimo_controllo_uscita = 0.0
+            make_the_check_due(session)
             second = context.new_page()
             record["asked_after_change"] = len(declared.proxied_questions) - asked
             record["after"] = arm.read("after", LONDON, LONDON_POINT)
@@ -330,8 +338,9 @@ def ours(firefox_binary, _the_lab_declares_the_exit):
 
 
 @pytest.fixture(scope="module")
-def tokyo(firefox_binary):
-    """Ours in a session of New York with a context that wrote its zone, ``Asia/Tokyo``: nothing changes, the surfaces are read."""
+def tokyo(firefox_binary, _the_lab_declares_the_exit):
+    """Ours in a session of New York with a context that wrote its zone, ``Asia/Tokyo``: the surfaces are read, then the exit changes to London and they are read again, with a context that wrote nothing as the control that the session followed."""
+    declared = _the_lab_declares_the_exit
     with Sites() as sites, coherent(exit_ip=EXIT) as gateway:
         serve(sites)
         session = launch(firefox_binary, proxy=gateway.proxy, udp_stun_servers=measure_servers(gateway), timezone="auto")
@@ -352,8 +361,28 @@ def tokyo(firefox_binary):
             arm.ready(frame.evaluate, "the other site")
             page.evaluate("window.__sw_register()")
             registered = arm.answer(page.evaluate, "(window.__sw.ready || window.__sw.error) || null", "the registration of the service worker")
+            # The service worker is held alive by an event that waits for ``release``: the instance read after the change is the one read before.
+            held = arm.service_worker("hold")
             readings = arm.read("tokyo", TOKYO, position=False)
-            yield {"registered": registered, "readings": readings, "trail": arm.trail}
+            # The change: the second exit, the check made due, and a new context starts it. That context wrote no zone, so it is the one that must follow (the control); the first one wrote Asia/Tokyo and must not.
+            asked = len(declared.proxied_questions)
+            declare_exit(gateway.server, SECOND_EXIT)
+            make_the_check_due(session)
+            follower = browser.new_context()
+            follower_page = follower.new_page()
+            asked_after_change = len(declared.proxied_questions) - asked
+            follower_page.goto(sites.url("A", "/plain"), wait_until="load")
+
+            def pump_follower() -> None:
+                follower_page.wait_for_timeout(50)
+
+            fresh = Arm(follower_page.evaluate, None, pump_follower)
+            fresh.ready(follower_page.evaluate, "the page of the context that wrote no zone")
+            control = fresh.window_and_worker(follower_page.evaluate, "control", "top", LONDON)
+            after = arm.read("tokyo after", TOKYO, position=False)
+            page.evaluate("window.__sw.reg.active.postMessage('release')")
+            yield {"registered": registered, "readings": readings, "trail": arm.trail, "held": held, "asked_after_change": asked_after_change, "control": control, "after": after,
+                   "control_trail": fresh.trail}
 
 
 @pytest.fixture(scope="module")
@@ -445,6 +474,23 @@ def test_a_zone_written_for_the_context_reaches_the_popup_and_the_service_worker
     assert not problems, "the zone written for the context is not the one every surface reads:\n  " + "\n  ".join(problems) + "\nreadings: %r\nwhat each surface read at each look: %r" % (tokyo["readings"], tokyo["trail"])
 
 
+def test_a_zone_written_for_the_context_stays_when_the_exit_changes(tokyo):
+    """The exit changes to London and a context with no zone of its own follows it, but the context that wrote ``Asia/Tokyo`` goes on saying it on every surface: the document and the worker of the top page and of the frame of another site, the service worker, and a popup read at once by its opener."""
+    assert tokyo["asked_after_change"] > 0, "the check of the exit asked nothing through the gateway after it declared the second exit: the check did not run (the new context did not start it)"
+    control = values_of(tokyo["control"])["top window"].get("zone")
+    assert control == LONDON["zone"], "BROKEN CONTROL, no finding about the zone written for the context: the context with no zone of its own reads %r after the exit changed, expected %r (the session did not follow, so nothing was put to the test)\nwhat it read at each look: %r" % (control, LONDON["zone"], tokyo["control_trail"])
+    problems = []
+    for name in ("top worker", "frame worker", "service worker"):
+        before, after = tokyo["readings"].get(name, {}), tokyo["after"].get(name, {})
+        if "id" not in before or "id" not in after:
+            problems.append("%s: no answer (before %r, after %r)" % (name, before, after))
+        elif before["id"] != after["id"]:
+            problems.append("%s was another instance after the change (%s, then %s): it was restarted, and a new instance is born with what its context declares" % (name, before["id"], after["id"]))
+    assert not problems, "BROKEN CONTROL, no finding about the zone:\n  " + "\n  ".join(problems)
+    problems = problems_of_zone(tokyo["after"], TOKYO)
+    assert not problems, "after the exit changed to London, the zone written for the context is not the one every surface reads:\n  " + "\n  ".join(problems) + "\nreadings: %r\nwhat each surface read at each look, in order: %r" % (tokyo["after"], tokyo["trail"])
+
+
 # ------------------------------------------------------------------------------------------------------------ retail
 def test_retail_goes_on_when_the_exit_changes_and_reads_the_same_on_every_surface(retail_reading):
     """Retail behind the gateway: the page loads, and also a new page after ``declare_exit``; every surface it has reads the zone of the machine, the same before, on the same page after, and on the new page, and they agree."""
@@ -465,7 +511,7 @@ def test_retail_goes_on_when_the_exit_changes_and_reads_the_same_on_every_surfac
 
 
 def test_the_zone_of_ours_follows_the_exit_and_the_one_of_retail_does_not(ours, retail_reading):
-    """What wrapper-08 (D5) declares, measured here: ours reads another zone after the exit changed and retail does not; the language moves in neither."""
+    """What wrapper-08 declares, measured here: ours reads another zone after the exit changed and retail does not; the language moves in neither."""
     ours_before, ours_after = values_of(ours["before"])["top window"], values_of(ours["after"])["top window"]
     retail_before, retail_after = values_of(retail_reading["before"])["top window"], values_of(retail_reading["after_new_page"])["top window"]
     seen = {"ours": FOLLOWS if ours_before["zone"] != ours_after["zone"] else STAYS, "retail": FOLLOWS if retail_before["zone"] != retail_after["zone"] else STAYS}
@@ -475,4 +521,4 @@ def test_the_zone_of_ours_follows_the_exit_and_the_one_of_retail_does_not(ours, 
         for field in LANGUAGE_FIELDS:
             if before[field] != after[field]:
                 problems.append("%s: the %s moved from %r to %r, no difference is declared for it" % (who, field, before[field], after[field]))
-    assert not problems, "the arms do not read what wrapper-08 (D5) declares for the zone:\n  " + "\n  ".join(problems)
+    assert not problems, "the arms do not read what wrapper-08 declares for the zone:\n  " + "\n  ".join(problems)
