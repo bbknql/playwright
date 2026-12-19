@@ -1883,7 +1883,7 @@
    "linux",
    "windows"
   ],
-  "defect": "both transports ran the messages of one client connection on a pool of workers in no order, so a message the client sends with no reply (updateSubscription, which writes Page.setInterceptFileChooserDialog for fileChooser) could be applied after the next message of the connection (the click), and the filechooser event of that click was lost; a message with no reply is now applied, up to its handler's return, before the next one starts (transport.Turns). Defect proven in the product by this test; the cause of the red of run 50529768030, job 155913661767 (test_7b_in_process_a_fresh_page_hears_its_chooser_on_the_first_click, page 4) is plausible, not proven (red on the old code: the subscription held until the engine applied the click, the event LOST, branch red/no-reply-order-on-the-old-code)",
+  "defect": "both transports ran the messages of one client connection on a pool of workers in no order, so a message the client sends with no reply (updateSubscription, which writes Page.setInterceptFileChooserDialog for fileChooser) could be applied after the next message of the connection (the click), so the click could reach the engine before the interception was armed and its filechooser event could be lost; a message with no reply is now applied, up to its handler's return, before the next one starts (transport.Turns). Defect proven in the product by this test; the cause of the red of run 50529768030, job 155913661767 (test_7b_in_process_a_fresh_page_hears_its_chooser_on_the_first_click, page 4) is plausible, not proven (red on the old code by the order: the click returned from the engine before the subscription was applied, run 50538958902, jobs 155942508907 Linux and 155942425862 Windows; in those two jobs the event still came, so this test proves the order, not the loss)",
   "fix": "oss-invisible/playwright@4cedb9f44de5f241f419da9c65c12f7aa8f96d6b",
   "pr": "oss-invisible/playwright#710",
   "added": "2026-12-19"
@@ -1894,7 +1894,7 @@
    "linux",
    "windows"
   ],
-  "defect": "both transports ran the messages of one client connection on a pool of workers in no order, so a message the client sends with no reply (updateSubscription, which writes Page.setInterceptFileChooserDialog for fileChooser) could be applied after the next message of the connection (the click), and the filechooser event of that click was lost; a message with no reply is now applied, up to its handler's return, before the next one starts (transport.Turns). Defect proven in the product by this test; the cause of the red of run 50529768030, job 155913661767 (test_7b_in_process_a_fresh_page_hears_its_chooser_on_the_first_click, page 4) is plausible, not proven (red on the old code, in process: the click entered its handler before the subscription's had returned, branch red/no-reply-order-on-the-old-code)",
+  "defect": "both transports ran the messages of one client connection on a pool of workers in no order, so a message the client sends with no reply (updateSubscription, which writes Page.setInterceptFileChooserDialog for fileChooser) could be applied after the next message of the connection (the click), so the click could reach the engine before the interception was armed and its filechooser event could be lost; a message with no reply is now applied, up to its handler's return, before the next one starts (transport.Turns). Defect proven in the product by this test; the cause of the red of run 50529768030, job 155913661767 (test_7b_in_process_a_fresh_page_hears_its_chooser_on_the_first_click, page 4) is plausible, not proven (red on the old code, in process: the click entered its handler before the subscription's had returned, run 50538958902 of the branch red/no-reply-order-on-the-old-code)",
   "fix": "oss-invisible/playwright@4cedb9f44de5f241f419da9c65c12f7aa8f96d6b",
   "pr": "oss-invisible/playwright#710",
   "added": "2026-12-19"
@@ -1905,7 +1905,7 @@
    "linux",
    "windows"
   ],
-  "defect": "both transports ran the messages of one client connection on a pool of workers in no order, so a message the client sends with no reply (updateSubscription, which writes Page.setInterceptFileChooserDialog for fileChooser) could be applied after the next message of the connection (the click), and the filechooser event of that click was lost; a message with no reply is now applied, up to its handler's return, before the next one starts (transport.Turns). Defect proven in the product by this test; the cause of the red of run 50529768030, job 155913661767 (test_7b_in_process_a_fresh_page_hears_its_chooser_on_the_first_click, page 4) is plausible, not proven (red on the old code, served: the click entered its handler before the subscription's had returned, branch red/no-reply-order-on-the-old-code)",
+  "defect": "both transports ran the messages of one client connection on a pool of workers in no order, so a message the client sends with no reply (updateSubscription, which writes Page.setInterceptFileChooserDialog for fileChooser) could be applied after the next message of the connection (the click), so the click could reach the engine before the interception was armed and its filechooser event could be lost; a message with no reply is now applied, up to its handler's return, before the next one starts (transport.Turns). Defect proven in the product by this test; the cause of the red of run 50529768030, job 155913661767 (test_7b_in_process_a_fresh_page_hears_its_chooser_on_the_first_click, page 4) is plausible, not proven (red on the old code, served: the click entered its handler before the subscription's had returned, run 50538958902 of the branch red/no-reply-order-on-the-old-code)",
   "fix": "oss-invisible/playwright@4cedb9f44de5f241f419da9c65c12f7aa8f96d6b",
   "pr": "oss-invisible/playwright#710",
   "added": "2026-12-19"
@@ -1916,7 +1916,7 @@
    "linux",
    "windows"
   ],
-  "defect": "op_update_subscription waited for the engine's answer to Page.setInterceptFileChooserDialog on the transport's worker and raised its error into a reply the client never reads (it sends updateSubscription with no reply); the command is now written with send_async, the answer is waited for on a thread of the browser's starter, and an engine error is kept in conn.handler_errors with the command's name (red on the old code: the call raised the error and handler_errors stayed empty, branch red/no-reply-order-on-the-old-code)",
+  "defect": "op_update_subscription waited for the engine's answer to Page.setInterceptFileChooserDialog on the transport's worker and raised its error into a reply the client never reads (it sends updateSubscription with no reply); the command is now written with send_async, the answer is waited for on a thread of the browser's starter, and an engine error is kept in conn.handler_errors with the command's name (red on the old code: the call raised the error and handler_errors stayed empty, run 50538958902 of the branch red/no-reply-order-on-the-old-code)",
   "fix": "oss-invisible/playwright@4cedb9f44de5f241f419da9c65c12f7aa8f96d6b",
   "pr": "oss-invisible/playwright#710",
   "added": "2026-12-19"

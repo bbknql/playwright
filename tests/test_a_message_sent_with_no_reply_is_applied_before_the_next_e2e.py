@@ -1,22 +1,26 @@
-"""A message the client sends with no reply is applied before the next message of the same connection: the `filechooser` event is not lost.
+"""A message the client sends with no reply is applied before the next message of the same connection: the file chooser's subscription arms the engine before the click.
 
 `page.expect_file_chooser()` subscribes with `updateSubscription` (the client's `send_no_reply`: it waits for no answer) and the click comes
 right after on the same connection. The server ran the messages of a connection on a pool of workers in no order, so the click could reach
-the engine BEFORE the subscription had armed `Page.setInterceptFileChooserDialog`: the dialog opened with nothing to intercept it and the
-`filechooser` event was never sent. The fix is in the transport (`Turns`): a message without a reply holds back every message that comes
+the engine BEFORE the subscription had armed `Page.setInterceptFileChooserDialog`, and when the dialog opens before the late subscription arrives,
+nothing intercepts it and the `filechooser` event is never sent. The fix is in the transport (`Turns`): a message without a reply holds back every message that comes
 after it on the connection until it has been applied.
 
 On the old code this test makes the bad order certain instead of waiting for a machine on which it happens: the handler of the subscription is held
 until the click has been APPLIED by the engine, so the click always goes first. Nothing is slept on. Two events can open the same gate (`READY`) and the
 first to open it is recorded:
 
-    old code    the click is applied while the subscription waits -> the subscription arms the engine after the click -> LOST
+    old code    the click is applied while the subscription waits -> the click returns from the engine before the subscription is applied -> red on
+                the order. Whether the event is then lost depends on whether the engine opened the dialog before the late subscription armed it: on
+                the branch that ran this test on the old code (run 50538958902, Linux and Windows) the event still came, so this test proves the
+                order, not the loss.
     new code    the click is about to wait for a turn that is still open (the subscription's) and says so -> the gate opens -> the subscription arms
                 the engine and returns -> the click enters -> the event
 
 What it proves on the new code: the click was held back by an open turn (`Turns.wait` was called for it with a previous turn not yet closed), it entered
 its handler only after the subscription's handler had returned, and the event came. A code that calls `Turns.wait` for the click and holds nothing is red:
-nothing marks the hold, the gate is opened by the click's own return, the subscription arms the engine after the click, and the event is lost.
+nothing marks the hold, the gate is opened by the click's own return, and the click enters its handler before the subscription has returned (the
+event may then be lost too).
 
 Every wait of the test has a bound with a name (`GUARD_S`, `DEADLINE_MS`) that only keeps a stuck run from hanging: a bound that runs out is reported as BLOCKED (the
 test machinery did not move) or as LOST (the event did not come), never as a verdict on the order.
