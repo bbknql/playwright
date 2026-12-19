@@ -1,0 +1,153 @@
+{
+  "rule": "Every request our browser sends to a proxy that retail Firefox, run through the same proxy instance, does not send is declared here, each entry with the decision that allows it (decided_by, never null: an undecided request is not declared, it is stopped); an undeclared one is a failure that names it. A target that starts with a dollar sign is a value the lab reads at run time from the installed core and from the binary under test (lab_tokens), never a value copied here. An entry declares its request in every cell judged on the outcome; 'cells' names the cells that prove the product still loads where retail loads when a proxy refuses, holds or drops that request. An entry with at_most_at_birth also limits how many times one request it matches may reach the proxy during the measurement of the birth of ours (the records before the mark 'birth' that the cell sends after the launch returns), whether or not retail sent it; the checks of the exit after the birth are declared and not limited.",
+  "entries": [
+    {
+      "id": "exit-probe-ipv4-by-address",
+      "what": {"command": ["CONNECT"], "target_kind": ["lit4"], "targets": ["$ECHO_LITERALS_V4"], "ports": [443]},
+      "source": "core src/invisible_core/_geo.py:294-297 (_LITERAL_ECHOES v4), 1084-1094 (_probes_of), 1197-1201 (_probe_the_road: every probe ONCE, side by side), 1229-1233 (one thread each); invisible_playwright src/invisible_playwright/launcher.py:256-260 and 425-429 (the check of the exit at the first new context or page, then every 120 s), _session.py:449-454 (only the probes of the form of the road, no twin, no UDP)",
+      "why": "The core asks the exit its IPv4 address through the proxy, by address, at launch and at the check of the exit: retail never asks the exit anything.",
+      "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
+      "feeds": "The IPv4 address of the exit, from which the core derives the timezone, the language and the position the browser declares, and the IPv4 family of the declared network a page reads (_geo.py:1146-1151 and 1754-1779).",
+      "without": "The form 'address' is recorded as refused or unmeasured (_geo.py:1103-1109 and 1130-1133) and the road sends the proxy the name, as retail does (network/route FEATURE.md:20-23), the IPv4 address then coming from the probes by name, so the launch goes on.",
+      "at_most_at_birth": 1,
+      "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
+    },
+    {
+      "id": "exit-probe-ipv4-by-name",
+      "what": {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$ECHO_NAMES_V4"], "ports": [443]},
+      "source": "core src/invisible_core/_geo.py:285-288 (_NAME_ECHOES v4), 1084-1094 (_probes_of), 1197-1201 (_probe_the_road: every probe ONCE, side by side), 1229-1233 (one thread each); invisible_playwright src/invisible_playwright/launcher.py:256-260 and 425-429 (the check of the exit at the first new context or page, then every 120 s), _session.py:449-454 (only the probes of the form of the road, no twin, no UDP)",
+      "why": "The core asks the exit its IPv4 address through the proxy, by name, at launch and at the check of the exit: retail never asks the exit anything.",
+      "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
+      "feeds": "The IPv4 address of the exit (the value of the probes by address when the proxy accepts an address, else of these, _geo.py:1146-1151), hence the timezone, the language, the position and the IPv4 family the browser declares.",
+      "without": "When the probes by address answer the address comes from them, and when no probe of any form opens a tunnel the exit stays unmeasured: the launch goes on with an explicit zone and a zone 'auto' is refused (_geo.py:1365-1370 and 1783-1789).",
+      "at_most_at_birth": 1,
+      "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
+    },
+    {
+      "id": "exit-probe-ipv6-by-address-and-by-name",
+      "what": {"command": ["CONNECT"], "target_kind": ["lit6", "name"], "targets": ["$ECHO_LITERALS_V6", "$ECHO_NAMES_V6"], "ports": [443]},
+      "source": "core src/invisible_core/_geo.py:285-288 (_NAME_ECHOES v6), 294-297 (_LITERAL_ECHOES v6), 1084-1094 (_probes_of), 1197-1201 (_probe_the_road: every probe ONCE, side by side), 1229-1233 (one thread each); invisible_playwright src/invisible_playwright/launcher.py:256-260 and 425-429 (the check of the exit at the first new context or page, then every 120 s), _session.py:449-454 (only the probes of the form of the road, no twin, no UDP)",
+      "why": "The core asks the exit its IPv6 address through the proxy, by address and by name, at launch and at the check of the exit: retail never asks the exit anything.",
+      "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
+      "feeds": "The IPv6 family of the exit and its address: the declared network (the IPv6 host address of WebRTC, whether a page connects over IPv6) and the address a dual-stack site is said to see (_geo.py:909-952, _exit.py:17-19).",
+      "without": "A family is absent only when all its probes fail (_geo.py:1102), so the exit is recorded without IPv6, the browser declares none and a page connects and gathers over IPv4 alone; the launch goes on.",
+      "at_most_at_birth": 1,
+      "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
+    },
+    {
+      "id": "exit-probe-port-80-twins",
+      "what": {"command": ["CONNECT", "GET"], "form": [null, "connect", "absolute"], "target_kind": ["name", "lit4", "lit6"], "targets": ["$ECHO_LITERALS_V4", "$ECHO_LITERALS_V6", "$ECHO_NAMES_V4", "$ECHO_NAMES_V6"], "ports": [80]},
+      "source": "core src/invisible_core/_geo.py:681-685 (_port_80_url), 715-760 (_tunnel_to_port_80, _connect_to_port_80), 1172-1184 (_twin_through_proxy), 1228-1231 (one thread per twin, once); at birth only: the check of the exit at a new context passes the form of the road (invisible_playwright src/invisible_playwright/_session.py:449-454) and the core asks the twins only when no form is known (core src/invisible_core/_geo.py:1210 and 1228)",
+      "why": "Each exit probe has a twin on port 80 that asks whether the proxy tunnels there (a CONNECT, or a GET in absolute form through an HTTP proxy that has no tunnel road): it is asked at launch only, never at the check of the exit: retail never opens it.",
+      "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
+      "feeds": "The form 'port_80' of the road, whether the proxy tunnels to port 80, which decides whether a plain-text http:// request leaves as a CONNECT to port 80 or as an absolute-URI GET (_geo.py:1140-1144, network/doh TrrPrefs.js:148, network/route StealthRoute.cpp:237).",
+      "without": "The form 'port_80' stays unmeasured or refused, so a plain-text request through an HTTP proxy takes Mozilla's absolute-URI GET, as retail does (network/route StealthRoute.cpp:237).",
+      "at_most_at_birth": 1,
+      "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
+    },
+    {
+      "id": "exit-probe-udp-associate",
+      "what": {"command": ["UDP_ASSOCIATE"], "target_kind": ["lit4"]},
+      "source": "core src/invisible_core/_udp_exit.py:264-302 (_associate: the request at :283, ATYP 1, 0.0.0.0:0), 409-411 (one control connection and one association per exchange)",
+      "why": "The core asks a SOCKS5 proxy for a UDP association to measure whether its UDP leaves from the exit of its TCP: retail asks no proxy for one at launch.",
+      "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
+      "feeds": "The UDP verdict of the exit (coherent, no or unmeasured), which the core tells the engine as the udp of the road and from which the browser declares whether the UDP of a page (WebRTC candidates, HTTP/3) leaves through the proxy's relay (_udp_exit.py:11-24, juggler SessionRoute.js:154-159).",
+      "without": "A refused association gives the verdict no and a silence gives unmeasured, so the udp of the road is none and the engine treats the proxy as a router that drops UDP: the page's WebRTC gathers no server-reflexive candidate through it and HTTP/3 falls back to h2, and the launch goes on (_udp_exit.py:462-467, network/proxy-udp FEATURE.md:9-16).",
+      "cells": ["socks5-names-only", "names-only-literal"]
+    },
+    {
+      "id": "exit-probe-stun-datagrams",
+      "what": {"command": ["UDP"], "target_kind": ["lit4", "lit6"], "targets": ["$CORE_STUN4", "$CORE_STUN6", "$STUN4", "$STUN6"], "ports": ["$CORE_STUN_PORTS", "$STUN_PORT"]},
+      "source": "core src/invisible_core/_udp_exit.py:115-116 (DEFAULT_STUN_SERVERS), 419-426 (the binding requests), 437-441 (sent to the relay)",
+      "why": "The core sends STUN binding requests through the relay of the association to read the address the exit's UDP leaves from (the servers of the case in the lab, the public ones by default): retail sends none at launch.",
+      "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
+      "feeds": "The address the exit's UDP leaves from, which the core compares with the address of the exit's TCP to decide the UDP verdict, hence whether the browser lets the UDP of a page through the relay (_udp_exit.py:11-17).",
+      "without": "With no answer through the schedule of the STUN client (11.1 s) the verdict is unmeasured and the udp of the road is none, so the page's UDP is treated as dropped as above, after the launch has waited the whole schedule (_udp_exit.py:26-37, 464-465).",
+      "cells": ["socks5-names-only", "names-only-literal"]
+    },
+    {
+      "id": "engine-doh-tunnel",
+      "what": {"command": ["CONNECT"], "target_kind": ["name", "lit4"], "targets": ["$DOH_HOST", "$DOH_BOOTSTRAP"], "ports": [443], "auth": ["preemptive", "challenged", null]},
+      "source": "firefox_antidetect_patch network/doh/FEATURE.md:19-21 and 60-62 (the DoH server is reached through the proxy: by its address when the bootstrap has one, by its name otherwise), network/route/src/netwerk/base/StealthRoute.cpp:255-260 (the form it goes by); core src/invisible_core/prefs.py:455-474 (the DoH provider and its bootstrap address are declared); firefox_antidetect_patch automation/juggler/src/juggler/SessionRoute.js:127-135 and 179 (the header of the credentials, built for every HTTP or HTTPS proxy that has them)",
+      "why": "Every name of a page behind a proxy is resolved by the DoH of the core, which the engine reaches through the proxy (by its name, or by the address of its bootstrap on a road that sends addresses): retail has no DoH in its profile and resolves through the proxy or the system. The CONNECT to the DoH server carries the proxy's credentials from the first contact, because the TRR channel has nobody answering a 407 (Mozilla's unchanged TRRServiceChannel.cpp:464-471), where a page's CONNECT goes without them and is sent again after the 407, as retail does.",
+      "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
+      "feeds": "The address of every name the browser resolves itself behind a proxy: the names a page connects to, which the connection waits for, and the names a page chooses (an iceServers name), so that none reaches the resolver of the machine (core prefs.py:464-466, network/route FEATURE.md:19-21).",
+      "without": "Road by road. On the road that sends the proxy the name, a lookup with no answer ends nothing: the CONNECT names the origin and the page loads, later by the time the lookup takes (network/doh FEATURE.md:45-47 and 64-66, StealthConnectTarget.cpp:342-352). On the road that sends addresses, which the core takes only when the proxy tunnels to the addresses of every family of the exit (core src/invisible_core/_geo.py:1128-1129 and 1190-1192), the lookup ends with the proxy's error and never falls back to the machine's resolver or to a direct road, so the name does not resolve and a connection that waits for it ends, where retail loads the page (network/doh FEATURE.md:44-45 and 118-119, StealthConnectTarget.cpp:344-349 and 359-361); no census has seen a proxy that tunnels to every address of the exit and refuses the tunnel to the DNS server.",
+      "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
+    },
+    {
+      "id": "engine-exit-reflex-stun",
+      "what": {"command": ["UDP"], "target_kind": ["lit6"], "targets": ["$CORE_STUN6", "$STUN6"], "ports": ["$CORE_STUN_PORTS", "$STUN_PORT"]},
+      "source": "firefox_antidetect_patch fingerprint/webrtc/declared-network/FEATURE.md:46-56 (the first observation of an exit: one STUN binding request to the IPv6 literals of stealthfox.network.exit_stun_servers); core src/invisible_core/prefs.py:2211-2225 (the pref is the list of the UDP measurement of the core, the defaults when the launch names none) and 2363 (written at every launch)",
+      "why": "The first PeerConnection of an exit that has IPv6 and a road for UDP asks the exit's IPv6 address by a STUN binding request through the relay, so the declared address is the exit's: retail's first PeerConnection does not.",
+      "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
+      "feeds": "The IPv6 host address a PeerConnection declares, which is the address observed on the exit (declared-network FEATURE.md:34-40).",
+      "without": "The placeholder of the IPv6 host address is dropped and the PeerConnection gathers on IPv4 alone, which the series names an open defect and not a declared difference (declared-network FEATURE.md:39-43).",
+      "cells": ["socks5-names-only", "names-only-literal"]
+    },
+    {
+      "id": "engine-prewarmed-udp-associate",
+      "what": {"command": ["UDP_ASSOCIATE"], "target_kind": ["lit4"]},
+      "source": "firefox_antidetect_patch network/proxy-udp/FEATURE.md:51-55 (StealthWarmSocksUdp), network/proxy-udp/src/netwerk/socket/nsSOCKSUDPIOLayer.cpp:567 (the request), 1578-1588 (nsSOCKSUDPIOLayerWarm), 1758-1777 (only a proxy flagged coherent is warmed)",
+      "why": "For a proxy measured coherent for UDP the engine opens a UDP association before the first socket asks for it, so the first datagram of a candidate is not late: retail opens one when a socket needs it, if at all.",
+      "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
+      "feeds": "The readiness of the first server-reflexive candidate and of the first HTTP/3 datagram of a page behind a SOCKS5 proxy measured coherent (network/proxy-udp FEATURE.md:42-44, 51-55).",
+      "without": "The association is made when the first socket asks for it (nsSOCKSUDPIOLayer.cpp:1033-1039) and the first datagrams, 16 at most, are held until it is ready, so the first candidate is later (network/proxy-udp FEATURE.md:42-44).",
+      "cells": ["socks5-names-only", "names-only-literal"]
+    },
+    {
+      "id": "engine-page-udp-associate",
+      "what": {"command": ["UDP_ASSOCIATE"], "target_kind": ["lit4"]},
+      "source": "firefox_antidetect_patch network/proxy-udp/FEATURE.md:9-16 and 40-44 (the SOCKS5 UDP layer of the sockets of WebRTC and HTTP/3), network/proxy-udp/src/netwerk/socket/nsSOCKSUDPIOLayer.cpp:567 (the request), 1033-1039 (the association a socket takes or makes)",
+      "why": "Behind a SOCKS5 proxy measured coherent the UDP of the page (WebRTC, HTTP/3) leaves through a UDP association, and never from the machine's own address: retail's does not go through the proxy's relay. A record cannot tell this association from the pre-warmed one, so the two entries are one request to the proxy.",
+      "decided_by": "project decision of 2026-12-18: behind any proxy, the user at home (the page's UDP leaves by the proxy's exit)",
+      "feeds": "The UDP of a page (WebRTC STUN and TURN, HTTP/3) leaving through the proxy's relay and never from the machine's own address, so the server-reflexive candidate a page reads is the exit's (network/proxy-udp FEATURE.md:9-16).",
+      "without": "The socket gets the proxy's refusal and the UDP of the page goes nowhere, never direct: WebRTC gathers no server-reflexive candidate through it and HTTP/3 falls back to h2 (network/proxy-udp FEATURE.md:15-16, 47-48, 59-61).",
+      "cells": ["socks5-names-only", "names-only-literal"]
+    },
+    {
+      "id": "launch-counter-get-tunnel",
+      "what": {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$COUNTER_HOST"], "ports": [443]},
+      "source": "firefox_antidetect_patch platform/launch-counter/src/browser/components/StealthLaunchCounter.sys.mjs:15-27 (one fetch GET of a fixed address, no proxy option), automation/juggler/src/juggler/NetworkObserver.js:1127-1133 and 1193-1222 (the filter answers every http(s) channel with the proxy of the browser), automation/juggler/src/juggler/TargetRegistry.js:660-689 (the default context takes the browser's proxy)",
+      "why": "The browser sends one anonymous GET to the address of its launch counter at every start, before any page, through the proxy the user gave it: retail sends none.",
+      "decided_by": "project decision of 2026-11-12: the launch counter stays in the browser, behind a proxy too; it cannot be turned off or moved",
+      "feeds": "No reading of a page and no declaration of the browser: a count of launches for the project (firefox_antidetect_patch platform/launch-counter/FEATURE.md:4 and 9-14: the counter is mandatory and fires once per browser process, before any page, as a plain fetch that the proxy of the browser carries).",
+      "without": "Nothing changes for a page or for the browser: the count of that launch is lost.",
+      "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
+    },
+    {
+      "id": "firefox-codec-and-remote-settings-services-retail-sends",
+      "what": {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$FIREFOX_CODEC_AND_SETTINGS_HOSTS"], "ports": [443]},
+      "source": "firefox Mozilla's tree at the tag of the series: the prefs media.gmp-manager.* (browser/app/profile/firefox.js, modules/libpref/init/all.js), toolkit/content/gmp-sources/ and toolkit/modules/AppConstants.sys.mjs (the update service and the sources of the codecs, and the remote settings server), read from the binary under test by lab_tokens (tests/_firefox_background_hosts.py)",
+      "why": "The retail Firefox sends the services of the codecs and of the remote settings through the proxy of the user, by name; the Firefox of Playwright, the control of the fake web, turns them off with its own prefs. They are in addition to the control, not to the retail. Measured on retail Firefox 159 behind a SOCKS5 proxy (study capture of 2026-12-19): the remote settings in every run, the codec chain (aus5, update.googleapis, openh264, gvt1, www.google.com/dl) in long sessions.",
+      "decided_by": "not a request beyond retail, so no decision is needed: retail Firefox 159.0.1 sends it through a proxy by name (study capture of 2026-12-19); the measurement and the hosts are in tests/_firefox_background_hosts.py (codec_and_settings_hosts)",
+      "cells": ["fakeweb-p2-socks5-names-only", "fakeweb-p2-http-names-only", "fakeweb-p4-socks5-names-only", "fakeweb-p4-http-names-only"]
+    },
+    {
+      "id": "firefox-background-services-retail-sends-through-a-proxy",
+      "what": {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$FIREFOX_MEASURED_BACKGROUND_HOSTS"], "ports": [443]},
+      "source": "firefox Mozilla's tree at the tag of the series: the prefs browser.region.network.url, browser.newtabpage.activity-stream.unifiedAds.endpoint, dom.push.serverURL, toolkit.telemetry.server, browser.newtabpage.activity-stream.discoverystream.ohttp.configURL, app.normandy.api_url, browser.safebrowsing.provider.google5.updateURL and extensions.getAddons.get.url (modules/libpref/init/all.js, browser/app/profile/firefox.js), the hosts of their values read from the binary under test by lab_tokens (tests/_firefox_background_hosts.py)",
+      "why": "Measured on retail Firefox 159.0.1 behind an HTTP proxy, in a long session with the default prefs of the browser (study capture of 2026-12-19): the retail sends, through the proxy and by name, the location, ads, push, telemetry, OHTTP gateway, normandy, safe browsing and add-ons services. The Firefox of Playwright, the control of the fake web, turns them off with its own prefs. They are in addition to the control, not to the retail.",
+      "decided_by": "not a request beyond retail, so no decision is needed: retail Firefox 159.0.1 sends it through a proxy by name (study capture of 2026-12-19); the measurement and the hosts are in tests/_firefox_background_hosts.py (measured_background_hosts, MEASURED_PREFS)",
+      "cells": ["fakeweb-p2-socks5-names-only", "fakeweb-p2-http-names-only", "fakeweb-p4-socks5-names-only", "fakeweb-p4-http-names-only"]
+    },
+    {
+      "id": "firefox-captive-portal-detection-retail-sends-through-a-proxy",
+      "what": {"command": ["CONNECT", "GET"], "form": [null, "absolute"], "target_kind": ["name"], "targets": ["$FIREFOX_PORTAL_DETECTION_HOST"], "ports": [80]},
+      "source": "firefox Mozilla's tree at the tag of the series: the pref captivedetect.canonicalURL (modules/libpref/init/all.js), the host of its value read from the binary under test by lab_tokens (tests/_firefox_background_hosts.py)",
+      "why": "Measured on retail Firefox 159.0.1 behind an HTTP proxy (study capture of 2026-12-19): the retail sends a GET in absolute form to port 80 of the host of the captive portal detection (286 in the capture); behind a SOCKS proxy the only command that carries it is a CONNECT, which has no form. A CONNECT in the form of the HTTP protocol to port 80 is NOT declared: retail does not send it, and if ours does the cell stays red. The Firefox of Playwright, the control, turns the detection off with its own prefs. It is in addition to the control, not to the retail.",
+      "decided_by": "not a request beyond retail, so no decision is needed: retail Firefox 159.0.1 sends it through a proxy by name (study capture of 2026-12-19); the measurement and the hosts are in tests/_firefox_background_hosts.py (portal_detection_hosts, PORTAL_DETECTION_PREF)",
+      "cells": ["fakeweb-p2-socks5-names-only", "fakeweb-p2-http-names-only", "fakeweb-p4-socks5-names-only", "fakeweb-p4-http-names-only"]
+    },
+    {
+      "id": "socks5-connect-by-address-to-the-visited-sites",
+      "what": {"command": ["CONNECT"], "form": [null], "target_kind": ["lit4", "lit6"], "targets": ["$VISITED_SITE_ADDRESSES"], "ports": ["$VISITED_SITE_PORTS"]},
+      "source": "firefox_antidetect_patch network/route/src/netwerk/base/StealthRoute.cpp:216-262 (StealthRouteFor, the case kName: mNameToProxy = !address, decided per road and never per destination: a SOCKS5 road that accepts addresses takes its address from the lookup of the transport)",
+      "why": "Behind a SOCKS5 proxy that accepts addresses, ours resolve the name of each site of the visit with the DoH of the session and send the proxy the address in the CONNECT, to the port of the site; the control, behind the same double, sends the name.",
+      "decided_by": "project decision of 2026-12-18: with a proxy the session's own DNS over HTTPS resolves, and the proxy receives an address only when the road accepts addresses and the exit has that family, and the name otherwise, decided per road and never per destination; the behaviour is written in network/route/FEATURE.md of the series, section \"What it does\"",
+      "cells": ["fakeweb-p2-socks5", "fakeweb-p4-socks5"],
+      "only_in_cells": ["fakeweb-p2-socks5", "fakeweb-p4-socks5"],
+      "must_appear": true
+    }
+  ]
+}

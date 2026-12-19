@@ -140,7 +140,7 @@ def test_the_retail_browser_is_given_the_road_by_its_prefs():
     for kind, version in (("socks5", 5), ("socks4", 4)):
         socks = cells.retail_road_prefs({"kind": kind, "host": "px.test", "port": 9})
         assert socks["network.proxy.socks"] == "px.test" and socks["network.proxy.socks_port"] == 9 and socks["network.proxy.socks_version"] == version
-        assert socks["network.proxy.socks_remote_dns"] is True
+        assert "network.proxy.socks_remote_dns" not in socks and "network.proxy.socks5_remote_dns" not in socks, "where the names are resolved stays at the defaults of Firefox 159 (StaticPrefList.yaml:16020-16030): retail resolves by the proxy behind SOCKS5 and by itself behind SOCKS4"
     tls = cells.retail_road_prefs({"kind": "https", "host": "px.test", "port": 10})
     assert tls["network.proxy.type"] == 2 and "HTTPS%20px.test%3A10" in tls["network.proxy.autoconfig_url"], tls
     with pytest.raises(cells.RoadUnsupported, match="credentials"):
@@ -1654,17 +1654,17 @@ def test_the_selected_runs_of_the_firefox_log_are_five_and_named_as_the_runs_are
     import _dualstack_matrix as matrix
     import test_dualstack_matrix_e2e as e2e
 
-    assert mozlog.SELECTED_RUNS == {"ours-proxy-socks5-both-v4", "ours-direct-cli46", "ours-remote-cli46", "retail-cli46_standard", "retail-clipx_socks4-v6_standard"}
+    assert mozlog.SELECTED_RUNS == {"ours-proxy-socks5-both-v4", "ours-direct-cli46", "ours-remote-cli46", "retail-cli46_standard", "retail-cli46_pxa-socks4-v6_standard"}
     assert mozlog.SELECTED_RUNS == set(mozlog.RUN_MODULES), "the runs are the keys of the map of modules: one source"
     cell_ids = {c.id for c in matrix.cells_catalogue()}
     assert {r[len("ours-"):] for r in mozlog.SELECTED_RUNS if r.startswith("ours-")} <= cell_ids, "a selected cell that is not in the catalogue is never logged"
     assert e2e._run_name("retail-" + matrix.Reference("cli46", "standard").id) in mozlog.SELECTED_RUNS
     socks4_v6 = matrix.cell_by_id("proxy-socks4-v6")
-    assert e2e._run_name("retail-" + socks4_v6.ref_family.id) == "retail-clipx_socks4-v6_standard" in mozlog.SELECTED_RUNS, "the retail browser through the SOCKS4 road whose exit has only IPv6"
+    assert e2e._run_name("retail-" + socks4_v6.ref_family.id) == "retail-cli46_pxa-socks4-v6_standard" in mozlog.SELECTED_RUNS, "the retail browser through the SOCKS4 road whose exit has only IPv6"
     assert mozlog.MOZ_LOG.split(",") == ["timestamp", "sync", "nsHttp:5", "nsHostResolver:5", "TRR:5"] and "rotate" not in mozlog.MOZ_LOG
     assert mozlog.SOCKS4_V6_MOZ_LOG.split(",") == ["timestamp", "sync", "signaling:5", "mtransport:5"]
-    assert {run: modules for run, modules in mozlog.RUN_MODULES.items() if run != "retail-clipx_socks4-v6_standard"} == {run: mozlog.MOZ_LOG for run in mozlog.SELECTED_RUNS - {"retail-clipx_socks4-v6_standard"}}, "the other four runs keep MOZ_LOG"
-    assert mozlog.RUN_MODULES["retail-clipx_socks4-v6_standard"] == mozlog.SOCKS4_V6_MOZ_LOG
+    assert {run: modules for run, modules in mozlog.RUN_MODULES.items() if run != "retail-cli46_pxa-socks4-v6_standard"} == {run: mozlog.MOZ_LOG for run in mozlog.SELECTED_RUNS - {"retail-cli46_pxa-socks4-v6_standard"}}, "the other four runs keep MOZ_LOG"
+    assert mozlog.RUN_MODULES["retail-cli46_pxa-socks4-v6_standard"] == mozlog.SOCKS4_V6_MOZ_LOG
 
 
 def test_a_run_that_is_not_selected_gets_no_log_variable_and_a_selected_one_a_file_of_its_own_when_the_option_is_on(tmp_path):
@@ -1681,10 +1681,10 @@ def test_a_run_that_is_not_selected_gets_no_log_variable_and_a_selected_one_a_fi
     assert mozlog.environment("retail-cli46_standard", tmp_path, environ=on)["MOZ_LOG_FILE"].endswith("mozlog-retail-cli46_standard.%PID.moz.log")
     for run in ("ours-proxy-socks5-both-v4", "ours-direct-cli46", "ours-remote-cli46", "retail-cli46_standard"):
         assert mozlog.environment(run, tmp_path, environ=on)["MOZ_LOG"] == mozlog.MOZ_LOG, run
-    socks4 = mozlog.environment("retail-clipx_socks4-v6_standard", tmp_path, environ=on)
+    socks4 = mozlog.environment("retail-cli46_pxa-socks4-v6_standard", tmp_path, environ=on)
     modules = socks4["MOZ_LOG"].split(",")
     assert "signaling:5" in modules and "mtransport:5" in modules and socks4["MOZ_LOG"] == mozlog.SOCKS4_V6_MOZ_LOG
-    assert Path(socks4["MOZ_LOG_FILE"]).name == "mozlog-retail-clipx_socks4-v6_standard.%PID.moz.log"
+    assert Path(socks4["MOZ_LOG_FILE"]).name == "mozlog-retail-cli46_pxa-socks4-v6_standard.%PID.moz.log"
 
 
 def test_with_the_option_off_no_selected_run_has_a_log_and_the_run_the_control_observes_keeps_its_own(tmp_path, monkeypatch):

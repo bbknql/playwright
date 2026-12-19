@@ -42,7 +42,9 @@ How each test sees it, with nothing but loopback:
   a direct connection;
 * `ResolverTrap` (Linux, root) points /etc/resolv.conf at a counting resolver: one question is a leak to the resolver
   of the machine. Where it cannot run, its assertions are skipped, not the test - unless the gate sets
-  INVPW_REQUIRE_TRAP=1: then a trap that cannot run, or whose port 53 cannot be bound, is a failure.
+  INVPW_REQUIRE_TRAP=1: then a trap that cannot run, or whose port 53 cannot be bound, is a failure, and so is a leg that ran with none
+  (`_trap_policy.missing`). Every leg of a session WITH a launch proxy is under it: the pages of new contexts, and the page of the default
+  context of a persistent launch (`test_the_default_context_of_a_persistent_launch_resolves_by_the_launch_proxy`).
 
 Pages are served by a local HTTP server on 127.0.0.1 and reached by NAMES only the FakeDoh can resolve. The browser must
 accept the FakeDoh certificate: the pages are opened in contexts made with `ignore_https_errors=True`, which the engine
@@ -84,6 +86,7 @@ import _lab_egress
 import _trap_policy
 from _doh_servers import DOH_BOOTSTRAP, DOH_PROVIDER_PREFS, QTYPE_A, DohGateway, FakeDoh
 from _http_proxy import HttpProxy, basic
+from _lab_pki import LabCa, add_ca_to_profile
 from _leaks import ResolverTrap, Watcher
 from _socks_servers import declare_exit, forget_exit
 from _doh_support import ZONE, Pages  # noqa: F401  (Pages and ZONE are imported by name by the sibling tests)
@@ -422,6 +425,55 @@ def test_a_dead_proxy_does_not_fall_back(firefox_binary, doh, pages, gateway, tr
     assert doh.queries_for("page-c.test") == [], "page-c.test was resolved after the proxy died" + why
     assert gw1.killed and failed.value is not None
     _assert_stayed_home(watcher, trap, doh, gw1)
+
+
+#: The roads of a launch proxy the default context of a persistent launch is tried behind: a SOCKS5 gateway (the page's name is asked of the DoH by the proxy) and an HTTP proxy
+#: (the page's name goes to the proxy inside the request, the DoH is triggered by an ICE server name), as the new contexts of the tests above.
+DEFAULT_CONTEXT_ROADS = ("socks5", "http")
+
+
+def _demand_the_trap(trap):
+    """Fail, before anything starts, a leg that the gate requires to run under the resolver trap and that has none (``_trap_policy.missing``)."""
+    why = _trap_policy.missing(trap is not None)
+    if why:
+        pytest.fail(why)
+
+
+@pytest.mark.parametrize("road", DEFAULT_CONTEXT_ROADS)
+def test_the_default_context_of_a_persistent_launch_resolves_by_the_launch_proxy(road, firefox_binary, doh, pages, gateway, trap, watcher, tmp_path):
+    """The page of the DEFAULT context (user context 0, the one a persistent launch gives back: ``profile_dir=``), behind the proxy of the launch, resolves its names
+    by DoH through that proxy, and nothing leaves by another road or asks the resolver of the machine: the assertions of the pages of the new contexts above
+    (`_assert_stayed_home`), on the context whose lookups are the browser's own too. Every other test of this file opens its page in a new context; the persistent
+    launch is the only road to the default one, and its profile trusts the lab CA that signs the DoH (a lookup of the default context cannot be made to ignore
+    HTTPS errors, as a context's can). Where the gate requires the trap (`INVPW_REQUIRE_TRAP=1`) a leg with no trap fails, with the reason, before the launch."""
+    _demand_the_trap(trap)
+    proxy = gateway("gw1") if road == "socks5" else HttpProxy("http1", doh)
+    try:
+        ca = LabCa(tmp_path)
+        doh.use_certificate(*ca.leaf("doh", [ds.DOH_HOST], ["127.0.0.1"], None))
+        profile = tmp_path / "profile"
+        for line in add_ca_to_profile(firefox_binary, profile, ca.ca_b64, tmp_path / "xpcshell"):
+            print("LAB-CA %s" % line)
+        with _launch(firefox_binary, proxy.proxy, profile_dir=profile) as session:
+            page = session.pages[0] if session.pages else session.new_page()
+            page.goto(pages.url("page-a.test"), wait_until="load", timeout=30000)
+            text = _text(page)
+            _create_a_peer_connection_for(page, "stun-a.test")
+            asked = ds.wait_until(lambda: doh.queries_for("stun-a.test"), 30)
+            page.evaluate("() => window.__pc.close()")
+        watcher.stop()
+
+        why = _why(doh, proxy)
+        assert "HOST=page-a.test:%d" % pages.port in text, "the page of the default context did not load through the launch proxy: %r" % text + why
+        assert asked, "the browser never asked the DoH for the ICE server name from the default context" + why
+        assert doh.vias_of("stun-a.test") == {proxy.name}, "stun-a.test was not asked by the launch proxy only" + why
+        if road == "socks5":
+            assert doh.vias_of("page-a.test", QTYPE_A) == {proxy.name}, "page-a.test (A) was not asked by the launch proxy only" + why
+        assert "direct" not in {q.via for q in doh.queries}, "something reached the DoH without the proxy" + why
+        _assert_stayed_home(watcher, trap, doh, proxy)
+    finally:
+        if road == "http":
+            proxy.close()
 
 
 def test_a_session_without_a_proxy_resolves_with_the_system_resolver(firefox_binary, pages, watcher):
