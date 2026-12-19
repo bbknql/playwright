@@ -17,9 +17,17 @@ The cases, each for an HTTP, an HTTPS and a SOCKS5 proxy of the lab (``_proxy_la
   (the context is given them); a page is made in it and the cell waits for a DoH tunnel on P2; then the page navigates. Measured on P2, the proxy that carries the road of the context.
 * ``test_a_context_under_the_launch_proxy_finds_its_doh_connection_open``: ours is launched behind P1; a context is made with no proxy of its own, so its road is the launch proxy; the cell waits for a DoH tunnel
   on P1 recorded since the context was made; then the page navigates. Measured on P1, counting the tunnels that came after the context was made.
+* ``test_a_context_made_without_a_page_opens_no_doh_tunnel``: the negative edge of the first two. Ours is launched behind P1; a context A with no proxy of its own is made and NO page is made in it; then, as the event that
+  closes the observation, a context B with a proxy P2 of its own gets a page, the cell waits for a DoH tunnel on P2 and B navigates until ``load``. No DoH tunnel was recorded on P1 since A was made: the road of A is born
+  when its first page is, never when the context is, and B (whose proxy is set after A was made) finishes loading after anything A could have started. The verdict of B is not asserted here (the second case does); it is in the message.
+* ``test_a_direct_context_opens_no_doh_connection``: ours launched with NO proxy, the URI of the DoH provider pointing at the FakeDoh and the mode of the resolver left as the core derives it for a launch without a proxy
+  (the native resolver: ``network.trr.mode`` is not given, ``Lab.provider_prefs`` does not give it either). A context with a page (the point at which a context behind a proxy would warm its DoH connection) navigates to the TLS
+  site of the lab by its literal address, which asks no name, until ``load``. The FakeDoh accepted no connection since the context was made.
 * ``test_retail_behind_the_same_proxy_finds_its_doh_connection_open``: retail Firefox 159 behind a proxy of the same kind (given as a user's proxy settings write it, ``_dualstack_cells.retail_road_prefs``),
   DoH to the FakeDoh, no navigation until a DoH tunnel is on the proxy; then the page navigates. The reference the model claims.
 * ``test_retail_with_the_start_of_a_home_firefox_behind_the_same_proxy_finds_its_doh_connection_open``: the same, with the connectivity check and the captive portal check restored, as a home Firefox starts.
+
+The two negative cases are judged only after an event of the browser (``load`` of a page), never at the end of a wait: an absence is read after the event that would have shown the presence, with no waiting for it to appear.
 
 The page is a new name of the lab's zone on the TLS site of the lab (``Lab.new_url``): a name nobody resolved, so the first navigation has to look it up. The proxy is the one that carries the road, so the
 CONNECT to the site arrives there too. For ours the cell also asks that the FakeDoh received a question for the host of the page: a navigation that never asked it did not run the path the verdict is about
@@ -253,6 +261,70 @@ def test_a_context_under_the_launch_proxy_finds_its_doh_connection_open(kind, la
         page = context.new_page()
         _wait_for_a_doh_tunnel(lab, launch_proxy, since, lambda: page.wait_for_timeout(50))
         _navigate_and_judge(lab, launch_proxy, since, lambda url: page.goto(url, wait_until="load", timeout=45000), "ours, in a context under the launch proxy", kind, ask_the_lookup=True)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_context_made_without_a_page_opens_no_doh_tunnel(kind, lab, echoes, trust_model, tmp_path, monkeypatch, request):
+    """Ours behind P1, a context A made with no proxy of its own and no page: the launch proxy P1 records no DoH tunnel since A was made. The event that closes the observation is the ``load`` of a page of a context B made
+    afterwards with a proxy P2 of its own (the same kind, with the login it is given): a warm-up of A, if the engine started one when A is made, starts before the proxy of B is set, and the load of B ends after it."""
+    with _firefox_log(monkeypatch, request, tmp_path), _ours_browser(lab, kind, trust_model, tmp_path, echoes) as (root, launch_proxy, proxies):
+        context_proxy = _start_proxy(lab, kind, kind + "-context", dsp.UDP_NONE, True, echoes)
+        proxies.append(context_proxy)
+        since_a = time.perf_counter()
+        root.new_context(ignore_https_errors=True)         # the context A: no proxy of its own and no page
+        since_b = time.perf_counter()
+        context_b = root.new_context(proxy={"server": "%s://127.0.0.1:%d" % (kind, context_proxy.port), "username": USER, "password": PASSWORD}, ignore_https_errors=True)
+        page_b = context_b.new_page()
+        _wait_for_a_doh_tunnel(lab, context_proxy, since_b, lambda: page_b.wait_for_timeout(50))
+        url = lab.new_url()
+        t_nav = time.perf_counter()
+        try:
+            page_b.goto(url, wait_until="load", timeout=45000)
+        except Exception as failure:      # without the load of B the observation has no closing event: a failure of the lab, not a finding
+            text = str(failure).strip()
+            pytest.fail("LAB FAILURE, no finding about the context made without a page: the page of context B did not load, so the observation was never closed by an event of the browser: %s: %s"
+                        % (type(failure).__name__, text.splitlines()[0] if text else ""), pytrace=False)
+        on_launch_proxy = [r for r in _doh_records(lab, launch_proxy) if r["at"] >= since_a]
+        on_context_proxy = [r for r in _doh_records(lab, context_proxy) if r["at"] >= since_b]
+        before_b = [r for r in on_context_proxy if r["at"] < t_nav]
+        outcome_of_b = _outcome(before_b, [r for r in on_context_proxy if r["at"] >= t_nav])
+        assert not on_launch_proxy, ("ours, a context made with no proxy of its own and no page: %d DoH tunnel(s) on the launch %s proxy P1 since the context was made, before the load of the page of context B (no DoH tunnel is expected: "
+                                    "the road of a context is born with its first page); P1 records: %s; P2 (the proxy of context B, outcome %s, not asserted here) records: %s"
+                                    % (len(on_launch_proxy), kind, _records_text(on_launch_proxy, t_nav), outcome_of_b, _records_text(on_context_proxy, t_nav)))
+
+
+def test_a_direct_context_opens_no_doh_connection(lab, trust_model, tmp_path, monkeypatch, request):
+    """Ours launched with no proxy (as ``_proxy_lab._ours`` launches ``DIRECT``: no proxy, and the core derives ``network.trr.mode`` 0, the native resolver). Unlike ``_ours`` the DoH URI is given
+    (``Lab.provider_prefs``: the URI, the bootstrap address and the RFC 1918 allowance, no ``network.trr.mode``, so the mode stays the core's): a warm-up that opened a DoH connection where a context has no proxy would reach the
+    FakeDoh, which a launch with no URI could not show. A context with a page is made; the page navigates to the TLS site of the lab by its literal address (``https://127.0.0.1:<port>/``, no name to look up) until ``load``.
+    The FakeDoh then holds no connection, accepted or failed, made since the context was. The FakeDoh records a connection when its handshake ends (``connections``, or ``tls_failures`` when it did not complete), not when it
+    is accepted: a connection that never begins a handshake is not seen, and the browser begins it at once."""
+    def accepted() -> List[Tuple[str, str]]:
+        return list(lab.doh.connections) + list(lab.doh.tls_failures)
+
+    with _firefox_log(monkeypatch, request, tmp_path):
+        profile = cells.copy_trust_model(trust_model, tmp_path / "profile-direct")
+        session = EndingPlaywright(42, headless=True, proxy=None, humanize=False, show_cursor=False, extra_prefs=lab.provider_prefs(), binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
+        with session as launched:
+            root = launched.browser
+            session._patch_new_context_defaults(root)
+            known = len(accepted())
+            requests_before = len(lab.requests)
+            context = root.new_context(ignore_https_errors=True)
+            page = context.new_page()
+            url = "https://127.0.0.1:%d/direct" % lab.site_port
+            try:
+                page.goto(url, wait_until="load", timeout=45000)
+            except Exception as failure:      # without the load the observation has no closing event: a failure of the lab, not a finding
+                text = str(failure).strip()
+                pytest.fail("LAB FAILURE, no finding about the direct context: the page did not load, so the observation was never closed by an event of the browser: %s: %s"
+                            % (type(failure).__name__, text.splitlines()[0] if text else ""), pytrace=False)
+            served = [r for r in lab.requests[requests_before:] if r["scheme"] == "https" and r["path"] == "/direct"]
+            if not served:
+                pytest.fail("LAB FAILURE, no finding about the direct context: the TLS site of the lab did not serve the page asked by its literal address (%s)" % url, pytrace=False)
+            found = accepted()[known:]
+            assert not found, "ours with no proxy: the FakeDoh accepted %d connection(s) since the context was made, before the load of a page asked by its literal address (none is expected: a direct context has no DoH connection); them (via, protocol or error): %s" \
+                              % (len(found), found)
 
 
 def _retail_behind_a_proxy(kind: str, lab: Lab, monkeypatch, request, tmp_path: Path, who: str, prefs: Dict[str, Any]) -> None:
