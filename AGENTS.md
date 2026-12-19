@@ -15,7 +15,7 @@ python -m pytest -q                        # the default suite: no browser (excl
 python scripts/run_e2e.py <firefox-binary> # the browser suite (or set INVPW_BINARY_PATH)
 invisible-playwright fetch                 # check the engine the core's seal names, download it if needed, print where it is
 invisible-playwright version               # the wrapper, core and engine versions
-git config core.hooksPath .githooks        # the pre-push hook (policy in invisible_core)
+git config core.hooksPath .githooks        # the pre-push hook: name scan, disclosure scan, identity check (policy in invisible_core)
 ```
 
 ## Every change

@@ -16,8 +16,8 @@ Two promises broke on that one line:
   * `full_page=True` was never read by the driver at all. On the same document
     it returned 800x600 where 800x4000 was asked for.
 
-⛔ AND THE VENDORED UPSTREAM SUITE COULD NOT HAVE CAUGHT IT. It is excluded from
-collection by `norecursedirs`, but that is the smaller half: its
+⛔ AND PLAYWRIGHT'S OWN SUITE COULD NOT HAVE CAUGHT IT. This repository does not
+run it, but that is the smaller half: its
 `test_screenshot.py` carries three tests - mask, inferring the type from the
 path, and the type argument - and neither `full_page` nor scrolling is among
 them. A subset of somebody else's suite is not coverage of the part they left

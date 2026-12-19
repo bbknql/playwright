@@ -12,7 +12,7 @@ of it, or ``from faulthandler import ...``; a comment or a string that names the
 ``conftest.py`` files and of ``scripts/`` (an ``addopts`` or a ``-o`` argument); the lines of ``.github/workflows/*.yml`` that are not comments.
 
 Vendored code is excluded only where the repository already has an exclusion list: ``norecursedirs`` of ``[tool.pytest.ini_options]`` in ``pyproject.toml``
-(``playwright-upstream``, the vendored suite of Playwright, which is not in the tree). The Playwright client vendored in ``src/invisible_playwright/_pw`` has no
+(empty today: the repository holds no vendored test suite). The Playwright client vendored in ``src/invisible_playwright/_pw`` has no
 list and is read like the rest.
 
 Known-bad inputs, each on a tree in ``tmp_path``: the two lines of ``tests/conftest.py`` of 03425bb8, every form of the call, every place the timeout can be set.
@@ -256,10 +256,10 @@ def test_the_uses_that_do_not_crash_a_live_process_are_green(tmp_path, source):
 
 def test_a_folder_in_norecursedirs_is_the_only_one_left_out(tmp_path):
     call = "import faulthandler\nfaulthandler.dump_traceback_later(1)\n"
-    pyproject = '[tool.pytest.ini_options]\nnorecursedirs = ["playwright-upstream"]\n'
-    root = _tree(tmp_path, {"pyproject.toml": pyproject, "tests/playwright-upstream/a.py": call, "tests/vendor/b.py": call})
+    pyproject = '[tool.pytest.ini_options]\nnorecursedirs = ["vendored_suite"]\n'
+    root = _tree(tmp_path, {"pyproject.toml": pyproject, "tests/vendored_suite/a.py": call, "tests/vendor/b.py": call})
     assert [f.split(":")[0] for f in python_problems(root)] == ["tests/vendor/b.py"]
-    assert excluded_dirs(root) == {"__pycache__", "playwright-upstream"}
+    assert excluded_dirs(root) == {"__pycache__", "vendored_suite"}
 
 
 @pytest.mark.parametrize("pyproject", [

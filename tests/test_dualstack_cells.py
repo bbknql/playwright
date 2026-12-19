@@ -2119,6 +2119,17 @@ class FakeSession:
     def __exit__(self, *exc: Any) -> None:
         return None
 
+    # The launch that reads the prefs opens a page before it asks for its session (``ours_browser(...).new_page``): the stand-in is its own browser, and its own persistent browser.
+    @property
+    def browser(self) -> "FakeSession":
+        return self
+
+    def _patch_new_context_defaults(self, root: Any) -> None:
+        return None
+
+    def new_page(self, **kwargs: Any) -> object:
+        return object()
+
 
 class FakeMarionette:
     def __init__(self, port: Any) -> None:
