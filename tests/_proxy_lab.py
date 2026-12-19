@@ -890,13 +890,19 @@ def _trust_of(directory: Path, echoes: Echoes, lab: Lab) -> Path:
     return bundle
 
 
+def ours_profile(directory: Path, kind: str) -> Path:
+    """The profile directory ours is launched on behind a proxy of ``kind`` (``_ours``): the files the core wrote there (``user.js``) are read from it while the session runs."""
+    return directory / ("profile-" + kind)
+
+
 @contextlib.contextmanager
-def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True, extra_prefs: Optional[Dict[str, Any]] = None, credentials: Optional[Tuple[str, str]] = None, echoes: Optional[Echoes] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
+def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True, extra_prefs: Optional[Dict[str, Any]] = None, credentials: Optional[Tuple[str, str]] = None, echoes: Optional[Echoes] = None,
+          routes: Optional[Callable[[LabProxy], None]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
     """Ours launched as the product launches it behind the lab proxy of ``kind`` (the proxy is the core's, the provider is the FakeDoh's), with the page of the lab open in the default context
     (``own_context`` false) or in a new context made through the product with a proxy of its own, of the same kind (true): ``(evaluate, pause, launch proxy, proxy of the page, goto)``; both proxies are
     the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended. ``extra_prefs`` are given to the core with the provider of the lab (``Lab.provider_prefs``), after it: none by default. ``credentials`` (``(user, password)``): the launch proxy asks for them and the core is given them with the proxy (the context proxy of ``own_context`` asks for none); none by default. ``echoes`` (:class:`_lab_echoes.Echoes`): the launch proxy ends the CONNECTs to port 443 of the echo names and literals at the echoes BEFORE the launch, and the core is given
     the authority of the echoes (and the one of the lab, which signed the certificate of an HTTPS proxy) as ``REQUESTS_CA_BUNDLE`` for the length of the session, so the question of the exit of the launch (``invisible_core._geo``) goes through the
-    proxy and is answered by an echo, and nothing of it is replaced; none by default: the launch is as it was (the question of the exit is the one the session declares, ``conftest._the_lab_declares_the_exit``).
+    proxy and is answered by an echo, and nothing of it is replaced; none by default: the launch is as it was (the question of the exit is the one the session declares, ``conftest._the_lab_declares_the_exit``). ``routes`` (called with the launch proxy before the launch, as ``echoes`` is served): what a test asks of the proxy before the browser exists, such as ``LabProxy.serve_hosts`` to end the CONNECTs to the DoH provider of the test at the FakeDoh of the lab; none by default.
 
     ``kind`` :data:`DIRECT` is ours with no proxy and no pref of the lab: the product's own state, which resolves with the resolver of the machine (``netwerk/dns/StealthSessionResolver.h``: a context that has no
     proxy has no TRR, the native resolver, as in retail). It has no launch proxy and no page proxy (both are None) and no context of its own."""
@@ -906,12 +912,16 @@ def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, 
     launch_proxy = None if direct else _start_proxy(lab, kind, kind, credentials=credentials)
     proxies = [] if direct else [launch_proxy]
     try:
-        profile = cells.copy_trust_model(model, directory / ("profile-" + kind))
+        profile = cells.copy_trust_model(model, ours_profile(directory, kind))
         if echoes is not None:
             if direct:
                 raise ValueError("ours with no proxy has no launch proxy to carry the question of its exit to the echoes")
             echoes.served_by(launch_proxy)
             bundle = _trust_of(directory, echoes, lab)
+        if routes is not None:
+            if direct:
+                raise ValueError("ours with no proxy has no launch proxy to route")
+            routes(launch_proxy)
         session = EndingPlaywright(42, headless=True, proxy=None if direct else dict({"server": "%s://127.0.0.1:%d" % (kind, launch_proxy.port)}, **({"username": credentials[0], "password": credentials[1]} if credentials else {})), humanize=False, show_cursor=False,
                                    extra_prefs=None if direct else lab.provider_prefs(extra_prefs), binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
         with contextlib.ExitStack() as stack:
@@ -954,9 +964,10 @@ def ours_page(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Op
 
 
 @contextlib.contextmanager
-def ours_tab(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Optional[Dict[str, Any]] = None, credentials: Optional[Tuple[str, str]] = None, echoes: Optional[Echoes] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any], LabProxy]]:
-    """Ours as in :func:`ours_page`, on no page of the lab yet: ``(evaluate, pause, goto, proxy)``, ``goto(url)`` loads a top-level page in the one tab. ``extra_prefs`` as in :func:`ours_page`: none by default. ``credentials`` and ``echoes`` as in :func:`_ours`: none by default."""
-    with _ours(lab, kind, model, directory, own_context=False, start=False, extra_prefs=extra_prefs, credentials=credentials, echoes=echoes) as (evaluate, pause, proxy, _page_proxy, goto):
+def ours_tab(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Optional[Dict[str, Any]] = None, credentials: Optional[Tuple[str, str]] = None, echoes: Optional[Echoes] = None,
+             routes: Optional[Callable[[LabProxy], None]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any], LabProxy]]:
+    """Ours as in :func:`ours_page`, on no page of the lab yet: ``(evaluate, pause, goto, proxy)``, ``goto(url)`` loads a top-level page in the one tab. ``extra_prefs`` as in :func:`ours_page`: none by default. ``credentials``, ``echoes`` and ``routes`` as in :func:`_ours`: none by default."""
+    with _ours(lab, kind, model, directory, own_context=False, start=False, extra_prefs=extra_prefs, credentials=credentials, echoes=echoes, routes=routes) as (evaluate, pause, proxy, _page_proxy, goto):
         yield evaluate, pause, goto, proxy
 
 

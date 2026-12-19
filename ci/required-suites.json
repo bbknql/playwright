@@ -114,7 +114,8 @@
    "tests/test_a_slow_doh_ends_a_lookup_at_the_trr_only_timeout_as_retail_in_trr_mode_3_e2e.py",
    "tests/test_the_channel_of_a_proxied_request_waits_for_the_https_record_as_retail_in_trr_mode_3_e2e.py",
    "tests/test_the_first_visit_of_a_proxied_request_to_an_h3_site_is_h3_as_retail_in_trr_mode_3_e2e.py",
-   "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py"
+   "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py",
+   "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": [
@@ -685,6 +686,7 @@
    "tests/test_the_dns_client_of_the_windows_lab_stands_above_the_browser.py",
    "tests/test_the_dns_timing_lab_holds.py",
    "tests/test_the_doh_e2e_launch_on_a_virtual_display.py",
+   "tests/test_the_doh_questions_of_a_visit_are_judged_per_host_and_type.py",
    "tests/test_the_drag_twin_records_every_event_the_page_reads.py",
    "tests/test_the_dualstack_control_of_the_network_that_holds_nothing.py",
    "tests/test_the_dualstack_control_reads_what_happy_eyeballs_was_given.py",
@@ -705,6 +707,7 @@
    "tests/test_the_fake_doh_delays_and_refuses.py",
    "tests/test_the_fake_doh_holds_an_answer_for_the_whole_delay.py",
    "tests/test_the_fake_doh_tells_a_refused_certificate_from_a_dropped_connection.py",
+   "tests/test_the_fake_doh_waits_for_its_connections_to_end.py",
    "tests/test_the_fake_web_asks_nothing_of_the_internet.py",
    "tests/test_the_fake_web_row_runs_in_a_job_of_e2e_yml.py",
    "tests/test_the_far_away_probes_say_where_the_time_went.py",
@@ -1092,6 +1095,7 @@
    "tests/test_the_dns_client_of_the_windows_lab_stands_above_the_browser.py",
    "tests/test_the_dns_timing_lab_holds.py",
    "tests/test_the_doh_e2e_launch_on_a_virtual_display.py",
+   "tests/test_the_doh_questions_of_a_visit_are_judged_per_host_and_type.py",
    "tests/test_the_drag_twin_records_every_event_the_page_reads.py",
    "tests/test_the_dualstack_control_of_the_network_that_holds_nothing.py",
    "tests/test_the_dualstack_control_reads_what_happy_eyeballs_was_given.py",
@@ -1112,6 +1116,7 @@
    "tests/test_the_fake_doh_delays_and_refuses.py",
    "tests/test_the_fake_doh_holds_an_answer_for_the_whole_delay.py",
    "tests/test_the_fake_doh_tells_a_refused_certificate_from_a_dropped_connection.py",
+   "tests/test_the_fake_doh_waits_for_its_connections_to_end.py",
    "tests/test_the_fake_web_asks_nothing_of_the_internet.py",
    "tests/test_the_fake_web_row_runs_in_a_job_of_e2e_yml.py",
    "tests/test_the_far_away_probes_say_where_the_time_went.py",
