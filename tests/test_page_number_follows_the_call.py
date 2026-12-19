@@ -412,6 +412,33 @@ def _gathered_new_pages(firefox_binary):
     return asyncio.run(drive())
 
 
+def _adoptions_in_flight(page):
+    """What the server holds of the targets on their way to the client, as text: for every browser of the in-process server, each adoption
+    of `_adoptions` (target, state, gone, opener's guid) with the trace it keeps of the engine's events (`_Adoption.trace_text`), and the
+    last targets dropped. It is the diagnosis a red run prints when a popup never arrives, so that the red names itself; it never decides
+    the verdict, and a failure to read the state is said in its place."""
+    try:
+        impl = page._impl_obj
+        server = impl._connection._transport._server
+        with server._lock:
+            registered = list(server._objects.values())
+        lines = []
+        for browser in (obj for obj in registered if isinstance(obj, BrowserDispatcher)):
+            adoptions = list(browser._adoptions.values())
+            lines.append("browser %s: %d adoption(s) in flight" % (browser.guid, len(adoptions)))
+            for adoption in adoptions:
+                opener = adoption.opener
+                lines.append("  target %s: state=%s gone=%s requested=%s opener=%s page=%s; %s" % (
+                    adoption.target_id, adoption.state, adoption.gone, adoption.requested,
+                    getattr(opener, "guid", None), getattr(adoption.page, "guid", None), adoption.trace_text()))
+            dropped = list(getattr(browser, "_dropped", ()))
+            if dropped:
+                lines.append("  last %d target(s) dropped: %s" % (len(dropped), dropped))
+        return "\n".join(lines) or "no browser dispatcher in the server's registry"
+    except Exception as exc:
+        return "the state of the server could not be read: %r" % (exc,)
+
+
 def _popups_beside_new_pages(firefox_binary, opener_url):
     from invisible_playwright.async_api import InvisiblePlaywright
 
@@ -427,7 +454,13 @@ def _popups_beside_new_pages(firefox_binary, opener_url):
                 opener.once("popup", lambda p, *, popped=popped: popped.set_result(p))
                 _, fresh = await asyncio.gather(opener.click("#o"),
                                                 ctx.new_page())
-                popup = await asyncio.wait_for(popped, 15)
+                try:
+                    popup = await asyncio.wait_for(popped, 15)
+                except asyncio.TimeoutError as exc:
+                    # The same error, the same red: the message says what the server held of each adoption when the popup did not come.
+                    raise type(exc)(
+                        "round %d of %d: no popup within 15 s of the click; adoptions of the server:\n%s"
+                        % (len(fresh_pages) + 1, ROUNDS, _adoptions_in_flight(opener))) from exc
                 fresh_pages.append((_server_number(fresh), _client_number(fresh)))
                 popups.append((_server_number(popup), _client_number(popup)))
                 await fresh.close()
