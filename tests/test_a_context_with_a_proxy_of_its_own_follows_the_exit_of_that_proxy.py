@@ -233,3 +233,20 @@ def test_a_remote_clients_context_with_a_proxy_gets_no_exit_facts_of_the_launch(
     assert own["locale"] == "ja-JP", "what the client wrote for the context is lost"
     page = endpoint._prepared({"guid": "browser", "method": "newPage", "params": {"proxy": dict(HTTP_JAPAN)}})["params"]
     assert "timezoneId" not in page and "locale" not in page and "geolocation" not in page, page
+
+
+# the proxy is the LAST command about the context --------------------------------------------------------------------
+def test_the_proxy_of_a_context_is_the_last_command_about_it_before_its_first_page(monkeypatch):
+    """The engine opens the DoH connection of a context (the warm one) when it receives ``Browser.setContextProxy``, as Playwright's own
+    ``FFBrowserContext.initialize`` sends it last: the certificate errors, offline and every other option of the context must already be in place."""
+    _exits(monkeypatch, {HTTP_JAPAN["server"]: _lab_egress.an_exit(v4=JAPAN)})
+    conn, browser = _browser()
+    conn.sent.clear()
+    browser._apply_context_options("CTX", {
+        "proxy": HTTP_JAPAN, "ignoreHTTPSErrors": True, "offline": True, "bypassCSP": True, "hasTouch": True,
+        "extraHTTPHeaders": [{"name": "X-A", "value": "b"}], "httpCredentials": {"username": "u", "password": "p"},
+        "viewport": {"width": 800, "height": 600}, "permissions": ["geolocation"], "javaScriptEnabled": False})
+    about_the_context = [m for m, p in conn.sent if m.startswith("Browser.") and p.get("browserContextId") == "CTX"]
+    assert "Browser.setIgnoreHTTPSErrors" in about_the_context and "Browser.setOnlineOverride" in about_the_context, about_the_context
+    assert about_the_context.count("Browser.setContextProxy") == 1, about_the_context
+    assert about_the_context[-1] == "Browser.setContextProxy", "the proxy is not the last command about the context: %r" % about_the_context
