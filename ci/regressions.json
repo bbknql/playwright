@@ -1865,5 +1865,16 @@
   "fix": "oss-invisible/playwright@66bd976dbe856078fe35b4f96cc04148d496fa52",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_background_services_retail_sends_through_a_proxy_are_declared_with_their_ports_and_forms_and_the_portal_never_as_an_http_connect",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the requests that retail Firefox 159.0.1 sends through a proxy by name (the location, ads, push, telemetry, OHTTP gateway, normandy, safe browsing and add-ons services on port 443, and the captive portal detection as a GET in absolute form on port 80) were not declared, so the fake web behind a double was red on them though the control turns those services off: the hosts of eight named prefs and of the portal pref were not read from the binary under test",
+  "fix": "oss-invisible/playwright@db0783d79ed0658bcb4e5892765bb666f86c4fe8",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
  }
 ]
