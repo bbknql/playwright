@@ -8,6 +8,8 @@ What each outcome means (the tunnels are the CONNECTs the proxy that carries the
 
 * WARM: at least one DoH tunnel was recorded before the first navigation began, and none from the moment it began until the page loaded. This is the model.
 * COLD: no DoH tunnel before the first navigation, at least one from its beginning: the first page opens the DoH connection and waits for it. This is what the engine does when nothing opens it earlier.
+* NOT WARMED WITHIN THE GUARD: no DoH tunnel was recorded on the proxy within ``GUARD_S`` seconds of the birth of the page (the guard expired), so the cell navigated anyway; the red that then comes has this name, never COLD
+  (COLD is a first page that opens the tunnel when a tunnel was there to be waited for, this is a tunnel that never came). The message says how many tunnels the navigation opened after the guard.
 * OTHER: anything else (no tunnel at all, or tunnels on both sides of the first navigation). The message lists every DoH record of the proxy: command, target, port, and the time of the record relative to the
   beginning of the navigation.
 
@@ -37,7 +39,8 @@ CONNECT to the site arrives there too. For ours the cell also asks that the Fake
 (a lab failure, never a pass). Retail behind a proxy that takes the name is not asked that: it sends the name to the proxy and need not look it up, and what it did is in the message.
 
 Outcomes are judged, never seconds. The timestamps are the order of events (a record of the proxy against the beginning of the navigation, both read from one clock); no duration is asserted. The only wait is
-``GUARD_S``, the deadline of "a DoH tunnel exists on that proxy since the context was made": a deadline on an event, not a pause. When it passes the cell navigates anyway and judges what it finds.
+``GUARD_S``, the deadline of "a DoH tunnel exists on that proxy since the context was made": a deadline on an event, not a pause. When it passes the cell navigates anyway and judges what it finds; a red that comes
+after an expired guard is named NOT WARMED WITHIN THE GUARD.
 
 The reference. Retail Firefox 159 here has TRR in mode 3 (DoH only, to the provider of the lab) behind the same double, so the cell is a test of the mechanism (where the DoH connection of a road is born), not of the default settings of a retail user.
 
@@ -199,9 +202,10 @@ def _doh_records(lab: Lab, proxy: lab_of.LabProxy) -> List[Dict[str, Any]]:
     return [r for r in list(proxy.records) if r.get("port") == lab.doh.port]
 
 
-def _wait_for_a_doh_tunnel(lab: Lab, proxy: lab_of.LabProxy, since: float, pump: Callable[[], Any]) -> None:
-    """Wait, at most ``GUARD_S``, for a DoH tunnel on ``proxy`` recorded at or after ``since``. When the deadline passes the cell goes on and judges what it finds."""
-    wait_until(lambda: any(r["at"] >= since for r in _doh_records(lab, proxy)), GUARD_S, pump)
+def _wait_for_a_doh_tunnel(lab: Lab, proxy: lab_of.LabProxy, since: float, pump: Callable[[], Any]) -> bool:
+    """Wait, at most ``GUARD_S``, for a DoH tunnel on ``proxy`` recorded at or after ``since``. Returns True if the tunnel arrived, False if the guard expired. When the deadline passes the cell goes on and judges what it finds
+    (the verdict then carries the name NOT WARMED WITHIN THE GUARD)."""
+    return wait_until(lambda: any(r["at"] >= since for r in _doh_records(lab, proxy)), GUARD_S, pump)
 
 
 def _outcome(before: List[Dict[str, Any]], by_navigation: List[Dict[str, Any]]) -> str:
@@ -216,9 +220,9 @@ def _records_text(records: List[Dict[str, Any]], t_nav: float) -> str:
     return "[%s]" % "; ".join("%s %s:%s %s at %+.3f s" % (r.get("command"), r.get("target"), r.get("port"), r.get("outcome"), r["at"] - t_nav) for r in records) if records else "no DoH record"
 
 
-def _navigate_and_judge(lab: Lab, proxy: lab_of.LabProxy, since: float, goto: Callable[[str], Any], who: str, kind: str, ask_the_lookup: bool) -> None:
+def _navigate_and_judge(lab: Lab, proxy: lab_of.LabProxy, since: float, goto: Callable[[str], Any], who: str, kind: str, ask_the_lookup: bool, warmed: bool) -> None:
     """The first navigation of the context and the verdict. ``before`` are the DoH tunnels of ``proxy`` recorded from ``since`` until the navigation began, ``by_navigation`` those recorded from its beginning, once the page
-    loaded. With ``ask_the_lookup`` the FakeDoh must have received a question for the host of the page, else the cell did not run the path it is about and the failure is the lab's."""
+    loaded. ``warmed`` is whether the wait for a DoH tunnel ended with one (False: the guard expired). With ``ask_the_lookup`` the FakeDoh must have received a question for the host of the page, else the cell did not run the path it is about and the failure is the lab's."""
     url = lab.new_url()
     host = lab_of.host_of(url)
     error: Optional[str] = None
@@ -237,7 +241,11 @@ def _navigate_and_judge(lab: Lab, proxy: lab_of.LabProxy, since: float, goto: Ca
              "the navigation said %s; records: %s" % (who, kind, len(before), len(by_navigation), len(asked), host, error or "nothing wrong", _records_text(records, t_nav))
     if ask_the_lookup and not asked:
         pytest.fail("LAB FAILURE, no finding about the DoH connection: the FakeDoh got no question for %s, so the navigation did not run the lookup the cell is about: %s" % (host, detail), pytrace=False)
-    assert outcome == WARM, "the outcome is %s, not WARM (WARM: a DoH tunnel before the first navigation and none by it): %s" % (outcome, detail)
+    name = "the outcome is %s, not WARM (WARM: a DoH tunnel before the first navigation and none by it): %s" % (outcome, detail)
+    if not warmed:
+        name = "NOT WARMED WITHIN THE GUARD: no DoH tunnel on that proxy within %d s of the birth of the page (the guard expired); the navigation then opened %d DoH tunnel(s) (outcome %s, not WARM): %s" \
+               % (GUARD_S, len(by_navigation), outcome, detail)
+    assert outcome == WARM, name
 
 
 # ------------------------------------------------------------------------------------------------------- the cases
@@ -251,8 +259,8 @@ def test_a_context_with_a_proxy_of_its_own_finds_its_doh_connection_open(kind, l
         since = time.perf_counter()
         context = root.new_context(proxy={"server": "%s://127.0.0.1:%d" % (kind, context_proxy.port), "username": USER, "password": PASSWORD}, ignore_https_errors=True)
         page = context.new_page()
-        _wait_for_a_doh_tunnel(lab, context_proxy, since, pump=lambda: page.wait_for_timeout(50))
-        _navigate_and_judge(lab, context_proxy, since, lambda url: page.goto(url, wait_until="load", timeout=45000), "ours, in a context with a proxy of its own", kind, ask_the_lookup=True)
+        warmed = _wait_for_a_doh_tunnel(lab, context_proxy, since, pump=lambda: page.wait_for_timeout(50))
+        _navigate_and_judge(lab, context_proxy, since, lambda url: page.goto(url, wait_until="load", timeout=45000), "ours, in a context with a proxy of its own", kind, ask_the_lookup=True, warmed=warmed)
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -262,8 +270,8 @@ def test_a_context_under_the_launch_proxy_finds_its_doh_connection_open(kind, la
         since = time.perf_counter()
         context = root.new_context(ignore_https_errors=True)
         page = context.new_page()
-        _wait_for_a_doh_tunnel(lab, launch_proxy, since, pump=lambda: page.wait_for_timeout(50))
-        _navigate_and_judge(lab, launch_proxy, since, lambda url: page.goto(url, wait_until="load", timeout=45000), "ours, in a context under the launch proxy", kind, ask_the_lookup=True)
+        warmed = _wait_for_a_doh_tunnel(lab, launch_proxy, since, pump=lambda: page.wait_for_timeout(50))
+        _navigate_and_judge(lab, launch_proxy, since, lambda url: page.goto(url, wait_until="load", timeout=45000), "ours, in a context under the launch proxy", kind, ask_the_lookup=True, warmed=warmed)
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -346,8 +354,8 @@ def _retail_behind_a_proxy(kind: str, lab: Lab, monkeypatch, request, tmp_path: 
     try:
         given = {**cells.retail_road_prefs({"kind": kind, "host": "127.0.0.1", "port": proxy.port}), **prefs}
         with _firefox_log(monkeypatch, request, tmp_path), lab_of._retail_driver(lab, prefs=given) as (driver, pause):
-            _wait_for_a_doh_tunnel(lab, proxy, 0.0, pause)
-            _navigate_and_judge(lab, proxy, 0.0, driver.goto, who, kind, ask_the_lookup=False)
+            warmed = _wait_for_a_doh_tunnel(lab, proxy, 0.0, pause)
+            _navigate_and_judge(lab, proxy, 0.0, driver.goto, who, kind, ask_the_lookup=False, warmed=warmed)
     finally:
         proxy.stop()
 
