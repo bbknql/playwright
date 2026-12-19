@@ -36,7 +36,7 @@ option you set separately. The scheme is the only switch.
 | Where auth happens | Connection layer, inside the SOCKS handshake | HTTP Basic auth, a `Proxy-Authorization` header |
 | Who holds the credentials | The patched browser engine | The Playwright driver |
 | Engine proxy prefs | Set directly (`network.proxy.type = 1`, host, port, version) | Left untouched |
-| DNS resolution | Forced at the exit (`network.proxy.socks_remote_dns = true`) | Depends on the setup |
+| DNS resolution | The browser resolves the name itself, by DNS-over-HTTPS through the proxy (`network.proxy.socks_remote_dns` is not declared) | Depends on the setup |
 | Passed to Playwright | No proxy (the engine does the whole job) | The proxy dictionary, unchanged |
 | Needed a source patch | Yes, to speak authenticated SOCKS5 | No, Basic auth was already handled |
 | UDP (WebRTC, HTTP/3) | SOCKS5 can relay it (UDP ASSOCIATE); SOCKS4 cannot | Not carried: CONNECT is TCP only |
@@ -64,11 +64,11 @@ ways.
 
 For a `socks5://`, `socks4://` or `socks://` URL, the settings are written into the
 patched engine directly: the proxy type is set to a manual SOCKS proxy
-(`network.proxy.type = 1`), the host, port and SOCKS version are filled in, DNS is
-forced to resolve at the exit rather than locally
-(`network.proxy.socks_remote_dns = true`), and the credentials are handed to the
-browser to speak as part of the SOCKS handshake. Playwright itself is then told there
-is **no** proxy, because the engine is doing the whole job.
+(`network.proxy.type = 1`), the host, port and SOCKS version are filled in, no name
+reaches the local resolver (the browser resolves it with DNS-over-HTTPS through the
+proxy, and `network.proxy.socks_remote_dns` is not declared), and the credentials are
+handed to the browser to speak as part of the SOCKS handshake. Playwright itself is
+then told there is **no** proxy, because the engine is doing the whole job.
 
 For an `http://` or `https://` URL, the opposite happens: the proxy dictionary is
 passed through to Playwright unchanged, and Playwright negotiates HTTP Basic auth on
@@ -117,8 +117,8 @@ proxy = {"server": "socks5://gate.example.com:1080", "username": "u", "password"
 with InvisiblePlaywright(seed=42, proxy=proxy) as browser:
     page = browser.new_page()
     page.goto("https://example.com")
-    # DNS for example.com was resolved at the exit, not locally,
-    # because socks_remote_dns is forced on for SOCKS proxies.
+    # No name reached the local resolver: the browser resolved example.com
+    # with DNS-over-HTTPS through the proxy.
 ```
 
 HTTP, authenticated:
