@@ -36,9 +36,14 @@ class _Proxy:
     def __init__(self, records: List[Dict[str, Any]]) -> None:
         self.records = records
         self.stopped = False
+        self.routes: List[Tuple[Any, ...]] = []
 
     def number_records(self) -> None:
         pass
+
+    def serve_hosts(self, hosts: Any, at: Any, port: int) -> None:
+        """``_legs`` ends the CONNECT to the DoH at the FakeDoh of the lab on every double (``_route_doh``): the call is recorded."""
+        self.routes.append((list(hosts), at, port))
 
     def stop(self) -> None:
         self.stopped = True
@@ -68,12 +73,15 @@ class _World:
         self.reaches: Dict[Tuple[str, str], bool] = {}
         self.started: List[str] = []
         self.driven: List[str] = []
+        self.doubles: List[_Proxy] = []
 
     def start_proxy(self, lab: Any, kind: str, name: str, udp: Any, names_only: bool = False) -> _Proxy:
         self.started.append(name)
         double, leg = name[len("fakeweb-"):].rsplit("-", 1)
         served = self.reaches.get((double, leg), True)
-        return _Proxy([{"command": "CONNECT", "target_kind": "name", "target": "t1.test", "port": SITE_PORT, "outcome": cell.dsp.OK if served else "refused"}])
+        double_made = _Proxy([{"command": "CONNECT", "target_kind": "name", "target": "t1.test", "port": SITE_PORT, "outcome": cell.dsp.OK if served else "refused"}])
+        self.doubles.append(double_made)
+        return double_made
 
     def control(self, sync_playwright: Any, proxy: Any, kind: str, run: Any) -> str:
         self.driven.append("control")
@@ -145,6 +153,7 @@ def test_a_green_p2_registers_nothing_and_both_legs_of_p4_run(world):
     first = world.legs("P2")
     assert first["control"][0] == "control-outcome" and first["ours"][0] == "ours-outcome"
     assert cell._UNREACHED == {}
+    assert len(world.doubles) == 2 and all(any(route[2] == 443 and "doh.gateway.test" in route[0] for route in double.routes) for double in world.doubles), "each double of a leg is routed to the FakeDoh"
     world.driven.clear()
     second = world.legs("P4")
     assert world.driven == ["control", "ours"] and second["ours"][0] == "ours-outcome"
