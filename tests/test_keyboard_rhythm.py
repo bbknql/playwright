@@ -84,12 +84,16 @@ def _keyboard(persona=None):
     return Keyboard(_Conn(), "session", persona, acts=PageActs())
 
 
-def test_without_a_persona_nothing_waits(slept):
+def test_without_a_persona_nothing_waits(clock, slept):
     """Turning humanising off has to keep meaning what it meant: no rhythm,
-    not a default one."""
+    not a default one. The commands carry no interval either: with the core
+    that holds them in the engine, a client that sleeps for nothing proves
+    nothing about the plan."""
     k = _keyboard()
+    t0 = clock.t
     k.type("hello")
     assert slept == []
+    assert _planned_intervals_ms(k, t0) == [0.0] * 9
 
 
 def test_a_key_is_held_for_as_long_as_a_finger_holds_it(clock):
@@ -135,12 +139,14 @@ def test_the_delay_a_caller_passes_is_MILLISECONDS(clock):
         "three characters took %.1f seconds: the unit is wrong" % (sum(intervals) / 1000.0))
 
 
-def test_a_caller_who_asks_for_nothing_gets_the_session_hand(slept):
+def test_a_caller_who_asks_for_nothing_gets_the_session_hand(clock):
     """The override is an override. Before, the parameter WAS the defence, so
     every install that passed the same number shared one flat rhythm."""
     k = _keyboard(TypingPersona.from_seed(42))
+    t0 = clock.t
     k.type("abc")
-    gaps = slept[1::2]
+    gaps = _planned_intervals_ms(k, t0)[1::2]
+    assert gaps, "no gap was planned between the keys: nothing was measured"
     assert len(set(gaps)) == len(gaps), "the gaps are all the same value"
 
 
@@ -173,19 +179,17 @@ def test_the_keys_still_come_out_in_the_right_order(slept):
     assert kinds == ["keydown", "keyup", "keydown", "keyup"]
 
 
-def test_the_rhythm_is_the_seeds_and_not_a_constant():
+def test_the_rhythm_is_the_seeds_and_not_a_constant(clock):
     """Two sessions, two hands. Measured on the medians so one lucky draw
     cannot make it pass."""
     def medians(seed):
         taken: list = []
         k = Keyboard(_Conn(), "s", TypingPersona.from_seed(seed), acts=PageActs())
-        import invisible_core.juggler.keyboard as mod
-        real, mod.time.sleep = mod.time.sleep, taken.append
-        try:
-            for _ in range(40):
-                k.type("the quick brown fox")
-        finally:
-            mod.time.sleep = real
+        for _ in range(40):
+            t0 = clock.t
+            k.type("the quick brown fox")
+            taken.extend(_planned_intervals_ms(k, t0))
+        assert taken, "no interval was planned: nothing was measured"
         return statistics.median(taken)
 
     assert medians(1) != medians(2)
