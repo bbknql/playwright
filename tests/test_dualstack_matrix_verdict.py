@@ -3165,6 +3165,8 @@ CLASS_CELLS_OF_AN_EXIT_WITH_ONE_FAMILY_AND_NO_UDP_RELAY = [
     "gateway-several-addresses",      # SOCKS5 by name, udp none, v4
     "udp-associate-refused-names-only", "udp-associate-silent-names-only",      # SOCKS5 that takes names only, udp none and udp both with every datagram dropped (cli46u by the cell), v4
     "http-525-late",      # HTTP, v4
+    "http-522-late-names-only",      # HTTP that takes names only, v4
+    "fails-sometimes-socks5-names-only",      # SOCKS5 that takes names only, udp none, v4
 ]
 
 
@@ -3607,8 +3609,9 @@ def test_a_request_of_the_preconnect_that_never_reaches_the_record_is_a_blocked_
 
 NAMES_ONLY_CELLS = ("socks5-names-only", "http-names-only", "names-only-literal")
 #: The classes of proxies (``tests/_proxy_class_*.py``) whose road takes names only besides its class: the cells ``socks5-reply4-late-by-name-names-only``, ``connect-5s-page-name``, ``gateway-several-addresses``,
-#: ``udp-associate-refused-names-only`` and ``udp-associate-silent-names-only``, in a group of their own.
-NAMES_ONLY_CLASS_IDS = ("socks-reply-4-after-three-seconds-to-connect-by-name", "accepts-connect-after-about-five-seconds", "gateway-name-has-several-addresses", "refuses-udp-associate", "accepts-udp-associate-returns-no-datagram")
+#: ``udp-associate-refused-names-only``, ``udp-associate-silent-names-only``, ``http-522-late-names-only`` and ``fails-sometimes-socks5-names-only``, in a group of their own.
+NAMES_ONLY_CLASS_IDS = ("socks-reply-4-after-three-seconds-to-connect-by-name", "accepts-connect-after-about-five-seconds", "gateway-name-has-several-addresses", "refuses-udp-associate", "accepts-udp-associate-returns-no-datagram",
+                       "http-522-after-three-seconds-to-connect-by-name", "fails-sometimes-inside-session")
 #: The cells of the exit with no IPv6 that visit the IPv6 literal and the name that has only IPv6 (``_proxy_class_no_v6_exit``): what each declares unreachable, because retail through the same double does not load them.
 NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS = {"no-v6-exit-socks5-v6-destinations": ("lit6", "v6only"), "no-v6-exit-http-v6-destinations": ("lit6", "v6only")}
 #: The cells of the plain proxy that stand for a class of real proxies (``_proxy_classes.CLASSES``, ``covered_by``) and are judged on the outcome (``judged_on_the_outcome``): the exit with both families under each kind of proxy,

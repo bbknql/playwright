@@ -703,6 +703,7 @@ CELL_MODULES: Tuple[str, ...] = (
     "_proxy_class_udp_associate",
     "_proxy_class_exit_rotates",
     "_proxy_class_no_v6_exit",
+    "_proxy_class_fails_sometimes",
     "_proxy_class_several_addresses",
     "_proxy_class_http454",
     "_proxy_class_522_late",
@@ -716,7 +717,7 @@ CELL_MODULES: Tuple[str, ...] = (
 #: The verifications ``judge_outcome`` runs, in this order, on every cell that has ``Cell.ref_outcome``: rows ``(module, function)``, each resolved by ``importlib`` when the cell is judged (a row that does not resolve is
 #: an error that names it: ``outcome_verifications``) and each called as ``function(cell, ours, outcome_run, ports, result) -> None``: ``ours`` and ``outcome_run`` are the ``RunData`` of ours and of the retail run through the
 #: same proxy (never None), ``result`` is the ``CellResult`` being judged, on which the verification appends its ``differences`` and ``reference_problems`` (``judge_outcome`` has already put the readings of the two runs in
-#: ``result.readings_ours`` and ``result.readings_retail``). The two rows of this module: what every destination of the workload did (``verify_outcome_loads``) and the checks of the cell (``verify_outcome_checks``).
+#: ``result.readings_ours`` and ``result.readings_retail``). The three rows of this module: what every destination of the workload did (``verify_outcome_loads``), the checks of the cell (``verify_outcome_checks``) and that the rule of the double of the class of the cell fired in each leg that was due (``verify_class_rule_fired``).
 OUTCOME_VERIFICATIONS: Tuple[Tuple[str, str], ...] = (
     ("_dualstack_matrix", "verify_outcome_loads"),
     ("_dualstack_matrix", "verify_outcome_checks"),
@@ -2513,11 +2514,11 @@ def outcome_verifications() -> List[Tuple[Tuple[str, str], Callable[..., None]]]
 
 def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], ports: Ports, result: CellResult) -> CellResult:
     """The outcome of a cell that has ``Cell.ref_outcome``, after its launch succeeded: the readings of the two runs (``tcp.<dest>`` of each destination of the workload) are put in ``result``, and then every row of
-    ``OUTCOME_VERIFICATIONS`` is called, in order, on the cell (``function(cell, ours, outcome_run, ports, result)``). The two rows of this module are ``verify_outcome_loads`` (for each destination of its workload, the
+    ``OUTCOME_VERIFICATIONS`` is called, in order, on the cell (``function(cell, ours, outcome_run, ports, result)``). The three rows of this module are ``verify_outcome_loads`` (for each destination of its workload, the
     retail run through the same proxy must have loaded it (``tcp.<dest>`` is ``ok``: a proxy of the lab that refuses what retail sends proves nothing, a problem of the reference) and ours must have loaded it too (a
     difference ``load.<dest>`` when it did not, whatever the reason); a destination of ``Cell.unreachable`` is the other way: retail through the proxy must not have loaded it (one that did is a problem of the reference:
     the proxy of the lab tunnelled an address, so it does not take names only and the cell proves nothing), and ours loading it is the difference (``load.<dest> ours=ok expected=not loaded``)) and
-    ``verify_outcome_checks`` (the question of the exit, ``exit-asked``, on the records of ours; the other checks of the cell, all of ``OUTCOME_CHECKS``, are read by ``judge_cell`` once this is green). What the page was loaded over (family, protocol, HTTP/3, WebRTC) is not read here: ``tcp.<dest>`` of both runs is shown
+    ``verify_outcome_checks`` (the question of the exit, ``exit-asked``, on the records of ours; the other checks of the cell, all of ``OUTCOME_CHECKS``, are read by ``judge_cell`` once this is green) and ``verify_class_rule_fired`` (the rule of the double of the class of the cell fired in each leg that was due: a lab error, in ``reference_problems``, which is red). What the page was loaded over (family, protocol, HTTP/3, WebRTC) is not read here: ``tcp.<dest>`` of both runs is shown
     in the readings. A retail run that was not made is already a problem of the reference (``judge_cell``), and nothing more is said. ``judge_cell`` goes on to compare the readings with the home line (``ref_family``,
     ``ref_udp``) only when this found no difference and no problem of the reference: the outcome is the verdict, and the readings say nothing of a cell that is red here."""
     if outcome_run is None:

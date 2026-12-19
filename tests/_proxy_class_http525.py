@@ -121,7 +121,7 @@ def rule_fired(cell: "Cell", leg: str, records: List[dict]) -> Optional[str]:   
     """``None`` when the rule of the class fired in this leg of the cell (``leg`` ``ours`` or ``retail``; ``records`` are the records of the double of the road of the cell in that leg, as ``Proxy._record`` wrote them):
     a CONNECT to port 80 or 443 was answered with the code and after the wait of the class (``scripted_reply``: ``REFUSE_STATUS`` after ``REFUSE_AFTER_MS``, or ``V6_STATUS`` after ``V6_AFTER_MS``), or was served after one of the
     two waits of the literals at 443 (``delay_ms`` ``FIRST_OK_AFTER_MS`` or ``SECOND_OK_AFTER_MS``), or the client went away during a wait (``client_gone``, at one of the ports of the class: the core's own timeout is shorter
-    than the 525). Otherwise the text of what is missing. A leg of ``LEGS_WITHOUT_THE_REQUEST`` is not due."""
+    than the 525). Otherwise the text of what is missing. It says what the records of the leg hold, also on a leg of ``LEGS_WITHOUT_THE_REQUEST`` (the text is the expected answer there)."""
     answers = {(REFUSE_STATUS, REFUSE_AFTER_MS), (V6_STATUS, V6_AFTER_MS)}
     connects = [r for r in records if r.get("command") == "CONNECT" and r.get("port") in PORTS]
     for r in connects:

@@ -204,7 +204,7 @@ def test_the_rule_is_the_rule_of_this_cell_and_of_the_two_legs_only():
 
 def test_the_leg_that_sends_no_datagram_is_retail_and_the_workload_and_the_executor_say_so():
     """No WebRTC in the workload (``measure_webrtc`` runs only for a case that has one, ``_dualstack_cells``) and no visit looking for HTTP/3 (``h3_visits`` 0; ``quic_road`` false for a reference with a road)."""
-    assert every.LEGS_WITHOUT_THE_REQUEST == ("retail",)
+    assert set(every.LEGS_WITHOUT_THE_REQUEST) == {every.CELL_ID} and set(every.LEGS_WITHOUT_THE_REQUEST[every.CELL_ID]) == {"retail"} and every.LEGS_WITHOUT_THE_REQUEST[every.CELL_ID]["retail"].strip()
     cell = the_cell()
     assert m.WORKLOADS[cell.workload]["webrtc"] is None and m.WORKLOADS[cell.workload]["h3_visits"] == 0
     assert cell.ref_outcome is not None and m.quic_road(cell.ref_outcome) is False and m.extra_visits(cell.workload, cell.ref_outcome) == 0

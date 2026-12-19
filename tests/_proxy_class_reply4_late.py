@@ -87,7 +87,7 @@ LEGS_WITHOUT_THE_REQUEST = {
 def rule_fired(cell: "object", leg: str, records: List[dict]) -> Optional[str]:
     """``None`` when the rule of the class fired in this leg of the cell (``leg`` ``ours`` or ``retail``; ``records`` are the records of the double of the road of the cell in that leg, as ``Proxy._record`` wrote them):
     a CONNECT was answered ``REPLY_CODE`` after ``REPLY_AFTER_MS`` (``scripted_reply`` with that ``code`` and ``delay_ms``), or the client went away during the wait of a name that fails (``client_gone`` for a name of
-    ``fails_by_name``: the core's questions have a timeout of about three seconds). Otherwise the text of what is missing. A leg of ``LEGS_WITHOUT_THE_REQUEST`` is not due."""
+    ``fails_by_name``: the core's questions have a timeout of about three seconds). Otherwise the text of what is missing. It says what the records of the leg hold, also on a leg of ``LEGS_WITHOUT_THE_REQUEST`` (the text is the expected answer there)."""
     connects = [r for r in records if r.get("command") == "CONNECT"]
     for r in connects:
         if r.get("outcome") == proxies.SCRIPTED_REPLY and r.get("code") == REPLY_CODE and r.get("delay_ms") == REPLY_AFTER_MS:

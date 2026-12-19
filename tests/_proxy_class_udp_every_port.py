@@ -54,14 +54,16 @@ PROXY = UdpEveryPortProxy
 #: The legs of the cell that send no datagram through the relay: retail. Its workload is ``dual-only``: no WebRTC (``_dualstack_matrix.WORKLOADS["dual-only"]["webrtc"]`` is None, and ``measure_webrtc`` of ``_dualstack_cells`` runs only when the case has one) and no visit
 #: looking for HTTP/3 (``h3_visits`` 0, and ``quic_road`` is false for a reference with a road), and the measurement of the UDP of the exit is the core's: retail has none. The catalogue has not measured stock for datagrams (``request.sent_by.stock``), so this is
 #: the workload's and the code's statement, and the test of the module reads each of those facts. Ours is not here: its launch sends the request.
-LEGS_WITHOUT_THE_REQUEST = ("retail",)
+_RETAIL_SENDS_NO_DATAGRAM = ("retail sends no datagram through the relay: the workload dual-only has no WebRTC (_dualstack_matrix.WORKLOADS['dual-only']['webrtc'] is None) and no visit looking for HTTP/3 (h3_visits 0, quic_road false for a reference with a road), "
+                             "and the measurement of the UDP of the exit is the core's, which retail has not; the catalogue has not measured stock for datagrams (request.sent_by.stock)")
+LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {CELL_ID: {"retail": _RETAIL_SENDS_NO_DATAGRAM}}
 
 
 def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
     """Whether the rule of the class, a relay that carries a datagram to every port of ``PORTS``, fired on ``leg`` (``ours`` or ``retail``) of ``cell``: ``records`` are the records of the log of the double of that leg on the road of the cell.
 
     None when the relay carried a datagram toward each of the three ports (a record of ``command`` ``UDP``, ``direction`` ``out`` and ``outcome`` ``forwarded``, written by ``_dualstack_proxies.Proxy._udp_out``), otherwise the text that
-    names the ports it carried nothing toward. A datagram the class dropped (an IPv6 literal) or one that was only delivered back is not a datagram carried toward a port. The caller does not ask a leg of ``LEGS_WITHOUT_THE_REQUEST``."""
+    names the ports it carried nothing toward. A datagram the class dropped (an IPv6 literal) or one that was only delivered back is not a datagram carried toward a port. It says what the records of the leg hold, also on a leg of ``LEGS_WITHOUT_THE_REQUEST`` (there the text is the expected answer: the verification of the matrix reads None as a false declaration)."""
     if cell.id != CELL_ID:
         raise ValueError("rule_fired is the rule of the cell %s, not of %s" % (CELL_ID, cell.id))
     if leg not in ("ours", "retail"):
