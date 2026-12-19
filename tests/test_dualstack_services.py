@@ -1021,6 +1021,43 @@ def test_the_exits_a_windows_home_declares_are_addresses_of_its_adapter(home):
     assert client.families and all(client.exit_address(family) in held for family in client.families), "an exit of %s is not on the adapter: %s" % (home, [client.exit_address(f) for f in client.families])
 
 
+@pytest.mark.parametrize("home", [lab.DUAL_STACK, "cli4"])
+def test_the_proxies_of_each_namespace_leave_from_an_address_of_their_own_that_the_windows_adapter_holds(home):
+    """On Windows the proxies of a namespace are given ``lab.proxy_exits`` as their declared exits: for each family of the home an address of their own, the one Linux gives the namespace (the WAN leg of its router),
+    held on the adapter, other than the exit of the home that the direct client has and other than the exit of the other namespace of proxies."""
+    held = {address for address, _prefix in lab.windows_addresses(home)}
+    client = lab.client(home)
+    exits = {label: lab.proxy_exits(label, home) for label in ("px", lab.CONTEXT_PROXY)}
+    assert exits["px"] and exits[lab.CONTEXT_PROXY] == lab.context_proxy_exits()[:len(client.families)], exits
+    for label, addresses in exits.items():
+        assert [ipaddress.ip_address(a).version for a in addresses] == list(client.families), "one exit for each family of %s, IPv4 first: %s" % (home, addresses)
+        assert set(addresses) <= held, "the exit of the proxies of %s is not on the adapter: %s" % (label, addresses)
+        assert not set(addresses) & set(client.seen), "the proxies of %s would leave from the exit of the direct client %s: %s" % (label, client.seen, addresses)
+        assert services.parse_declared_exits(*addresses) == dict(zip(client.families, addresses))
+    assert not set(exits["px"]) & set(exits[lab.CONTEXT_PROXY]), "the two namespaces of proxies have an exit each: %s" % exits
+
+
+def test_with_declared_exits_an_echo_answers_the_exit_of_a_connection_of_a_proxy_and_the_exit_of_the_home_to_a_direct_one(declared):
+    """A site reads the exit of the road the connection came by: the socket a proxy opens (bound to its own exit, ``Proxy.open_upstream``) is answered with that exit, a client that connects direct with the declared one."""
+    import _dualstack_proxies as px
+
+    host = sorted(services.echo_hosts()[0])[0]
+    proxy = px.Proxy(px.ProxyConfig(name="exit-of-the-proxy", kind=px.SOCKS5, host=LOOP4), lambda name: [], declared_exits={4: OWN4})
+    raw = proxy.open_upstream(4, LOOP4, declared.ports["echo"])
+    with raw:
+        with _context(declared.bundle).wrap_socket(raw, server_hostname=host) as tls:
+            tls.sendall(("GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n" % host).encode("ascii"))
+            data = b""
+            while True:
+                chunk = tls.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+    assert data.partition(b"\r\n\r\n")[2] == (OWN4 + "\n").encode(), "the echo must answer the exit of the proxy %s: %r" % (OWN4, data)
+    direct, source = _echo_ask(declared, LOOP4, host, "/")
+    assert direct == EXIT4 + "\n" and source == LOOP4 and OWN4 != EXIT4, "the direct client reads the declared exit of the home, not the one of the proxy: %r" % direct
+
+
 def test_without_declared_exits_the_echo_and_the_stun_answer_the_source(running):
     host = sorted(services.echo_hosts()[0])[0]
     for address in (LOOP4, LOOP6):
