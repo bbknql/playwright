@@ -45,7 +45,7 @@ DEAD_MAN = 20.0
 EXPECTED_IDS = (
     "accepts-connect-after-about-five-seconds", "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-family-varies",
     "dual-stack-name-resolves-to-ipv4", "dual-stack-name-resolves-to-ipv6", "exit-changes-every-connection-without-session", "exit-changes-inside-session", "exit-without-ipv6-family",
-    "fails-sometimes-inside-session", "fixed-exit-without-session-parameter", "gateway-name-has-several-addresses", "http-522-after-three-seconds-to-connect-by-name", "ipv6-literal-fails-name-works",
+    "fails-sometimes-inside-session", "fixed-exit-without-session-parameter", "gateway-name-has-several-addresses", "http-522-after-three-seconds-to-connect-by-name", "http-525-after-about-ten-seconds", "ipv6-literal-fails-name-works",
     "refuses-connect-to-address-accepts-name", "refuses-udp-associate", "resolves-names-at-resolver-in-another-country", "response-chunked-to-content-length", "response-headers-reordered",
     "rewrites-request-headers-absolute-form", "socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-unanswered-within-three-seconds", "udp-carries-every-port", "udp-only-to-port-443",
     "udp-returns-unexpected-datagram",
@@ -61,7 +61,7 @@ def cell_ids_without_classes() -> set:
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the registry
 
 def test_the_registry_has_the_ids_of_the_catalogue_and_no_other():
-    assert len(EXPECTED_IDS) == 26 and len(set(EXPECTED_IDS)) == 26
+    assert len(EXPECTED_IDS) == 27 and len(set(EXPECTED_IDS)) == 27
     assert sorted(pc.CLASSES) == sorted(EXPECTED_IDS), "an id in the registry that the catalogue has not, or one of the catalogue the registry has not"
     assert all(entry.id == klass for klass, entry in pc.CLASSES.items())
 
@@ -204,7 +204,8 @@ def test_a_pending_class_is_no_cell_of_the_matrix_and_no_error_while_the_class_w
 
 #: The classes that were seen to answer differently from one time to the next on the real proxy: each says how a fixed rule of its double (by name or by order number, never random) stands for that.
 SOMETIMES_IDS = ("socks-reply-4-after-three-seconds-to-connect-by-name", "http-522-after-three-seconds-to-connect-by-name", "accepts-connect-after-about-five-seconds",
-                 "socks-reply-unanswered-within-three-seconds", "exit-changes-inside-session", "fails-sometimes-inside-session", "ipv6-literal-fails-name-works")
+                 "socks-reply-unanswered-within-three-seconds", "exit-changes-inside-session", "fails-sometimes-inside-session", "ipv6-literal-fails-name-works",
+                 "http-525-after-about-ten-seconds")
 
 
 @pytest.mark.parametrize("klass", SOMETIMES_IDS)
