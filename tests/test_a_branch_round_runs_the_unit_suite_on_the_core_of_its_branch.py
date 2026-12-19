@@ -7,7 +7,7 @@ The rule (no network, no browser: the workflow files are read, and the script of
   any branch but main; tests.yml passes `from-branch`) the same case is not red: the core is built from the branch of oss-invisible/core with the SAME
   NAME as this one, or from the one a `core-ref: <branch>` line of the pull request's body declares (the grammar and the checks of the core's own
   `wrapper-ref:` line), and the wheel must build EXACTLY the pin; another version, or no such core branch, is red and says which.
-* The unit job (both systems) and the five other jobs that install the package install that wheel BEFORE the package, so the pin is satisfied without
+* The unit job (both systems) and the six other jobs that install the package (the `wheel` job, which builds this package's own wheel, is one) install that wheel BEFORE the package, so the pin is satisfied without
   the index.
 * What stays red: a push to main and every caller that does not pass `from-branch` (e2e.yml, fakeweb.yml, firefox-launch-matrix.yml), and publish.yml, which
   asks the index itself and does not call this.
@@ -32,7 +32,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 ACTION = ROOT / ".github" / "actions" / "core-from-branch" / "action.yml"
 SCRIPT = ROOT / "scripts" / "ci_core_branch.py"
 USE_ACTION = "./.github/actions/core-from-branch"
-JOBS_THAT_INSTALL = ("unit", "english", "claims", "way-in", "install-job", "docs-api")
+JOBS_THAT_INSTALL = ("unit", "wheel", "english", "claims", "way-in", "install-job", "docs-api")
 
 
 def _text(name):
