@@ -90,6 +90,8 @@ EXCLUDED = {
         (_BOTH, "wrapper.e2e.doh: the same fetch on retail Firefox 159 connected directly in TRR mode 3 (the controls, with Happy Eyeballs off and on) and on ours behind the SOCKS5 lab proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_the_first_visit_of_a_proxied_request_to_an_h3_site_is_h3_as_retail_in_trr_mode_3_e2e.py":
         (_BOTH, "wrapper.e2e.doh: the same first visit to an h3 site on retail Firefox 159 connected directly in TRR mode 3 (the controls, with Happy Eyeballs off and on and with no HTTPS record) and on ours behind the SOCKS5 lab proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
+    "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: the same visit on retail Firefox 159 behind a lab proxy that asks for credentials (HTTP and HTTPS, the control) and on ours behind the same double, and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py":
         (_BOTH, "wrapper.e2e.fakeweb: the same fake web behind each double of a proxy on Playwright's own Firefox (the control) and on ours, and only the legs of that row install Playwright's Firefox; the whole-suite rows have no reference"),
     "tests/test_a_new_name_costs_dns_time_with_no_proxy_linux_e2e.py":
