@@ -1744,5 +1744,27 @@
   "fix": "oss-invisible/playwright@f58e161add552dc8d49e972d878119067a6359e4",
   "pr": "oss-invisible/playwright#705",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_wheel_test_and_the_launch_matrix_run_in_a_round.py::test_the_tests_workflow_runs_the_slow_test_of_the_wheel_on_linux_and_windows_behind_the_gate",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "tests/test_build.py (the built wheel has no duplicate entry, which PyPI rejects) is marked slow, addopts of pyproject.toml deselects slow, and no workflow passed -m slow: the case never ran in any round; the job wheel of tests.yml runs it on Linux and Windows behind gate (cac755c1, completed with -p no:rerunfailures and a timeout by 1e5677e1 in the same pull request), and the test reads tests.yml and is red when the job is missing, loses a system, may fail without failing, does not run that file with exactly -m slow and without rerun, has no count of the file after it, or is not in the needs and the failure arm of gate (red on the tests.yml of the parent of cac755c1: no job wheel)",
+  "fix": "oss-invisible/playwright@cac755c16b77adc20d8b610ac219266deda50ab6",
+  "pr": "oss-invisible/playwright#708",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_wheel_test_and_the_launch_matrix_run_in_a_round.py::test_the_launch_matrix_starts_after_a_publication_and_on_a_change_of_its_file",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "firefox-launch-matrix.yml started only by hand or on a push to main that touched it, so nothing ran it on the packages that went out; it now starts on the workflow_run of publish (completed, jobs only on success, checkout and pin of the published head_sha) and on a pull request that touches the file, and the test reads the workflow and is red when one of those events, the success condition or the published commit is lost (red on the firefox-launch-matrix.yml of the parent of 58ec976f: no workflow_run, no pull_request, no success condition, no head_sha)",
+  "fix": "oss-invisible/playwright@58ec976fe0099e01d3985da5d0e43ffdbe1b7a88",
+  "pr": "oss-invisible/playwright#708",
+  "added": "2026-12-19"
  }
 ]
