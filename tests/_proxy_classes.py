@@ -130,7 +130,8 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "(the DoH by name and by address, the name of the page, and the first other name) and serves every other CONNECT at once, so the same CONNECTs wait in every run and the late ones are never drawn at random. "
                          "What the cell judges is what the product does when some of its questions through the proxy come after the core's timeout and the others do not, against retail through the same double."),
     ClassEntry("accepts-connect-by-address-and-name", covered_by=_plain_cells("v4first") + _plain_cells("v6first"),
-               note="the plain proxy tunnels to an IPv4 address and to a name (tests/_dualstack_proxies.py, Proxy._dial); the cells are those of the roads that have both families, on 443; the port 80 of the class is accepts-connect-to-port-80"),
+               note="the plain proxy tunnels to an IPv4 address and to a name (tests/_dualstack_proxies.py, Proxy._dial); the cells are those of the roads that have both families, on 443, each judged on the outcome against retail run through the same plain proxy "
+                    "(Cell.ref_outcome, _dualstack_matrix.judged_on_the_outcome) and read against the home line of its road; the port 80 of the class is accepts-connect-to-port-80"),
     ClassEntry("accepts-connect-to-port-80", module="_proxy_class_port_80"),
     ClassEntry("accepts-udp-associate-returns-no-datagram", module="_proxy_class_udp_associate"),
     ClassEntry("dual-stack-name-family-varies", reason=_NOT_FIXED),
@@ -143,7 +144,8 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "meets a changed exit, and the runs that keep their exit are the plain proxy's fixed exit, which this class does not do. Nothing is random."),
     ClassEntry("exit-without-ipv6-family", module="_proxy_class_no_v6_exit"),
     ClassEntry("fails-sometimes-inside-session", module="_proxy_class_fails_sometimes", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
-    ClassEntry("fixed-exit-without-session-parameter", covered_by=("proxy-socks5-both-v4", "proxy-socks5-v4-v4", "proxy-socks5-none-v4"), note="the plain proxy has one exit and no session parameter (tests/_dualstack_proxies.py, Proxy.exit_source returns None): the double of the class is the plain SOCKS5 proxy with the exit v4 (classes/fixed-exit-without-session-parameter.json, double.today.reproduces, missing null)"),
+    ClassEntry("fixed-exit-without-session-parameter", covered_by=("proxy-socks5-both-v4", "proxy-socks5-v4-v4", "proxy-socks5-none-v4"), note="the plain proxy has one exit and no session parameter (tests/_dualstack_proxies.py, Proxy.exit_source returns None): the double of the class is the plain SOCKS5 proxy with the exit v4 (classes/fixed-exit-without-session-parameter.json, double.today.reproduces, missing null); "
+                    "each cell is judged on the outcome against retail run through the same proxy (Cell.ref_outcome, _dualstack_matrix.judged_on_the_outcome) and read against the home line of its road"),
     ClassEntry("gateway-name-has-several-addresses", module="_proxy_class_several_addresses"),
     ClassEntry("http-407-connection-close-without-credentials", pending=True,
                note="no cell can judge it against retail through the same double: the retail run of the lab cannot be given a proxy that asks for credentials (tests/_dualstack_cells.py, retail_road_prefs raises RoadUnsupported); "
