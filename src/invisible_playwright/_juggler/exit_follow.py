@@ -11,11 +11,17 @@ exit that each endpoint was born with, and makes the contexts behind it follow i
   ``invisible_core._geo.session_geo_of`` decides for the exit now (the function that decides them at birth: no second formula), given the zone the
   caller wrote or ``"auto"`` and the language ALREADY decided for the context; it cannot be measured (``non_misurabile``): they stay what they were;
 * what the caller wrote for the context stays (the rule is ``invisible_core._udp_exit._written``, imported, not rewritten), and the language never moves;
-* a context born after the exit changed is born with the zone and the position of the exit it is at, not with those of the exit the core kept
+* a context born after the exit changed is born with the zone, the position AND THE ROAD of the exit it is at, not with those of the exit the core kept
   for the endpoint when it first measured it (``ExitCache`` keeps the first conclusive exit for the life of the browser).
 
-KNOWN LIMIT. The road the engine was told when the context was born (``Browser.setContextProxy``: the forms the proxy accepts, the families of the
-exit, the UDP road, the IPv6) is the one of the birth, and it is not declared again. Only the zone and the position follow.
+THE ROAD FOLLOWS TOO (``_session.road_to_follow``, the rule the session of the launch and the served browser follow their own exit by). The road is what the engine was
+told when the context was born (``Browser.setContextProxy``: the forms the proxy accepts, the families of the exit with its IPv6 address, the UDP road). When the exit
+changed and keeps the families of the birth, the UDP of the new exit is measured again, once for the endpoint (one UDP ASSOCIATE more at the proxy; from the STUN servers of
+the browser), and every live context of the endpoint is sent ``Browser.setContextProxy`` with the road of that exit (``context_proxy_command`` of the core); when the exit
+comes back, the road of the birth, with no measurement. The command a context is born with stays the LAST command about it (`BrowserDispatcher._apply_context_options`).
+
+KNOWN LIMIT. The families of the exit of the birth (IPv4, IPv6) are the engine's, read once from its environment, and the declared network is drawn from them: an exit that
+changes to another set of families keeps the road and the network of the birth, and only the zone and the position follow.
 
 THE CHECK BLOCKS ITS THREAD, up to 20 s (the measurement of the exit through the proxy) every ``INTERVAL_S`` seconds per endpoint. ``newContext`` and
 ``newPage`` with a proxy are answered from a thread of their own already (``BrowserDispatcher.answers_later``), and so is the ``newPage`` of a context
@@ -30,7 +36,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from invisible_core import GeoTimezoneError, SessionLocale
 from invisible_core._exit import Exit
-from invisible_core._udp_exit import ExitCache, _written
+from invisible_core._udp_exit import ExitCache, _written, context_proxy_command
 
 #: Twin of `launcher._INTERVALLO_CONTROLLO_USCITA_S` and of the async class's: how often, at most, the exit of an endpoint is measured again. The
 #: check costs one request THROUGH the proxy, i.e. the user's bandwidth.
@@ -45,6 +51,8 @@ class _Follower:
     """One live context behind an endpoint: what it was born with, what it declares now, and what the caller wrote for it."""
 
     def __init__(self, params: Dict[str, Any], born: Dict[str, Any], declared: Dict[str, Any]) -> None:
+        #: The proxy the caller gave the context (the command of its road is made from it).
+        self.proxy = params["proxy"]
         #: What the caller wrote (`_written`): such a field is never sent again. The zone the core is asked about is the one written, else "auto".
         self.zone_written = _written(params.get("timezoneId"))
         self.zone_request = params["timezoneId"] if self.zone_written else "auto"
@@ -64,6 +72,9 @@ class _Endpoint:
         self.birth = birth
         #: The exit the endpoint is at now: the birth's until a check finds another, and the birth's again when the exit comes back.
         self.exit_now = birth
+        #: The exit whose road the contexts of the endpoint have now: the birth's until a check sends another (`_session.road_to_follow`), and the birth's again when
+        #: the exit comes back. A context born later is born with this one.
+        self.road_exit = birth
         self.checked_at = checked_at
         self.followers: Dict[Optional[str], _Follower] = {}
 
@@ -79,18 +90,20 @@ class ExitFollow:
         self._of_context: Dict[Optional[str], Tuple[Any, ...]] = {}
 
     # ── birth ───────────────────────────────────────────────────────────────
-    def born(self, context_id: Optional[str], params: Dict[str, Any], options: Dict[str, Any]) -> Dict[str, Any]:
-        """A context given a proxy of its own has been decided its zone, language and position (``own_proxy_context``, which gave ``options``): keep it,
-        and return the options it is born with.
+    def born(self, context_id: Optional[str], params: Dict[str, Any], options: Dict[str, Any],
+             command: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """A context given a proxy of its own has been decided its zone, language and position, and its road (``own_proxy_context``, which gave ``options`` and
+        ``command``, the params of ``Browser.setContextProxy``): keep it, and return the options and the command it is born with.
 
-        When the endpoint is due its exit is measured first (a context given an endpoint a while after its last check is the call that measures it), and
-        when the exit it is at is not the one it was born with, the zone and the position the caller did not write are the ones of the exit it is at."""
+        When the endpoint is due its exit is measured first (a context given an endpoint a while after its last check is the call that measures it). When the exit it is
+        at is not the one it was born with, the zone and the position the caller did not write are the ones of the exit it is at, and the command carries the road of the exit
+        the endpoint's contexts have now (``context_proxy_command``, the core's, from the proxy this context was given): it is still the command sent last, by the caller."""
         proxy = params["proxy"]
         key = ExitCache.key(proxy)
         try:
             birth = self._browser.exit_cache.exit_for(proxy, self._not_kept)
         except _NotKept:
-            return options
+            return options, command
         with self._lock:
             endpoint = self._endpoints.get(key)
             if endpoint is None:
@@ -109,9 +122,15 @@ class ExitFollow:
                 if not follower.position_written and position is not None:
                     decided["geolocation"] = position
             follower.zone, follower.position = decided.get("timezoneId"), decided.get("geolocation")
+            # Under the same lock that registers the context, so a road that is sent to the endpoint from now on reaches it, and one that was sent before is its own.
+            if endpoint.road_exit is not endpoint.birth:
+                try:
+                    command = dict(context_proxy_command(proxy, endpoint.road_exit))
+                except ValueError:                  # a proxy the core cannot read was refused already: the context is born as the core decided it
+                    pass
             endpoint.followers[context_id] = follower
             self._of_context[context_id] = key
-        return decided
+        return decided, command
 
     @staticmethod
     def _not_kept() -> Exit:
@@ -155,9 +174,20 @@ class ExitFollow:
             else:
                 return                              # nothing was measured: what they declare stays
             followers = list(endpoint.followers.items())
+            road_now = endpoint.road_exit
         for context_id, follower in followers:
             zone, position = self._target(endpoint, follower)
             self._send(endpoint, context_id, follower, zone, position)
+        # The road: the same rule as the session of the launch (`_session.road_to_follow`), measured outside the lock (the UDP exchange runs on the network). The check
+        # that brought us here is the one of this endpoint, so no other measurement of it runs meanwhile (`_check`).
+        road = _session.road_to_follow(endpoint.proxy, endpoint.birth, road_now, outcome, current, self._browser.udp_stun_servers)
+        if road is None:
+            return
+        with self._lock:
+            endpoint.road_exit = road
+            followers = list(endpoint.followers.items())
+        for context_id, follower in followers:
+            self._send_road(context_id, follower, road)
 
     def _target(self, endpoint: _Endpoint, follower: _Follower) -> Tuple[Optional[str], Optional[Dict[str, float]]]:
         """The zone and the position (None: the exit has no point) the context declares for the exit the endpoint is at."""
@@ -181,6 +211,14 @@ class ExitFollow:
             if not follower.position_written and position is not None and position != follower.position:
                 self._browser._context_send("Browser.setGeolocationOverride", {"browserContextId": context_id, "geolocation": dict(position)})
                 follower.position = dict(position)
+        except Exception:                           # noqa: BLE001 - a context that is gone has nothing to follow
+            self.forget(context_id)
+
+    def _send_road(self, context_id: Optional[str], follower: _Follower, road: Exit) -> None:
+        """``Browser.setContextProxy`` about this context, for the road of ``road``: the very command it was born with (``context_proxy_command``, the core's), made from the
+        proxy the context was given, sent again."""
+        try:
+            self._browser._context_send("Browser.setContextProxy", {"browserContextId": context_id, **context_proxy_command(follower.proxy, road)})
         except Exception:                           # noqa: BLE001 - a context that is gone has nothing to follow
             self.forget(context_id)
 

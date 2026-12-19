@@ -186,6 +186,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
         """See the sync twin in `launcher.py`: the persistent context is kept with the contexts that took the zone and the position of the session,
         and the call that opens a page in it makes the check, with the page's number reserved before it as `_new_page_guarded` does."""
         self._take_session_geo(context, self._default_context_kwargs(), {})
+        self._road_owner = context              # see the sync twin: the persistent launch has no browser object, the road goes through its context
         original = context.new_page
 
         async def new_page_guarded(**kw: Any) -> Any:
@@ -196,12 +197,13 @@ class InvisiblePlaywright(_session.CommonLaunch):
         context.new_page = new_page_guarded  # type: ignore[assignment]
 
     async def _segui_uscita(self) -> None:
-        """Make the zone and the position of the session follow its exit, whatever the exit does; never refuses. See the sync twin in `launcher.py`
-        for what it measures, what moves and what does not (the language and the declared network stay those of the launch)."""
+        """Make the zone, the position and the road of the session follow its exit, whatever the exit does; never refuses. See the sync twin in `launcher.py`
+        for what it measures, what moves and what does not (the language and the families of the launch stay those of the launch)."""
         if not self._exit_check_is_due():
             return
+        loop = asyncio.get_running_loop()
         # Discovery is synchronous and hits the network: must not block the loop.
-        outcome, current = await asyncio.get_running_loop().run_in_executor(
+        outcome, current = await loop.run_in_executor(
             None, _session.egress_ancora_valido, self._proxy, self._exit)
         failure = None
         for context, fields in self._session_geo_commands(_session.follow_exit(self, outcome, current)):
@@ -211,6 +213,15 @@ class InvisiblePlaywright(_session.CommonLaunch):
                 pass                         # the context closed under us: it has nothing to follow
             except Exception as error:       # noqa: BLE001 - every other context still gets its turn, then the first failure is raised
                 failure = failure or error
+        # The UDP of a new exit is measured on the network too (up to the end of nICEr's schedule): off the loop, like the discovery.
+        road = await loop.run_in_executor(None, self._road_to_follow, outcome, current)
+        if road is not None:
+            owner = self._road_owner
+            try:
+                await owner._impl_obj._channel.send("setSessionRoad", None, self._road_params(road))
+                self._road_exit = road
+            except Exception:                # noqa: BLE001 - same schema as above: a command that fails leaves the road as it was, and the page opens (no new refusal)
+                pass
         if failure is not None:
             raise failure
 
@@ -223,7 +234,8 @@ class InvisiblePlaywright(_session.CommonLaunch):
         colour scheme against a fingerprint claiming the profile's screen.
 
         The defaults are read at every call (`_default_context_kwargs`), and the contexts that took the zone or the position of the session are
-        kept until they close (`_take_session_geo`): when the exit changes (`_segui_uscita`) they are told the new ones."""
+        kept until they close (`_take_session_geo`): when the exit changes (`_segui_uscita`) they are told the new ones, and the browser the new road."""
+        self._road_owner = browser
         original = browser.new_context
         prep = self._prep_recaptcha
         profile = self._profile  # pass the whole Profile (seed + browsing_history)
