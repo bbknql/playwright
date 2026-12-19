@@ -307,7 +307,7 @@ jobs:
       - name: build the wheel of the core (`pip wheel --no-deps`)
         run: |
           python -m pip install --upgrade pip
-          python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/core-wheel" core-checkout
+          python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/core-wheel" ./core-checkout
 
       - name: the wheel is pure Python and its version is exactly the pin
         env:
