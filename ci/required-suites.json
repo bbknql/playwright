@@ -113,7 +113,8 @@
    "tests/test_a_proxied_request_is_upgraded_by_the_https_record_as_retail_in_trr_mode_3_e2e.py",
    "tests/test_a_slow_doh_ends_a_lookup_at_the_trr_only_timeout_as_retail_in_trr_mode_3_e2e.py",
    "tests/test_the_channel_of_a_proxied_request_waits_for_the_https_record_as_retail_in_trr_mode_3_e2e.py",
-   "tests/test_the_first_visit_of_a_proxied_request_to_an_h3_site_is_h3_as_retail_in_trr_mode_3_e2e.py"
+   "tests/test_the_first_visit_of_a_proxied_request_to_an_h3_site_is_h3_as_retail_in_trr_mode_3_e2e.py",
+   "tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": [
@@ -449,7 +450,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 5712,
+  "min_tests": 5741,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -738,6 +739,7 @@
    "tests/test_the_lab_places_the_redirecting_add_on.py",
    "tests/test_the_lab_proxy_relays_one_way_while_the_other_waits.py",
    "tests/test_the_lab_server_queues_every_connection_a_page_opens.py",
+   "tests/test_the_launch_log_of_a_browser_says_why_it_did_not_start.py",
    "tests/test_the_launch_writes_the_stun_list_of_its_session_as_the_pref_of_the_engine.py",
    "tests/test_the_leak_watcher_sees_a_direct_connection.py",
    "tests/test_the_links_of_a_page_are_judged_against_retail.py",
@@ -763,6 +765,7 @@
    "tests/test_the_ports_are_one_sequence.py",
    "tests/test_the_post_publication_files_run_only_in_their_own_round.py",
    "tests/test_the_pre_push_runs_no_test.py",
+   "tests/test_the_prefs_launch_of_ours_opens_a_page_before_its_session.py",
    "tests/test_the_process_sampler_cannot_miss_a_short_lived_probe.py",
    "tests/test_the_process_tests_of_the_dualstack_lab_hold_in_a_python_below_normal.py",
    "tests/test_the_proxy_env_leaves_the_site_threads_to_the_site.py",
@@ -856,7 +859,7 @@
   "os": [
    "windows"
   ],
-  "min_tests": 5724,
+  "min_tests": 5753,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -1147,6 +1150,7 @@
    "tests/test_the_lab_places_the_redirecting_add_on.py",
    "tests/test_the_lab_proxy_relays_one_way_while_the_other_waits.py",
    "tests/test_the_lab_server_queues_every_connection_a_page_opens.py",
+   "tests/test_the_launch_log_of_a_browser_says_why_it_did_not_start.py",
    "tests/test_the_launch_writes_the_stun_list_of_its_session_as_the_pref_of_the_engine.py",
    "tests/test_the_leak_watcher_sees_a_direct_connection.py",
    "tests/test_the_links_of_a_page_are_judged_against_retail.py",
@@ -1172,6 +1176,7 @@
    "tests/test_the_ports_are_one_sequence.py",
    "tests/test_the_post_publication_files_run_only_in_their_own_round.py",
    "tests/test_the_pre_push_runs_no_test.py",
+   "tests/test_the_prefs_launch_of_ours_opens_a_page_before_its_session.py",
    "tests/test_the_process_sampler_cannot_miss_a_short_lived_probe.py",
    "tests/test_the_process_tests_of_the_dualstack_lab_hold_in_a_python_below_normal.py",
    "tests/test_the_proxy_env_leaves_the_site_threads_to_the_site.py",
