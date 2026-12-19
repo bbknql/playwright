@@ -46,7 +46,7 @@ The verdict has three parts:
 
 * the fake web verdict, unchanged (``profile_p2.verdict``: ours idles where the control does, the control is what ``pages.json`` declares for Playwright's Firefox; ``profile_p4.judge``: every step the same as the control, ours in the state ``pages.json`` declares);
 * every request ours sent the double that the control, behind the same configuration, did not send is declared in ``tests/gates/proxy_requests_beyond_stock.json`` (``_proxy_requests_beyond_stock.check_requests_declared``); the
-  double numbers its records and the cell marks the birth of ours between the return of the launch and its first page (``LabProxy.number_records``, ``LabProxy.mark``);
+  double numbers its records and the cell marks the birth of ours between the return of the launch and its first page (``LabProxy.number_records``, ``LabProxy.mark``); the tokens of the sites of the visit (``$VISITED_SITE_ADDRESSES``, ``$VISITED_SITE_PORTS``: ``beyond.visit_tokens``, read from the FakeDoh zone and from the origins the cell served) are given with those of the binary, and an entry that says ``only_in_cells`` counts in its own cell only;
 * the question of the exit of ours went through its double and an echo answered it (``_dualstack_matrix.check_exit_asked``: a CONNECT to port 443 served and a record of the echo service).
 
 A leg that cannot reach the site for the cause of the red of an earlier leg behind the same double stops at once with its name (``_UNREACHED``): the cell is red all the same, and the fail comes at the start of the leg, not at the deadline of
@@ -266,6 +266,7 @@ def _run_p2(lab: Lab, names: Tuple[str, str], kind: str, names_only: bool, binar
             return profile_p2.drive(browser, origin_a, HARD, REPETITIONS, may_lose=may_lose, state=stop.state)
 
         legs = _legs(lab, kind, names_only, binary, lambda side: drive, double, origin_a, "P2")
+        legs["origins"] = [origin_a, origin_o]      # the sites of the visit: the tokens $VISITED_SITE_ADDRESSES and $VISITED_SITE_PORTS are read from them
     finally:
         stop()
     return legs, _p2_problems(legs["ours"][0], legs["control"][0], may_lose)
@@ -281,6 +282,7 @@ def _run_p4(lab: Lab, names: Tuple[str, str], kind: str, names_only: bool, binar
             return lambda browser: profile_p4.drive(browser, origin_a, origin_o, WALKS, client_log=logs[side][0], step_log=logs[side][1])
 
         legs = _legs(lab, kind, names_only, binary, lambda side: drive_of("stock" if side == "control" else "candidate"), double, origin_a, "P4")
+        legs["origins"] = [origin_a, origin_o]
         site_records = list(stop.state.records)
     finally:
         stop()
@@ -369,7 +371,8 @@ def test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double
                           "read what the double recorded for each leg (the proxy's own record) and correct the part of ours that differs, never the control. %s"
                           % (profile.upper(), double, len(problems), "tests/fakeweb/profile_%s.py judges, tests/_proxy_lab.py starts the double" % profile, "; ".join(problems[:8]), RULE))
     difference = beyond.check_requests_declared(legs["ours"][1], legs["control"][1], run="ours behind %s" % double, retail_run="the control (Playwright's Firefox with the resolver settings of ours) behind the same %s" % double,
-                                                cell_id="fakeweb-%s-%s" % (profile, double), tokens=beyond.lab_tokens(firefox_binary))
+                                                cell_id="fakeweb-%s-%s" % (profile, double),
+                                                tokens=dict(beyond.lab_tokens(firefox_binary), **beyond.visit_tokens(legs["origins"], lab.doh.address_of)))
     assert difference is None, ("the double %s recorded requests of ours that the control (Playwright's Firefox with the resolver settings of ours), behind the same double, did not send, in the fake web %s. Where: the record of the double of the leg of ours "
                                 "(tests/_proxy_requests_beyond_stock.py check_requests_declared). What: %s. How to fix: if the request is wanted, declare it with the decision that allows it; if not, "
                                 "remove it from the product. %s" % (double, profile.upper(), difference.signature, RULE))

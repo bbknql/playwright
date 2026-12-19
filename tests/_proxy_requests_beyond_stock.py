@@ -20,8 +20,11 @@ retail's own cache of credentials makes its later requests preemptive too, which
 
 THE DECLARED FILE (``load_declared``). ``rule`` (a sentence) and ``entries``: ``id`` (kebab-case, unique), ``what`` (the records it matches), ``source`` (where the product sends it: a line of the core at its branch, ``core src/...``, of the wrapper at its main, ``invisible_playwright src/...``, or of the series at
 its main, ``firefox_antidetect_patch ...``, or of Mozilla's tree at the tag of the series, ``firefox ...`` (the codec chain and the remote settings of the browser, read from the binary under test by ``lab_tokens``), and nothing else), ``why`` (one sentence), ``decided_by`` (required, never null or empty: the reference of the decision that allows the request, written where the decision is; a request nobody has decided is
-not declared, it is stopped) and ``cells`` (the ids of the matrix cells that prove the product still loads where retail loads when a proxy refuses, holds or drops the request; each is a cell of the catalogue). THE MATCH IS GLOBAL: an entry declares its
-request in every cell judged on the outcome, not only in the cells it names. Optional: ``at_most_at_birth`` (a whole number of at least 1: how many times one request that the entry matches may reach the proxy during the MEASUREMENT OF THE BIRTH of ours, whether or not retail sent it; see THE BIRTH),
+not declared, it is stopped) and ``cells`` (the ids of the matrix cells that prove the product still loads where retail loads when a proxy refuses, holds or drops the request; each is a cell of the catalogue). THE MATCH IS GLOBAL, except for the entries
+that say ``only_in_cells``: an entry declares its request in every cell judged on the outcome, not only in the cells it names, and an entry with ``only_in_cells`` declares it ONLY in the check whose ``cell_id`` is one of those cells (a
+non-empty list with no cell twice, each a cell of the catalogue of the matrix or a cell of the fake web, ``known_cells``): in every other check the entry is ignored (it is taken out before the tokens are resolved and before the comparison), so
+the same request in another cell stays undeclared and red. Optional: ``must_appear`` (only ``true``, and only with ``only_in_cells``: in the check of one of its cells, when no request of ours beyond the control matches the entry, the same Difference
+says the declared difference did not appear, so the product changed: the entry is taken out or the change is understood; it is not judged when the control was not measured), ``at_most_at_birth`` (a whole number of at least 1: how many times one request that the entry matches may reach the proxy during the MEASUREMENT OF THE BIRTH of ours, whether or not retail sent it; see THE BIRTH),
 and ``feeds`` and ``without`` (one sentence each: the reading of a page or the declaration of the browser the request feeds, and what the product does when the request is not sent or the proxy refuses it).
 ``what`` has ``command``, ``form``, ``target_kind``, ``targets``, ``ports`` and ``auth``, each a value or a list of values; a field that is ABSENT matches anything, a list matches any of its items, a ``form`` list may hold null (a SOCKS request) and an ``auth`` list
 may hold null (the proxy asked no credentials, or SOCKS) next to ``preemptive`` and ``challenged``. An entry that does not say ``auth`` covers any ``auth``. A field that is PRESENT and empty (an empty list, an empty text, a bare null: for ``form`` and ``auth`` the null is written inside a list,
@@ -51,7 +54,7 @@ whole ``seq``, or a request record has no whole ``seq``, the check is a red ``Di
 
 THE CHECK (``check_requests_declared``). Same signature and return convention as ``_dualstack_matrix.check_exit_asked``: the records of the proxy in, one ``Difference`` (or None) out, one sentence for each request that is beyond retail and not declared, and one for
 each request that an entry limits (``at_most_at_birth``) and that ours sent more often than that in the measurement of its birth, and one when the birth is not marked. The count reads the records of ours alone: a request that retail sent too is still counted. ``cell_id`` is for the message only.
-Today the cell of the fake web behind a double calls it (``tests/test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py:371``); ``verify_requests_declared`` is the form of a row of
+Today the cell of the fake web behind a double calls it (``tests/test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py:373``); ``verify_requests_declared`` is the form of a row of
 ``_dualstack_matrix.OUTCOME_VERIFICATIONS``, which no cell of the matrix runs yet.
 Pure: no clock, no network; the only reads are the declared file and, when the tokens are not given, the installed core.
 """
@@ -62,7 +65,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
@@ -73,7 +76,7 @@ DECLARED_PATH = HERE / "gates" / "proxy_requests_beyond_stock.json"
 COLUMN = "requests.beyond_stock"
 
 ENTRY_KEYS = ("id", "what", "source", "why", "decided_by", "cells")
-OPTIONAL_KEYS = ("at_most_at_birth", "feeds", "without")
+OPTIONAL_KEYS = ("at_most_at_birth", "feeds", "without", "only_in_cells", "must_appear")
 #: Where a ``source`` points: the core at its branch, the wrapper and the series at their main, Mozilla's tree at the tag of the series (``firefox ``), and nothing else.
 SOURCE_PREFIXES = ("core src/", "invisible_playwright src/", "firefox_antidetect_patch ", "firefox ")
 #: The command of the record a proxy double writes for ``MARK <name>``, and the name of the mark that ends the birth of ours.
@@ -88,8 +91,9 @@ PREEMPTIVE, CHALLENGED = "preemptive", "challenged"
 AUTH_VALUES = (PREEMPTIVE, CHALLENGED)
 TARGET_KINDS = ("name", "lit4", "lit6")
 KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-#: The tokens ``lab_tokens`` defines (a target or a port of the declared file that starts with a dollar sign is one of these or of ``LAB_PICKED_PORTS``). ``$COUNTER_HOST``, ``$FIREFOX_CODEC_AND_SETTINGS_HOSTS``, ``$FIREFOX_MEASURED_BACKGROUND_HOSTS`` and ``$FIREFOX_PORTAL_DETECTION_HOST`` need the binary under test.
-TOKEN_NAMES = ("$DOH_HOST", "$DOH_BOOTSTRAP", "$STUN4", "$STUN6", "$ECHO_NAMES_V4", "$ECHO_NAMES_V6", "$ECHO_LITERALS_V4", "$ECHO_LITERALS_V6", "$CORE_STUN4", "$CORE_STUN6", "$CORE_STUN_PORTS", "$COUNTER_HOST", "$FIREFOX_CODEC_AND_SETTINGS_HOSTS", "$FIREFOX_MEASURED_BACKGROUND_HOSTS", "$FIREFOX_PORTAL_DETECTION_HOST")
+#: The tokens ``lab_tokens`` defines (a target or a port of the declared file that starts with a dollar sign is one of these or of ``LAB_PICKED_PORTS``). ``$COUNTER_HOST``, ``$FIREFOX_CODEC_AND_SETTINGS_HOSTS``, ``$FIREFOX_MEASURED_BACKGROUND_HOSTS`` and ``$FIREFOX_PORTAL_DETECTION_HOST`` need the binary under test. ``$VISITED_SITE_ADDRESSES`` and ``$VISITED_SITE_PORTS`` are given by the CELL (``visit_tokens``), not by ``lab_tokens``.
+TOKEN_NAMES = ("$DOH_HOST", "$DOH_BOOTSTRAP", "$STUN4", "$STUN6", "$ECHO_NAMES_V4", "$ECHO_NAMES_V6", "$ECHO_LITERALS_V4", "$ECHO_LITERALS_V6", "$CORE_STUN4", "$CORE_STUN6", "$CORE_STUN_PORTS", "$COUNTER_HOST", "$FIREFOX_CODEC_AND_SETTINGS_HOSTS", "$FIREFOX_MEASURED_BACKGROUND_HOSTS", "$FIREFOX_PORTAL_DETECTION_HOST",
+               "$VISITED_SITE_ADDRESSES", "$VISITED_SITE_PORTS")
 #: The ports the lab picks at run time: a declared port of this name matches any port.
 LAB_PICKED_PORTS = ("$STUN_PORT",)
 #: The questions the echoes of the core are asked as (``_geo._NAME_ECHOES`` and ``_LITERAL_ECHOES`` are keyed by them: ``v4`` is asked of the echoes that answer over IPv4 only, ``v6`` over IPv6 only).
@@ -101,6 +105,48 @@ Request = Dict[str, Any]
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the declared file
+
+#: The cells of the fake web behind a double, ``fakeweb-<profile>-<double>``: the profiles and the doubles of ``test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py`` (a unit test holds that they are the ones it is parametrized with).
+FAKE_WEB_PROFILES = ("p2", "p4")
+FAKE_WEB_DOUBLES = ("socks5-names-only", "http-names-only", "socks5")
+_KNOWN_CELLS: Optional[Set[str]] = None
+
+
+def fake_web_cells() -> Tuple[str, ...]:
+    return tuple("fakeweb-%s-%s" % (profile, double) for profile in FAKE_WEB_PROFILES for double in FAKE_WEB_DOUBLES)
+
+
+def known_cells() -> Set[str]:
+    """The ids a cell of a check can have: the cells of the catalogue of the matrix and the cells of the fake web behind a double."""
+    global _KNOWN_CELLS
+    if _KNOWN_CELLS is None:
+        from _dualstack_matrix import cells_catalogue
+
+        _KNOWN_CELLS = {c.id for c in cells_catalogue()} | set(fake_web_cells())
+    return _KNOWN_CELLS
+
+
+def applicable(entries: Sequence[Mapping[str, Any]], cell_id: Optional[str]) -> List[Mapping[str, Any]]:
+    """The entries that hold in the check of ``cell_id``: the ones with no ``only_in_cells``, and the ones whose ``only_in_cells`` has the cell. A check with no cell takes only the first."""
+    return [e for e in entries if "only_in_cells" not in e or (cell_id is not None and cell_id in e["only_in_cells"])]
+
+
+def visit_tokens(origins: Iterable[str], address_of: Callable[[str], Optional[str]]) -> Dict[str, Any]:
+    """The two tokens of the visit of a cell of the fake web, a formula from the sites the lab served and not a copy: ``$VISITED_SITE_ADDRESSES`` (the address the lab's zone gives the name of each ``origin``, ``address_of`` being the zone the DoH of the
+    session answers from, ``FakeDoh.address_of``) and ``$VISITED_SITE_PORTS`` (the port of each origin). A name the zone does not have, or an origin with no name or no port, is an error."""
+    addresses: Set[str] = set()
+    ports: Set[int] = set()
+    for origin in origins:
+        parts = urlsplit(origin)
+        if not parts.hostname or parts.port is None:
+            raise ValueError("the origin %r of the visit has no host or no port: the sites of the visit are origins as http://<name>:<port>" % (origin,))
+        address = address_of(parts.hostname)
+        if address is None:
+            raise ValueError("the lab's zone has no address for %s, a site of the visit: the lab did not serve it" % parts.hostname)
+        addresses.add(_host(address) or address)
+        ports.add(parts.port)
+    return {"$VISITED_SITE_ADDRESSES": sorted(addresses), "$VISITED_SITE_PORTS": sorted(ports)}
+
 
 def load_declared(path: Optional[Path] = None) -> List[Dict[str, Any]]:
     """The entries of the declared file (``path``, or ``tests/gates/proxy_requests_beyond_stock.json``). Raises ``ValueError`` naming the file, the entry (its id, or its place in the list), what is wrong with it and the rule."""
@@ -151,6 +197,20 @@ def _validate(name: str, entry: Any) -> None:
     cells = entry["cells"]
     if not isinstance(cells, list) or not cells or not all(isinstance(c, str) and c for c in cells):
         raise ValueError("entry %s: 'cells' is a non-empty list of cell ids" % name)
+    if "only_in_cells" in entry:
+        only = entry["only_in_cells"]
+        if not isinstance(only, list) or not only or not all(isinstance(c, str) and c for c in only):
+            raise ValueError("entry %s: 'only_in_cells' is a non-empty list of cell ids" % name)
+        if len(set(only)) != len(only):
+            raise ValueError("entry %s: 'only_in_cells' names a cell twice: %s" % (name, only))
+        unknown_cells = [c for c in only if c not in known_cells()]
+        if unknown_cells:
+            raise ValueError("entry %s: 'only_in_cells' names the cells %s, which are neither cells of the catalogue of the matrix nor cells of the fake web behind a double" % (name, unknown_cells))
+    if "must_appear" in entry:
+        if entry["must_appear"] is not True:
+            raise ValueError("entry %s: 'must_appear' is true when it is there (%r): write true or take the key out" % (name, entry["must_appear"]))
+        if "only_in_cells" not in entry:
+            raise ValueError("entry %s: 'must_appear' needs 'only_in_cells': a request that must appear is declared in the cells that say it, and nowhere else" % name)
     what = entry["what"]
     if not isinstance(what, dict) or not what:
         raise ValueError("entry %s: 'what' is an object with at least one of %s" % (name, list(WHAT_KEYS)))
@@ -241,7 +301,7 @@ def _unresolved(entries: Sequence[Mapping[str, Any]], tokens: Mapping[str, Any])
         what = declared["what"]
         for token in _as_list(what.get("targets")) + _as_list(what.get("ports")):
             if isinstance(token, str) and token.startswith("$") and token not in tokens and token not in LAB_PICKED_PORTS:
-                raise ValueError("entry %s: the token %s has no value in the tokens given: pass lab_tokens(firefox_binary) (the address of the launch counter and the codec and remote settings hosts of Mozilla need the binary under test) or the tokens of the case (%s)" % (declared["id"], token, FILE_RULE))
+                raise ValueError("entry %s: the token %s has no value in the tokens given: pass lab_tokens(firefox_binary) (the address of the launch counter and the hosts of Mozilla's background services need the binary under test) and, for a cell of the fake web, visit_tokens (the addresses and the ports of the sites of its visit) or the tokens of the case (%s)" % (declared["id"], token, FILE_RULE))
             if isinstance(token, str) and token in tokens and _empty(tokens[token]):
                 raise ValueError("entry %s: the token %s resolves to an empty value (%r) in the tokens given: its source gives nothing for it, so the entry would cover nothing for it; take the token %s out of the entry (and take the entry out of the file when %s is its only target) or fix the source of the token (%s)"
                                  % (declared["id"], token, tokens[token], token, token, FILE_RULE))
@@ -385,12 +445,26 @@ def matches(what: Mapping[str, Any], request: Request, tokens: Mapping[str, Any]
     return True
 
 
-def undeclared(requests: Iterable[Request], entries: Sequence[Mapping[str, Any]], tokens: Optional[Mapping[str, Any]] = None) -> List[Request]:
-    """The requests that no entry covers. The match is global: every entry covers its request in every cell, whatever ``cells`` it names; ``tokens`` is ``lab_tokens()`` (without the counter's host, which needs the binary) unless given. Raises ``ValueError``
-    for an entry that uses a token ``tokens`` lacks."""
+def undeclared(requests: Iterable[Request], entries: Sequence[Mapping[str, Any]], tokens: Optional[Mapping[str, Any]] = None, cell_id: Optional[str] = None) -> List[Request]:
+    """The requests that no entry covers. The match is global: every entry covers its request in every cell, whatever ``cells`` it names, except an entry with ``only_in_cells``, which counts only in the check of one of those cells and is taken out
+    BEFORE its tokens are resolved (``applicable``); ``tokens`` is ``lab_tokens()`` (without the counter's host, which needs the binary) unless given. Raises ``ValueError`` for an entry that holds in the cell and uses a token ``tokens`` lacks."""
     names = lab_tokens() if tokens is None else tokens
-    _unresolved(entries, names)
-    return [r for r in requests if not any(matches(e["what"], r, names) for e in entries)]
+    held = applicable(entries, cell_id)
+    _unresolved(held, names)
+    return [r for r in requests if not any(matches(e["what"], r, names) for e in held)]
+
+
+def not_appeared(ours_records: Iterable[Mapping[str, Any]], retail_records: Iterable[Mapping[str, Any]], entries: Sequence[Mapping[str, Any]], cell_id: Optional[str], tokens: Optional[Mapping[str, Any]] = None,
+                 run: str = "ours") -> List[str]:
+    """One sentence for each entry that says ``must_appear`` and holds in ``cell_id`` when no request of ours beyond the control matches it: the declared difference is gone, so the product changed."""
+    wanted = [e for e in applicable(entries, cell_id) if e.get("must_appear")]
+    if not wanted:
+        return []
+    names = lab_tokens() if tokens is None else tokens
+    _unresolved(wanted, names)
+    sent = beyond_stock(ours_records, retail_records)
+    return ["the declared difference %s did not appear in the cell %s (the run %s sent no request beyond the control that %s declares for it), so the product changed: take the entry out of the file or find out why (rule: an entry that says must_appear is a difference the product must show in its cell)"
+            % (e["id"], cell_id, run, DECLARED_RELATIVE) for e in wanted if not any(matches(e["what"], r, names) for r in sent)]
 
 
 def _whole(value: Any) -> bool:
@@ -489,13 +563,13 @@ def problems(ours_records: Iterable[Mapping[str, Any]], retail_records: Iterable
     declared = load_declared() if entries is None else entries
     where = " (cell %s)" % cell_id if cell_id else ""
     return ["the run %s sent the request %s to the proxy; the run %s, through the same proxy, did not send it, and %s does not declare it: declare it there with the decision that allows it (decided_by) or stop sending it (rule: every request ours sends a proxy beyond retail is declared with its decision)%s"
-            % (run, describe(r), retail_run, DECLARED_RELATIVE, where) for r in undeclared(beyond_stock(ours_records, retail_records), declared, tokens)]
+            % (run, describe(r), retail_run, DECLARED_RELATIVE, where) for r in undeclared(beyond_stock(ours_records, retail_records), declared, tokens, cell_id)]
 
 
 def repeats(ours_records: Iterable[Mapping[str, Any]], entries: Optional[Sequence[Mapping[str, Any]]] = None, run: str = "ours", cell_id: Optional[str] = None, tokens: Optional[Mapping[str, Any]] = None) -> List[str]:
     """One sentence for each request that an entry of the declared file limits (``at_most_at_birth``) and that the run of ours sent more often than that during the measurement of its birth, whether or not retail sent it. The birth must be marked
     (``birth_problem``): ``ValueError`` otherwise."""
-    declared = load_declared() if entries is None else entries
+    declared = applicable(load_declared() if entries is None else entries, cell_id)
     where = " (cell %s)" % cell_id if cell_id else ""
     return ["the run %s sent the destination %s to the proxy %d times during the measurement of its birth (before the mark 'birth'), and %s allows at most %d (entry %s), whether or not retail sent it: the core measures the exit once at the birth of the "
             "launch and tries a second address of the proxy's host name only when the TCP connect to the first one fails, as Firefox does; the check of the exit at a new context comes after the mark and is not counted: send it once (rule: at_most_at_birth of that file)%s"
@@ -507,11 +581,11 @@ def check_requests_declared(proxy_log: Sequence[Dict[str, Any]], retail_proxy_lo
     """Everything ours sent the proxy that retail, through the same proxy instance, did not send is declared in ``tests/gates/proxy_requests_beyond_stock.json``, and no request an entry limits reached the proxy more often than it allows during the birth
     of ours. ``proxy_log`` is the record of the proxy during the run of ours (as in ``check_exit_asked``, with ``seq`` and the ``MARK birth`` record: see THE BIRTH), ``retail_proxy_log`` the one of the retail run through the same proxy (None: it was
     not measured, which is an unmeasured difference and not a pass, unless the run of ours already repeats a limited request or its birth is not marked: those need no retail). Returns a ``Difference`` of the column ``requests.beyond_stock`` whose signature
-    holds one sentence for each undeclared request, one for each request sent more often than its entry allows at birth and one when the birth is not marked while an entry limits, or None. ``cell_id`` only goes into the sentences: every entry declares in
-    every cell."""
+    holds one sentence for each undeclared request, one for each request sent more often than its entry allows at birth and one when the birth is not marked while an entry limits, or None. ``cell_id`` goes into the sentences and takes out the entries that say ``only_in_cells`` of other cells: every other entry declares in
+    every cell. An entry that says ``must_appear`` and holds in the cell adds a sentence when no request of ours beyond the control matches it."""
     from _dualstack_matrix import UNMEASURED, Difference
 
-    declared = load_declared() if entries is None else entries
+    declared = applicable(load_declared() if entries is None else entries, cell_id)
     unmarked = birth_problem(proxy_log, declared, run, cell_id)
     again = [] if unmarked else repeats(proxy_log, declared, run, cell_id, tokens)
     if retail_proxy_log is None:
@@ -519,10 +593,12 @@ def check_requests_declared(proxy_log: Sequence[Dict[str, Any]], retail_proxy_lo
             return Difference(COLUMN, "%s ours=%d %s expected=0: %s" % (COLUMN, len(again) or 1, "repeated" if again else "birth_unmarked", " ".join(again) or unmarked))
         return Difference(COLUMN, "%s ours=%s expected=the proxy record of the retail run through the same proxy" % (COLUMN, UNMEASURED), unmeasured=True)
     beyond = problems(proxy_log, retail_proxy_log, declared, run, retail_run, cell_id, tokens)
-    if not beyond and not again and not unmarked:
+    gone = not_appeared(proxy_log, retail_proxy_log, declared, cell_id, tokens, run)
+    if not beyond and not again and not unmarked and not gone:
         return None
-    heads = (["ours=%d undeclared expected=0" % len(beyond)] if beyond else []) + (["ours=%d repeated expected=0" % len(again)] if again else []) + (["ours=1 birth_unmarked expected=0"] if unmarked else [])
-    return Difference(COLUMN, "%s %s: %s" % (COLUMN, " ".join(heads), " ".join(beyond + again + ([unmarked] if unmarked else []))))
+    heads = (["ours=%d undeclared expected=0" % len(beyond)] if beyond else []) + (["ours=%d repeated expected=0" % len(again)] if again else []) + (["ours=1 birth_unmarked expected=0"] if unmarked else []) \
+        + (["ours=%d not_appeared expected=present" % len(gone)] if gone else [])
+    return Difference(COLUMN, "%s %s: %s" % (COLUMN, " ".join(heads), " ".join(beyond + again + ([unmarked] if unmarked else []) + gone)))
 
 
 def verify_requests_declared(cell: Any, ours: Any, outcome_run: Any, ports: Any, result: Any) -> None:

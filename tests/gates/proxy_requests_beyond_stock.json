@@ -138,6 +138,16 @@
       "why": "Measured on retail Firefox 159.0.1 behind an HTTP proxy (study capture of 2026-12-19): the retail sends a GET in absolute form to port 80 of the host of the captive portal detection (286 in the capture); behind a SOCKS proxy the only command that carries it is a CONNECT, which has no form. A CONNECT in the form of the HTTP protocol to port 80 is NOT declared: retail does not send it, and if ours does the cell stays red. The Firefox of Playwright, the control, turns the detection off with its own prefs. It is in addition to the control, not to the retail.",
       "decided_by": "not a request beyond retail, so no decision is needed: retail Firefox 159.0.1 sends it through a proxy by name (study capture of 2026-12-19); the measurement and the hosts are in tests/_firefox_background_hosts.py (portal_detection_hosts, PORTAL_DETECTION_PREF)",
       "cells": ["fakeweb-p2-socks5-names-only", "fakeweb-p2-http-names-only", "fakeweb-p4-socks5-names-only", "fakeweb-p4-http-names-only"]
+    },
+    {
+      "id": "socks5-connect-by-address-to-the-visited-sites",
+      "what": {"command": ["CONNECT"], "form": [null], "target_kind": ["lit4", "lit6"], "targets": ["$VISITED_SITE_ADDRESSES"], "ports": ["$VISITED_SITE_PORTS"]},
+      "source": "firefox_antidetect_patch network/route/src/netwerk/base/StealthRoute.cpp:216-262 (StealthRouteFor, the case kName: mNameToProxy = !address, decided per road and never per destination: a SOCKS5 road that accepts addresses takes its address from the lookup of the transport)",
+      "why": "Behind a SOCKS5 proxy that accepts addresses, ours resolve the name of each site of the visit with the DoH of the session and send the proxy the address in the CONNECT, to the port of the site; the control, behind the same double, sends the name.",
+      "decided_by": "project decision of 2026-12-18, written in network/route/FEATURE.md of the series (lines 20-21): with a proxy the session's own DNS over HTTPS resolves, and the proxy receives an address only when the road accepts addresses and the exit has that family, and the name otherwise, decided per road and never per destination",
+      "cells": ["fakeweb-p2-socks5", "fakeweb-p4-socks5"],
+      "only_in_cells": ["fakeweb-p2-socks5", "fakeweb-p4-socks5"],
+      "must_appear": true
     }
   ]
 }
