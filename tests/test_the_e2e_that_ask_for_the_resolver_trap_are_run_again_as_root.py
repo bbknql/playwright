@@ -525,6 +525,9 @@ def test_the_derivation_finds_a_trap_taken_used_or_reached_and_leaves_the_rest()
     assert modules.unclassified("m.py") == []
 
 
+# The fake sources with a decorator, here and in _FORMS, _FORMS_BASE and the conftest below, are written as the lines they are (textwrap.dedent), each decorator at the
+# start of its line. Written on one line, the newline escape just before a decorator makes a letter, an at sign and a dotted name: the search for e-mail addresses of the
+# pre-push check of internal information reads it as an address and refuses the push. That is a false positive of the check, not an address; the test is the same.
 def test_a_fixture_or_a_helper_imported_from_another_module_or_from_conftest_is_followed():
     sources = {
         "base.py": textwrap.dedent("""\

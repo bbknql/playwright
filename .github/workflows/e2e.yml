@@ -713,8 +713,10 @@ jobs:
       # The tests of the rows of the parts that ask for the retail Firefox 159.0 on Windows (tests/test_software_compositing_is_declared_e2e.py, in
       # `wrapper.e2e.suite.windows.4`) read it from INVPW_RETAIL_FIREFOX (tests/_retail_reference.py): a missing reference is red. Every part fetches it, which is simpler than
       # telling which part holds such a file; tests/test_a_job_that_runs_a_test_of_the_retail_sets_it.py holds that a job that runs one sets the variable.
+      # The limit of this step is 8 minutes: in run 50516506192 (the four Windows parts) the fetch took 10 to 13 seconds, with no cache. With the 30 of the run of the part
+      # and 2 for the steps that have none, the limits add up to the 40 minutes of the job (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py).
       - name: The retail Firefox 159.0 (fetched, signature and sha256 verified, never installed)
-        timeout-minutes: 10
+        timeout-minutes: 8
         uses: ./.github/actions/retail-firefox
       # The files of the part are the rows `wrapper.e2e.suite.windows.N` of ci/required-suites.json (files, and node ids where a file has tests that skip on
       # Windows or run in another suite): the same list the gate of the candidate runs on the engine under test, so what is measured here and there is one
