@@ -56,7 +56,7 @@ EXPECTED_IDS = (
     "udp-returns-unexpected-datagram",
 )
 #: The classes ON THE PATH of the release: the 18 that the catalogue (``classes/<id>.json`` on main of the study repository, ``seen[].provider`` and ``seen[].ingress``) has seen on P2 or on P5 over SOCKS5, three defects that the release corrects,
-#: and the class that the public documentation of the provider of P5 foresees for another product of it (``notes/isp-b-predicted-road.md`` of the study repository, 1a40b6a: "UDP to port 443 only", a class with no double until then; a prediction, never seen on a real proxy; the class itself is measured, seen on P1 and P3 over SOCKS5).
+#: and the class "UDP to port 443 only", predicted from the public documentation of a provider, never seen on a real proxy (a class with no double until then; the class itself is measured, seen on P1 and P3 over SOCKS5).
 PATH_IDS = (
     "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-resolves-to-ipv4", "exit-changes-every-connection-without-session",
     "exit-without-ipv6-family", "fails-sometimes-inside-session", "fixed-exit-without-session-parameter", "gateway-name-has-several-addresses", "refuses-connect-to-address-accepts-name",

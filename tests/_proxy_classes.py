@@ -12,8 +12,8 @@ exactly one of four things (``ClassEntry``; ``pending`` is the state of a class 
 THE PATH. Every entry says whether the class is ON THE PATH of the release (``ClassEntry.path``: empty is out; filled is the reason it is on, with where the catalogue says it was seen: ``seen[].provider`` and ``seen[].ingress`` of
 the entry of the class). A class on the path is never pending and never has a ``reason``: it has a ``module`` or ``covered_by``, because the release does not go out with a class that it needs and the lab does not measure. A pending class is out of the
 path, has a ``due`` (the day the double is due, ``test_proxy_classes``) and says in ``note`` why it is out: on which providers and ingresses it was seen, and why none of them is on the path. The path is the classes seen on P2 or on P5 over SOCKS5, the
-defects that the release corrects, and the class (or, for a cell of names only, the combination) that the public documentation of the provider of P5 foresees for another product of it, never seen on a real proxy (``_predicted``; the note
-``notes/isp-b-predicted-road.md`` of the study repository, 1a40b6a) (``test_proxy_classes.PATH_IDS``, the list that the test compares with the registry).
+defects that the release corrects, and the class (or, for a cell of names only, the combination) predicted from the public documentation of a provider, never seen on a real proxy (``_predicted``) (``test_proxy_classes.PATH_IDS``, the list that the test
+compares with the registry).
 
 ``covered_by`` names only cells that exist in the catalogue of cells and that have a ``ref_outcome`` through their own road: retail through the same double as the cell, the rule of the matrix (``check_covered_by``).
 
@@ -163,10 +163,10 @@ def _defect(where: str) -> str:
 
 
 def _predicted(where: str) -> str:
-    """The ``path`` of a class that is MEASURED (the catalogue has it seen on ``where``) and is on the path of the release for another reason, a prediction: the public documentation of the provider of P5 foresees it for another
-    product of that provider (the note ``notes/isp-b-predicted-road.md`` of the study repository, 1a40b6a), a prediction from public sources, never seen on a real proxy of that product and not a measurement."""
-    return ("measured: the class was seen on %s %s; on the path because the public documentation of the provider of P5 foresees it for another product of that provider "
-            "(notes/isp-b-predicted-road.md, 1a40b6a): a prediction, not a measurement" % (where, _WHERE_IT_WAS_SEEN))
+    """The ``path`` of a class that is MEASURED (the catalogue has it seen on ``where``) and is on the path of the release for another reason, a prediction: it is predicted from the public documentation of a provider,
+    never seen on a real proxy of that provider, and not a measurement."""
+    return ("measured: the class was seen on %s %s; on the path because it is predicted from the public documentation of a provider, "
+            "never seen on a real proxy: a prediction, not a measurement" % (where, _WHERE_IT_WAS_SEEN))
 
 
 def _not_on_the_path(seen: str, why: str) -> str:

@@ -1,6 +1,6 @@
 """The variant of the class ``udp-carries-every-port`` on a road that takes names only (``_proxy_class_udp_every_port``, ``NAMES_ONLY_CELL_ID``): a SOCKS5 gateway that refuses every CONNECT to an address and accepts the name
 (``classes/refuses-connect-to-address-accepts-name.json``) and relays every IPv4 datagram on any port (``classes/udp-carries-every-port.json``). PREDICTED, NOT MEASURED: no entry of the catalogue is both; the cell is the branch
-"Carried on a names-only road" of ``notes/isp-b-predicted-road.md`` (catalogue repository, 1a40b6a), built from the two doubles that exist.
+"carried on a road that takes names only", predicted from the public documentation of a provider, never seen on a real proxy, built from the two doubles that exist.
 
 * The cell: the road (SOCKS5, exit policy ``v4``, ``udp`` ``both``, ``names_only``, the class), the workload ``standard``, the destinations the road does not reach (``Cell.unreachable``), the outcome judged against retail through the
   same double, the readings against the home line ``cli4`` (no reference of the UDP of its own, so HTTP/3 goes through the relay: ``quic_road``), the lab's STUN at every port of the class, and what Windows runs of it.
