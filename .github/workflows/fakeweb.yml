@@ -98,6 +98,7 @@ jobs:
         with: { python-version: '3.11' }
       - name: the core built from the branch (a branch round whose pin is not on the index yet)
         uses: ./.github/actions/core-from-branch
+        timeout-minutes: 5
         with:
           artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps, and the stock Playwright client

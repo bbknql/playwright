@@ -1733,5 +1733,16 @@
   "fix": "oss-invisible/playwright@400ed883e389488275c299b11fa0832f030da8dd",
   "pr": "oss-invisible/playwright#704",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_branch_round_runs_the_unit_suite_on_the_core_of_its_branch.py::test_every_workflow_that_calls_core_on_index_asks_for_the_core_of_its_branch_with_a_caller_of_its_own",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "fakeweb.yml and firefox-launch-matrix.yml called core-on-index.yml without from-branch while their jobs walk and smoke install the package, so on a branch whose pin is not on the index the walks of the fake web never ran and the round was red at core-on-index by construction (fakeweb runs 50509575210 and 50509655406)",
+  "fix": "oss-invisible/playwright@f58e161add552dc8d49e972d878119067a6359e4",
+  "pr": "oss-invisible/playwright#705",
+  "added": "2026-12-19"
  }
 ]
