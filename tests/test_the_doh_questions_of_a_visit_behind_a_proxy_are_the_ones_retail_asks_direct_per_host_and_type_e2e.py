@@ -15,6 +15,11 @@ modules/libpref/init/StaticPrefList.yaml:17339-17342). The lab has no Nimbus ser
 (``READ_JS``): Happy Eyeballs true on the user branch and the mode and the URI of the TRR the ones it was given, or the control is broken (``BrokenControl``) and says no finding about ours. The reference is one run for the module: both kinds of proxy are
 compared with it. It must ask, for every host, exactly one HTTPS question (``_<port>._https.<host>``), one A and one AAAA and no other (``_doh_questions_per_host.control_problems``): a reference that does not is a broken control and prints its table.
 
+WHY THE REFERENCE IS RETAIL CONNECTED DIRECTLY WITH TRR ON. The reference of these questions is the user at home: retail Firefox with its DoH provider on, on its own line. Behind a proxy the product must stay the normal user with the line he has
+at home, so what it asks the DoH of that user is what the same user asks it at home, for each host and each type, and no more (the DoH provider is part of the environment of the user, and a client that asks it more than the user's Firefox does
+is a client that the provider sees and retail is not). Retail Firefox behind a proxy is not a reference for these questions: behind an HTTP proxy it does not ask the DoH for the names of the sites, because the proxy resolves them, so there
+is nothing to compare with. Retail behind the same double (the third arm, below) serves for the outcome only: that ours loads the pages and ends the fetches where retail does.
+
 OURS. Launched as the product launches it behind the HTTP and the SOCKS5 proxy of the lab (``_start_proxy``), with ``extra_prefs`` the same pref of Happy Eyeballs (the real product receives it from the same rollout as retail) and the DoH provider of
 the test (``_doh_servers.DOH_PROVIDER_PREFS``) reached THROUGH the proxy, as the cell of the fake web reaches it: the proxy ends the CONNECTs to port 443 of the DoH host and of its bootstrap at the FakeDoh (``LabProxy.serve_hosts``, given to ``ours_tab``
 as ``routes``). The exit of ours is DISCOVERED through the proxy, never declared (the rule of the cells behind a proxy): the echoes of the lab answer the question the core asks while it launches (``_echoes``, ``_dualstack_matrix.check_exit_asked``).
@@ -25,8 +30,9 @@ WHAT IS COUNTED, AND WHEN. The questions of an arm are the ones the FakeDoh reco
 deadline): a deadline that passes is a red that says ``BLOCKED`` and reads no count. For every host and every type the count of ours must be the count of the reference. The test is written to be red on an engine whose browser
 asks HTTPS 1, A 2 and AAAA 2 for every host (the counts the cell exists for): ``test_the_doh_questions_of_a_visit_are_judged_per_host_and_type.py`` holds that case on records.
 
-THE OUTCOME AGAINST STOCK. The rule of the cells behind a proxy: a third arm, retail Firefox 159 with its default prefs behind a NEW instance of the same proxy double (``_dualstack_cells.retail_road_prefs``, no DoH: the proxy resolves the names), loads the
-pages and ends the fetches with no error where it can; where it loads, ours loads (``_doh_questions_per_host.against_stock``). It says nothing of the questions: stock has no DoH there.
+THE OUTCOME AGAINST STOCK. The rule of the cells behind a proxy: a third arm, retail Firefox 159 with its default prefs behind a NEW instance of the same proxy double (``_dualstack_cells.retail_road_prefs``, no DoH: the proxy resolves the names), is the control of
+the outcome: it must load EVERY part of the visit (the page loaded and the fetch ended with no error, ``_doh_questions_per_host.stock_problems``), and a stock that did not is a broken control (``BrokenControl``, no finding about ours, with the part and the
+reason), never a part that ours is excused from. Then ours loads every part too (``_doh_questions_per_host.against_stock``). It says nothing of the questions: stock has no DoH there.
 """
 from __future__ import annotations
 
@@ -220,7 +226,8 @@ def test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_di
     """Behind the ``kind`` proxy of the lab, for each host of a visit of four new sites and each type (HTTPS, A, AAAA), ours asks the DoH of the lab as many questions as retail Firefox 159 connected directly, and where retail loads
     behind the same proxy with its default prefs, ours loads and ends its fetches (the question of its exit went through the proxy and an echo answered it).
 
-    The control first (``BrokenControl`` otherwise): retail read its prefs back as given, loaded every page, ended every fetch without error, and asked exactly one HTTPS question, one A and one AAAA for every host."""
+    The control first (``BrokenControl`` otherwise): retail read its prefs back as given, loaded every page, ended every fetch without error, and asked exactly one HTTPS question, one A and one AAAA for every host; and stock behind the
+    same proxy loaded every page and ended every fetch."""
     tops, thirds = names
     hosts = hosts_of(tops, thirds)
     if reference["broken"]:
@@ -230,6 +237,9 @@ def test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_di
         raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159 connected directly: %s\n%s" % ("; ".join(broken), judge.table(reference, hosts)))
     ours = _ours_arm(lab, kind, trust_model, tmp_path, tops, thirds)
     stock = _stock_arm(lab, kind, tops, thirds)
+    broken_stock = judge.stock_problems(stock, SEGMENTS)
+    if broken_stock:
+        raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159 with its default prefs behind the %s proxy did not load every part of the visit: %s" % (kind, "; ".join(broken_stock)))
     red = judge.ours_problems(ours, reference, hosts)
     red += ["%s (against retail with its default prefs behind the same proxy)" % line for line in judge.against_stock(ours["parts"], stock)]
     if ours["exit"]:

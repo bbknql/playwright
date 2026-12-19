@@ -4,14 +4,20 @@ The e2e counts the DoH questions of a visit of new names, for each host (the pag
 proxy. Ours must ask as many as retail, which asks one of each for every host. The defect the cell exists for is ours asking the HTTPS record once and the A and the AAAA twice for every host (1, 2, 2): it is red for every host
 (``test_the_defect_of_one_https_and_two_a_and_two_aaaa_is_red_for_every_host``). A judge that looks at less than the host and the type passes it, and each of those is written here and shown to pass the defect while the judge of the e2e is red:
 the totals (``test_a_judge_of_the_totals_passes_a_browser_that_asks_a_where_retail_asks_https``), the set of types, the hosts ours asked about, and a type summed over all the hosts.
+
+A question on ``_<port>._https.<host>`` of a host of the visit is about that host whatever its port (``test_an_https_question_on_the_name_of_another_port_is_about_the_host_and_compared``), the run of stock behind the same
+double must have loaded every part or the control is broken (``stock_problems``), and the read of the questions of an arm that the FakeDoh never finished serving is the red ``BLOCKED`` and counts nothing
+(``test_a_fakedoh_that_still_serves_a_connection_at_the_guard_is_blocked_and_no_count_is_read``).
 """
 from __future__ import annotations
 
+import types
 from typing import Any, Dict, List, Mapping, Sequence
 
 import pytest
 
 import _doh_questions_per_host as judge
+import test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e as e2e
 
 pytestmark = pytest.mark.unit
 
@@ -129,12 +135,36 @@ def test_an_https_question_on_the_plain_name_is_not_the_https_question_of_the_or
 
 
 def test_the_questions_about_other_names_are_printed_and_never_judged():
-    extra = [("connectivity.example", judge.QTYPE_HTTPS), ("connectivity.example", judge.QTYPE_A), ("_80._https.%s" % TOPS[0], judge.QTYPE_HTTPS), ("doh.gateway.test", judge.QTYPE_A)] * 2
+    extra = [("connectivity.example", judge.QTYPE_HTTPS), ("connectivity.example", judge.QTYPE_A), ("_80._https.not-a-host-of-the-visit.test", judge.QTYPE_HTTPS), ("doh.gateway.test", judge.QTYPE_A)] * 2
     ours = arm(everywhere() + extra)
     assert judge.ours_problems(ours, RETAIL, HOSTS) == []
     assert judge.control_problems(ours, HOSTS) == []
-    assert ours["other"] == {"connectivity.example HTTPS": 2, "connectivity.example A": 2, "_80._https.%s HTTPS" % TOPS[0]: 2, "doh.gateway.test A": 2}
+    assert ours["other"] == {"connectivity.example HTTPS": 2, "connectivity.example A": 2, "_80._https.not-a-host-of-the-visit.test HTTPS": 2, "doh.gateway.test A": 2}
     assert "connectivity.example A x2" in judge.table(ours, HOSTS) and "other names (not judged)" in judge.table(RETAIL, HOSTS)
+
+
+@pytest.mark.parametrize("qtype,label", [(judge.QTYPE_HTTPS, "HTTPS of port 80"), (judge.QTYPE_A, "A on the HTTPS name of port 80"), (judge.QTYPE_AAAA, "AAAA on the HTTPS name of port 80")])
+def test_an_https_question_on_the_name_of_another_port_is_about_the_host_and_compared(qtype, label):
+    """``_80._https.<host>`` ends with a host of the visit: it is that host's question, never ``other``. Ours asks it and retail does not: red, with the label that names the port."""
+    extra = [("_80._https.%s" % TOPS[0], qtype)]
+    ours = arm(everywhere() + extra)
+    assert ours["other"] == {} and ours["per_host"][TOPS[0]][label] == 1, ours
+    assert judge.ours_problems(ours, RETAIL, HOSTS) == ["%s %s, %s: ours 1, retail 0" % (judge.TOP, TOPS[0], label)]
+
+
+def test_the_question_on_the_name_of_another_port_that_retail_asks_too_is_green_and_a_missing_one_is_red():
+    both = [("_80._https.%s" % TOPS[0], judge.QTYPE_HTTPS)]
+    reference = arm(everywhere() + both)
+    assert judge.control_problems(reference, HOSTS) != [], "a reference that asks it is not the one question of each type: a broken control"
+    assert judge.ours_problems(arm(everywhere() + both), reference, HOSTS) == []
+    red = judge.ours_problems(RETAIL, reference, HOSTS)
+    assert red == ["%s %s, HTTPS of port 80: ours 0, retail 1" % (judge.TOP, TOPS[0])], red
+
+
+def test_the_https_question_on_the_name_of_another_port_instead_of_the_one_of_the_origin_is_red_twice():
+    ours = arm(everywhere(hosts=[h for h in ALL if h != TOPS[3]]) + [("_443._https.%s" % TOPS[3], judge.QTYPE_HTTPS), (TOPS[3], judge.QTYPE_A), (TOPS[3], judge.QTYPE_AAAA)])
+    red = judge.ours_problems(ours, RETAIL, HOSTS)
+    assert sorted(red) == sorted(["%s %s, HTTPS: ours 0, retail 1" % (judge.TOP, TOPS[3]), "%s %s, HTTPS of port 443: ours 1, retail 0" % (judge.TOP, TOPS[3])]), red
 
 
 def test_the_questions_are_counted_by_role():
@@ -209,3 +239,49 @@ def test_ours_that_loads_as_stock_does_is_green():
 
 def test_a_visit_of_another_length_is_a_problem():
     assert judge.against_stock(GOOD[:3], GOOD) == ["ours visited 3 part(s) and stock 4"]
+
+
+# ------------------------------------------------------------------------------------------------------- the control of the outcome: stock behind the same double
+def test_a_stock_that_loaded_every_part_is_a_control():
+    assert judge.stock_problems(GOOD, 4) == []
+
+
+def test_a_stock_that_did_not_load_a_part_or_ended_a_fetch_with_an_error_is_a_broken_control_that_names_the_part():
+    stock = [part(), part(loaded=False, why="TimeoutError: 45000"), part(error="TypeError: NetworkError"), part()]
+    assert judge.stock_problems(stock, 4) == ["part 2: the page did not load: TimeoutError: 45000", "part 3: the fetch failed: TypeError: NetworkError"]
+
+
+def test_a_stock_that_visited_another_number_of_parts_is_a_broken_control():
+    assert judge.stock_problems(GOOD[:3], 4) == ["stock visited 3 part(s) and 4 are needed"]
+    assert judge.stock_problems([], 4) == ["stock visited 0 part(s) and 4 are needed"]
+
+
+# ------------------------------------------------------------------------------------------------------- the read of the questions of an arm
+class FakeDoh:
+    """The part of the FakeDoh of the lab that ``_questions_after`` reads: ``wait_closed`` (an event with a guard) and ``queries_after``."""
+
+    def __init__(self, closed: bool, queries: Sequence[Any] = ()) -> None:
+        self.closed, self.queries, self.waited, self.read = closed, list(queries), [], []
+
+    def wait_closed(self, guard: float) -> bool:
+        self.waited.append(guard)
+        return self.closed
+
+    def queries_after(self, start: int) -> List[Any]:
+        self.read.append(start)
+        return self.queries[start:]
+
+
+def test_a_fakedoh_that_still_serves_a_connection_at_the_guard_is_blocked_and_no_count_is_read():
+    doh = FakeDoh(closed=False, queries=[types.SimpleNamespace(name="a.test", qtype=1)])
+    with pytest.raises(pytest.fail.Exception) as red:
+        e2e._questions_after(types.SimpleNamespace(doh=doh), 0, "ours (behind the http proxy)")
+    text = str(red.value)
+    assert text.startswith("BLOCKED, no count read") and "ours (behind the http proxy)" in text and str(e2e.CLOSE_GUARD_S) in text and "Where:" in text and "How to fix:" in text, text
+    assert doh.waited == [e2e.CLOSE_GUARD_S] and doh.read == [], "the guard was waited for and no question was read"
+
+
+def test_a_fakedoh_that_ended_its_connections_gives_the_questions_from_the_start_index():
+    doh = FakeDoh(closed=True, queries=[types.SimpleNamespace(name="old.test", qtype=1), types.SimpleNamespace(name="a.test", qtype=28)])
+    assert e2e._questions_after(types.SimpleNamespace(doh=doh), 1, "retail") == [("a.test", 28)]
+    assert doh.read == [1]
