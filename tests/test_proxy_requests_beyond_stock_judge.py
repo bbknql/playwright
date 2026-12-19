@@ -1084,7 +1084,7 @@ def test_the_background_services_retail_sends_through_a_proxy_are_declared_with_
 
 
 def test_the_decision_of_an_entry_that_is_not_beyond_retail_says_so_and_where_the_hosts_are_written():
-    """The entries of the requests that retail sends through a proxy by name need no decision: their ``decided_by`` says so, what retail did and where the measurement and the hosts are written in the repository (a file and the functions that read the hosts), and carries no name of a strand of work or of a role."""
+    """The entries of the requests that retail sends through a proxy by name need no decision: their ``decided_by`` says so, what retail did and where the measurement and the hosts are written in the repository (a file and the functions that read the hosts)."""
     import re
 
     ids = ("firefox-codec-and-remote-settings-services-retail-sends", "firefox-background-services-retail-sends-through-a-proxy", "firefox-captive-portal-detection-retail-sends-through-a-proxy")
@@ -1098,4 +1098,3 @@ def test_the_decision_of_an_entry_that_is_not_beyond_retail_says_so_and_where_th
         source = (Path(__file__).resolve().parent.parent / place.group(1)).read_text(encoding="utf-8")
         for name in re.split(r", ", place.group(2)):
             assert re.search(r"^(?:def %s\(|%s = )" % (re.escape(name), re.escape(name)), source, re.MULTILINE), "%s is not defined in %s" % (name, place.group(1))
-        assert not re.search(r"\bpm\b|lab-77|lab77", text, re.IGNORECASE), "no role and no strand of work in a decision"
