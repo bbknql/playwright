@@ -47,6 +47,7 @@ TOKENS = {
     "$ECHO_LITERALS_V4": ["192.0.2.1", "192.0.2.2"], "$ECHO_LITERALS_V6": ["2001:db8::1", "2001:db8::2"],
     "$CORE_STUN4": ["192.0.2.11", "192.0.2.12"], "$CORE_STUN6": ["2001:db8::11"], "$CORE_STUN_PORTS": [3478], "$COUNTER_HOST": "counter.test",
     "$FIREFOX_CODEC_AND_SETTINGS_HOSTS": ["codec-a.test", "settings-b.test"],
+    "$FIREFOX_MEASURED_BACKGROUND_HOSTS": ["measured-a.test", "measured-b.test"], "$FIREFOX_PORTAL_DETECTION_HOST": "portal.test",
 }
 #: A port the lab picks for its STUN in a run: any number matches ``$STUN_PORT``.
 LAB_PORT = 41234
@@ -690,15 +691,15 @@ def test_lab_tokens_reads_the_echoes_and_the_stun_servers_of_the_core_by_their_q
     assert tokens["$ECHO_NAMES_V4"] == ["echo4-a.test", "echo4-b.test"] and tokens["$ECHO_NAMES_V6"] == ["echo6-a.test"]
     assert tokens["$ECHO_LITERALS_V4"] == ["192.0.2.1"] and tokens["$ECHO_LITERALS_V6"] == ["2001:db8::1"]
     assert tokens["$CORE_STUN4"] == ["192.0.2.11"] and tokens["$CORE_STUN6"] == ["2001:db8::11"] and tokens["$CORE_STUN_PORTS"] == [3478, 3479]
-    assert set(tokens) == set(judge.TOKEN_NAMES) - {"$COUNTER_HOST", "$FIREFOX_CODEC_AND_SETTINGS_HOSTS"}, "without the binary the counter's host and the codec and remote settings hosts of Mozilla are not tokens"
+    assert set(tokens) == set(judge.TOKEN_NAMES) - BINARY_TOKENS, "without the binary the counter's host and the hosts of the background services of Mozilla are not tokens"
 
 
 #: The tokens that need the binary under test (``lab_tokens(firefox_binary)``): the installed core does not resolve them.
-BINARY_TOKENS = {"$COUNTER_HOST", "$FIREFOX_CODEC_AND_SETTINGS_HOSTS"}
+BINARY_TOKENS = {"$COUNTER_HOST", "$FIREFOX_CODEC_AND_SETTINGS_HOSTS", "$FIREFOX_MEASURED_BACKGROUND_HOSTS", "$FIREFOX_PORTAL_DETECTION_HOST"}
 
 
 def test_the_tokens_the_installed_core_resolves_are_not_empty_for_any_token_the_real_file_uses():
-    """``lab_tokens()`` with no binary reads the INSTALLED core; ``$COUNTER_HOST`` and ``$FIREFOX_CODEC_AND_SETTINGS_HOSTS`` need the binary (not read here) and ``$STUN_PORT`` is a port the lab picks. A core that gives nothing for a token the file uses is a red: the entry would cover nothing. An
+    """``lab_tokens()`` with no binary reads the INSTALLED core; ``$COUNTER_HOST`` and the tokens of the hosts of the background services of Mozilla need the binary (not read here) and ``$STUN_PORT`` is a port the lab picks. A core that gives nothing for a token the file uses is a red: the entry would cover nothing. An
     absent module is a red too, never a skip."""
     tokens = judge.lab_tokens()
     used = _tokens_of_the_file() - BINARY_TOKENS - set(judge.LAB_PICKED_PORTS)
@@ -715,7 +716,9 @@ def test_lab_tokens_reads_the_host_of_the_launch_counter_from_the_binary_under_t
     import _launch_counter_address as counter
 
     monkeypatch.setattr(counter, "counter_address", lambda binary: "https://counter.test/a/release/asset.txt")
-    monkeypatch.setattr(background, "codec_and_settings_hosts", lambda binary: ["settings.test"])      # the other token that needs the binary: not read here
+    monkeypatch.setattr(background, "codec_and_settings_hosts", lambda binary: ["settings.test"])      # the other tokens that need the binary: not read here
+    monkeypatch.setattr(background, "measured_background_hosts", lambda binary: ["location.test"])
+    monkeypatch.setattr(background, "portal_detection_hosts", lambda binary: ["portal.test"])
     assert judge.lab_tokens("a-binary", core=FakeCore)["$COUNTER_HOST"] == "counter.test"
 
 
@@ -725,11 +728,27 @@ def test_lab_tokens_reads_the_codec_and_settings_hosts_of_mozilla_from_the_binar
 
     asked = []
     monkeypatch.setattr(counter, "counter_address", lambda binary: "https://counter.test/a/release/asset.txt")
-    monkeypatch.setattr(background, "codec_and_settings_hosts", lambda binary: asked.append(binary) or ["settings.test", "codec.test"])
+    monkeypatch.setattr(background, "codec_and_settings_hosts", lambda binary: asked.append(("codec", binary)) or ["settings.test", "codec.test"])
+    monkeypatch.setattr(background, "measured_background_hosts", lambda binary: asked.append(("measured", binary)) or ["location.test", "ads.test"])
+    monkeypatch.setattr(background, "portal_detection_hosts", lambda binary: asked.append(("portal", binary)) or ["portal.test"])
     tokens = judge.lab_tokens("a-binary", core=FakeCore)
-    assert tokens["$FIREFOX_CODEC_AND_SETTINGS_HOSTS"] == ["settings.test", "codec.test"] and asked == ["a-binary"]
+    assert tokens["$FIREFOX_CODEC_AND_SETTINGS_HOSTS"] == ["settings.test", "codec.test"] and tokens["$FIREFOX_MEASURED_BACKGROUND_HOSTS"] == ["location.test", "ads.test"]
+    assert tokens["$FIREFOX_PORTAL_DETECTION_HOST"] == "portal.test", "the host of the portal is one text, as the host of the counter is"
+    assert asked == [("codec", "a-binary"), ("measured", "a-binary"), ("portal", "a-binary")]
     assert "$FIREFOX_BACKGROUND_HOSTS" not in judge.TOKEN_NAMES and "$FIREFOX_OTHER_BACKGROUND_HOSTS" not in judge.TOKEN_NAMES, "only the hosts a capture of retail shows are a token"
-    assert "$FIREFOX_CODEC_AND_SETTINGS_HOSTS" in judge.TOKEN_NAMES
+    assert {"$FIREFOX_CODEC_AND_SETTINGS_HOSTS", "$FIREFOX_MEASURED_BACKGROUND_HOSTS", "$FIREFOX_PORTAL_DETECTION_HOST"} <= set(judge.TOKEN_NAMES)
+
+
+def test_lab_tokens_refuses_a_portal_pref_that_gives_more_than_one_host(families_of_the_fake_core, monkeypatch):
+    import _firefox_background_hosts as background
+    import _launch_counter_address as counter
+
+    monkeypatch.setattr(counter, "counter_address", lambda binary: "https://counter.test/a")
+    monkeypatch.setattr(background, "codec_and_settings_hosts", lambda binary: ["codec.test"])
+    monkeypatch.setattr(background, "measured_background_hosts", lambda binary: ["location.test"])
+    monkeypatch.setattr(background, "portal_detection_hosts", lambda binary: ["portal-a.test", "portal-b.test"])
+    with pytest.raises(ValueError, match="not one"):
+        judge.lab_tokens("a-binary", core=FakeCore)
 
 
 def test_lab_tokens_refuses_an_echo_host_the_lab_has_no_family_for():
@@ -758,6 +777,9 @@ DECLARED_REQUESTS = [
     ("$DOH_BOOTSTRAP", "CONNECT", "name", 443, {}),
     ("$COUNTER_HOST", "CONNECT", "name", 443, {"form": "connect"}),
     ("$FIREFOX_CODEC_AND_SETTINGS_HOSTS", "CONNECT", "name", 443, {"form": "connect"}),
+    ("$FIREFOX_MEASURED_BACKGROUND_HOSTS", "CONNECT", "name", 443, {"form": "connect"}),
+    ("$FIREFOX_PORTAL_DETECTION_HOST", "GET", "name", 80, {"form": "absolute"}),
+    ("$FIREFOX_PORTAL_DETECTION_HOST", "CONNECT", "name", 80, {}),
 ]
 #: The requests of the file that are the exit probes of the core (limited to one at birth).
 PROBES = DECLARED_REQUESTS[:8]
@@ -1025,3 +1047,32 @@ def test_the_line_of_the_fake_web_cell_that_the_judge_cites_is_the_line_of_its_c
     lines = Path(fake_web.__file__).read_text(encoding="utf-8").splitlines()
     calls = [number for number, line in enumerate(lines, 1) if "beyond.check_requests_declared(" in line]
     assert calls == [int(cited[0])], "the judge cites line %s, the call is at %s" % (cited, calls)
+
+
+def test_the_background_services_retail_sends_through_a_proxy_are_declared_with_their_ports_and_forms_and_the_portal_never_as_an_http_connect():
+    by_id = {e["id"]: e for e in judge.load_declared()}
+    cells = {"fakeweb-p2-socks5-names-only", "fakeweb-p2-http-names-only", "fakeweb-p4-socks5-names-only", "fakeweb-p4-http-names-only"}
+    decided = ("project decision of 2026-12-19: Mozilla's background services that retail sends through a proxy by name and the control turns off are declared as a class, "
+               "not as requests beyond retail")
+    measured, portal = by_id["firefox-background-services-retail-sends-through-a-proxy"], by_id["firefox-captive-portal-detection-retail-sends-through-a-proxy"]
+    assert measured["what"] == {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$FIREFOX_MEASURED_BACKGROUND_HOSTS"], "ports": [443]}
+    assert portal["what"] == {"command": ["CONNECT", "GET"], "form": [None, "absolute"], "target_kind": ["name"], "targets": ["$FIREFOX_PORTAL_DETECTION_HOST"], "ports": [80]}
+    for declared in (measured, portal):
+        assert declared["source"].startswith("firefox ") and "_firefox_background_hosts" in declared["source"]
+        assert declared["decided_by"] == decided and set(declared["cells"]) == cells and cells <= _fake_web_cells()
+        assert "Measured on retail Firefox 159.0.1 behind an HTTP proxy" in declared["why"] and "study capture of 2026-12-19" in declared["why"]
+        assert not [c for c in ("C:\\", "C:/", "D:\\", "/home/") if c in " ".join(str(v) for v in declared.values())], "no path of a PC in a declaration"
+    for pref in ("browser.region.network.url", "dom.push.serverURL", "toolkit.telemetry.server", "app.normandy.api_url", "extensions.getAddons.get.url"):
+        assert pref in measured["source"], pref
+    assert "captivedetect.canonicalURL" in portal["source"]
+    assert "not declared" in portal["why"].lower() and "the cell stays red" in portal["why"] and "absolute form" in portal["why"]
+    for host in judge._as_list(TOKENS["$FIREFOX_MEASURED_BACKGROUND_HOSTS"]):
+        assert check_file([record("CONNECT", "name", host, 443, form="connect")]) is None, host
+        assert check_file([record("CONNECT", "name", host, 80, form="connect")]) is not None, "the measured services are declared on the port 443 only"
+    host = TOKENS["$FIREFOX_PORTAL_DETECTION_HOST"]
+    assert check_file([record("GET", "name", host, 80, form="absolute")]) is None, "behind an HTTP proxy retail sends a GET in absolute form to the port 80"
+    assert check_file([record("CONNECT", "name", host, 80)]) is None, "behind a SOCKS proxy the command that carries it is a CONNECT, which has no form"
+    assert check_file([record("CONNECT", "name", host, 80, form="connect")]) is not None, "a CONNECT of the HTTP protocol to the port 80 is not declared: retail does not send it and the cell stays red"
+    assert check_file([record("CONNECT", "name", host, 443, form="connect")]) is not None and check_file([record("GET", "name", host, 8080, form="absolute")]) is not None
+    assert check_file([record("GET", "name", "portal-other.test", 80, form="absolute")]) is not None
+    assert "connect" not in judge._as_list(portal["what"].get("form")), "the form connect is not in the entry of the portal"

@@ -12,6 +12,11 @@ that goes old with the next version):
 The host of every http or https address found there is a host of the set, in lower case; an address with a placeholder in its host (``%LOCALE%``) or an IP literal is not a name and is left out. A place that is not in the binary, or that gives no
 address (the prefs named ``media.gmp-manager.*`` included), is an error that says which: the build changed and this reader must be updated, never a smaller set in silence. The jars are read with the core's reader
 (``invisible_core.jar.open_jar``), because ``zipfile`` refuses the optimized omni.ja of a PGO build, as ``_launch_counter_address`` does.
+
+Two more readers give the hosts of the other background services that a capture of retail Firefox 159.0.1 (a long session with the default prefs of the browser, behind a proxy; study capture of 2026-12-19) shows retail sends through the
+proxy by name: ``measured_background_hosts`` (the hosts of the values of the prefs named in ``MEASURED_PREFS``: the location, the ads, the push, the telemetry, the OHTTP gateway, normandy, safe browsing and the add-ons services) and
+``portal_detection_hosts`` (the host of ``captivedetect.canonicalURL``). The prefs are named, each with its service in a comment, and the host is read from the value in the binary under test, ``http``, ``https``, ``ws`` and ``wss`` addresses
+alike; a pref that is not in the binary, or whose value gives no host, is an error that names it.
 """
 from __future__ import annotations
 
@@ -109,3 +114,48 @@ def codec_and_settings_hosts(firefox_binary: object) -> List[str]:
     named = _hosts_of(value for name, value in build.greprefs + build.browser_prefs if name.startswith(GMP_MANAGER_PREFIX))
     hosts = _need("the string prefs named %s* of %s and of %s*.js" % (GMP_MANAGER_PREFIX, GREPREFS, BROWSER_PREFS), named)
     return sorted(hosts | _gmp_and_settings(build))
+
+
+#: The prefs whose value is the address of a background service that a capture of retail Firefox 159.0.1 shows retail sends through the proxy by name (a long session with the default prefs of the browser, behind an HTTP proxy; study capture of
+#: 2026-12-19; ``relay:N`` is the line of the capture's relay log where the service first appears). Each name is a pref of ``greprefs.js`` or of ``browser/defaults/preferences/*.js``; the host is read from its value in the binary under test.
+MEASURED_PREFS = (
+    "browser.region.network.url",                                              # the location service, relay:1
+    "browser.newtabpage.activity-stream.unifiedAds.endpoint",                  # the ads of the new tab page, relay:6
+    "dom.push.serverURL",                                                      # the push service, relay:8 (the value is a wss:// address)
+    "toolkit.telemetry.server",                                                # the telemetry, relay:21
+    "browser.newtabpage.activity-stream.discoverystream.ohttp.configURL",      # the OHTTP gateway of the new tab page, relay:22
+    "app.normandy.api_url",                                                    # normandy, relay:78
+    "browser.safebrowsing.provider.google5.updateURL",                         # safe browsing v5 (hashLists:batchGet), relay:311
+    "extensions.getAddons.get.url",                                            # the add-ons service (services.addons), relay:320: the capture gives the host only
+)
+#: The pref whose value is the address of the captive portal detection: retail sends it as a GET over HTTP on port 80 (relay:5; 286 GETs in the capture).
+PORTAL_DETECTION_PREF = "captivedetect.canonicalURL"
+#: The schemes of the addresses of these prefs: the push service is a WebSocket address.
+_SCHEMES = ("http", "https", "ws", "wss")
+
+
+def _hosts_of_prefs(firefox_binary: object, names: Iterable[str]) -> List[str]:
+    """The sorted hosts of the values of the prefs ``names`` in the binary under test (``greprefs.js`` and ``browser/defaults/preferences/*.js``), http, https, ws and wss addresses. A pref that is not in the binary, or whose value gives no host, is an error that names it."""
+    build = _Build(firefox_binary)
+    values = {}
+    for name, value in build.greprefs + build.browser_prefs:
+        values.setdefault(name, []).append(value)
+    hosts: Set[str] = set()
+    for name in names:
+        if name not in values:
+            raise AssertionError("%s of %s and %s*.js of %s have no pref %s: the build changed, update tests/_firefox_background_hosts.py" % (GREPREFS, build.omni, BROWSER_PREFS, build.browser_omni, name))
+        found = _hosts_of(value for value in values[name] if urlsplit(value).scheme.lower() in _SCHEMES)
+        if not found:
+            raise AssertionError("the pref %s of the binary under test gives no host (its values: %s): the build changed, update tests/_firefox_background_hosts.py" % (name, values[name]))
+        hosts |= found
+    return sorted(hosts)
+
+
+def measured_background_hosts(firefox_binary: object) -> List[str]:
+    """The hosts of the background services that retail sends through a proxy by name, as the capture of 2026-12-19 shows: the hosts of the values of ``MEASURED_PREFS``, read from the binary under test."""
+    return _hosts_of_prefs(firefox_binary, MEASURED_PREFS)
+
+
+def portal_detection_hosts(firefox_binary: object) -> List[str]:
+    """The host of the captive portal detection of the binary under test: the host of the value of ``captivedetect.canonicalURL``."""
+    return _hosts_of_prefs(firefox_binary, (PORTAL_DETECTION_PREF,))

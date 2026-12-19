@@ -134,3 +134,68 @@ def test_a_place_that_gives_no_address_is_an_error_that_names_it_and_not_a_small
 def test_a_build_without_its_jars_is_an_error_that_names_the_jar(tmp_path):
     with pytest.raises(AssertionError, match="omni.ja"):
         background.codec_and_settings_hosts(str(tmp_path / "firefox.exe"))
+
+
+#: The eight prefs of the capture of 2026-12-19 and the host each gets in a fake build (the push service is a wss:// address, the add-ons address carries placeholders).
+MEASURED = {
+    "browser.region.network.url": ("https://location.fake.example/v1/country?key=%MOZILLA_API_KEY%", "location.fake.example"),
+    "browser.newtabpage.activity-stream.unifiedAds.endpoint": ("https://ads.fake.example/", "ads.fake.example"),
+    "dom.push.serverURL": ("wss://push.fake.example/", "push.fake.example"),
+    "toolkit.telemetry.server": ("https://telemetry.fake.example", "telemetry.fake.example"),
+    "browser.newtabpage.activity-stream.discoverystream.ohttp.configURL": ("https://ohttp.fake.example/ohttp-configs", "ohttp.fake.example"),
+    "app.normandy.api_url": ("https://normandy.fake.example/api/v1", "normandy.fake.example"),
+    "browser.safebrowsing.provider.google5.updateURL": ("https://safebrowsing.fake.example/v5/hashLists:batchGet?key=%GOOGLE_SAFEBROWSING_API_KEY%", "safebrowsing.fake.example"),
+    "extensions.getAddons.get.url": ("https://addons.fake.example/api/v4/addons/search/?guid=%IDS%&lang=%LOCALE%", "addons.fake.example"),
+}
+PORTAL = 'pref("captivedetect.canonicalURL", "http://portal.fake.example/generate_204");\n'
+
+
+def _prefs(names, skip=()) -> str:
+    return "".join('pref("%s", "%s");\n' % (name, MEASURED[name][0]) for name in names if name not in skip)
+
+
+def _measured_build(tmp_path: Path, skip=(), browser_extra: str = PORTAL, greprefs_extra: str = "") -> str:
+    """A build whose greprefs.js carries the first four measured prefs and whose browser prefs carry the other four and the portal pref (the prefs of the capture live in both places)."""
+    names = list(MEASURED)
+    toolkit = _toolkit(**{"greprefs.js": GREPREFS + _prefs(names[:4], skip) + greprefs_extra})
+    return _build(tmp_path, toolkit=toolkit, browser={"defaults/preferences/firefox.js": BROWSER_PREFS + _prefs(names[4:], skip) + browser_extra})
+
+
+def test_the_measured_prefs_are_the_eight_of_the_capture():
+    assert set(background.MEASURED_PREFS) == set(MEASURED) and len(background.MEASURED_PREFS) == 8
+    assert background.PORTAL_DETECTION_PREF == "captivedetect.canonicalURL"
+
+
+def test_the_measured_hosts_are_the_hosts_of_the_values_of_the_eight_prefs_wss_included(tmp_path):
+    hosts = background.measured_background_hosts(_measured_build(tmp_path))
+    assert hosts == sorted(host for _value, host in MEASURED.values())
+    assert "push.fake.example" in hosts, "the value of the push pref is a wss:// address and the host is read"
+    assert not [h for h in hosts if "%" in h or "gmp-manager" in h or "greprefs" in h], "only the named prefs are read"
+
+
+@pytest.mark.parametrize("name", list(MEASURED))
+def test_a_measured_pref_that_is_not_in_the_binary_is_an_error_that_names_it(tmp_path, name):
+    with pytest.raises(AssertionError) as raised:
+        background.measured_background_hosts(_measured_build(tmp_path, skip=(name,)))
+    assert name in str(raised.value) and "_firefox_background_hosts.py" in str(raised.value)
+
+
+def test_a_measured_pref_whose_value_gives_no_host_is_an_error_that_names_it(tmp_path):
+    for value in ("not an address", "chrome://global/content/a.html", "ftp://ftp.fake.example/x", "http://192.0.2.9/x", "https://%LOCALE%.fake.example/"):
+        build = _measured_build(tmp_path, skip=("dom.push.serverURL",), greprefs_extra='pref("dom.push.serverURL", "%s");\n' % value)
+        with pytest.raises(AssertionError, match="dom.push.serverURL") as raised:
+            background.measured_background_hosts(build)
+        assert "gives no host" in str(raised.value), value
+
+
+def test_the_portal_detection_host_is_the_host_of_the_value_of_the_pref(tmp_path):
+    assert background.portal_detection_hosts(_measured_build(tmp_path)) == ["portal.fake.example"]
+    assert "portal.fake.example" not in background.measured_background_hosts(_measured_build(tmp_path)), "the portal is not one of the measured prefs"
+
+
+def test_a_portal_pref_that_is_not_in_the_binary_or_gives_no_host_is_an_error_that_names_it(tmp_path):
+    with pytest.raises(AssertionError, match=r"captivedetect\.canonicalURL"):
+        background.portal_detection_hosts(_measured_build(tmp_path, browser_extra=""))
+    with pytest.raises(AssertionError, match=r"captivedetect\.canonicalURL") as raised:
+        background.portal_detection_hosts(_measured_build(tmp_path, browser_extra='pref("captivedetect.canonicalURL", "");\n'))
+    assert "gives no host" in str(raised.value)

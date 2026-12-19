@@ -122,6 +122,22 @@
       "why": "The retail Firefox sends the services of the codecs and of the remote settings through the proxy of the user, by name; the Firefox of Playwright, the control of the fake web, turns them off with its own prefs. They are in addition to the control, not to the retail. Measured on retail Firefox 159 behind a SOCKS5 proxy (study capture of 2026-12-19): the remote settings in every run, the codec chain (aus5, update.googleapis, openh264, gvt1, www.google.com/dl) in long sessions.",
       "decided_by": "project decision of 2026-12-19: Mozilla's codec chain and remote settings, which retail sends through a proxy by name and the control turns off, are declared as a class, not as requests beyond retail",
       "cells": ["fakeweb-p2-socks5-names-only", "fakeweb-p2-http-names-only", "fakeweb-p4-socks5-names-only", "fakeweb-p4-http-names-only"]
+    },
+    {
+      "id": "firefox-background-services-retail-sends-through-a-proxy",
+      "what": {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$FIREFOX_MEASURED_BACKGROUND_HOSTS"], "ports": [443]},
+      "source": "firefox Mozilla's tree at the tag of the series: the prefs browser.region.network.url, browser.newtabpage.activity-stream.unifiedAds.endpoint, dom.push.serverURL, toolkit.telemetry.server, browser.newtabpage.activity-stream.discoverystream.ohttp.configURL, app.normandy.api_url, browser.safebrowsing.provider.google5.updateURL and extensions.getAddons.get.url (modules/libpref/init/all.js, browser/app/profile/firefox.js), the hosts of their values read from the binary under test by lab_tokens (tests/_firefox_background_hosts.py)",
+      "why": "Measured on retail Firefox 159.0.1 behind an HTTP proxy, in a long session with the default prefs of the browser (study capture of 2026-12-19): the retail sends, through the proxy and by name, the location, ads, push, telemetry, OHTTP gateway, normandy, safe browsing and add-ons services. The Firefox of Playwright, the control of the fake web, turns them off with its own prefs. They are in addition to the control, not to the retail.",
+      "decided_by": "project decision of 2026-12-19: Mozilla's background services that retail sends through a proxy by name and the control turns off are declared as a class, not as requests beyond retail",
+      "cells": ["fakeweb-p2-socks5-names-only", "fakeweb-p2-http-names-only", "fakeweb-p4-socks5-names-only", "fakeweb-p4-http-names-only"]
+    },
+    {
+      "id": "firefox-captive-portal-detection-retail-sends-through-a-proxy",
+      "what": {"command": ["CONNECT", "GET"], "form": [null, "absolute"], "target_kind": ["name"], "targets": ["$FIREFOX_PORTAL_DETECTION_HOST"], "ports": [80]},
+      "source": "firefox Mozilla's tree at the tag of the series: the pref captivedetect.canonicalURL (modules/libpref/init/all.js), the host of its value read from the binary under test by lab_tokens (tests/_firefox_background_hosts.py)",
+      "why": "Measured on retail Firefox 159.0.1 behind an HTTP proxy (study capture of 2026-12-19): the retail sends a GET in absolute form to port 80 of the host of the captive portal detection (286 in the capture); behind a SOCKS proxy the only command that carries it is a CONNECT, which has no form. A CONNECT in the form of the HTTP protocol to port 80 is NOT declared: retail does not send it, and if ours does the cell stays red. The Firefox of Playwright, the control, turns the detection off with its own prefs. It is in addition to the control, not to the retail.",
+      "decided_by": "project decision of 2026-12-19: Mozilla's background services that retail sends through a proxy by name and the control turns off are declared as a class, not as requests beyond retail",
+      "cells": ["fakeweb-p2-socks5-names-only", "fakeweb-p2-http-names-only", "fakeweb-p4-socks5-names-only", "fakeweb-p4-http-names-only"]
     }
   ]
 }
