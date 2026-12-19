@@ -47,6 +47,7 @@ import _retail_reference as retail
 from _proxy_lab import RETAIL_PREFS
 from _session_end import EndingPlaywright
 from _stock_twin import BrokenControl
+from invisible_playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 pytestmark = pytest.mark.e2e
 
@@ -60,8 +61,12 @@ USER, PASSWORD = "a-user-of-the-proxy", "a-password-of-the-proxy"
 FILES = ["/", "/app.js", "/pixel.png", "/style.css"]
 #: What the page says of itself, read the same way in both browsers: the status of its response, its text, and whether its script ran.
 READ = "({status: performance.getEntriesByType('navigation')[0].responseStatus, text: document.body.innerText, script: document.documentElement.getAttribute('data-ran') === '1'})"
-#: The guard of a navigation of ours, in milliseconds: a navigation that does not end is a red that says so, never a measure.
+#: The guard of a navigation of ours, in milliseconds: an anti-block guard and nothing else. A navigation that does not end within it is the declared red ``NavigationBlocked``, never an outcome of the comparison.
 NAVIGATION_GUARD_MS = 60000
+
+
+class NavigationBlocked(AssertionError):
+    """BLOCKED: the navigation of ours did not end within its guard (``NAVIGATION_GUARD_MS``). The test is red under this name, and what the browser would have read is not an outcome of the cell."""
 
 
 def _read(sites: Sequence[dsp.PageSite], go: Callable[[], Any], evaluate: Callable[[str], Any]) -> Dict[str, Any]:
@@ -73,6 +78,8 @@ def _read(sites: Sequence[dsp.PageSite], go: Callable[[], Any], evaluate: Callab
     try:
         go()
         reading = evaluate(READ) or {}
+    except NavigationBlocked:      # the guard ended the wait: the declared red, never the words of a browser
+        raise
     except Exception as failure:      # the words of a browser that could not load the page are the outcome
         text = str(failure).strip()
         error = "%s: %s" % (type(failure).__name__, text.splitlines()[0] if text else "")
@@ -152,7 +159,15 @@ def _ours_page(proxy: Dict[str, str], trust_model: Optional[Path], directory: Pa
             root = launched.browser
             session._patch_new_context_defaults(root)
         page = root.new_page(ignore_https_errors=True)
-        yield (lambda url: page.goto(url, wait_until="load", timeout=NAVIGATION_GUARD_MS)), (lambda expression: page.evaluate("() => (%s)" % expression))
+
+        def goto(url: str) -> None:
+            try:
+                page.goto(url, wait_until="load", timeout=NAVIGATION_GUARD_MS)
+            except PlaywrightTimeout as expired:      # the only error of this goto that is the guard: any other is what the browser made of the navigation
+                raise NavigationBlocked("BLOCKED, no outcome of the comparison: the navigation of ours to %s did not end within the guard of %d ms (NAVIGATION_GUARD_MS, an anti-block guard): %s"
+                                        % (url, NAVIGATION_GUARD_MS, str(expired).strip().splitlines()[0] if str(expired).strip() else "no words")) from expired
+
+        yield goto, (lambda expression: page.evaluate("() => (%s)" % expression))
 
 
 def _judge(road: str, retail_arm: Dict[str, Any], ours_arm: Dict[str, Any], proxy: dsp.NameTunnelProxy, echoes: Echoes) -> None:
