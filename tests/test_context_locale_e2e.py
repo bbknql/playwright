@@ -33,6 +33,13 @@ it (a service worker, which has none, takes the one its context's pages
 share). Retail 151 under its own ``emulation.setLocaleOverride`` leaves every
 worker on the process language, so window and worker disagreeing there is a
 gap of that override, not behaviour to copy.
+
+A popup is read at once, by the page that opens it. ``window.open()`` with no URL hands the opener an about:blank window it can read in the same
+turn, before that window has loaded anything, and a worker made from that window's own constructors is born in its realm. There is no earlier
+moment for the language to arrive, so the language of the context has to be on the window and on the worker the instant they exist: the
+about:blank popup's ``navigator`` and ``Intl``, the dedicated worker made from it, and the first request of a popup that navigates all say the
+language of the context that opened them. At retail the language is one per profile, so popup, worker and page always agree; here that agreement
+is the expectation, and a popup that speaks the session's language while its opener speaks the context's is a gap a site reads.
 """
 from __future__ import annotations
 
@@ -54,6 +61,34 @@ const read = () => ({languages: [...navigator.languages],
                      intl: Intl.DateTimeFormat().resolvedOptions().locale});
 onmessage = (e) => (e.source || self).postMessage(read());
 onconnect = (e) => e.ports[0].postMessage(read());
+"""
+
+# The page of the popup tests. ``#read`` opens an about:blank popup and, in the same synchronous turn, reads it and starts a worker from it;
+# ``#nav`` opens a popup that navigates (its page, /echo, prints the Accept-Language of its own request).
+POPUP_READER = b"""
+<button id=read style='width:200px;height:40px'>read</button>
+<button id=nav onclick="window.open('/echo', '_blank')" style='width:200px;height:40px'>nav</button>
+<script>
+const SRC = 'onmessage = () => postMessage({languages: [...navigator.languages], ' +
+            'intl: Intl.DateTimeFormat().resolvedOptions().locale});';
+const snapshot = (g) => ({languages: [...g.navigator.languages], language: g.navigator.language,
+                          intl: new g.Intl.DateTimeFormat().resolvedOptions().locale,
+                          number: new g.Intl.NumberFormat().resolvedOptions().locale});
+document.getElementById('read').onclick = function () {
+  try {
+    const w = window.open();
+    window.__popup = snapshot(w);
+    const f = document.createElement('iframe'); document.body.appendChild(f);
+    window.__frame = snapshot(f.contentWindow);
+    const url = w.URL.createObjectURL(new w.Blob([SRC], {type: 'text/javascript'}));
+    const wk = new w.Worker(url);
+    wk.onmessage = (e) => { window.__popupWorker = e.data; };
+    wk.onerror = (e) => { window.__error = 'the popup worker failed: ' + e.message; };
+    wk.postMessage(0);
+    window.__opener = snapshot(window);
+  } catch (e) { window.__error = String(e); }
+};
+</script>
 """
 
 WORKERS_JS = """async () => {
@@ -80,6 +115,8 @@ def _serve():
         def do_GET(self):
             if self.path.startswith("/opener"):
                 body = PAGE % OPENER
+            elif self.path.startswith("/popup-reader"):
+                body = PAGE % POPUP_READER
             elif self.path.startswith("/w.js"):
                 self._send(WORKER, "text/javascript")
                 return
@@ -429,3 +466,105 @@ def test_intl_in_the_page_realm_follows_the_language_and_zone_of_its_context(fir
         assert all(read["own"][key] != read["session"][key] for key in read["own"]), read
     finally:
         probe.stop(srv)
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# A popup read at once by the page that opened it, the worker made from it, and the first navigation of a popup.
+# ---------------------------------------------------------------------------------------------------------------------------------
+def _want_of(locale):
+    """What the opener, its popup and the popup's worker all say for ``locale``: the list the core derives, and the locale of ``Intl``."""
+    expected = _expected(locale)
+    window = {"languages": expected["languages"], "language": expected["language"], "intl": locale, "number": locale}
+    return {"popup": window, "frame": window, "worker": {"languages": expected["languages"], "intl": locale}, "opener": window}
+
+
+def _read_a_popup_at_once(firefox_binary, **context_options):
+    """In an it-IT session, a context made with ``context_options`` opens an about:blank popup and reads it, and a worker made from it, in the
+    turn that opened it. Returns what the popup, its worker and the opener said."""
+    from invisible_playwright import InvisiblePlaywright
+
+    srv, base = _serve()
+    try:
+        with InvisiblePlaywright(seed=5150, binary_path=firefox_binary, headless=True, locale="it-IT",
+                                 timezone="Europe/Rome") as browser:
+            ctx = browser.new_context(**context_options)
+            page = ctx.new_page()
+            page.goto(base + "/popup-reader", wait_until="load", timeout=30_000)
+            page.click("#read")  # a real click: a window.open with no user activation can be held by the popup blocker
+            page.wait_for_function("window.__popupWorker !== undefined || window.__error !== undefined", timeout=30_000)
+            seen = page.evaluate("({popup: window.__popup, frame: window.__frame, worker: window.__popupWorker, "
+                                 "opener: window.__opener, error: window.__error || null})")
+            ctx.close()
+    finally:
+        srv.shutdown()
+    assert seen["error"] is None, "the page could not read its popup: %s" % seen["error"]
+    return seen
+
+
+def _assert_the_popup_speaks(seen, locale, whose):
+    want = _want_of(locale)
+    detail = "popup %r, its frame %r, its worker %r, the opener %r" % (seen["popup"], seen["frame"], seen["worker"], seen["opener"])
+    assert seen["opener"] == want["opener"], "the opener of %s: %s" % (whose, detail)
+    assert seen["popup"] == want["popup"], "the about:blank popup of %s, read at once: %s" % (whose, detail)
+    assert seen["frame"] == want["frame"], "a new about:blank iframe of the opener of %s, read at once: %s" % (whose, detail)
+    assert seen["worker"] == want["worker"], "a worker made from the popup of %s: %s" % (whose, detail)
+    assert seen["popup"]["languages"] == seen["frame"]["languages"] == seen["opener"]["languages"] == seen["worker"]["languages"], (
+        "the popup, its frame, its worker and the opener disagree on the languages: " + detail)
+
+
+@pytest.mark.e2e
+def test_a_popup_read_at_once_and_its_worker_speak_the_language_of_the_context_that_opened_it(firefox_binary):
+    """⛔ A POPUP IS BORN SPEAKING THE LANGUAGE OF THE PAGE THAT OPENED IT. At retail the language is one per profile, so the opener, the
+    about:blank window it opens and a worker made from that window always agree; a site reads all three in one turn. In an it-IT session, a
+    context with ``locale="de-DE"`` opens ``window.open()`` and, before any await, reads the popup's ``navigator.languages``,
+    ``navigator.language``, ``Intl.DateTimeFormat`` and ``Intl.NumberFormat``, and starts a dedicated worker with the popup's own ``Worker``
+    constructor (a blob made by the popup's ``URL``). The popup, the worker and the opener all answer de-DE and its four entries.
+    A third road is read in the same turn: a new about:blank iframe the opener appends to its own page, read at once with the same four
+    properties and with the same wanted answer as the popup.
+
+    Red on an engine that builds the popup's realm from the session: the popup and its worker answer it-IT while the opener answers de-DE.
+    """
+    seen = _read_a_popup_at_once(firefox_binary, locale="de-DE")
+    _assert_the_popup_speaks(seen, "de-DE", "a de-DE context in an it-IT session")
+
+
+@pytest.mark.e2e
+def test_the_first_navigation_of_a_popup_asks_in_the_language_of_its_context(firefox_binary):
+    """⛔ THE FIRST REQUEST OF A POPUP CARRIES THE LANGUAGE OF THE CONTEXT. In an it-IT session, a de-DE context opens a popup that navigates
+    (``window.open('/echo', '_blank')``) and the page that answers prints the Accept-Language of its own request. The tags are the ones
+    the core derives for de-DE (``de-DE, de, en-US, en``): a popup whose first request still carried the session's it-IT list tells a site
+    that two windows of one profile speak two languages.
+
+    Red on an engine whose popup asks before the context's language has reached it: the tags are the it-IT list.
+    """
+    from invisible_playwright import InvisiblePlaywright
+
+    srv, base = _serve()
+    try:
+        with InvisiblePlaywright(seed=5150, binary_path=firefox_binary, headless=True, locale="it-IT",
+                                 timezone="Europe/Rome") as browser:
+            ctx = browser.new_context(locale="de-DE")
+            page = ctx.new_page()
+            page.goto(base + "/popup-reader", wait_until="load", timeout=30_000)
+            with ctx.expect_page(timeout=30_000) as info:
+                page.click("#nav")
+            popup = info.value
+            popup.wait_for_load_state("load", timeout=30_000)
+            sent = popup.inner_text("#al")
+            assert _tags(sent) == _expected("de-DE")["header"], (
+                "the first request of the popup of a de-DE context in an it-IT session carried %r" % sent)
+            ctx.close()
+    finally:
+        srv.shutdown()
+
+
+@pytest.mark.e2e
+def test_a_popup_of_a_context_with_no_language_of_its_own_speaks_the_sessions(firefox_binary):
+    """The control of the two tests above: a context that asked for no language of its own speaks the session's, and so do its popup read at
+    once and the worker made from it. In an it-IT session, ``new_context()`` with no locale opens ``window.open()``; the popup, its worker
+    and the opener all answer it-IT and its list. It proves that the reading of the first test is the language of the context that opened
+    the popup (it-IT here, de-DE there), not a value the page always gets, and it stays green on an engine that builds the popup from the
+    session, where the context's language and the session's are the same.
+    """
+    seen = _read_a_popup_at_once(firefox_binary)
+    _assert_the_popup_speaks(seen, "it-IT", "a context with no locale in an it-IT session")

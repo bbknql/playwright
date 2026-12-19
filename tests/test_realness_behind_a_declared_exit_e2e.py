@@ -20,6 +20,10 @@ One launch per exit (``observed``, six of them) is read by the tests below; each
 * while the session is open, the whole browser, its own services too and not only the context of the test, accepts the certificate of
   the lab DoH.
 
+Each exit is launched twice: as a plain session whose page is in a new context (``observed``), and as a persistent session whose page is in the DEFAULT
+context (``observed_in_the_default_context``, ``profile_dir=``); both run under the resolver trap and judge the same two things (the exit a site sees, the
+names reaching the gateway and not the system resolver).
+
 The four states of the gateway (coherent, TCP only, mismatched, silent) are tested by ``test_webrtc_realness.py``; here only the
 "nothing of the host" part of a coherent gather is added.
 
@@ -265,16 +269,88 @@ def observed(request, firefox_binary, lab_ca):
     return seen
 
 
+@pytest.fixture(scope="module", params=list(rs.EXITS), ids=list(rs.EXITS))
+def observed_in_the_default_context(request, firefox_binary, lab_ca):
+    """One launch of a PERSISTENT session behind the exit ``request.param`` (``profile_dir=`` on a copy of the model that trusts the lab CA), the page in the
+    DEFAULT context it gives back, read once: the plain data of what it showed (the browser and the servers are closed before this returns).
+
+    The trap is started FIRST: where the gate requires it and it cannot run, the fixture fails with the reason before anything else is made."""
+    from invisible_core import _geo
+
+    trap = _start_trap()
+    patch = pytest.MonkeyPatch()
+    watcher = Watcher(match=("firefox", Path(firefox_binary).stem.lower()))
+    doh = gateway = site = profile = None
+    try:
+        label = request.param
+        exit_ip = rs.EXITS[label]
+        zone, country = _truth_of(exit_ip)
+        relay_host = this_host_address()
+        seen = rs.Observation(label=label, exit_ip=exit_ip, zone=zone, country=country, host=rs.host_addresses() | {relay_host})
+        leaf, model = lab_ca
+        doh = FakeDoh(rs.ZONE_NAMES)
+        doh.use_certificate(*leaf)
+        profile = Path(tempfile.mkdtemp(prefix="invpw-realness-default-"))
+        copy_trust_model(model, profile)
+        gateway = rs.ExitGateway("exit", doh, udp="relay", tcp_exit=exit_ip, udp_exit=exit_ip, relay_host=relay_host)
+        site = rs.Site(gateway)
+        patch.setattr(_geo, "_http_get", egress_by_proxy(gateway))
+        watcher.start()
+        with EndingPlaywright(seed=42, headless=True, binary_path=firefox_binary, proxy=gateway.proxy, udp_stun_servers=measure_servers(gateway),
+                              extra_prefs=dict(PREFS), profile_dir=profile) as session:
+            page = session.pages[0] if session.pages else session.new_page()
+            page.goto(site.url(), wait_until="load", timeout=60000)
+            seen.ip_seen = page.evaluate(rs.PAGE_JS)["ip"]
+        watcher.stop()
+        seen.arrivals = list(site.arrivals)
+        seen.connects, seen.site_port = list(gateway.connects), site.port
+        seen.direct = [c.remote for c in watcher.direct if not (c.protocol == "udp" and c.remote.rsplit(":", 1)[0] == relay_host)]
+        seen.watched = len(watcher.watched_pids)
+        seen.doh_vias = {name: set(doh.vias_of(name, QTYPE_A)) for name in rs.ZONE_NAMES}
+        seen.doh_connects = list(gateway.doh_connects())
+        seen.gateway_name = gateway.name
+        seen.trap_ran = trap is not None
+        seen.trap_queries = [q.name for q in trap.queries] if trap is not None else []
+    finally:
+        watcher.stop()
+        if trap is not None:
+            trap.__exit__(None, None, None)
+        patch.undo()
+        for server in (site, gateway, doh):
+            if server is not None:
+                server.close()
+        if profile is not None:
+            shutil.rmtree(profile, ignore_errors=True)
+    return seen
+
+
 # ============================================================================================================ the tests
+def _assert_the_exit_is_seen_and_nothing_went_past_the_gateway(observed):
+    assert observed.watched, "the watcher never saw a browser process: it proves nothing"
+    problems = rs.ip_problems(observed.ip_seen, observed.arrivals, observed.direct, observed.exit_ip, observed.connects,
+                              observed.site_port)
+    assert problems == [], "exit %s (%s): %s" % (observed.exit_ip, observed.label, problems)
+
+
+def _assert_the_names_went_by_the_gateway_and_not_to_the_system_resolver(observed):
+    assert observed.doh_vias[rs.SITE_NAME] == {observed.gateway_name}, (
+        "%s was asked of the DoH by %s, not by the gateway only" % (rs.SITE_NAME, observed.doh_vias[rs.SITE_NAME]))
+    assert observed.doh_connects, "no DoH CONNECT reached the gateway"
+    assert [h for h, _p in observed.connects if h.lower() in rs.ZONE_NAMES] == [], (
+        "a CONNECT carried the NAME of a page instead of its address: %s" % observed.connects)
+    assert [c for c in observed.direct if c.endswith(":53")] == [], "a connection to a DNS port: %s" % observed.direct
+    assert [q for q in observed.trap_queries if q.endswith(".test")] == [], (
+        "the browser asked the resolver of the machine for %s" % observed.trap_queries)
+    if observed.trap_ran:
+        assert observed.trap_queries == [], "the browser asked the resolver of the machine: %s" % observed.trap_queries
+
+
 def test_a_site_sees_the_declared_exit_and_nothing_reaches_it_past_the_gateway(observed):
     """1. A page asks a local "what is my address" endpoint, through the gateway, and is told the exit the gateway declares.
     The site tells a connection the gateway opened from one it did not (``ExitGateway.upstream_ports``): any request on the
     second kind is a direct connection. The watcher, which samples the connections of every browser process from before the
     launch, sees none to a non-loopback address either (other than the gateway's own UDP relay)."""
-    assert observed.watched, "the watcher never saw a browser process: it proves nothing"
-    problems = rs.ip_problems(observed.ip_seen, observed.arrivals, observed.direct, observed.exit_ip, observed.connects,
-                              observed.site_port)
-    assert problems == [], "exit %s (%s): %s" % (observed.exit_ip, observed.label, problems)
+    _assert_the_exit_is_seen_and_nothing_went_past_the_gateway(observed)
 
 
 def test_a_coherent_gather_shows_nothing_of_this_machine(observed):
@@ -290,16 +366,19 @@ def test_the_names_of_the_pages_reach_the_gateway_and_not_the_system_resolver(ob
     """3. The page was reached by a NAME. The browser asked the FakeDoh for it, through the gateway (a DoH CONNECT), connected
     to the answer by ADDRESS (no CONNECT carries the name), and asked the resolver of the machine nothing: the trap, where it
     can run, counted no question; where it cannot, no connection to port 53 was seen by the watcher."""
-    assert observed.doh_vias[rs.SITE_NAME] == {observed.gateway_name}, (
-        "%s was asked of the DoH by %s, not by the gateway only" % (rs.SITE_NAME, observed.doh_vias[rs.SITE_NAME]))
-    assert observed.doh_connects, "no DoH CONNECT reached the gateway"
-    assert [h for h, _p in observed.connects if h.lower() in rs.ZONE_NAMES] == [], (
-        "a CONNECT carried the NAME of a page instead of its address: %s" % observed.connects)
-    assert [c for c in observed.direct if c.endswith(":53")] == [], "a connection to a DNS port: %s" % observed.direct
-    assert [q for q in observed.trap_queries if q.endswith(".test")] == [], (
-        "the browser asked the resolver of the machine for %s" % observed.trap_queries)
-    if observed.trap_ran:
-        assert observed.trap_queries == [], "the browser asked the resolver of the machine: %s" % observed.trap_queries
+    _assert_the_names_went_by_the_gateway_and_not_to_the_system_resolver(observed)
+
+
+def test_the_default_context_reaches_its_names_by_the_gateway_and_not_the_system_resolver(observed_in_the_default_context):
+    """3b. The same launch behind each exit, as a PERSISTENT session (``profile_dir=``), whose page lives in the DEFAULT context (the one the browser's own
+    lookups use too, not a context made by ``new_context``): the assertions of tests 1 and 3 are the same ones. Where the gate requires the resolver trap
+    (``INVPW_REQUIRE_TRAP=1``) a launch that ran with none is a failure that says where and how to correct it (``_trap_policy.missing``)."""
+    observed = observed_in_the_default_context
+    why = _trap_policy.missing(observed.trap_ran)
+    if why:
+        pytest.fail(why)
+    _assert_the_exit_is_seen_and_nothing_went_past_the_gateway(observed)
+    _assert_the_names_went_by_the_gateway_and_not_to_the_system_resolver(observed)
 
 
 def test_the_timezone_of_the_page_its_offsets_and_its_worker_are_the_exits(observed):
