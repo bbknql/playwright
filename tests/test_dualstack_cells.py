@@ -425,6 +425,39 @@ def test_the_webrtc_script_ends_at_an_event_and_uses_no_timer():
     assert "resolvedOptions().timeZone" in cells.SESSION_JS and "navigator.languages" in cells.SESSION_JS
 
 
+def handler_of(script: str, event: str) -> str:
+    """The body of the listener the script of the page registers for ``event`` on its connection."""
+    found = re.search(r"addEventListener\('%s', function \(\) \{(.*?)\n    \}\);" % event, script, re.DOTALL)
+    assert found, "the script registers no listener for %s" % event
+    return found.group(1)
+
+
+def test_the_webrtc_script_keeps_the_two_connection_states_and_ends_at_the_failed_one_as_at_the_complete_gathering():
+    script = cells.webrtc_start_js([], False)
+    assert "state.ice_connection = pc.iceConnectionState" in script and "state.connection = pc.connectionState" in script
+    initial = script[script.index("window.__cellPc = pc;"):script.index("pc.createDataChannel")]
+    assert "state.ice_connection = pc.iceConnectionState;" in initial and "state.connection = pc.connectionState;" in initial, "the states are read from the connection as it is made, not written as a literal"
+    for event, key, value in (("iceconnectionstatechange", "ice_connection", "iceConnectionState"), ("connectionstatechange", "connection", "connectionState")):
+        body = handler_of(script, event)
+        assert "state.%s = pc.%s;" % (key, value) in body, event
+        assert re.search(r"if \(pc\.%s === 'failed'\) \{ state\.done = true; \}" % value, body), "the measurement is over when %s is failed" % value
+        assert "complete" not in body and not re.search(r"set(?:Timeout|Interval)\(", body), event
+    gathering = handler_of(script, "icegatheringstatechange")
+    assert "state.gathering = pc.iceGatheringState;" in gathering and "=== 'complete'" in gathering and "failed" not in gathering, "the gathering ends as before"
+    assert script.count("state.done = true") == 4, "complete, the two failed, and the error of the page: nothing else ends the measurement"
+    assert script.count("'failed'") == 2, "nothing but the two terminal states of the connection is read as failed"
+
+
+def test_the_webrtc_of_the_output_carries_the_connection_states_the_page_kept_and_unmeasured_where_it_kept_none():
+    state = {"done": True, "gathering": "new", "ice_connection": "failed", "connection": "failed", "gum": None, "error": None, "candidates": []}
+    result = cells.webrtc_result(state, False, [])
+    assert (result["gathering"], result["ice_connection"], result["connection"], result["candidates"]) == ("new", "failed", "failed", [])
+    kept_none = cells.webrtc_result({"done": True, "gathering": "complete", "gum": None, "error": None, "candidates": []}, False, [])
+    assert kept_none["ice_connection"] == cells.UNMEASURED and kept_none["connection"] == cells.UNMEASURED, "a page that kept no state does not read as new"
+    unmeasured = cells.webrtc_unmeasured(False)
+    assert unmeasured["ice_connection"] == cells.UNMEASURED and unmeasured["connection"] == cells.UNMEASURED
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------------------- a whole measurement on a fake tab
 
 class FakeTab(cells.Tab):
@@ -528,7 +561,26 @@ def test_a_session_and_a_webrtc_are_read_when_asked():
     assert [c["address_class"] for c in record["webrtc"]["candidates"]] == ["cli46.lan4", "cli46.lan6", "rt46.wan4"]
     assert tab.visited[-1] == "https://dual.test:%d/family?v=0" % SITE_PORT, "WebRTC runs on a document of a destination the cell reached"
     assert record["errors"] == []
-    assert set(record["webrtc"]) == {"permission", "gathering", "candidates", "relations", "get_user_media"}
+    assert set(record["webrtc"]) == {"permission", "gathering", "ice_connection", "connection", "candidates", "relations", "get_user_media"}
+
+
+class FailedGatheringTab(FakeTab):
+    """The page of a connection whose gathering never leaves ``new`` and whose ICE connection fails at once (retail 159 on Windows behind a SOCKS proxy that resolves the names)."""
+
+    def page_eval(self, code: str) -> Any:
+        if code == cells.WEBRTC_READ_JS:
+            self.reads += 1
+            return {"done": True, "gathering": "new", "ice_connection": "failed", "connection": "failed", "candidates": [], "gum": None, "error": None}
+        return super().page_eval(code)
+
+
+def test_a_webrtc_whose_connection_fails_ends_at_that_state_with_no_error_and_no_wait_for_the_deadline(monkeypatch):
+    tab = FailedGatheringTab(lambda url: {"family": 4, "protocol": "h2"}, {"candidates": [], "gum": None, "error": None})
+    monkeypatch.setattr(cells, "WEBRTC_DEADLINE_S", 0.0)       # the deadline is over at the first look: the measurement is finished because the page said so, and the guard is not what ended it
+    record = measure(tab, destinations=["v4only"], webrtc={"permission": False, "stun": [], "stun_port": None})
+    assert tab.reads == 1
+    assert record["webrtc"]["gathering"] == "new" and record["webrtc"]["ice_connection"] == "failed" and record["webrtc"]["connection"] == "failed" and record["webrtc"]["candidates"] == []
+    assert record["errors"] == [], "a connection that failed is a reading, not the error of the deadline"
 
 
 def test_a_webrtc_that_never_completes_says_so_and_keeps_what_it_has(monkeypatch):

@@ -103,7 +103,7 @@ TLS_WITH_CA = {"retail": TLS_RETAIL_CA, "ours": TLS_OURS_CA, "ours-remote": TLS_
 #: The capability of the retail session that accepts the certificates of the lab's authority.
 RETAIL_CAPABILITIES = {TLS_RETAIL: True}
 
-#: What a page of the lab is asked to say, and the deadlines of the waits: a navigation, and the end of the ICE gathering (the event ``icegatheringstatechange`` to ``complete``; the deadline only ends a hang).
+#: What a page of the lab is asked to say, and the deadlines of the waits: a navigation, and the end of the ICE gathering (the event ``icegatheringstatechange`` to ``complete``, or ``iceconnectionstatechange`` or ``connectionstatechange`` to ``failed``; the deadline only ends a hang).
 GOTO_MS = 60000
 WEBRTC_DEADLINE_S = 90.0
 SETTLE_DEADLINE_S = 30.0
@@ -648,11 +648,13 @@ SESSION_JS = "({timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, lang
 WEBRTC_READ_JS = "window.__cellRtc || null"
 
 _WEBRTC_START = """(function (cfg) {
-  var state = {done: false, gathering: 'new', candidates: [], gum: null, error: null};
+  var state = {done: false, gathering: 'new', ice_connection: null, connection: null, candidates: [], gum: null, error: null};
   window.__cellRtc = state;
   var gather = function () {
     var pc = new RTCPeerConnection({iceServers: cfg.servers.map(function (url) { return {urls: url}; })});
     window.__cellPc = pc;
+    state.ice_connection = pc.iceConnectionState;
+    state.connection = pc.connectionState;
     pc.createDataChannel('cell');
     pc.addEventListener('icecandidate', function (event) {
       if (event.candidate && event.candidate.candidate) { state.candidates.push(event.candidate.candidate); }
@@ -660,6 +662,14 @@ _WEBRTC_START = """(function (cfg) {
     pc.addEventListener('icegatheringstatechange', function () {
       state.gathering = pc.iceGatheringState;
       if (pc.iceGatheringState === 'complete') { state.done = true; }
+    });
+    pc.addEventListener('iceconnectionstatechange', function () {
+      state.ice_connection = pc.iceConnectionState;
+      if (pc.iceConnectionState === 'failed') { state.done = true; }
+    });
+    pc.addEventListener('connectionstatechange', function () {
+      state.connection = pc.connectionState;
+      if (pc.connectionState === 'failed') { state.done = true; }
     });
     return pc.createOffer().then(function (offer) { return pc.setLocalDescription(offer); });
   };
@@ -678,7 +688,9 @@ _WEBRTC_START = """(function (cfg) {
 
 def webrtc_start_js(servers: Sequence[str], permission: bool) -> str:
     """The script that starts the measurement: with ``permission``, ``getUserMedia({audio: true})`` first; then an ``RTCPeerConnection`` with the ICE servers, a data channel, an offer, and the gathering
-    that ends at the event ``icegatheringstatechange`` to ``complete`` (no timer of the page). The state is kept in ``window.__cellRtc`` and read by ``WEBRTC_READ_JS``."""
+    that ends at the event ``icegatheringstatechange`` to ``complete``, or at the event ``iceconnectionstatechange`` or ``connectionstatechange`` to ``failed`` (the terminal state of a gathering that cannot start, as
+    retail 159 on Windows behind a SOCKS proxy that resolves the names: the gathering stays ``new`` for ever and the ICE connection fails at once); no timer of the page. The state is kept in
+    ``window.__cellRtc``, with the two connection states the page read, and read by ``WEBRTC_READ_JS``."""
     return _WEBRTC_START % json.dumps({"servers": list(servers), "permission": bool(permission)})
 
 
@@ -1435,7 +1447,7 @@ def relations_of(parsed: Sequence[Dict[str, Any]], public: Optional[Dict[int, An
 
 
 def webrtc_unmeasured(permission: bool) -> Dict[str, Any]:
-    return {"permission": permission, "gathering": UNMEASURED, "candidates": [], "relations": relations_of([]), "get_user_media": None}
+    return {"permission": permission, "gathering": UNMEASURED, "ice_connection": UNMEASURED, "connection": UNMEASURED, "candidates": [], "relations": relations_of([]), "get_user_media": None}
 
 
 def webrtc_result(state: Dict[str, Any], permission: bool, errors: List[str]) -> Dict[str, Any]:
@@ -1453,8 +1465,8 @@ def webrtc_result(state: Dict[str, Any], permission: bool, errors: List[str]) ->
     if state.get("error"):
         errors.append("webrtc: the page said %s" % redact(str(state["error"])))
     names = plan_names()
-    return {"permission": permission, "gathering": state.get("gathering") or UNMEASURED, "candidates": [describe_candidate(c, names) for c in parsed],
-            "relations": relations_of(parsed), "get_user_media": state.get("gum") if permission else None}
+    return {"permission": permission, "gathering": state.get("gathering") or UNMEASURED, "ice_connection": state.get("ice_connection") or UNMEASURED, "connection": state.get("connection") or UNMEASURED,
+            "candidates": [describe_candidate(c, names) for c in parsed], "relations": relations_of(parsed), "get_user_media": state.get("gum") if permission else None}
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the measurement
