@@ -475,7 +475,7 @@ def road_references(r: Road) -> Tuple[Reference, Optional[Reference]]:
     """``(the reference of the families, the reference of what travels over UDP or None when it is the same)`` of a proxy road, with the standard workload."""
     if r.kind == proxies.SOCKS4:
         if r.policy == proxies.V6:
-            both = retail_through("standard", r)      # the control that the road works: retail behind SOCKS4 on the home line (``retail_through``)
+            both = retail_through("standard", r)      # the control that the road carries nothing: retail behind SOCKS4 on the home line (``retail_through``) loads no destination (``refusal_control``)
             return both, None
         family = Reference("cli4", "standard")
     else:
@@ -578,6 +578,17 @@ def _direct_cells() -> List[Cell]:
 def refusal_behind(r: Road) -> bool:
     """Whether the core refuses a launch behind this road: SOCKS4 names no IPv6 address, so behind one whose exit has only IPv6 no echo can be asked and the exit cannot be measured."""
     return r.kind == proxies.SOCKS4 and r.policy == proxies.V6
+
+
+def refusal_control(cell: Cell) -> bool:
+    """Whether the reference of the families of ``cell`` is the control of a refusal whose road loads no destination: the cell asserts the refusal of the core (``refusal``), behind a road that ``refusal_behind`` says carries nothing
+    (SOCKS4 whose exit has only IPv6), and its ``ref_family`` is retail through that road (``retail_through``).
+
+    That control is read for what it says and for nothing else: retail loads no destination through the road, and its WebRTC has no page to run on. SOCKS4 sends the proxy IPv4 addresses only and the exit has no IPv4, so every
+    visit fails (run 50518071631, Windows, ``error:connectionFailure`` for the six destinations, with a resolver that answered); for a destination that is an IPv6 address Firefox tries SOCKS5 (netwerk/socket/nsSOCKSIOLayer.cpp:459-462,
+    Firefox 159) and the double of SOCKS4 answers ``bad_request``. With no page loaded the WebRTC has no secure document to run on (``webrtc: no destination of the default context was reached``), so its four columns are unmeasured.
+    This is the same reason the core refuses the launch. The rule holds for this reference only: every other reference is asked for every column measured (``control_problems``)."""
+    return cell.refusal and cell.road is not None and refusal_behind(cell.road) and cell.ref_family is not None and cell.ref_family.road == retail_through("standard", cell.road).road
 
 
 def judged_on_the_outcome(r: Road) -> bool:
@@ -900,8 +911,11 @@ def _udp_reference_drops_every_datagram(cell: Cell) -> bool:
 #: THE table of the references that are not a direct retail at the families of the exit. Each entry says which reference of which cells, why, and the tests that measure it and break if it stops being true.
 REFERENCE_EXCEPTIONS: Tuple[ReferenceException, ...] = (
     ReferenceException("ref_family", lambda cell: cell.id == "proxy-socks4-v6",
-                       "a control that the road works, not a reference of comparison: the cell asserts the refusal and compares nothing with it",
-                       ("tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",)),
+                       "the control that the road carries nothing, not a reference of comparison: the cell asserts the refusal and compares nothing with it. Retail through SOCKS4 whose exit has only IPv6 loads no destination (SOCKS4 sends the proxy "
+                       "IPv4 addresses only and the exit has none; for an IPv6 destination Firefox tries SOCKS5, netwerk/socket/nsSOCKSIOLayer.cpp:459-462, and the double answers bad_request; run 50518071631, Windows, error:connectionFailure for the six "
+                       "destinations), so its WebRTC has no secure document to run on and is not measured: the same reason the core refuses the launch. The control is red if retail loads a destination or measures its WebRTC "
+                       "(``refusal_control``, ``refusal_control_problems``)",
+                       ("tests/test_the_retail_control_of_the_refusal_behind_socks4_with_an_exit_of_only_ipv6_loads_nothing.py::test_the_control_of_the_refusal_is_sound_when_no_destination_loads_and_the_webrtc_is_not_measured",)),
     ReferenceException("ref_udp", _udp_reference_drops_every_datagram,
                        "every UDP datagram is dropped except port 53 of the lab's DNS: from this reference only h3.*, h3.sync.*, webrtc.reflexive, webrtc.relation.srflx and the protocol of the first visit are read, "
                        "and each is a yes or a no that does not depend on the families (cells whose exit has one family only)",
@@ -2614,6 +2628,9 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     if cell.refusal:
         if cell.road is not None:
             result.differences += check_proxy_refusal(launch)
+            control = references.get(cell.ref_family.id) if refusal_control(cell) else None
+            if control is not None and (control.record.get("launch") or {}).get("ok"):      # a run that did not launch is already a broken control (``control_problems``)
+                result.reference_problems += refusal_control_problems(cell.ref_family, control.record)
         else:
             result.differences += check_refusal(launch, sorted(services.echo_hosts()[0]) if echo_names is None else echo_names)
         return result
@@ -2887,6 +2904,26 @@ def no_gathering_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:
     return problems
 
 
+def refusal_control_references() -> Tuple[Reference, ...]:
+    """The retail runs that are the control of a refusal whose road loads nothing (``refusal_control``) and the reference of no other cell: the only runs whose WebRTC is not asked for measured."""
+    others = {ref for cell in cells_catalogue() if not refusal_control(cell) for ref in cell.references}
+    return tuple(ref for ref in dict.fromkeys(cell.ref_family for cell in cells_catalogue() if refusal_control(cell)) if ref not in others)
+
+
+def refusal_control_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:
+    """What is wrong with the retail run ``ref``, the control of a refusal whose road loads nothing (``refusal_control``): it is a broken control if it loaded any destination of its workload through the road, if one of its visits was
+    not made, or if its WebRTC was measured. Every destination failed and the WebRTC is not measured is what the control says; the columns of its WebRTC are not asked for as measured."""
+    values = readings(record, dests=reads_of(ref.workload), webrtc=False, kinds=("tcp",))
+    problems = ["the retail run %s: %s was not measured" % (ref.id, column) for column, value in sorted(values.items()) if value == UNMEASURED]
+    loaded = sorted(column[len("tcp."):] for column, value in values.items() if value.startswith("ok/"))
+    if loaded:
+        problems.append("the retail run %s loaded %s through the road the core refuses (SOCKS4 whose exit has only IPv6 carries no destination): the control of the refusal is broken, the road is not what the cell says it is" % (ref.id, ", ".join(loaded)))
+    measured = sorted(column for column, value in webrtc_columns(record.get("webrtc")).items() if value != UNMEASURED)
+    if measured:
+        problems.append("the retail run %s measured its WebRTC (%s) with no page loaded through the road the core refuses: the control of the refusal is broken, the run is not the one the cell says it is" % (ref.id, ", ".join(measured)))
+    return problems
+
+
 def control_problems(runs: Dict[str, RunData], references: Sequence[Reference], system: Optional[str] = None) -> List[str]:
     """What is wrong with the retail runs themselves (a broken control, always red): a run that did not launch or read something, retail not reaching the sites over IPv6 on cli46 or cli6, or over IPv6 on cli4.
     ``system`` is the one the runs were made on (this one when None, ``system_name``): it decides only what the WebRTC of a run through a SOCKS proxy must be (``no_gathering_problems``)."""
@@ -2905,6 +2942,8 @@ def control_problems(runs: Dict[str, RunData], references: Sequence[Reference], 
             problems.append("the retail run %s did not import the lab's authority into its profile (tls is %s): every https visit of it would be a certificate error" % (ref.id, data.record.get("tls")))
             continue
         if ref in DIAGNOSTICS:
+            continue
+        if ref.road is not None and refusal_behind(ref.road) and ref in refusal_control_references():      # the control of a refusal whose road loads nothing: it is read by ``judge_cell`` (``refusal_control_problems``), not for measured readings
             continue
         if ref.executor == EXECUTOR_PRECONNECT:
             if preconnect_reading(data.site_log) == UNMEASURED:
