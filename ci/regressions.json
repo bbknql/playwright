@@ -1975,5 +1975,27 @@
   "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_a_difference_that_must_appear_must_appear_for_each_site_of_the_visit",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a difference that must appear was satisfied by one request that matched, so a visit with the CONNECT by address for one site and the name for the other stayed green though the decision is for the road and never for the destination",
+  "fix": "oss-invisible/playwright@b3ea8301ae0b93d384f6d803f3073dafa64f99dd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_a_must_appear_without_ports_in_what_is_refused_at_load_naming_the_entry_and_the_field",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "an entry that must appear could be written with no ports, so its request could not be required for each site of the visit",
+  "fix": "oss-invisible/playwright@b3ea8301ae0b93d384f6d803f3073dafa64f99dd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
  }
 ]
