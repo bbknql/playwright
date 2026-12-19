@@ -1003,6 +1003,12 @@ def test_a_page_connect_both_runs_sent_preemptive_passes_with_the_real_file():
     assert check_file(other + [http("the-page.test")], other + [http("the-page.test")]) is None
 
 
+def _not_beyond_retail(functions: str) -> str:
+    """The decision of an entry that is not a request beyond retail: it says so, that no decision is needed, what retail did and where the measurement and the hosts are written in the repository."""
+    return ("not a request beyond retail, so no decision is needed: retail Firefox 159.0.1 sends it through a proxy by name (study capture of 2026-12-19); "
+            "the measurement and the hosts are in tests/_firefox_background_hosts.py (%s)" % functions)
+
+
 def test_the_codec_chain_and_remote_settings_the_control_turns_off_are_declared_as_a_class_read_from_the_binary():
     by_id = {e["id"]: e for e in judge.load_declared()}
     for gone in ("firefox-background-services-the-control-turns-off", "firefox-other-background-services-not-yet-proven"):
@@ -1011,8 +1017,7 @@ def test_the_codec_chain_and_remote_settings_the_control_turns_off_are_declared_
     proven = by_id["firefox-codec-and-remote-settings-services-retail-sends"]
     assert proven["what"] == {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$FIREFOX_CODEC_AND_SETTINGS_HOSTS"], "ports": [443]}
     assert proven["source"].startswith("firefox ") and "_firefox_background_hosts" in proven["source"]
-    assert proven["decided_by"] == ("project decision of 2026-12-19: Mozilla's codec chain and remote settings, which retail sends through a proxy by name and the control turns off, are declared as a class, "
-                                    "not as requests beyond retail")
+    assert proven["decided_by"] == _not_beyond_retail("codec_and_settings_hosts")
     assert set(proven["cells"]) == cells and cells <= _fake_web_cells()
     assert "measured on retail firefox 159 behind a socks5 proxy" in proven["why"].lower() and "2026-12-19" in proven["why"]
     assert "media.gmp-manager" in proven["source"] and "gmp-sources" in proven["source"] and "AppConstants" in proven["source"]
@@ -1052,14 +1057,14 @@ def test_the_line_of_the_fake_web_cell_that_the_judge_cites_is_the_line_of_its_c
 def test_the_background_services_retail_sends_through_a_proxy_are_declared_with_their_ports_and_forms_and_the_portal_never_as_an_http_connect():
     by_id = {e["id"]: e for e in judge.load_declared()}
     cells = {"fakeweb-p2-socks5-names-only", "fakeweb-p2-http-names-only", "fakeweb-p4-socks5-names-only", "fakeweb-p4-http-names-only"}
-    decided = ("project decision of 2026-12-19: Mozilla's background services that retail sends through a proxy by name and the control turns off are declared as a class, "
-               "not as requests beyond retail")
     measured, portal = by_id["firefox-background-services-retail-sends-through-a-proxy"], by_id["firefox-captive-portal-detection-retail-sends-through-a-proxy"]
+    assert measured["decided_by"] == _not_beyond_retail("measured_background_hosts, MEASURED_PREFS")
+    assert portal["decided_by"] == _not_beyond_retail("portal_detection_hosts, PORTAL_DETECTION_PREF")
     assert measured["what"] == {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$FIREFOX_MEASURED_BACKGROUND_HOSTS"], "ports": [443]}
     assert portal["what"] == {"command": ["CONNECT", "GET"], "form": [None, "absolute"], "target_kind": ["name"], "targets": ["$FIREFOX_PORTAL_DETECTION_HOST"], "ports": [80]}
     for declared in (measured, portal):
         assert declared["source"].startswith("firefox ") and "_firefox_background_hosts" in declared["source"]
-        assert declared["decided_by"] == decided and set(declared["cells"]) == cells and cells <= _fake_web_cells()
+        assert set(declared["cells"]) == cells and cells <= _fake_web_cells()
         assert "Measured on retail Firefox 159.0.1 behind an HTTP proxy" in declared["why"] and "study capture of 2026-12-19" in declared["why"]
         assert not [c for c in ("C:\\", "C:/", "D:\\", "/home/") if c in " ".join(str(v) for v in declared.values())], "no path of a PC in a declaration"
     for pref in ("browser.region.network.url", "dom.push.serverURL", "toolkit.telemetry.server", "app.normandy.api_url", "extensions.getAddons.get.url"):

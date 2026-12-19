@@ -161,9 +161,31 @@ def _measured_build(tmp_path: Path, skip=(), browser_extra: str = PORTAL, grepre
     return _build(tmp_path, toolkit=toolkit, browser={"defaults/preferences/firefox.js": BROWSER_PREFS + _prefs(names[4:], skip) + browser_extra})
 
 
+def _declared_source(entry_id: str) -> str:
+    import _proxy_requests_beyond_stock as judge
+
+    return next(e["source"] for e in judge.load_declared() if e["id"] == entry_id)
+
+
 def test_the_measured_prefs_are_the_eight_of_the_capture():
     assert set(background.MEASURED_PREFS) == set(MEASURED) and len(background.MEASURED_PREFS) == 8
     assert background.PORTAL_DETECTION_PREF == "captivedetect.canonicalURL"
+
+
+def test_the_prefs_the_declared_entries_name_in_their_source_are_the_prefs_the_code_reads():
+    """The names of the prefs are written in the code (``MEASURED_PREFS``, ``PORTAL_DETECTION_PREF``, ``GMP_MANAGER_PREFIX``) and in the ``source`` of the entries of the declared file: the text names every pref of the code and no other."""
+    import re
+
+    source = _declared_source("firefox-background-services-retail-sends-through-a-proxy")
+    listed = re.search(r"the prefs (.*?) \(modules/", source)
+    assert listed, source
+    names = [name for name in re.split(r", | and ", listed.group(1)) if name]
+    assert sorted(names) == sorted(background.MEASURED_PREFS) == sorted(MEASURED), "the source of the entry names %s, the code reads %s" % (sorted(names), sorted(background.MEASURED_PREFS))
+    assert len(names) == len(set(names)), "no pref named twice"
+    portal = re.search(r"the pref (\S+) \(modules/", _declared_source("firefox-captive-portal-detection-retail-sends-through-a-proxy"))
+    assert portal and portal.group(1) == background.PORTAL_DETECTION_PREF
+    codec = _declared_source("firefox-codec-and-remote-settings-services-retail-sends")
+    assert ("the prefs %s*" % background.GMP_MANAGER_PREFIX) in codec
 
 
 def test_the_measured_hosts_are_the_hosts_of_the_values_of_the_eight_prefs_wss_included(tmp_path):
