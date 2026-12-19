@@ -1810,5 +1810,27 @@
   "fix": "oss-invisible/playwright@97c225bff048b4ddadd323e2d345e88dc4310b68",
   "pr": "oss-invisible/playwright#703",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_retail_on_windows_through_a_socks_proxy_that_resolves_the_names_gathers_with_the_permission_of_capture_and_its_control_is_the_full_one",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of the retail runs on Windows behind a SOCKS proxy that resolves the names expected the state new with no candidate even with the permission of capture, with which Firefox gathers (113 candidates in run 50537494363, retail clipx/socks5-both-v6first-udp-only-to-port-443/permission, called a broken control)",
+  "fix": "oss-invisible/playwright@0a58b4edc380cec76a1443b93ad06b0699ab55d7",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_webrtc_whose_connection_fails_ends_at_that_state_with_no_error_and_no_wait_for_the_deadline",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the WebRTC probe of the matrix waited only for the state complete of the gathering, so a retail run whose gathering stays new (its ICE connection fails at once) reached the deadline of 90 s before it was read",
+  "fix": "oss-invisible/playwright@3afc2ca8c0f4696d2d14a42f83233112884ef948",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
  }
 ]
