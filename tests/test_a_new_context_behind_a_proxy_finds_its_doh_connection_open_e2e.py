@@ -21,6 +21,8 @@ The cases, each for an HTTP, an HTTPS and a SOCKS5 proxy of the lab (``_proxy_la
   lookup of its own through P1 and keeps that DoH connection open, so the tunnels of the launch are on P1 by then and are not the context's); a context A with no proxy of its own is made and NO page is made in it; then, as the event that
   closes the observation, a context B with a proxy P2 of its own gets a page, the cell waits for a DoH tunnel on P2 and B navigates until ``load``. No DoH tunnel was recorded on P1 since A was made: the road of A is born
   when its first page is, never when the context is, and B (whose proxy is set after A was made) finishes loading after anything A could have started. The verdict of B is not asserted here (the second case does); it is in the message.
+  The case is judged only when both of its instruments worked in the same run: if the FakeDoh got no question of the launch within ``GUARD_S`` the observation has no start, and if the double saw no DoH tunnel of context B
+  a silence on P1 proves nothing; each is a LAB FAILURE, never a pass.
 * ``test_a_direct_context_opens_no_doh_connection``: ours launched with NO proxy, the URI of the DoH provider pointing at the FakeDoh and the mode of the resolver left as the core derives it for a launch without a proxy
   (the native resolver: ``network.trr.mode`` is not given, ``Lab.provider_prefs`` does not give it either). A context with a page (the point at which a context behind a proxy would warm its DoH connection) navigates to the TLS
   site of the lab by its literal address, which asks no name, until ``load``. The FakeDoh accepted no connection since the context was made.
@@ -275,6 +277,9 @@ def test_a_context_made_without_a_page_opens_no_doh_tunnel(kind, lab, echoes, tr
         # The start of the observation is an event too: the launch does a lookup of its own through P1 and keeps its DoH connection open, and its tunnel is not the context's. The FakeDoh got the first question of the launch
         # once that connection is open and its tunnel recorded on P1. No page is made to wait (a page warms); the deadline is ``GUARD_S`` as for the tunnel of the cases above, and when it passes the cell goes on and says so.
         launch_asked = wait_until(lambda: len(lab.doh.queries) > questions_before_launch, GUARD_S, lambda: time.sleep(0.05))
+        if not launch_asked:
+            pytest.fail("LAB FAILURE, no finding about the context made without a page: the FakeDoh got no question of the launch within %d s, so the DoH connection of the launch is not known to be open and its tunnels are not known to be "
+                        "recorded on P1; the observation has no start (P1 records: %s)" % (GUARD_S, _records_text(_doh_records(lab, launch_proxy), time.perf_counter())), pytrace=False)
         since_a = time.perf_counter()
         root.new_context(ignore_https_errors=True)         # the context A: no proxy of its own and no page
         since_b = time.perf_counter()
@@ -293,6 +298,9 @@ def test_a_context_made_without_a_page_opens_no_doh_tunnel(kind, lab, echoes, tr
         on_context_proxy = [r for r in _doh_records(lab, context_proxy) if r["at"] >= since_b]
         before_b = [r for r in on_context_proxy if r["at"] < t_nav]
         outcome_of_b = _outcome(before_b, [r for r in on_context_proxy if r["at"] >= t_nav])
+        if not on_context_proxy:
+            pytest.fail("LAB FAILURE, no finding about the context made without a page: the double saw no DoH tunnel of context B (outcome %s), so its silence on P1 proves nothing; P1 records: %s"
+                        % (outcome_of_b, _records_text(_doh_records(lab, launch_proxy), t_nav)), pytrace=False)
         before_a = [r for r in _doh_records(lab, launch_proxy) if r["at"] < since_a]
         assert not on_launch_proxy, ("ours, a context made with no proxy of its own and no page (the question of the launch to the FakeDoh was %s; the FakeDoh got %d question(s) since before the launch; P1 recorded before the context: %s): %d DoH tunnel(s) on the launch %s proxy P1 since the context was made, before the load of the page of context B (no DoH tunnel is expected: "
                                     "the road of a context is born with its first page); P1 records: %s; P2 (the proxy of context B, outcome %s, not asserted here) records: %s"
