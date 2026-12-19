@@ -14,17 +14,18 @@ gets no answer, never sends the name, and the page is not loaded.
 
 The cells. Each runs retail Firefox 159 first, then ours, behind a proxy of its own of the same class, on the same servers of the lab:
 
-* SOCKS5, a page of ``http`` on port 80: ours is launched as the product launches it, with the proxy and its username and password given, and the core measures the road through the proxy (its echo questions, its UDP, its address
-  tunnels all end at the refusals above); the proxy offers only the method 2 (username and password) to ours and accepts any login;
+* SOCKS5, a page of ``http`` on port 80: ours is launched as the product launches it, with the proxy and its username and password given and no zone and no language, and the core measures the road and discovers the exit through the
+  proxy: its echo questions go to the proxy by name and end at the echoes of the lab (``EchoServer`` of ``_dualstack_services``: HTTPS under an authority of the lab that the core is given, the answer a public address of the lab's
+  GeoIP database), its UDP and its address tunnels end at the refusals above; the proxy offers only the method 2 (username and password) to ours and accepts any login;
 * HTTP, a page of ``https`` on port 443 (a request of ``http`` through an HTTP proxy is not held by the engine, so only a tunnel reaches the code that holds the connection while the name is looked up): the proxy answers 407 to a
-  CONNECT that has no Basic credentials and accepts any; the name of the page ends at a TLS server whose certificate the lab's authority signed, and both browsers start on a profile that trusts that authority. Every other name
-  ends at a server that does not speak TLS.
+  CONNECT that has no Basic credentials and accepts any; the name of the page ends at a TLS server whose certificate the lab's authority signed, and both browsers start on a profile that trusts that authority. The echo names
+  of the core end at the echoes of the lab, as in the SOCKS5 cell; every other name ends at a server that does not speak TLS.
 
 Retail Firefox is given no credentials: it has no preference for them (``nsSOCKSIOLayer.cpp``, ``WriteV5AuthRequest``, offers the method 0 only without a username, and a proxy password is asked in a dialog), so the retail
 arm runs behind a proxy of the same class that does not demand them. The credentials are no part of what the cell is about, and ours is given them and uses them.
 
-The verdict is the outcome. The control comes first: retail loads the page, or the lab is broken (``BrokenControl``, no finding about ours). Then ours must load it too, the proxy must have been sent the name of the page, and the only
-credentials the proxy was given must be the ones ours was given.
+The verdict is the outcome. The control comes first: retail loads the page, or the lab is broken (``BrokenControl``, no finding about ours). Then ours must load it too, its exit must have been discovered through the proxy (the proxy tunnelled
+an echo name and the echo of the lab was asked), the proxy must have been sent the name of the page, and the only credentials the proxy was given must be the ones ours was given.
 """
 from __future__ import annotations
 
@@ -32,12 +33,15 @@ import contextlib
 import os
 import ssl
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterator, List, Optional, Sequence, Tuple
+from unittest import mock
 
 import pytest
 
 import _dualstack_cells as cells
 import _dualstack_proxies as dsp
+import _dualstack_services as services
+import _lab_egress
 import _lab_pki
 import _retail_reference as retail
 from _proxy_lab import RETAIL_PREFS
@@ -96,6 +100,35 @@ def _proxy(kind: str, route: Callable[[str, int], Tuple[str, int]], demand_crede
         proxy.stop()
 
 
+class Echoes:
+    """The echoes of the lab as a launch of ours meets them: ``hosts`` (the names the core asks where it leaves from), ``port`` (where they listen, on loopback), ``bundle`` (the authority the core is given to trust them),
+    ``records`` (one dict for each question an echo answered) and ``failures`` (a connection an echo could not serve: a client that refused its certificate)."""
+
+    def __init__(self, hosts: FrozenSet[str], bundle: Path) -> None:
+        self.hosts, self.bundle = hosts, bundle
+        self.port = 0
+        self.records: List[Dict[str, Any]] = []
+        self.failures: List[str] = []
+
+
+@contextlib.contextmanager
+def _echoes(directory: Path) -> Iterator[Echoes]:
+    """The service the dual-stack lab runs for the question of the exit (``EchoServer``), on loopback: HTTPS for every echo host the installed core asks (``echo_hosts``), under an authority of the lab, and the answer is the
+    public address every direct launch of the tests declares (``_lab_egress.LAB_EGRESS_IP``), which the lab's GeoIP database maps to New York and en-US. The proxy of a cell ends the CONNECT of an echo name here."""
+    hosts, _literals = services.echo_hosts()
+    authority = services.LabAuthority(directory / "echo-authority")
+    certificate, key = authority.issue("echoes", sorted(hosts), [])
+    found = Echoes(frozenset(hosts), authority.bundle)
+    server = services.EchoServer(services.open_sockets(("127.0.0.1",), ("tcp",), 0), certificate, key, found.records.append,
+                                 lambda service, failure: found.failures.append("%s: %s: %s" % (service, type(failure).__name__, failure)), services.parse_declared_exits(_lab_egress.LAB_EGRESS_IP))
+    found.port = server.port
+    server.start()
+    try:
+        yield found
+    finally:
+        server.stop()
+
+
 @contextlib.contextmanager
 def _retail_page(prefs: Dict[str, Any], trust_model: Optional[Path]) -> Iterator[Tuple[Callable[[str], Any], Callable[[str], Any]]]:
     """Retail Firefox 159 given the proxy by its preferences, as a user's settings write them: ``(goto, evaluate)``."""
@@ -106,12 +139,13 @@ def _retail_page(prefs: Dict[str, Any], trust_model: Optional[Path]) -> Iterator
 
 
 @contextlib.contextmanager
-def _ours_page(proxy: Dict[str, str], trust_model: Optional[Path], directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[str], Any]]]:
-    """Ours launched as the product launches it, with the proxy given to the core and the road measured through it: ``(goto, evaluate)``. The zone and the language are given, so that the session needs no address of its exit."""
+def _ours_page(proxy: Dict[str, str], trust_model: Optional[Path], directory: Path, echoes: Echoes) -> Iterator[Tuple[Callable[[str], Any], Callable[[str], Any]]]:
+    """Ours launched as the product launches it, with the proxy given to the core and the road and the exit measured through it: ``(goto, evaluate)``. No zone and no language are given: the core asks where it leaves from
+    through the proxy, and the authority of the echoes is the one it is given for that question (``REQUESTS_CA_BUNDLE``, as the dual-stack lab gives it), for the length of the session."""
     profile = cells.copy_trust_model(trust_model, directory / "profile-ours") if trust_model is not None else None
-    session = EndingPlaywright(42, headless=True, proxy=proxy, timezone="America/New_York", locale="en-US", humanize=False, show_cursor=False,
+    session = EndingPlaywright(42, headless=True, proxy=proxy, humanize=False, show_cursor=False,
                                binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
-    with session as launched:
+    with mock.patch.dict(os.environ, {cells.CA_BUNDLE_VARIABLE: str(echoes.bundle)}), session as launched:
         # a persistent launch (a profile that trusts the lab CA) gives back its default context: the pages are made by the browser that owns it, whose defaults the session patches; a launch with no profile gives back the browser, patched already
         root = launched
         if profile is not None:
@@ -121,13 +155,16 @@ def _ours_page(proxy: Dict[str, str], trust_model: Optional[Path], directory: Pa
         yield (lambda url: page.goto(url, wait_until="load", timeout=NAVIGATION_GUARD_MS)), (lambda expression: page.evaluate("() => (%s)" % expression))
 
 
-def _judge(road: str, retail_arm: Dict[str, Any], ours_arm: Dict[str, Any], proxy: dsp.NameTunnelProxy) -> None:
-    """The control, then the three assertions of the cell."""
+def _judge(road: str, retail_arm: Dict[str, Any], ours_arm: Dict[str, Any], proxy: dsp.NameTunnelProxy, echoes: Echoes) -> None:
+    """The control, then the four assertions of the cell."""
     if not _loaded(retail_arm):
         raise BrokenControl("BROKEN CONTROL, no finding about ours, lab failure: retail Firefox 159 behind the %s proxy that takes the name does not load %s: %s" % (road, HOST, _said(retail_arm)))
     carried = proxy.names_carried()
     assert _loaded(ours_arm), ("ours behind the %s proxy that takes the name does not load the page as retail Firefox 159 behind the same proxy does: retail: %s; ours: %s; the proxy tunnelled the names %s and was refused "
                                "or closed the rest (records: %s)" % (road, _said(retail_arm), _said(ours_arm), carried, [(r.get("command"), r.get("target_kind"), r.get("target"), r.get("port"), r.get("outcome")) for r in proxy.records if r.get("command")]))
+    discovered = sorted(set(carried) & echoes.hosts)
+    assert discovered and echoes.records, ("ours behind the %s proxy that takes the name did not discover its exit through the proxy: the proxy tunnelled the names %s, of which the echo names of the core are %s, and the echoes of the lab "
+                                           "answered %d question(s) (connections they could not serve: %s)" % (road, carried, discovered, len(echoes.records), echoes.failures))
     assert HOST in carried, "ours loaded the page behind the %s proxy but the proxy was never sent the name %s: it tunnelled %s" % (road, HOST, carried)
     assert set(proxy.credentials) == {(USER, PASSWORD)}, ("the logins the %s proxy accepted from ours are not only the login ours was given: %d login(s), %d distinct, the given one among them: %s"
                                                           % (road, len(proxy.credentials), len(set(proxy.credentials)), (USER, PASSWORD) in proxy.credentials))
@@ -138,18 +175,19 @@ def test_behind_a_socks5_proxy_that_takes_the_name_the_page_loads_when_the_looku
     CONNECT ends at a server that does not answer. Ours is given the username and password and the proxy offers it the method 2 only; retail runs behind a proxy of the same class that offers it the method 0."""
     site = dsp.PageSite(MARKER)
     try:
-        def route(name: str, port: int) -> Tuple[str, int]:
-            return "127.0.0.1", site.port
+        with _echoes(tmp_path) as echoes:
+            def route(name: str, port: int) -> Tuple[str, int]:
+                return "127.0.0.1", echoes.port if name in echoes.hosts else site.port
 
-        url = "http://%s/" % HOST
-        with _proxy(dsp.SOCKS5, route, demand_credentials=False) as reference:
-            prefs = {"network.proxy.type": 1, "network.proxy.socks": "127.0.0.1", "network.proxy.socks_port": reference.port, "network.proxy.socks_version": 5}
-            with _retail_page(prefs, None) as (goto, evaluate):
-                retail_arm = _read([site], lambda: goto(url), evaluate)
-        with _proxy(dsp.SOCKS5, route, demand_credentials=True) as proxy:
-            with _ours_page({"server": "socks5://127.0.0.1:%d" % proxy.port, "username": USER, "password": PASSWORD}, None, tmp_path) as (goto, evaluate):
-                ours_arm = _read([site], lambda: goto(url), evaluate)
-        _judge("socks5", retail_arm, ours_arm, proxy)
+            url = "http://%s/" % HOST
+            with _proxy(dsp.SOCKS5, route, demand_credentials=False) as reference:
+                prefs = {"network.proxy.type": 1, "network.proxy.socks": "127.0.0.1", "network.proxy.socks_port": reference.port, "network.proxy.socks_version": 5}
+                with _retail_page(prefs, None) as (goto, evaluate):
+                    retail_arm = _read([site], lambda: goto(url), evaluate)
+            with _proxy(dsp.SOCKS5, route, demand_credentials=True) as proxy:
+                with _ours_page({"server": "socks5://127.0.0.1:%d" % proxy.port, "username": USER, "password": PASSWORD}, None, tmp_path, echoes) as (goto, evaluate):
+                    ours_arm = _read([site], lambda: goto(url), evaluate)
+            _judge("socks5", retail_arm, ours_arm, proxy, echoes)
     finally:
         site.close()
 
@@ -165,18 +203,21 @@ def test_behind_an_http_proxy_that_takes_the_name_the_page_loads_when_the_lookup
     trust_model = cells.prepare_trust_model(retail.retail_executable(), str(authority.ca_pem), tmp_path / "trust-model")
     page_site, other_site = dsp.PageSite(MARKER, context), dsp.PageSite(MARKER)
     try:
-        def route(name: str, port: int) -> Tuple[str, int]:
-            return "127.0.0.1", page_site.port if name == HOST else other_site.port
+        with _echoes(tmp_path) as echoes:
+            def route(name: str, port: int) -> Tuple[str, int]:
+                if name in echoes.hosts:
+                    return "127.0.0.1", echoes.port
+                return "127.0.0.1", page_site.port if name == HOST else other_site.port
 
-        url = "https://%s/" % HOST
-        with _proxy(dsp.HTTP, route, demand_credentials=False) as reference:
-            prefs = {"network.proxy.type": 1, "network.proxy.http": "127.0.0.1", "network.proxy.http_port": reference.port, "network.proxy.ssl": "127.0.0.1", "network.proxy.ssl_port": reference.port}
-            with _retail_page(prefs, trust_model) as (goto, evaluate):
-                retail_arm = _read([page_site, other_site], lambda: goto(url), evaluate)
-        with _proxy(dsp.HTTP, route, demand_credentials=True) as proxy:
-            with _ours_page({"server": "http://127.0.0.1:%d" % proxy.port, "username": USER, "password": PASSWORD}, trust_model, tmp_path) as (goto, evaluate):
-                ours_arm = _read([page_site, other_site], lambda: goto(url), evaluate)
-        _judge("http", retail_arm, ours_arm, proxy)
+            url = "https://%s/" % HOST
+            with _proxy(dsp.HTTP, route, demand_credentials=False) as reference:
+                prefs = {"network.proxy.type": 1, "network.proxy.http": "127.0.0.1", "network.proxy.http_port": reference.port, "network.proxy.ssl": "127.0.0.1", "network.proxy.ssl_port": reference.port}
+                with _retail_page(prefs, trust_model) as (goto, evaluate):
+                    retail_arm = _read([page_site, other_site], lambda: goto(url), evaluate)
+            with _proxy(dsp.HTTP, route, demand_credentials=True) as proxy:
+                with _ours_page({"server": "http://127.0.0.1:%d" % proxy.port, "username": USER, "password": PASSWORD}, trust_model, tmp_path, echoes) as (goto, evaluate):
+                    ours_arm = _read([page_site, other_site], lambda: goto(url), evaluate)
+            _judge("http", retail_arm, ours_arm, proxy, echoes)
     finally:
         page_site.close()
         other_site.close()
