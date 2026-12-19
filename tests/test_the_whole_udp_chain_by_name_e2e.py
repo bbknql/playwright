@@ -162,7 +162,7 @@ def _walk(gateway, firefox_binary, engine_at_least, prefs):
         held_starts = [a[0] for a in associations if a[0] >= held_from]
         auth = gateway.user is not None
     declared = declared_udp(gateway.proxy)
-    assert declared == "coherent", "the core did not measure the chain's UDP coherent (%s): the engine would not use the relay" % declared + gateway.explain(result)
+    assert declared == "whole", "the core did not declare the chain's UDP road whole (%s): the engine would not use the relay" % declared + gateway.explain(result)
     ok = result.get("status") == "DONE" and gateway.page.verdicts and gateway.page.verdicts[-1]["ok"]
     assert ok, "the page did not get a server-reflexive candidate that the TURN server saw (the page was waited for 30 s):" + gateway.explain(result)
     problem = turn_chain_problem(born, allocated_at, released_at, held_starts, requests, doh_questions, allocates, associations, via,
