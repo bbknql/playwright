@@ -51,7 +51,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, NamedTuple, Optional, Set, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
 from urllib.parse import parse_qs, urlsplit
 
 from _servers import LISTEN_QUEUE
@@ -162,17 +162,22 @@ def encode_query(name: str, qtype: int = QTYPE_A, ident: int = 0) -> bytes:
     return struct.pack("!6H", ident, 0x0100, 1, 0, 0, 0) + labels + b"\x00" + struct.pack("!HH", qtype, 1)
 
 
-def answer_for(names: Dict[str, str], query: Query) -> bytes:
-    """The response a zone made of ``names`` (name -> address) gives: A for an IPv4 value, AAAA for an IPv6 one,
+def addresses_of(value: Union[str, Sequence[str]]) -> Tuple[str, ...]:
+    """The addresses a name of the zone has: the one of a value that is an address (the form every caller has always used), or all of a sequence of addresses (a name with an IPv4 and an IPv6 address: both stacks)."""
+    return (value,) if isinstance(value, str) else tuple(value)
+
+
+def answer_for(names: Dict[str, Union[str, Sequence[str]]], query: Query) -> bytes:
+    """The response a zone made of ``names`` (name -> address, or name -> several addresses) gives: A for an IPv4 value, AAAA for an IPv6 one (every address of that family, in the order of the value),
     NOERROR with no answer for any other type of a known name, NXDOMAIN for an unknown name."""
     value = names.get(query.name)
     if value is None:
         return build_response(query, RCODE_NXDOMAIN)
-    address = ipaddress.ip_address(value)
-    if query.qtype == QTYPE_A and address.version == 4:
-        return build_response(query, RCODE_OK, ((QTYPE_A, address.packed),))
-    if query.qtype == QTYPE_AAAA and address.version == 6:
-        return build_response(query, RCODE_OK, ((QTYPE_AAAA, address.packed),))
+    addresses = [ipaddress.ip_address(item) for item in addresses_of(value)]
+    if query.qtype == QTYPE_A:
+        return build_response(query, RCODE_OK, tuple((QTYPE_A, a.packed) for a in addresses if a.version == 4))
+    if query.qtype == QTYPE_AAAA:
+        return build_response(query, RCODE_OK, tuple((QTYPE_AAAA, a.packed) for a in addresses if a.version == 6))
     return build_response(query, RCODE_OK)
 
 
@@ -257,7 +262,7 @@ class _Reply(NamedTuple):
 class FakeDoh:
     """A DoH server on 127.0.0.1 (its own port, ``via`` ``"direct"``) that also serves any socket a gateway hands it.
 
-    ``names`` maps a name to the address it resolves to; it can be changed while the server runs. ``h2=False`` makes
+    ``names`` maps a name to the address it resolves to, or to a sequence of addresses (an IPv4 and an IPv6 one answer the A and the AAAA of the name); it can be changed while the server runs. ``h2=False`` makes
     it offer HTTP/1.1 only (the way to test that a client falls back), ``h2=True`` is the default when the ``h2``
     package is importable.
     """
@@ -266,7 +271,7 @@ class FakeDoh:
                  delay_s: float = 0.0, delay_names: Optional[Dict[str, float]] = None,
                  delay_types: Optional[Dict[int, float]] = None,
                  fail_first: Optional[Dict[str, str]] = None):
-        self.names: Dict[str, str] = {k.lower(): v for k, v in (names or {}).items()}
+        self.names: Dict[str, Union[str, Sequence[str]]] = {k.lower(): v for k, v in (names or {}).items()}
         self.offers_h2 = H2_AVAILABLE if h2 is None else (h2 and H2_AVAILABLE)
         #: Latency of EVERY answer, in seconds (each response is held that long after its query arrived, not only the
         #: connection set-up); ``delay_names`` overrides it per name (a name or any name under it). Both can be changed
@@ -326,6 +331,9 @@ class FakeDoh:
         #: Every HTTP request that was not a well-formed DoH query: (via, method, target, status).
         self.bad_requests: List[Tuple[str, str, str, int]] = []
         self._lock = threading.Lock()
+        #: The connections the listener of this server accepted and that are still in service (counted from the accept, before the thread that serves one starts, to the end of its service): see :meth:`wait_closed`.
+        self._in_service = 0
+        self._service_ended = threading.Condition()
         self._open: List[Tuple[str, ssl.SSLSocket]] = []
         #: The connections the server itself is ending (:meth:`drop`), marked BEFORE the socket is shut: what ends a connection of this set is the server, never the client.
         self._dropped: Set[ssl.SSLSocket] = set()
@@ -371,7 +379,8 @@ class FakeDoh:
         """The address ``name`` has in the zone (``names``), or None. The ONE table of names of the lab: the proxies that resolve a name
         they receive resolve it with this and with nothing else (never a second table, never the system resolver)."""
         with self._lock:
-            return self.names.get(name.lower().rstrip("."))
+            value = self.names.get(name.lower().rstrip("."))
+        return None if value is None else addresses_of(value)[0]
 
     def answered_before(self, name: str, via: str, event: int) -> bool:
         """True when an A answer for ``name`` was sent by way of ``via`` with an event lower than ``event``."""
@@ -418,6 +427,19 @@ class FakeDoh:
             return [(via, error) for via, error in self.tls_failures
                     if "ALERT" in error.upper() or "CERTIFICATE" in error.upper()]
 
+    def queries_after(self, index: int) -> List[DohQuery]:
+        """The queries from the ``index``-th on (``len(queries)`` read before a browser starts is the ``index`` of the questions it asks), in the order they came."""
+        with self._lock:
+            return list(self.queries[index:])
+
+    def wait_closed(self, guard_s: float) -> bool:
+        """True when no connection the listener of this server accepted is in service any more; it waits for the end of the last one, at most ``guard_s`` seconds (the deadline of a failure, never a measure: a healthy
+        wait ends at the event, the end of the service of the last connection). False when the guard ended it first: a connection is still served and the questions it carries are not all in ``queries`` yet, so a
+        caller that counts the questions of a browser that ended says ``blocked`` and reads no count. A socket a gateway hands to :meth:`serve` is not counted (the gateway has it); the connections the listener accepts are, and a
+        proxy of the lab that ends a CONNECT at this server (``LabProxy.serve_hosts``) dials the listener."""
+        with self._service_ended:
+            return self._service_ended.wait_for(lambda: self._in_service == 0, timeout=guard_s)
+
     def seen_names(self) -> List[str]:
         with self._lock:
             return sorted({q.name for q in self.queries})
@@ -433,7 +455,24 @@ class FakeDoh:
                 conn, _ = self._listener.accept()
             except OSError:
                 return
-            threading.Thread(target=self.serve, args=(conn, "direct"), daemon=True).start()
+            with self._service_ended:       # counted before the thread starts, so that a wait that begins between the accept and the thread finds it
+                self._in_service += 1
+            try:
+                threading.Thread(target=self._serve_counted, args=(conn,), daemon=True).start()
+            except BaseException:
+                self._service_over()
+                raise
+
+    def _serve_counted(self, conn: socket.socket) -> None:
+        try:
+            self.serve(conn, "direct")
+        finally:
+            self._service_over()
+
+    def _service_over(self) -> None:
+        with self._service_ended:
+            self._in_service -= 1
+            self._service_ended.notify_all()
 
     def serve(self, sock: socket.socket, via: str, connection: Optional[int] = None) -> None:
         """Serve one connection (TLS first) that arrived by ``via``, named ``connection`` by whoever hands it over (see
