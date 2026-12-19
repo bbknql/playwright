@@ -1,7 +1,6 @@
 """The host network a page sees is the one the session DECLARES, not the one of the machine (red until it is declared).
 
-Design: ``invisible_WebRTC/notes/declared-interfaces-design.md`` and ``declared-interfaces-proofs.md`` (the private study
-repository). Behind a
+Behind a
 proxy the engine must not read the host's interfaces: the core declares one adapter in ``STEALTHFOX_WEBRTC_NETWORK``,
 ``v4=<private address>;v6=<0|1>`` (two fields: the IPv6 address of the machine is observed by the engine from the exit, with STUN
 from the servers of the session's list, and is not carried by the declaration), and the engine answers the reads of the host (the interface list,
