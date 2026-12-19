@@ -1407,6 +1407,8 @@ class Proxy:
 
 #: A one-pixel PNG: the image a page of ``PageSite`` has.
 _PIXEL_PNG = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+#: How long ``PageSite.close`` waits for the accept loop and the idle workers to end, in seconds: a bound for a hang, never a pace.
+_PAGE_SITE_STOP_SECONDS = 30.0
 
 
 class PageSite:
@@ -1452,17 +1454,40 @@ class PageSite:
             def log_message(self, *args: Any) -> None:
                 pass
 
+        workers = lab.Workers("page-site", lab.note_to_stderr)
+        workers.start()      # every worker runs before the first connection is accepted
+
         class Server(LocalServer):
             def handle_error(self, request: Any, client_address: Any) -> None:
                 pass
 
-        self._server = Server(("127.0.0.1", 0), Handler)
+            def process_request(self, request: Any, client_address: Any) -> None:
+                """Each connection is handed to an idle worker of the pool: no thread is born for it (what ``socketserver.ThreadingMixIn.process_request`` would do)."""
+                workers.run(self._process_request_in_worker, "page-site-connection", request, client_address)
+
+            def _process_request_in_worker(self, request: Any, client_address: Any) -> None:
+                """What ``socketserver.ThreadingMixIn.process_request_thread`` does."""
+                try:
+                    self.finish_request(request, client_address)
+                except Exception:  # noqa: BLE001 - as the mixin: reported by ``handle_error``, never the end of the worker
+                    self.handle_error(request, client_address)
+                finally:
+                    self.shutdown_request(request)
+
+        self._workers = workers
+        try:
+            self._server = Server(("127.0.0.1", 0), Handler)
+        except BaseException:
+            workers.stop(_PAGE_SITE_STOP_SECONDS)
+            raise
         self.port: int = self._server.server_address[1]
-        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        self._loop = workers.run(self._server.serve_forever, "page-site-loop")      # the accept loop is a job of the pool, not a thread of its own
 
     def close(self) -> None:
         self._server.shutdown()
         self._server.server_close()
+        self._loop.join(_PAGE_SITE_STOP_SECONDS)
+        self._workers.stop(_PAGE_SITE_STOP_SECONDS)
 
 
 class NameTunnelProxy(Proxy):
