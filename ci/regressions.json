@@ -1790,7 +1790,7 @@
   "added": "2026-12-19"
  },
  {
-  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_background_services_the_control_turns_off_are_declared_as_a_class_read_from_the_binary",
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_a_source_of_mozillas_tree_starts_with_firefox_and_a_space_and_nothing_else_of_it_is_accepted",
   "os": [
    "linux",
    "windows"
@@ -1801,13 +1801,68 @@
   "added": "2026-12-19"
  },
  {
-  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_background_services_the_control_turns_off_are_declared_as_two_classes_read_from_the_binary",
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_lab_tokens_reads_the_codec_and_settings_hosts_of_mozilla_from_the_binary_under_test",
   "os": [
    "linux",
    "windows"
   ],
-  "defect": "the background services of Mozilla were declared as one class beyond the control, though a capture of retail Firefox 159 behind a SOCKS5 proxy shows retail sends the remote settings and the codec chain by name and shows nothing for the other services (the captures so far ran with Marionette and the recommended prefs, which turn them off): a declaration without proof sat next to one with proof",
+  "defect": "the codec chain and the remote settings that a capture of retail Firefox 159 behind a SOCKS5 proxy shows retail sends by name were not a class of their own read from the binary under test: the token of their hosts did not exist, so they could not be declared apart from the services no capture shows",
   "fix": "oss-invisible/playwright@fe50ee013848f290a6e24c46fe4a75f17f3f39c3",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_leg_of_the_fake_web_that_cannot_reach_the_site_for_the_cause_of_an_earlier_red_stops_at_once_with_its_name.py::test_a_green_p2_registers_nothing_and_both_legs_of_p4_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fake double of the stop-at-once tests of the fake web had no serve_hosts, and _legs routes every double to the FakeDoh: the five tests ended in an AttributeError",
+  "fix": "oss-invisible/playwright@0d61a37c6ffabef05ba6f8b18c06f7aeb526952f",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_codec_chain_and_remote_settings_the_control_turns_off_are_declared_as_a_class_read_from_the_binary",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a class of background hosts that no capture of retail shows (the other services of Mozilla) was declared beyond the control, and the decision of the entry carried the name of a strand of work and a role instead of the form of the other entries: the cell of the fake web must stay red on a request no capture shows",
+  "fix": "oss-invisible/playwright@cd71fa87dc63127071e89d5826a1ace2ab5cb7bf",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_the_cell_says_what_its_control_is_what_the_comparison_proves_and_what_it_no_longer_proves",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell of the fake web was said to end as Playwright's Firefox ends behind the same double, while its control had the resolver settings of ours (the DoH provider of the test, trr.mode 3): the text did not say what the comparison proves and no longer proves, nor that the cell departs from the rule of the cells behind a proxy",
+  "fix": "oss-invisible/playwright@66bd976dbe856078fe35b4f96cc04148d496fa52",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_cells_of_the_fake_web_the_declared_file_names_are_judged_against_the_control_behind_the_same_double",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cells of the fake web were accepted by the test that says a cell is judged against a retail run through the same proxy, though the e2e judges them against the control: the two kinds of cell were told as one",
+  "fix": "oss-invisible/playwright@66bd976dbe856078fe35b4f96cc04148d496fa52",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_line_of_the_fake_web_cell_that_the_judge_cites_is_the_line_of_its_call_to_the_check",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the judge cited line 284 of the e2e of the fake web for the call to check_requests_declared, which is at another line",
+  "fix": "oss-invisible/playwright@66bd976dbe856078fe35b4f96cc04148d496fa52",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-19"
  }
