@@ -469,6 +469,31 @@ def test_a_first_family_that_cannot_connect_falls_back_to_the_other(env, sites):
     assert records[0]["family"] == 4 and records[0]["outcome"] == px.OK, "the record must say IPv4: %s" % records
 
 
+@pytest.mark.parametrize("kind", [px.HTTP, px.SOCKS5])
+def test_the_relay_of_a_proxy_has_tcp_nodelay_on_the_socket_it_accepted_and_on_the_one_it_opened(env, sites, monkeypatch, kind):
+    """The relay of the lab is traversed by our browser only (retail runs without it), so its two sockets must not keep Nagle's algorithm: Squid, nginx and a Go proxy set TCP_NODELAY on both (see
+    ``_tcp_nodelay``). Read by value, on the sockets the proxy hands to ``relay``: the one it accepted from the client and the one it opened to the site."""
+    seen: List[Tuple[int, int]] = []
+    real = px.relay
+
+    def spy(a: socket.socket, b: socket.socket, stop: socket.socket) -> None:
+        seen.append((a.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY), b.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY)))
+        real(a, b, stop)
+
+    monkeypatch.setattr(px, "relay", spy)
+    proxy = env.proxy(kind)
+    if kind == px.HTTP:
+        status, body = http_connect(proxy, "%s:%d" % (LOOP4, sites.tcp_port))
+        worked = (status, body) == (200, "4")
+    else:
+        code, body = socks5_get(proxy, 1, LOOP4, sites.tcp_port)
+        worked = (code, body) == (0, "4")
+    assert worked and len(seen) == 1, "the tunnel through the %s proxy did not carry the request through one relay: %d relays, body %r" % (kind, len(seen), body)
+    accepted, opened = seen[0]
+    kept = ["the socket it %s with TCP_NODELAY %d" % (what, value) for what, value in (("ACCEPTED from the client", accepted), ("OPENED to the site", opened)) if value == 0]
+    assert not kept, "the %s proxy relays on %s (0 is Nagle's algorithm on)" % (kind, " and on ".join(kept))
+
+
 @pytest.mark.parametrize("atyp, host", [(1, LOOP4), (3, DUAL), (4, LOOP6)])
 def test_the_atyp_of_a_socks5_request_is_recorded_as_the_client_sent_it(env, sites, atyp, host):
     proxy = env.proxy(px.SOCKS5)
@@ -991,6 +1016,173 @@ def test_h2_is_an_option_of_an_https_proxy_only():
     with pytest.raises(ValueError, match="https proxy"):
         px.ProxyConfig.from_dict({"name": "a", "type": "http", "host": LOOP4, "h2": True})
     assert px.ProxyConfig.from_dict({"name": "a", "type": "https", "host": LOOP4, "cert": "c", "key": "k", "h2": True}).h2 is True
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- connect_ports (the default rule of Squid)
+
+def _port_refusals(env, proxy):
+    return [r for r in env.records.of(proxy) if r["outcome"] == px.PORT_NOT_ALLOWED]
+
+
+def test_a_proxy_with_connect_ports_serves_the_port_it_lists_and_refuses_the_others_with_403(env, sites):
+    proxy = env.proxy(px.HTTP, connect_ports=(sites.tcp_port,))
+    refusing = env.proxy(px.HTTP, connect_ports=(443,))
+    status, body = http_connect(proxy, "%s:%d" % (LOOP4, sites.tcp_port))
+    assert (status, body) == (200, "4"), "the port the list holds must be served: status %s, body %r" % (status, body)
+    mark = len(sites.heads)
+    status, body = http_connect(refusing, "%s:%d" % (LOOP4, sites.tcp_port))
+    status80, _ = http_connect(refusing, "%s:80" % LOOP4)
+    assert (status, body, status80) == (403, None, 403), "a port outside the list must get 403, got %s and %s for :80" % (status, status80)
+    assert len(sites.heads) == mark, "a refused CONNECT must not reach a site"
+    records = _port_refusals(env, refusing)
+    assert [(r["command"], r["form"], r["port"], r["status"], r["target"], r["family"]) for r in records] == [
+        ("CONNECT", "connect", sites.tcp_port, 403, LOOP4, None), ("CONNECT", "connect", 80, 403, LOOP4, None)], "the refusals are recorded: %s" % env.records.of(refusing)
+    assert not _port_refusals(env, proxy), "the proxy that lists the port refused nothing: %s" % env.records.of(proxy)
+
+
+def test_the_port_of_a_connect_is_checked_before_the_credentials_as_squid_does(env, sites):
+    proxy = env.proxy(px.HTTP, user="u", password="p", connect_ports=(443,))
+    status, _ = http_connect(proxy, "%s:80" % LOOP4)
+    assert status == 403 and len(_port_refusals(env, proxy)) == 1, "a refused port must be 403 even without credentials, got %s" % status
+    status, _ = http_connect(proxy, "%s:%d" % (LOOP4, sites.tcp_port))
+    assert status == 403, "the credentials do not open a port outside the list, got %s" % status
+
+
+def test_the_name_in_a_refused_connect_is_recorded_as_a_name_and_an_address_outside_the_lab_is_not_written(env):
+    proxy = env.proxy(px.HTTP, connect_ports=(443,))
+    http_connect(proxy, "%s:80" % DUAL)
+    http_connect(proxy, "%s:80" % OUTSIDE4)
+    named, hidden = _port_refusals(env, proxy)
+    assert (named["target_kind"], named["target"], hidden["target"]) == ("name", DUAL, None), "the records of the refusals: %s" % env.records.of(proxy)
+    assert OUTSIDE4 not in json.dumps(env.records.of(proxy)), "an address outside the lab must never be written in the record"
+
+
+def test_without_connect_ports_a_connect_to_any_port_is_dialled_as_before(env, sites):
+    proxy = env.proxy(px.HTTP)
+    explicit_null = env.proxy(px.HTTP, connect_ports=None)
+    for each in (proxy, explicit_null):
+        status, body = http_connect(each, "%s:%d" % (LOOP4, sites.tcp_port))
+        assert (status, body) == (200, "4"), "no limit of ports: status %s, body %r" % (status, body)
+        http_connect(each, "%s:80" % LOOP4)
+        assert not _port_refusals(env, each), "a proxy with no list must not refuse a port: %s" % env.records.of(each)
+        assert [r["port"] for r in env.records.of(each)] == [sites.tcp_port, 80], "the CONNECT to :80 was dialled (and is recorded as the dial says): %s" % env.records.of(each)
+
+
+def test_an_absolute_form_request_is_not_limited_by_connect_ports(env, sites):
+    proxy = env.proxy(px.HTTP, connect_ports=(443,))
+    status, body = http_absolute(proxy, url_of("lit4", sites))
+    record = env.records.of(proxy)[0]
+    assert (status, body) == (200, "4"), "an absolute-form GET to a port outside the list: status %s, body %r" % (status, body)
+    assert (record["command"], record["form"], record["outcome"]) == ("GET", "absolute", px.OK), "the record of the GET: %s" % record
+
+
+def test_an_https_proxy_limits_the_ports_of_a_connect_in_http_1_1_and_in_h2(env, sites, certificate):
+    cert, key = certificate
+    proxy = env.proxy(px.HTTPS, cert=str(cert), key=str(key), h2=True, connect_ports=(sites.tcp_port,))
+    refusing = env.proxy(px.HTTPS, cert=str(cert), key=str(key), h2=True, connect_ports=(443,))
+    target = "%s:%d" % (LOOP4, sites.tcp_port)
+    assert http_connect(proxy, target, cafile=cert) == (200, "4"), "HTTP/1.1 over TLS, a listed port"
+    assert h2_connect(proxy, target, cert) == (200, "4"), "h2, a listed port"
+    mark = len(sites.heads)
+    assert http_connect(refusing, target, cafile=cert) == (403, None), "HTTP/1.1 over TLS, a port outside the list"
+    assert h2_connect(refusing, target, cert) == (403, ""), "h2, a port outside the list"
+    assert h2_connect(refusing, "%s:80" % LOOP4, cert) == (403, ""), "h2, :80"
+    assert len(sites.heads) == mark, "a refused CONNECT must not reach a site"
+    seen = [(r["form"], r["command"], r["port"], r["status"], r.get("authority")) for r in _port_refusals(env, refusing)]
+    assert seen == [("connect", "CONNECT", sites.tcp_port, 403, None), ("h2", "CONNECT", sites.tcp_port, 403, target), ("h2", "CONNECT", 80, 403, "%s:80" % LOOP4)], "the refusals of the https proxy: %s" % env.records.of(refusing)
+    assert not _port_refusals(env, proxy), "the proxy that lists the port refused nothing: %s" % env.records.of(proxy)
+
+
+def test_connect_ports_is_an_option_of_http_and_https_proxies_only_and_must_be_ports():
+    for kind in ("socks5", "socks4"):
+        with pytest.raises(ValueError, match="connect_ports"):
+            px.ProxyConfig.from_dict({"name": "a", "type": kind, "host": LOOP4, "connect_ports": [443]})
+    for bad in ([0], [70000], ["443"], [True], 443):
+        with pytest.raises(ValueError, match="connect_ports"):
+            px.ProxyConfig.from_dict({"name": "a", "type": "http", "host": LOOP4, "connect_ports": bad})
+    assert px.ProxyConfig.from_dict({"name": "a", "type": "http", "host": LOOP4, "connect_ports": [443, 8443]}).connect_ports == (443, 8443)
+    assert px.ProxyConfig.from_dict({"name": "a", "type": "http", "host": LOOP4, "connect_ports": None}).connect_ports is None
+    assert px.ProxyConfig.from_dict({"name": "a", "type": "socks5", "host": LOOP4}).connect_ports is None
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- names_only (a proxy that resolves every name itself and refuses an address)
+
+def _literal_refusals(env, proxy):
+    return [r for r in env.records.of(proxy) if r["outcome"] == px.LITERAL_REFUSED]
+
+
+def test_a_names_only_socks5_proxy_refuses_an_address_with_reply_2_and_serves_a_name_the_lab_resolves(env, sites):
+    proxy = env.proxy(px.SOCKS5, policy=px.V4, udp=px.UDP_NONE, names_only=True)
+    mark = len(sites.heads)
+    assert socks5_get(proxy, 1, LOOP4, sites.tcp_port) == (2, None), "an IPv4 address (ATYP 1) must get reply 2 (connection not allowed by ruleset)"
+    assert socks5_get(proxy, 4, LOOP6, sites.tcp_port) == (2, None), "an IPv6 address (ATYP 4) must get reply 2"
+    assert len(sites.heads) == mark, "a refused CONNECT must not reach a site"
+    assert socks5_get(proxy, 3, DUAL, sites.tcp_port) == (0, "4"), "a name (ATYP 3) is resolved by the resolver of the lab and served, over the family of the policy"
+    assert [(r["command"], r["atyp"], r["target_kind"], r["target"], r["outcome"]) for r in env.records.of(proxy)] == [
+        ("CONNECT", 1, "lit4", LOOP4, px.LITERAL_REFUSED), ("CONNECT", 4, "lit6", LOOP6, px.LITERAL_REFUSED), ("CONNECT", 3, "name", DUAL, px.OK)], env.records.of(proxy)
+
+
+def test_a_names_only_socks5_proxy_refuses_an_address_written_as_a_name_with_reply_2(env, sites):
+    """Retail Firefox with remote DNS sends a literal destination as a name: nsSOCKSIOLayer.cpp, ``nsSOCKSSocketInfo::WriteV5ConnectRequest``, writes address type 3 (ATYP 3) with the destination host whatever it is, an IP
+    literal too. A proxy that takes names only refuses an address in every form, so an ATYP 3 that carries a literal gets reply 2 and no site is reached (the cell ``names-only-literal`` found retail loading the IPv4 literal
+    through the proxy of the lab: the proxy tunnelled an address). A real name in ATYP 3 is still served."""
+    proxy = env.proxy(px.SOCKS5, policy=px.V4, udp=px.UDP_NONE, names_only=True)
+    mark = len(sites.heads)
+    assert socks5_get(proxy, 3, LOOP4, sites.tcp_port) == (2, None), "an IPv4 literal written as a name (ATYP 3) must get reply 2 (connection not allowed by ruleset)"
+    assert socks5_get(proxy, 3, LOOP6, sites.tcp_port) == (2, None), "an IPv6 literal written as a name (ATYP 3) must get reply 2"
+    assert len(sites.heads) == mark, "a refused CONNECT must not reach a site"
+    assert socks5_get(proxy, 3, DUAL, sites.tcp_port) == (0, "4"), "a real name (ATYP 3) is still resolved by the resolver of the lab and served"
+    assert [(r["command"], r["atyp"], r["target_kind"], r["target"], r["outcome"]) for r in env.records.of(proxy)] == [
+        ("CONNECT", 3, "lit4", LOOP4, px.LITERAL_REFUSED), ("CONNECT", 3, "lit6", LOOP6, px.LITERAL_REFUSED), ("CONNECT", 3, "name", DUAL, px.OK)], env.records.of(proxy)
+
+
+def test_a_names_only_socks5_proxy_carries_no_udp_and_refuses_it_with_reply_2_where_one_that_does_not_take_names_only_says_7_and_an_address_outside_the_lab_is_not_written(env):
+    proxy = env.proxy(px.SOCKS5, udp=px.UDP_NONE, names_only=True)
+    reply = socks5_request(proxy, 3, 1, LOOP4, 0)
+    reply.sock.close()
+    assert reply.rep == 2, "UDP ASSOCIATE is refused with reply 2 (connection not allowed by ruleset), the answer of a provider that takes names only on its endpoint without UDP: reply %s" % reply.rep
+    plain = env.proxy(px.SOCKS5, udp=px.UDP_NONE)
+    reply = socks5_request(plain, 3, 1, LOOP4, 0)
+    reply.sock.close()
+    assert reply.rep == 7, "a proxy with udp none that does not take names only still refuses UDP ASSOCIATE with reply 7: reply %s" % reply.rep
+    refused = env.records.wait_for(proxy, "the refused association", command="UDP_ASSOCIATE", outcome=px.UDP_REFUSED)
+    assert refused["udp"] == px.UDP_NONE, "the record is the one of every refused association: %s" % refused
+    socks5_get(proxy, 1, OUTSIDE4, 443)
+    assert OUTSIDE4 not in json.dumps(env.records.of(proxy)), "an address outside the lab must never be written in the record"
+    assert [r["target"] for r in _literal_refusals(env, proxy)] == [None]
+
+
+def test_a_names_only_http_proxy_refuses_a_connect_to_an_address_with_403_and_serves_a_connect_to_a_name(env, sites):
+    proxy = env.proxy(px.HTTP, policy=px.V4, names_only=True)
+    mark = len(sites.heads)
+    assert http_connect(proxy, "%s:%d" % (LOOP4, sites.tcp_port)) == (403, None), "a CONNECT to an IPv4 literal must get 403"
+    assert http_connect(proxy, "[%s]:%d" % (LOOP6, sites.tcp_port)) == (403, None), "a CONNECT to an IPv6 literal must get 403"
+    assert len(sites.heads) == mark, "a refused CONNECT must not reach a site"
+    assert http_connect(proxy, "%s:%d" % (DUAL, sites.tcp_port)) == (200, "4"), "a CONNECT to a name is resolved by the resolver of the lab and served"
+    assert [(r["command"], r["form"], r["target_kind"], r["target"], r["status"] if r["outcome"] == px.LITERAL_REFUSED else None, r["outcome"]) for r in env.records.of(proxy)] == [
+        ("CONNECT", "connect", "lit4", LOOP4, 403, px.LITERAL_REFUSED), ("CONNECT", "connect", "lit6", LOOP6, 403, px.LITERAL_REFUSED), ("CONNECT", "connect", "name", DUAL, None, px.OK)], env.records.of(proxy)
+
+
+def test_a_names_only_http_proxy_serves_an_absolute_form_request_as_every_http_proxy_of_the_lab_does(env, sites):
+    proxy = env.proxy(px.HTTP, names_only=True)
+    status, body = http_absolute(proxy, url_of("lit4", sites))
+    assert (status, body) == (200, "4") and not _literal_refusals(env, proxy), "only a CONNECT to an address is refused: %s" % env.records.of(proxy)
+
+
+def test_without_names_only_an_address_is_served_by_every_kind_of_proxy_as_before(env, sites):
+    assert socks5_get(env.proxy(px.SOCKS5), 1, LOOP4, sites.tcp_port) == (0, "4")
+    plain = env.proxy(px.HTTP)
+    assert http_connect(plain, "%s:%d" % (LOOP4, sites.tcp_port)) == (200, "4")
+    assert not _literal_refusals(env, plain)
+
+
+def test_names_only_is_an_option_of_http_and_socks5_proxies_only_and_is_read_from_a_configuration():
+    for kind, extra in (("https", {"cert": "c", "key": "k"}), ("socks4", {})):
+        with pytest.raises(ValueError, match="names_only"):
+            px.ProxyConfig.from_dict({"name": "a", "type": kind, "host": LOOP4, "names_only": True, **extra})
+    assert px.ProxyConfig.from_dict({"name": "a", "type": "socks5", "host": LOOP4, "names_only": True}).names_only is True
+    assert px.ProxyConfig.from_dict({"name": "a", "type": "http", "host": LOOP4, "names_only": True}).names_only is True
+    assert px.ProxyConfig.from_dict({"name": "a", "type": "socks5", "host": LOOP4}).names_only is False
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- configuration, closing, command line

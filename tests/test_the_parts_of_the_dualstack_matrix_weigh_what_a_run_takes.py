@@ -35,15 +35,19 @@ def run_names(part: m.PartPlan) -> List[str]:
     return names
 
 
+LONGEST = max(SECONDS.values())
+
+
 def measured_seconds(part: m.PartPlan) -> float:
-    """What the file says the runs of the part took (a run it does not list: 0)."""
-    return sum(SECONDS.get(n, 0.0) for n in run_names(part))
+    """What the file says the runs of the part took; a run it does not list (a cell or a reference added after the run the file comes from) takes the seconds of the longest measured run, as ``PartPlan.seconds`` counts it
+    (the third bullet of this module): counted as 0 it would hide from the quota the runs the division did weigh, and a part that holds none of them would look heavier than it is."""
+    return sum(SECONDS.get(n, LONGEST) for n in run_names(part))
 
 
 def quota(everything) -> float:
     """The most a part may take: the mean of the parts (everything once, over the number of parts) plus the longest single run."""
     (single,) = m.plan_parts(everything, 1, "linux")
-    return measured_seconds(single) / PARTS + max(SECONDS.get(n, 0.0) for n in run_names(single))
+    return measured_seconds(single) / PARTS + max(SECONDS.get(n, LONGEST) for n in run_names(single))
 
 
 def test_no_part_of_the_linux_division_takes_more_than_the_mean_plus_the_longest_run():
@@ -99,7 +103,7 @@ def test_a_measured_run_takes_its_measure_and_one_that_is_not_takes_the_longest_
 def test_the_file_of_seconds_says_where_the_seconds_come_from():
     data = json.loads((Path(__file__).resolve().parent / "gates" / "dualstack_run_seconds.json").read_text(encoding="utf-8"))
     assert {"source", "run", "platform", "step_seconds", "seconds"} <= set(data) and data["platform"] == "linux" and data["step_seconds"] == 2
-    assert data["run"] == "49135577921" and data["run"] in data["source"], "the file carries the run its seconds come from"
+    assert data["run"] == "49763501227" and data["run"] in data["source"], "the file carries the run its seconds come from"
     assert all(isinstance(v, (int, float)) and v >= 0 and v % data["step_seconds"] == 0 for v in data["seconds"].values()), "a time read from a zip is a multiple of the step of the zip"
 
 

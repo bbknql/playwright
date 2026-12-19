@@ -44,10 +44,20 @@ on:
           - windows-control-a
           - dualstack
       core_ref:
-        description: "a commit of oss-invisible/core to install instead of the pinned core, for a proof of the matrix on a core not yet on the index; the dual-stack jobs only"
+        description: "a commit of oss-invisible/core to install in the dual-stack jobs instead of the core of the round (the wheel built from the branch of the core, or the pinned core of the index), for a proof of the matrix on another core; empty: the core of the round"
         required: false
         default: ""
         type: string
+      dualstack_mozlog:
+        description: "write the Firefox log (nsHttp, nsHostResolver, TRR; signaling and mtransport for one retail run) of the five runs that a diagnosis of the dual-stack matrix reads (tests/_dualstack_mozlog.py); the dual-stack jobs only. Off in every other run: a normal run has no MOZ_LOG."
+        required: false
+        default: false
+        type: boolean
+      mozilla_unreachable:
+        description: "make Mozilla unreachable from the runner (a step before the lab blocks, in the firewall of the runner, the addresses its production names resolve to, IPv4 and IPv6: scripts/dualstack_mozilla_unreachable.py), the dual-stack jobs only. The proof (a) of the closed lab is two dispatches with `-f only=dualstack`, one with this off and one on, that read the same outcome, see the comment of the job e2e-dualstack-linux. Off: nothing is blocked."
+        required: false
+        default: false
+        type: boolean
   # branch.yml runs this file on the push of a branch that has no pull request;
   # the inputs of the dispatch read as empty there, as on a push.
   workflow_call:
@@ -91,6 +101,9 @@ jobs:
   # it runs unchanged. See .github/workflows/core-on-index.yml.
   core-on-index:
     uses: ./.github/workflows/core-on-index.yml
+    with:
+      from-branch: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
+      caller: e2e
 
   # THE UBUNTU PACKAGES OF THE LINUX JOBS, from Ubuntu's archive once per runner image and list (linux-deps.yml), never by a job: a run lost a green leg to its time
   # limit because a mirror served `playwright install-deps firefox` at 102 kB/s. One list for every Linux job of this file: xvfb (with xauth, its recommend, for
@@ -138,6 +151,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python scripts/ci_ab_pr_seeds.py "$BASE_SHA" >> "$GITHUB_ENV"
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps (+ Playwright ONLY as a system tool)
         run: |
           python -m pip install --upgrade pip
@@ -476,6 +493,10 @@ jobs:
           # The one variable tests/conftest.py reads (tests/_wer_error_mode.py): every pytest process of the later steps clears SEM_NOGPFAULTERRORBOX of its error mode, which the
           # runner gives it and which would keep a crashing worker from ever reaching the LocalDumps above, and says so in dumps/error-mode.log.
           "INVPW_WER_DUMPS=$dumps" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps (the stock client is in the dev extra)
         run: |
           python -m pip install --upgrade pip
@@ -515,7 +536,7 @@ jobs:
     name: e2e (windows, part ${{ matrix.part }})
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 40
     # TEMP and TMP on D:\a\_temp (the runner's temp folder): the Firefox profiles land in TEMP and on C: they saturate the disk (queue up to 144,
     # latencies up to 4 s, parent main thread still 40-60 s). On the job, not in a step: `runner.temp` is not readable in a job's `env`.
@@ -579,6 +600,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python scripts/ci_ab_pr_seeds.py "$BASE_SHA" >> "$GITHUB_ENV"
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps (+ Playwright ONLY as a system tool)
         run: |
           python -m pip install --upgrade pip
@@ -598,6 +623,12 @@ jobs:
       - name: The add-on of the redirect e2e (pinned by sha256)
         shell: bash
         run: python scripts/ci_lab_addon.py fetch
+      # The tests of the rows of the parts that ask for the retail Firefox 159.0 on Windows (tests/test_software_compositing_is_declared_e2e.py, in
+      # `wrapper.e2e.suite.windows.4`) read it from INVPW_RETAIL_FIREFOX (tests/_retail_reference.py): a missing reference is red. Every part fetches it, which is simpler than
+      # telling which part holds such a file; tests/test_a_job_that_runs_a_test_of_the_retail_sets_it.py holds that a job that runs one sets the variable.
+      - name: The retail Firefox 159.0 (fetched, signature and sha256 verified, never installed)
+        timeout-minutes: 10
+        uses: ./.github/actions/retail-firefox
       # The files of the part are the rows `wrapper.e2e.suite.windows.N` of ci/required-suites.json (files, and node ids where a file has tests that skip on
       # Windows or run in another suite): the same list the gate of the candidate runs on the engine under test, so what is measured here and there is one
       # partition. tests/test_the_e2e_suite_is_accounted_for.py holds it whole, and the suites declared `linux_only` are left out of it by name.
@@ -680,6 +711,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python scripts/ci_ab_pr_seeds.py "$BASE_SHA" >> "$GITHUB_ENV"
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps (+ Playwright ONLY as a system tool)
         run: |
           python -m pip install --upgrade pip
@@ -739,25 +774,10 @@ jobs:
       # The source of the entry of ci/ab-network-expected.json about the HTTPS question of a channel: retail Firefox 159 and ours ask the same HTTPS record when a page of an origin opens, on the oracle's lab.
       # The test is a file of the row wrapper.e2e.doh, which no job of this file runs: it runs here, with the retail build the dual-stack jobs fetch (the core's script, signature and sha256 verified,
       # never installed). It needs gpg (the Linux archive is read with tarfile, no 7z), which this runner image has, as the runner of the dual-stack jobs does. About 5 minutes expected (three launches of each browser, two trust models), 15 at the most (the test's own guard).
-      - name: The core's retail scripts (firefox_build.py and the release key)
-        if: success() || failure()
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          repository: oss-invisible/core
-          ref: main
-          path: core
-          fetch-depth: 1
-          persist-credentials: false
-          sparse-checkout: |
-            scripts/retail/
-            captures/runner/
-          sparse-checkout-cone-mode: false
       - name: The retail Firefox 159.0 (fetched, signature and sha256 verified, never installed)
         if: success() || failure()
         timeout-minutes: 10
-        run: |
-          python core/scripts/retail/firefox_build.py fetch --version 159.0 --work "$RUNNER_TEMP/retail"
-          python scripts/dualstack_probe.py retail-env --work "$RUNNER_TEMP/retail" >> "$GITHUB_ENV"
+        uses: ./.github/actions/retail-firefox
       - name: Run the channel's HTTPS question, retail and ours
         if: success() || failure()
         timeout-minutes: 20
@@ -795,7 +815,7 @@ jobs:
     name: e2e (network, windows)
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
-    runs-on: windows-2022
+    runs-on: windows-latest
     # the network oracle's own guard (2197 s, two engine runs: the measured runs 45121964904 and 45153612447 plus 25%) and the job's own steps, with room for a slow runner. After the oracle, the fetch of
     # the retail build (about 3 minutes) and the test of the channel's HTTPS question (about 5 expected, 15 at the most, its own guard): the measured oracle takes 20-22 minutes, so the job takes
     # about 8 + 22 + 3 + 5 = 38 minutes; the guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
@@ -854,6 +874,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python scripts/ci_ab_pr_seeds.py "$BASE_SHA" >> "$GITHUB_ENV"
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps (+ Playwright ONLY as a system tool)
         run: |
           python -m pip install --upgrade pip
@@ -882,25 +906,10 @@ jobs:
       # The source of the entry of ci/ab-network-expected.json about the HTTPS question of a channel: retail Firefox 159 and ours ask the same HTTPS record when a page of an origin opens, on the oracle's lab.
       # The test is a file of the row wrapper.e2e.doh, which no job of this file runs: it runs here, with the retail build the dual-stack jobs fetch (the core's script, signature and sha256 verified,
       # never installed). It needs Git's gpg and 7-Zip, which this runner image has, as the runner of the dual-stack jobs does. About 5 minutes expected (three launches of each browser, two trust models), 15 at the most (the test's own guard).
-      - name: The core's retail scripts (firefox_build.py and the release key)
-        if: success() || failure()
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          repository: oss-invisible/core
-          ref: main
-          path: core
-          fetch-depth: 1
-          persist-credentials: false
-          sparse-checkout: |
-            scripts/retail/
-            captures/runner/
-          sparse-checkout-cone-mode: false
       - name: The retail Firefox 159.0 (fetched, signature and sha256 verified, never installed)
         if: success() || failure()
         timeout-minutes: 10
-        run: |
-          python core/scripts/retail/firefox_build.py fetch --version 159.0 --work "$RUNNER_TEMP/retail"
-          python scripts/dualstack_probe.py retail-env --work "$RUNNER_TEMP/retail" >> "$GITHUB_ENV"
+        uses: ./.github/actions/retail-firefox
       - name: Run the channel's HTTPS question, retail and ours
         if: success() || failure()
         timeout-minutes: 20
@@ -965,6 +974,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python scripts/ci_ab_pr_seeds.py "$BASE_SHA" >> "$GITHUB_ENV"
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps (+ Playwright ONLY as a system tool)
         run: |
           python -m pip install --upgrade pip
@@ -1062,7 +1075,7 @@ jobs:
     name: e2e (host, windows)
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 45
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
@@ -1118,6 +1131,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python scripts/ci_ab_pr_seeds.py "$BASE_SHA" >> "$GITHUB_ENV"
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps (+ Playwright ONLY as a system tool)
         run: |
           python -m pip install --upgrade pip
@@ -1258,6 +1275,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python scripts/ci_ab_pr_seeds.py "$BASE_SHA" >> "$GITHUB_ENV"
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps (+ Playwright ONLY as a system tool)
         run: |
           python -m pip install --upgrade pip
@@ -1335,7 +1356,7 @@ jobs:
     name: e2e (page oracle, windows)
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 45
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
@@ -1391,6 +1412,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python scripts/ci_ab_pr_seeds.py "$BASE_SHA" >> "$GITHUB_ENV"
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps (+ Playwright ONLY as a system tool)
         run: |
           python -m pip install --upgrade pip
@@ -1489,6 +1514,10 @@ jobs:
         with: { fetch-depth: 1 }
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with: { python-version: '3.11' }
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps (+ Playwright ONLY as a system tool)
         run: |
           python -m pip install --upgrade pip
@@ -1568,7 +1597,7 @@ jobs:
     name: e2e (page oracle, final seeds ${{ matrix.shard }}/4, windows)
     needs: [core-on-index, e2e-page-final-touched]
     if: needs.core-on-index.outputs.available == 'true' && needs.e2e-page-final-touched.outputs.touched == 'true' && inputs.only != 'dualstack'
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 40
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
@@ -1622,6 +1651,10 @@ jobs:
           # The one variable tests/conftest.py reads (tests/_wer_error_mode.py): every pytest process of the later steps clears SEM_NOGPFAULTERRORBOX of its error mode, which the
           # runner gives it and which would keep a crashing worker from ever reaching the LocalDumps above, and says so in dumps/error-mode.log.
           "INVPW_WER_DUMPS=$dumps" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps (+ Playwright ONLY as a system tool)
         run: |
           python -m pip install --upgrade pip
@@ -1685,11 +1718,28 @@ jobs:
   # name of the namespace space of the machine carries the prefix, nothing of a lab is in the root namespace). The step waits for both, and is red when either is.
   # The retail build is the official Firefox 159.0, fetched and verified by the core's scripts/retail/firefox_build.py (signature and sha256), never installed;
   # scripts/dualstack_probe.py retail-env writes where it is. The file of known differences may only shorten against main: origin/main is fetched, and a copy of main's file named by
-  # DUALSTACK_MAIN_KNOWN (a root run has no business reading the runner's checkout through git). The report of each part (JSON and Markdown, DUALSTACK_REPORT_DIR) is uploaded.
+  # DUALSTACK_MAIN_KNOWN, and the slots main does not judge on each cell (computed from main's own code, a new entry on such a column is allowed) in a copy named by DUALSTACK_MAIN_UNJUDGED (a root run has no business reading the runner's checkout through git). The report of each part (JSON and Markdown, DUALSTACK_REPORT_DIR) is uploaded.
   # The number of parts is written in no job: a step counts the rows of its system in ci/required-suites.json (DUALSTACK_PARTS: the rows, times the parts a job runs), and
-  # tests/test_the_e2e_suite_is_accounted_for.py holds the `part` (Windows) or `pair` (Linux) list of each job to the numbers of those rows. The input `core_ref` (a dispatch only) installs a commit
-  # of oss-invisible/core in place of the pinned core, for a proof of the matrix on a core that is not on the index yet.
+  # tests/test_the_e2e_suite_is_accounted_for.py holds the `part` (Windows) or `pair` (Linux) list of each job to the numbers of those rows. Both jobs run the core of the round, the one
+  # every job of this file installs (the wheel built from the branch of the core when the pin is not on the index, else the pinned core of the index): no second pin names a core commit here. A step proves
+  # that the core the matrix imports is that one (version = pin); the input `core_ref` (a dispatch only) names a commit to install instead, for a proof of the matrix on another core.
   # Each known difference is measured against retail in the same run: stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
+  # THE PROOF (a) OF THE CLOSED LAB: the result of the matrix does not depend on Mozilla being reachable from the runner. Two dispatches of this workflow, the same ref, one with Mozilla reachable and one without:
+  #
+  #     gh workflow run e2e.yml --repo oss-invisible/playwright --ref <branch> -f only=dualstack -f mozilla_unreachable=false
+  #     gh workflow run e2e.yml --repo oss-invisible/playwright --ref <branch> -f only=dualstack -f mozilla_unreachable=true
+  #
+  # With the input on, the step "Mozilla unreachable from the runner" of each dual-stack job (before the lab, after every download of the job) resolves the production names of Mozilla with the runner's resolver,
+  # blocks their IPv4 and IPv6 addresses in the firewall of the runner (Windows: New-NetFirewallRule; Linux: iptables and ip6tables, OUTPUT; no FORWARD, the namespaces of the lab do not leave the host), writes
+  # names -> addresses to mozilla-unreachable.json in the report folder and is red if a connection to firefox.settings.services.mozilla.com still goes through; the step "Mozilla reachable again" removes the rules
+  # at the end of the job, whatever happened. Each report of the matrix says which run it is (the field `mozilla_unreachable`). Download the reports of the two runs and compare them, reading by reading:
+  #
+  #     gh run download <id of the run with the input off> --repo oss-invisible/playwright --pattern 'dualstack-*' --dir reachable
+  #     gh run download <id of the run with the input on>  --repo oss-invisible/playwright --pattern 'dualstack-*' --dir unreachable
+  #     python scripts/compare_dualstack_reports.py reachable unreachable
+  #
+  # The proof holds when the comparator prints nothing but the line that names the two runs and exits 0: no reading of any cell, no verdict row and no name that left the lab differs.
+  # tests/test_the_dualstack_jobs_take_their_options_from_the_dispatch.py holds the input and the steps of both jobs.
   e2e-dualstack-linux:
     name: e2e (dualstack, linux, pair ${{ matrix.pair }})
     needs: [core-on-index, linux-deps-e2e]
@@ -1699,6 +1749,10 @@ jobs:
     env:
       # The prefixes of the labs a job runs at the same time, one per part (the number of them is the number of parts of a job): [a-z0-9]{1,4}, tests/_dualstack_lab.py PREFIX_PATTERN.
       DUALSTACK_PREFIXES: "d1 d2"
+      # The Firefox log of the diagnostic runs, only when the dispatch asks for it (the input dualstack_mozlog): tests/_dualstack_mozlog.py diagnostic().
+      DUALSTACK_MOZLOG: ${{ inputs.dualstack_mozlog && '1' || '' }}
+      # Whether the dispatch made Mozilla unreachable from the runner (the input mozilla_unreachable): the report of the matrix says it (tests/_dualstack_mozilla.py unreachable()).
+      DUALSTACK_MOZILLA_UNREACHABLE: ${{ inputs.mozilla_unreachable && '1' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1708,32 +1762,42 @@ jobs:
         with: { fetch-depth: 1 }
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with: { python-version: '3.11' }
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps
         run: |
           python -m pip install --upgrade pip
           python -m pip install ".[dev]"
-      - name: The core of the commit given as core_ref, instead of the pinned core (dispatch only)
-        if: inputs.core_ref != ''
+      - name: The core of the lab is the core of the round (the wheel of the branch, or the pinned core of the index); a dispatch may name a commit instead
         shell: bash
         env:
           CORE_REF: ${{ inputs.core_ref }}
+          PIN: ${{ needs.core-on-index.outputs.pin }}
         run: |
           set -euo pipefail
-          if ! printf '%s' "$CORE_REF" | grep -Eq '^[0-9a-f]{7,40}$'; then
-            echo "core_ref must be a hexadecimal commit sha of 7 to 40 characters"
-            exit 1
+          if [ -n "$CORE_REF" ]; then
+            if ! printf '%s' "$CORE_REF" | grep -Eq '^[0-9a-f]{7,40}$'; then
+              echo "core_ref must be a hexadecimal commit sha of 7 to 40 characters"
+              exit 1
+            fi
+            # --force-reinstall: the commit may carry the version of the core of the round, and pip would keep that one
+            python -m pip install --no-deps --force-reinstall "invisible-core @ git+https://github.com/oss-invisible/core@${CORE_REF}"
           fi
-          # --force-reinstall: the commit may carry the version of the pinned core (73.87.0 before a release), and pip would keep the pinned one
-          python -m pip install --no-deps --force-reinstall "invisible-core @ git+https://github.com/oss-invisible/core@${CORE_REF}"
           # The matrix runs as root, with `sudo -H -E env "PATH=$PATH" python`: the python of setup-python found through PATH is the one pip installed into, so root imports
-          # this core. The same print as root, with the same sudo and PATH, shows which core that is, and is red if its commit is not the one asked for.
-          sudo -H -E env -u XDG_RUNTIME_DIR "PATH=$PATH" python - "$CORE_REF" <<'PY'
+          # this core. The same print as root, with the same sudo and PATH, shows which core that is, and is red if it is not the one of the round.
+          sudo -H -E env -u XDG_RUNTIME_DIR "PATH=$PATH" python - "$CORE_REF" "$PIN" <<'PY'
           import importlib.metadata as md, json, sys
           import invisible_core
           dist = md.distribution("invisible-core")
-          commit = json.loads(dist.read_text("direct_url.json"))["vcs_info"]["commit_id"]
-          print("invisible-core", dist.version, "commit", commit, "from", invisible_core.__file__)
-          sys.exit(0 if commit.startswith(sys.argv[1]) else 1)
+          print("invisible-core", dist.version, "from", invisible_core.__file__)
+          ref, pin = sys.argv[1], sys.argv[2]
+          if ref:
+              ok = json.loads(dist.read_text("direct_url.json"))["vcs_info"]["commit_id"].startswith(ref)
+          else:
+              ok = dist.version == pin
+          sys.exit(0 if ok else 1)
           PY
       - name: The number of parts of this system (the rows of ci/required-suites.json)
         shell: bash
@@ -1774,7 +1838,7 @@ jobs:
       - name: The GeoIP database (made by the repository, same bytes every run)
         shell: bash
         run: python scripts/ci_lab_geoip.py build
-      - name: origin/main of the wrapper, for tests/gates/dualstack_known_differences.json (DUALSTACK_MAIN_KNOWN)
+      - name: origin/main of the wrapper, for tests/gates/dualstack_known_differences.json and the slots it does not judge (DUALSTACK_MAIN_KNOWN, DUALSTACK_MAIN_UNJUDGED)
         shell: bash
         run: |
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
@@ -1783,6 +1847,8 @@ jobs:
           else
             echo "DUALSTACK_MAIN_KNOWN=absent" >> "$GITHUB_ENV"
           fi
+          (cd tests && python -c "import json, sys, _dualstack_matrix as m; status, table = m.main_unjudged_slots(); assert status != 'unknown', 'origin/main cannot be read'; json.dump(table, open(sys.argv[1], 'w'))" "$RUNNER_TEMP/unjudged-main.json")
+          echo "DUALSTACK_MAIN_UNJUDGED=$RUNNER_TEMP/unjudged-main.json" >> "$GITHUB_ENV"
       - name: The core's retail scripts (firefox_build.py and the release key)
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -1802,6 +1868,12 @@ jobs:
           python core/scripts/retail/firefox_build.py fetch --version 159.0 --work /opt/retail
           chmod -R go+rX /opt/retail
           python scripts/dualstack_probe.py retail-env --work /opt/retail >> "$GITHUB_ENV"
+      - name: Mozilla unreachable from the runner (the dispatch asked for it, its addresses blocked before the lab is built and the block proved by a connection that fails)
+        if: inputs.mozilla_unreachable
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/dualstack-report"
+          sudo -H -E env -u XDG_RUNTIME_DIR "PATH=$PATH" python scripts/dualstack_mozilla_unreachable.py block --report "$RUNNER_TEMP/dualstack-report/mozilla-unreachable.json"
       # Two parts, parts 2*pair-1 and 2*pair of DUALSTACK_PARTS, two root processes at the same time on this machine. Each one has a lab of its own and shares nothing with the other: the prefix
       # of its namespaces (DUALSTACK_NS_PREFIX), its folder of work (--basetemp), its report folder, its junit and its GeoIP record (GEOIP_USED_OUT). What both read and neither writes is the engine
       # in /opt/ff, the retail build in /opt/retail, the GeoIP database and the security state. The step waits for both: it is red when either is, with the outcome of each in the log.
@@ -1876,6 +1948,10 @@ jobs:
           sys.exit(1 if bad else 0)
           PY
           exit "$STATUS"
+      - name: Mozilla reachable again (the rules of the block removed, whatever happened)
+        if: always() && inputs.mozilla_unreachable
+        shell: bash
+        run: sudo -H -E env -u XDG_RUNTIME_DIR "PATH=$PATH" python scripts/dualstack_mozilla_unreachable.py unblock
       - name: Each part ran with the pinned GeoIP database
         if: always()
         shell: bash
@@ -1917,12 +1993,16 @@ jobs:
     name: e2e (dualstack, windows, part ${{ matrix.part }})
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a'
-    runs-on: windows-2022
+    runs-on: windows-latest
     timeout-minutes: 15
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
       TEMP: 'D:\a\_temp'
       TMP: 'D:\a\_temp'
+      # The Firefox log of the diagnostic runs, only when the dispatch asks for it (the input dualstack_mozlog): tests/_dualstack_mozlog.py diagnostic().
+      DUALSTACK_MOZLOG: ${{ inputs.dualstack_mozlog && '1' || '' }}
+      # Whether the dispatch made Mozilla unreachable from the runner (the input mozilla_unreachable): the report of the matrix says it (tests/_dualstack_mozilla.py unreachable()).
+      DUALSTACK_MOZILLA_UNREACHABLE: ${{ inputs.mozilla_unreachable && '1' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1967,31 +2047,41 @@ jobs:
           # The one variable tests/conftest.py reads (tests/_wer_error_mode.py): every pytest process of the later steps clears SEM_NOGPFAULTERRORBOX of its error mode, which the
           # runner gives it and which would keep a crashing worker from ever reaching the LocalDumps above, and says so in dumps/error-mode.log.
           "INVPW_WER_DUMPS=$dumps" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: the core built from the branch (a branch round whose pin is not on the index yet)
+        uses: ./.github/actions/core-from-branch
+        with:
+          artifact: ${{ needs.core-on-index.outputs.artifact }}
       - name: Install wrapper + test deps
         run: |
           python -m pip install --upgrade pip
           python -m pip install ".[dev]"
-      - name: The core of the commit given as core_ref, instead of the pinned core (dispatch only)
-        if: inputs.core_ref != ''
+      - name: The core of the lab is the core of the round (the wheel of the branch, or the pinned core of the index); a dispatch may name a commit instead
         shell: bash
         env:
           CORE_REF: ${{ inputs.core_ref }}
+          PIN: ${{ needs.core-on-index.outputs.pin }}
         run: |
           set -euo pipefail
-          if ! printf '%s' "$CORE_REF" | grep -Eq '^[0-9a-f]{7,40}$'; then
-            echo "core_ref must be a hexadecimal commit sha of 7 to 40 characters"
-            exit 1
+          if [ -n "$CORE_REF" ]; then
+            if ! printf '%s' "$CORE_REF" | grep -Eq '^[0-9a-f]{7,40}$'; then
+              echo "core_ref must be a hexadecimal commit sha of 7 to 40 characters"
+              exit 1
+            fi
+            # --force-reinstall: the commit may carry the version of the core of the round, and pip would keep that one
+            python -m pip install --no-deps --force-reinstall "invisible-core @ git+https://github.com/oss-invisible/core@${CORE_REF}"
           fi
-          # --force-reinstall: the commit may carry the version of the pinned core (73.87.0 before a release), and pip would keep the pinned one
-          python -m pip install --no-deps --force-reinstall "invisible-core @ git+https://github.com/oss-invisible/core@${CORE_REF}"
-          # What was installed, and the commit pip recorded for it, red if it is not the one asked for.
-          python - "$CORE_REF" <<'PY'
+          # What is installed, red if it is not the core of the round (or the commit a dispatch asked for).
+          python - "$CORE_REF" "$PIN" <<'PY'
           import importlib.metadata as md, json, sys
           import invisible_core
           dist = md.distribution("invisible-core")
-          commit = json.loads(dist.read_text("direct_url.json"))["vcs_info"]["commit_id"]
-          print("invisible-core", dist.version, "commit", commit, "from", invisible_core.__file__)
-          sys.exit(0 if commit.startswith(sys.argv[1]) else 1)
+          print("invisible-core", dist.version, "from", invisible_core.__file__)
+          ref, pin = sys.argv[1], sys.argv[2]
+          if ref:
+              ok = json.loads(dist.read_text("direct_url.json"))["vcs_info"]["commit_id"].startswith(ref)
+          else:
+              ok = dist.version == pin
+          sys.exit(0 if ok else 1)
           PY
       - name: The number of parts of this system (the rows of ci/required-suites.json)
         shell: bash
@@ -2012,7 +2102,7 @@ jobs:
         run: echo "FF=$(cd "$RUNNER_TEMP" && python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
       - name: The GeoIP database (made by the repository, same bytes every run)
         run: python scripts/ci_lab_geoip.py build
-      - name: origin/main of the wrapper, for tests/gates/dualstack_known_differences.json (DUALSTACK_MAIN_KNOWN)
+      - name: origin/main of the wrapper, for tests/gates/dualstack_known_differences.json and the slots it does not judge (DUALSTACK_MAIN_KNOWN, DUALSTACK_MAIN_UNJUDGED)
         run: |
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
           if git show origin/main:tests/gates/dualstack_known_differences.json > "$RUNNER_TEMP/known-main.json" 2>/dev/null; then
@@ -2020,22 +2110,13 @@ jobs:
           else
             echo "DUALSTACK_MAIN_KNOWN=absent" >> "$GITHUB_ENV"
           fi
-      - name: The core's retail scripts (firefox_build.py and the release key)
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-        with:
-          repository: oss-invisible/core
-          ref: main
-          path: core
-          fetch-depth: 1
-          persist-credentials: false
-          sparse-checkout: |
-            scripts/retail/
-            captures/runner/
-          sparse-checkout-cone-mode: false
+          (cd tests && python -c "import json, sys, _dualstack_matrix as m; status, table = m.main_unjudged_slots(); assert status != 'unknown', 'origin/main cannot be read'; json.dump(table, open(sys.argv[1], 'w'))" "$RUNNER_TEMP/unjudged-main.json")
+          echo "DUALSTACK_MAIN_UNJUDGED=$RUNNER_TEMP/unjudged-main.json" >> "$GITHUB_ENV"
       - name: The retail Firefox 159.0 (fetched, signature and sha256 verified, never installed)
-        run: |
-          python core/scripts/retail/firefox_build.py fetch --version 159.0 --work "$RUNNER_TEMP/retail"
-          python scripts/dualstack_probe.py retail-env --work "$RUNNER_TEMP/retail" >> "$GITHUB_ENV"
+        uses: ./.github/actions/retail-firefox
+      - name: Mozilla unreachable from the runner (the dispatch asked for it, its addresses blocked before the lab is built and the block proved by a connection that fails)
+        if: inputs.mozilla_unreachable
+        run: python scripts/dualstack_mozilla_unreachable.py block --report "$RUNNER_TEMP/dualstack-report/mozilla-unreachable.json"
       - name: The matrix, part ${{ matrix.part }}, as administrator (a loopback adapter), alone on the machine
         env:
           PYTHONUNBUFFERED: "1"
@@ -2050,6 +2131,9 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 3, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      - name: Mozilla reachable again (the rules of the block removed, whatever happened)
+        if: always() && inputs.mozilla_unreachable
+        run: python scripts/dualstack_mozilla_unreachable.py unblock
       - name: The leg ran with the pinned GeoIP database
         if: always()
         run: |

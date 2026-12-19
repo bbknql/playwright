@@ -75,7 +75,7 @@ def test_two_contexts_of_one_served_browser_given_one_endpoint_measure_it_once(m
     browser = _served_browser()
     first = _context_proxy_commands(browser, PROXY)
     second = _context_proxy_commands(browser, PROXY)
-    assert [c["udp"] for c in first + second] == ["coherent", "coherent"]
+    assert [c["road"]["exit"]["udp"] for c in first + second] == ["whole", "whole"]
     assert measured.calls == [PROXY["server"]], "one cache, one exit: the second context measured again"
 
 
@@ -98,25 +98,27 @@ def test_two_served_browsers_do_not_share_a_cache(measured):
 
 
 def test_a_context_proxy_command_carries_the_verdict_the_cache_holds(monkeypatch):
-    """The cache holds the whole exit (core 74): the command carries its UDP verdict and its IPv6, and nothing is measured."""
+    """The cache holds the whole exit (core 74): the command carries the road of that exit (its UDP road and its IPv6), and nothing is measured."""
     def nothing_is_measured(proxy=None, stun_servers=(), **kw):
         raise AssertionError("the cache held the exit: nothing is measured")
     monkeypatch.setattr(_geo, "measure_exit", nothing_is_measured)
     browser = _served_browser()
     browser.exit_cache.remember(PROXY, an_exit(verdict="no", v6="3fff:0:1:2::abcd"))
     command, = _context_proxy_commands(browser, PROXY)
-    assert command["udp"] == "no" and command["v6"] is True and command["browserContextId"] == "CTX"
+    assert command["road"]["exit"]["udp"] == "none" and command["road"]["exit"]["v6"] is True and command["browserContextId"] == "CTX"
+    assert "udp" not in command and "v6" not in command
 
 
 def test_a_verdict_that_could_not_be_compared_is_declared_unmeasured_and_not_kept(monkeypatch):
     """An exit that saw no address (the relay was silent, no echo answered) has no verdict to compare with: the command declares `unmeasured`, and
     the exit says nothing of the proxy, so the next context asks again (the core keeps only an exit that SAW an address)."""
-    from invisible_core._exit import Exit, UdpProbe
-    fake = _Measurements(Exit(None, None, None, UdpProbe("silent"), RuntimeError("no echo answered")))
+    from invisible_core._exit import UNMEASURED, Exit, Forms, UdpProbe
+    fake = _Measurements(Exit(None, None, None, UdpProbe("silent"), RuntimeError("no echo answered"),
+                              forms=Forms(UNMEASURED, UNMEASURED, UNMEASURED), stable=None))
     monkeypatch.setattr(_geo, "measure_exit", fake)
     browser = _served_browser()
-    assert [c["udp"] for c in _context_proxy_commands(browser, PROXY)] == ["unmeasured"]
-    assert [c["udp"] for c in _context_proxy_commands(browser, PROXY)] == ["unmeasured"]
+    assert [c["road"]["exit"]["udp"] for c in _context_proxy_commands(browser, PROXY)] == ["none"]
+    assert [c["road"]["exit"]["udp"] for c in _context_proxy_commands(browser, PROXY)] == ["none"]
     assert len(fake.calls) == 2, "an exit that saw no address was kept"
 
 
@@ -126,7 +128,7 @@ def test_an_exit_that_saw_an_address_is_kept_whatever_its_udp_verdict(monkeypatc
     fake = _Measurements(an_exit(verdict="unmeasured"))
     monkeypatch.setattr(_geo, "measure_exit", fake)
     browser = _served_browser()
-    assert [c["udp"] for c in _context_proxy_commands(browser, PROXY) + _context_proxy_commands(browser, PROXY)] == ["unmeasured"] * 2
+    assert [c["road"]["exit"]["udp"] for c in _context_proxy_commands(browser, PROXY) + _context_proxy_commands(browser, PROXY)] == ["none"] * 2
     assert fake.calls == [PROXY["server"]]
 
 
@@ -340,8 +342,11 @@ def test_the_exit_of_the_launch_reaches_the_cache_of_the_served_browser_whole_an
             "executablePath": "x", "proxy": dict(PROXY),
             "firefoxUserPrefs": {COMPOSED_PREF: True, EXIT_PREF: json.dumps(exit.to_wire())}})
         browser = server.object(channel["browser"]["guid"])
-        assert seen["proxy"]["udp"] == "no", "the proxy of the launch is not declared with the verdict of the exit that travelled"
+        method, first = seen["proxy_command"]
+        assert method == "Browser.setBrowserProxy"
+        assert first["road"]["exit"]["udp"] == "none" and first["road"]["exit"]["v6"] is True, \
+            "the proxy of the launch is not declared with the road of the exit that travelled"
         command, = _context_proxy_commands(browser, PROXY)
-        assert command["udp"] == "no" and command["v6"] is True
+        assert command["road"]["exit"]["udp"] == "none" and command["road"]["exit"]["v6"] is True
     finally:
         server.shutdown()

@@ -31,7 +31,7 @@ from ._juggler.server import (COMPOSED_PREF, GEO_SEED_PREF, MOTION_BUDGET_PREF, 
                               declared_viewport, merged_context_kwargs)
 from typing import Any, Dict, Optional
 
-from invisible_core import Exit, compose_session_prefs, context_geometry, make_virtual_display
+from invisible_core import Exit, compose_session_prefs, context_geometry, make_virtual_display, windows_version_to_declare
 from invisible_core.launch import (FontManifestMismatch,
                                    build_launch_env,
                                    cached_font_manifest_path,
@@ -72,7 +72,7 @@ def apply_session_geo(session: Any, geo: Any) -> None:
     and `default_session`: four copies of five assignments is how a field gets added to three of them.
 
     The exit travels as the core's `Exit`, whole (`session._exit`), never as the pieces of it: the declared network
-    (`declared_network`), the UDP verdict of the proxy (`SessionGeo.exit.udp_verdict`, `_build_prefs`) and the check that the exit
+    (`declared_network`), the road the first command tells the engine (`Exit.to_road`, read by the server from `SessionGeo.exit`) and the check that the exit
     holds (`egress_ancora_valido`) all read it from there."""
     session._timezone = geo.timezone
     session._locale = geo.locale
@@ -95,15 +95,18 @@ def default_session(executable: Optional[str] = None,
                       seed=session.seed)
     apply_session_geo(session, geo)
     prefs = session._build_prefs()
-    env = build_env(network_declared=declared_network(session), profile=session._profile,
-                    executable=executable, base_env={})
+    env = build_env(network_declared=declared_network(session), exit_has_no_ipv4=session._exit.has_no_ipv4,
+                    windows_version_declared=windows_version_to_declare(session.seed),
+                    profile=session._profile, executable=executable, base_env={})
     return prefs, env
 
 
 def declared_network(session: Any) -> str:
     """The host network this session declares to the engine (the value of
     STEALTHFOX_WEBRTC_NETWORK): drawn from its seed, and following the exit the session measured
-    (`session._exit`: IPv6 is declared when the exit has it, with the /64 of the address a site sees).
+    (`session._exit`: IPv6 is declared when the exit has it, with the /64 of the address a site sees) and the road it launches by
+    (`session._proxy`, the proxy the launch is made through, None for a direct launch): the core declares no IPv4 only when the exit has
+    none AND the UDP of WebRTC leaves from that exit.
 
     It is composed AFTER the geo step, never before it, and a session with no measured exit has no declaration to make: it
     raises, instead of declaring a Firefox with no IPv6 in silence."""
@@ -112,7 +115,7 @@ def declared_network(session: Any) -> str:
         raise RuntimeError(
             "invisible_playwright: the network this session declares follows the exit it leaves from, and the exit has not been "
             "measured yet (the geo step, `apply_session_geo`, comes first)")
-    return network_to_declare(session.seed, session._exit)
+    return network_to_declare(session.seed, session._exit, proxy=session._proxy)
 
 
 def refuse_retired_true_headless(env: Optional[Dict[str, str]] = None) -> None:
@@ -134,6 +137,14 @@ def build_env(
     #: The host network the engine reads (STEALTHFOX_WEBRTC_NETWORK), drawn from
     #: the session seed (`declared_network`); None declares nothing.
     network_declared: Optional[str],
+    #: Whether the exit of the session has no IPv4 (`Exit.has_no_ipv4` of `session._exit`, the same exit `network_declared` was drawn
+    #: from): the core writes it as STEALTHFOX_EXIT_HAS_NO_IPV4 and removes the variable otherwise. REQUIRED, by name, with no default.
+    exit_has_no_ipv4: bool,
+    #: The Windows version the session declares to the engine (`windows_version_to_declare(seed)`, ``10.0.<build>.<ubr>``), which
+    #: the core writes into the two variables the engine reads it from. REQUIRED, with no default: a road that composes an
+    #: environment without it would start an engine that takes the version of the host (the old one) or refuses to start (the new
+    #: one on Windows). None declares nothing and takes both variables out; `server.op_launch` hands the core the same value again.
+    windows_version_declared: Optional[str],
     profile: Any = None,
     executable: Optional[str] = None,
     base_env: Optional[Dict[str, str]] = None,
@@ -195,6 +206,8 @@ def build_env(
                     f"would describe fonts that are not there.")
         manifest_path = cached_font_manifest_path(manifest)
     return build_launch_env({}, network_declared=network_declared,
+                            windows_version_declared=windows_version_declared,
+                            exit_has_no_ipv4=exit_has_no_ipv4,
                             manifest_path=manifest_path, base_env=base_env,
                             display_env=display_env)
 
@@ -425,7 +438,11 @@ def egress_ancora_valido(proxy: Optional[Dict[str, str]],
     and the stable identity of the address a site sees. A difference that was measured (`exit_changes`: two values that are there and
     are not the same, or a family the exit gained) is `USCITA_DERIVATA`, and it wins over a family that is missing. A family the
     launch had and this measurement did not see (`exit_gaps`), and a measurement with no `seen`, are `USCITA_NON_MISURABILE`
-    whatever the other fields say: an echo that stayed silent is not a different exit."""
+    whatever the other fields say: an echo that stayed silent is not a different exit.
+
+    AN EXIT THE LAUNCH MEASURED AS ROTATING IS NEVER A DRIFT: when `Exit.stable` of the launch is False (the proxy gave another exit to each
+    connection), a different exit now is not `USCITA_DERIVATA`, because that exit was never one exit; the gaps and the missing `seen` still
+    make `USCITA_NON_MISURABILE`. With `stable` True or None the comparison is the one above."""
 
     if not proxy or atteso is None or not atteso.seen:
         return USCITA_REGGE, None
@@ -433,12 +450,13 @@ def egress_ancora_valido(proxy: Optional[Dict[str, str]],
     try:
         # NO STUN SERVER, NO UDP EXCHANGE: the check compares addresses (`v4`, `prefix6`, `seen`) and nothing about the relay, which is measured
         # once, at launch. Asking again would open an ASSOCIATE of its own at the proxy of the user every 120 s, and wait up to the end of the schedule.
-        attuale = measure_exit(proxy, (), timeout=timeout)
+        # AND ONLY THE PROBES OF THE FORM THE ROAD OF THE LAUNCH USES (`known_forms`): the check never repeats the whole measurement of a birth.
+        attuale = measure_exit(proxy, (), timeout=timeout, known_forms=atteso.forms)
     except Exception:
         return USCITA_NON_MISURABILE, None
     if attuale.seen is None:
         return USCITA_NON_MISURABILE, attuale
-    if exit_changes(atteso, attuale):
+    if atteso.stable is not False and exit_changes(atteso, attuale):
         return USCITA_DERIVATA, attuale
     return (USCITA_NON_MISURABILE if exit_gaps(atteso, attuale) else USCITA_REGGE), attuale
 
@@ -487,8 +505,8 @@ class CommonLaunch:
     #: The exit of the session as the core measured it ONCE at launch (`SessionGeo.exit`, an `invisible_core.Exit`: the address a
     #: site sees, the IPv4 and IPv6 exits, what the UDP relay of a SOCKS5 proxy carried), or None before the geo step. Set by
     #: `apply_session_geo`, and every fact the session derives from the exit reads it here: the declared network
-    #: (`declared_network`, which has no answer without it), the UDP verdict that travels to the server in the prefs
-    #: (`EXIT_PREF`, the whole `_exit`) and the check that the exit holds (`egress_ancora_valido`).
+    #: (`declared_network`, which has no answer without it), the exit that travels to the server in the prefs
+    #: (`EXIT_PREF`, the whole `_exit`), from which the server builds the road of the first command and the check that the exit holds (`egress_ancora_valido`).
     _exit: Optional[Exit] = None
 
     def _resolve_headless(self) -> bool:
@@ -624,6 +642,8 @@ class CommonLaunch:
         vd = self._virtual_display
         return self._session_token.stamp(
             build_env(network_declared=declared_network(self),
+                      exit_has_no_ipv4=self._exit.has_no_ipv4,
+                      windows_version_declared=windows_version_to_declare(self.seed),
                       profile=self._profile,
                       executable=resolve_executable(self._binary_path),
                       display_env=vd.launch_env() if vd is not None else None))

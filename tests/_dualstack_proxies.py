@@ -4,7 +4,9 @@
 
 ``FILE`` (``--config``) is a JSON list with one object per proxy: ``name``, ``type`` (``http`` | ``https`` | ``socks5`` | ``socks4``), ``host`` and ``port`` to listen on (port 0: an
 ephemeral one), and optionally ``policy`` (default ``v6first``), ``udp`` (SOCKS5 only, default ``both``), ``user`` and ``password`` (HTTP Basic, SOCKS5 RFC 1929), ``cert`` and ``key``
-(PEM paths, required by ``https``), ``h2`` (``https`` only: offer HTTP/2 by ALPN and accept CONNECT inside a stream). The server prints one JSON line with the ports it got (``{"ports": {name: {"host": ..., "port": ...}}}``), then ``READY`` alone on a line once every
+(PEM paths, required by ``https``), ``h2`` (``https`` only: offer HTTP/2 by ALPN and accept CONNECT inside a stream), ``names_only`` (``http`` and ``socks5`` only: a proxy that takes a destination by name and never by address, see THE NAMES ONLY below), ``connect_ports`` (``http`` and ``https`` only: the list of destination ports the proxy accepts in a CONNECT,
+HTTP/1.1 or h2; absent or null: every port. A CONNECT to another port gets 403 and the outcome ``connect_port_not_allowed``; an absolute-form request is not limited by it. Its source is the default rule of Squid,
+``http_access deny CONNECT !SSL_ports``, which many real proxies keep: the CONNECT is served to 443 only, and refused to 80. A SOCKS proxy has no such rule and a config that gives it the key is refused). The server prints one JSON line with the ports it got (``{"ports": {name: {"host": ..., "port": ...}}}``), then ``READY`` alone on a line once every
 socket listens. SIGTERM, SIGINT and CTRL_BREAK close everything: the listeners, the connections, the UDP relays and every thread (the exit code is 1 if a thread outlived the close).
 
 THE EXIT POLICY (``policy``): which family the proxy uses towards the sites.
@@ -17,6 +19,12 @@ THE NAMES. The proxy never uses the resolver of the system: a name goes to the f
 is the one that asks the lab's DNS server (A and AAAA, ``_dualstack_dns`` codec) at the address and port it is given. A name that is an IP literal (a SOCKS5 DOMAINNAME carrying digits,
 as getaddrinfo takes it) is its own address and is not asked.
 
+THE NAMES ONLY (``names_only``: true). A proxy that resolves every name itself, with its own resolver, and refuses an address a client has resolved: SOCKS5 answers a CONNECT to an address in every form (ATYP 1, ATYP 4, and ATYP 3 that carries an IP literal, which is what retail Firefox with remote DNS sends for a literal destination) with reply 0x02 (connection not
+allowed by ruleset) and a CONNECT to a name (ATYP 3 that is not a literal) is served, the name resolved by the lab's DNS and never by the system; an HTTP proxy answers a CONNECT to an IPv4 literal or to ``[IPv6]`` with 403 and serves a CONNECT to a name.
+Everything else is as it is without the option (an absolute-form request, the exit policy, UDP), except one answer: a SOCKS5 proxy with ``udp`` ``none`` refuses UDP ASSOCIATE with reply 0x02 (connection not allowed by ruleset) and
+not with 0x07, the answer a residential provider that takes names only gives on its endpoint that carries no UDP (census of 18/12/2026, a private study repository). The record of a refused request has the outcome ``literal_refused`` (``target_kind`` ``lit4`` or ``lit6``, ``atyp`` for SOCKS5,
+``status`` 403 for HTTP), and the same record fields as every other request: what the proxy saw is what a test reads.
+
 THE LAB ONLY. A literal, or an address the resolver gives, that is not loopback or in the documentation ranges (the ranges of ``_dualstack_lab``) is refused (SOCKS5 0x02, SOCKS4 0x5B,
 HTTP 403) and never dialled, unless a network of ``allow`` (the constructor parameter, ``--allow FILE``: a JSON list of CIDR networks the lab owns, such as its public exits and the addresses its
 services stand for) holds it: those are added to the two defaults, never instead of them; its text is never written in the record. A UDP datagram to such an address is dropped and recorded the same way.
@@ -24,7 +32,7 @@ services stand for) holds it: those are added to the two defaults, never instead
 SOCKS5 UDP (``udp``): ``both`` relays datagrams to the families the exit policy allows (``preference(policy)``, the rule of the connections: ``v4`` IPv4 only, ``v6`` IPv6 only, ``v4first`` and
 ``v6first`` both) from the proxy's own exit sockets (one per family), and drops (and records, ``dropped_family``) a datagram to a family the policy does not allow, so the relay carries exactly the
 families the exit has; ``v4`` relays only IPv4 ones and drops (and records) the datagrams to IPv6 ones; ``extra`` relays IPv4 and IPv6 whatever the policy is (the incoherent relay: it carries
-a family the exit lacks); ``none`` refuses UDP ASSOCIATE with reply 0x07. BND.ADDR is the local address of the control connection; the replies come back with the SOCKS5 header and the
+a family the exit lacks); ``none`` refuses UDP ASSOCIATE with reply 0x07 (0x02 where ``names_only`` is set, see THE NAMES ONLY). BND.ADDR is the local address of the control connection; the replies come back with the SOCKS5 header and the
 ATYP of their source; the relay lives as long as the control connection. ``strict`` relays like ``both``
 and applies RFC 1928 section 7: the association is bound to the address and the SOURCE PORT of the client's first datagram, a datagram from another source port (or address) is dropped and
 recorded (``dropped_source``, with ``source_port`` and ``reason``), and a DST.ADDR / DST.PORT that is not zero in the UDP ASSOCIATE limits the association to that source from the first datagram.
@@ -36,7 +44,7 @@ brackets, RFC 3986; the proxy never corrects it), ``no_address`` (502: a name th
 
 THE RECORD (``--log``, one JSON object per line, flushed at every request): ``proxy``, ``type``, ``policy``, ``udp`` (SOCKS5, else null), ``command`` (``CONNECT``, a method such as ``GET``,
 ``UDP_ASSOCIATE``, ``UDP``, ``AUTH``, ``BIND``...), ``target_kind`` (``name`` | ``lit4`` | ``lit6``), ``target`` (the name, or a literal that is in the lab), ``port``, ``atyp`` (SOCKS5), ``family``
-(the family used towards the site, 4, 6 or null), ``outcome`` (``ok``, ``family_not_allowed``, ``no_address``, ``connect_failed``, ``refused_outside_lab``, ``auth_failed``, ...). A datagram
+(the family used towards the site, 4, 6 or null), ``outcome`` (``ok``, ``family_not_allowed``, ``no_address``, ``connect_failed``, ``refused_outside_lab``, ``connect_port_not_allowed``, ``auth_failed``, ...). A datagram
 adds ``direction`` (``out`` towards the site, ``in`` back to the client) and ``size``; an HTTP request adds ``form`` (``connect``, ``absolute`` or ``h2``).
 
 Reusable by the pieces that follow: :class:`Proxy` (one proxy: ``start``, ``stop``, ``port``), :class:`ProxyConfig`, :class:`DnsResolver`, and the pure helpers ``preference``,
@@ -67,6 +75,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _dualstack_dns as dns  # noqa: E402
 import _dualstack_lab as lab  # noqa: E402
+from _tcp_nodelay import no_delay  # noqa: E402
 
 try:      # HTTP/2 needs the h2 package, a development dependency of the wrapper: a proxy without ``h2`` does not need it
     import h2.config as h2_config
@@ -91,10 +100,15 @@ FAMILY_NOT_ALLOWED = "family_not_allowed"
 NO_ADDRESS = "no_address"
 CONNECT_FAILED = "connect_failed"
 OUTSIDE_LAB = "refused_outside_lab"
+PORT_NOT_ALLOWED = "connect_port_not_allowed"
+LITERAL_REFUSED = "literal_refused"
 AUTH_FAILED = "auth_failed"
 NO_METHOD = "no_method"
 BAD_REQUEST = "bad_request"
 NOT_SUPPORTED = "command_not_supported"
+#: The body of every answer the HTTP/1.1 proxy gives with no tunnel (``Proxy._status``: the 403 of a CONNECT to a port it does not serve, 400, 407, 502), sent after its ``Content-Length``: none. What a page
+#: shows of the refusal depends on it (``_dualstack_matrix.refused_connect_outcomes``): Firefox turns an error status with no body into an empty response.
+REFUSAL_BODY = b""
 BAD_AUTHORITY = "bad_authority"
 DROPPED_SOURCE = "dropped_source"
 UDP_REFUSED = "udp_refused"
@@ -213,6 +227,8 @@ class ProxyConfig:
     cert: Optional[str] = None
     key: Optional[str] = None
     h2: bool = False
+    connect_ports: Optional[Tuple[int, ...]] = None
+    names_only: bool = False
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -227,19 +243,30 @@ class ProxyConfig:
             raise ValueError("proxy %r: an https proxy needs cert and key" % self.name)
         if self.h2 and self.kind != HTTPS:
             raise ValueError("proxy %r: h2 is an option of an https proxy, not of %s" % (self.name, self.kind))
+        if self.connect_ports is not None:
+            if self.kind not in (HTTP, HTTPS):
+                raise ValueError("proxy %r: connect_ports is an option of an http or https proxy, not of %s" % (self.name, self.kind))
+            if not all(isinstance(p, int) and not isinstance(p, bool) and 0 < p < 65536 for p in self.connect_ports):
+                raise ValueError("proxy %r: connect_ports must be port numbers (1-65535), got %r" % (self.name, list(self.connect_ports)))
+        if self.names_only and self.kind not in (HTTP, SOCKS5):
+            raise ValueError("proxy %r: names_only is an option of an http or socks5 proxy, not of %s" % (self.name, self.kind))
         if (self.user is None) != (self.password is None):
             raise ValueError("proxy %r: user and password go together" % self.name)
 
     @classmethod
     def from_dict(cls, raw: Dict[str, Any]) -> "ProxyConfig":
-        known = {"name", "type", "host", "port", "policy", "udp", "user", "password", "cert", "key", "h2"}
+        known = {"name", "type", "host", "port", "policy", "udp", "user", "password", "cert", "key", "h2", "connect_ports", "names_only"}
         extra = sorted(set(raw) - known)
         if extra:
             raise ValueError("proxy %r: unknown keys %s (known: %s)" % (raw.get("name"), ", ".join(extra), ", ".join(sorted(known))))
         if "host" not in raw or "type" not in raw:
             raise ValueError("proxy %r: host and type are required" % raw.get("name"))
+        ports = raw.get("connect_ports")
+        if ports is not None and not isinstance(ports, (list, tuple)):
+            raise ValueError("proxy %r: connect_ports must be a list of ports or null, got %r" % (raw.get("name"), ports))
         return cls(name=str(raw.get("name", "")), kind=raw["type"], host=raw["host"], port=int(raw.get("port", 0)), policy=raw.get("policy", V6FIRST),
-                   udp=raw.get("udp", UDP_BOTH), user=raw.get("user"), password=raw.get("password"), cert=raw.get("cert"), key=raw.get("key"), h2=bool(raw.get("h2", False)))
+                   udp=raw.get("udp", UDP_BOTH), user=raw.get("user"), password=raw.get("password"), cert=raw.get("cert"), key=raw.get("key"), h2=bool(raw.get("h2", False)),
+                   connect_ports=None if ports is None else tuple(ports), names_only=bool(raw.get("names_only", False)))
 
 
 def load_configs(path: Path) -> List[ProxyConfig]:
@@ -613,14 +640,18 @@ class _Association:
 
 class Proxy:
     """One proxy of the lab. ``start`` binds, listens and returns; ``stop`` closes everything it opened and returns the names of the threads that outlived it (an empty list is the
-    clean close). ``resolve`` is the function of the names; ``log`` receives one dict per request."""
+    clean close). ``resolve`` is the function of the names; ``log`` receives one dict per request. The accept loop is a thread of the proxy; each connection it accepts is handed to an idle worker of ``workers``
+    (``lab.Workers``, the pool of the process, started and stopped by its owner), never to a thread born for it. Without ``workers`` the proxy has a pool of its own, started before its listener accepts and stopped by ``stop``."""
 
-    def __init__(self, config: ProxyConfig, resolve: Resolver, log: Optional[Log] = None, allow: Sequence["ipaddress.IPv4Network | ipaddress.IPv6Network"] = ()) -> None:
+    def __init__(self, config: ProxyConfig, resolve: Resolver, log: Optional[Log] = None, allow: Sequence["ipaddress.IPv4Network | ipaddress.IPv6Network"] = (),
+                 workers: Optional[lab.Workers] = None) -> None:
         self.config, self.resolve, self.log = config, resolve, log
+        self._owns_workers = workers is None
+        self._workers = workers if workers is not None else lab.Workers("proxy-%s" % config.name, workers_note(log))
         #: What this proxy may reach: loopback and the documentation ranges always, and the networks of ``allow`` besides (the lab's public addresses).
         self.networks = LAB_NETWORKS + tuple(allow)
         self._lock = threading.Lock()
-        self._threads: List[threading.Thread] = []
+        self._threads: List[Any] = []      # the accept thread and the jobs (``lab.Job``) of the connections
         self._live: set = set()
         #: The (address, port) every upstream connection of this proxy was bound to on its own side: what the site sees as the peer of that connection.
         self._upstream_peers: set = set()
@@ -664,6 +695,8 @@ class Proxy:
             listener.close()
             raise
         self._listener = listener
+        if self._owns_workers:
+            self._workers.start()      # every worker runs before the first connection is accepted
         self._accepting = self._spawn(self._accept_loop)
 
     def stop(self) -> List[str]:
@@ -685,6 +718,8 @@ class Proxy:
             if thread.is_alive():
                 survivors.append(thread.name)
         self._stop_r.close()
+        if self._owns_workers:
+            survivors += self._workers.stop(JOIN_SECONDS)
         return survivors
 
     def _inside(self, address: str) -> bool:
@@ -697,6 +732,12 @@ class Proxy:
             self._threads.append(thread)
         thread.start()
         return thread
+
+    def _hand_over(self, target: Callable[..., None], *args: Any) -> None:
+        """A connection goes to an idle worker of the pool: no thread is born for it (a worker born because every one is busy is noted by the pool)."""
+        with self._lock:
+            job = self._workers.run(target, "proxy-%s-%s" % (self.config.name, target.__name__), *args)
+            self._threads = [t for t in self._threads if t.is_alive()] + [job]
 
     def _track(self, sock: socket.socket) -> None:
         with self._lock:
@@ -721,7 +762,7 @@ class Proxy:
                 conn, _peer = self._listener.accept()
             except OSError:
                 return
-            self._spawn(self._serve, conn)
+            self._hand_over(self._serve, conn)
 
     # ---- the record ------------------------------------------------------------------------------------------------------------------------------
     def _record(self, command: str, outcome: str, *, kind: Optional[str] = None, target: Optional[str] = None, port: Optional[int] = None,
@@ -739,11 +780,33 @@ class Proxy:
             extra["error"] = dial.detail
         self._record(command, dial.outcome, kind=dial.kind, target=dial.target, port=port, atyp=atyp, family=dial.family, **extra)
 
+    def _connect_port_refused(self, command: str, host: str, port: int, **extra: Any) -> bool:
+        """True (and the refusal recorded, with the address only when it is in the lab) when this proxy limits the ports of a CONNECT and ``port`` is not one of them."""
+        if self.config.connect_ports is None or port in self.config.connect_ports:
+            return False
+        literal = address_of(host)
+        hidden = literal is not None and not self._inside(host)
+        if hidden and "authority" in extra:
+            extra["authority"] = None
+        self._record(command, PORT_NOT_ALLOWED, kind=kind_of(literal[0]) if literal else KIND_NAME, target=None if hidden else host, port=port, status=403, **extra)
+        return True
+
+    def _literal_refused(self, command: str, host: str, port: int, atyp: Optional[int] = None, **extra: Any) -> bool:
+        """True (and the refusal recorded, with the address only when it is in the lab) when this proxy takes names only and the request names ``host`` by an address, in every form: an ATYP 1 or 4 of SOCKS5, an ATYP 3
+        that carries an IP literal (what retail Firefox with remote DNS sends for a literal destination: nsSOCKSIOLayer.cpp, ``nsSOCKSSocketInfo::WriteV5ConnectRequest``, writes address type 3 with the destination host
+        whatever it is), a CONNECT to a literal of HTTP. A name (ATYP 3 that is not a literal) is not refused here. ``atyp`` is recorded as received."""
+        literal = address_of(host)
+        if not self.config.names_only or literal is None:
+            return False
+        self._record(command, LITERAL_REFUSED, kind=kind_of(literal[0]), target=host if self._inside(host) else None, port=port, atyp=atyp, **extra)
+        return True
+
     # ---- one connection --------------------------------------------------------------------------------------------------------------------------
     def _serve(self, conn: socket.socket) -> None:
         self._track(conn)
         current = conn
         try:
+            no_delay(conn)      # every connection the relay accepts, as Squid, nginx and a Go proxy do (see _tcp_nodelay)
             conn.settimeout(HANDSHAKE_SECONDS)
             if self.config.kind == HTTPS:
                 assert self._context is not None
@@ -801,6 +864,7 @@ class Proxy:
         for family, text in candidates:
             sock = socket.socket(socket.AF_INET6 if family == 6 else socket.AF_INET, socket.SOCK_STREAM)
             try:
+                no_delay(sock)      # every socket the relay opens, before the connect
                 sock.settimeout(CONNECT_SECONDS)
                 sock.connect((text, port))
                 sock.settimeout(None)
@@ -831,7 +895,7 @@ class Proxy:
 
     @staticmethod
     def _status(conn: socket.socket, status: int, reason: str, extra: str = "") -> None:
-        conn.sendall(("HTTP/1.1 %d %s\r\n%sContent-Length: 0\r\nConnection: close\r\n\r\n" % (status, reason, extra)).encode("latin-1"))
+        conn.sendall(("HTTP/1.1 %d %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n" % (status, reason, extra, len(REFUSAL_BODY))).encode("latin-1") + REFUSAL_BODY)
 
     def _serve_http(self, conn: socket.socket) -> None:
         head, rest = self._read_head(conn)
@@ -855,6 +919,12 @@ class Proxy:
                 self._status(conn, 400, "Bad Request")
                 raise ProtocolError("a request target that is neither CONNECT host:port nor an absolute http URL")
             host, port, form = split.hostname, split.port or 80, "absolute"
+        if method == "CONNECT" and self._connect_port_refused(method, host, port, form=form):       # Squid checks the port before the credentials
+            self._status(conn, 403, "Forbidden")
+            return
+        if method == "CONNECT" and self._literal_refused(method, host, port, form=form, status=403):
+            self._status(conn, 403, "Forbidden")
+            return
         if self.config.user is not None:
             expected = "Basic " + b64encode(("%s:%s" % (self.config.user, self.config.password)).encode("utf-8")).decode("ascii")
             if by_name.get("proxy-authorization") != expected:
@@ -910,7 +980,7 @@ class Proxy:
             pass       # a stream that is already closed: the window of the connection is given back all the same
 
     def _serve_h2(self, tls: socket.socket) -> None:
-        """One thread per h2 connection: the TLS socket and the socket to the site of each tunnel stream, until the client ends the connection or the proxy stops. Every socket is not blocking and has
+        """One worker (the job of the connection) for each h2 connection: the TLS socket and the socket to the site of each tunnel stream, until the client ends the connection or the proxy stops. Every socket is not blocking and has
         its outbox: an incomplete record of the client, a site that does not read, a client that does not read each stop the one direction that cannot move, and no other stream."""
         tls.setblocking(False)
         link = _H2Link(tls)
@@ -1056,13 +1126,16 @@ class Proxy:
             self._record(method or "?", BAD_REQUEST, form="h2", authority=authority, status=405)
             refuse(405)
             return
+        parsed = parse_authority(authority or "")
+        if parsed is not None and self._connect_port_refused("CONNECT", parsed[0], parsed[1], form="h2", authority=authority):        # before the credentials, as in HTTP/1.1
+            refuse(403)
+            return
         if self.config.user is not None:
             expected = "Basic " + b64encode(("%s:%s" % (self.config.user, self.config.password)).encode("utf-8")).decode("ascii")
             if first.get("proxy-authorization") != expected:
                 self._record("CONNECT", AUTH_FAILED, form="h2", authority=authority, status=407)
                 conn.send_headers(stream_id, [(":status", "407"), ("proxy-authenticate", 'Basic realm="lab"')], end_stream=True)
                 return
-        parsed = parse_authority(authority or "")
         if parsed is None:
             self._record("CONNECT", BAD_AUTHORITY, form="h2", authority=authority, status=400)
             refuse(400)
@@ -1162,6 +1235,9 @@ class Proxy:
     _REPLY = {OUTSIDE_LAB: 0x02, FAMILY_NOT_ALLOWED: 0x03, NO_ADDRESS: 0x04, CONNECT_FAILED: 0x05}
 
     def _socks5_connect(self, conn: socket.socket, atyp: int, host: str, port: int) -> None:
+        if self._literal_refused("CONNECT", host, port, atyp):
+            conn.sendall(socks5_reply(0x02))
+            return
         dial = self._dial(host, port, declared_name=atyp == ATYP_NAME)
         self._record_dial("CONNECT", dial, port, atyp)
         if dial.outcome != OK:
@@ -1183,7 +1259,7 @@ class Proxy:
         requested = kind_of(literal[0]) if literal else KIND_NAME
         if self.config.udp == UDP_NONE:
             self._record("UDP_ASSOCIATE", UDP_REFUSED, kind=requested, atyp=atyp)
-            conn.sendall(socks5_reply(0x07))
+            conn.sendall(socks5_reply(0x02 if self.config.names_only else 0x07))      # the answer of a provider that takes names only on its endpoint without UDP (THE NAMES ONLY)
             return
         local = _unmapped(conn.getsockname()[0])
         relay_socket = socket.socket(socket.AF_INET6 if ":" in local else socket.AF_INET, socket.SOCK_DGRAM)
@@ -1206,7 +1282,7 @@ class Proxy:
             self._record("UDP_ASSOCIATE", CLOSED, kind=requested, atyp=atyp)
 
     def _udp_loop(self, control: socket.socket, association: _Association) -> None:
-        """One thread per association: the client's datagrams, the replies of the exit sockets, and the control connection, until the control connection ends or the proxy stops."""
+        """One worker (the job of the control connection) for each association: the client's datagrams, the replies of the exit sockets, and the control connection, until the control connection ends or the proxy stops."""
         while True:
             watched = [control, association.relay, self._stop_r] + list(association.exits.values())
             ready, _, _ = select.select(watched, [], [])
@@ -1328,11 +1404,21 @@ class Proxy:
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the command line
 
+def workers_note(log: Optional[Log]) -> Callable[[Dict[str, Any]], None]:
+    """Where a pool reports that it had to create a worker: the proxy log when there is one (the record says ``proxy`` None, so a reader that keeps the records of a proxy by name leaves it out), else the standard error."""
+    if log is None:
+        return lab.note_to_stderr
+    return lambda record: log(dict(record, proxy=None))
+
+
 def serve(configs: Sequence[ProxyConfig], resolve: Resolver, log: Optional[Log], stopped: threading.Event, announce: Callable[[Dict[str, Any]], None],
           allow: Sequence["ipaddress.IPv4Network | ipaddress.IPv6Network"] = ()) -> int:
-    """Start every proxy, ``announce`` their ports and READY, wait for ``stopped``, close everything. 0 when every thread ended, 1 when one outlived the close."""
-    proxies = [Proxy(config, resolve, log, allow) for config in configs]
+    """Start every proxy, ``announce`` their ports and READY, wait for ``stopped``, close everything. 0 when every thread ended, 1 when one outlived the close. The proxies of the process share one pool of workers
+    (``lab.Workers``), started before the first proxy accepts and stopped after the last has stopped."""
+    workers = lab.Workers("proxies", workers_note(log))
+    proxies = [Proxy(config, resolve, log, allow, workers) for config in configs]
     started: List[Proxy] = []
+    workers.start()
     try:
         for proxy in proxies:
             proxy.start()
@@ -1340,6 +1426,7 @@ def serve(configs: Sequence[ProxyConfig], resolve: Resolver, log: Optional[Log],
     except BaseException:
         for proxy in started:
             proxy.stop()
+        workers.stop(JOIN_SECONDS)
         raise
     announce({"ports": {p.config.name: {"host": p.config.host, "port": p.port} for p in proxies}})
     while not stopped.wait(1.0):      # a wait on the event, brought back to the interpreter once a second so that Windows delivers CTRL_BREAK to the handler
@@ -1347,6 +1434,7 @@ def serve(configs: Sequence[ProxyConfig], resolve: Resolver, log: Optional[Log],
     survivors: List[str] = []
     for proxy in proxies:
         survivors += proxy.stop()
+    survivors += workers.stop(JOIN_SECONDS)
     if survivors:
         print("threads still alive after the close: %s" % ", ".join(survivors), file=sys.stderr, flush=True)
     return 1 if survivors else 0
@@ -1379,7 +1467,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if args.ports_file is not None:
             args.ports_file.write_text(line + "\n", encoding="utf-8")
         print(line, flush=True)
-        print(lab.READY_LINE, flush=True)
+        lab.say_ready()
 
     return serve(configs, DnsResolver(args.dns, args.dns_port), lab.JsonLog(args.log), stopped, announce, allow)
 
