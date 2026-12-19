@@ -144,8 +144,13 @@ so is every context and page you open from then on. A time zone you wrote with
 `timezone=` stays, and so does a context that has its own zone, position or proxy.
 If the exit goes back to the one of the launch, the zone and the position of the
 launch come back. The language does not change: the browser keeps the one it
-declared at launch. The network WebRTC declares (the /64 of the IPv6 exit) stays the
-one of the launch too; this is a known limit of this version. The check applies when
+declared at launch. What WebRTC shows follows the exit as well when the exit keeps the
+address families it had at launch (IPv4 only, or IPv4 and IPv6): the browser tells the
+engine the road of the new exit, with its /64, and measures the UDP of the new exit once
+(one more UDP association at your proxy for each change of exit; none for a proxy that
+carries no UDP). If the exit goes back, the road of the launch comes back. If the exit gains or
+loses a family, the network of the launch stays; this is a known limit of this version.
+The check applies when
 the exit of the launch was stable or nothing was asked twice to tell; it does not
 apply to the rotating case above. If the repeated measurement gets no answer, or
 misses a family the launch had, nothing is known about the new place: the zone and
