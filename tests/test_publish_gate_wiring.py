@@ -99,7 +99,7 @@ def test_the_pre_push_stub_hands_over_to_the_shared_policy_and_decides_nothing()
 def test_the_pre_push_of_this_repository_runs_no_test_and_no_check_that_github_runs():
     """The block `[tool.invisible.hooks]` is accepted by the core that is installed, and it asks the hook for none of the checks GitHub runs.
 
-    Read through `invisible_core.hooks.hook_config`, so both cores answer: the one this package pins (74.88.0) defaults the retired keys ON and returns them,
+    Read through `invisible_core.hooks.hook_config`, so both cores answer: the one this package pins defaults the retired keys ON and returns them,
     a newer one accepts them only when they are off and does not return them. Absent and off are the same here, hence `get`. A block that said
     `pytest = true` is a hook that runs the suite on every push, which GitHub already does, and that fails here, by this assertion."""
     from invisible_core import hooks
