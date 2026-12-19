@@ -1656,5 +1656,16 @@
   "fix": "oss-invisible/playwright@9ed500cf58c9d1d7de95b5a2ef3d66eee9171339",
   "pr": "oss-invisible/playwright#696",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_dualstack_proxies.py::test_a_names_only_socks5_proxy_refuses_an_address_written_as_a_name_with_reply_2",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the names-only proxy of the dual-stack lab refused a SOCKS5 CONNECT to an address only by ATYP 1 or 4 and served an ATYP 3 that carried an IP literal, which is what retail Firefox with remote DNS sends for a literal destination (nsSOCKSIOLayer.cpp, nsSOCKSSocketInfo::WriteV5ConnectRequest): in candidate 50425391584 the cell names-only-literal found retail loading the IPv4 literal through it (control broken, Linux and Windows)",
+  "fix": "oss-invisible/playwright@133fb280f00153db415fcbbc8bef7f118ab1db9f",
+  "pr": "oss-invisible/playwright#700",
+  "added": "2026-12-19"
  }
 ]
