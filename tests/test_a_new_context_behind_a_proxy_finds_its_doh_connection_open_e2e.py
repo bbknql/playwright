@@ -251,7 +251,7 @@ def test_a_context_with_a_proxy_of_its_own_finds_its_doh_connection_open(kind, l
         since = time.perf_counter()
         context = root.new_context(proxy={"server": "%s://127.0.0.1:%d" % (kind, context_proxy.port), "username": USER, "password": PASSWORD}, ignore_https_errors=True)
         page = context.new_page()
-        _wait_for_a_doh_tunnel(lab, context_proxy, since, lambda: page.wait_for_timeout(50))
+        _wait_for_a_doh_tunnel(lab, context_proxy, since, pump=lambda: page.wait_for_timeout(50))
         _navigate_and_judge(lab, context_proxy, since, lambda url: page.goto(url, wait_until="load", timeout=45000), "ours, in a context with a proxy of its own", kind, ask_the_lookup=True)
 
 
@@ -262,7 +262,7 @@ def test_a_context_under_the_launch_proxy_finds_its_doh_connection_open(kind, la
         since = time.perf_counter()
         context = root.new_context(ignore_https_errors=True)
         page = context.new_page()
-        _wait_for_a_doh_tunnel(lab, launch_proxy, since, lambda: page.wait_for_timeout(50))
+        _wait_for_a_doh_tunnel(lab, launch_proxy, since, pump=lambda: page.wait_for_timeout(50))
         _navigate_and_judge(lab, launch_proxy, since, lambda url: page.goto(url, wait_until="load", timeout=45000), "ours, in a context under the launch proxy", kind, ask_the_lookup=True)
 
 
@@ -285,7 +285,7 @@ def test_a_context_made_without_a_page_opens_no_doh_tunnel(kind, lab, echoes, tr
         since_b = time.perf_counter()
         context_b = root.new_context(proxy={"server": "%s://127.0.0.1:%d" % (kind, context_proxy.port), "username": USER, "password": PASSWORD}, ignore_https_errors=True)
         page_b = context_b.new_page()
-        _wait_for_a_doh_tunnel(lab, context_proxy, since_b, lambda: page_b.wait_for_timeout(50))
+        _wait_for_a_doh_tunnel(lab, context_proxy, since_b, pump=lambda: page_b.wait_for_timeout(50))
         url = lab.new_url()
         t_nav = time.perf_counter()
         try:
