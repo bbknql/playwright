@@ -5,8 +5,9 @@ double must carry that question to an echo, never to the internet and never past
 (``EchoServer``) on loopback, HTTPS under an authority of its own; ``Echoes.served_by`` routes the CONNECTs of a double to port 443 of every echo name and literal at it; the authority
 (``Echoes.bundle``) is what the core is given to trust them, for the length of the session (``REQUESTS_CA_BUNDLE``, ``_dualstack_cells.CA_BUNDLE_VARIABLE``).
 
-Two cells use it: the fake web behind a proxy double (``test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py``) and the one of the CONNECTs to a proxy that
-asks for credentials (``test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py``, through ``_proxy_lab.ours_tab``). The code is the one the fake web cell had, moved
+Three cells use it: the fake web behind a proxy double (``test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py``), the one of the CONNECTs to a proxy that
+asks for credentials (``test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py``, through ``_proxy_lab.ours_tab``) and the one of the DoH questions of a visit behind a proxy
+(``test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py``, through ``_proxy_lab.ours_tab``). The code is the one the fake web cell had, moved
 here and nothing else changed.
 """
 from __future__ import annotations

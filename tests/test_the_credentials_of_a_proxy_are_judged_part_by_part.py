@@ -1,18 +1,23 @@
 """The judgement of the e2e of ``test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py`` is the one written there (no browser, no lab).
 
-The e2e reads the records of a proxy that asks for credentials: for each part of a visit (between two ``MARK`` records), the CONNECTs to the sites that the proxy answered ``auth_failed`` (sent with no ``Proxy-Authorization``)
-and the ones it served. Retail has a few at the start and none after; ours must have no more than retail in EVERY part. A judge that looked at the first part only would pass a driver of tunnels that sends its CONNECTs
-with no credentials in every later part, which is the defect the e2e exists for (``test_a_judge_of_the_first_part_alone_passes_the_defect``).
+The e2e reads the records of a proxy that asks for credentials: for the birth (before the first ``MARK``) and each part of a visit (between two ``MARK`` records), the CONNECTs to the sites that the proxy answered ``auth_failed`` (sent
+with no ``Proxy-Authorization``) and the ones it served, and every other record it answered ``auth_failed`` (any port, any host, any command). Retail has a few at the start and none after; ours must have no more than retail in EVERY
+part, in the birth, and in the total of the other records (``test_a_judge_of_the_first_part_alone_passes_the_defect``). A judge that looked at the first part only would pass a driver of tunnels that sends its CONNECTs with no credentials in
+every later part, and a judge that counted the port of the site only, or left the birth out (the judge the e2e was before: ``site_port_parts_only``, ``site_port_with_birth_only``), would pass a CONNECT without credentials to the DoH, to the
+echoes of the exit, to port 80 or to a service of the background (``test_a_connect_without_credentials_to_another_destination_is_red_and_the_judges_of_the_site_port_pass_it``).
 
 The exit of ours is discovered through the double and the verdict of ours holds that the question went through it and an echo answered it (``exit_problem``): the questions of the exit are CONNECTs to ports that are not the one of the
 sites and come before the first ``MARK``, so they move no count of a part (``test_the_questions_of_the_exit_move_no_count_of_a_part``).
 """
 from __future__ import annotations
 
+import contextlib
+import types
 from typing import Any, Dict, List
 
 import pytest
 
+import _doh_servers
 import _proxy_lab
 import test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e as e2e
 
@@ -21,8 +26,13 @@ pytestmark = pytest.mark.unit
 PORT = 4433
 
 
-def an_arm(unsigned: List[int], served: List[int] = None, problems: List[str] = None) -> Dict[str, Any]:
-    return {"unsigned": unsigned, "served": [1] * len(unsigned) if served is None else served, "problems": problems or []}
+def an_arm(unsigned: List[int], served: List[int] = None, problems: List[str] = None, birth: int = 0, birth_served: int = 0, other: Dict[str, int] = None, unnumbered: int = 0,
+           forbidden: Dict[str, List[Any]] = None) -> Dict[str, Any]:
+    """An arm as ``read_arm`` makes it: the vectors of the SEGMENTS parts (``unsigned``, ``served``) with the birth in front of them, the other records without credentials by destination, the records with no seq."""
+    arm = {"unsigned": [birth] + unsigned, "served": [birth_served] + ([1] * len(unsigned) if served is None else served), "problems": problems or [], "other": other or {}, "unnumbered": unnumbered}
+    if forbidden is not None:
+        arm["forbidden"] = forbidden
+    return arm
 
 
 RETAIL = an_arm([3, 0, 0, 0])
@@ -30,7 +40,7 @@ RETAIL = an_arm([3, 0, 0, 0])
 
 def first_part_only(ours: Dict[str, Any], retail: Dict[str, Any]) -> List[str]:
     """The judge the e2e must not be: the CONNECTs without credentials of the first part alone."""
-    return ["part 1"] if ours["unsigned"][0] > retail["unsigned"][0] else []
+    return ["part 1"] if ours["unsigned"][1] > retail["unsigned"][1] else []
 
 
 # ------------------------------------------------------------------------------------------------------- ours
@@ -196,7 +206,8 @@ def test_the_exit_of_ours_is_one_more_red_of_ours_and_an_arm_with_no_exit_to_say
 
 
 def test_the_questions_of_the_exit_move_no_count_of_a_part():
-    """The probes of the exit are CONNECTs to the port of the echoes (443) and to port 80, written during the launch, before the first MARK and with no seq or a seq below it: the parts count the port of the h2 site and nothing else."""
+    """The probes of the exit are CONNECTs to the port of the echoes (443) and to port 80, written during the launch, before the first MARK and with no seq or a seq below it: the vectors of the parts count the port of the h2 site and nothing else
+    (the ones the proxy answered ``auth_failed`` are in the total of the other records: ``test_a_connect_without_credentials_to_another_destination_is_red_and_the_judges_of_the_site_port_pass_it``)."""
     probes = [record("CONNECT", "ok", port=ECHO), record("CONNECT", "auth_failed", port=80), record("CONNECT", "ok", 1, port=ECHO), record("CONNECT", "refused_by_the_lab", 2, port=80)]
     visit = [mark(1, 3), record("CONNECT", "auth_failed", 4), record("CONNECT", "ok", 5), mark(2, 6), record("CONNECT", "ok", 7)]
     for outcome in ("auth_failed", "ok"):
@@ -225,3 +236,183 @@ def test_the_core_is_given_the_authority_of_the_echoes_and_the_one_that_signed_t
     text = bundle.read_text(encoding="ascii")
     assert text.count("-----BEGIN CERTIFICATE-----") == 2 and "ECHOES" in text and "LAB" in text, text
     assert text.index("ECHOES") < text.index("LAB") and "END CERTIFICATE-----\n-----BEGIN" in text, "each certificate on lines of its own: %r" % text
+
+
+# ------------------------------------------------------------------------------------------------------- the birth and the other destinations
+DOH_HOST, DOH_PORT = "doh.gateway.test", 5353
+ECHO_HOST = "echo.test"
+FORBIDDEN = {"hosts": [DOH_HOST, ECHO_HOST], "ports": [DOH_PORT]}
+AF, OK = "auth_failed", "ok"
+
+
+def site(outcome: str) -> Dict[str, Any]:
+    return {"command": "CONNECT", "outcome": outcome, "port": PORT, "target": "site.test"}
+
+
+def to(host: str, port: int, outcome: str = AF, command: str = "CONNECT") -> Dict[str, Any]:
+    return {"command": command, "outcome": outcome, "port": port, "target": host}
+
+
+def numbered(birth: List[Dict[str, Any]], parts: List[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """The records of a proxy numbered from the birth (``number_records`` before the browser starts), a MARK before each part."""
+    out: List[Dict[str, Any]] = []
+    for number, one in enumerate(list(birth) + [x for n, part in enumerate(parts, 1) for x in [{"command": "MARK", "mark": e2e.mark_name(n)}] + part], 1):
+        out.append(dict(one, seq=number))
+    return out
+
+
+RETAIL_RECORDS = numbered([], [[site(AF)] * 3 + [site(OK)]] + [[site(OK)]] * 3)
+CLEAN_PARTS = [[site(OK)] for _ in range(4)]
+
+
+def arm_of(records: List[Dict[str, Any]], forbidden: Dict[str, List[Any]] = FORBIDDEN) -> Dict[str, Any]:
+    return dict(e2e.read_arm(records, PORT, []), forbidden=forbidden)
+
+
+RETAIL_ARM = arm_of(RETAIL_RECORDS)
+
+
+def site_port_parts_only(ours: List[Dict[str, Any]], retail: List[Dict[str, Any]]) -> List[str]:
+    """The judge the e2e was: the CONNECTs without credentials at the port of the site, in the parts of the visit, and nothing else (the birth is left out)."""
+    mine, theirs = e2e.count_by_part(ours, PORT, AF), e2e.count_by_part(retail, PORT, AF)
+    return ["part %d" % n for n, (o, r) in enumerate(zip(mine, theirs), 1) if o > r]
+
+
+def site_port_with_birth_only(ours: List[Dict[str, Any]], retail: List[Dict[str, Any]]) -> List[str]:
+    """The judge the e2e must not be: the port of the site with the birth, and no other destination."""
+    mine, theirs = e2e.count_with_birth(ours, PORT, AF), e2e.count_with_birth(retail, PORT, AF)
+    return ["part %d" % n for n, (o, r) in enumerate(zip(mine, theirs)) if o > r]
+
+
+OTHERS = [
+    pytest.param(to(DOH_HOST, DOH_PORT), DOH_HOST + ":" + str(DOH_PORT), id="the DoH of the lab"),
+    pytest.param(to(ECHO_HOST, 443), ECHO_HOST + ":443", id="the echo of the question of the exit"),
+    pytest.param(to("example.test", 80), "example.test:80", id="port 80"),
+    pytest.param(to("detectportal.firefox.com", 80, command="GET"), "detectportal.firefox.com:80", id="a request of the absolute form to port 80"),
+    pytest.param(to("firefox.settings.services.mozilla.com", 443), "firefox.settings.services.mozilla.com:443", id="a service of the background"),
+    pytest.param({"command": "CONNECT", "outcome": AF, "port": None, "form": "h2", "authority": "counter.test:443", "status": 407}, "counter.test:443", id="a refusal of http2 that has only its authority"),
+]
+
+
+@pytest.mark.parametrize("where", ["birth", 3])
+@pytest.mark.parametrize("extra,named", OTHERS)
+def test_a_connect_without_credentials_to_another_destination_is_red_and_the_judges_of_the_site_port_pass_it(extra, named, where):
+    parts = [list(part) for part in CLEAN_PARTS]
+    birth: List[Dict[str, Any]] = []
+    (birth if where == "birth" else parts[where - 1]).append(extra)
+    records = numbered(birth, parts)
+    assert site_port_parts_only(records, RETAIL_RECORDS) == [] and site_port_with_birth_only(records, RETAIL_RECORDS) == [], "the judges of the site port see nothing"
+    red = e2e.ours_problems(arm_of(records), RETAIL_ARM)
+    assert red and any(named in line for line in red), (named, red)
+
+
+def test_a_connect_without_credentials_to_the_doh_at_the_birth_is_red_with_the_limit_zero_even_where_retail_has_others_of_its_own():
+    retail = arm_of(numbered([to("bg-one.test", 443), to("bg-two.test", 443)], [[site(AF)] + [site(OK)]] + [[site(OK)]] * 3))
+    green = e2e.ours_problems(arm_of(numbered([to("bg-one.test", 443)], CLEAN_PARTS)), retail)
+    assert green == [], "one record elsewhere, retail has two: the total is below"
+    red = e2e.ours_problems(arm_of(numbered([to(DOH_HOST, DOH_PORT)], CLEAN_PARTS)), retail)
+    assert len(red) == 1 and "DoH of the lab" in red[0] and "limit is 0" in red[0] and "%s:%d x1" % (DOH_HOST, DOH_PORT) in red[0], red
+    assert e2e.ours_problems(arm_of(numbered([to("127.0.0.1", DOH_PORT)], CLEAN_PARTS)), retail) != [], "a name or an address, the port of the DoH of the lab is the limit"
+
+
+def test_the_other_records_without_credentials_of_ours_are_at_most_the_ones_of_retail():
+    retail = arm_of(numbered([to("bg.test", 443), to("bg.test", 80)], [[site(AF)] + [site(OK)]] + [[site(OK)]] * 3))
+    assert e2e.ours_problems(arm_of(numbered([to("bg.test", 443), to("bg.test", 80)], CLEAN_PARTS)), retail) == []
+    assert e2e.ours_problems(arm_of(numbered([to("other.test", 80), to("other.test", 443)], CLEAN_PARTS)), retail) == [], "the total is judged, and the destinations are printed"
+    red = e2e.ours_problems(arm_of(numbered([to("bg.test", 443), to("bg.test", 80), to("bg.test", 8080)], CLEAN_PARTS)), retail)
+    assert len(red) == 1 and "3 request(s)" in red[0] and "retail sent 2" in red[0] and "bg.test:8080 x1" in red[0], red
+
+
+def test_a_retail_with_no_other_record_without_credentials_gives_ours_none_to_spend():
+    red = e2e.ours_problems(arm_of(numbered([to("bg.test", 443)], CLEAN_PARTS)), RETAIL_ARM)
+    assert len(red) == 1 and "retail sent 0" in red[0] and "bg.test:443 x1" in red[0], red
+
+
+def test_a_connect_without_credentials_at_the_site_port_in_the_birth_is_red_beyond_retail_and_green_up_to_it():
+    retail = an_arm([3, 0, 0, 0], birth=2)
+    assert e2e.ours_problems(an_arm([0, 0, 0, 0], birth=2), retail) == []
+    assert e2e.ours_problems(an_arm([0, 0, 0, 0], birth=1), retail) == []
+    red = e2e.ours_problems(an_arm([0, 0, 0, 0], birth=3), retail)
+    assert len(red) == 1 and red[0].startswith("birth:") and "retail sent 2" in red[0], red
+    assert e2e.ours_problems(an_arm([0, 0, 0, 0], birth=1), RETAIL)[0].startswith("birth:"), "retail has none at the birth in RETAIL"
+
+
+def test_the_birth_needs_no_connect_served_and_the_parts_do():
+    assert e2e.ours_problems(an_arm([0, 0, 0, 0], birth_served=0), RETAIL) == []
+    assert e2e.control_problems(an_arm([3, 0, 0, 0], birth_served=0)) == []
+
+
+def test_the_birth_is_counted_with_its_own_number_and_the_parts_as_before():
+    records = numbered([site(AF), site(AF), site(OK)], [[site(AF), site(OK)], [site(OK)], [site(AF)], [site(OK)]])
+    assert e2e.count_with_birth(records, PORT, AF) == [2, 1, 0, 1, 0]
+    assert e2e.count_with_birth(records, PORT, OK) == [1, 1, 1, 0, 1]
+    assert e2e.count_by_part(records, PORT, AF) == [1, 0, 1, 0]
+
+
+# ------------------------------------------------------------------------------------------------------- a record with no seq
+def test_a_record_with_no_seq_is_a_red_of_the_lab_with_its_message_and_is_never_left_out():
+    records = numbered([], CLEAN_PARTS)
+    records.insert(0, to(DOH_HOST, DOH_PORT))               # the birth written before number_records was called: no seq
+    ours = arm_of(records)
+    assert ours["unnumbered"] == 1
+    red = e2e.ours_problems(ours, RETAIL_ARM)
+    assert len(red) == 1 and red[0].startswith("LAB RED, no finding about ours") and "1 record(s) with no seq" in red[0] and "number_records" in red[0] and "Where:" in red[0] and "How to fix:" in red[0], red
+    assert site_port_parts_only(records, RETAIL_RECORDS) == [], "the judge of before saw nothing of it"
+
+
+def test_a_retail_record_with_no_seq_is_a_broken_control():
+    records = numbered([], [[site(AF)] * 3 + [site(OK)]] + [[site(OK)]] * 3)
+    records.append({"command": "CONNECT", "outcome": OK, "port": PORT})
+    broken = e2e.control_problems(arm_of(records))
+    assert len(broken) == 1 and broken[0].startswith("LAB RED"), broken
+
+
+def test_every_record_numbered_is_no_red_of_the_lab():
+    assert e2e.lab_problem(RETAIL_ARM) is None and e2e.lab_problem(an_arm([0, 0, 0, 0])) is None
+
+
+# ------------------------------------------------------------------------------------------------------- the destinations
+def test_a_destination_is_the_authority_of_a_refusal_of_http2_or_host_and_port_or_the_command():
+    assert e2e.destination({"command": "CONNECT", "authority": "Site.Test:443", "port": None}) == "site.test:443"
+    assert e2e.destination({"command": "CONNECT", "target": "Doh.Test", "port": 5353}) == "doh.test:5353"
+    assert e2e.destination({"command": "CONNECT", "target": None, "port": 443}) == "?:443"
+    assert e2e.destination({"command": "AUTH"}) == "AUTH"
+    assert e2e.split_destination("[::1]:443") == ("::1", 443) and e2e.split_destination("doh.test:5353") == ("doh.test", 5353) and e2e.split_destination("AUTH") == ("AUTH", None)
+
+
+def test_the_message_of_ours_prints_the_two_vectors_of_the_site_port_and_the_destinations_without_credentials():
+    text = e2e._vectors(arm_of(numbered([site(AF), to(DOH_HOST, DOH_PORT)], [[site(AF), site(OK)]] + [[site(OK)]] * 3)))
+    assert "without credentials: birth [1], parts [1, 0, 0, 0]" in text and "served: birth [0], parts [1, 1, 1, 1]" in text, text
+    assert "elsewhere, without credentials: total 1 (%s:%d x1)" % (DOH_HOST, DOH_PORT) in text, text
+
+
+# ------------------------------------------------------------------------------------------------------- the launch of ours is numbered from the first record
+def test_the_launch_proxy_of_ours_is_numbered_before_the_browser_starts_and_ours_is_judged_against_the_doh_and_the_echoes(monkeypatch, tmp_path):
+    seen: Dict[str, Any] = {}
+
+    class Proxy:
+        records: List[Dict[str, Any]] = []
+        numbered = False
+
+        def number_records(self) -> None:
+            self.numbered = True
+
+    proxy = Proxy()
+
+    @contextlib.contextmanager
+    def ours_tab(lab, kind, model, directory, **kwargs):
+        kwargs["routes"](proxy)          # ``_ours`` calls it with the launch proxy before the browser exists
+        seen["numbered when the browser would start"] = proxy.numbered
+        yield (lambda expression: None), (lambda: None), (lambda url: None), proxy
+
+    @contextlib.contextmanager
+    def echoes(lab):
+        yield types.SimpleNamespace(hosts=frozenset({ECHO_HOST}), literals=frozenset({"203.0.113.9"}), records=[], failures=[])
+
+    monkeypatch.setattr(e2e, "ours_tab", ours_tab)
+    monkeypatch.setattr(e2e, "_echoes", echoes)
+    monkeypatch.setattr(e2e, "_visit", lambda *args, **kwargs: [])
+    lab = types.SimpleNamespace(h2_site=types.SimpleNamespace(port=PORT), doh=types.SimpleNamespace(port=DOH_PORT))
+    arm = e2e._ours_arm(lab, "http", None, tmp_path, [], [])
+    assert seen == {"numbered when the browser would start": True}
+    assert arm["forbidden"]["ports"] == [DOH_PORT] and {DOH_HOST, _doh_servers.DOH_BOOTSTRAP, ECHO_HOST, "203.0.113.9"} <= set(arm["forbidden"]["hosts"]), arm["forbidden"]
