@@ -303,8 +303,8 @@ def test_the_wheel_of_the_core_branch_must_be_pure_python_and_exactly_the_pin(tm
     message = str(wrong.value)
     assert "`e76/road`" in message and SHA in message and "builds invisible_core 74.88.0" in message and "pins invisible_core==75.90.0" in message, message
     longer = tmp_path / "longer"
-    _wheel(longer, "invisible_core-75.90.0.1-py3-none-any.whl")
-    with pytest.raises(s.CoreBranchError, match="builds invisible_core 75.90.0.1"):
+    _wheel(longer, "invisible_core-75.90.0.post1-py3-none-any.whl")
+    with pytest.raises(s.CoreBranchError, match="builds invisible_core 75.90.0.post1"):
         s.check_wheel(longer, "75.90.0", "b", SHA)
     native = tmp_path / "native"
     _wheel(native, "invisible_core-75.90.0-cp312-cp312-win_amd64.whl")
