@@ -95,7 +95,7 @@ EXCLUDED = {
     "tests/test_a_new_name_costs_dns_time_with_no_proxy_linux_e2e.py":
         (_BOTH, "wrapper.e2e.doh_native: ours with no proxy against retail Firefox 159 connected directly, both resolving with a resolver trap that holds each answer (Linux only, as root: it rewrites /etc/resolv.conf), and only the leg of that row installs retail; the whole-suite rows have no reference"),
     "tests/test_dualstack_matrix_e2e.py":
-        (_BOTH, "wrapper.e2e.dualstack.linux.1 to .4 and wrapper.e2e.dualstack.windows.1 to .3: the same cells in the dual-stack lab on retail Firefox 159 and on ours, split by DUALSTACK_PART, run as root on Linux (network namespaces) and as an administrator on Windows (a loopback adapter), in jobs of their own in e2e.yml; the whole-suite rows have neither the lab nor the retail build"),
+        (_BOTH, "wrapper.e2e.dualstack.linux.1 to .4 and wrapper.e2e.dualstack.windows.1 to .6: the same cells in the dual-stack lab on retail Firefox 159 and on ours, split by DUALSTACK_PART, run as root on Linux (network namespaces) and as an administrator on Windows (a loopback adapter), in jobs of their own in e2e.yml; the whole-suite rows have neither the lab nor the retail build"),
     "tests/test_a_proxy_that_cannot_carry_udp_leaks_nothing_direct_e2e.py":
         (_BOTH, "wrapper.e2e.udp.exit: the lab's exit is an address held on lo as root (Linux only), run in the root step"),
     "tests/test_the_whole_udp_chain_by_name_e2e.py::test_a_turn_srflx_by_name_arrives_through_the_relay_before_the_tick":
