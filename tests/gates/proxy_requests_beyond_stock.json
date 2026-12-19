@@ -4,43 +4,43 @@
     {
       "id": "exit-probe-ipv4-by-address",
       "what": {"command": ["CONNECT"], "target_kind": ["lit4"], "targets": ["$ECHO_LITERALS_V4"], "ports": [443]},
-      "source": "core src/invisible_core/_geo.py:294-297 (_LITERAL_ECHOES v4), 1084-1094 (_probes_of), 1182-1192 (_probe_the_road: every probe ONCE, side by side), 1210-1217 (one thread each); invisible_playwright src/invisible_playwright/launcher.py:256-260 and 425-429 (the check of the exit at the first new context or page, then every 120 s), _session.py:449-454 (only the probes of the form of the road, no twin, no UDP)",
+      "source": "core src/invisible_core/_geo.py:294-297 (_LITERAL_ECHOES v4), 1084-1094 (_probes_of), 1197-1201 (_probe_the_road: every probe ONCE, side by side), 1229-1233 (one thread each); invisible_playwright src/invisible_playwright/launcher.py:256-260 and 425-429 (the check of the exit at the first new context or page, then every 120 s), _session.py:449-454 (only the probes of the form of the road, no twin, no UDP)",
       "why": "The core asks the exit its IPv4 address through the proxy, by address, at launch and at the check of the exit: retail never asks the exit anything.",
       "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
-      "feeds": "The IPv4 address of the exit, from which the core derives the timezone, the language and the position the browser declares, and the IPv4 family of the declared network a page reads (_geo.py:1128-1133 and 1754-1779).",
-      "without": "The form 'address' is recorded as refused or unmeasured (_geo.py:1116-1119) and the road sends the proxy the name, as retail does (network/route FEATURE.md:20-23), the IPv4 address then coming from the probes by name, so the launch goes on.",
+      "feeds": "The IPv4 address of the exit, from which the core derives the timezone, the language and the position the browser declares, and the IPv4 family of the declared network a page reads (_geo.py:1146-1151 and 1754-1779).",
+      "without": "The form 'address' is recorded as refused or unmeasured (_geo.py:1103-1109 and 1130-1133) and the road sends the proxy the name, as retail does (network/route FEATURE.md:20-23), the IPv4 address then coming from the probes by name, so the launch goes on.",
       "at_most_at_birth": 1,
       "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
     },
     {
       "id": "exit-probe-ipv4-by-name",
       "what": {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$ECHO_NAMES_V4"], "ports": [443]},
-      "source": "core src/invisible_core/_geo.py:285-288 (_NAME_ECHOES v4), 1084-1094 (_probes_of), 1182-1192 (_probe_the_road: every probe ONCE, side by side), 1210-1217 (one thread each); invisible_playwright src/invisible_playwright/launcher.py:256-260 and 425-429 (the check of the exit at the first new context or page, then every 120 s), _session.py:449-454 (only the probes of the form of the road, no twin, no UDP)",
+      "source": "core src/invisible_core/_geo.py:285-288 (_NAME_ECHOES v4), 1084-1094 (_probes_of), 1197-1201 (_probe_the_road: every probe ONCE, side by side), 1229-1233 (one thread each); invisible_playwright src/invisible_playwright/launcher.py:256-260 and 425-429 (the check of the exit at the first new context or page, then every 120 s), _session.py:449-454 (only the probes of the form of the road, no twin, no UDP)",
       "why": "The core asks the exit its IPv4 address through the proxy, by name, at launch and at the check of the exit: retail never asks the exit anything.",
       "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
-      "feeds": "The IPv4 address of the exit (the value of the probes by address when the proxy accepts an address, else of these, _geo.py:1128-1133), hence the timezone, the language, the position and the IPv4 family the browser declares.",
-      "without": "When the probes by address answer the address comes from them, and when no probe of any form opens a tunnel the exit stays unmeasured: the launch goes on with an explicit zone and a zone 'auto' is refused (_geo.py:1279-1285, 1347-1352, 1766-1771).",
+      "feeds": "The IPv4 address of the exit (the value of the probes by address when the proxy accepts an address, else of these, _geo.py:1146-1151), hence the timezone, the language, the position and the IPv4 family the browser declares.",
+      "without": "When the probes by address answer the address comes from them, and when no probe of any form opens a tunnel the exit stays unmeasured: the launch goes on with an explicit zone and a zone 'auto' is refused (_geo.py:1365-1370 and 1783-1789).",
       "at_most_at_birth": 1,
       "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
     },
     {
       "id": "exit-probe-ipv6-by-address-and-by-name",
       "what": {"command": ["CONNECT"], "target_kind": ["lit6", "name"], "targets": ["$ECHO_LITERALS_V6", "$ECHO_NAMES_V6"], "ports": [443]},
-      "source": "core src/invisible_core/_geo.py:285-288 (_NAME_ECHOES v6), 294-297 (_LITERAL_ECHOES v6), 1084-1094 (_probes_of), 1182-1192 (_probe_the_road: every probe ONCE, side by side), 1210-1217 (one thread each); invisible_playwright src/invisible_playwright/launcher.py:256-260 and 425-429 (the check of the exit at the first new context or page, then every 120 s), _session.py:449-454 (only the probes of the form of the road, no twin, no UDP)",
+      "source": "core src/invisible_core/_geo.py:285-288 (_NAME_ECHOES v6), 294-297 (_LITERAL_ECHOES v6), 1084-1094 (_probes_of), 1197-1201 (_probe_the_road: every probe ONCE, side by side), 1229-1233 (one thread each); invisible_playwright src/invisible_playwright/launcher.py:256-260 and 425-429 (the check of the exit at the first new context or page, then every 120 s), _session.py:449-454 (only the probes of the form of the road, no twin, no UDP)",
       "why": "The core asks the exit its IPv6 address through the proxy, by address and by name, at launch and at the check of the exit: retail never asks the exit anything.",
       "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
       "feeds": "The IPv6 family of the exit and its address: the declared network (the IPv6 host address of WebRTC, whether a page connects over IPv6) and the address a dual-stack site is said to see (_geo.py:909-952, _exit.py:17-19).",
-      "without": "A family is absent only when all its probes fail (_geo.py:1101), so the exit is recorded without IPv6, the browser declares none and a page connects and gathers over IPv4 alone; the launch goes on.",
+      "without": "A family is absent only when all its probes fail (_geo.py:1102), so the exit is recorded without IPv6, the browser declares none and a page connects and gathers over IPv4 alone; the launch goes on.",
       "at_most_at_birth": 1,
       "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
     },
     {
       "id": "exit-probe-port-80-twins",
       "what": {"command": ["CONNECT", "GET"], "form": [null, "connect", "absolute"], "target_kind": ["name", "lit4", "lit6"], "targets": ["$ECHO_LITERALS_V4", "$ECHO_LITERALS_V6", "$ECHO_NAMES_V4", "$ECHO_NAMES_V6"], "ports": [80]},
-      "source": "core src/invisible_core/_geo.py:681-685 (_port_80_url), 715-760 (_tunnel_to_port_80, _connect_to_port_80), 1154-1166 (_twin_through_proxy), 1207-1217 (one thread per twin, once); at birth only: the check of the exit at a new context passes the form of the road (invisible_playwright src/invisible_playwright/_session.py:449-454) and the core asks the twins only when no form is known (core src/invisible_core/_geo.py:1169-1176 and 1210)",
+      "source": "core src/invisible_core/_geo.py:681-685 (_port_80_url), 715-760 (_tunnel_to_port_80, _connect_to_port_80), 1172-1184 (_twin_through_proxy), 1228-1231 (one thread per twin, once); at birth only: the check of the exit at a new context passes the form of the road (invisible_playwright src/invisible_playwright/_session.py:449-454) and the core asks the twins only when no form is known (core src/invisible_core/_geo.py:1210 and 1228)",
       "why": "Each exit probe has a twin on port 80 that asks whether the proxy tunnels there (a CONNECT, or a GET in absolute form through an HTTP proxy that has no tunnel road): it is asked at launch only, never at the check of the exit: retail never opens it.",
       "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
-      "feeds": "The form 'port_80' of the road, whether the proxy tunnels to port 80, which decides whether a plain-text http:// request leaves as a CONNECT to port 80 or as an absolute-URI GET (_geo.py:1122-1126, network/doh TrrPrefs.js:148, network/route StealthRoute.cpp:237).",
+      "feeds": "The form 'port_80' of the road, whether the proxy tunnels to port 80, which decides whether a plain-text http:// request leaves as a CONNECT to port 80 or as an absolute-URI GET (_geo.py:1140-1144, network/doh TrrPrefs.js:148, network/route StealthRoute.cpp:237).",
       "without": "The form 'port_80' stays unmeasured or refused, so a plain-text request through an HTTP proxy takes Mozilla's absolute-URI GET, as retail does (network/route StealthRoute.cpp:237).",
       "at_most_at_birth": 1,
       "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
@@ -72,7 +72,7 @@
       "why": "Every name of a page behind a proxy is resolved by the DoH of the core, which the engine reaches through the proxy (by its name, or by the address of its bootstrap on a road that sends addresses): retail has no DoH in its profile and resolves through the proxy or the system. The CONNECT to the DoH server carries the proxy's credentials from the first contact, because the TRR channel has nobody answering a 407 (Mozilla's unchanged TRRServiceChannel.cpp:464-471), where a page's CONNECT goes without them and is sent again after the 407, as retail does.",
       "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
       "feeds": "The address of every name the browser resolves itself behind a proxy: the names a page connects to, which the connection waits for, and the names a page chooses (an iceServers name), so that none reaches the resolver of the machine (core prefs.py:464-466, network/route FEATURE.md:19-21).",
-      "without": "The lookup ends with the proxy's error and never falls back to the machine's resolver or to a direct road (one retry after a connection failure), so the name does not resolve and a connection that waits for it ends, where retail loads the page (network/doh FEATURE.md:44, 112-123, network/route StealthRoute.cpp:245-247).",
+      "without": "Road by road (the series at the engine of release 77, branch latitude/e77-lookup). On the road that sends the proxy the name, a lookup with no answer ends nothing: the CONNECT names the origin and the page loads, later by the time the lookup takes (network/doh FEATURE.md:45-47 and 64-66, StealthConnectTarget.cpp:342-352). On the road that sends addresses, which the core takes only when the proxy tunnels to the addresses of every family of the exit (core src/invisible_core/_geo.py:1128-1129 and 1190-1192), the lookup ends with the proxy's error and never falls back to the machine's resolver or to a direct road, so the name does not resolve and a connection that waits for it ends, where retail loads the page (network/doh FEATURE.md:44-45 and 118-119, StealthConnectTarget.cpp:344-349 and 359-361); no census has seen a proxy that tunnels to every address of the exit and refuses the tunnel to the DNS server.",
       "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
     },
     {

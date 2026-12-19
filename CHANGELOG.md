@@ -99,6 +99,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Behind a proxy whose exit was one at launch (`Exit.stable` is `True`, or was not measured), when the exit changes while the session
   is open, as when a sticky session expires, the next call that opens a context or a page raises `ProxyEgressDrifted` and nothing new
   opens from the other exit; the pages already open stay, and the time zone and the locale stay those of the first exit.
+- Behind a proxy the browser sends the proxy requests that a stock Firefox does not send. It needs them to know the exit, so that what a page reads matches it: which IP families the exit has, which forms of request the proxy takes, and whether the proxy carries UDP.
+  - When a session starts, the exit is measured through the proxy: one tunnel to each of a few public address-echo services, by name and by address, over IPv4 and IPv6, on port 443 and on port 80; with a SOCKS5 proxy also one UDP association, with STUN requests through it. A shorter form of the same measure runs when the exit is checked again.
+  - While pages load, names are resolved by DNS-over-HTTPS through the proxy, so the proxy sees a tunnel to the DNS server. With a SOCKS5 proxy that carries UDP, the UDP of a page (WebRTC, HTTP/3) goes through the proxy's relay.
+  - At every start, the browser's one anonymous launch-counter request goes through the proxy too.
+
+  A proxy that counts or bills connections sees these requests. A proxy that refuses some of them does not stop the session: the form it refused is recorded as refused, and the browser sends the proxy the name, as a stock Firefox does. Two cases do stop something. (*) When no probe at all gets through, a session that takes its time zone from the exit (`auto`) does not start, and says why; a session with an explicit time zone starts. (*) On a road where the browser sends addresses, a proxy that refuses the tunnel to the DNS server leaves names unresolved. The list of these requests, with the reason for each, is `tests/gates/proxy_requests_beyond_stock.json`; a request that is not in it fails the tests.
 
 ## [0.64.1] - 2026-12-16
 

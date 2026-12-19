@@ -23,14 +23,16 @@ its main, ``firefox_antidetect_patch ...``, and nothing else), ``why`` (one sent
 not declared, it is stopped) and ``cells`` (the ids of the matrix cells that prove the product still loads where retail loads when a proxy refuses, holds or drops the request; each is a cell of the catalogue). THE MATCH IS GLOBAL: an entry declares its
 request in every cell judged on the outcome, not only in the cells it names. Optional: ``at_most_at_birth`` (a whole number of at least 1: how many times one request that the entry matches may reach the proxy during the MEASUREMENT OF THE BIRTH of ours, whether or not retail sent it; see THE BIRTH),
 and ``feeds`` and ``without`` (one sentence each: the reading of a page or the declaration of the browser the request feeds, and what the product does when the request is not sent or the proxy refuses it).
-``what`` has ``command``, ``form``, ``target_kind``, ``targets``, ``ports`` and ``auth``, each a value or a list of values; a field that is absent or empty matches anything, a list matches any of its items, a ``form`` list may hold null (a SOCKS request) and an ``auth`` list
-may hold null (the proxy asked no credentials, or SOCKS) next to ``preemptive`` and ``challenged``. An entry that does not say ``auth`` covers any ``auth``.
+``what`` has ``command``, ``form``, ``target_kind``, ``targets``, ``ports`` and ``auth``, each a value or a list of values; a field that is ABSENT matches anything, a list matches any of its items, a ``form`` list may hold null (a SOCKS request) and an ``auth`` list
+may hold null (the proxy asked no credentials, or SOCKS) next to ``preemptive`` and ``challenged``. An entry that does not say ``auth`` covers any ``auth``. A field that is PRESENT and empty (an empty list, an empty text, a bare null: for ``form`` and ``auth`` the null is written inside a list,
+``[null]``) is refused at load naming the entry and the field, because it would match nothing (or be read as anything): take the key out to match anything.
 
 THE TOKENS (``lab_tokens``). Every value a declared target stands for is a formula from its source, never a copy: a target or a port that starts with a dollar sign is a name that ``lab_tokens`` resolves at run time, a value or a list of values. The echoes
 of the core (``$ECHO_NAMES_V4``, ``$ECHO_NAMES_V6``, ``$ECHO_LITERALS_V4``, ``$ECHO_LITERALS_V6``: ``_geo._NAME_ECHOES`` and ``_LITERAL_ECHOES`` by their question, through ``_dualstack_services.echo_hosts``), the STUN servers of the core
 (``$CORE_STUN4``, ``$CORE_STUN6``, ``$CORE_STUN_PORTS``: ``_udp_exit.DEFAULT_STUN_SERVERS``, through ``_dualstack_services.core_stun``), the servers of the lab (``$DOH_HOST``, ``$DOH_BOOTSTRAP``, ``$STUN4``, ``$STUN6``) and the address of the launch counter
 (``$COUNTER_HOST``: the constant of the binary under test, ``_launch_counter_address``). ``$STUN_PORT`` is the port the lab picks every run (``LAB_PICKED_PORTS``) and matches any port. A token that a check was not given is a mistake of the
-caller and raises, naming the entry and the token; a token the file uses that ``TOKEN_NAMES`` lacks is refused at load.
+caller and raises, naming the entry and the token; a token the file uses that ``TOKEN_NAMES`` lacks is refused at load. A token the file uses that ``lab_tokens`` resolves to an EMPTY value (an empty list, an empty text, None) raises too, naming the entry and the token (``_unresolved``): an
+entry that stands for no host or no port would cover nothing and say nothing; take the token out of the entry (and the entry, when the token is its only target).
 
 THE BIRTH (``at_most_at_birth``). The core measures the exit once at the birth of the launch, and the wrapper checks the exit again at the first new context or page and then every 120 s (``src/invisible_playwright/launcher.py:256-260``,
 ``:425-429``; ``src/invisible_playwright/_session.py:449-454``: only the probes of the form of the road, no twin, no UDP). Those later probes are declared (the entries match them) but not limited: the limit counts the requests of the
@@ -40,7 +42,8 @@ measurement of the birth alone. The boundary comes from the double of the proxie
 * a command ``MARK <name>`` on the stdin of the process of the proxies makes the double write, in the log of each proxy it serves, the record ``{"proxy": <that proxy's name>, "command": "MARK", "mark": <name>, "seq": <seq>}``, whose ``seq``
   comes from the same counter at the moment the command is read (higher than the ``seq`` of every request that arrived before it, lower than that of every one that arrives after); the cell of ours sends ``MARK birth`` between the return
   of the launch and its first page;
-* the records of the birth are the records of ours with ``seq`` lower than the ``seq`` of the first ``MARK`` record whose ``mark`` is ``birth``.
+* the records of the birth are the records of ours with ``seq`` lower than the SMALLEST ``seq`` among the ``MARK`` records whose ``mark`` is ``birth`` and whose ``seq`` is whole (the log of a run may join the logs of several proxies, each with its own ``MARK``, and the
+  order of the lines says nothing about their ``seq``).
 
 A ``MARK`` record is never a request: ``request_of`` returns None for it, it is never in the comparison with retail and never counted. When an entry limits (``at_most_at_birth``) and the records of ours have no ``MARK birth`` record with a
 whole ``seq``, or a request record has no whole ``seq``, the check is a red ``Difference`` of the column (never a pass, and no fallback on the order of the lines): its sentence says what is missing and that the double of
@@ -153,6 +156,10 @@ def _validate(name: str, entry: Any) -> None:
     unknown = sorted(set(what) - set(WHAT_KEYS))
     if unknown:
         raise ValueError("entry %s: 'what' has the keys %s that the check does not read (it reads %s)" % (name, unknown, list(WHAT_KEYS)))
+    for key in WHAT_KEYS:
+        if key in what and _empty(what[key]):
+            raise ValueError("entry %s: 'what' has the field '%s' present and empty (%r): a field that is there holds at least one value and one that is absent matches anything: give it a value or take the key out%s"
+                             % (name, key, what[key], "; to match a request with no %s write [null]" % key if key in ("form", "auth") else ""))
     bad_kind = [k for k in _as_list(what.get("target_kind")) if k not in TARGET_KINDS]
     if bad_kind:
         raise ValueError("entry %s: 'target_kind' has %s, which is none of %s" % (name, bad_kind, list(TARGET_KINDS)))
@@ -168,6 +175,17 @@ def _validate(name: str, entry: Any) -> None:
     unknown_tokens = [t for t in _as_list(what.get("targets")) if t.startswith("$") and t not in TOKEN_NAMES] + [p for p in _as_list(what.get("ports")) if isinstance(p, str) and p not in TOKEN_NAMES and p not in LAB_PICKED_PORTS]
     if unknown_tokens:
         raise ValueError("entry %s: 'what' uses the tokens %s, which lab_tokens does not define (it defines %s, and %s for a port): use one of them or define the token there" % (name, unknown_tokens, list(TOKEN_NAMES), list(LAB_PICKED_PORTS)))
+
+
+def _empty(value: Any) -> bool:
+    """Whether a field of ``what`` or the value of a token is empty: None, a blank text, a list with no item, or a list with a blank text in it."""
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return not value or any(isinstance(item, str) and not item.strip() for item in value)
+    return False
 
 
 def _as_list(value: Any) -> List[Any]:
@@ -208,12 +226,16 @@ def lab_tokens(firefox_binary: Optional[Any] = None, core: Any = None) -> Dict[s
 
 
 def _unresolved(entries: Sequence[Mapping[str, Any]], tokens: Mapping[str, Any]) -> None:
-    """Raises ``ValueError`` naming the entry and the token when an entry uses a token that ``tokens`` lacks: that is a mistake of the caller (``lab_tokens(firefox_binary)`` gives them all), not a verdict on a request."""
+    """Raises ``ValueError`` naming the entry and the token when an entry uses a token that ``tokens`` lacks (a mistake of the caller: ``lab_tokens(firefox_binary)`` gives them all) or that ``tokens`` resolves to an empty value (an empty list, an empty text, None: the
+    entry would stand for no host or no port and cover nothing), not a verdict on a request."""
     for declared in entries:
         what = declared["what"]
         for token in _as_list(what.get("targets")) + _as_list(what.get("ports")):
             if isinstance(token, str) and token.startswith("$") and token not in tokens and token not in LAB_PICKED_PORTS:
                 raise ValueError("entry %s: the token %s has no value in the tokens given: pass lab_tokens(firefox_binary) (the address of the launch counter needs the binary under test) or the tokens of the case (%s)" % (declared["id"], token, FILE_RULE))
+            if isinstance(token, str) and token in tokens and _empty(tokens[token]):
+                raise ValueError("entry %s: the token %s resolves to an empty value (%r) in the tokens given: its source gives nothing for it, so the entry would cover nothing for it; take the token %s out of the entry (and take the entry out of the file when %s is its only target) or fix the source of the token (%s)"
+                                 % (declared["id"], token, tokens[token], token, token, FILE_RULE))
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the requests of a record
@@ -336,23 +358,19 @@ def _declared_ports(ports: Sequence[Any], tokens: Mapping[str, Any]) -> Tuple[bo
 
 
 def matches(what: Mapping[str, Any], request: Request, tokens: Mapping[str, Any]) -> bool:
-    """Whether the declaration ``what`` covers ``request``: every field it has holds for the request (a field it lacks, or leaves empty, holds for any)."""
-    commands = [_word(c) for c in _as_list(what.get("command"))]
-    if commands and request["command"] not in commands:
+    """Whether the declaration ``what`` covers ``request``: every field it has holds for the request, and a field it lacks holds for any. A field that is there must hold one of its items: one that is present and empty covers nothing (``load_declared`` refuses it)."""
+    if "command" in what and request["command"] not in [_word(c) for c in _as_list(what["command"])]:
         return False
-    if "form" in what and _as_list(what["form"]) and request["form"] not in _as_list(what["form"]):
+    if "form" in what and request["form"] not in _as_list(what["form"]):
         return False
-    kinds = _as_list(what.get("target_kind"))
-    if kinds and request["target_kind"] not in kinds:
+    if "target_kind" in what and request["target_kind"] not in _as_list(what["target_kind"]):
         return False
-    if "auth" in what and _as_list(what["auth"]) and request.get("auth") not in _as_list(what["auth"]):
+    if "auth" in what and request.get("auth") not in _as_list(what["auth"]):
         return False
-    targets = _as_list(what.get("targets"))
-    if targets and request["target"] not in _declared_targets(targets, tokens):
+    if "targets" in what and request["target"] not in _declared_targets(_as_list(what["targets"]), tokens):
         return False
-    ports = _as_list(what.get("ports"))
-    if ports:
-        anything, numbers = _declared_ports(ports, tokens)
+    if "ports" in what:
+        anything, numbers = _declared_ports(_as_list(what["ports"]), tokens)
         if not anything and request["port"] not in numbers:
             return False
     return True
@@ -376,11 +394,9 @@ def is_mark(record: Mapping[str, Any]) -> bool:
 
 
 def birth_boundary(records: Iterable[Mapping[str, Any]]) -> Optional[int]:
-    """The ``seq`` of the first ``MARK`` record whose ``mark`` is ``birth`` and that has a whole ``seq``; None when there is none."""
-    for record in records:
-        if is_mark(record) and record.get("mark") == BIRTH_MARK and _whole(record.get("seq")):
-            return record["seq"]
-    return None
+    """The smallest ``seq`` among the ``MARK`` records whose ``mark`` is ``birth`` and that have a whole ``seq`` (the log of a run may join the logs of several proxies, each with its own ``MARK birth``; the order of the lines says nothing); None when there is none."""
+    seqs = [record["seq"] for record in records if is_mark(record) and record.get("mark") == BIRTH_MARK and _whole(record.get("seq"))]
+    return min(seqs) if seqs else None
 
 
 def limits(entries: Sequence[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
@@ -408,7 +424,7 @@ def birth_problem(records: Iterable[Mapping[str, Any]], entries: Sequence[Mappin
 
 
 def at_birth(records: Iterable[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
-    """The records of ``records`` that came before the first ``MARK birth`` record, by ``seq``. Raises ``ValueError`` when the birth is not marked (``birth_problem`` says how)."""
+    """The records of ``records`` that came before the earliest ``MARK birth`` record (its smallest ``seq``), by ``seq``. Raises ``ValueError`` when the birth is not marked (``birth_problem`` says how)."""
     records = list(records)
     boundary = birth_boundary(records)
     if boundary is None or any(request_of(r) is not None and not _whole(r.get("seq")) for r in records):
@@ -417,7 +433,7 @@ def at_birth(records: Iterable[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
 
 
 def repeated(records: Iterable[Mapping[str, Any]], entries: Sequence[Mapping[str, Any]], tokens: Optional[Mapping[str, Any]] = None) -> List[Tuple[Request, int, int, List[str]]]:
-    """The requests that an entry limits (``at_most_at_birth``) and that the BIRTH of ``records``, the record of ONE run of ours (the records with ``seq`` lower than that of the first ``MARK birth``), holds more often than that: ``(request, how many times,
+    """The requests that an entry limits (``at_most_at_birth``) and that the BIRTH of ``records``, the record of ONE run of ours (the records with ``seq`` lower than the smallest ``seq`` of a ``MARK birth``), holds more often than that: ``(request, how many times,
     the limit, the ids of the entries that limit it)``, in the order the requests were first sent. Here the multiplicity counts (``requests_of`` ignores it), the requests after the mark are not counted, and retail is not asked: the limit holds whether or not
     retail sent the request. A request that several entries limit has the smallest of their limits. Raises ``ValueError`` when an entry limits and the birth is not marked (``birth_problem``)."""
     names = lab_tokens() if tokens is None else tokens
