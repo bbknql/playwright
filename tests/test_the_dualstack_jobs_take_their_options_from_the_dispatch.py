@@ -43,7 +43,7 @@ import dualstack_mozilla_unreachable as unreachable  # noqa: E402
 pytestmark = pytest.mark.unit
 
 #: The core of the lab: the commit of oss-invisible/core that is 76.90.0 (the version ``pyproject.toml`` pins), the "ours" leg of the matrix.
-CORE_COMMIT = "b2d31a1de487a1f5b343dfaeb98b87aa2c5d6602"
+CORE_COMMIT = "b5cb55d97835901a7df749095372db91979c1263"
 WORKFLOW = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "e2e.yml"
 JOBS = ("e2e-dualstack-linux", "e2e-dualstack-windows")
 
