@@ -405,9 +405,19 @@ class H2SiteServer:
         """The hold itself: the stimulus of the lab (a server that is slow on purpose)."""
         time.sleep(seconds)
 
+    def streams_on(self, number: int) -> List[Dict[str, Any]]:
+        """The streams the site recorded on connection ``number``, in the order they arrived."""
+        with self._lock:
+            return [dict(stream) for stream in self.streams if stream["conn"] == number]
+
     def streams_of(self, host: str) -> List[Dict[str, Any]]:
         with self._lock:
             return [dict(stream) for stream in self.streams if stream["host"] == host]
+
+    def accepted_time(self, number: int) -> Optional[float]:
+        """The ``time.perf_counter()`` at which the accept loop took connection ``number``, None for a number it never took."""
+        with self._lock:
+            return self.accepted_at.get(number)
 
     def first_accepted_after(self, mark: int) -> Optional[float]:
         """The ``time.perf_counter()`` at which the first connection numbered above ``mark`` was accepted (``mark`` is ``len(accepted_at)`` taken before the stimulus), None when there was none."""
@@ -728,16 +738,23 @@ def handshakes_held(lab: Lab, seconds: float) -> Iterator[None]:
 def top_level_round(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[], Any], goto: Callable[[str], Any], tops: Tuple[str, str]) -> Dict[str, Any]:
     """One round of the connection-per-site measure: a new third-party name on the h2 site, fetched (``<base>?1``) from the page of the first top-level URL of ``tops`` and then (``<base>?2``) from the page of the second.
 
-    Returns ``{"name", "fetches": [one per top-level page, in order], "problems": [what the lab did not see]}``; a fetch is ``{"path", "gap", "dns", "connect", "conn", "streams"}`` (``conn``: the number of the
-    connection of the h2 site the stream came on, None when the site recorded none; ``streams``: how many streams the site recorded for the path), or has ``error`` (the page's) instead of the three numbers.
+    Returns ``{"name", "fetches": [one per top-level page, in order], "problems": [what the lab did not see]}``; a fetch is ``{"path", "gap", "dns", "connect", "conn", "streams", "accepted_ms", "earlier_streams",
+    "proxy"}`` (``conn``: the number of the connection of the h2 site the stream came on, None when the site recorded none; ``streams``: how many streams the site recorded for the path), or has ``error`` (the page's)
+    instead of the three numbers. The last three say whether the connection was open before the page asked for the fetch, on the one clock of the lab (``time.perf_counter()``, the one of ``H2SiteServer.accepted_at``
+    and of the ``at`` of the records of the lab proxies), taken as ``visit_at`` just before the page is told to fetch: ``accepted_ms`` is ``(accepted_at[conn] - visit_at)`` in ms, negative when the site had already
+    accepted the connection before the request of the fetch (None when the site recorded no stream); ``earlier_streams`` is the ``"host path"`` of every stream the site recorded on that connection before the stream of the
+    fetch; ``proxy`` is one ``{"ms", "command", "target", "outcome"}`` for every CONNECT a lab proxy recorded to the port of the h2 site since the round began (none in the arm with no proxy), ``ms`` being its ``at`` (the
+    moment the record was written, after the proxy dialed) minus ``visit_at``. A record of the proxy with no time is a problem of the lab.
     A fetch that fails is in ``problems``, never raised. Fails the test when a fetch neither ends nor fails within the deadline."""
     base = lab.new_url(lab.h2_site.port)
     host = host_of(base)
     fetches: List[Dict[str, Any]] = []
     problems: List[str] = []
+    begun = len(lab.proxy_log)
     for index, top in enumerate(tops):
         goto(top)
         url = "%s?%d" % (base, index + 1)
+        visit_at = time.perf_counter()
         evaluate("window.__visit(%s)" % json.dumps(url))
         seen: List[Any] = []
 
@@ -749,6 +766,16 @@ def top_level_round(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[]
             pytest.fail("the fetch of %s from the page %s did not end within %s s (the site recorded: %s)" % (url, top, FETCH_DEADLINE_S, lab.h2_site.streams_of(host)), pytrace=False)
         streams = [s for s in lab.h2_site.streams_of(host) if s["path"] == "/x?%d" % (index + 1)]
         fetch: Dict[str, Any] = {"path": "/x?%d" % (index + 1), "conn": streams[0]["conn"] if streams else None, "streams": len(streams)}
+        accepted = lab.h2_site.accepted_time(fetch["conn"]) if streams else None
+        fetch["accepted_ms"] = None if accepted is None else (accepted - visit_at) * 1000
+        fetch["earlier_streams"] = ["%s %s" % (s["host"], s["path"]) for s in lab.h2_site.streams_on(fetch["conn"]) if s["order"] < streams[0]["order"]] if streams else []
+        fetch["proxy"] = []
+        for record in list(lab.proxy_log[begun:]):
+            if record.get("command") == "CONNECT" and record.get("port") == lab.h2_site.port:
+                if record.get("at") is None:
+                    problems.append("a record of a lab proxy to the h2 site has no time (its CONNECT to %s)" % record.get("target"))
+                    continue
+                fetch["proxy"].append({"ms": (record["at"] - visit_at) * 1000, "command": record.get("command"), "target": record.get("target"), "outcome": record.get("outcome")})
         if "error" in seen[0]:
             fetch["error"] = seen[0]["error"]
             problems.append("the fetch of %s from the page %s failed: %s" % (url, top, seen[0]["error"]))

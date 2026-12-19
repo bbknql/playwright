@@ -112,10 +112,23 @@ def _why(kind: str, round_: Dict[str, Any]) -> List[str]:
     return why
 
 
+def _open_before_text(fetch: Dict[str, Any]) -> str:
+    """Whether the connection of the fetch was open before the page asked for it, as the lab saw it (``_proxy_lab.top_level_round``): when the site accepted the connection against the request of the fetch (a negative
+    number: before it), the streams the site had on it before this one, and the CONNECTs the lab proxies recorded to the site since the round began (``ms`` against the request, the target, the outcome). It is a reading, never part of the verdict."""
+    if "accepted_ms" not in fetch:
+        return ""
+    accepted = fetch["accepted_ms"]
+    earlier = fetch.get("earlier_streams") or []
+    proxy = fetch.get("proxy") or []
+    return " [accepted %s ms vs the request; earlier streams on it: %s; proxy CONNECTs to the site: %s]" % (
+        "-" if accepted is None else "%+.1f" % accepted, ", ".join(earlier) if earlier else "none",
+        ", ".join("%+.1f ms %s %s" % (r["ms"], r["target"], r["outcome"]) for r in proxy) if proxy else "none")
+
+
 def _fetch_text(fetch: Dict[str, Any]) -> str:
     if "error" in fetch:
-        return "%s failed: %s" % (fetch["path"], fetch["error"])
-    return "%s on connection %s: connect %.1f ms (dns %.1f, gap %.1f)" % (fetch["path"], fetch["conn"], fetch["connect"], fetch["dns"], fetch["gap"])
+        return "%s failed: %s%s" % (fetch["path"], fetch["error"], _open_before_text(fetch))
+    return "%s on connection %s: connect %.1f ms (dns %.1f, gap %.1f)%s" % (fetch["path"], fetch["conn"], fetch["connect"], fetch["dns"], fetch["gap"], _open_before_text(fetch))
 
 
 def _round_line(name: str, number: int, round_: Dict[str, Any], against: Optional[Dict[str, Any]] = None) -> str:

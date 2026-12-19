@@ -76,3 +76,19 @@ def test_on_retail_a_connect_of_5_breaks_the_control():
 
 def test_on_retail_a_connect_of_the_hold_is_ok():
     assert e2e._why("retail", a_round(HOLD)) == []
+
+
+def test_the_report_says_whether_the_connection_was_open_before_the_fetch_and_the_verdict_is_the_same():
+    """Each fetch of the report carries what the lab saw of its connection (accepted against the request, the streams before it, the CONNECTs of the proxies to the site), and a round without those fields is reported as before."""
+    round_ = a_round(0.0)
+    plain = e2e._round_line("http", 1, round_)
+    assert "accepted" not in plain and plain.endswith("RED: the second fetch reads connect 0.0 ms < %d ms" % (HOLD - 1)), plain
+    first, second = round_["fetches"]
+    first.update(accepted_ms=-3.0, earlier_streams=[], proxy=[{"ms": -4.5, "command": "CONNECT", "target": "n1.test", "outcome": "ok"}])
+    second.update(accepted_ms=-213.4, earlier_streams=["n1.test /x?1"], proxy=[{"ms": -214.0, "command": "CONNECT", "target": "n1.test", "outcome": "ok"}, {"ms": 2.0, "command": "CONNECT", "target": "n1.test", "outcome": "ok"}])
+    line = e2e._round_line("http", 1, round_)
+    assert "[accepted -3.0 ms vs the request; earlier streams on it: none; proxy CONNECTs to the site: -4.5 ms n1.test ok]" in line, line
+    assert "[accepted -213.4 ms vs the request; earlier streams on it: n1.test /x?1; proxy CONNECTs to the site: -214.0 ms n1.test ok, +2.0 ms n1.test ok]" in line, line
+    assert line.endswith("RED: the second fetch reads connect 0.0 ms < %d ms" % (HOLD - 1)), "the verdict is the one of the line without the fields: " + line
+    second.update(accepted_ms=None, earlier_streams=[], proxy=[])
+    assert "[accepted - ms vs the request; earlier streams on it: none; proxy CONNECTs to the site: none]" in e2e._round_line("http", 1, round_)
