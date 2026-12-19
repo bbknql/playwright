@@ -5,7 +5,9 @@ is refused. Tested with plain Python clients, on HTTP/1.1 and on h2, like `test_
   over h2 the answers of one connection are held independently, so the A and the AAAA of one lookup both come back after
   the delay, not one after the other (the second after twice the delay would turn a 2 s latency into a 4 s one);
 * `fail_first`: the first query of each type for a name is refused as `close` (no answer: an h2 stream reset or a closed
-  HTTP/1.1 connection), `http503` or `servfail`; every later one is served; the other names are untouched.
+  HTTP/1.1 connection), `http503` or `servfail`; every later one is served; the other names are untouched;
+* `cancelled`: over h2 an answer that the client gives up while it is held (it resets the stream, or closes the connection) is recorded as `CANCELLED` and is no answer; an answer the client waits for is recorded as answered
+  and is not cancelled.
 """
 from __future__ import annotations
 
@@ -15,7 +17,8 @@ import time
 import pytest
 
 import _doh_servers as ds
-from _doh_servers import DOH_HOST, DOH_PATH, FakeDoh, QTYPE_A, QTYPE_AAAA, encode_query
+from _doh_servers import CANCELLED, DOH_HOST, DOH_PATH, FakeDoh, QTYPE_A, QTYPE_AAAA, encode_query
+from _waits import wait_until
 from test_the_fake_doh_answers import NAMES, _h1_request, _tls, read_response
 
 pytestmark = pytest.mark.unit
@@ -293,3 +296,79 @@ def test_a_refusal_is_in_the_log_but_is_no_answer_for_sent_at():
         finally:
             tls.close()
         assert doh.sent_at("page-a.test", QTYPE_A) is not None and [o for _n, _t, o, _at in doh.sent] == ["servfail", "answered"]
+
+
+# ------------------------------------------------------------------------------------------------ an answer the client gives up
+#: The longest this file waits for the server to log what it saw: an anti-block guard, never an outcome.
+GUARD_S = 30
+#: An answer held for much longer than the test runs: whatever the server logs for it is what the client did, never the end of the hold.
+LONG_DELAY = 60.0
+
+
+def _h2_open(doh, message):
+    """An h2 connection to ``doh`` with one POST stream sent: ``(tls, conn, stream_id)``."""
+    h2_config = pytest.importorskip("h2.config")
+    h2_connection = pytest.importorskip("h2.connection")
+    tls = _tls(("127.0.0.1", doh.port), alpn=["h2", "http/1.1"])
+    assert tls.selected_alpn_protocol() == "h2"
+    conn = h2_connection.H2Connection(config=h2_config.H2Configuration(client_side=True, header_encoding="utf-8"))
+    conn.initiate_connection()
+    stream_id = conn.get_next_available_stream_id()
+    conn.send_headers(stream_id, [(":method", "POST"), (":scheme", "https"), (":authority", DOH_HOST), (":path", DOH_PATH), ("accept", "application/dns-message"),
+                                  ("content-type", "application/dns-message"), ("content-length", str(len(message)))])
+    conn.send_data(stream_id, message, end_stream=True)
+    tls.sendall(conn.data_to_send())
+    return tls, conn, stream_id
+
+
+def _logged(doh, name):
+    return wait_until(lambda: doh.cancelled_for(name, QTYPE_A), GUARD_S, lambda: time.sleep(0.01))
+
+
+def test_a_client_that_resets_a_held_stream_is_recorded_as_reset_and_nothing_was_answered():
+    with FakeDoh(NAMES, delay_s=LONG_DELAY) as doh:
+        tls, conn, stream_id = _h2_open(doh, encode_query("page-a.test", QTYPE_A))
+        try:
+            conn.reset_stream(stream_id)
+            tls.sendall(conn.data_to_send())
+            assert _logged(doh, "page-a.test"), "the server never recorded that the client reset the stream"
+        finally:
+            tls.close()
+        cancelled = doh.cancelled_for("page-a.test", QTYPE_A)
+        assert [(a.name, a.qtype, a.outcome) for a in cancelled] == [("page-a.test", QTYPE_A, CANCELLED)]
+        assert doh.answers_for("page-a.test") == [] and doh.sent_at("page-a.test", QTYPE_A) is None
+        assert len(doh.queries_for("page-a.test", QTYPE_A)) == 1
+
+
+def test_a_client_that_closes_the_connection_with_an_answer_held_is_recorded_as_reset():
+    with FakeDoh(NAMES, delay_s=LONG_DELAY) as doh:
+        tls, _conn, _stream_id = _h2_open(doh, encode_query("page-a.test", QTYPE_A))
+        assert wait_until(lambda: doh.queries_for("page-a.test", QTYPE_A), GUARD_S, lambda: time.sleep(0.01)), "the server never received the question"
+        tls.close()
+        assert _logged(doh, "page-a.test"), "the server never recorded that the client closed the connection"
+        assert doh.answers_for("page-a.test") == []
+
+
+def test_a_client_that_waits_for_the_answer_is_recorded_as_answered_and_not_reset():
+    with FakeDoh(NAMES, delay_s=0.05) as doh:
+        (status, _body, _took), = _h2_exchange(doh, [encode_query("page-a.test", QTYPE_A)])
+        assert status == "200"
+        assert [a.outcome for a in doh.answers_for("page-a.test", QTYPE_A)] == ["answered"]
+        assert doh.cancelled_for("page-a.test") == []
+
+
+def test_only_the_stream_the_client_reset_is_recorded_as_reset():
+    """Two held streams on one connection: the reset of the first leaves the AAAA held, and it is answered at the end of its hold."""
+    with FakeDoh(NAMES, delay_names={"page-a.test": 0.05}) as doh:
+        doh.delay_types[QTYPE_A] = LONG_DELAY
+        tls, conn, stream_id = _h2_open(doh, encode_query("page-a.test", QTYPE_A))
+        try:
+            conn.reset_stream(stream_id)
+            tls.sendall(conn.data_to_send())
+            assert _logged(doh, "page-a.test"), "the server never recorded that the client reset the stream"
+        finally:
+            tls.close()
+        (aaaa,) = _h2_exchange(doh, [encode_query("page-a.test", QTYPE_AAAA)])
+        assert aaaa[0] == "200"
+        assert [a.qtype for a in doh.cancelled_for("page-a.test")] == [QTYPE_A]
+        assert [a.qtype for a in doh.answers_for("page-a.test")] == [QTYPE_AAAA]
