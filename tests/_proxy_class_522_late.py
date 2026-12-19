@@ -13,6 +13,8 @@ THE ANSWER. The status is ``REPLY_STATUS`` and the wait ``REPLY_AFTER_MS`` (see 
 form of the proxy (``Proxy._status``: ``HTTP/1.1 522 Connection Timed Out``, ``Content-Length``, ``Connection: close`` and a short body, then the close). Nothing of this module waits or reads a clock: the wait is the one of
 ``ConnectDecision.delay_ms``, carried out by the proxy in the thread of the connection and ended when the proxy closes.
 
+WHEN THE RETAIL RUN CLOSES (``retail_waits_for``). The CONNECT to ``failing_name()`` is asked by the browser in its own background (the fetch of Remote Settings), not by the page, so a retail run that has read its page may close its browser before the browser has asked it: the double would have no record of the name, the rule would not fire in the leg, and the cell would be a lab error that says nothing of ours. So the retail run does not close until the double has recorded a CONNECT to that name, whatever its outcome (``scripted_reply`` after the wait, or ``client_gone`` if the browser leaves during it): an event of the double's log, never a time and never a sleep. The wait ends at the guard that the lab already has for an event it waits for in a record (``_dualstack_cells.SETTLE_DEADLINE_S``), which only ends a hang; a record that did not come by then leaves the run closing as it was, and ``rule_fired`` and ``verify_class_rule_fired`` say the cell is a lab error, as for any rule that did not fire. Only the retail leg waits (ours is read against it, and on the two roads that take addresses it never sends the name); no other class and no other cell waits for anything.
+
 THE CELLS (``cells``): the dual-name page loaded through the double, in the two orders of the family of a name that has both (``V4FIRST``, ``V6FIRST``), as the cells of the plain proxy, and on the road that takes names only (``http-522-late-names-only``). The outcome is judged against retail through THE SAME double.
 
 WHICH LEG SENDS THE REQUEST (``rule_fired``, ``LEGS_WITHOUT_THE_REQUEST``). The rule acts on a CONNECT by name. On the two roads that take addresses ours sends the address, so its leg is declared without the request and only retail's leg proves the rule fired; on the road that takes names only both legs send the name, so both must have been answered 522.
@@ -22,7 +24,7 @@ from __future__ import annotations
 import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -57,6 +59,11 @@ class Proxy522Late(proxies.Proxy):
 
 
 PROXY = Proxy522Late
+
+
+def retail_waits_for() -> Dict[str, str]:
+    """The record of the double the retail run waits for before it closes (optional name of the contract in ``_proxy_classes``): a CONNECT by name to ``failing_name()``, with any outcome. The matrix adds the name of the road."""
+    return {"command": "CONNECT", "target_kind": proxies.KIND_NAME, "target": failing_name()}
 
 #: The legs that, by the way the road is built, never send the request the rule acts on (a CONNECT BY NAME to ``failing_name()``): ``{cell id: {leg: why}}``. Behind an HTTP proxy that takes addresses ours resolves every name
 #: by the DoH of the core and the CONNECT names the address, so the name of the rule never reaches the double (``Proxy522Late.decide_connect`` answers ``family is None`` only); ``http-522-late-names-only`` is the road
