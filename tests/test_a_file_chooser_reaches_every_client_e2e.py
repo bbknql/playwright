@@ -28,7 +28,12 @@ The red tests name the path that loses the event.
 
 An event the SERVER drops (a listener that raises, a `fileChooser` it cannot announce) is written to `conn.handler_errors` of the browser's Juggler
 connection, a list nothing else reads: the test would only die on its own timeout. The two browser fixtures read it: every entry that appears during
-a test, in the connection of any `BrowserDispatcher` of the server, fails the test with its text (`HANDLER ERRORS`), before the browser is closed.
+a test, in the connection of any `BrowserDispatcher` of the server, is reported with its text (`HANDLER ERRORS`) as an ERROR OF THE TEST'S TEARDOWN (the
+fixture fails after its `yield`, so the test itself is counted as passed and the teardown as an error: the verdict counts it red all the same), before the
+browser is closed. Two limits of that reading, known and left as they are:
+  * it counts every new entry of `handler_errors`, not only those of the file chooser: an unrelated event the server drops during the test is reported here too;
+  * on the connection that `served` (a fixture of the module) shares between its tests, an entry written late by the previous test, after its own reading,
+    would be counted against the test that follows.
 """
 from __future__ import annotations
 
@@ -90,9 +95,12 @@ def served(firefox_binary):
 
 
 def _handler_errors_watch(server):
-    """Photograph, now, how many `handler_errors` the Juggler connection of each `BrowserDispatcher` of `server` holds; the function it returns fails the
-    test with the entries that came after (those of a browser born since count from zero). Called last in the test, before the browser is closed.
-    The list holds 32 entries at most (`server.py`, `if len(conn.handler_errors) < 32`): a connection that is already full says nothing new."""
+    """Photograph, now, how many `handler_errors` the Juggler connection of each `BrowserDispatcher` of `server` holds; the function it returns fails with the
+    entries that came after (those of a browser born since count from zero). It is called after the `yield` of the fixture, before the browser is closed, so
+    the failure is an ERROR OF THE TEARDOWN of the test (the test body is counted as passed; the verdict counts the error red all the same).
+    The list holds 32 entries at most (`server.py`, `if len(conn.handler_errors) < 32`): a connection that is already full says nothing new.
+    Two limits: (a) it counts every new entry, not only those of the file chooser; (b) on the connection of `served`, shared by the tests of the module, an
+    entry written late by the previous test (after its reading) would be attributed to the test that follows."""
     from invisible_playwright._juggler.server import BrowserDispatcher
 
     def connections():
