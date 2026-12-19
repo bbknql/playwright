@@ -37,8 +37,9 @@ WHAT IS A CHOICE OF THE LAB. The catalogue says which attempts in one word ("som
 memory of the double is the PORT (the catalogue ties a held attempt to nothing), and that a held CONNECT counts as the rule firing only at the port of the page (``rule_fired``), a port the catalogue never names, because the page of the
 lab has a port of its own where a real page is at 443.
 
-WHAT THE CELL IS EXPECTED TO SHOW (reasoned, not run). Ours on the road by addresses loads in IPv4 (the backup to the IPv4 literal is served); retail loads by name (the proxy chooses the family); the outcome is the same. The readings against
-the home line (``ref_family``) will show family 4 against 6: it is the difference of the road by addresses, to declare in ``tests/gates/dualstack_known_differences.json`` with the signature the run prints (not in this commit).
+WHAT THE CELL SHOWED (measured: dispatch run 50529785561, core df4818cf, Linux part 4 and Windows part 1). Both legs launched and loaded; the rule fired in both (the CONNECT to the port of the page held). Ours, on the road by
+addresses, loads in IPv4: the backup to the IPv4 literal is served. Retail loads by name and the proxy chooses the family. The outcome is the same. Against the home line (``ref_family``) the reading is ``tcp.dual ours=ok/4/h2
+retail=ok/6/h2``: the difference of the road by addresses, declared in ``tests/gates/dualstack_known_differences.json`` (cell ``unanswered-socks5``) with its why, and red if it goes or shows elsewhere.
 
 NOT COVERED. The runs in which every attempt stays unanswered (the catalogue: ``runs_with_every_attempt_timed_out``, [1] on b5cb55d p1-socks5-b, 1 of 16).
 """
