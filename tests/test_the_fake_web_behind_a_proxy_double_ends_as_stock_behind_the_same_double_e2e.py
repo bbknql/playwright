@@ -1,8 +1,8 @@
 """E2E: the fake web (profiles P2 and P4 of ``tests/fakeweb``) loaded by our browser behind a double of a proxy ends as the control ends behind the SAME double: Playwright's own Firefox with the resolver settings of ours behind a proxy (the DoH provider of the test and ``network.trr.mode`` 3).
 
-``scripts/run_fakeweb.py`` runs both browsers with no proxy. A user behind a proxy that takes names only (a residential provider: the CONNECT carries the name of the site and an address is refused) or behind a plain SOCKS5
-proxy loads the same pages, and the browser that breaks there (does not start, never idles, loads another page) is a product that does not work where stock does. So the verdict here is the outcome of the fake web, judged as
-the fake web judges it, with both browsers behind a double of the lab and the control of the fake web (Playwright's Firefox, the one ``fakeweb.yml`` installs) behind the same configuration of it.
+``scripts/run_fakeweb.py`` runs both browsers (Playwright's Firefox with its factory prefs, and ours) with no proxy. A user behind a proxy that takes names only (a residential provider: the CONNECT carries the name of the site and an address is refused) or behind a plain SOCKS5
+proxy loads the same pages, and the browser that breaks there (does not start, never idles, loads another page) is a product that does not work where the control (Playwright's Firefox with the resolver settings of ours) does. So the verdict here is the outcome of the fake web, judged as
+the fake web judges it, with both browsers behind a double of the lab and the control of the fake web (Playwright's Firefox, the one ``fakeweb.yml`` installs, with the resolver settings of ours) behind the same configuration of it.
 
 WHAT THE CONTROL IS, WHAT THE COMPARISON PROVES AND WHAT IT NO LONGER PROVES. The control is no longer a Firefox with its factory prefs: it is Playwright's Firefox with the resolver settings of ours behind a proxy (the DoH provider of the test,
 ``network.trr.mode`` 3, ``network.trr.allow-rfc1918``, and the trust in the FakeDoh of the lab given to its default user context: ``_control``), behind the same double. So the comparison proves the same outcome of the fake web, and the same
@@ -20,7 +20,7 @@ The doubles (``_proxy_lab._start_proxy``, a ``LabProxy`` of ``_dualstack_proxies
 cells of ``_dualstack_matrix`` of the same names) and ``socks5`` (accepts every destination). SOCKS5 carries no UDP (UDP ASSOCIATE is refused at once, as in the cells of the names-only road). ONE NEW INSTANCE PER LEG, the
 same configuration: the control and ours never share the state of a double. No double has a delay, and nothing in this file waits for a time: the fake web decides each load by what the client hears and the site saw.
 
-The legs, stock first and then ours (``scripts/run_fakeweb.py``, the same client drives both): Playwright's Firefox launched with ``proxy=`` on the double and the DoH provider of the test with ``network.trr.mode`` 3 (``p.firefox.launch_persistent_context(..., proxy=..., firefox_user_prefs=_control_prefs(), ignore_https_errors=True)``); ours served
+The legs, the control first and then ours (``scripts/run_fakeweb.py``, the same client drives both): the control (Playwright's Firefox with the resolver settings of ours) launched with ``proxy=`` on the double and the DoH provider of the test with ``network.trr.mode`` 3 (``p.firefox.launch_persistent_context(..., proxy=..., firefox_user_prefs=_control_prefs(), ignore_https_errors=True)``); ours served
 (``launch_server(proxy=...)``, the launch of ``run_on_candidate``) behind the double with the DoH provider of the lab, the exit of its session discovered through the double, driven by the same stock client. Ours is not driven in process because the profiles reach the stock
 client's own objects (``profile_p2.navigate``: ``page._sync``, ``page._impl_obj``).
 
@@ -44,7 +44,7 @@ only still refuses the literal before it dials.
 
 The verdict has three parts:
 
-* the fake web verdict, unchanged (``profile_p2.verdict``: ours idles where stock does, stock is what ``pages.json`` declares; ``profile_p4.judge``: every step the same as stock, ours in the state ``pages.json`` declares);
+* the fake web verdict, unchanged (``profile_p2.verdict``: ours idles where the control does, the control is what ``pages.json`` declares for Playwright's Firefox; ``profile_p4.judge``: every step the same as the control, ours in the state ``pages.json`` declares);
 * every request ours sent the double that the control, behind the same configuration, did not send is declared in ``tests/gates/proxy_requests_beyond_stock.json`` (``_proxy_requests_beyond_stock.check_requests_declared``); the
   double numbers its records and the cell marks the birth of ours between the return of the launch and its first page (``LabProxy.number_records``, ``LabProxy.mark``);
 * the question of the exit of ours went through its double and an echo answered it (``_dualstack_matrix.check_exit_asked``: a CONNECT to port 443 served and a record of the echo service).
@@ -86,9 +86,9 @@ import run_fakeweb as runner  # noqa: E402
 pytestmark = pytest.mark.e2e
 
 PAGES = json.loads((pathlib.Path(__file__).resolve().parent / "fakeweb" / "pages.json").read_text(encoding="utf-8"))
-#: The pages P2 loads (``scripts/run_fakeweb.py``, ``HARD``): the ones stock idles on and a request of which the page itself aborts.
+#: The pages P2 loads (``scripts/run_fakeweb.py``, ``HARD``): the ones the control idles on and a request of which the page itself aborts.
 HARD = ["leaving_beacons_subframe", "leaving_beacons", "cancel_among_beacons"]
-#: Loads of each page in P2 and walks of P4. P4 needs two walks at least: a step on which stock loses its networkidle event is told apart from one it does not by the other rounds of the same step (``profile_p4._lost_networkidle``).
+#: Loads of each page in P2 and walks of P4. P4 needs two walks at least: a step on which the control loses its networkidle event is told apart from one it does not by the other rounds of the same step (``profile_p4._lost_networkidle``).
 REPETITIONS = 2
 WALKS = 2
 #: The doubles: ``(id, kind of the proxy, names only)``. The ids are the cells of ``_dualstack_matrix`` for the two that take names only.
@@ -241,11 +241,11 @@ def _ours(sync_playwright: Any, lab: Lab, proxy: lab_of.LabProxy, kind: str, bin
 def _p2_problems(candidate, stock, may_lose) -> List[str]:
     fails, broken, _unsettled = profile_p2.verdict(candidate, stock, PAGES["stock_firefox"], may_lose)
     return (["ours, round %d %s%s: %s" % (key[0], key[1], " (canary after %s)" % key[3] if key[2] else "", err) for key, err in fails]
-            + ["BROKEN CONTROL, Playwright's Firefox did not idle on %s round %d: %s" % (key[1], key[0], err) for key, err in broken])
+            + ["BROKEN CONTROL, the control (Playwright's Firefox with the resolver settings of ours) did not idle on %s round %d: %s" % (key[1], key[0], err) for key, err in broken])
 
 
 def _p4_problems(candidate, stock, logs, site_records) -> List[str]:
-    """The verdict of ``scripts/run_fakeweb.py --profile p4`` (``finish_p4``): the comparison, then the same comparison again with the evidence of the steps that differ, which is what excuses a lost networkidle event of stock."""
+    """The verdict of ``scripts/run_fakeweb.py --profile p4`` (``finish_p4``): the comparison, then the same comparison again with the evidence of the steps that differ, which is what excuses a lost networkidle event of the control."""
     not_idle = PAGES["journey_p4"]["not_idle_steps"]
     first = profile_p4.judge(candidate, stock, not_idle)
     keys = {(r, n) for r, n, *_ in first["fails"] + first["broken_control"] + first["ours_off_declared"]}
@@ -253,7 +253,7 @@ def _p4_problems(candidate, stock, logs, site_records) -> List[str]:
     result = profile_p4.judge(candidate, stock, not_idle, evidence, profile_p4.read_stock_idle_quiet_s())
     return (["ours, round %d step %d %s: stock=%r ours=%r" % (r, n, field, want, got) for r, n, field, want, got in result["fails"]]
             + ["ours, round %d step %d idle: declared=%r ours=%r" % (r, n, declared, got) for r, n, declared, got in result["ours_off_declared"]]
-            + ["BROKEN CONTROL, Playwright's Firefox, round %d step %d (%s): %s" % (r, n, field, err) for r, n, field, err in result["broken_control"]])
+            + ["BROKEN CONTROL, the control (Playwright's Firefox with the resolver settings of ours), round %d step %d (%s): %s" % (r, n, field, err) for r, n, field, err in result["broken_control"]])
 
 
 def _run_p2(lab: Lab, names: Tuple[str, str], kind: str, names_only: bool, binary: str, double: str) -> Tuple[Dict[str, Any], List[str]]:
@@ -288,7 +288,7 @@ def _run_p4(lab: Lab, names: Tuple[str, str], kind: str, names_only: bool, binar
 
 
 def _legs(lab: Lab, kind: str, names_only: bool, binary: str, drive_of: Any, double: str, origin_a: str, profile: Optional[str] = None) -> Dict[str, Any]:
-    """Playwright's Firefox first, then ours, each behind a NEW instance of the double (the same configuration, the echoes routed in both): ``{"control": (cells, the double's records), "ours": (...), "echo_log": what the echoes answered ours}``.
+    """The control (Playwright's Firefox with the resolver settings of ours) first, then ours, each behind a NEW instance of the double (the same configuration, the echoes routed in both): ``{"control": (cells, the double's records), "ours": (...), "echo_log": what the echoes answered ours}``.
     ``drive_of(leg)`` is the ``drive(browser)`` of the leg (``control`` or ``ours``). A leg that did not reach the site through its double is a failure of the lab or of the leg, said where it is.
     A leg whose same leg behind the same double did not reach the site in an earlier profile (``_UNREACHED``) stops before its double starts, with its name."""
     sync_playwright = _stock_client()

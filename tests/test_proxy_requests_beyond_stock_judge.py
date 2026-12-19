@@ -1081,3 +1081,21 @@ def test_the_background_services_retail_sends_through_a_proxy_are_declared_with_
     assert check_file([record("CONNECT", "name", host, 443, form="connect")]) is not None and check_file([record("GET", "name", host, 8080, form="absolute")]) is not None
     assert check_file([record("GET", "name", "portal-other.test", 80, form="absolute")]) is not None
     assert "connect" not in judge._as_list(portal["what"].get("form")), "the form connect is not in the entry of the portal"
+
+
+def test_the_decision_of_an_entry_that_is_not_beyond_retail_says_so_and_where_the_hosts_are_written():
+    """The entries of the requests that retail sends through a proxy by name need no decision: their ``decided_by`` says so, what retail did and where the measurement and the hosts are written in the repository (a file and the functions that read the hosts), and carries no name of a strand of work or of a role."""
+    import re
+
+    ids = ("firefox-codec-and-remote-settings-services-retail-sends", "firefox-background-services-retail-sends-through-a-proxy", "firefox-captive-portal-detection-retail-sends-through-a-proxy")
+    by_id = {e["id"]: e for e in judge.load_declared()}
+    for entry_id in ids:
+        text = by_id[entry_id]["decided_by"]
+        assert text.startswith("not a request beyond retail, so no decision is needed: retail Firefox 159.0.1 sends it through a proxy by name (study capture of 2026-12-19); the measurement and the hosts are in "), text
+        place = re.search(r"are in (\S+) \(([^)]*)\)$", text)
+        assert place, text
+        assert (Path(__file__).resolve().parent.parent / place.group(1)).is_file(), "the place the decision names is a file of the repository: %s" % place.group(1)
+        source = (Path(__file__).resolve().parent.parent / place.group(1)).read_text(encoding="utf-8")
+        for name in re.split(r", ", place.group(2)):
+            assert re.search(r"^(?:def %s\(|%s = )" % (re.escape(name), re.escape(name)), source, re.MULTILINE), "%s is not defined in %s" % (name, place.group(1))
+        assert not re.search(r"\bpm\b|lab-77|lab77", text, re.IGNORECASE), "no role and no strand of work in a decision"

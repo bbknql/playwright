@@ -319,3 +319,11 @@ def test_the_cell_says_what_its_control_is_what_the_comparison_proves_and_what_i
 def test_a_failure_of_the_cell_carries_the_rule_that_names_the_control():
     text = _failure_of([_record("CONNECT", "name", "t1.test", SITE_PORT, "refused")])
     assert cell.RULE in text and "resolver settings of ours" in text and "does not prove the outcome against a stock Firefox with its default prefs" in text
+
+
+def test_the_broken_control_lines_of_the_verdict_name_the_control_and_stay_recognisable():
+    text = pathlib.Path(cell.__file__).read_text(encoding="utf-8")
+    assert "BROKEN CONTROL, Playwright's Firefox" not in text, "a line of the verdict that says Playwright's Firefox with no qualifier is the control of the old text"
+    assert text.count("BROKEN CONTROL, the control (Playwright's Firefox with the resolver settings of ours)") == 2
+    assert "runs both browsers (Playwright's Firefox with its factory prefs, and ours) with no proxy" in text
+    assert "where the control (Playwright's Firefox with the resolver settings of ours) does" in text
