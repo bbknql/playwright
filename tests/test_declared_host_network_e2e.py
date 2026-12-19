@@ -26,11 +26,9 @@ retail and died with no usable interface. Hermetic: a local TCP-only SOCKS5 prox
 """
 from __future__ import annotations
 
-import errno
 import json
 import os
 import shutil
-import socket
 import statistics
 import time
 
@@ -39,6 +37,7 @@ import pytest
 from _e2e_verdicts import MDNS_RETRY_MS, opened_at_the_retry_problem
 from _evidence_with_files import FailureEvidenceWithFiles, probe_machine, tee_browser_output
 from _mdns_listener import MdnsListener
+from _udp_port_probe import _free_port_between
 from test_webrtc_realness import _e2e_binary, _launch, _launch_behind, candidates, decode_priority, host_candidates, is_mdns  # noqa: F401
 
 pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("the_udp_line")]
@@ -265,51 +264,6 @@ def _udp_ports_by_rank(hosts):
     return {decode_priority(c["priority"])["iface_pref"]: c["port"] for c in hosts if c["proto"] == "UDP"}
 
 
-# The engine draws its host ports in 49152-65535 and, when one is not available, tries the next (nr_stealth_network.h:126-127 ``kFirst``, ``kLast``;
-# :137-141 ``Next``: after 65535 comes 49152; :143-155 ``NextAvailable``). "Not available" is what ``StealthBindPortNotAvailable``
-# (nr_stealth_network.cpp:396-398) says: address in use, or access denied (Windows reserves ranges of the dynamic range). The same two errors, on the
-# same two systems, are what a bind of the test gets from the system.
-_FIRST_PORT, _LAST_PORT = 49152, 65535
-_PORT_NOT_AVAILABLE = ({errno.EADDRINUSE, errno.EACCES}
-                       | {getattr(errno, name) for name in ("WSAEADDRINUSE", "WSAEACCES") if hasattr(errno, name)})
-
-
-def _next_port(port):
-    return _FIRST_PORT if port >= _LAST_PORT else port + 1
-
-
-def _udp_port_is_taken(port):
-    """True when a UDP bind of the wildcard address of either family (IPv4, and IPv6 with ``IPV6_V6ONLY``) on ``port`` fails because another socket holds the
-    port or because the system reserves it, the criterion of ``StealthBindPortNotAvailable`` (nr_stealth_network.cpp:396-398). Any other error is raised."""
-    for family, wildcard in ((socket.AF_INET, "0.0.0.0"), (socket.AF_INET6, "::")):
-        sock = socket.socket(family, socket.SOCK_DGRAM)
-        try:
-            if family == socket.AF_INET6:
-                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-            sock.bind((wildcard, port))
-        except OSError as error:
-            if error.errno not in _PORT_NOT_AVAILABLE:
-                raise
-            return True
-        finally:
-            sock.close()
-    return False
-
-
-def _free_port_between(ipv4_port, ipv6_port):
-    """The first port the engine tried after ``ipv4_port`` (in its order: the next one, 49152 after 65535) and before it reached ``ipv6_port`` that is free
-    now, or None when there is no port in between or every one of them is taken. It stops at the first free port, so a wrong order (a pair turned round)
-    finds one at once and does not probe the range."""
-    port = _next_port(ipv4_port)
-    for _ in range(_LAST_PORT - _FIRST_PORT + 1):
-        if port == ipv6_port:
-            return None
-        if not _udp_port_is_taken(port):
-            return port
-        port = _next_port(port)
-    return None
-
-
 def _gather_and_probe(page, keep_open=False):
     """One connection's gathering, and, at once and while the browser is up, the probe of the ports between its IPv4 port (rank 126, bound first) and its IPv6
     port (rank 127). Returns ``(ports by rank, the free port between them or None)``."""
@@ -360,9 +314,12 @@ def test_the_host_ports_are_those_of_a_windows_machine(local_https_page, dual_st
     consecutive, or every port the engine passed on the way from the IPv4 port to the IPv6 port is held now: the probe runs in the session's script, at once after
     the gathering and while the browser is up (``_free_port_between``), and the verdict is red when it finds a free port in between.
 
-    What stays: the probe sees a port after the bind, not at it. A socket that held N+1 and closed in the milliseconds between the engine's bind and the probe
-    makes a free port look skipped. The sockets that last the whole launch (the lab's servers, the browser's own) do not do this; it takes a socket that holds
-    exactly N+1 and is released inside that window, and the message names both explanations."""
+    What stays is a race with two directions, because the probe sees a port after the engine's bind, not at it. A socket that held a port in between at the
+    engine's bind and left it before the probe makes a skip that was right look like a skip of a free port (a false red; the message names this explanation and
+    the real one, a skip of a free port). A socket that took the port after the engine's bind, from a skip that was wrong, and still holds it at the probe
+    makes the wrong skip look right (a false green). In the serial pass (``wall_clock``) the machine is the test's alone and the sockets that last the whole
+    launch (the lab's servers, the browser's own) do not race: both directions need a socket that opens or closes on exactly the one port in between, inside the
+    milliseconds between the bind and the probe, so both are rare."""
     by_rank, free_between = _session(DUAL, dual_stack_gateway, local_https_page, monkeypatch, 42, _gather_and_probe)
     assert sorted(by_rank) == [126, 127], by_rank
     assert all(49152 <= port <= 65535 for port in by_rank.values()), by_rank
@@ -398,8 +355,8 @@ def test_two_connections_on_one_page_get_their_own_port_pair(local_https_page, d
     consecutive unless every port the engine passed between its two ports is held (the rule, the engine's code and the probe are those of
     ``test_the_host_ports_are_those_of_a_windows_machine``; the engine draws the two ports in order, IPv4 first, ``nr_stealth_network.h:137-155``).
     The first connection stays open while the second gathers, so the ports of the two differ because two open sockets cannot hold one port (with the first
-    closed the second could draw the same ports by chance, about 3 in 16384); the connections are closed at the end of the script. The race that stays is the
-    one of the first test: the probe sees a port after the bind, so a socket that held exactly N+1 and closed in that window makes a free port look skipped."""
+    closed the second could draw the same ports by chance, about 3 in 16384); the connections are closed at the end of the script. The race that stays, in
+    both directions, is described in the docstring of the first test."""
     first, second = _ports_of_two_connections(DUAL, dual_stack_gateway, local_https_page, monkeypatch, 42)
     for by_rank, _free in (first, second):
         assert sorted(by_rank) == [126, 127], (first, second)

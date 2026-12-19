@@ -15,9 +15,15 @@ another operand of the form ``<name> is None`` where the name holds both words `
 from __future__ import annotations
 
 import ast
+import errno
+import socket
+import types
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+
+import _udp_port_probe
 
 pytestmark = pytest.mark.unit
 
@@ -115,3 +121,156 @@ def test_a_consecutive_port_assertion_with_the_probe_is_accepted():
         probed = ["def test_x():", "    assert b == a + 1 or %s, 'message'" % probe]
         assert unprobed("\n".join(probed)) == []
     assert unprobed("\n".join(["def test_x():", "    assert b >= a"])) == []
+
+
+# The probe, with real sockets bound by the test (``tests/_udp_port_probe.py``: the criterion is the one of ``StealthBindPortNotAvailable``,
+# nr_stealth_network.cpp:396-398, a bind that fails with address in use or access denied). Every socket is closed on the way out.
+ATTEMPTS = 50
+
+
+def _bind(family, port):
+    sock = socket.socket(family, socket.SOCK_DGRAM)
+    try:
+        if family == socket.AF_INET6:
+            sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        sock.bind(("0.0.0.0" if family == socket.AF_INET else "::", port))
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
+def _bindable(port):
+    """True when the port can be bound now in both families (and is closed again at once)."""
+    for family in (socket.AF_INET, socket.AF_INET6):
+        try:
+            _bind(family, port).close()
+        except OSError:
+            return False
+    return True
+
+
+def _ephemeral_port():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind(("0.0.0.0", 0))
+        return sock.getsockname()[1]
+
+
+def _a_free_port(*, room_after=0):
+    """A port from an ephemeral bind that was closed at once, bindable in both families, and the ``room_after`` ports after it too, below the turn of 65535."""
+    for _ in range(ATTEMPTS):
+        port = _ephemeral_port()
+        if port + room_after < 65000 and all(_bindable(port + n) for n in range(room_after + 1)):
+            return port
+    raise AssertionError("no free port with %d free after it in %d attempts" % (room_after, ATTEMPTS))
+
+
+@contextmanager
+def _held(*bindings):
+    """Sockets that hold ``(family, port)`` for the length of the block."""
+    socks = []
+    try:
+        for family, port in bindings:
+            socks.append(_bind(family, port))
+        yield
+    finally:
+        for sock in socks:
+            sock.close()
+
+
+def test_a_port_held_by_an_ipv4_socket_is_taken():
+    port = _a_free_port()
+    with _held((socket.AF_INET, port)):
+        assert _udp_port_probe._udp_port_is_taken(port) is True
+
+
+def test_a_port_held_by_an_ipv6_only_socket_is_taken():
+    port = _a_free_port()
+    with _held((socket.AF_INET6, port)):
+        assert _udp_port_probe._udp_port_is_taken(port) is True
+
+
+def test_a_port_that_is_free_in_both_families_is_free_and_stays_free_after_the_probe():
+    port = _a_free_port()
+    assert _udp_port_probe._udp_port_is_taken(port) is False
+    assert _bindable(port)
+
+
+def test_the_free_port_between_two_ports_is_the_first_free_one_after_a_held_one():
+    base = _a_free_port(room_after=1)
+    with _held((socket.AF_INET, base)):
+        assert _udp_port_probe._free_port_between(base - 1, base + 2) == base + 1
+
+
+def test_no_free_port_between_two_ports_when_every_port_between_is_held():
+    base = _a_free_port(room_after=1)
+    with _held((socket.AF_INET, base), (socket.AF_INET6, base + 1)):
+        assert _udp_port_probe._free_port_between(base - 1, base + 2) is None
+
+
+def test_the_probe_is_not_called_when_no_port_lies_between_the_two(monkeypatch):
+    def never(port):
+        raise AssertionError("probed port %d with no port between" % port)
+
+    monkeypatch.setattr(_udp_port_probe, "_udp_port_is_taken", never)
+    assert _udp_port_probe._free_port_between(50000, 50001) is None
+    assert _udp_port_probe._free_port_between(65535, 49152) is None
+
+
+def test_the_ports_between_are_walked_in_the_engines_order_and_the_walk_stops_at_the_first_free_one(monkeypatch):
+    seen = []
+
+    def taken_only(*ports):
+        def probe(port):
+            seen.append(port)
+            return port in ports
+        return probe
+
+    # Across the turn: after 65535 comes 49152.
+    monkeypatch.setattr(_udp_port_probe, "_udp_port_is_taken", taken_only(65535, 49152))
+    assert _udp_port_probe._free_port_between(65534, 49154) == 49153
+    assert seen == [65535, 49152, 49153]
+    # A pair turned round (IPv6 below IPv4) finds a free port at once and does not walk the range.
+    seen.clear()
+    monkeypatch.setattr(_udp_port_probe, "_udp_port_is_taken", taken_only())
+    assert _udp_port_probe._free_port_between(50001, 50000) == 50002
+    assert seen == [50002]
+
+
+class _FakeSocket:
+    """A socket whose bind fails with the error it is given; ``closed`` counts the closes."""
+    closed = 0
+    error = None
+
+    def __init__(self, family, kind):
+        pass
+
+    def setsockopt(self, *args):
+        pass
+
+    def bind(self, address):
+        raise self.error
+
+    def close(self):
+        type(self).closed += 1
+
+
+def _with_a_socket_that_fails_to_bind(monkeypatch, error):
+    fake = type("Fake", (_FakeSocket,), {"closed": 0, "error": error})
+    names = ("AF_INET", "AF_INET6", "SOCK_DGRAM", "IPPROTO_IPV6", "IPV6_V6ONLY")
+    monkeypatch.setattr(_udp_port_probe, "socket", types.SimpleNamespace(socket=fake, **{n: getattr(socket, n) for n in names}))
+    return fake
+
+
+def test_an_error_that_is_not_a_port_not_available_is_raised_and_the_socket_closed(monkeypatch):
+    fake = _with_a_socket_that_fails_to_bind(monkeypatch, OSError(errno.EINVAL, "invalid argument"))
+    with pytest.raises(OSError) as raised:
+        _udp_port_probe._udp_port_is_taken(50000)
+    assert raised.value.errno == errno.EINVAL
+    assert fake.closed == 1
+
+
+def test_access_denied_is_a_port_not_available_as_in_the_engine(monkeypatch):
+    fake = _with_a_socket_that_fails_to_bind(monkeypatch, OSError(errno.EACCES, "permission denied"))
+    assert _udp_port_probe._udp_port_is_taken(50000) is True
+    assert fake.closed == 1
