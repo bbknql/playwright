@@ -65,7 +65,8 @@ jobs:
           fi
 
   # The permissions are the union of tests.yml and what it calls
-  # (core-on-index.yml): contents: read, as at tests.yml:10 and core-on-index.yml:73.
+  # (core-on-index.yml): contents: read, as at core-on-index.yml:73, and actions: read,
+  # as tests.yml (the jobs that install the core of the branch download its wheel with `gh run download`).
   tests:
     needs: route
     if: needs.route.outputs.run == 'true'
@@ -73,6 +74,7 @@ jobs:
     secrets: inherit
     permissions:
       contents: read
+      actions: read
 
   # The union of e2e.yml and what it calls (core-on-index.yml, linux-deps.yml):
   # contents: read, as at e2e.yml:52, core-on-index.yml:73 and linux-deps.yml:48,

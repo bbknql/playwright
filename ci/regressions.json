@@ -2217,5 +2217,16 @@
   "fix": "oss-invisible/playwright@629abac19d5ae60c9e1fd7a3d9098867f4ab9a9c",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_download_of_the_core_wheel_is_tried_again_only_when_the_network_dropped_it.py::test_three_tries_in_all_with_a_growing_wait_then_a_fail_that_says_the_network_dropped_it_three_times",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the action that installs the wheel of the core of a branch round downloaded the artifact with actions/download-artifact and no second try, so one connection reset while the artifacts were listed (ECONNRESET at ListArtifacts, job 155951784015) was a red job of the round",
+  "fix": "oss-invisible/playwright@c88fba60aabc5dc563bb91ce8d3564179d7c48dc",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
  }
 ]

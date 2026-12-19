@@ -40,6 +40,8 @@ on:
 # explicit block the token would default to the repo's broader permissions.
 permissions:
   contents: read
+  # actions: read, because .github/actions/core-from-branch lists and downloads the artifact of this run with `gh run download` (scripts/ci_download_artifact.sh).
+  actions: read
 
 # Engine and GeoIP downloads go through the release API with this token.
 # Anonymous requests share a 60-an-hour limit per runner address and are the
