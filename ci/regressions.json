@@ -462,6 +462,17 @@
   "added": "2026-12-13"
  },
  {
+  "test": "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py::test_no_part_of_the_windows_division_takes_more_than_the_mean_plus_the_longest_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the division of the dual-stack matrix in parts weighed each run of the Windows legs by its visits, but the four retail references behind a SOCKS5 proxy (retail-clipx_socks5-*_standard) take 95 s on Windows and 6 to 8 s on Linux, so the division put all four in part 4, which had 950 s of browser and went over the 15 minutes of the job in run 50532641522; the division of Windows now weighs each run by the seconds measured for it on Windows (tests/gates/dualstack_run_seconds_windows.json, read from that run, a run with no measure by the seconds of the longest run measured there) and no part takes more than the mean of the parts plus the longest run",
+  "fix": "oss-invisible/playwright@0b534edf34070e7cca4e5c300d212549f37056d5",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
   "test": "tests/test_dualstack_matrix_verdict.py::test_a_socks_cell_expects_a_and_aaaa_of_each_name_whatever_the_exit_declares",
   "os": [
    "linux",
