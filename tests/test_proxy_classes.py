@@ -719,12 +719,16 @@ def test_a_class_that_makes_the_first_connect_to_each_form_wait_makes_it_wait_ag
         assert decisions(proxy, sequence) == first
 
 
-def test_a_class_that_holds_the_first_connect_to_each_destination_and_one_greeting_does_so_again_after_reset_state():
+def test_a_class_that_holds_the_first_connect_to_each_port_and_one_greeting_does_so_again_after_reset_state():
     klass = "socks-reply-unanswered-within-three-seconds"
-    sequence = [("a.test", 443, None), ("a.test", 443, None), ("b.test", 443, None), (LOOP4, 443, 4), (LOOP4, 443, 4), ("a.test", 80, None)]
+    page_port = 43315
+    sequence = [("a.test", 443, None), ("a.test", 443, None), ("b.test", 443, None), (LOOP4, 443, 4), (LOOP4, 443, 4), ("a.test", 80, None), ("::1", 80, 6),
+                ("c.test", page_port, None), (LOOP4, page_port, 4), ("::1", page_port, 6), ("c.test", page_port, None)]
     with running(pc.proxy_class(klass), px.SOCKS5, klass=klass) as (proxy, _records):
         held, greetings = decisions(proxy, sequence), [greeting(proxy) for _ in range(3)]
-        assert px.hold_until_closed() in held and False in greetings, "the first CONNECT to a destination and the second greeting are held"
+        first_of_each_port = [px.hold_until_closed() if index in (0, 5, 7) else px.SERVE_NOW for index in range(len(sequence))]
+        assert held == first_of_each_port, "only the first CONNECT to each port is held, whatever its form (a name, an IPv4 literal, an IPv6 literal)"
+        assert greetings == [True, False, True], "the second greeting is held and the others are the plain proxy's"
         assert (decisions(proxy, sequence), [greeting(proxy) for _ in range(3)]) != (held, greetings), "without the reset the proxy remembers what it held"
         proxy.reset_state()
         assert (decisions(proxy, sequence), [greeting(proxy) for _ in range(3)]) == (held, greetings)
@@ -743,6 +747,60 @@ def test_a_class_whose_exit_changes_with_the_count_of_its_connections_starts_the
         assert exits() != first, "without the reset the proxy goes on from its count"
         proxy.reset_state()
         assert exits() == first
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the class of the CONNECT left unanswered, on the wire
+
+def _held_events() -> Tuple[Dict[str, threading.Event], Callable[[Dict[str, Any]], None]]:
+    """An event for each held record the proxy writes, ``connect`` for a CONNECT and ``greeting`` for a greeting, and the callback that sets them: the test waits for the record, never for a time."""
+    events = {"connect": threading.Event(), "greeting": threading.Event()}
+
+    def on_record(record: Dict[str, Any]) -> None:
+        if record.get("outcome") == px.HELD:
+            events["greeting" if record.get("command") == "AUTH" else "connect"].set()
+
+    return events, on_record
+
+
+@pytest.mark.parametrize("atyp, host", [(3, "a.test"), (1, LOOP4), (4, "::1")], ids=["name", "ipv4-literal", "ipv6-literal"])
+def test_a_client_that_tries_once_gets_no_answer_from_the_class_of_the_connect_left_unanswered_whatever_the_form(atyp, host):
+    klass = "socks-reply-unanswered-within-three-seconds"
+    events, on_record = _held_events()
+    with listening() as site, running(pc.proxy_class(klass), px.SOCKS5, on_record, klass=klass) as (proxy, records):
+        port = site.getsockname()[1]
+        client, _ = socks5_connect(proxy, atyp, host, port, wait_for_reply=False)
+        assert events["connect"].wait(DEAD_MAN), "bloccato: the proxy never held the first CONNECT to the port"
+    with contextlib.closing(client):
+        try:
+            data = client.recv(16)
+        except OSError:
+            data = b""
+    assert data == b"", "the only attempt of the client is never answered"
+    connects = [r for r in records if r["command"] == "CONNECT"]
+    assert [(r["outcome"], r["port"]) for r in connects] == [(px.HELD, port)]
+
+
+def test_a_client_that_tries_again_to_the_same_port_in_another_form_is_served_on_the_third_connection_because_the_second_greeting_is_held():
+    """The first CONNECT to the port (the IPv4 literal) is held; the second connection of the client is the one whose greeting the class holds (``GREETING_HELD_ORDER``); the third connection asks the same port by a
+    NAME, a destination the proxy has not seen, and is served: the memory of the class is the port, not the destination."""
+    klass = "socks-reply-unanswered-within-three-seconds"
+    events, on_record = _held_events()
+    with listening() as site, running(pc.proxy_class(klass), px.SOCKS5, on_record, klass=klass) as (proxy, records):
+        port = site.getsockname()[1]
+        first, _ = socks5_connect(proxy, 1, LOOP4, port, wait_for_reply=False)
+        with contextlib.closing(first):
+            assert events["connect"].wait(DEAD_MAN), "bloccato: the proxy never held the first CONNECT to the port"
+            second = socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN)
+            with contextlib.closing(second):
+                second.sendall(b"\x05\x01\x00")
+                assert events["greeting"].wait(DEAD_MAN), "bloccato: the proxy never held the greeting of the second connection"
+            third, answer = socks5_connect(proxy, 3, "a.test", port)
+            with contextlib.closing(third):
+                assert answer[1] == 0, "the CONNECT to the same port by another form is served"
+                peer, _ = site.accept()
+                peer.close()
+    rows = [(r["command"], r["outcome"], r.get("target"), r.get("port")) for r in records if r["outcome"] in (px.HELD, px.OK)]
+    assert rows == [("CONNECT", px.HELD, LOOP4, port), ("AUTH", px.HELD, None, None), ("CONNECT", px.OK, "a.test", port)]
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the gateway whose name has several addresses

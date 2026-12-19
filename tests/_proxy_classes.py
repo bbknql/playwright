@@ -230,7 +230,7 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "the page's included, is tunnelled at once."),
     ClassEntry("socks-reply-unanswered-within-three-seconds", path=_seen("P5 over SOCKS5"), module="_proxy_class_unanswered",
                sometimes="On the real entries a share of the attempts got no answer, in every form and with no run in which every attempt was lost (143 of 634 attempts on one entry), so the same destination was answered on another attempt. "
-                         "The double holds the first CONNECT to each destination and the greeting of the second connection, and serves every other attempt: no attempt is unanswered twice, and nothing is random."),
+                         "The double holds the first CONNECT to each port of the session, in whatever form (name, IPv4 literal, IPv6 literal), and the greeting of the second connection, and serves every other attempt: no attempt is unanswered twice, and nothing is random."),
     ClassEntry("udp-carries-every-port", path=_seen("P2 over SOCKS5"), module="_proxy_class_udp_every_port"),
     ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True, due=_DUE,
                note=_not_on_the_path("P1 and P3 over SOCKS5", "neither is P2 or P5 and the release corrects no defect of this class")),

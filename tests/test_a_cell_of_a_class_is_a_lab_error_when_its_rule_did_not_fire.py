@@ -213,17 +213,22 @@ def test_the_connect_that_waits_fired_when_a_connect_was_accepted_late_or_the_cl
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- unanswered
-def test_the_connect_left_unanswered_fired_when_a_connect_was_held_and_not_when_only_the_greeting_was():
+def test_the_connect_left_unanswered_fired_when_a_connect_to_a_port_outside_443_and_80_was_held_and_not_when_only_those_ports_or_the_greeting_were():
     cell = types.SimpleNamespace(id="unanswered-socks5")
-    held, greeting, served = [], [], []
-    connect(held, px.HELD, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME)
+    page_port = 43315
+    held_page, held_page_by_address, only_request_ports, greeting, served = [], [], [], [], []
+    connect(held_page, px.HELD, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, port=page_port)
+    connect(held_page_by_address, px.HELD, proxy_kind=px.SOCKS5, atyp=px.ATYP_V6, kind=px.KIND_LIT6, target="2001:db8:651::65", port=page_port)
+    connect(only_request_ports, px.HELD, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, port=443)
+    connect(only_request_ports, px.HELD, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, port=80)
     write(greeting, "AUTH", px.HELD, px.SOCKS5, order=2)
-    connect(served, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME)
-    connect(served, px.CLIENT_GONE, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME)
-    assert unanswered.rule_fired(cell, "ours", held) is None
-    for records in (greeting, served, []):
+    connect(served, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, port=page_port)
+    connect(served, px.CLIENT_GONE, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, port=page_port)
+    assert unanswered.rule_fired(cell, "ours", held_page) is None and unanswered.rule_fired(cell, "retail", held_page_by_address) is None
+    for records in (only_request_ports, greeting, served, []):
         text = unanswered.rule_fired(cell, "ours", records)
         assert text is not None and "ours" in text and "unanswered-socks5" in text
+    assert page_port not in unanswered.REQUEST_PORTS and unanswered.REQUEST_PORTS == (443, 80)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- reply 4
