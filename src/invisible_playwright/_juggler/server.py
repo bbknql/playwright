@@ -49,6 +49,7 @@ from invisible_core.juggler.actions import Actions
 from invisible_core.juggler.deadline import Deadline
 from . import _bindings, dialogs, perimeter
 from ._reaped import SessionRemoval
+from .exit_follow import ExitFollow
 from ._threads import ThreadStarterLease
 from .pointer import Pointer
 from .dispatcher import (Dispatcher, ExpectNotMet, ProtocolException,
@@ -5538,6 +5539,9 @@ class BrowserContextDispatcher(Dispatcher):
             self.browser.contexts.remove(self)
         except ValueError:
             pass
+        follow = getattr(self.browser, "exit_follow", None)
+        if follow is not None:
+            follow.forget(self.context_id)
         forget = getattr(self.browser, "_forget_downloads_of", None)
         if forget is not None:
             forget(self.context_id)
@@ -5686,6 +5690,12 @@ class BrowserContextDispatcher(Dispatcher):
     def op_noop(self, params: Dict) -> Any:
         return None
 
+    def answers_later(self, method: str, params: Dict) -> bool:
+        """A page of a context behind a proxy of its own whose exit is due to be measured again (`exit_follow.py`) waits for that measurement, up to
+        20 s every 120 s per endpoint, so it is answered from a thread of its own (`Deferred`), never by the transport worker that took it."""
+        follow = getattr(self.browser, "exit_follow", None)
+        return method == "newPage" and follow is not None and follow.is_due(self.context_id)
+
     def op_new_page(self, params: Dict) -> Any:
         """Ask the engine for a page, then wait for its adoption.
 
@@ -5709,6 +5719,9 @@ class BrowserContextDispatcher(Dispatcher):
                 "(pageNumber), reserved by the client at the call; got %r"
                 % (number,))
         browser = self.browser
+        follow = getattr(browser, "exit_follow", None)
+        if follow is not None:
+            follow.check_context(self.context_id)       # the exit of this context's proxy, measured again when due, BEFORE the page is asked for
         # ⛔ NO BOUND OF ITS OWN on the engine's reply (issue #321). Playwright's
         # newPage carries no timeout, so the only bound that means anything is
         # the caller's: a navigation that opens the page, an MCP tool call. A
@@ -5889,6 +5902,9 @@ class BrowserDispatcher(Dispatcher):
         except ValueError:
             return False              # a proxy that cannot be read is refused at once, by the command itself
 
+    #: The clock of the exit check (`exit_follow.py`): seconds, monotonic. A name of the browser so that a test moves it.
+    exit_clock = staticmethod(time.monotonic)
+
     #: How long the engine's reader waits for the gate of the events before it delivers the event anyway (see `events_gate`).
     GATE_WAIT_S = 5.0
     #: How long a page that is being built waits for the gate before it is built without it.
@@ -5967,6 +5983,8 @@ class BrowserDispatcher(Dispatcher):
         #: it, and every fact the context shows a page (IPv6, zone, language, position, UDP road) comes from that one exit.
         #: ONE per browser, never shared with another one, and it dies with it.
         self.exit_cache = ExitCache()
+        #: The exits the contexts given a proxy of their own are behind, followed while the session is open (`exit_follow.py`); dies with the browser.
+        self.exit_follow = ExitFollow(self)
         #: Chosen for this browser: the prefix of the native names of its exposed functions (see `_bindings`), and the
         #: directory of its engine (set by `launch`), which says whether the engine has what they need.
         self.binding_token = secrets.token_hex(6)
@@ -6742,6 +6760,7 @@ class BrowserDispatcher(Dispatcher):
             except (ValueError, GeoTimezoneError) as exc:
                 raise ProtocolException(
                     "new_context(proxy=...) cannot be applied: %s" % exc)
+            options = self.exit_follow.born(context_id, params, options)  # the exit of that proxy is followed from now on (exit_follow.py)
         # `service_workers="block"` is the ENGINE's switch for this context
         # (`Browser.setServiceWorkersBlocked`, firefox-37). Playwright's own
         # server honours it with an init script that replaces

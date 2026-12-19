@@ -108,6 +108,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   A zone written with `timezone=` stays, a context with its own zone, position or proxy is not touched, and the exit coming back gives back
   the zone and the position of the launch. The language does not change. Before, the next call raised `ProxyEgressDrifted` and nothing new
   opened from the other exit. **Known limit:** the network WebRTC declares (the /64 of the IPv6 exit) stays the one of the launch.
+- A context made with a proxy of its own (`new_context(proxy=...)`, `browser.new_page(proxy=...)`) follows the exit of that proxy while the session
+  is open, the way the session follows its own: the session goes on, and the time zone and the position follow. At most every 120 seconds per
+  proxy, a new page of a context behind it, or a new context given it, measures its exit again; when the exit changed, the zone and the position
+  the core decides for it (the function that decides them when the context is born) go to every context behind that proxy, and to the contexts
+  opened from then on; when it comes back, they go back to those of the birth. What you wrote for the context (`timezone_id`, `geolocation`)
+  stays, and the language does not change. Before, nothing looked at that exit again after the context was born. The page that triggers the
+  check waits for the measurement (up to 20 seconds, once per 120 seconds per proxy). **Known limit:** the road the engine was told when the
+  context was born (the forms the proxy accepts, the families of the exit, the UDP road, the IPv6) stays the one of the birth.
 
 ## [0.64.1] - 2026-12-16
 
