@@ -277,13 +277,14 @@ def check_cells(name: str, found: List["Cell"]) -> List["Cell"]:
     """The cells ``found`` that the module ``name`` (an entry of ``_dualstack_matrix.CELL_MODULES``) brought. EVERY module of ``CELL_MODULES`` is checked, the registry's or another coordinator's: each cell has a road and a ``ref_outcome``
     through that road (retail through the same double, the rule of the matrix); a cell that has not is an error that names it. For a module the registry holds there are also the checks of the class: each cell has a road of one of the
     module's classes, and every class of the module has a cell."""
+    import _dualstack_matrix as m
     ids = modules().get(name)
     for cell in found:
         if ids is not None and (cell.road is None or cell.road.klass not in ids):
             raise ValueError("the cell %s of %s has the road %s, whose class is not one of %s" % (cell.id, name, cell.road.name if cell.road is not None else None, ", ".join(ids)))
         if cell.road is None:
             raise ValueError("the cell %s of %s has no road: it must have one, and a ref_outcome through it" % (cell.id, name))
-        if cell.ref_outcome is None or cell.ref_outcome.road != cell.road:
+        if cell.ref_outcome is None or cell.ref_outcome.road != m.retail_through(cell.ref_outcome.workload, cell.road).road:
             raise ValueError("the cell %s of %s has no ref_outcome through its own road: retail must pass through the same double" % (cell.id, name))
     if ids is None:
         return found
@@ -295,13 +296,14 @@ def check_cells(name: str, found: List["Cell"]) -> List["Cell"]:
 
 def check_covered_by(cells: Iterable["Cell"]) -> None:
     """The rule of ``covered_by``: every cell it names exists in ``cells`` (the catalogue of cells) and has a ``ref_outcome`` through the road of the cell, that is, stock behind the same double (rule C4). An error names the class and the cell."""
+    import _dualstack_matrix as m
     by_id = {cell.id: cell for cell in cells}
     for entry in CLASSES.values():
         for cell_id in entry.covered_by:
             cell = by_id.get(cell_id)
             if cell is None:
                 raise ValueError("the class %s is covered by the cell %s, which is not in the catalogue of cells" % (entry.id, cell_id))
-            if cell.road is None or cell.ref_outcome is None or cell.ref_outcome.road != cell.road:
+            if cell.road is None or cell.ref_outcome is None or cell.ref_outcome.road != m.retail_through(cell.ref_outcome.workload, cell.road).road:
                 raise ValueError("the class %s is covered by the cell %s, which has no ref_outcome through its own road: stock must run behind the same double" % (entry.id, cell_id))
 
 
@@ -340,7 +342,7 @@ def class_cell(cell_id: str, r: "Road", workload: str = "dual-only", checks: Tup
         raise ValueError("the road of the cell %s has no class: road(..., klass=<id>)" % cell_id)
     family, udp = m.road_references(r)
     return m.Cell(cell_id, GROUP, "clipx", road=r, workload=workload, prefs=m._ours_proxy_prefs(), ref_family=m.Reference(family.net, workload),
-                  ref_udp=m.Reference(udp.net, workload) if udp is not None else None, expect_v6=m.road_expects_v6(r, family), ref_outcome=m.Reference("clipx", workload, road=r),
+                  ref_udp=m.Reference(udp.net, workload) if udp is not None else None, expect_v6=m.road_expects_v6(r, family), ref_outcome=m.retail_through(workload, r),
                   checks=checks, unreachable=unreachable, windows_home=family.net if family.net == m.WINDOWS_IPV4_ONLY_HOME else None)
 
 

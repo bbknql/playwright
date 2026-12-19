@@ -47,7 +47,7 @@ import subprocess
 import sys
 import urllib.parse
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Collection, Dict, Iterable, List, Optional, Sequence, Tuple
 from unittest import mock
@@ -208,6 +208,25 @@ class Reference:
         return "/".join(parts)
 
 
+def home_twin(r: Road) -> Road:
+    """The same double as ``r`` (kind, exit policy, options) hosted where the dual-stack home reaches it (``WHERE_CTX``, the namespace ``pxa``), so a retail run in ``cli46`` can go through it."""
+    return replace(r, where=WHERE_CTX)
+
+
+def retail_through(workload: str, r: Road) -> Reference:
+    """The retail run through the proxy ``r``: where it runs and which double it goes through.
+
+    THE RULE: a retail reference behind SOCKS4 runs in a network whose DNS answers the zone of the lab (the home line, ``cli46``, through the twin of the road with the SAME exit policy: ``home_twin``); ours stays
+    in ``clipx``, whose resolver is the trap that records and refuses every question. The retail run behind SOCKS5, HTTP or HTTPS stays in ``clipx`` through the road itself: those browsers send the NAME to the proxy
+    and ask no DNS of their own machine.
+    Sources, Firefox 159: behind SOCKS4 the browser resolves the names itself (``network.proxy.socks_remote_dns`` is false by default: modules/libpref/init/StaticPrefList.yaml:16027-16030;
+    netwerk/base/nsProtocolProxyService.cpp:2135-2139), so a real user behind a SOCKS4 proxy has a local DNS that answers. In ``clipx`` retail got dnsNotFound for every name (run 50518071631, part 1, Linux,
+    ``retail-clipx_socks4-v4first_standard``: dual, v6only and v4only ``error:dnsNotFound``), a reference that is no user."""
+    if r.kind == proxies.SOCKS4:
+        return Reference(lab.DUAL_STACK, workload, road=home_twin(r))
+    return Reference(lab.PROXY_CLIENT, workload, road=r)
+
+
 @dataclass(frozen=True)
 class Context:
     name: str
@@ -278,8 +297,8 @@ class Cell:
             return
         if self.road is None:
             raise ValueError("the cell %s has a ref_outcome and no road: the retail run it is judged against goes through the proxy of the cell" % self.id)
-        if self.ref_outcome.road != self.road:
-            raise ValueError("the cell %s has a ref_outcome that does not go through the road of the cell (%s): it must be retail through the same proxy" % (self.id, self.road.name))
+        if self.ref_outcome.road != retail_through(self.ref_outcome.workload, self.road).road:
+            raise ValueError("the cell %s has a ref_outcome that does not go through the road of the cell (%s): it must be retail through the same proxy (``retail_through``: behind SOCKS4 its twin on the home line)" % (self.id, self.road.name))
         if self.ref_outcome.prefs != ():
             raise ValueError("the cell %s has a ref_outcome with prefs of its own: retail runs with its defaults and the prefs of the road only" % self.id)
         if self.ref_family is None:
@@ -429,7 +448,7 @@ def road_references(r: Road) -> Tuple[Reference, Optional[Reference]]:
     """``(the reference of the families, the reference of what travels over UDP or None when it is the same)`` of a proxy road, with the standard workload."""
     if r.kind == proxies.SOCKS4:
         if r.policy == proxies.V6:
-            both = Reference("clipx", "standard", road=r)
+            both = retail_through("standard", r)      # the control that the road works: retail behind SOCKS4 on the home line (``retail_through``)
             return both, None
         family = Reference("cli4", "standard")
     else:
@@ -544,7 +563,11 @@ def unreachable_through(r: Road) -> Tuple[str, ...]:
     """The destinations of the lab that the plain proxy ``r`` cannot carry, so that retail through it does not load them and ours must not either (``Cell.unreachable``), in the order of ``lab.DESTINATIONS``: a destination of a
     family the exit lacks (a name with no address of the exit's families fails, SOCKS5 reply 4 and HTTP 502; a literal of the other family fails, SOCKS5 reply 3, SOCKS4 0x5B and HTTP 502), and the IPv6 literal where the protocol
     cannot name it (SOCKS4): retail through SOCKS4 with the defaults of its prefs (``network.proxy.socks_remote_dns`` false: ``cells.retail_road_prefs``) resolves the name itself and sends the proxy an IPv4 address, so the IPv6 literal
-    and the name that has only an AAAA (which it resolves to an IPv6 address it cannot send) do not load, whatever the exit has."""
+    and the name that has only an AAAA (which it resolves to an IPv6 address it cannot send) do not load, whatever the exit has.
+
+    The retail run that decides this is the one of ``retail_through``: on the home line (``cli46``), whose DNS answers the zone, through the twin of the road. For a destination that is an IPv6 address retail behind
+    SOCKS4 does not stay on version 4: it tries SOCKS5 (netwerk/socket/nsSOCKSIOLayer.cpp:459-462, \"Try socks5 if the destination address is IPv6\"), so the double of SOCKS4 records ``bad_request`` (\"a SOCKS4 proxy was sent
+    version byte 5\") and ``lit6`` and ``v6only`` do not load, which is what this list says."""
     exit_families = set(proxies.preference(r.policy))
     gone = [dest for dest, family in (("v6only", 6), ("v4only", 4), ("lit6", 6), ("lit4", 4)) if family not in exit_families or (family == 6 and not r.carries_v6)]
     return tuple(dest for dest in lab.DESTINATIONS if dest in gone)
@@ -563,7 +586,7 @@ def _proxy_cells() -> List[Cell]:
             checks = ["declaration"] + (["atyp", "doh"] if kind == proxies.SOCKS5 else ["doh"] if kind == proxies.SOCKS4 else [])
             if policy == proxies.V6:      # an exit with no IPv4: the name of the DoH goes to the exit, never to the resolver of the machine of the browser
                 checks.append(DOH_HOME_CHECK)
-            outcome = dict(ref_outcome=Reference("clipx", "standard", road=r), unreachable=unreachable_through(r)) if judged_on_the_outcome(r) else {}
+            outcome = dict(ref_outcome=retail_through("standard", r), unreachable=unreachable_through(r)) if judged_on_the_outcome(r) else {}
             out.append(Cell("proxy-" + r.name, "proxy", "clipx", road=r, ref_family=family, ref_udp=udp_ref, prefs=_ours_proxy_prefs(), expect_v6=road_expects_v6(r, family),
                             checks=tuple(checks), **outcome))
     return out
@@ -620,7 +643,7 @@ def _names_only_cells() -> List[Cell]:
                                               ("names-only-literal", NAMES_ONLY_SOCKS5_ROAD, "dual-lit4", ("lit4",))):
         family, udp = road_references(r)
         out.append(Cell(cell_id, NAMES_ONLY_GROUP, "clipx", road=r, workload=workload, prefs=_ours_proxy_prefs(), ref_family=Reference(family.net, workload), ref_udp=Reference(udp.net, workload) if udp is not None else None,
-                        expect_v6=road_expects_v6(r, family), ref_outcome=Reference("clipx", workload, road=r), checks=("exit-asked",), unreachable=unreachable,
+                        expect_v6=road_expects_v6(r, family), ref_outcome=retail_through(workload, r), checks=("exit-asked",), unreachable=unreachable,
                         windows_home=family.net if family.net == WINDOWS_IPV4_ONLY_HOME else None))
     return out
 

@@ -139,10 +139,46 @@ def test_the_reference_of_a_road_is_the_network_that_has_its_exit_and_its_udp(ki
 
 
 def test_socks4_with_an_exit_that_has_only_ipv6_is_read_against_retail_through_the_same_proxy():
+    """Retail goes through the double of the road on the home line (cli46, whose DNS answers the zone), not in clipx whose resolver is the trap: ``retail_through``."""
     r = m.road("socks4", "v6")
     family_ref, udp_ref = m.road_references(r)
-    assert family_ref == m.Reference("clipx", "standard", road=r) and udp_ref is None
-    assert m.Reference("clipx", "standard", road=r).id.startswith("clipx/socks4-v6/")
+    assert family_ref == m.Reference("cli46", "standard", road=m.home_twin(r)) and udp_ref is None
+    assert family_ref.id == "cli46/pxa-socks4-v6/standard"
+
+
+def _references_through(kind):
+    """``(cell id, slot, reference)`` of every retail run of the catalogue that goes through a proxy road of ``kind``."""
+    return [(c.id, slot, r) for c in m.cells_catalogue() for slot, r in (("ref_family", c.ref_family), ("ref_udp", c.ref_udp), ("ref_plain", c.ref_plain), ("ref_outcome", c.ref_outcome))
+            if r is not None and r.road is not None and r.road.kind == kind]
+
+
+def test_every_retail_reference_behind_a_socks4_road_runs_where_the_dns_of_the_lab_answers_and_not_in_the_trap():
+    """Firefox 159 behind SOCKS4 resolves the names itself (``network.proxy.socks_remote_dns`` false by default: StaticPrefList.yaml:16027-16030; nsProtocolProxyService.cpp:2135-2139), so a user behind SOCKS4 has a local
+    DNS that answers the zone. ``clipx`` has the trap as its resolver, which records and refuses every question (retail there got dnsNotFound for every name: run 50518071631, part 1, ``retail-clipx_socks4-v4first_standard``).
+    The reference runs in the home line (``cli46``, the DNS of the lab) through the twin of the road, with the same kind and exit policy; ours stays in ``clipx``."""
+    found = _references_through("socks4")
+    assert sorted({cell_id for cell_id, _slot, _ref in found}) == ["proxy-socks4-v4first", "proxy-socks4-v6", "proxy-socks4-v6first"], "the catalogue has these three retail runs through a SOCKS4 road"
+    trap = lab.client(lab.PROXY_CLIENT).nameservers
+    assert trap == (lab.PROXY_LAN4, lab.PROXY_LAN6), "clipx is the client whose resolver is the trap"
+    for cell_id, slot, ref in found:
+        home = lab.client(ref.net)
+        assert ref.net != lab.PROXY_CLIENT and home.nameservers != trap and home.nameservers[0] == lab.DNS4 and home.resolver is None, "%s %s: retail behind SOCKS4 runs where the DNS of the lab answers (%s)" % (cell_id, slot, ref.id)
+        cell = m.cell_by_id(cell_id)
+        assert cell.net == lab.PROXY_CLIENT and lab.client(cell.net).nameservers == trap, "%s: ours stays in clipx with the trap" % cell_id
+        assert ref.road == m.home_twin(cell.road) and ref.road.where == m.WHERE_CTX, "%s %s: the same double (kind, exit policy, options), hosted where the home reaches it" % (cell_id, slot)
+        assert (ref.road.kind, ref.road.policy, ref.road.udp, ref.road.names_only, ref.road.klass) == (cell.road.kind, cell.road.policy, cell.road.udp, cell.road.names_only, cell.road.klass)
+        assert ref.road in m.all_roads(), "the proxy the reference goes through is served"
+    for r in (m.road("socks5", "v4first", "both"), m.road("http", "v4first"), m.road("https", "v6first")):
+        assert m.retail_through("standard", r) == m.Reference("clipx", "standard", road=r), "the retail behind a proxy that takes the name stays in clipx"
+
+
+def test_the_twin_of_a_socks4_road_is_served_on_both_systems():
+    """Linux serves ``pxa`` from its own namespace, reached from the home line over its extended LAN; Windows serves both ``where`` values from the one process of its one adapter, whose resolver is the lab's DNS."""
+    import test_dualstack_matrix_e2e as e2e
+    for _cell_id, _slot, ref in _references_through("socks4"):
+        assert any(ref.road.where in wheres for _name, _ns, wheres, _host in e2e._proxy_places("linux"))
+        assert any(ref.road.where in wheres for _name, _ns, wheres, _host in e2e._proxy_places("windows"))
+    assert lab.client(lab.DUAL_STACK).families == (4, 6) and lab.router(lab.CONTEXT_PROXY).behind == lab.client(lab.DUAL_STACK).router, "pxa hangs from the router of the home line the reference runs in"
 
 
 @pytest.mark.parametrize("kind, policy, udp, expected", [
@@ -3815,7 +3851,7 @@ def test_the_cells_of_the_plain_proxy_that_stand_for_a_class_are_judged_on_the_o
     assert sorted(c.id for c in on_the_outcome) == PLAIN_CELLS_ON_THE_OUTCOME and len(on_the_outcome) == 15
     for cell in on_the_outcome:
         family, udp = m.road_references(cell.road)
-        assert cell.workload == "standard" and cell.ref_outcome == m.Reference("clipx", "standard", road=cell.road), "retail goes through the proxy the cell is about, with the workload of the cell: %s" % cell.id
+        assert cell.workload == "standard" and cell.ref_outcome == m.retail_through("standard", cell.road), "retail goes through the proxy the cell is about (behind SOCKS4 its twin on the home line), with the workload of the cell: %s" % cell.id
         assert cell.ref_family == family and cell.ref_udp == udp and cell.ref_family.road is None and (cell.ref_udp is None or cell.ref_udp.road is None), "the readings keep the home line of the road: %s" % cell.id
         assert cell.references == tuple(dict.fromkeys(r for r in (family, udp, cell.ref_outcome) if r is not None)), cell.id
         assert cell.checks == ("declaration",) + (("atyp", "doh") if cell.road.kind == "socks5" else ("doh",) if cell.road.kind == "socks4" else ()) and set(cell.checks) <= set(m.OUTCOME_CHECKS) and not cell.refusal, "the checks are the ones the cell had: %s" % cell.id
