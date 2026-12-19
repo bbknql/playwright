@@ -15,7 +15,8 @@ function marked ``unit`` and not ``e2e`` (a unit test of the check, which has no
 * a call of a function of a helper module of ``tests/`` (``_*.py``) that itself replaces one of those two (``_trr_columns.make_hermetic``): the file that calls it replaces the measurement through it.
 
 The guard is red when (a) a flagged file has no row, (b) a row names a file that is no longer flagged (or does not exist), (c) a row has no ``cell`` or no ``why``, (d) the cell is not in the catalogue
-of the matrix, (e) two rows name the same file. A row is by file, never by line: moving code does not break it.
+of the matrix, (e) two rows name the same file. A row is by file, never by line: moving code does not break it. It is red too when the scan read fewer than :data:`MIN_E2E_FILES_READ` e2e files (a guard
+that reads nothing proves nothing); what it reads is counted by the scan itself (:func:`e2e_files`) and printed, so that no file may be flagged and the guard still says what it looked at.
 
 WHAT THE GUARD DOES NOT PROVE. It checks that the cell a row names EXISTS in the catalogue of the matrix. It does not check that the cell measures the same road as the e2e file: that is what ``why``
 says, and a person reads it. A cell that exists but measures another road passes this guard.
@@ -36,6 +37,9 @@ TESTS = Path(__file__).resolve().parent
 GATE = TESTS / "gates" / "declared_exit_e2e.json"
 SELF = Path(__file__).name
 
+#: The fewest e2e files a scan must have read: a scan that read fewer was pointed at a directory that is not ``tests/``, or lost the marker it looks for, and its silence means nothing. It is a floor, not a count:
+#: the count printed is the one the scan made.
+MIN_E2E_FILES_READ = 200
 #: The two things a test must not replace.
 REPLACED = ("_http_get", "measure_exit")
 #: The calls that put a function in the place of another.
@@ -168,6 +172,17 @@ def tainted_helpers(directory: Path = TESTS) -> Set[Tuple[str, str]]:
     return found - PASSES_THROUGH
 
 
+def e2e_files(directory: Path = TESTS) -> List[str]:
+    """The e2e files of ``directory`` the scan reads (every test file with an ``e2e`` marker, ``conftest.py``, this file and the helpers ``_*.py`` aside)."""
+    found: List[str] = []
+    for path in sorted(directory.glob("*.py")):
+        if path.name in (SELF, "conftest.py") or path.name.startswith("_"):
+            continue
+        if _is_e2e_file(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
+            found.append(path.name)
+    return found
+
+
 def flagged(directory: Path = TESTS) -> Dict[str, List[Tuple[int, str]]]:
     """``file -> [(line, what)]`` for each e2e file of ``directory`` that replaces the measurement of the exit."""
     tainted = tainted_helpers(directory)
@@ -224,11 +239,18 @@ def load(path: Path = GATE) -> Dict[str, object]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def scan_problem(read: int, minimum: int = MIN_E2E_FILES_READ) -> Optional[str]:
+    """Why a scan that read ``read`` e2e files proves nothing, or None."""
+    if read < minimum:
+        return "the scan read %d e2e files, fewer than the %d it must read: it looks at nothing, and a guard that reads nothing is red" % (read, minimum)
+    return None
+
+
 def test_every_e2e_that_replaces_the_measurement_of_the_exit_is_declared_with_the_cell_that_measures_the_same_road():
-    found = flagged()
-    assert found, "the scan found no e2e file that replaces the measurement of the exit: it reads nothing, and a guard that reads nothing is red"
-    bad = problems(found, load(), catalogue_ids())
-    assert not bad, "\n".join(bad)
+    read = e2e_files()
+    assert scan_problem(len(read)) is None, scan_problem(len(read))
+    bad = problems(flagged(), load(), catalogue_ids())
+    assert not bad, "the scan read %d e2e files.\n%s" % (len(read), "\n".join(bad))
 
 
 def test_the_gate_file_has_only_the_known_fields():
@@ -335,3 +357,23 @@ def test_two_rows_for_one_file_are_red_even_when_each_is_whole():
     assert any("test_a_e2e.py" in p and "more than one row" in p for p in problems(found, {"entries": [one, two]}, ids))
     # also when the second is the one with no why: the first row being whole is no excuse
     assert any("more than one row" in p for p in problems(found, {"entries": [one, {"file": "test_a_e2e.py", "cell": "proxy-http-v4"}]}, ids))
+
+
+def test_a_scan_that_read_no_e2e_file_is_red_whatever_it_found(tmp_path):
+    """Known bad: a directory with no e2e file (or none with the marker) flags nothing, and flagging nothing is not the verdict of a scan that looked: the guard says how many files it read."""
+    (tmp_path / "test_unit_only.py").write_text("import pytest\npytestmark = pytest.mark.unit\ndef test_a():\n    pass\n", encoding="utf-8")
+    assert flagged(tmp_path) == {} and e2e_files(tmp_path) == []
+    assert scan_problem(len(e2e_files(tmp_path))) is not None and "read 0 e2e files" in scan_problem(len(e2e_files(tmp_path)))
+    assert scan_problem(MIN_E2E_FILES_READ - 1) is not None and scan_problem(MIN_E2E_FILES_READ) is None
+
+
+def test_the_count_of_e2e_files_is_the_one_the_scan_makes(tmp_path):
+    """The scan counts the e2e files itself (the marker as ``pytestmark`` or as a decorator); a unit file, a conftest and a helper are not counted."""
+    marked = "import pytest\npytestmark = pytest.mark.e2e\ndef test_a():\n    pass\n"
+    decorated = "import pytest\n@pytest.mark.e2e\ndef test_a():\n    pass\n"
+    (tmp_path / "test_one_e2e.py").write_text(marked, encoding="utf-8")
+    (tmp_path / "test_two_e2e.py").write_text(decorated, encoding="utf-8")
+    (tmp_path / "test_unit.py").write_text("import pytest\npytestmark = pytest.mark.unit\n", encoding="utf-8")
+    (tmp_path / "conftest.py").write_text(marked, encoding="utf-8")
+    (tmp_path / "_helper.py").write_text(marked, encoding="utf-8")
+    assert e2e_files(tmp_path) == ["test_one_e2e.py", "test_two_e2e.py"]
