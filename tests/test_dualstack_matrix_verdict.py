@@ -2384,17 +2384,17 @@ U = m.UNMEASURED
 @pytest.mark.parametrize("log, retail_log, columns, unmeasured", [
     ([CORE_TWIN_ROW, ABSOLUTE_ROW], [ABSOLUTE_ROW], [], False),
     ([ABSOLUTE_ROW], [CORE_TWIN_ROW, ABSOLUTE_ROW], [], False),
-    ([CORE_TWIN_ROW, REFUSED_ROW], [ABSOLUTE_ROW], ["connect.form ours=connect/connect_port_not_allowed retail=absolute"], False),
-    ([CORE_TWIN_ROW, REFUSED_ROW, ABSOLUTE_ROW], [ABSOLUTE_ROW], ["connect.form ours=absolute+connect/connect_port_not_allowed retail=absolute"], False),
-    ([{**http_connect("name", ECHO_PORT), "outcome": "ok"}, ABSOLUTE_ROW], [ABSOLUTE_ROW], ["connect.form ours=absolute+connect retail=absolute"], False),
-    ([CORE_TWIN_ROW, {**ABSOLUTE_ROW, "outcome": "connect_failed"}], [ABSOLUTE_ROW], ["connect.form ours=absolute/connect_failed retail=absolute"], False),
-    ([CORE_TWIN_ROW, ABSOLUTE_ROW], [REFUSED_ROW], ["connect.form ours=absolute retail=connect/connect_port_not_allowed"], False),
+    ([CORE_TWIN_ROW, REFUSED_ROW], [ABSOLUTE_ROW], ["request.form ours=connect/connect_port_not_allowed retail=absolute"], False),
+    ([CORE_TWIN_ROW, REFUSED_ROW, ABSOLUTE_ROW], [ABSOLUTE_ROW], ["request.form ours=absolute+connect/connect_port_not_allowed retail=absolute"], False),
+    ([{**http_connect("name", ECHO_PORT), "outcome": "ok"}, ABSOLUTE_ROW], [ABSOLUTE_ROW], ["request.form ours=absolute+connect retail=absolute"], False),
+    ([CORE_TWIN_ROW, {**ABSOLUTE_ROW, "outcome": "connect_failed"}], [ABSOLUTE_ROW], ["request.form ours=absolute/connect_failed retail=absolute"], False),
+    ([CORE_TWIN_ROW, ABSOLUTE_ROW], [REFUSED_ROW], ["request.form ours=absolute retail=connect/connect_port_not_allowed"], False),
     ([REFUSED_ROW], [REFUSED_ROW], [], False),
-    ([CORE_TWIN_ROW, {**ABSOLUTE_ROW, "port": SITE_PORT}], [ABSOLUTE_ROW], ["connect.form ours=%s retail=absolute" % U], True),
-    ([CORE_TWIN_ROW, ABSOLUTE_ROW], [CORE_TWIN_ROW], ["connect.form ours=absolute retail=%s" % U], True),
-    ([], [ABSOLUTE_ROW], ["connect.form ours=%s retail=absolute" % U], True),
-    ([ABSOLUTE_ROW], [], ["connect.form ours=absolute retail=%s" % U], True),
-    ([], [], ["connect.form ours=%s retail=%s" % (U, U)], True),
+    ([CORE_TWIN_ROW, {**ABSOLUTE_ROW, "port": SITE_PORT}], [ABSOLUTE_ROW], ["request.form ours=%s retail=absolute" % U], True),
+    ([CORE_TWIN_ROW, ABSOLUTE_ROW], [CORE_TWIN_ROW], ["request.form ours=absolute retail=%s" % U], True),
+    ([], [ABSOLUTE_ROW], ["request.form ours=%s retail=absolute" % U], True),
+    ([ABSOLUTE_ROW], [], ["request.form ours=absolute retail=%s" % U], True),
+    ([], [], ["request.form ours=%s retail=%s" % (U, U)], True),
 ])
 def test_the_http_page_reaches_the_proxy_in_the_form_retail_sends_it_through_the_same_road_and_a_form_that_differs_or_is_not_measured_is_red(log, retail_log, columns, unmeasured):
     """Retail sends an http:// request to an HTTP proxy in absolute form, which needs no tunnel; the form is read in the proxy's record of ours and of retail through the same road, and compared. The twin CONNECT to port 80 of the
@@ -2406,7 +2406,7 @@ def test_the_http_page_reaches_the_proxy_in_the_form_retail_sends_it_through_the
 
 def test_a_retail_run_that_was_not_made_is_not_measured_and_never_an_agreement_for_the_form_of_the_http_request():
     found = m.check_absolute_form(plain_run([ABSOLUTE_ROW]), None, fake_ports())
-    assert [(d.signature, d.unmeasured) for d in found] == [("connect.form ours=absolute retail=%s" % U, True)]
+    assert [(d.signature, d.unmeasured) for d in found] == [("request.form ours=absolute retail=%s" % U, True)]
 
 
 def the_refusal_the_lab_proxy_writes() -> Tuple[Dict[str, str], bytes]:
@@ -2468,10 +2468,10 @@ def test_the_cell_of_the_http_page_through_a_proxy_that_refuses_the_tunnel_reads
     assert m.judge([found], m.read_known()["differences"], {}, [REFUSED_CELL], engine=77, system="linux").red == []
     tunnelled = m.judge_cell(cell, plain_run([CORE_TWIN_ROW, REFUSED_ROW], "error:NS_ERROR_NET_EMPTY_RESPONSE"), retail, fake_ports(), lambda a: None)
     signatures = {d.signature for d in tunnelled.differences}
-    assert "connect.form ours=connect/connect_port_not_allowed retail=absolute" in signatures and any(x.startswith("load.dual ") for x in signatures), signatures
+    assert "request.form ours=connect/connect_port_not_allowed retail=absolute" in signatures and any(x.startswith("load.dual ") for x in signatures), signatures
     no_retail_log = {**retail, cell.ref_outcome.id: plain_run([])}
     silent = m.judge_cell(cell, plain_run(), no_retail_log, fake_ports(), lambda a: None).differences
-    assert [(d.signature, d.unmeasured) for d in silent] == [("connect.form ours=absolute retail=%s" % U, True)]
+    assert [(d.signature, d.unmeasured) for d in silent] == [("request.form ours=absolute retail=%s" % U, True)]
     beside = m.cell_by_id(ALLOWED_CELL)
     both = {beside.ref_family.id: m.RunData(record([visit("dual", 6, "h2")]))}
     served = m.RunData(record([visit("dual", 6, "h2")]), proxy_log=[http_connect("lit6", SITE_PORT)])
@@ -4264,7 +4264,7 @@ def test_the_columns_of_the_time_of_a_page_are_the_two_that_the_cell_of_the_http
     assert all(m.is_time_column(column) for column in ("connect.h3hint", "connect.ctx:second-context/h3hint"))
 
 
-@pytest.mark.parametrize("column", ["connect.name", "connect.target", "connect.form", "connect.allowed"])
+@pytest.mark.parametrize("column", ["connect.name", "connect.target", "request.form", "connect.allowed"])
 def test_a_column_of_the_connect_of_the_proxy_that_begins_with_connect_is_not_the_time_of_a_page(column):
     """Only the columns of ``check_connect_start`` are the time of a page: the other checks of the CONNECT of the proxy begin with the same word and are differences that can be declared."""
     assert not m.is_time_column(column)

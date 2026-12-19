@@ -554,7 +554,7 @@ def test_the_diagnosis_of_the_h2_authority_and_the_absolute_form_of_the_plain_pa
         assert [d.signature for d in expected.differences] == signatures
         assert canon(m.judge_diagnosis(diagnosis, born_in(ours, places, services_born, proxy_born), verdict.fake_ports())) == canon(expected)
     retail = verdict.plain_run((verdict.ABSOLUTE_ROW,))
-    for log, columns in (((verdict.CORE_TWIN_ROW, verdict.ABSOLUTE_ROW), []), ((verdict.CORE_TWIN_ROW, verdict.REFUSED_ROW), ["connect.form ours=connect/connect_port_not_allowed retail=absolute"])):
+    for log, columns in (((verdict.CORE_TWIN_ROW, verdict.ABSOLUTE_ROW), []), ((verdict.CORE_TWIN_ROW, verdict.REFUSED_ROW), ["request.form ours=connect/connect_port_not_allowed retail=absolute"])):
         plain = verdict.plain_run(log)
         assert [d.signature for d in m.check_absolute_form(plain, retail, verdict.fake_ports())] == columns
         assert canon(m.check_absolute_form(born_in(plain, places, services_born, proxy_born), born_in(retail, places, services_born, proxy_born), verdict.fake_ports())) == canon(m.check_absolute_form(plain, retail, verdict.fake_ports()))

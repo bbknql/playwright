@@ -1935,7 +1935,7 @@ def time_columns() -> frozenset:
 
 def is_time_column(column: str) -> bool:
     """Whether ``column`` is a column of the time of a page, one of ``time_columns`` (``connect.<dest>``, ``connect.ctx:<name>/<dest>`` of a cell with ``CONNECT_START_CHECK``). Not the other columns that begin with ``connect.``
-    (``connect.name``, ``connect.target``, ``connect.form``, ``connect.allowed``): those are the CONNECT of the proxy, and a difference there can be declared."""
+    (``connect.name``, ``connect.target``, ``connect.allowed``): those are the CONNECT of the proxy, and a difference there can be declared (``request.form``, the form of the request of the page, begins with another word)."""
     return column in time_columns()
 
 
@@ -2514,7 +2514,7 @@ def check_connect_target(proxy_log: Sequence[Dict[str, Any]], site_port: int) ->
     return Difference(CONNECT_COLUMN, "%s ours=%s expected=%s" % (CONNECT_COLUMN, reading, TARGET_LITERAL))
 
 
-CONNECT_FORM_COLUMN, CONNECT_ALLOWED_COLUMN = "connect.form", "connect.allowed"
+REQUEST_FORM_COLUMN, CONNECT_ALLOWED_COLUMN = "request.form", "connect.allowed"
 #: What the page of an http:// address that went through a CONNECT the proxy refused with 403 shows: the error page ``proxyConnectFailure`` (``NS_ERROR_PROXY_FORBIDDEN``, netwerk/protocol/http/nsHttp.cpp:866-872 maps the
 #: status 403 to it; 405 is ``NS_ERROR_PROXY_METHOD_NOT_ALLOWED``, 404, 400 and 500 are ``NS_ERROR_UNKNOWN_HOST``), or the name of the error when the navigation has no page.
 PROXY_FORBIDDEN_OUTCOMES = ("error:proxyConnectFailure", "error:NS_ERROR_PROXY_FORBIDDEN")
@@ -2544,10 +2544,10 @@ def check_absolute_form(ours: RunData, retail: Optional[RunData], ports: Ports) 
     port 80 that the core sends at its measurement of the exit is the core's and goes to port 80, not to ``ports.echo``, so it is not read here."""
     mine = request_form_reading(ours.proxy_log, ports.echo)
     theirs = request_form_reading(retail.proxy_log if retail is not None else [], ports.echo)
-    signature = "%s ours=%s retail=%s" % (CONNECT_FORM_COLUMN, mine, theirs)
+    signature = "%s ours=%s retail=%s" % (REQUEST_FORM_COLUMN, mine, theirs)
     if UNMEASURED in (mine, theirs):
-        return [Difference(CONNECT_FORM_COLUMN, signature, unmeasured=True)]
-    return [] if mine == theirs else [Difference(CONNECT_FORM_COLUMN, signature)]
+        return [Difference(REQUEST_FORM_COLUMN, signature, unmeasured=True)]
+    return [] if mine == theirs else [Difference(REQUEST_FORM_COLUMN, signature)]
 
 
 def check_connect_allowed(proxy_log: Sequence[Dict[str, Any]], site_port: int) -> Optional[Difference]:
