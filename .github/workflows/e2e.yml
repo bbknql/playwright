@@ -788,8 +788,8 @@ jobs:
     runs-on: ubuntu-24.04
     # the network oracle's own guard (2197 s, two engine runs: the measured runs 45121964904 and 45153612447 plus 25%) and the job's own steps, with room for a slow runner. After the oracle, the fetch of
     # the retail build (about 3 minutes) and the test of the channel's HTTPS question (about 5 expected, 15 at the most, its own guard): the measured oracle takes 20-22 minutes, so the job takes
-    # about 8 + 22 + 3 + 5 + 6 + 8 = 52 minutes (the first 6 are the test of the CONNECTs to a proxy that asks for credentials, after the channel's, and the 8 are the test of the DoH questions of a visit, after that one); the limits of the steps add up to 55 (10 + 20 + 15 + 10) and the job's to 60. The guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
-    timeout-minutes: 60
+    # about 8 + 22 + 3 + 5 + 6 + 15 = 59 minutes (the 6 are the test of the CONNECTs to a proxy that asks for credentials, after the channel's, and the 15 are the test of the DoH questions of a visit, after that one: four cases, a retail reference for each shape of names, then ours and retail behind a proxy for each case; an estimate, to be set from the first run); the limits of the steps add up to 63 (10 + 20 + 15 + 18) and the job's to 65. The guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: { fetch-depth: 1 }
@@ -903,10 +903,10 @@ jobs:
           PY
       # The source of the entry of the DoH questions of a visit behind a proxy (the row wrapper.e2e.doh, one file, four cases: an HTTP proxy and a SOCKS5 proxy, each with names that have only an A record and with names that have an A and an AAAA record): in a visit of four new sites each with a fetch of a new third-party name, for every host and
       # every type (HTTPS, A, AAAA) ours asks the DoH of the lab no more questions than retail Firefox 159 connected directly asks for the same shape of names (the count of the retail run of the same test, one run for each shape), counted from the FakeDoh once the browser ended and the FakeDoh has no connection in service, and where retail
-      # with its default prefs behind the same proxy loads, ours loads. The retail build is the one fetched above. About 8 minutes expected (a trust model, one retail run for the module, then ours and retail behind each proxy), 10 at the most (the limit of the step).
+      # with its default prefs behind the same proxy loads, ours loads. The retail build is the one fetched above. About 15 minutes expected (a trust model, a retail reference for each shape of names, then ours and retail behind a proxy for each of the four cases; an estimate, to be set from the first run), 18 at the most (the limit of the step).
       - name: Run the DoH questions of a visit, retail connected directly and ours behind a proxy
         if: success() || failure()
-        timeout-minutes: 10
+        timeout-minutes: 18
         env:
           PYTHONUNBUFFERED: "1"
         run: |
@@ -946,8 +946,8 @@ jobs:
     runs-on: windows-latest
     # the network oracle's own guard (2197 s, two engine runs: the measured runs 45121964904 and 45153612447 plus 25%) and the job's own steps, with room for a slow runner. After the oracle, the fetch of
     # the retail build (about 3 minutes) and the test of the channel's HTTPS question (about 5 expected, 15 at the most, its own guard): the measured oracle takes 20-22 minutes, so the job takes
-    # about 8 + 22 + 3 + 5 + 6 + 8 = 52 minutes (the first 6 are the test of the CONNECTs to a proxy that asks for credentials, after the channel's, and the 8 are the test of the DoH questions of a visit, after that one); the limits of the steps add up to 55 (10 + 20 + 15 + 10) and the job's to 60. The guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
-    timeout-minutes: 60
+    # about 8 + 22 + 3 + 5 + 6 + 15 = 59 minutes (the 6 are the test of the CONNECTs to a proxy that asks for credentials, after the channel's, and the 15 are the test of the DoH questions of a visit, after that one: four cases, a retail reference for each shape of names, then ours and retail behind a proxy for each case; an estimate, to be set from the first run); the limits of the steps add up to 63 (10 + 20 + 15 + 18) and the job's to 65. The guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
+    timeout-minutes: 65
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
       TEMP: 'D:\a\_temp'
@@ -1073,10 +1073,10 @@ jobs:
           PY
       # The source of the entry of the DoH questions of a visit behind a proxy (the row wrapper.e2e.doh, one file, four cases: an HTTP proxy and a SOCKS5 proxy, each with names that have only an A record and with names that have an A and an AAAA record): in a visit of four new sites each with a fetch of a new third-party name, for every host and
       # every type (HTTPS, A, AAAA) ours asks the DoH of the lab no more questions than retail Firefox 159 connected directly asks for the same shape of names (the count of the retail run of the same test, one run for each shape), counted from the FakeDoh once the browser ended and the FakeDoh has no connection in service, and where retail
-      # with its default prefs behind the same proxy loads, ours loads. The retail build is the one fetched above. About 8 minutes expected (a trust model, one retail run for the module, then ours and retail behind each proxy), 10 at the most (the limit of the step).
+      # with its default prefs behind the same proxy loads, ours loads. The retail build is the one fetched above. About 15 minutes expected (a trust model, a retail reference for each shape of names, then ours and retail behind a proxy for each of the four cases; an estimate, to be set from the first run), 18 at the most (the limit of the step).
       - name: Run the DoH questions of a visit, retail connected directly and ours behind a proxy
         if: success() || failure()
-        timeout-minutes: 10
+        timeout-minutes: 18
         env:
           PYTHONUNBUFFERED: "1"
         run: |
