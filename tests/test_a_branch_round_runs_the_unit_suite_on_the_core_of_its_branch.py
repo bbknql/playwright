@@ -77,7 +77,7 @@ def test_the_branch_round_asks_for_the_core_of_its_branch_and_main_does_not():
 
 
 def test_the_other_callers_and_the_release_keep_the_index_as_the_only_source():
-    for name in ("e2e.yml", "fakeweb.yml", "firefox-launch-matrix.yml"):
+    for name in ("fakeweb.yml", "firefox-launch-matrix.yml"):
         call = _job(_text(name), "core-on-index")
         assert "uses: ./.github/workflows/core-on-index.yml" in call and "with:" not in call, (
             "%s calls core-on-index.yml with arguments: it must not pass `from-branch` (its jobs install no wheel, so they stay red on a pin the index lacks)" % name)
@@ -138,6 +138,30 @@ def test_every_other_job_that_installs_the_package_gets_the_same_wheel_first():
     jobs = re.findall(r"^  ([A-Za-z0-9_-]+):[ ]*\n", text, re.M)
     others = [n for n in jobs if n not in JOBS_THAT_INSTALL and "core-on-index" in _job(text, n).split("    steps:")[0] and "pip install" in _job(text, n)]
     assert others == [], "jobs of tests.yml that wait for core-on-index, install with pip and get no wheel of the core branch: %s" % others
+
+
+def test_every_job_of_e2e_that_installs_the_package_gets_the_wheel_of_the_core_branch_first():
+    text = _text("e2e.yml")
+    call = _job(text, "core-on-index")
+    m = re.search(r"^      from-branch: (.*)$", call, re.M)
+    assert m and "github.event_name == 'pull_request'" in m.group(1) and "github.ref != 'refs/heads/main'" in m.group(1), (
+        "e2e.yml must pass `from-branch` as tests.yml does, or every e2e job is skipped on a branch whose pin is not on the index: %r" % (m and m.group(1)))
+    assert re.search(r"^      caller: e2e$", call, re.M), "e2e.yml names itself as the caller: its wheel has its own artifact name (tests.yml and e2e.yml run in the same round)"
+    assert re.search(r"^      caller: tests$", _job(_text("tests.yml"), "core-on-index"), re.M), "tests.yml names itself as the caller"
+    jobs = re.findall(r"^  ([A-Za-z0-9_-]+):[ ]*\n", text, re.M)
+    installing = [n for n in jobs if re.search(r'pip install "\.\[dev\]"', _job(text, n))]
+    assert len(installing) >= 13, "e2e.yml installs the package in 13 jobs: %s" % installing
+    for name in installing:
+        job = _job(text, name)
+        steps = _steps(job)
+        wheel = [i for i, s in enumerate(steps) if ("uses: " + USE_ACTION) in s]
+        assert len(wheel) == 1, "job %s has %d step(s) that install the wheel of the core branch, one is expected" % (name, len(wheel))
+        assert "artifact: ${{ needs.core-on-index.outputs.artifact }}" in steps[wheel[0]], name
+        assert re.search(r"^    needs:.*\bcore-on-index\b", job, re.M), "job %s reads the artifact of core-on-index without waiting for it" % name
+        installs = [i for i, s in enumerate(steps) if 'pip install ".[dev]"' in s]
+        assert wheel[0] < installs[0], "job %s installs the package (step %d) before the wheel of the core branch (step %d): the pin would be asked of the index" % (name, installs[0], wheel[0])
+        setups = [i for i, s in enumerate(steps) if "uses: actions/setup-python@" in s]
+        assert setups and setups[0] < wheel[0], "job %s installs the wheel before Python is set up" % name
 
 
 def test_the_installing_action_reads_the_artifact_of_the_round_and_does_nothing_without_one():
@@ -215,6 +239,13 @@ def test_a_branch_round_takes_the_core_of_its_branch_when_the_pin_is_not_on_the_
     assert values.get("available") == "true" and values.get("source") == "branch" and values.get("artifact") == "core-wheel-3" and values.get("pin") == "75.90.0", (
         "the artifact name carries the run attempt (a re-run of the jobs must not meet the name of the first attempt, upload-artifact v4 answers 409): %s" % values)
     assert "75.90.0" in summary and "from-branch" in summary, "the run summary says where the core comes from: %r" % summary
+
+
+def test_the_artifact_of_the_wheel_names_the_workflow_that_asks_for_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("CALLER", "e2e")
+    done, values, _ = _run_probe(tmp_path, ["74.87.0", "74.88.0"], from_branch=True, attempt="2")
+    assert done.returncode == 0 and values.get("artifact") == "core-wheel-e2e-2", (
+        "tests.yml and e2e.yml call core-on-index.yml in the same run: with one name the second upload answers 409: %s" % values)
 
 
 def test_a_pin_the_index_has_is_the_index_on_a_branch_round_too(tmp_path):

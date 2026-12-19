@@ -187,6 +187,7 @@ jobs:
     uses: ./.github/workflows/core-on-index.yml
     with:
       from-branch: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
+      caller: tests
 
   # Every commit and tag this change makes public must carry a GitHub noreply
   # email (author, committer, tagger). The judge lives in oss-invisible/core and

@@ -84,6 +84,12 @@ on:
           core built from the core's branch (see the header). Never for main.
         type: boolean
         default: false
+      caller:
+        description: >-
+          Who asks, when more than one workflow of the same run calls this one (tests.yml and e2e.yml both do, from branch.yml): it is in the name of the
+          artifact of the wheel, because upload-artifact v4 answers 409 for a name the run already holds.
+        type: string
+        default: ''
     outputs:
       available:
         description: >-
@@ -132,6 +138,7 @@ jobs:
         shell: bash
         env:
           FROM_BRANCH: ${{ inputs.from-branch }}
+          CALLER: ${{ inputs.caller }}
         run: |
           python - <<'PY'
           import json, os, re, sys, time, tomllib, urllib.error, urllib.request
@@ -191,7 +198,8 @@ jobs:
                   f"{DIST}=={pin} is not on the index ({why}): this branch round builds the core from the core's branch "
                   f"(job `from-branch`).\n")
             # The attempt is in the name: upload-artifact v4 answers 409 for a name the run already holds, which a re-run of the jobs would hit.
-            write("GITHUB_OUTPUT", f"available=true\nsource=branch\nartifact=core-wheel-{os.environ.get('GITHUB_RUN_ATTEMPT', '1')}")
+            caller = os.environ.get("CALLER", "")
+            write("GITHUB_OUTPUT", f"available=true\nsource=branch\nartifact=core-wheel-{caller + '-' if caller else ''}{os.environ.get('GITHUB_RUN_ATTEMPT', '1')}")
             sys.exit(0)
 
           from_branch = os.environ.get("FROM_BRANCH") == "true"
