@@ -42,6 +42,12 @@ class _Connection(EventListeners):
         return {"browserContextId": "CTX"}
 
 
+def _the_road_of(proxy, exit):
+    """The road the core builds for ``exit`` behind ``proxy`` (``Exit.to_road`` of the core): its shape is the core's, and its tests prove it."""
+    from invisible_core._proxy import parse_proxy, road_of
+    return exit.to_road(road_of(parse_proxy(proxy)))
+
+
 class _Measurements:
     """The fake of `_geo.measure_exit`: the exit the core would measure through the proxy, counted per endpoint."""
 
@@ -98,14 +104,16 @@ def test_two_served_browsers_do_not_share_a_cache(measured):
 
 
 def test_a_context_proxy_command_carries_the_verdict_the_cache_holds(monkeypatch):
-    """The cache holds the whole exit (core 74): the command carries the road of that exit (its UDP road and its IPv6), and nothing is measured."""
+    """The cache holds the whole exit (core 74): the command carries the road of that exit, and nothing is measured. The expected road is the one the
+    core builds (``Exit.to_road`` of ``invisible_core._exit``), so it holds for every shape the road has."""
     def nothing_is_measured(proxy=None, stun_servers=(), **kw):
         raise AssertionError("the cache held the exit: nothing is measured")
     monkeypatch.setattr(_geo, "measure_exit", nothing_is_measured)
     browser = _served_browser()
-    browser.exit_cache.remember(PROXY, an_exit(verdict="no", v6="3fff:0:1:2::abcd"))
+    exit = an_exit(verdict="no", v6="3fff:0:1:2::abcd")
+    browser.exit_cache.remember(PROXY, exit)
     command, = _context_proxy_commands(browser, PROXY)
-    assert command["road"]["exit"]["udp"] == "none" and command["road"]["exit"]["v6"] is True and command["browserContextId"] == "CTX"
+    assert command["road"] == _the_road_of(PROXY, exit) and command["road"]["exit"]["udp"] == "none" and command["browserContextId"] == "CTX"
     assert "udp" not in command and "v6" not in command
 
 
@@ -320,7 +328,8 @@ def test_a_proxied_context_whose_wait_fails_is_answered_with_the_error_and_leave
 
 def test_the_exit_of_the_launch_reaches_the_cache_of_the_served_browser_whole_and_its_verdict_is_declared(monkeypatch):
     """The exit the launcher measured travels in the prefs as ONE fact (`EXIT_PREF`): the proxy of the launch is declared with the verdict that exit
-    derives, and a context given the SAME proxy shows that same exit with no measurement (the cache of the served browser has it)."""
+    derives, and a context given the SAME proxy shows that same exit with no measurement (the cache of the served browser has it). The expected road is the
+    one the core builds (``Exit.to_road`` of ``invisible_core._exit``), so it holds for every shape the road has."""
     import json
 
     from invisible_playwright._juggler import server as module
@@ -344,9 +353,9 @@ def test_the_exit_of_the_launch_reaches_the_cache_of_the_served_browser_whole_an
         browser = server.object(channel["browser"]["guid"])
         method, first = seen["proxy_command"]
         assert method == "Browser.setBrowserProxy"
-        assert first["road"]["exit"]["udp"] == "none" and first["road"]["exit"]["v6"] is True, \
+        assert first["road"] == _the_road_of(PROXY, exit) and first["road"]["exit"]["udp"] == "none", \
             "the proxy of the launch is not declared with the road of the exit that travelled"
         command, = _context_proxy_commands(browser, PROXY)
-        assert command["road"]["exit"]["udp"] == "none" and command["road"]["exit"]["v6"] is True
+        assert command["road"] == _the_road_of(PROXY, exit) and command["road"]["exit"]["udp"] == "none"
     finally:
         server.shutdown()
