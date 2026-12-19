@@ -131,7 +131,7 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "What the cell judges is what the product does when some of its questions through the proxy come after the core's timeout and the others do not, against retail through the same double."),
     ClassEntry("accepts-connect-by-address-and-name", covered_by=_plain_cells("v4first") + _plain_cells("v6first"),
                note="the plain proxy tunnels to an IPv4 address and to a name (tests/_dualstack_proxies.py, Proxy._dial); the cells are those of the roads that have both families, on 443; the port 80 of the class is accepts-connect-to-port-80"),
-    ClassEntry("accepts-connect-to-port-80", pending=True, note="no cell judges it against retail through the same double: the plain proxy serves a CONNECT to any port (_connect_port_refused), but the workloads of the matrix visit 443 and none does a CONNECT to port 80; outside the matrix the core has a test double with a port 80 switch (tests/_tunnel_lab.py of its branch)"),
+    ClassEntry("accepts-connect-to-port-80", module="_proxy_class_port_80"),
     ClassEntry("accepts-udp-associate-returns-no-datagram", module="_proxy_class_udp_associate"),
     ClassEntry("dual-stack-name-family-varies", reason=_NOT_FIXED),
     ClassEntry("dual-stack-name-resolves-to-ipv4", covered_by=_plain_cells("v4first"), note="the policy v4first of the plain proxy: a name with A and AAAA arrives in IPv4 (tests/_dualstack_proxies.py, order)"),
@@ -179,7 +179,7 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
     ClassEntry("socks-reply-unanswered-within-three-seconds", module="_proxy_class_unanswered",
                sometimes="On the real entries a share of the attempts got no answer, in every form and with no run in which every attempt was lost (143 of 634 attempts on one entry), so the same destination was answered on another attempt. "
                          "The double holds the first CONNECT to each destination and the greeting of the second connection, and serves every other attempt: no attempt is unanswered twice, and nothing is random."),
-    ClassEntry("udp-carries-every-port", module="_proxy_class_udp_every_port", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
+    ClassEntry("udp-carries-every-port", module="_proxy_class_udp_every_port"),
     ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
     ClassEntry("udp-returns-unexpected-datagram", reason=_NOT_COMPLETE),
 )}

@@ -681,6 +681,8 @@ CELL_MODULES: Tuple[str, ...] = (
     "_proxy_class_http525",
     "_proxy_class_reply4_late",
     "_proxy_class_unanswered",
+    "_proxy_class_port_80",
+    "_proxy_class_udp_every_port",
 )
 
 #: The verifications ``judge_outcome`` runs, in this order, on every cell that has ``Cell.ref_outcome``: rows ``(module, function)``, each resolved by ``importlib`` when the cell is judged (a row that does not resolve is
