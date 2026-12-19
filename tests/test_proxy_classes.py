@@ -1201,7 +1201,7 @@ def test_a_wait_ended_by_its_guard_is_a_blocked_of_its_own_and_never_a_leg_that_
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the wait after the refusal
 
-def _write_record(path: Path, **fields: Any) -> None:
+def _write_record(path: Path, /, **fields: Any) -> None:
     import json
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(fields) + "\n")
@@ -1224,16 +1224,40 @@ class _Looks(cells.Tab):
         return self.load_problem
 
 
+def _watch_for_the_mark_is_over() -> None:
+    """Until the thread that watches the logs for the mark has answered: what a test writes to the logs after this is after the window."""
+    for thread in threading.enumerate():
+        if thread.name == "mark-watch":
+            thread.join(DEAD_MAN)
+
+
+class _Loads(_Looks):
+    """A tab whose load of the page of the mark does ``at_load``: what the lab's logs get while the browser loads it."""
+
+    def __init__(self, events: List[str], at_look: Dict[int, Callable[[], None]], at_load: Callable[[], None], load_problem: Optional[str] = None) -> None:
+        super().__init__(events, at_look, load_problem)
+        self.at_load = at_load
+
+    def goto(self, url: str) -> Optional[str]:
+        problem = super().goto(url)
+        self.at_load()
+        return problem
+
+
 def _wait_case(tmp_path: Path, side: str) -> Dict[str, Any]:
     """The wait of the case as the matrix builds it for the refused service, parsed as the executor reads it."""
     cell = _cell_of_the_refused_service()
-    proxy_log, resolver_log = tmp_path / "proxies.jsonl", tmp_path / "resolver.jsonl"
+    proxy_log, resolver_log, site_log = tmp_path / "proxies.jsonl", tmp_path / "resolver.jsonl", tmp_path / "sites.jsonl"
     resolver = m.MachineResolver(str(resolver_log), WINDOWS_CLIENT)
     if side == "retail":
-        case = m.build_reference_case(cell.ref_outcome, PORTS, "ca.pem", proxy_logs=[str(proxy_log)], resolver=resolver)
+        case = m.build_reference_case(cell.ref_outcome, PORTS, "ca.pem", site_log=str(site_log), proxy_logs=[str(proxy_log)], resolver=resolver)
     else:
-        case = m.build_case(cell, PORTS, "ca.pem", "g.mmdb", proxy_logs=[str(proxy_log)], resolver=resolver)
+        case = m.build_case(cell, PORTS, "ca.pem", "g.mmdb", site_log=str(site_log), proxy_logs=[str(proxy_log)], resolver=resolver)
     return cells.parse_case(case, side)["wait_for_refusal"]
+
+
+def _before(wait: Dict[str, Any]) -> Tuple[int, int, int]:
+    return tuple(cells.records_waited_for(wait[key]) for key in ("refused", "mark", "questions"))      # type: ignore[return-value]
 
 
 def _refused_record(log: Path, cell: Any, **fields: Any) -> None:
@@ -1241,36 +1265,77 @@ def _refused_record(log: Path, cell: Any, **fields: Any) -> None:
     _write_record(log, proxy=cell.road.name, command="CONNECT", target_kind=px.KIND_NAME, target=nimbus.settings_host(), outcome=px.SCRIPTED_REPLY, **fields)
 
 
+def _mark_arrives(wait: Dict[str, Any], **other: Any) -> None:
+    """The lab's server records a request: the one of the mark, or (with ``other``) the one of another visit."""
+    _write_record(Path(wait["mark"]["logs"][0]), **dict(wait["mark"]["match"], host="dual.test", **other))
+
+
 PORTS = m.Ports(40001, 443, 40002, 40003, {r.name: (lab.PROXY_LAN4, 41000 + n) for n, r in enumerate(m.all_roads())}, 40004, 40005)
 
 
-def test_the_wait_of_retail_is_bound_to_the_question_for_the_refused_name_in_the_log_of_the_resolver_of_the_machine(tmp_path):
-    """The run used to close when the double had recorded the refusal, before the browser could ask: ``closed`` came with the refusal and the question was not read."""
+def test_the_two_sides_are_given_the_same_window_and_it_ends_on_a_request_the_lab_builds(tmp_path):
+    """RED before: retail was given ``asked`` (the question to the resolver) and ours ``load`` (the end of a load), two events that close the run at two moments the lab does not build."""
+    retail, ours = _wait_case(tmp_path, "retail"), _wait_case(tmp_path, "ours")
+    assert retail == ours and sorted(ours) == ["mark", "questions", "refused"]
+    mark = ours["mark"]
+    assert mark["load"].startswith("https://") and "dual.test" in mark["load"] and mark["load"].endswith("?v=%d" % m.REFUSAL_MARK_VISIT)
+    assert m.REFUSAL_MARK_VISIT not in (cells.WEBRTC_VISIT, m.FENCE_VISIT, m.REAL_VISIT) and m.REFUSAL_MARK_VISIT > 90, "a number that no visit of a workload and no other read of the cells uses"
+    assert mark["logs"] == [str(tmp_path / "sites.jsonl")] and mark["match"]["query"] == "?v=%d" % m.REFUSAL_MARK_VISIT and mark["match"]["event"] == "request" and mark["match"]["path"] == services.FAMILY_PATH
+    assert ours["questions"] == {"logs": [str(tmp_path / "resolver.jsonl")], "match": {"client": WINDOWS_CLIENT}}
+
+
+@pytest.mark.parametrize("side", ["retail", "ours"])
+def test_the_window_of_each_side_ends_when_the_lab_sees_the_request_of_the_mark_and_counts_the_questions_asked_until_then(side, tmp_path):
+    """RED before: the retail side ended on the question to the resolver and ours on the end of its load, and neither counted what had been asked when the window ended."""
     import _nimbus_record as nimbus
-    cell, wait = _cell_of_the_refused_service(), _wait_case(tmp_path, "retail")
-    proxy_log, resolver_log = Path(wait["refused"]["logs"][0]), Path(wait["asked"]["logs"][0])
-    assert wait["asked"]["match"] == {"name": nimbus.settings_host(), "client": WINDOWS_CLIENT} and wait["load"] is None
-    _write_record(resolver_log, name=nimbus.settings_host(), client=WINDOWS_CLIENT)      # a question of a run before this one: it does not count
-    before = (cells.records_waited_for(wait["refused"]), cells.records_waited_for(wait["asked"]))
+    cell, wait = _cell_of_the_refused_service(), _wait_case(tmp_path, side)
+    proxy_log, resolver_log = Path(wait["refused"]["logs"][0]), Path(wait["questions"]["logs"][0])
+    _mark_arrives(wait)      # the mark of a run before this one: it does not count
+    _write_record(resolver_log, name="before.test", client=WINDOWS_CLIENT)      # a question of a run before: it does not count
+    before = _before(wait)
+
+    def while_it_loads() -> None:
+        _write_record(resolver_log, name="early.test", client=WINDOWS_CLIENT)      # before the mark: in the window
+        _write_record(resolver_log, name="other.test", client="cli46")      # another client: not the browser's
+        _mark_arrives(wait, query="?v=1")      # the request of a visit: not the mark
+        _mark_arrives(wait)
+        _watch_for_the_mark_is_over()
+        _write_record(resolver_log, name=nimbus.settings_host(), client=WINDOWS_CLIENT)      # after the mark: out of the window
+
     events: List[str] = []
-    tab = _Looks(events, {1: lambda: _refused_record(proxy_log, cell), 2: lambda: _write_record(resolver_log, name="other.test", client=WINDOWS_CLIENT),
-                          3: lambda: _write_record(resolver_log, name=nimbus.settings_host(), client="cli46"), 4: lambda: _write_record(resolver_log, name=nimbus.settings_host().upper() + ".", client=WINDOWS_CLIENT)})
-    assert cells.wait_for_refusal(tab, wait, before) == {"ended_by": cells.ENDED_BY_QUESTION, "why": None} and tab.looks == 4, "the refusal, a question for another name, one of another client and then the question of the browser"
-    assert not [e for e in events if e.startswith("goto")]
+    tab = _Loads(events, {1: lambda: _refused_record(proxy_log, cell)}, while_it_loads)
+    assert cells.wait_for_refusal(tab, wait, before) == {"ended_by": cells.ENDED_BY_MARK, "why": None, "questions": 1}
+    assert events == ["look", "goto " + wait["mark"]["load"]], "the refusal was answered, and then the page of the mark was loaded"
 
 
-def test_the_wait_of_ours_is_bound_to_the_end_of_the_load_of_a_page_that_began_after_the_refusal(tmp_path):
+@pytest.mark.parametrize("problem", [None, "net::ERR_CONNECTION_REFUSED", "Timeout 60000ms exceeded."])
+def test_the_end_of_the_load_of_the_browser_is_not_the_event_the_window_ends_on_and_its_error_is_not_either(problem, tmp_path):
+    """RED before: ours ended on the end of the load (``ENDED_BY_LOAD``) and a navigation that timed out was ``blocked``: what the browser says of its load decided the window."""
     cell, wait = _cell_of_the_refused_service(), _wait_case(tmp_path, "ours")
-    proxy_log = Path(wait["refused"]["logs"][0])
-    assert wait["asked"] is None and wait["load"].startswith("https://") and "dual.test" in wait["load"]
-    events: List[str] = []
-    tab = _Looks(events, {2: lambda: _refused_record(proxy_log, cell)})
-    assert cells.wait_for_refusal(tab, wait, (0, 0)) == {"ended_by": cells.ENDED_BY_LOAD, "why": None}
-    assert events == ["look", "look", "goto " + wait["load"]], "the page is loaded only once the refusal is answered, and the wait ends with its load"
+    _refused_record(Path(wait["refused"]["logs"][0]), cell)
+    tab = _Loads([], {}, lambda: _mark_arrives(wait), load_problem=problem)
+    assert cells.wait_for_refusal(tab, wait, (0, 0, 0)) == {"ended_by": cells.ENDED_BY_MARK, "why": None, "questions": 0}, "the mark arrived: whatever the load of the browser said, the window ended on it"
 
 
-def test_a_wait_whose_guard_ends_it_says_blocked_and_what_it_waited_for_and_never_ends_as_a_question_not_asked(tmp_path):
-    cell = _cell_of_the_refused_service()
+@pytest.mark.parametrize("side", ["retail", "ours"])
+def test_a_mark_that_reached_no_server_is_a_blocked_with_its_name_whatever_the_browser_did(side, tmp_path):
+    """RED before: ours read the end of a load as the end of the window (a load that ended, with the mark never at the lab's server, was ``ENDED_BY_LOAD``), and retail read the question to the resolver."""
+    import _nimbus_record as nimbus
+    cell, wait = _cell_of_the_refused_service(), _wait_case(tmp_path, side)
+    _refused_record(Path(wait["refused"]["logs"][0]), cell)
+    now = [0.0]
+
+    def look() -> None:
+        now[0] += cells.SETTLE_DEADLINE_S / 3
+
+    tab = _Loads([], {}, lambda: _write_record(Path(wait["questions"]["logs"][0]), name=nimbus.settings_host(), client=WINDOWS_CLIENT))      # the browser went direct and its load ended; the mark never came
+    answer = cells.wait_for_refusal(tab, wait, (0, 0, 0), lambda: now[0], look)
+    assert answer["ended_by"] == cells.ENDED_BLOCKED and wait["mark"]["load"] in answer["why"] and "reached no server of the lab" in answer["why"] and "no error" in answer["why"], answer
+    tab = _Loads([], {}, lambda: None, load_problem="Timeout 60000ms exceeded.")
+    assert "Timeout 60000ms exceeded" in cells.wait_for_refusal(tab, wait, (0, 0, 0), lambda: now[0], look)["why"], "the error of the load is in the words of the guard"
+
+
+def test_a_wait_whose_refusal_was_never_answered_says_blocked_and_loads_nothing(tmp_path):
     now = [0.0]
 
     def clock() -> float:
@@ -1281,20 +1346,32 @@ def test_a_wait_whose_guard_ends_it_says_blocked_and_what_it_waited_for_and_neve
             now[0] += cells.SETTLE_DEADLINE_S / 3
             super().pause()
 
-    retail, ours = _wait_case(tmp_path, "retail"), _wait_case(tmp_path, "ours")
-    nothing = cells.wait_for_refusal(Slow([], {}), retail, (0, 0), clock)
-    assert nothing["ended_by"] == cells.ENDED_BLOCKED and "no refusal" in nothing["why"], "no refusal was answered"
-    _refused_record(Path(retail["refused"]["logs"][0]), cell)
-    now[0] = 0.0
-    silent = cells.wait_for_refusal(Slow([], {}), retail, (0, 0), clock)
-    assert silent["ended_by"] == cells.ENDED_BLOCKED and "no question" in silent["why"], "the refusal was answered and the resolver was never asked"
-    _refused_record(Path(ours["refused"]["logs"][0]), cell)
-    assert cells.wait_for_refusal(_Looks([], {}, load_problem="net::ERR_CONNECTION_REFUSED"), ours, (0, 0), clock) == {"ended_by": cells.ENDED_BY_LOAD, "why": None}, "the error page of a navigation is its end"
-    blocked = cells.wait_for_refusal(_Looks([], {}, load_problem="Timeout 60000ms exceeded."), ours, (0, 0), clock)
-    assert blocked["ended_by"] == cells.ENDED_BLOCKED and "did not finish loading" in blocked["why"]
+    for side in ("retail", "ours"):
+        events: List[str] = []
+        nothing = cells.wait_for_refusal(Slow(events, {}), _wait_case(tmp_path, side), (0, 0, 0), clock)
+        assert nothing["ended_by"] == cells.ENDED_BLOCKED and "no refusal" in nothing["why"], "no refusal was answered"
+        assert not [e for e in events if e.startswith("goto")], "the page of the mark is loaded only once the refusal was answered"
+        now[0] = 0.0
 
 
-def test_the_run_of_a_side_writes_how_its_wait_ended_in_its_record(monkeypatch, tmp_path):
+@pytest.mark.parametrize("side", ["retail", "ours"])
+def test_the_run_of_a_side_writes_how_its_wait_ended_and_what_it_counted_in_its_record(side, monkeypatch, tmp_path):
+    cell, wait = _cell_of_the_refused_service(), _wait_case(tmp_path, side)
+    resolver_log = Path(wait["questions"]["logs"][0])
+    events: List[str] = []
+
+    def open_side(stack: Any, given: Dict[str, Any]) -> cells.Opened:
+        stack.callback(events.append, "closed")
+        return cells.Opened(_Loads(events, {1: lambda: _refused_record(Path(wait["refused"]["logs"][0]), cell)}, lambda: (_write_record(resolver_log, name="a.test", client=WINDOWS_CLIENT), _mark_arrives(wait))))
+
+    monkeypatch.setitem(cells.OPENERS, side, open_side)
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, given, record: events.append("read"))
+    record = cells.new_record(side, "unit")
+    cells.run_side(side, cells.parse_case({"name": "unit", "destinations": [], "wait_for_refusal": wait}, side), record)
+    assert record["refusal_wait"] == {"ended_by": cells.ENDED_BY_MARK, "why": None, "questions": 1} and events[-2:] == ["goto " + wait["mark"]["load"], "closed"] and "read" in events
+
+
+def test_the_run_of_a_side_whose_refusal_is_never_answered_writes_its_guard_and_closes(monkeypatch, tmp_path):
     wait = _wait_case(tmp_path, "retail")
     monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 0.0)
     events: List[str] = []
@@ -1310,31 +1387,61 @@ def test_the_run_of_a_side_writes_how_its_wait_ended_in_its_record(monkeypatch, 
     assert record["refusal_wait"]["ended_by"] == cells.ENDED_BLOCKED and "no refusal" in record["refusal_wait"]["why"] and events[-2:] == ["read", "closed"], "the run waited, read its guard and closed"
 
 
-def test_the_case_parser_gives_the_wait_after_a_refusal_to_each_side_in_its_own_form_and_refuses_the_other_forms():
+def test_the_case_parser_gives_the_same_wait_after_a_refusal_to_each_side_and_refuses_the_other_forms():
     refused = {"logs": ["p.jsonl"], "match": {"command": "CONNECT"}}
-    asked = {"logs": ["r.jsonl"], "match": {"name": "a.test"}}
+    mark = {"load": "https://dual.test/?v=97", "logs": ["s.jsonl"], "match": {"query": "?v=97"}}
+    questions = {"logs": ["r.jsonl"], "match": {"client": "cli4"}}
+    good = {"refused": refused, "mark": mark, "questions": questions}
     base = {"name": "unit", "destinations": []}
-    assert cells.parse_case(dict(base, wait_for_refusal={"refused": refused, "asked": asked}), "retail")["wait_for_refusal"] == {"refused": refused, "asked": asked, "load": None}
-    assert cells.parse_case(dict(base, wait_for_refusal={"refused": refused, "load": "https://dual.test/"}), "ours")["wait_for_refusal"] == {"refused": refused, "asked": None, "load": "https://dual.test/"}
-    for side, bad in (("retail", {"refused": refused}), ("retail", {"refused": refused, "asked": asked, "load": "https://dual.test/"}), ("ours", {"refused": refused}), ("ours", {"refused": refused, "load": "https://dual.test/", "asked": asked}),
-                      ("ours", {"refused": refused, "load": ""}), ("retail", {"asked": asked}), ("retail", {"refused": {"logs": [], "match": {"a": "b"}}, "asked": asked}), ("retail", {"refused": refused, "asked": {"logs": ["r"], "match": {}}}),
-                      ("retail", {"refused": refused, "asked": asked, "seconds": 3})):
-        with pytest.raises(cells.CaseError):
-            cells.parse_case(dict(base, wait_for_refusal=bad), side)
+    for side in ("retail", "ours"):
+        assert cells.parse_case(dict(base, wait_for_refusal=good), side)["wait_for_refusal"] == good
+    for bad in ({"refused": refused, "mark": mark}, {"refused": refused, "questions": questions}, {"mark": mark, "questions": questions}, dict(good, asked={"logs": ["r"], "match": {"name": "a.test"}}), dict(good, load="https://dual.test/"),
+                dict(good, seconds=3), dict(good, mark=dict(mark, load="")), dict(good, mark={key: mark[key] for key in ("logs", "match")}), dict(good, mark=dict(mark, logs=[])), dict(good, mark=dict(mark, match={})),
+                dict(good, mark=dict(mark, wait=1)), dict(good, refused={"logs": [], "match": {"a": "b"}}), dict(good, questions={"logs": ["r"], "match": {}})):
+        for side in ("retail", "ours"):
+            with pytest.raises(cells.CaseError):
+                cells.parse_case(dict(base, wait_for_refusal=bad), side)
     assert cells.parse_case(base, "ours")["wait_for_refusal"] is None
 
 
-def test_only_the_cell_of_the_refused_service_waits_for_the_question_and_every_other_case_has_no_such_wait(tmp_path):
+def test_only_the_cell_of_the_refused_service_waits_for_the_refusal_and_every_other_case_has_no_such_wait(tmp_path):
     only = _cell_of_the_refused_service()
-    proxy_logs, resolver = [str(tmp_path / "p.jsonl")], m.MachineResolver(str(tmp_path / "r.jsonl"), WINDOWS_CLIENT)
+    proxy_logs, resolver, site_log = [str(tmp_path / "p.jsonl")], m.MachineResolver(str(tmp_path / "r.jsonl"), WINDOWS_CLIENT), str(tmp_path / "s.jsonl")
     for cell in m.cells_catalogue():
-        assert ("wait_for_refusal" in m.build_case(cell, PORTS, "ca.pem", "g.mmdb", proxy_logs=proxy_logs, resolver=resolver)) == (cell.id == only.id), cell.id
+        assert ("wait_for_refusal" in m.build_case(cell, PORTS, "ca.pem", "g.mmdb", site_log=site_log, proxy_logs=proxy_logs, resolver=resolver)) == (cell.id == only.id), cell.id
         assert "wait_for_refusal" not in m.build_case(cell, PORTS, "ca.pem", "g.mmdb"), "a case built with no logs waits for nothing"
     for cell in m.cells_catalogue():
         for ref in (cell.ref_family, cell.ref_udp, cell.ref_outcome):
             if ref is not None:
-                assert ("wait_for_refusal" in m.build_reference_case(ref, PORTS, "ca.pem", proxy_logs=proxy_logs, resolver=resolver)) == (ref.id == only.ref_outcome.id), ref.id
-    assert "wait_for_record" not in m.build_reference_case(only.ref_outcome, PORTS, "ca.pem", proxy_logs=proxy_logs, resolver=resolver), "its wait is the one after the refusal, not the record of the double"
+                assert ("wait_for_refusal" in m.build_reference_case(ref, PORTS, "ca.pem", site_log=site_log, proxy_logs=proxy_logs, resolver=resolver)) == (ref.id == only.ref_outcome.id), ref.id
+    assert "wait_for_record" not in m.build_reference_case(only.ref_outcome, PORTS, "ca.pem", site_log=site_log, proxy_logs=proxy_logs, resolver=resolver), "its wait is the one after the refusal, not the record of the double"
+
+
+def test_a_case_that_waits_for_a_refusal_with_no_log_of_the_sites_to_read_the_mark_in_is_refused_and_never_built_with_no_wait(tmp_path):
+    """A window with no log to see its end in would be a run that waits for nothing and reads a zero: an absence that is not an agreement."""
+    only = _cell_of_the_refused_service()
+    proxy_logs, resolver = [str(tmp_path / "p.jsonl")], m.MachineResolver(str(tmp_path / "r.jsonl"), WINDOWS_CLIENT)
+    with pytest.raises(ValueError, match="log of the lab's sites"):
+        m.build_case(only, PORTS, "ca.pem", "g.mmdb", proxy_logs=proxy_logs, resolver=resolver)
+    with pytest.raises(ValueError, match="log of the lab's sites"):
+        m.build_reference_case(only.ref_outcome, PORTS, "ca.pem", proxy_logs=proxy_logs, resolver=resolver)
+
+
+def _window(questions: int) -> Dict[str, Any]:
+    return {"refusal_wait": {"ended_by": cells.ENDED_BY_MARK, "why": None, "questions": questions}}
+
+
+def test_a_question_to_the_resolver_after_the_mark_arrived_is_not_read_in_either_leg_and_one_before_it_is():
+    """RED before: the check read the whole log of the resolver, so a question that came after the window closed counted: for retail it made a reference that went direct late look like one that went direct in time."""
+    name = _mozilla_names()[0]
+    late_retail = _judged(_run([_refusal(name)], [_asked(name)], record=_window(1)), _run([_refusal(name)], [_asked("other.test"), _asked(name)], record=_window(1)))
+    assert late_retail.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 1" and late_retail.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1", "ours asked before the mark; retail asked after it"
+    assert [p for p in late_retail.reference_problems if "asked the resolver of its machine for none" in p] and not [d for d in late_retail.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN]
+    late_ours = _judged(_run([_refusal(name)], [_asked("other.test"), _asked(name)], record=_window(1)), _run([_refusal(name)], [_asked(name)], record=_window(1)))
+    assert late_ours.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1" and late_ours.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 1"
+    assert [d.signature for d in late_ours.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] == ["direct.after_refusal ours=0 retail=at least 1"]
+    windows = _judged(_run([_refusal(name)], None, dns=[_asked(name, client=WINDOWS_CLIENT)], record=_window(0)), _run([_refusal(name)], None, dns=[_asked(name, client=WINDOWS_CLIENT)], record=_window(1)))
+    assert windows.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1" and windows.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 1", "the same window on Windows, where the resolver is the lab's DNS and only the client of the run counts"
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the second context on ANOTHER proxy than the launch
