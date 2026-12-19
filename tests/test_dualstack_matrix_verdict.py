@@ -1238,7 +1238,9 @@ def test_every_difference_the_file_declares_is_one_the_comparison_can_write():
             assert "context-zone" in cell.checks, e
         if base.startswith("preconnect."):
             assert "preconnect" in cell.checks, e
-        if base.startswith("connect."):
+        if base == m.CONNECT_FORM_COLUMN:
+            assert m.CONNECT_FORM_CHECK in cell.checks, e
+        elif base.startswith("connect."):
             assert "connect-target" in cell.checks, e
         if base.startswith("model."):
             assert "model" in cell.checks, e
@@ -3226,6 +3228,7 @@ CLASS_CELLS_OF_AN_EXIT_WITH_ONE_FAMILY_AND_NO_UDP_RELAY = [
     "no-v6-exit-http", "no-v6-exit-http-v6-destinations",      # HTTP, v4 (the SOCKS5 ones have udp both: no reference of the UDP)
     "exit-rotates-http", "exit-rotates-https", "exit-rotates-socks5", "exit-changes-in-session-http", "exit-changes-in-session-socks5",      # HTTP, HTTPS and SOCKS5 with udp none, v4
     "gateway-several-addresses",      # SOCKS5 by name, udp none, v4
+    "socks5-takes-addresses-form",      # SOCKS5, udp none, v4
     "by-name-socks5-context", "by-name-http", "by-name-socks5-first-dead",      # HTTP by name (with the SOCKS5 proxy of a second context, udp none), HTTP by name, and SOCKS5 by name with udp none and the first address dead, v4 (the SOCKS5 one with a relay, by-name-socks5-udp, has udp both: no reference of the UDP)
     "udp-associate-refused-names-only", "udp-associate-silent-names-only",      # SOCKS5 that takes names only, udp none and udp both with every datagram dropped (cli46u by the cell), v4
     "http-525-late",      # HTTP, v4
@@ -3734,7 +3737,7 @@ def test_a_cell_judged_on_the_outcome_refuses_what_is_not_the_outcome_of_retail_
     ref = m.Reference("clipx", "dual-only", road=road)
     home = m.Reference("cli4", "dual-only")
     good = dict(road=road, workload="dual-only", ref_family=home, ref_outcome=ref, checks=("exit-asked",))
-    assert m.Cell("x", "g", "clipx", **good).references == (home, ref) and m.OUTCOME_CHECKS == ("exit-asked", "declaration", "atyp", "doh", "doh-home", "connect-name", "direct-udp", "connect-start", "direct-after-refusal", "absolute-form", "name-address")
+    assert m.Cell("x", "g", "clipx", **good).references == (home, ref) and m.OUTCOME_CHECKS == ("exit-asked", "declaration", "atyp", "doh", "doh-home", "connect-name", "direct-udp", "connect-start", "direct-after-refusal", "absolute-form", "name-address", "connect-form")
     assert m.Cell("x", "g", "clipx", **dict(good, ref_udp=m.Reference("cli46u", "dual-only"))).references == (home, m.Reference("cli46u", "dual-only"), ref)
     assert m.Cell("x", "g", "clipx", **dict(good, workload="dual-lit4", unreachable=("lit4",))).unreachable == ("lit4",)
     refused = {"no road": dict(good, road=None), "does not go through the road of the cell": dict(good, ref_outcome=m.Reference("clipx", "dual-only", road=other)),

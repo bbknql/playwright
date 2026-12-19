@@ -39,6 +39,7 @@ import _dualstack_proxies as px
 import _dualstack_services as services
 import _proxy_class_proxy_by_name as by_name
 import _proxy_class_several_addresses as several
+import _proxy_class_takes_addresses as takes
 import _proxy_classes as pc
 
 pytestmark = pytest.mark.unit
@@ -57,7 +58,7 @@ EXPECTED_IDS = (
     "refuses-connect-to-address-accepts-name", "refuses-udp-associate", "resolves-names-at-resolver-in-another-country", "response-chunked-to-content-length", "response-headers-reordered",
     "rewrites-request-headers-absolute-form", "socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-unanswered-within-three-seconds", "udp-carries-every-port", "udp-only-to-port-443",
     "udp-returns-unexpected-datagram",
-    "socks-reply-4-after-three-seconds-to-a-service-of-mozilla",
+    "socks-reply-4-after-three-seconds-to-a-service-of-mozilla", "socks5-takes-addresses",
 )
 #: The classes ON THE PATH of the release: the 17 that the catalogue (``classes/<id>.json`` on main of the study repository, ``seen[].provider`` and ``seen[].ingress``) has seen on P2 or on P5 over SOCKS5, and three defects that the release corrects.
 PATH_IDS = (
@@ -78,7 +79,7 @@ def cell_ids_without_classes() -> set:
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the registry
 
 def test_the_registry_has_the_ids_of_the_catalogue_and_no_other():
-    assert len(EXPECTED_IDS) == 31 and len(set(EXPECTED_IDS)) == 31
+    assert len(EXPECTED_IDS) == 32 and len(set(EXPECTED_IDS)) == 32
     assert sorted(pc.CLASSES) == sorted(EXPECTED_IDS), "an id in the registry that the catalogue has not, or one of the catalogue the registry has not"
     assert all(entry.id == klass for klass, entry in pc.CLASSES.items())
 
@@ -1512,3 +1513,166 @@ def test_the_rule_of_the_cell_with_a_dead_first_address_fired_when_the_double_se
         assert "no request recorded with the address" in by_name.rule_fired(cell, leg, [page])
         assert "no CONNECT served" in by_name.rule_fired(cell, leg, [dict(page, outcome="connect_failed", dialled=lab.GATEWAY_ADDRESSES[1])])
     assert by_name.rule_fired(m.cell_by_id(by_name.CELL_HTTP), "ours", [dict(page, dialled=lab.GATEWAY_ADDRESSES[0])]) is None, "the other cells listen at the first address"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the proxy that takes addresses: what each CONNECT to a site names
+
+TAKES_CELL = takes.CELL_ID
+FORM_SITE_PORT = by_name_ports().site
+NAME_DUAL, NAME_V4ONLY = lab.NAMES["dual"], lab.NAMES["v4only"]
+#: What the column reads in each leg of the declared difference: ours sends an address for each site, retail the name of each name and the address of the literal.
+FORM_OURS, FORM_RETAIL = "dual:address,lit4:address,v4only:address", "dual:name,lit4:address,v4only:name"
+FORM_SIGNATURE = "connect.form ours=%s retail=%s" % (FORM_OURS, FORM_RETAIL)
+
+
+def _form_cell() -> m.Cell:
+    return takes.cells()[0]
+
+
+def _form_connect(target: str, kind: str, outcome: str = "ok", port: int = FORM_SITE_PORT, proxy: Optional[str] = None) -> Dict[str, Any]:
+    return {"proxy": proxy or _form_cell().road.name, "command": "CONNECT", "target_kind": kind, "target": target, "port": port, "outcome": outcome}
+
+
+def _by_name(*names: str) -> List[Dict[str, Any]]:
+    return [_form_connect(name, "name") for name in names]
+
+
+def _by_address(*addresses: str) -> List[Dict[str, Any]]:
+    return [_form_connect(address, "lit4" if "." in address else "lit6") for address in addresses]
+
+
+#: The CONNECTs of each leg of the declared difference: ours sends the address of dual and of v4only and of the literal; retail sends the two names and the address of the literal.
+OURS_FORM = _by_address(lab.SITE4, lab.SITE4, lab.SITE4)
+RETAIL_FORM = _by_name(NAME_DUAL, NAME_V4ONLY) + _by_address(lab.SITE4)
+
+
+def _form_judged(ours_log: List[Dict[str, Any]], retail_log: List[Dict[str, Any]]) -> m.CellResult:
+    cell = _form_cell()
+    result = m.CellResult(cell.id, [])
+    ours = _run([_form_connect("echo.test", "name", port=443)] + list(ours_log), [])      # ours asked its exit through the proxy (``exit-asked``), which is not what these cases read
+    ours.echo_log = [{"service": "echo"}]
+    m.verify_outcome_checks(cell, ours, _run(list(retail_log), []), by_name_ports(), result)
+    return result
+
+
+def _form_differences(result: m.CellResult) -> List[Tuple[str, str, bool]]:
+    return [(d.column, d.signature, d.unmeasured) for d in result.differences if d.column == m.CONNECT_FORM_COLUMN]
+
+
+def _form_verdict(result: m.CellResult) -> m.Verdict:
+    known = [e for e in m.read_known()["differences"] if e["cell"] == TAKES_CELL]
+    return m.judge([result], known, {}, [TAKES_CELL], engine=77, system="linux")
+
+
+def test_the_class_that_takes_addresses_is_registered_with_its_module_and_its_one_cell_and_is_named_in_the_matrix():
+    entry = pc.CLASSES[takes.KLASS]
+    assert takes.KLASS == "socks5-takes-addresses" and entry.module == "_proxy_class_takes_addresses" and not entry.pending and not entry.reason and not entry.path and not entry.covered_by
+    assert "_proxy_class_takes_addresses" in m.CELL_MODULES and "_proxy_class_takes_addresses" in pc.modules() and takes.KLASS in EXPECTED_IDS
+    found = takes.cells()
+    assert [c.id for c in found] == [TAKES_CELL] == ["socks5-takes-addresses-form"] and pc.check_cells("_proxy_class_takes_addresses", list(found)) == list(found)
+    cell = found[0]
+    road = cell.road
+    assert (road.kind, road.policy, road.udp, road.names_only, road.by_name, road.klass, road.where) == ("socks5", "v4", "none", False, False, takes.KLASS, m.WHERE_PX), "the road is the one by addresses: not names_only, not by_name"
+    assert cell.workload == takes.WORKLOAD == "dual-v4only-lit4" and m.WORKLOADS[cell.workload] == {"destinations": ["dual", "v4only", "lit4"], "h3_visits": 0, "session": False, "webrtc": None}
+    assert cell.ref_outcome == m.Reference("clipx", takes.WORKLOAD, road=road) and cell.checks == ("exit-asked", m.CONNECT_FORM_CHECK) and cell.unreachable == ()
+    assert pc.proxy_class(takes.KLASS) is takes.PROXY and [c.id for c in m.cells_catalogue() if c.road is not None and c.road.klass == takes.KLASS] == [TAKES_CELL]
+
+
+def test_the_double_of_the_class_that_takes_addresses_is_the_plain_proxy_and_serves_a_connect_by_name_and_by_address():
+    assert takes.PROXY.__mro__[1] is px.Proxy and [name for name in vars(takes.PROXY) if not name.startswith("__")] == [], "it overrides no point"
+    with running(pc.proxy_class(takes.KLASS), px.SOCKS5, klass=takes.KLASS) as (proxy, records):
+        with listening() as site:
+            port = site.getsockname()[1]
+            for atyp, host in ((3, DUAL_NAME), (1, LOOP4)):
+                client, answer = socks5_connect(proxy, atyp, host, port)
+                with contextlib.closing(client):
+                    assert answer[1] == 0, "the CONNECT with ATYP %d is served" % atyp
+                    peer, _ = site.accept()
+                    peer.close()
+    connects = [r for r in records if r["command"] == "CONNECT"]
+    assert [(r["target_kind"], r["outcome"]) for r in connects] == [("name", px.OK), ("lit4", px.OK)]
+
+
+def test_the_rule_of_the_class_that_takes_addresses_fired_when_the_double_served_a_connect_to_a_site_by_name_or_by_address_and_says_what_was_missing_otherwise():
+    cell = _form_cell()
+    assert takes.LEGS_WITHOUT_THE_REQUEST == {}, "both legs send the request"
+    for leg in pc.LEGS:
+        for records in (OURS_FORM, RETAIL_FORM, _by_name(NAME_V4ONLY), _by_address("[%s]" % lab.SITE6)):
+            assert takes.rule_fired(cell, leg, records) is None, (leg, records)
+        for records, why in (([], "no record"), ([_form_connect(NAME_DUAL, "name", "connect_failed")], "not served"), (_by_name("echo.test"), "a name of another service"),
+                             (_by_address("203.0.113.9"), "an address that is not the site's"), ([dict(_form_connect(NAME_DUAL, "name"), command="UDP_ASSOCIATE")], "not a CONNECT")):
+            text = takes.rule_fired(cell, leg, records)
+            assert text and leg in text and "no CONNECT served" in text, why
+    with pytest.raises(ValueError, match="a leg is ours or retail"):
+        takes.rule_fired(cell, "both", [])
+    with pytest.raises(ValueError, match="rule_fired is the rule of the cell"):
+        takes.rule_fired(by_name.cells()[0], "ours", [])
+
+
+def test_the_column_reads_the_form_of_each_site_in_each_leg_and_the_expected_forms_give_the_declared_signature_which_the_judge_takes_green():
+    result = _form_judged(OURS_FORM, RETAIL_FORM)
+    assert result.readings_ours[m.CONNECT_FORM_COLUMN] == FORM_OURS and result.readings_retail[m.CONNECT_FORM_COLUMN] == FORM_RETAIL, "destinations in alphabetical order"
+    assert _form_differences(result) == [(m.CONNECT_FORM_COLUMN, FORM_SIGNATURE, False)] and not result.reference_problems
+    declared = [e for e in m.read_known()["differences"] if e["cell"] == TAKES_CELL]
+    assert [e["signature"] for e in declared] == [FORM_SIGNATURE] and declared[0]["closes"].startswith("77: intended difference")
+    verdict = _form_verdict(result)
+    assert verdict.red == [] and [row["status"] for row in verdict.rows] == ["declared"] and verdict.known[0]["status"] == "seen"
+
+
+def test_the_column_reads_only_the_connects_of_the_road_of_the_cell_at_the_port_of_the_site_and_to_the_site():
+    noise = [_form_connect(NAME_DUAL, "name", proxy="another-road"), _form_connect(NAME_V4ONLY, "name", port=443), _form_connect("echo.test", "name"), _form_connect("203.0.113.9", "lit4")]
+    result = _form_judged(noise + OURS_FORM, noise + RETAIL_FORM)
+    assert result.readings_ours[m.CONNECT_FORM_COLUMN] == FORM_OURS and result.readings_retail[m.CONNECT_FORM_COLUMN] == FORM_RETAIL, "a CONNECT of another road, of another port or to another host is not the site's"
+    assert [d.signature for d in result.differences if d.column == m.CONNECT_FORM_COLUMN] == [FORM_SIGNATURE]
+    assert m.connect_form_reading(_by_name(NAME_DUAL.upper() + ".") + _by_address("[%s]" % lab.SITE6), FORM_SITE_PORT, ["dual", "lit4", "v4only"]) == {"dual": "name", "lit4": "address", "v4only": "address"}, "case and the final dot of a name do not matter, nor the brackets of an IPv6 literal"
+
+
+def test_a_browser_of_ours_that_sends_the_name_as_retail_does_agrees_and_the_declared_difference_is_no_longer_seen():
+    result = _form_judged(RETAIL_FORM, RETAIL_FORM)
+    assert result.readings_ours[m.CONNECT_FORM_COLUMN] == result.readings_retail[m.CONNECT_FORM_COLUMN] == FORM_RETAIL
+    assert _form_differences(result) == [] and not result.reference_problems
+    verdict = _form_verdict(result)
+    assert verdict.known[0]["status"] == "not seen" and len(verdict.red) == 1 and "is no longer seen" in verdict.red[0] and FORM_SIGNATURE in verdict.red[0], verdict.red
+    assert [row["status"] for row in verdict.rows] == ["no longer seen"]
+
+
+def test_a_difference_in_one_site_only_is_another_signature_than_the_declared_one_and_is_red():
+    one_name = _by_name(NAME_DUAL) + _by_address(lab.SITE4, lab.SITE4)      # ours names dual and sends an address for v4only and for the literal
+    result = _form_judged(one_name, RETAIL_FORM)
+    assert result.readings_ours[m.CONNECT_FORM_COLUMN] == "dual:name,lit4:address,v4only:address"
+    assert _form_differences(result) == [(m.CONNECT_FORM_COLUMN, "connect.form ours=dual:name,lit4:address,v4only:address retail=%s" % FORM_RETAIL, False)]
+    verdict = _form_verdict(result)
+    assert verdict.rows[0]["status"] == "differs" and any("connect.form ours=dual:name,lit4:address,v4only:address" in red for red in verdict.red), verdict.red
+    assert any("is no longer seen" in red for red in verdict.red), "and the declared signature is not seen"
+    # the other way: retail sends an address for a name
+    retail_address = _form_judged(OURS_FORM, _by_name(NAME_DUAL) + _by_address(lab.SITE4, lab.SITE4))
+    assert [d.signature for d in retail_address.differences] == ["connect.form ours=%s retail=dual:name,lit4:address,v4only:address" % FORM_OURS]
+
+
+@pytest.mark.parametrize("silent", ["ours", "retail"])
+def test_a_leg_with_no_connect_to_the_site_is_unmeasured_and_never_an_agreement(silent):
+    other_port = [_form_connect(NAME_DUAL, "name", port=443)]
+    logs = {"ours": OURS_FORM, "retail": RETAIL_FORM}
+    logs[silent] = other_port
+    result = _form_judged(logs["ours"], logs["retail"])
+    found = _form_differences(result)
+    assert len(found) == 1 and found[0][2] is True and found[0][1].startswith("connect.form %s=unmeasured" % silent) and "dual,lit4,v4only" in found[0][1], found
+    assert result.readings_ours[m.CONNECT_FORM_COLUMN] != result.readings_retail[m.CONNECT_FORM_COLUMN]
+    verdict = _form_verdict(result)
+    assert verdict.rows[0]["status"] == "unmeasured" and verdict.red, "an unmeasured leg is red, and the declared difference does not take it"
+    both = _form_judged(other_port, other_port)
+    assert [d[2] for d in _form_differences(both)] == [True, True], "two legs with no CONNECT are not equal readings"
+
+
+def test_a_leg_that_reached_only_some_sites_is_unmeasured():
+    only_names = _form_judged(_by_name(NAME_DUAL, NAME_V4ONLY), RETAIL_FORM)
+    assert [(d[1], d[2]) for d in _form_differences(only_names)] == [("connect.form ours=unmeasured expected=a CONNECT to each site of the workload (none: lit4)", True)], "the literal was never asked in ours"
+
+
+def test_no_other_cell_of_the_catalogue_carries_the_check_of_the_form_of_the_connect_and_the_column_is_read_by_no_other_check():
+    assert m.CONNECT_FORM_CHECK == "connect-form" and m.CONNECT_FORM_COLUMN == "connect.form" and m.CONNECT_FORM_CHECK in m.OUTCOME_CHECKS
+    assert [c.id for c in m.cells_catalogue() if m.CONNECT_FORM_CHECK in c.checks] == [TAKES_CELL]
+    other = m.cell_by_id("by-name-http")
+    result = m.CellResult(other.id, [])
+    m.verify_outcome_checks(other, _run(list(OURS_FORM), []), _run(list(RETAIL_FORM), []), by_name_ports(), result)
+    assert m.CONNECT_FORM_COLUMN not in result.readings_ours and m.CONNECT_FORM_COLUMN not in result.readings_retail and not [d for d in result.differences if d.column == m.CONNECT_FORM_COLUMN]

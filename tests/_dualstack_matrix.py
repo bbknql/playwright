@@ -259,6 +259,8 @@ NAME_ADDRESS_CHECK = "name-address"
 #: The columns of that check: the addresses of the name the double accepted a connection at, as indices in ``lab.GATEWAY_ADDRESSES`` (``0,3``), and how many distinct ones there are. The columns of the proxy of a second context on another road have the
 #: suffix ``.ctx:<name>``.
 NAME_ADDRESS_COLUMN, NAME_ADDRESSES_COLUMN = "name.address", "name.addresses"
+#: The check of the cell of the class ``socks5-takes-addresses`` (and of no other cell): what each CONNECT to a site of the workload names, the site by its name or by an address (``check_connect_form``). It reads the records of the double of the road in both legs: retail is the meter.
+CONNECT_FORM_CHECK = "connect-form"
 #: The time check of the same cell: the page loaded as soon as the proxy answered, and did not wait for the idle timeout of HTTP/3 (``check_connect_start``). Its threshold is a pref of the BUILD under test (``H3_IDLE_TIMEOUT_PREF``, read
 #: from the browser, never a number written here); retail through the same proxy, in the same job, is the meter of the load (``Cell.ref_outcome``).
 CONNECT_START_CHECK = "connect-start"
@@ -269,10 +271,10 @@ H3_IDLE_TIMEOUT_MS_PER_UNIT = 1000
 #: The check of the request a browser sends an HTTP proxy that refuses a CONNECT to the port of the page, read in the proxy's record of ours and of retail through the same road (``check_absolute_form``).
 ABSOLUTE_FORM_CHECK = "absolute-form"
 #: The checks a cell judged on the outcome (``Cell.ref_outcome``) may carry: each reads the records of ours only (its launch, the declaration, the log of the proxy, the echo, the DoH, the trap, the HTTPS record behind
-#: a proxy that takes names only), never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the records of ours; ``DIRECT_AFTER_REFUSAL_CHECK``, ``ABSOLUTE_FORM_CHECK`` and ``NAME_ADDRESS_CHECK`` read the records of the double of both legs, retail's the meter).
+#: a proxy that takes names only), never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the records of ours; ``DIRECT_AFTER_REFUSAL_CHECK``, ``ABSOLUTE_FORM_CHECK``, ``NAME_ADDRESS_CHECK`` and ``CONNECT_FORM_CHECK`` read the records of the double of both legs, retail's the meter).
 #: ``exit-asked`` is read with the outcome (``verify_outcome_checks``); the others are read by ``judge_cell`` once the outcome is green, as in every other cell. ``doh`` is the one whose dispatcher also runs, on Windows, the control
 #: of the home line a cell keeps (``reference_resolution_problems``): that control reads ``ref_family``, which says only that the reference is broken and decides nothing about ours.
-OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK, ABSOLUTE_FORM_CHECK, NAME_ADDRESS_CHECK)
+OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK, ABSOLUTE_FORM_CHECK, NAME_ADDRESS_CHECK, CONNECT_FORM_CHECK)
 
 
 @dataclass(frozen=True)
@@ -491,6 +493,8 @@ WORKLOADS: Dict[str, Dict[str, Any]] = {
     "dual-only": {"destinations": ["dual"], "h3_visits": 0, "session": False, "webrtc": None},
     #: The dual name and the IPv4 literal of the site, one visit each: the cell behind a proxy that takes names only, where the browser sends the literal as an address (``names-only-literal``).
     "dual-lit4": {"destinations": ["dual", "lit4"], "h3_visits": 0, "session": False, "webrtc": None},
+    #: The two names that lead to an IPv4 address of the site and its IPv4 literal, one visit each: the cell behind a proxy that takes addresses, where each CONNECT to the site names the site by its name or by an address (``socks5-takes-addresses-form``).
+    "dual-v4only-lit4": {"destinations": ["dual", "v4only", "lit4"], "h3_visits": 0, "session": False, "webrtc": None},
     "lit6": {"destinations": ["lit6"], "h3_visits": 0, "session": False, "webrtc": None},
     #: The diagnosis of the HTTP/2 proxy: the IPv6 literal of the site first, then the name that resolves only to IPv6, one visit each (the order is the one the proxy's record is read in, ``h2_authority_readings``).
     "h2-authority": {"destinations": list(H2_DESTINATIONS), "h3_visits": 0, "session": False, "webrtc": None},
@@ -843,6 +847,7 @@ CELL_MODULES: Tuple[str, ...] = (
     "_proxy_class_port_80",
     "_proxy_class_udp_every_port",
     "_proxy_class_proxy_by_name",
+    "_proxy_class_takes_addresses",
 )
 
 #: The verifications ``judge_outcome`` runs, in this order, on every cell that has ``Cell.ref_outcome``: rows ``(module, function)``, each resolved by ``importlib`` when the cell is judged (a row that does not resolve is
@@ -1977,6 +1982,48 @@ def record_name_address(result: "CellResult", ours_log: Sequence[Dict[str, Any]]
     result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
     result.readings_ours.update(shown_ours)
     result.readings_retail.update(shown_retail)
+
+
+CONNECT_FORM_COLUMN = "connect.form"
+NAME_FORM, ADDRESS_FORM, NO_CONNECT = "name", "address", "none"
+
+
+def connect_form_reading(proxy_log: Sequence[Dict[str, Any]], port: int, dests: Sequence[str]) -> Dict[str, str]:
+    """What the CONNECTs the double of a road received at ``port`` (the port of the site) name, for each destination of ``dests``: ``name`` when the destination is a name of the zone and a CONNECT names it (``target_kind`` ``name``, the name of ``lab.NAMES``),
+    ``address`` when it was reached by an address, ``none`` when no CONNECT to it was seen. Whatever the outcome of the CONNECT: it is what the browser sent.
+
+    WHAT THE RECORDS CAN TELL APART. A name is its own: a CONNECT by name to ``dual.test`` is the site ``dual``. An address is not: ``dual``, ``v4only`` and ``lit4`` lead to the same address of the site (``lab.SITE4``), so a CONNECT to it does not say which of the three
+    asked it. The reading is therefore made by what cannot be confused: a destination that is a literal (``lit4``, ``lit6``) reads ``address`` when a CONNECT to an address of the site was received (a literal is never sent as a name); a destination that is a name reads ``name``
+    when a CONNECT by its name was received, else ``address`` when a CONNECT to an address of the site was received, else ``none``. A name that was sent both by its name and by an address reads ``name``: the address of the other destinations cannot be told from the address of this one."""
+    site_addresses = {lab.SITE4, lab.SITE6}
+    names = {str(r.get("target") or "").lower().rstrip(".") for r in proxy_log if r.get("command") == "CONNECT" and r.get("port") == port and r.get("target_kind") == proxies.KIND_NAME}
+    address = any(r.get("command") == "CONNECT" and r.get("port") == port and r.get("target_kind") != proxies.KIND_NAME and str(r.get("target") or "").strip("[]") in site_addresses for r in proxy_log)
+    found: Dict[str, str] = {}
+    for dest in dests:
+        if dest in lab.NAMES and lab.NAMES[dest].lower() in names:
+            found[dest] = NAME_FORM
+        else:
+            found[dest] = ADDRESS_FORM if address else NO_CONNECT
+    return found
+
+
+def check_connect_form(cell: "Cell", ours: "RunData", outcome_run: "RunData", ports: "Ports", result: "CellResult") -> None:
+    """``connect.form`` (``CONNECT_FORM_CHECK``): for each destination of the workload of the cell (in alphabetical order), whether the CONNECTs to the site that the double of the road received say its NAME or an ADDRESS (``connect_form_reading``), in the leg of ours
+    (``ours.proxy_log``) and in the run of retail through the same double (``outcome_run.proxy_log``); only the records of the road of the cell (``proxy`` equal to ``cell.road.name``) at the port of the site (``ports.site``). Each leg is a reading
+    ``dual:address,lit4:address,v4only:address`` in the readings of the result. The two readings are the whole comparison: when they differ the difference is ``connect.form ours=<reading of ours> retail=<reading of retail>``, one signature for the cell; when
+    they agree there is none. A leg in which a destination has no CONNECT at all is not a reading: that is ``unmeasured`` (a problem of the lab, red and never an agreement), whatever the other leg read."""
+    dests = sorted(reads_of(cell.workload))
+    found: Dict[str, Dict[str, str]] = {}
+    for leg, run in (("ours", ours), ("retail", outcome_run)):
+        found[leg] = connect_form_reading([r for r in run.proxy_log if r.get("proxy") == cell.road.name], ports.site, dests)
+        (result.readings_ours if leg == "ours" else result.readings_retail)[CONNECT_FORM_COLUMN] = ",".join("%s:%s" % (d, found[leg][d]) for d in dests)
+        missing = [d for d in dests if found[leg][d] == NO_CONNECT]
+        if missing:
+            result.differences.append(Difference(CONNECT_FORM_COLUMN, "%s %s=%s expected=a CONNECT to each site of the workload (none: %s)" % (CONNECT_FORM_COLUMN, leg, UNMEASURED, ",".join(missing)), unmeasured=True))
+    if any(d.column == CONNECT_FORM_COLUMN and d.unmeasured for d in result.differences):
+        return
+    if found["ours"] != found["retail"]:
+        result.differences.append(Difference(CONNECT_FORM_COLUMN, "%s ours=%s retail=%s" % (CONNECT_FORM_COLUMN, result.readings_ours[CONNECT_FORM_COLUMN], result.readings_retail[CONNECT_FORM_COLUMN])))
 
 
 CONNECT_START_COLUMN = "connect."
@@ -3132,6 +3179,8 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
             result.differences += check_absolute_form(ours, outcome_run, ports)
         elif check == NAME_ADDRESS_CHECK:
             record_name_address(result, ours.proxy_log, outcome_run.proxy_log, cell.road.name)
+        elif check == CONNECT_FORM_CHECK:
+            check_connect_form(cell, ours, outcome_run, ports, result)
         elif check == CONNECT_START_CHECK:
             for context, prefix, dest in connect_start_pages(cell, reads_of(cell.workload)):
                 late, broken = check_connect_start(ours.record, outcome_run.record, context, dest, prefix)
