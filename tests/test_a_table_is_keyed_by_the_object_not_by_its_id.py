@@ -1,24 +1,28 @@
-"""No file of tests/ keys a dict or a set of requests by `id(request)`: the key is the request object.
+"""No file of tests/ uses `id(x)` as the key of a table: the key is the object itself.
 
 `id()` is an address, and an address is the identity of an object only while the object is alive. From Python 3.13 the allocator hands the address of a freed
-object to the next one that is made at once, so a table keyed by `id(request)` that holds the request only by its address can find two different requests under one
-key: `Heard.open` of tests/fakeweb/profile_p2.py lost the entry of a request when a temporary `Req` of the next scenario step took its address
+object to the next one that is made at once, so a table keyed by `id(x)` that holds `x` only by its address can find two different objects under one key:
+`Heard.open` of tests/fakeweb/profile_p2.py lost the entry of a request when a temporary `Req` of the next scenario step took its address
 (`test_another_request_open_besides_the_lost_one_is_hung`, red on 3.13 and 3.14). A table keyed by the object itself (`self.open[request]`, as profile_p4 does) keeps the
-request alive for as long as the key is there and cannot meet that address again.
+object alive for as long as the key is there and cannot meet that address again. The rule does not look at what `x` is called: a rule that read the names (`request`,
+`page`) would be got round by a new name.
 
-What is scanned, with `ast`, in every `.py` of tests/ (helpers and fakeweb included): `id(x)` where `x` is named like a request (`request`, `req`, `r`, or an attribute
-`.request`), used as
+What is scanned, with `ast`, in every `.py` of tests/ (helpers and fakeweb included): `id(x)`, with `x` any one expression, used as
 
-* the key of a subscript (`flights[id(request)] = ...`, `del flights[id(request)]`, `flights[id(request)]`);
+* the key of a subscript (`flights[id(request)] = ...`, `del flights[id(page)]`, `seen[id(a), 1]`);
 * the first argument of `pop`, `get`, `setdefault`, `add`, `discard`, `remove` or `__contains__`;
-* the left side of `in` / `not in` (`id(request) in flights`);
+* the left side of `in` / `not in` (`id(node) in docstrings`);
 * a key of a dict display or comprehension, an element of a set display or comprehension.
 
-What is not a key and is left alone: an `id(request)` written as a value in a log entry (`entry.update(req=id(request))`), which names the request in a log and looks nothing up.
+What is not a key and is left alone: an `id(x)` written as a value, to name an object in a log (`entry.update(req=id(request))`, `{"page": id(page)}`) or in a path, which looks nothing up.
 Every finding is named with its file, its line and the correction. The scan is proved on small synthetic sources of its own: the forbidden forms are found at their line,
-the correct forms are not.
+with names that have nothing to do with a request, and the correct forms are not.
 
-Known-bad input: `self.open[id(request)] = request.url`, `flights.pop(id(request), None)`, `id(request) in flights`, `seen.add(id(request))`. The green case is `self.open[request] = request.url`.
+One use is named below and not corrected: the walk of `deep` in test_a_request_and_a_response_are_light.py counts the bytes of a graph of dicts, lists and strings, and keeps what it
+has counted in a set; a dict is not hashable and two equal strings are one object to a set of objects, so the walk needs the identity of live objects. Every object it keeps is
+held by the graph it is walking, which no one frees meanwhile. The list is `ALLOWED`; a text on it that is no longer found is red here.
+
+Known-bad input: `self.open[id(request)] = request.url`, `flights.pop(id(page), None)`, `id(conn) in piped`, `seen.add(id(node))`. The green case is `self.open[request] = request.url`.
 """
 from __future__ import annotations
 
@@ -31,14 +35,18 @@ import pytest
 pytestmark = pytest.mark.unit
 
 TESTS = pathlib.Path(__file__).resolve().parent
-THE_RULE = ("a table of requests is keyed by the request object, not by id(request): the allocator reuses the address of a freed object (Python 3.13 and later at once), "
-            "so two requests can share one key")
-FIX = "key it by the request itself (`table[request]`, `table.pop(request, None)`, `request in table`)"
+THE_RULE = ("a table is keyed by the object, not by id(object): the allocator reuses the address of a freed object (Python 3.13 and later at once), "
+            "so two objects can share one key")
+FIX = "key it by the object itself (`table[x]`, `table.pop(x, None)`, `x in table`)"
 
-#: The names a request has in the code of tests/.
-REQUEST_NAMES = frozenset({"request", "req", "r"})
 #: The methods whose first argument is a key.
 KEY_METHODS = frozenset({"pop", "get", "setdefault", "add", "discard", "remove", "__contains__"})
+
+#: The uses of `id(x)` as a key that stay, by file: the exact source text of the finding. This list only shrinks.
+ALLOWED_REASON = "the graph walk of `deep` needs the identity of live objects (dicts are not hashable, equal strings are one object to a set)"
+ALLOWED: Dict[str, List[str]] = {
+    "test_a_request_and_a_response_are_light.py": ["id(obj) in seen", "seen.add(id(obj))"],
+}
 
 
 class Finding(NamedTuple):
@@ -47,19 +55,17 @@ class Finding(NamedTuple):
     text: str
 
 
-def _is_a_request(node: ast.AST) -> bool:
-    return (isinstance(node, ast.Name) and node.id in REQUEST_NAMES) or (isinstance(node, ast.Attribute) and node.attr in REQUEST_NAMES)
-
-
-def _is_id_of_a_request(node: ast.AST) -> bool:
+def _is_id_of_something(node: ast.AST) -> bool:
     return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "id"
-            and len(node.args) == 1 and not node.keywords and _is_a_request(node.args[0]))
+            and len(node.args) == 1 and not node.keywords and not isinstance(node.args[0], ast.Starred))
 
 
-def _use(node: ast.AST, parent: ast.AST) -> str:
-    """How `parent` uses the `id(request)` that is `node`, as a key; "" when it is not a key."""
+def _use(node: ast.AST, parent: ast.AST, grandparent: ast.AST) -> str:
+    """How `parent` uses the `id(x)` that is `node`, as a key; "" when it is not a key."""
     if isinstance(parent, ast.Subscript) and parent.slice is node:
         return "the key of a subscript"
+    if isinstance(parent, ast.Tuple) and isinstance(grandparent, ast.Subscript) and grandparent.slice is parent:
+        return "a part of the key of a subscript"
     if isinstance(parent, ast.Call) and isinstance(parent.func, ast.Attribute) and parent.func.attr in KEY_METHODS and parent.args and parent.args[0] is node:
         return "the key given to `%s`" % parent.func.attr
     if isinstance(parent, ast.Compare) and parent.left is node and any(isinstance(op, (ast.In, ast.NotIn)) for op in parent.ops):
@@ -76,7 +82,7 @@ def _use(node: ast.AST, parent: ast.AST) -> str:
 
 
 def scan(source: str) -> List[Finding]:
-    """Every `id(request)` of ``source`` used as a key, in the order of the lines."""
+    """Every `id(x)` of ``source`` used as a key, in the order of the lines."""
     tree = ast.parse(source)
     parents: Dict[ast.AST, ast.AST] = {}
     for parent in ast.walk(tree):
@@ -84,10 +90,11 @@ def scan(source: str) -> List[Finding]:
             parents[child] = parent
     findings: List[Finding] = []
     for node in ast.walk(tree):
-        if _is_id_of_a_request(node):
-            use = _use(node, parents[node])
+        if _is_id_of_something(node):
+            parent = parents[node]
+            use = _use(node, parent, parents.get(parent))
             if use:
-                findings.append(Finding(node.lineno, "id(request) used as " + use, ast.get_source_segment(source, parents[node]) or ""))
+                findings.append(Finding(node.lineno, "id(x) used as " + use, ast.get_source_segment(source, parent) or ""))
     return sorted(findings, key=lambda f: (f.line, f.what))
 
 
@@ -95,19 +102,33 @@ def _files() -> List[pathlib.Path]:
     return sorted(p for p in TESTS.rglob("*.py") if "__pycache__" not in p.parts)
 
 
-def problems_of(path: pathlib.Path, source: str) -> List[str]:
-    """One line for each finding of ``source``: file, line, what it is, the correction."""
-    return ["%s:%d: %s (%s): %s" % (path.relative_to(TESTS.parent).as_posix() if path.is_absolute() and TESTS.parent in path.parents else path.as_posix(),
-                                    f.line, f.what, f.text, FIX) for f in scan(source)]
+def _shown(path: pathlib.Path) -> str:
+    return path.relative_to(TESTS.parent).as_posix() if path.is_absolute() and TESTS.parent in path.parents else path.as_posix()
 
 
-def test_no_file_of_the_tests_keys_a_table_of_requests_by_id():
+def line_of(path: pathlib.Path, finding: Finding) -> str:
+    """The finding as one line: file, line, what it is, the correction."""
+    return "%s:%d: %s (%s): %s" % (_shown(path), finding.line, finding.what, finding.text, FIX)
+
+
+def test_no_file_of_the_tests_keys_a_table_by_the_id_of_an_object():
     files = _files()
     names = {p.relative_to(TESTS).as_posix() for p in files}
-    assert len(files) > 100 and {"fakeweb/profile_p2.py", "fakeweb/profile_p4.py", "_goto_progress.py"} <= names, "the scan does not read the files it should read: %d files" % len(files)
+    assert len(files) > 100 and {"fakeweb/profile_p2.py", "fakeweb/profile_p4.py", "_goto_progress.py", "_moving_page.py"} <= names, \
+        "the scan does not read the files it should read: %d files" % len(files)
     problems: List[str] = []
     for path in files:
-        problems += problems_of(path, path.read_text(encoding="utf-8"))
+        owed = list(ALLOWED.get(path.name, []))
+        for finding in scan(path.read_text(encoding="utf-8")):
+            if finding.text in owed:
+                owed.remove(finding.text)
+                continue
+            problems.append(line_of(path, finding))
+        for text in owed:
+            problems.append("%s: the exception `%s` is no longer found (%s): remove it from the list" % (path.name, text, ALLOWED_REASON))
+    for name in ALLOWED:
+        if not (TESTS / name).exists():
+            problems.append("%s: the exception names a file that does not exist: remove it from the list" % name)
     assert not problems, "\n".join(problems) + "\n" + THE_RULE
 
 
@@ -116,46 +137,56 @@ def test_no_file_of_the_tests_keys_a_table_of_requests_by_id():
 BAD = [
     ("def f(request):\n    self.open[id(request)] = request.url\n", 2),
     ("flights.pop(id(request), None)\n", 1),
-    ("flights.get(id(request))\n", 1),
-    ("flights.setdefault(id(request), Flight(request)).state = 1\n", 1),
-    ("if id(request) in flights:\n    pass\n", 1),
-    ("if id(req) not in flights:\n    pass\n", 1),
-    ("seen.add(id(request))\n", 1),
-    ("seen.discard(id(response.request))\n", 1),
+    ("_SENT.get(id(page), frozenset())\n", 1),
+    ("flights.setdefault(id(thing), Flight(thing)).state = 1\n", 1),
+    ("if id(conn) in piped:\n    pass\n", 1),
+    ("if id(node) not in docstrings:\n    pass\n", 1),
+    ("seen.add(id(obj))\n", 1),
+    ("seen.discard(id(self.sock))\n", 1),
+    ("seen.remove(id(items[0]))\n", 1),
     ("del flights[id(r)]\n", 1),
-    ("table = {id(request): request.url}\n", 1),
-    ("table = {id(r): r.url for r in requests}\n", 1),
-    ("table = {id(r) for r in requests}\n", 1),
-    ("table = {id(request), 1}\n", 1),
+    ("via[id(sock)]\n", 1),
+    ("via[id(sock), 1] = 2\n", 1),
+    ("table = {id(s): via_of(s) for s in sockets}\n", 1),
+    ("table = {id(n.body[0].value) for n in nodes}\n", 1),
+    ("table = {id(a): 1, 2: 3}\n", 1),
+    ("table = {id(x), 1}\n", 1),
 ]
 GOOD = [
     "self.open[request] = request.url\n",
     "flights.pop(request, None)\n",
-    "flights.setdefault(request, Flight(request)).state = 1\n",
-    "if request in flights:\n    pass\n",
-    "seen.add(request)\n",
+    "_SENT.get(page, frozenset())\n",
+    "flights.setdefault(thing, Flight(thing)).state = 1\n",
+    "if conn in piped:\n    pass\n",
+    "if node not in docstrings:\n    pass\n",
+    "seen.add(obj)\n",
+    "table = {s: via_of(s) for s in sockets}\n",
+    "table = {n.body[0].value for n in nodes}\n",
     "entry.update(req=id(request), type=request.resource_type)\n",     # a name in a log: nothing is looked up by it
-    "entry = {'req': id(request)}\n",
-    "log.append(id(request))\n",
-    "seen.add(id(page))\n",                                           # not a request: out of this rule
+    "entry = {'req': id(request), 'page': id(page)}\n",
+    "log.append(id(page))\n",
+    "path = tmp_path / str(id(logs))\n",
+    "name = '%d' % id(obj)\n",
     "flights.pop(id(request, 1), None)\n",                            # not the builtin with one argument
+    "x.id(request) in flights\n",                                      # a method called id, not the builtin
 ]
 
 
-def test_the_scan_names_every_form_of_a_request_keyed_by_its_id():
+def test_the_scan_names_every_form_of_a_table_keyed_by_an_id():
     for source, line in BAD:
         found = scan(source)
         assert [f.line for f in found] == [line], "the scan should name line %d, and only it, in:\n%s\nit named: %s" % (line, source, found)
 
 
-def test_the_scan_leaves_the_requests_keyed_by_the_object_alone():
+def test_the_scan_leaves_the_tables_keyed_by_the_object_and_the_ids_written_as_values_alone():
     for source in GOOD:
-        assert scan(source) == [], "the scan named a form that keys by the object or names a request in a log, in:\n%s" % source
+        assert scan(source) == [], "the scan named a form that keys by the object or writes an id as a value, in:\n%s" % source
 
 
 def test_a_finding_says_the_file_the_line_the_rule_and_the_correction():
     source = "class Heard:\n    def start(self, request):\n        self.open[id(request)] = request.url\n"
-    lines = problems_of(pathlib.Path("fakeweb/profile_p2.py"), source)
-    assert len(lines) == 1, lines
-    assert lines[0].startswith("fakeweb/profile_p2.py:3: id(request) used as the key of a subscript (self.open[id(request)]): "), lines
-    assert "table[request]" in lines[0] and "request" in THE_RULE and "address" in THE_RULE, lines
+    found = scan(source)
+    assert len(found) == 1, found
+    line = line_of(pathlib.Path("fakeweb/profile_p2.py"), found[0])
+    assert line.startswith("fakeweb/profile_p2.py:3: id(x) used as the key of a subscript (self.open[id(request)]): "), line
+    assert "table[x]" in line and "address" in THE_RULE, line
