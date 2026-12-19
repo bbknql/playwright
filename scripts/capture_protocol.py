@@ -92,48 +92,53 @@ def capture(binary: str, out: pathlib.Path) -> int:
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = "http://127.0.0.1:%d/" % srv.server_address[1]
 
-    # ⛔ EVERY HOOK IS PUT BACK when the session ends (`restore`, in the
-    # `finally` below). This function is imported by a test that runs inside
-    # the pytest process of the whole e2e suite (`tests/test_the_server_reads_
-    # every_field_the_client_sends_e2e.py`), and a class left hooked would
+    # ⛔ EVERY HOOK IS INSTALLED INSIDE THE `try`, and every one is put back by
+    # `restore` in its `finally`. This function is imported by a test that runs
+    # inside the pytest process of the whole e2e suite (`tests/test_the_server_
+    # reads_every_field_the_client_sends_e2e.py`), and a class left hooked would
     # record - and append to this trace - the messages of every test after it.
+    # A hook installed BEFORE the `try` is not covered by that `finally`: an
+    # exception between the first hook and the `try` (the import of `Connection`,
+    # of `InvisiblePlaywright`) would leave it active in the shared process. The
+    # server and its thread start before the `try` on purpose: if
+    # `serve_forever` never started, `srv.shutdown()` would wait for it forever.
     restore = []
 
     def hook(owner, name, replacement):
         restore.append((owner, name, getattr(owner, name)))
         setattr(owner, name, replacement)
 
-    for cls in classes:
-        def make(real):
-            def send(self, message):
-                trace.append({"dir": "send", "msg": message})
-                return real(self, message)
-            return send
-
-        hook(cls, "send", make(cls.send))
-        hooked.append(cls.__name__)
-
-    from invisible_playwright._pw._impl._connection import Connection
-    real_conn_init = Connection.__init__
-
-    def conn_init(self, dispatcher_fiber, object_factory, transport, loop,
-                  local_utils=None):
-        real_conn_init(self, dispatcher_fiber, object_factory, transport, loop,
-                       local_utils)
-        # `on_message` is a plain attribute the Connection overwrites, so it is
-        # wrapped after the Connection has installed its own.
-        inner = transport.on_message
-
-        def on_message(msg):
-            trace.append({"dir": "recv", "msg": msg})
-            inner(msg)
-
-        transport.on_message = on_message
-
-    hook(Connection, "__init__", conn_init)
-
-    from invisible_playwright import InvisiblePlaywright
     try:
+        for cls in classes:
+            def make(real):
+                def send(self, message):
+                    trace.append({"dir": "send", "msg": message})
+                    return real(self, message)
+                return send
+
+            hook(cls, "send", make(cls.send))
+            hooked.append(cls.__name__)
+
+        from invisible_playwright._pw._impl._connection import Connection
+        real_conn_init = Connection.__init__
+
+        def conn_init(self, dispatcher_fiber, object_factory, transport, loop,
+                      local_utils=None):
+            real_conn_init(self, dispatcher_fiber, object_factory, transport, loop,
+                           local_utils)
+            # `on_message` is a plain attribute the Connection overwrites, so it is
+            # wrapped after the Connection has installed its own.
+            inner = transport.on_message
+
+            def on_message(msg):
+                trace.append({"dir": "recv", "msg": msg})
+                inner(msg)
+
+            transport.on_message = on_message
+
+        hook(Connection, "__init__", conn_init)
+
+        from invisible_playwright import InvisiblePlaywright
         with InvisiblePlaywright(seed=42, binary_path=binary,
                                  headless=True) as browser:
             page = browser.new_page()

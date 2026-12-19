@@ -506,6 +506,8 @@ jobs:
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true'
     runs-on: ${{ matrix.os }}
+    # In run 50522743335 this job took 25 to 60 seconds per system; a job that outlives 10 minutes is stuck, and red under its name.
+    timeout-minutes: 10
     # TEMP and TMP on D:\a\_temp on Windows, as the unit job: the build runs in a temporary folder of the runner (tests/test_ci_windows_temp_is_on_d.py).
     env:
       TEMP: ${{ startsWith(matrix.os, 'windows') && 'D:\a\_temp' || '/tmp' }}
@@ -533,7 +535,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail   # or tee would swallow pytest's exit code
-          python -m pytest tests/test_build.py -m slow -v -rs | tee wheel-report.txt
+          python -m pytest tests/test_build.py -m slow -v -rs -p no:rerunfailures | tee wheel-report.txt
       - name: Refuse a run that passed fewer tests than the file holds, or skipped one
         if: always()
         shell: bash
