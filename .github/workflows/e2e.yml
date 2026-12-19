@@ -788,7 +788,7 @@ jobs:
     runs-on: ubuntu-24.04
     # the network oracle's own guard (2197 s, two engine runs: the measured runs 45121964904 and 45153612447 plus 25%) and the job's own steps, with room for a slow runner. After the oracle, the fetch of
     # the retail build (about 3 minutes) and the test of the channel's HTTPS question (about 5 expected, 15 at the most, its own guard): the measured oracle takes 20-22 minutes, so the job takes
-    # about 8 + 22 + 3 + 5 = 38 minutes; the guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
+    # about 8 + 22 + 3 + 5 + 6 = 44 minutes (the 6 are the test of the CONNECTs to a proxy that asks for credentials, after the channel's); the limits of the steps add up to 45 and the job's to 50. The guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -883,6 +883,24 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 1, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      # The source of the entry of the CONNECTs to a proxy that asks for credentials (the row wrapper.e2e.doh, one file, two cases: an HTTP proxy and an HTTPS proxy): behind a lab proxy that answers a CONNECT with no Proxy-Authorization
+      # with a 407, in every part of a visit of four new sites ours sends no more CONNECTs without the credentials than retail Firefox 159 does behind the same double (a few at the start, none after), has a tunnel served in every part, and
+      # discovers its exit through the double. The retail build is the one fetched above. About 6 minutes expected (a trust model, then retail and ours behind each double), 15 at the most (the limit of the step).
+      - name: Run the CONNECTs to a proxy that asks for credentials, retail and ours
+        if: success() || failure()
+        timeout-minutes: 15
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" env -u PYTEST_ADDOPTS INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/proxy-credentials-e2e.xml"
+          python - "$RUNNER_TEMP/proxy-credentials-e2e.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print(counts)
+          sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          PY
       - name: The leg ran with the pinned GeoIP database
         if: always()
         shell: bash
@@ -898,6 +916,7 @@ jobs:
             ${{ runner.temp }}/invpw-evidence
             ${{ runner.temp }}/network-e2e.xml
             ${{ runner.temp }}/channel-https-e2e.xml
+            ${{ runner.temp }}/proxy-credentials-e2e.xml
           if-no-files-found: ignore
           retention-days: 14
 
@@ -908,7 +927,7 @@ jobs:
     runs-on: windows-latest
     # the network oracle's own guard (2197 s, two engine runs: the measured runs 45121964904 and 45153612447 plus 25%) and the job's own steps, with room for a slow runner. After the oracle, the fetch of
     # the retail build (about 3 minutes) and the test of the channel's HTTPS question (about 5 expected, 15 at the most, its own guard): the measured oracle takes 20-22 minutes, so the job takes
-    # about 8 + 22 + 3 + 5 = 38 minutes; the guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
+    # about 8 + 22 + 3 + 5 + 6 = 44 minutes (the 6 are the test of the CONNECTs to a proxy that asks for credentials, after the channel's); the limits of the steps add up to 45 and the job's to 50. The guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
     timeout-minutes: 50
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
@@ -1015,6 +1034,24 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 1, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      # The source of the entry of the CONNECTs to a proxy that asks for credentials (the row wrapper.e2e.doh, one file, two cases: an HTTP proxy and an HTTPS proxy): behind a lab proxy that answers a CONNECT with no Proxy-Authorization
+      # with a 407, in every part of a visit of four new sites ours sends no more CONNECTs without the credentials than retail Firefox 159 does behind the same double (a few at the start, none after), has a tunnel served in every part, and
+      # discovers its exit through the double. The retail build is the one fetched above. About 6 minutes expected (a trust model, then retail and ours behind each double), 15 at the most (the limit of the step).
+      - name: Run the CONNECTs to a proxy that asks for credentials, retail and ours
+        if: success() || failure()
+        timeout-minutes: 15
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/proxy-credentials-e2e.xml"
+          python - "$RUNNER_TEMP/proxy-credentials-e2e.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print(counts)
+          sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          PY
       - name: The leg ran with the pinned GeoIP database
         if: always()
         run: |
@@ -1039,6 +1076,7 @@ jobs:
             ${{ runner.temp }}/invpw-evidence
             ${{ runner.temp }}/network-e2e.xml
             ${{ runner.temp }}/channel-https-e2e.xml
+            ${{ runner.temp }}/proxy-credentials-e2e.xml
           if-no-files-found: ignore
           retention-days: 14
 
