@@ -2676,25 +2676,33 @@ def test_the_signatures_of_the_known_file_are_the_ones_the_checks_write_and_the_
 
 def test_the_declared_differences_of_e1_are_the_ones_the_columns_write_and_say_the_fact():
     """The engine 73 builds the IPv6 host candidate from the declared prefix and a random identifier (run 48654348789, e1-permission: ``host6=other`` against the public address of retail). The engine 74 gives it the address
-    a STUN binding observed; the engine 77 observes it over TCP too, so on an exit with IPv6 and no UDP (e1e-permission-no-udp, direct-cli46u) ours has the IPv4 and the IPv6 host candidates as retail does and nothing is declared there;
-    the consecutive ports of e1-permission are those of Windows."""
+    a STUN binding observed on the exit. On an exit with IPv6 and no UDP (e1e-permission-no-udp, direct-cli46u) no binding is answered, so ours has the IPv4 host candidate alone where retail has the IPv4 and the IPv6 ones: the
+    engine 77 takes the IPv6 address of the exit from the route the core measured once over TCP and hands to the engine, so ours has the two candidates, as retail does, only with that core and that engine. Until then the columns
+    write the difference and the file declares none for these two cells: they are red, never declared. The consecutive ports of e1-permission are those of Windows."""
     entries = {}
     for e in m.read_known()["differences"]:
         if e["cell"] in ("e1-permission", "e1e-permission-no-udp", "direct-cli46u"):
             entries.setdefault(e["cell"], {})[e["signature"]] = e
-    assert sorted(entries) == ["e1-permission"], "the two cells of the exit with no UDP declare nothing: ours reads what retail reads"
+    assert sorted(entries) == ["e1-permission"], "the two cells of the exit with no UDP declare nothing: they are red until ours has the two host candidates of retail"
     retail = webrtc([candidate("host", 4, "cli46.lan4"), candidate("host", 6, "cli46.lan6"), candidate("srflx", 4, "rt46.wan4")], [{"family": 4, "protocol": "udp", "matches_host": False}], consecutive=False)
     with_udp = webrtc([candidate("host", 4, "private"), candidate("host", 6, "other"), candidate("srflx", 4, "rt46.wan4"), candidate("srflx", 6, "cli46.lan6"), candidate("srflx", 6, "cli46.lan6")],
                       [{"family": 4, "protocol": "udp", "matches_host": False}] + [{"family": 6, "protocol": "udp", "matches_host": False}] * 2, consecutive=True)
     no_udp_retail = webrtc([candidate("host", 4, "cli46u.lan4"), candidate("host", 6, "cli46u.lan6")], consecutive=False)
-    no_udp = webrtc([candidate("host", 4, "cli46u.lan4"), candidate("host", 6, "cli46u.lan6")], consecutive=False)
+    no_udp = webrtc([candidate("host", 4, "private")], consecutive=None)
     for c in (retail, with_udp, no_udp_retail, no_udp):      # each host has a TCP candidate beside the UDP one
         c["candidates"] += [{**h, "protocol": "tcp", "port": 9} for h in c["candidates"] if h["type"] == "host"]
-    two = webrtc([{**candidate("host", None, "mdns"), "protocol": kind} for kind in ("udp", "tcp")] * 2)
-    for cell_id, ours, reference in (("e1-permission", with_udp, retail), ("e1e-permission-no-udp", no_udp, no_udp_retail), ("direct-cli46u", two, two)):
+    one, two = (webrtc([{**candidate("host", None, "mdns"), "protocol": kind} for kind in ("udp", "tcp")] * n) for n in (1, 2))
+    seen = {}
+    for cell_id, ours, reference in (("e1-permission", with_udp, retail), ("e1e-permission-no-udp", no_udp, no_udp_retail), ("direct-cli46u", one, two)):
         got, ref = m.readings(record(rtc=ours), dests=[]), m.readings(record(rtc=reference), dests=[])
-        written = [d.signature for d in m.compare(got, ref, ref)[0]]
-        assert sorted(entries.get(cell_id, {})) == sorted(written), "%s: the file declares what the columns write for the measured shape: %s" % (cell_id, written)
+        seen[cell_id] = [d.signature for d in m.compare(got, ref, ref)[0]]
+        if cell_id == "e1-permission":
+            assert sorted(entries[cell_id]) == sorted(seen[cell_id]), "%s: the file declares what the columns write for the measured shape: %s" % (cell_id, seen[cell_id])
+    assert sorted(seen["e1e-permission-no-udp"]) == sorted(["webrtc.host -host/tcp/6/public -host/udp/6/public -rel:ports_consecutive=False +rel:ports_consecutive=None", "webrtc.relation.host +host6=none -host6=public"]), seen
+    assert seen["direct-cli46u"] == ["webrtc.host -host/tcp/-/mdns -host/udp/-/mdns"], seen
+    for cell_id in ("e1e-permission-no-udp", "direct-cli46u"):      # the signatures leave the comparison, and nothing declares them: the cell is red
+        verdict = m.judge([result(cell_id, *seen[cell_id])], m.read_known()["differences"], {}, [cell_id], engine=77, system="linux")
+        assert len(verdict.red) == len(seen[cell_id]) and {row["status"] for row in verdict.rows} == {"differs"}, (cell_id, verdict.red)
     for entry in entries["e1-permission"].values():
         if "ports_consecutive" in entry["signature"]:
             assert entry["os"] == "linux" and "until_engine" not in entry and "direct-cli46" in entry["why"] and "not yet found" not in entry["why"]
@@ -2702,6 +2710,24 @@ def test_the_declared_differences_of_e1_are_the_ones_the_columns_write_and_say_t
             assert entry["closes"] == "74: E1" and entry["until_engine"] == 74 and entry["why"].strip()
     assert entries["e1-permission"]["webrtc.relation.host +host6=other -host6=public"]["why"].count("random identifier") == 1
     assert not any(sig.startswith("webrtc.relation +") for e in entries.values() for sig in e), "no entry is of the old column"
+
+
+#: The cells of a proxy that carries no UDP road (an HTTP or an HTTPS proxy, a SOCKS5 whose relay carries none or only the UDP of IPv4) whose exit has IPv6: the engine 77 has the IPv6 host candidate of retail there, from the
+#: IPv6 address of the exit that the core measured once over TCP and gives the engine in the route, so the file declares nothing for them.
+NO_UDP_ROAD_CELLS_OF_AN_EXIT_WITH_IPV6 = ("proxy-http-v4first", "proxy-http-v6first", "proxy-https-v4first", "proxy-https-v6first", "proxy-socks5-none-v4first", "proxy-socks5-none-v6first", "proxy-socks5-v4-v4first", "proxy-socks5-v4-v6first")
+
+
+@pytest.mark.parametrize("cell_id", NO_UDP_ROAD_CELLS_OF_AN_EXIT_WITH_IPV6)
+def test_the_cell_of_a_proxy_with_no_udp_road_and_an_exit_with_ipv6_declares_no_host_candidate_less_than_retail(cell_id):
+    cell = m.cell_by_id(cell_id)
+    assert 6 in m.exit_families(cell) and cell.ref_udp == m.Reference("cli46u", "standard"), "the exit of %s has IPv6 and its road no UDP: retail of the network that filters UDP has the two host candidates" % cell_id
+    assert not [e for e in m.read_known()["differences"] if e["cell"] == cell_id and e["signature"].startswith("webrtc.")], "nothing is declared for the host candidates of %s" % cell_id
+    one, two = (webrtc([{**candidate("host", None, "mdns"), "protocol": kind} for kind in ("udp", "tcp")] * n) for n in (1, 2))
+    got, ref = m.readings(record(rtc=one), dests=[]), m.readings(record(rtc=two), dests=[])
+    written = [d.signature for d in m.compare(got, ref, ref)[0]]
+    assert written == ["webrtc.host -host/tcp/-/mdns -host/udp/-/mdns"], "ours with the host candidates of one family against the two of retail is a difference the columns write"
+    verdict = m.judge([result(cell_id, *written)], m.read_known()["differences"], {}, [cell_id], engine=77, system="linux")
+    assert len(verdict.red) == 1 and [row["status"] for row in verdict.rows] == ["differs"], "the cell is red until ours has the two candidates: %s" % verdict.red
 
 
 def test_the_host_ports_are_compared_on_both_systems_and_only_linux_declares_that_retail_has_them_apart():
