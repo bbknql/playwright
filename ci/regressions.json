@@ -1799,5 +1799,16 @@
   "fix": "oss-invisible/playwright@d0884207e085e9d79320c28b3971931177b0ff9e",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_background_services_the_control_turns_off_are_declared_as_two_classes_read_from_the_binary",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the background services of Mozilla were declared as one class beyond the control, though a capture of retail Firefox 159 behind a SOCKS5 proxy shows retail sends the remote settings and the codec chain by name and shows nothing for the other services (the captures so far ran with Marionette and the recommended prefs, which turn them off): a declaration without proof sat next to one with proof",
+  "fix": "oss-invisible/playwright@fe50ee013848f290a6e24c46fe4a75f17f3f39c3",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
  }
 ]
