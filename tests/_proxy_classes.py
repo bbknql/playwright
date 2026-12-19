@@ -227,8 +227,10 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                note=_not_on_the_path("P1 and P5 over HTTP and HTTPS", "the class is about the answer of a proxy to a request of the absolute form, which only an HTTP proxy carries; no SOCKS5 ingress has it")),
     ClassEntry("response-headers-reordered", module="_proxy_class_headers", pending=True, due=_DUE,
                note=_not_on_the_path("P4 over HTTP", "the class is about the answer of a proxy to a request of the absolute form, which only an HTTP proxy carries")),
-    ClassEntry("rewrites-request-headers-absolute-form", module="_proxy_class_headers", pending=True, due=_DUE,
-               note=_not_on_the_path("P1, P3, P4 and P5 over HTTP and HTTPS", "the class is about the request of the absolute form, which only an HTTP proxy carries; no SOCKS5 ingress has it")),
+    ClassEntry("rewrites-request-headers-absolute-form", module="_proxy_class_rewrites_headers",
+               sometimes="Every probe of the census (14 of 14) saw the request in the form of the origin, with the headers in another order and no Proxy-Authorization; what else an entry did (Connection changed or removed, Via added, a header of a provider-specific name added, Accept-Encoding removed) "
+                         "was done by some entries in 2 of 2 probes and by others in none, and Via, the added header and the removal of Accept-Encoding were each seen in one probe of an entry whose other probe did not do it. The double does what every probe saw, the same to every request: the lines in order of their name, "
+                         "no Proxy-Authorization, and the Connection of the proxy (which is the plain proxy's own, close) in place of the browser's. It does not add Via or the header of the provider and does not remove Accept-Encoding. Nothing is random."),
     ClassEntry("socks-reply-4-after-three-seconds-to-connect-by-name", path=_seen("P5 over SOCKS5"), module="_proxy_class_reply4_late",
                sometimes="The real entries answered 4 for only some of their CONNECTs by name (14 of 24 in one measure, 1 of 26 in the other) and tunnelled the rest, the page included; which names failed was not the same on the two entries. "
                          "The double fixes the choice by name instead of drawing it: always the same names get reply 4 after the wait (Firefox's own hosts of the lab and the first name the core asks at its start), and every other name, "
@@ -360,16 +362,18 @@ def check_rule_contract(name: str, module: Any, found: List["Cell"], ids: Tuple[
             raise ValueError("every cell of the class %s of %s declares ours without the request: the class is proven nowhere the product sends the request" % (klass, name))
 
 
-def class_cell(cell_id: str, r: "Road", workload: str = "dual-only", checks: Tuple[str, ...] = ("exit-asked",), unreachable: Tuple[str, ...] = ()) -> "Cell":
+def class_cell(cell_id: str, r: "Road", workload: str = "dual-only", checks: Tuple[str, ...] = ("exit-asked",), unreachable: Tuple[str, ...] = (), executor: Optional[str] = None) -> "Cell":
     """The cell of a class, with the schema of ``_names_only_cells``: ours through the road ``r``, the outcome judged against retail through THE SAME road (``ref_outcome``), the readings against the home line of the road
-    (``ref_family``, ``ref_udp``, ``road_expects_v6``). ``r.klass`` must be set. ``checks`` and ``unreachable`` are those of ``Cell`` (``exit-asked`` reads the exit measured through the proxy). Call it inside ``cells()``."""
+    (``ref_family``, ``ref_udp``, ``road_expects_v6``). ``r.klass`` must be set. ``checks`` and ``unreachable`` are those of ``Cell`` (``exit-asked`` reads the exit measured through the proxy). ``executor`` is the one of the cell
+    (``EXECUTOR_PLAIN``: the visit of the plain page, which the home line and retail through the road make too, and which has no reference of the UDP); None is the executor of the cells of the matrix. Call it inside ``cells()``."""
     import _dualstack_matrix as m
     if not r.klass:
         raise ValueError("the road of the cell %s has no class: road(..., klass=<id>)" % cell_id)
+    kind = executor or m.EXECUTOR_CELLS
     family, udp = m.road_references(r)
-    return m.Cell(cell_id, GROUP, "clipx", road=r, workload=workload, prefs=m._ours_proxy_prefs(), ref_family=m.Reference(family.net, workload),
-                  ref_udp=m.Reference(udp.net, workload) if udp is not None else None, expect_v6=m.road_expects_v6(r, family), ref_outcome=m.retail_through(workload, r),
-                  checks=checks, unreachable=unreachable, windows_home=family.net if family.net == m.WINDOWS_IPV4_ONLY_HOME else None)
+    return m.Cell(cell_id, GROUP, "clipx", road=r, workload=workload, prefs=m._ours_proxy_prefs(), ref_family=m.Reference(family.net, workload, executor=kind),
+                  ref_udp=m.Reference(udp.net, workload) if udp is not None and kind == m.EXECUTOR_CELLS else None, expect_v6=m.road_expects_v6(r, family), ref_outcome=m.retail_through(workload, r, kind),
+                  checks=checks, unreachable=unreachable, executor=kind, windows_home=family.net if family.net == m.WINDOWS_IPV4_ONLY_HOME else None)
 
 
 def pending_ids() -> List[str]:

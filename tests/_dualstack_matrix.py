@@ -268,7 +268,8 @@ H3_IDLE_TIMEOUT_PREF = "network.http.http3.idle_timeout"
 #: The unit of that pref: SECONDS. modules/libpref/init/StaticPrefList.yaml:17023-17026 (``value: 30``) and netwerk/protocol/http/Http3Session.cpp:162 hand it to ``NeqoHttp3Conn::Init``, which makes ``Duration::from_secs(idle_timeout.into())``
 #: (netwerk/socket/neqo_glue/src/lib.rs:517); Navigation Timing reads milliseconds.
 H3_IDLE_TIMEOUT_MS_PER_UNIT = 1000
-#: The check of the request a browser sends an HTTP proxy that refuses a CONNECT to the port of the page, read in the proxy's record of ours and of retail through the same road (``check_absolute_form``).
+#: The check of the request a browser sends an HTTP proxy for an http:// page, read in the proxy's record of ours and of retail through the same road (``check_absolute_form``): the form it came in, a tunnel or the absolute form. For the workload whose page is served on
+#: port 80 (``plain-80``) it also reads what the site received of the request (``check_site_request``): the request line and the headers a proxy that carries a request in the absolute form may move, change or drop.
 ABSOLUTE_FORM_CHECK = "absolute-form"
 #: The checks a cell judged on the outcome (``Cell.ref_outcome``) may carry: each reads the records of ours only (its launch, the declaration, the log of the proxy, the echo, the DoH, the trap, the HTTPS record behind
 #: a proxy that takes names only), never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the records of ours; ``DIRECT_AFTER_REFUSAL_CHECK``, ``ABSOLUTE_FORM_CHECK``, ``NAME_ADDRESS_CHECK`` and ``CONNECT_FORM_CHECK`` read the records of the double of both legs, retail's the meter).
@@ -442,7 +443,7 @@ class RunData:
 
 
 #: The services of the lab whose records are the record of the sites of a run (``RunData.site_log``).
-SITE_SERVICES = ("site", "hint", "plain", "plain-page")
+SITE_SERVICES = ("site", "hint", "plain", "plain-page", services.PAGE_80_SERVICE)
 
 
 def after_the_mark(records: Sequence[Dict[str, Any]], mark: int) -> List[Dict[str, Any]]:
@@ -504,6 +505,9 @@ WORKLOADS: Dict[str, Dict[str, Any]] = {
     "preconnect-plain": {"destinations": [], "reads": [], "h3_visits": 0, "session": False, "webrtc": None, "scheme": "http"},
     #: E2: the visit is made by the executor of this module (plain HTTP at the lab's plain echo), so the case names none and the cell READS the dual name.
     "plain": {"destinations": [], "reads": ["dual"], "h3_visits": 0, "session": False, "webrtc": None},
+    #: The same visit as ``plain``, at port 80 (``page_port``): the dual name over ``http`` with no port in the URL, served by the page on port 80 of the lab (``services.PAGE_80_SERVICE``, at the addresses of the site). A proxy sees it as the request of an
+    #: ``http://`` page to its default port: a tunnel to port 80 (ours, where the proxy accepts it) or ``GET http://host/path`` (retail).
+    "plain-80": {"destinations": [], "reads": ["dual"], "h3_visits": 0, "session": False, "webrtc": None, "page_port": services.HTTP_PORT},
     #: The contexts A, B and C: the default context visits nothing, each context its own destinations.
     "contexts": {"destinations": [], "h3_visits": 0, "session": False, "webrtc": None},
 }
@@ -848,6 +852,7 @@ CELL_MODULES: Tuple[str, ...] = (
     "_proxy_class_udp_every_port",
     "_proxy_class_proxy_by_name",
     "_proxy_class_takes_addresses",
+    "_proxy_class_rewrites_headers",
 )
 
 #: The verifications ``judge_outcome`` runs, in this order, on every cell that has ``Cell.ref_outcome``: rows ``(module, function)``, each resolved by ``importlib`` when the cell is judged (a row that does not resolve is
@@ -1313,6 +1318,8 @@ def _body(name: str, workload: str, ports: Ports, udp: Optional[Reference]) -> D
         case["webrtc"] = {"permission": spec["webrtc"]["permission"], "stun": list(spec["webrtc"]["stun"]), "stun_port": ports.stun}
     if spec.get("scheme") == "http":
         case["plain_port"], case["plain_page_port"] = ports.plain, ports.plain_page
+    if "page_port" in spec:      # the plain page of the executor ``plain`` at a port of the lab's own (``plain-80``), not the port of the lab's plain echo
+        case["plain_port"] = spec["page_port"]
     return case
 
 
@@ -2662,24 +2669,102 @@ def refused_connect_outcomes() -> Tuple[Tuple[str, ...], str]:
     return (PROXY_FORBIDDEN_OUTCOMES, "proxy-forbidden") if proxies.REFUSAL_BODY else (EMPTY_RESPONSE_OUTCOMES, "empty-response")
 
 
-def request_form_reading(proxy_log: Sequence[Dict[str, Any]], port: int) -> str:
+def request_form_reading(proxy_log: Sequence[Dict[str, Any]], port: int, hosts: Optional[Collection[str]] = None) -> str:
     """What the proxy's record holds of the requests that came to it for ``port``, the port of the page: the form of each (``absolute``: ``GET http://host/path``, which needs no tunnel; ``connect``: the tunnel), with its outcome after a ``/`` when it is
-    not ``ok`` (``connect/connect_port_not_allowed``), the distinct ones sorted and joined with ``+``. ``UNMEASURED`` where the record holds no row for that port: a record that is empty, or that has not the request, never an agreement."""
-    seen = sorted({"%s%s" % (r.get("form"), "" if r.get("outcome") == proxies.OK else "/%s" % r.get("outcome")) for r in proxy_log if r.get("port") == port and isinstance(r.get("form"), str)})
+    not ``ok`` (``connect/connect_port_not_allowed``), the distinct ones sorted and joined with ``+``. ``hosts``, when given, are the targets the page is reached by (the name, and the addresses of the site a browser that resolves the name itself sends instead; case,
+    the final dot and the brackets of an IPv6 literal do not count): the requests to another host at that port (the core's own tunnel to an echo, the portal check of the browser) are not read. ``UNMEASURED`` where the record holds no row for that port (and those hosts): a record that is empty,
+    or that has not the request, never an agreement."""
+    wanted = None if hosts is None else {str(h).strip("[]").lower().rstrip(".") for h in hosts}
+    seen = sorted({"%s%s" % (r.get("form"), "" if r.get("outcome") == proxies.OK else "/%s" % r.get("outcome")) for r in proxy_log
+                   if r.get("port") == port and isinstance(r.get("form"), str) and (wanted is None or str(r.get("target") or "").strip("[]").lower().rstrip(".") in wanted)})
     return "+".join(seen) if seen else UNMEASURED
 
 
-def check_absolute_form(ours: RunData, retail: Optional[RunData], ports: Ports) -> List[Difference]:
+def check_absolute_form(ours: RunData, retail: Optional[RunData], ports: Ports, port: Optional[int] = None, hosts: Optional[Collection[str]] = None) -> List[Difference]:
     """The http:// page behind an HTTP proxy that serves a CONNECT to 443 and to the port of the https site only (``Road.ssl_ports_only``): the form of the request that came to the proxy for the port of the page (the plain echo's, ``ports.echo``)
     is the one of retail through the same road (``Cell.ref_outcome``, ``request_form_reading`` of each record). Retail sends an http:// request to an HTTP proxy in absolute form, which needs no tunnel and which the proxy serves; a tunnel of ours is
     refused by the road and shows as ``connect/connect_port_not_allowed`` against retail's ``absolute``. Two forms that differ are a difference with both; a form that one record does not hold is not measured (red), never an agreement. The twin CONNECT to
-    port 80 that the core sends at its measurement of the exit is the core's and goes to port 80, not to ``ports.echo``, so it is not read here."""
-    mine = request_form_reading(ours.proxy_log, ports.echo)
-    theirs = request_form_reading(retail.proxy_log if retail is not None else [], ports.echo)
+    port 80 that the core sends at its measurement of the exit is the core's and goes to port 80, not to ``ports.echo``, so it is not read here. ``port`` and ``hosts`` name another page (``page_of``: the page on port 80, which a proxy that accepts the tunnel
+    to port 80 is sent as a tunnel by ours and in absolute form by retail): the port, and the targets it is reached by."""
+    mine = request_form_reading(ours.proxy_log, ports.echo if port is None else port, hosts)
+    theirs = request_form_reading(retail.proxy_log if retail is not None else [], ports.echo if port is None else port, hosts)
     signature = "%s ours=%s retail=%s" % (REQUEST_FORM_COLUMN, mine, theirs)
     if UNMEASURED in (mine, theirs):
         return [Difference(REQUEST_FORM_COLUMN, signature, unmeasured=True)]
     return [] if mine == theirs else [Difference(REQUEST_FORM_COLUMN, signature)]
+
+
+REQUEST_SITE_COLUMN = "request.site"
+#: The headers of the request the site reads the value of, and whose place in the order it compares (``check_site_request``): the ones a proxy that carries a request in the absolute form decides about (``Connection`` and the ``Proxy-*`` lines, ``Via``) and the two
+#: the browser sends that a rewrite may move or drop (``Host``, ``Accept-Encoding``). The value of each is the same from one run to the next (the browser writes ``Host``, ``Accept-Encoding`` and ``Connection`` the same way every time), unlike a ``User-Agent`` or a ``Priority``.
+SITE_REQUEST_HEADERS = ("Host", "Accept-Encoding", "Connection", "Proxy-Connection", "Proxy-Authorization", "Via")
+ABSENT_HEADER = "-"
+
+
+def page_targets() -> Tuple[str, ...]:
+    """The targets a proxy is sent the request of the dual page by: its name, and the two addresses of the site (a browser that resolves the name itself tunnels to the address it chose)."""
+    return (lab.destination_host("dual"), lab.SITE4, lab.SITE6)
+
+
+def page_of(cell: "Cell", ports: "Ports") -> Tuple[int, Optional[Collection[str]]]:
+    """``(the port, the targets)`` the request of the http:// page of ``cell`` comes to the proxy by (``check_absolute_form``): the port of the lab's plain echo and every target for the workload ``plain``; port 80 and the name of the dual site, or the
+    addresses of the site (a browser that resolves the name itself tunnels to the address it chose), for the workload ``plain-80``."""
+    if WORKLOADS[cell.workload].get("page_port") is None:
+        return ports.echo, None
+    return WORKLOADS[cell.workload]["page_port"], page_targets()
+
+
+def site_request_of(site_log: Sequence[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The first request of the page on port 80 (``services.PAGE_80_SERVICE``) for ``services.FAMILY_PATH`` in the slice of a run's site log, as the page wrote it (``line`` and ``headers``), or None: a log with no such record, or one whose record has no ``line``
+    and ``headers`` (a server that does not write them), is no reading."""
+    for record in site_log:
+        if record.get("service") == services.PAGE_80_SERVICE and record.get("event") == "request" and record.get("path") == services.FAMILY_PATH and isinstance(record.get("line"), str) and isinstance(record.get("headers"), list):
+            return record
+    return None
+
+
+def site_request_reading(record: Dict[str, Any]) -> Dict[str, Any]:
+    """What a leg's request read at the site, for the comparison: ``line`` (the request line as written), ``order`` (the names of ``SITE_REQUEST_HEADERS`` the request has, in the order they arrived, as written) and ``values`` (the value of each of those names, by the
+    name in lower case; a name the request has not is ``ABSENT_HEADER``)."""
+    wanted = {name.lower() for name in SITE_REQUEST_HEADERS}
+    pairs = [(str(name), str(value)) for name, value in record["headers"] if str(name).lower() in wanted]
+    values = {name.lower(): ABSENT_HEADER for name in SITE_REQUEST_HEADERS}
+    for name, value in reversed(pairs):      # a header written twice reads as its first line
+        values[name.lower()] = value
+    return {"line": str(record["line"]), "order": [name for name, _value in pairs], "values": values}
+
+
+def site_request_text(reading: Dict[str, Any]) -> str:
+    """A reading of the request at the site, in a line, for the report: the request line, the order of the headers it follows, and their values."""
+    return "%s; order:%s; %s" % (reading["line"], ">".join(reading["order"]), "; ".join("%s:%s" % (name, reading["values"][name.lower()]) for name in SITE_REQUEST_HEADERS))
+
+
+def check_site_request(ours: RunData, retail: Optional[RunData]) -> List[Difference]:
+    """What the site (the page on port 80) read of the request of ours, against what it read of the request of retail through the same road (``Cell.ref_outcome``). Each reading is the request line, the order of the headers of ``SITE_REQUEST_HEADERS`` the request has and
+    their values (``site_request_reading``). A reading that is the same in the two legs is nothing; the parts that differ, and only those, are the signature, ``request.site ours=<parts of ours> retail=<parts of retail>``, a part being ``line:<the request line>``, ``order:<the names,
+    joined with >>`` or ``<name>:<value>`` (``-`` for a header the request has not), the parts in this order and joined with ``;``. A leg whose record the site did not write is not measured (red, never an agreement). stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
+    """
+    mine = site_request_of(ours.site_log)
+    theirs = site_request_of(retail.site_log if retail is not None else [])
+    if mine is None or theirs is None:
+        return [Difference(REQUEST_SITE_COLUMN, "%s ours=%s retail=%s" % (REQUEST_SITE_COLUMN, UNMEASURED if mine is None else mine["line"], UNMEASURED if theirs is None else theirs["line"]), unmeasured=True)]
+    a, b = site_request_reading(mine), site_request_reading(theirs)
+    parts_ours: List[str] = []
+    parts_retail: List[str] = []
+    if a["line"] != b["line"]:
+        parts_ours.append("line:%s" % a["line"])
+        parts_retail.append("line:%s" % b["line"])
+    in_a, in_b = {n.lower() for n in a["order"]}, {n.lower() for n in b["order"]}
+    if [n.lower() for n in a["order"] if n.lower() in in_b] != [n.lower() for n in b["order"] if n.lower() in in_a]:      # the order of the names both requests have: a header only one has is a difference of its value
+        parts_ours.append("order:%s" % ">".join(a["order"]))
+        parts_retail.append("order:%s" % ">".join(b["order"]))
+    for name in SITE_REQUEST_HEADERS:
+        if a["values"][name.lower()] != b["values"][name.lower()]:
+            parts_ours.append("%s:%s" % (name, a["values"][name.lower()]))
+            parts_retail.append("%s:%s" % (name, b["values"][name.lower()]))
+    if not parts_ours:
+        return []
+    return [Difference(REQUEST_SITE_COLUMN, "%s ours=%s retail=%s" % (REQUEST_SITE_COLUMN, ";".join(parts_ours), ";".join(parts_retail)))]
 
 
 def check_connect_allowed(proxy_log: Sequence[Dict[str, Any]], site_port: int) -> Optional[Difference]:
@@ -3176,7 +3261,12 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
         elif check == DIRECT_AFTER_REFUSAL_CHECK:
             check_direct_after_refusal(cell, ours, outcome_run, result)
         elif check == ABSOLUTE_FORM_CHECK:
-            result.differences += check_absolute_form(ours, outcome_run, ports)
+            result.differences += check_absolute_form(ours, outcome_run, ports, *page_of(cell, ports))
+            if WORKLOADS[cell.workload].get("page_port") is not None:      # the page on port 80 writes the request as it read it: what the proxy did to it is read at the site too
+                result.differences += check_site_request(ours, outcome_run)
+                for run, shown in ((ours, result.readings_ours), (outcome_run, result.readings_retail)):
+                    seen = site_request_of(run.site_log)
+                    shown[REQUEST_SITE_COLUMN] = UNMEASURED if seen is None else site_request_text(site_request_reading(seen))
         elif check == NAME_ADDRESS_CHECK:
             record_name_address(result, ours.proxy_log, outcome_run.proxy_log, cell.road.name)
         elif check == CONNECT_FORM_CHECK:
@@ -3675,15 +3765,22 @@ def _launch(side: str, case: Dict[str, Any], record: Dict[str, Any], stack: cont
     return opened
 
 
+def plain_page_url(port: int) -> str:
+    """The URL of the plain-HTTP visit of E2: the dual name over ``http`` at ``port`` (written in the URL unless it is the default port of ``http``, 80) and ``?v=1``."""
+    host = lab.destination_host("dual")
+    return urllib.parse.urlunsplit(("http", host if port == services.HTTP_PORT else "%s:%d" % (host, port), services.FAMILY_PATH, "v=1", ""))
+
+
 def run_plain(side: str, raw: Dict[str, Any], echo_port: int) -> Dict[str, Any]:
-    """The plain-HTTP visit of E2: the dual name over ``http`` at the port of the lab's plain echo, on the default context of ``side``."""
+    """The plain-HTTP visit of E2: the dual name over ``http`` at the port of the lab's plain echo, on the default context of ``side``; at the port the case names (``plain_port``: the workload ``plain-80``, port 80, which the URL does not write) when it names one."""
     record = cells.new_record(side, str(raw.get("name")))
     case = cells.parse_case(raw, side)
+    port = case.get("plain_port", echo_port)
     with contextlib.ExitStack() as stack:
         opened = _launch(side, case, record, stack)
         if opened is None:
             return record
-        url = urllib.parse.urlunsplit(("http", lab.destination_host("dual") + ":%d" % echo_port, services.FAMILY_PATH, "v=1", ""))
+        url = plain_page_url(port)
         row = cells.read_visit(opened.default, cells.DEFAULT_CONTEXT, "dual", 1, url, record["errors"])
         if row["protocol"] in (None, UNMEASURED):
             row["protocol"] = "h1"

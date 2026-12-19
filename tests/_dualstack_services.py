@@ -22,6 +22,9 @@ exit of the core.
 * THE TWO PLAIN SITES (:class:`PlainSiteServer`): plain HTTP/1.1 at the addresses of the site, each at a port of its own. ``"plain"`` in the ports is the origin ``pre.test`` has over ``http``; ``"plain-page"`` is where the page
   that names it is served: its ``GET /preconnect-plain`` answers the page whose preconnect link names ``http://pre.test:<plain port>`` (a page of ``http``, because a page of ``https`` may not ask ``http`` for anything). Both answer
   ``GET /family`` like the site and record, in the same log, ``accept`` and ``request`` with ``service`` ``plain`` or ``plain-page``.
+* THE PAGE ON PORT 80 (:class:`PlainSiteServer` named ``page-80``): plain HTTP/1.1 at the addresses of the site on port 80, so that ``http://dual.test/family`` (no port) is a page a browser can load behind an HTTP proxy that tunnels to port 80 or that is
+  given the request in the absolute form. It answers ``GET /family`` like the site and records, besides the ``accept`` and ``request`` of the plain sites, the request as it was written: ``line`` (the request line) and ``headers`` (every header line as ``[name, value]``, in the order they arrived,
+  the name as written), which is what a cell reads of what a proxy did to the request on its way to the site. The plan of the lab has it (``Plan.page_80_port``); the plan of the unit tests has none, because port 80 is not free on every machine.
 * THE DoH (:class:`LabDoh`): RFC 8484 over h2 (POST and GET) with a certificate for the name of the provider the tests declare (``_doh_servers.DOH_PROVIDER_PREFS``) and its addresses
   (the address of bootstrap, IPv4, and ``DOH6``, IPv6: one service at both, the same leaf); it answers from the zone of the lab (A, AAAA, HTTPS) and records the name, the type and the family of the client of each query.
 * THE STUN (:class:`StunServer`): Binding requests (RFC 5389) over UDP on IPv4 and IPv6, ``XOR-MAPPED-ADDRESS`` = the address the request really came from; the record holds the family, ``via`` (``name``, ``lit4`` or ``lit6``: the ICE server of the page the socket stands for; ``stun.test`` has addresses of its own,
@@ -50,7 +53,7 @@ say), and the plan of the lab serves only the families of the declared exits (th
 (Linux, where the namespaces are real) the plan has both families and they answer the source address the request really came from. The records hold the family either way.
 
 The port numbers are the system's (port 0, the same number on every address of a service, TCP and UDP together) and are published in ``--ports-file`` (``{"site": N, "hint": 443, "doh": 443,
-"echo": 443, "echo-plain": 80, "mozilla": 443, "portal": 80, "plain": N, "plain-page": N, "stun": N, "stun_core_0": P, "stun_3478": 3478, "stun_19302": 19302, "stun_443": 443, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement, one ``stun_<port>`` for each fixed port of the plan) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
+"echo": 443, "echo-plain": 80, "mozilla": 443, "portal": 80, "plain": N, "plain-page": N, "page-80": 80, "stun": N, "stun_core_0": P, "stun_3478": 3478, "stun_19302": 19302, "stun_443": 443, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement, one ``stun_<port>`` for each fixed port of the plan) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
 CTRL_BREAK close everything; the exit code is 1 if a thread outlived the close. ``zone --out FILE`` writes the complete zone (the names of the lab and of the services) as JSON, the file the DNS
 server of ``ds-srv`` is given with ``--zone``: this module imports ``_dualstack_dns``, never the other way round.
 
@@ -148,6 +151,8 @@ SUCCESS_BODY = b"success\n"
 NO_CONTENT_PATH = "/generate_204"
 #: The ``service`` of the records of the plain-HTTP listener at the echoes (``PlainEchoServer``) and its key in the ports file.
 PLAIN_ECHO_SERVICE = "echo-plain"
+#: The ``service`` of the records of the page on port 80 at the addresses of the site (``PlainSiteServer`` with ``headers``) and its key in the ports file.
+PAGE_80_SERVICE = "page-80"
 LOOPBACK4 = lab.v4(127, 0, 0, 1)
 LOOPBACK6 = lab.v6(0, 0, 0, 0, 0, 0, 0, 1)
 
@@ -311,6 +316,8 @@ class Plan:
     echo_plain_port: int = 0
     #: The (address, port) pairs where the STUN of the lab listens at the fixed ports of ``STUN_FIXED_PORTS``, besides its port of the system's pick: none in the plan of the unit tests (the ports are not free on every machine).
     stun_fixed: Tuple[Tuple[str, int], ...] = ()
+    #: The port of the page on port 80 at the addresses of ``site`` (``PlainSiteServer`` named ``PAGE_80_SERVICE``): ``HTTP_PORT`` in the plan of the lab, None in the plan of the unit tests (port 80 is not free on every machine) and 0 for the system's pick in a test.
+    page_80_port: Optional[int] = None
 
 
 def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -> Plan:
@@ -331,7 +338,7 @@ def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -
     return Plan(site=of_families((lab.SITE4, lab.SITE6)), site_port=0, hint_port=HTTPS_PORT, stun=of_families((STUN4, STUN6, STUN_NAME4, STUN_NAME6)), stun_port=0, doh=of_families((DOH_BOOTSTRAP, DOH6)), doh_port=DOH_PORT,
                 echo=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_port=HTTPS_PORT, core_stun=tuple(dict.fromkeys(measured)),
                 portal=of_families((PORTAL4, PORTAL6)), portal_port=HTTP_PORT, plain_port=0, mozilla=of_families((MOZILLA4, MOZILLA6)), mozilla_port=HTTPS_PORT,
-                echo_plain=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_plain_port=HTTP_PORT, stun_fixed=fixed)
+                echo_plain=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_plain_port=HTTP_PORT, page_80_port=HTTP_PORT, stun_fixed=fixed)
 
 
 def loopback_plan() -> Plan:
@@ -713,6 +720,17 @@ def _request_of(head: bytes) -> Tuple[str, str, Dict[str, str]]:
         key, _, value = line.partition(":")
         headers[key.strip().lower()] = value.strip()
     return parts[0], parts[1] if len(parts) > 1 else "/", headers
+
+
+def request_lines(head: bytes) -> Tuple[str, List[List[str]]]:
+    """``(the request line, [[name, value], ...])`` of the head of a request as it was written: the headers in the order they arrived, each name as written (case kept) and each value stripped of the blanks around it. A line with no colon is not a header."""
+    lines = head.decode("latin-1").split("\r\n")
+    pairs: List[List[str]] = []
+    for line in lines[1:]:
+        key, colon, value = line.partition(":")
+        if colon:
+            pairs.append([key.strip(), value.strip()])
+    return lines[0], pairs
 
 
 _REASONS = {200: "OK", 204: "No Content", 404: "Not Found", 405: "Method Not Allowed"}
@@ -1210,11 +1228,11 @@ class PlainSiteServer:
     the other (``pre_port``) and serves at ``PRECONNECT_PLAIN_PATH`` the page that names it in a preconnect link. ``GET /family`` answers what the site answers (``{"family": 4 | 6, "protocol": "h1"}``, text/plain); any
     other path is a 404. The record, in the same log as the site's, holds for each TCP connection accepted, before anything is
     read from it, an ``accept`` (``service`` its name, ``transport``, ``family``, ``conn``, ``port``, ``client`` and ``source``, as the site's own) and for each request a ``request`` (the same fields, and ``host``,
-    ``path`` and the whole ``query``): a connection the browser opens ahead of a request is in the record with no request after it. The port of ``plain`` serves no other name, so every ``accept`` of it is a connection to ``pre.test``."""
+    ``path`` and the whole ``query``): a connection the browser opens ahead of a request is in the record with no request after it. The port of ``plain`` serves no other name, so every ``accept`` of it is a connection to ``pre.test``. With ``headers`` the record of a ``request`` also holds ``line`` and ``headers`` (``request_lines``): the page on port 80 (``page-80``) is made so."""
 
     def __init__(self, name: str, sockets: Dict[Tuple[str, str], socket.socket], record: Callable[[Dict[str, Any]], None], failed: Callable[[str, BaseException], None], pre_port: Optional[int] = None,
-                 workers: Optional[lab.Workers] = None) -> None:
-        self.name, self._record, self._pre_port = name, record, pre_port
+                 workers: Optional[lab.Workers] = None, headers: bool = False) -> None:
+        self.name, self._record, self._pre_port, self._headers = name, record, pre_port, headers
         listeners = [s for (_a, kind), s in sockets.items() if kind == "tcp"]
         self.port: int = listeners[0].getsockname()[1]
         self._connections = itertools.count(1)
@@ -1234,8 +1252,11 @@ class PlainSiteServer:
         _method, target, headers = _request_of(head)
         path, mark, query = target.partition("?")
         family = family_of(source)
-        self._record({"service": self.name, "event": "request", "transport": "tcp", "family": family, "alpn": "http/1.1", "host": headers.get("host", ""), "path": path, "query": mark + query,
-                      "conn": conn, "port": self.port, "client": lab.client_of_source(source), "source": source})
+        shown: Dict[str, Any] = {"service": self.name, "event": "request", "transport": "tcp", "family": family, "alpn": "http/1.1", "host": headers.get("host", ""), "path": path, "query": mark + query,
+                                 "conn": conn, "port": self.port, "client": lab.client_of_source(source), "source": source}
+        if self._headers:      # the request as it was written, for a cell that reads what a proxy did to it: the line and each header line, in the order they arrived, the name as written
+            shown["line"], shown["headers"] = request_lines(head)
+        self._record(shown)
         if path == PRECONNECT_PLAIN_PATH and self._pre_port is not None:
             page = ('<!doctype html><meta charset="utf-8"><title>preconnect</title><link rel="preconnect" href="http://%s:%d"><p>preconnect</p>' % (PRE_HOST, self._pre_port)).encode("utf-8")
             connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" % len(page) + page)
@@ -1451,6 +1472,10 @@ class Services:
                 page = PlainSiteServer("plain-page", self._open(plan.site, ("tcp",), plan.plain_page_port), self._record, self._failed, plain.port, self._workers)
                 self._parts.append(page)
                 self.ports["plain-page"] = page.port
+            if plan.page_80_port is not None:
+                page_80 = PlainSiteServer(PAGE_80_SERVICE, self._open(plan.site, ("tcp",), plan.page_80_port), self._record, self._failed, workers=self._workers, headers=True)
+                self._parts.append(page_80)
+                self.ports[PAGE_80_SERVICE] = page_80.port
             for name, port in (("site", plan.site_port), ("hint", plan.hint_port)):
                 if port is None:
                     continue

@@ -101,9 +101,9 @@ def test_the_registry_has_the_module_of_the_class_with_no_pending_and_no_sometim
     assert port80.PROXY.reset_state is px.Proxy.reset_state
 
 
-def test_the_cell_of_the_class_goes_through_the_http_road_with_an_exit_that_has_both_families_and_is_judged_against_retail_through_the_same_double():
+def test_the_cells_of_the_class_go_through_the_http_road_with_an_exit_that_has_both_families_and_are_judged_against_retail_through_the_same_double():
     found = port80.cells()
-    assert [c.id for c in found] == [port80.CELL_ID] and found[0].workload == "dual-only" and found[0].checks == ("exit-asked",)
+    assert [c.id for c in found] == [port80.CELL_ID, port80.PAGE_CELL_ID] and found[0].workload == "dual-only" and found[0].checks == ("exit-asked",), "the first cell is as it was; the page on port 80 is the second"
     cell = found[0]
     road = cell.road
     assert (road.kind, road.policy, road.udp, road.names_only, road.by_name, road.klass, road.where) == ("http", "v4first", "none", False, False, port80.KLASS, m.WHERE_PX)
@@ -111,3 +111,46 @@ def test_the_cell_of_the_class_goes_through_the_http_road_with_an_exit_that_has_
     family, udp_ref = m.road_references(road)
     assert cell.ref_family == m.Reference(family.net, "dual-only") and cell.ref_udp == m.Reference(udp_ref.net, "dual-only"), "the readings against the home line of the road, as the cells of any proxy"
     assert port80.CELL_ID in [c.id for c in m.cells_catalogue()] and m.reference_deviations(cell) == [] and m.uncovered_reference_deviations([cell])[0] == []
+    page = found[1]
+    assert page.road == road, "one double for the two cells"
+    assert (page.workload, page.executor, page.checks) == (port80.PAGE_WORKLOAD, m.EXECUTOR_PLAIN, ("exit-asked", m.ABSOLUTE_FORM_CHECK)) and port80.PAGE_WORKLOAD == "plain-80"
+    assert page.ref_outcome == m.retail_through("plain-80", road, m.EXECUTOR_PLAIN) and page.ref_family == m.Reference(family.net, "plain-80", executor=m.EXECUTOR_PLAIN) and page.ref_udp is None
+    assert port80.PAGE_CELL_ID in [c.id for c in m.cells_catalogue()] and m.reference_deviations(page) == [] and m.uncovered_reference_deviations([page])[0] == []
+
+
+def served_connect(target: str, port: int = 80, outcome: str = px.OK, command: str = "CONNECT", form: str = "connect") -> dict:
+    return {"proxy": "x", "command": command, "form": form, "target": target, "target_kind": "name", "port": port, "outcome": outcome}
+
+
+def test_the_rule_of_the_page_cell_is_the_connect_to_the_page_not_the_core_s_own_tunnel_to_an_echo():
+    page = next(c for c in port80.cells() if c.id == port80.PAGE_CELL_ID)
+    first = next(c for c in port80.cells() if c.id == port80.CELL_ID)
+    name, address = m.lab.destination_host("dual"), str(m.lab.SITE6)
+    for leg in ("ours", "retail"):
+        assert port80.rule_fired(page, leg, [served_connect(name)]) is None and port80.rule_fired(page, leg, [served_connect(address)]) is None and port80.rule_fired(page, leg, [served_connect("[%s]" % address)]) is None
+        echo = [served_connect("api64.ipify.org")]
+        assert "no CONNECT to port 80 served" in port80.rule_fired(page, leg, echo), "the tunnel of the core to an echo is not the page"
+        assert port80.rule_fired(first, leg, echo) is None, "the first cell of the class reads any tunnel to port 80, as before"
+        for records in ([], [served_connect(name, outcome="connect_failed")], [served_connect(name, port=443)], [served_connect(name, command="GET", form="absolute")]):
+            assert "no CONNECT to port 80 served" in port80.rule_fired(page, leg, records), records
+    assert set(port80.LEGS_WITHOUT_THE_REQUEST[port80.PAGE_CELL_ID]) == {"retail"} and port80.LEGS_WITHOUT_THE_REQUEST[port80.PAGE_CELL_ID]["retail"].strip()
+
+
+def test_the_tunnel_of_the_page_to_the_name_is_served_by_the_double_and_reaches_the_site_and_the_record_names_the_name_and_the_form(monkeypatch):
+    """The CONNECT ours writes for the page (to the name of the site, at the port the page is at) is served at once and the record the page cell reads has its target, its port and its form."""
+    with listening() as site, running(port80.PROXY, px.HTTP) as (proxy, records):
+        number = site.getsockname()[1]
+        client = socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN)
+        with contextlib.closing(client):
+            client.sendall(("CONNECT dual.test:%d HTTP/1.1\r\nHost: dual.test:%d\r\n\r\n" % (number, number)).encode("ascii"))
+            head = b""
+            while b"\r\n\r\n" not in head:
+                head += client.recv(4096)
+            assert head.startswith(b"HTTP/1.1 200 ")
+            peer, _ = site.accept()
+            peer.close()
+    asked = [r for r in records if r["command"] == "CONNECT"]
+    assert [(r["target"], r["port"], r["form"], r["outcome"]) for r in asked] == [("dual.test", number, "connect", px.OK)]
+    monkeypatch.setattr(port80, "PORT", number)
+    page = next(c for c in port80.cells() if c.id == port80.PAGE_CELL_ID)
+    assert port80.rule_fired(page, "ours", asked) is None
