@@ -676,6 +676,7 @@ CELL_MODULES: Tuple[str, ...] = (
     "_proxy_class_exit_rotates",
     "_proxy_class_no_v6_exit",
     "_proxy_class_several_addresses",
+    "_proxy_class_http454",
     "_proxy_class_522_late",
     "_proxy_class_http525",
     "_proxy_class_reply4_late",

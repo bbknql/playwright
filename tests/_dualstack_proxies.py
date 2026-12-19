@@ -686,7 +686,7 @@ def hold_until_closed() -> ConnectDecision:
 
 
 #: The reason phrase of the statuses a class may answer a CONNECT with; any other status says ``Error``.
-STATUS_REASONS = {400: "Bad Request", 403: "Forbidden", 407: "Proxy Authentication Required", 502: "Bad Gateway", 503: "Service Unavailable", 504: "Gateway Timeout", 522: "Connection Timed Out"}
+STATUS_REASONS = {400: "Bad Request", 403: "Forbidden", 407: "Proxy Authentication Required", 502: "Bad Gateway", 503: "Service Unavailable", 504: "Gateway Timeout", 522: "Connection Timed Out", 454: "status code 454"}
 
 
 class _Tunnel:

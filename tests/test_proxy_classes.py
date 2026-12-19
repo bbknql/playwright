@@ -209,7 +209,7 @@ def test_a_pending_class_is_no_cell_of_the_matrix_and_no_error_while_the_class_w
 #: The classes that were seen to answer differently from one time to the next on the real proxy: each says how a fixed rule of its double (by name or by order number, never random) stands for that.
 SOMETIMES_IDS = ("socks-reply-4-after-three-seconds-to-connect-by-name", "http-522-after-three-seconds-to-connect-by-name", "accepts-connect-after-about-five-seconds",
                  "socks-reply-unanswered-within-three-seconds", "exit-changes-inside-session", "fails-sometimes-inside-session", "ipv6-literal-fails-name-works",
-                 "http-525-after-about-ten-seconds")
+                 "http-525-after-about-ten-seconds", "http-454-to-ipv6-literal")
 
 
 @pytest.mark.parametrize("klass", SOMETIMES_IDS)
