@@ -41,6 +41,7 @@ the move is one move, not a stroke from somewhere else.
 from __future__ import annotations
 
 import math
+import struct
 
 import pytest
 from _fission_frames import Sites
@@ -99,15 +100,16 @@ def _dpr(page):
 
 def _expected(point, dpr):
     """What the page hears of a move to `point` (CSS px) at scale `dpr`: {"pointer": (x, y), "mouse": (x, y)}. The point goes to the nearest whole
-    physical pixel, and comes back to CSS: a pointer event keeps the fraction, a mouse event is rounded to a whole CSS pixel."""
+    physical pixel, and comes back to CSS: a pointer event keeps the fraction (the engine holds the point of a pointer event as a
+    32-bit float, so the expected value is the float32 of phys / dpr), a mouse event is rounded to a whole CSS pixel."""
     phys = [math.floor(c * dpr + 0.5) for c in point]
-    return {"pointer": tuple(c / dpr for c in phys), "mouse": tuple(math.floor(c / dpr + 0.5) for c in phys)}
+    return {"pointer": tuple(struct.unpack("f", struct.pack("f", c / dpr))[0] for c in phys), "mouse": tuple(math.floor(c / dpr + 0.5) for c in phys)}
 
 
 def _is_at(event, expected):
-    """The event is where the move put it: exact for a mouse event, within the float's representation (1e-6) for a pointer event."""
+    """The event is where the move put it: exact for a mouse event, and exact for a pointer event against its float32 value (the engine holds that point in 32 bits)."""
     if event["t"].startswith("pointer"):
-        return all(abs(got - want) < 1e-6 for got, want in zip((event["x"], event["y"]), expected["pointer"]))
+        return (event["x"], event["y"]) == expected["pointer"]
     return (event["x"], event["y"]) == expected["mouse"]
 
 
