@@ -44,6 +44,7 @@ import functools
 import re
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -526,8 +527,24 @@ def test_the_derivation_finds_a_trap_taken_used_or_reached_and_leaves_the_rest()
 
 def test_a_fixture_or_a_helper_imported_from_another_module_or_from_conftest_is_followed():
     sources = {
-        "base.py": "import pytest\nfrom _leaks import ResolverTrap\n\n@pytest.fixture\ndef lab():\n    return ResolverTrap()\n\ndef check(x):\n    return ResolverTrap\n",
-        "conftest.py": "import pytest\n\n@pytest.fixture\ndef lab2(trap):\n    return trap\n",
+        "base.py": textwrap.dedent("""\
+            import pytest
+            from _leaks import ResolverTrap
+
+            @pytest.fixture
+            def lab():
+                return ResolverTrap()
+
+            def check(x):
+                return ResolverTrap
+            """),
+        "conftest.py": textwrap.dedent("""\
+            import pytest
+
+            @pytest.fixture
+            def lab2(trap):
+                return trap
+            """),
         "user.py": "from base import lab, check as verify\nfrom elsewhere import lab3\n\ndef test_imported_fixture(lab): pass\ndef test_imported_helper(): verify(1)\n"
                    "def test_conftest_fixture(lab2): pass\ndef test_a_fixture_nobody_here_defines(lab3): pass\ndef test_plain(): pass\n",
     }
@@ -539,24 +556,59 @@ def test_a_fixture_or_a_helper_imported_from_another_module_or_from_conftest_is_
 _FORMS = {
     "a method of a class": "class TestIt:\n    def test_it(self, trap):\n        pass\n",
     "an async test": "async def test_it(trap):\n    pass\n",
-    "the fixture asked by name with usefixtures": "import pytest\n\n@pytest.mark.usefixtures('trap')\ndef test_it(): pass\n",
+    "the fixture asked by name with usefixtures": textwrap.dedent("""\
+        import pytest
+
+        @pytest.mark.usefixtures('trap')
+        def test_it(): pass
+        """),
     "the fixture asked by name with getfixturevalue": "def test_it(request):\n    request.getfixturevalue('trap')\n",
     "a getfixturevalue with a name that is not a literal": "def test_it(request, which):\n    request.getfixturevalue(which)\n",
-    "an autouse fixture that asks": "import pytest\n\n@pytest.fixture(autouse=True)\ndef everywhere(trap):\n    yield trap\n\ndef test_it(): pass\n",
+    "an autouse fixture that asks": textwrap.dedent("""\
+        import pytest
+
+        @pytest.fixture(autouse=True)
+        def everywhere(trap):
+            yield trap
+
+        def test_it(): pass
+        """),
     "a star import of something that asks": "from base import *\n\ndef test_it(): pass\n",
-    "a usefixtures of a fixture that asks, imported": "import pytest\nfrom base import lab\n\n@pytest.mark.usefixtures('lab')\ndef test_it(): pass\n",
+    "a usefixtures of a fixture that asks, imported": textwrap.dedent("""\
+        import pytest
+        from base import lab
+
+        @pytest.mark.usefixtures('lab')
+        def test_it(): pass
+        """),
     "an autouse fixture that asks, imported": "from base import everywhere\n\ndef test_it(): pass\n",
     "a name that says trap, imported from outside this checkout": "from elsewhere import resolver_trap\n\ndef test_it(): pass\n",
 }
-_FORMS_BASE = ("import pytest\nfrom _leaks import ResolverTrap\n\n@pytest.fixture(autouse=True)\ndef everywhere():\n    return ResolverTrap()\n\n"
-               "@pytest.fixture\ndef lab():\n    return ResolverTrap()\n")
+_FORMS_BASE = textwrap.dedent("""\
+    import pytest
+    from _leaks import ResolverTrap
+
+    @pytest.fixture(autouse=True)
+    def everywhere():
+        return ResolverTrap()
+
+    @pytest.fixture
+    def lab():
+        return ResolverTrap()
+    """)
 
 
 def test_a_form_of_the_trap_that_the_search_cannot_classify_is_red_with_the_name_of_its_file():
     for form, source in _FORMS.items():
         found = Modules(sources={"user.py": source, "base.py": _FORMS_BASE}).unclassified("user.py")
         assert found and all(reason.startswith("user.py: ") for reason in found), (form, found)
-    conftest = "import pytest\n\n@pytest.fixture(autouse=True)\ndef everywhere(trap):\n    yield trap\n"
+    conftest = textwrap.dedent("""\
+        import pytest
+
+        @pytest.fixture(autouse=True)
+        def everywhere(trap):
+            yield trap
+        """)
     assert any("conftest.py" in reason for reason in Modules(sources={"conftest.py": conftest}).unclassified("conftest.py"))
     # and the workflow is red with it: the reasons are what `problems` starts from
     assert any("tests/user.py: " in p for p in _bad(unclassified=["tests/user.py: the async function test_it names the trap"]))
