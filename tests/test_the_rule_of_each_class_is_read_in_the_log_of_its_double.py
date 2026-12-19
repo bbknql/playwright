@@ -308,7 +308,7 @@ def test_the_connect_to_port_80_is_read_from_the_connect_the_proxy_served():
 
 
 def test_retail_of_the_port_80_cell_is_declared_and_its_records_hold_no_connect_to_it():
-    assert set(port80.LEGS_WITHOUT_THE_REQUEST) == {port80.CELL_ID} and set(port80.LEGS_WITHOUT_THE_REQUEST[port80.CELL_ID]) == {"retail"}
+    assert set(port80.LEGS_WITHOUT_THE_REQUEST) == {port80.CELL_ID, port80.PAGE_CELL_ID} and all(set(legs) == {"retail"} for legs in port80.LEGS_WITHOUT_THE_REQUEST.values()), "retail sends no CONNECT to port 80 in either cell"
     c = config(px.HTTP, port80.KLASS)
     # a plain http request to port 80 reaches an HTTP proxy in the absolute form: the record has the method, not CONNECT
     plain = written(c, "GET", px.OK, kind=px.KIND_NAME, target="detectportal.test", port=port80.PORT, family=4, form="absolute", seq=1)
