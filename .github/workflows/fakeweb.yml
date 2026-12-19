@@ -39,6 +39,8 @@ on:
 
 permissions:
   contents: read
+  # actions: read, because .github/actions/core-from-branch lists and downloads the artifact of this run through the GitHub API (scripts/ci_download_artifact.sh).
+  actions: read
 
 # A newer push to a pull request cancels the older run of THIS workflow on that pull request, and nothing else cancels (the same group as e2e.yml).
 concurrency:

@@ -1,5 +1,8 @@
 """E2E: when the DoH answers slower than ``network.trr.request_timeout_mode_trronly_ms``, a page behind a SOCKS5 proxy loads as it does on the stock Firefox 159 behind the same proxy, and the browser gave up the DoH request at the timeout of TRR mode 3 (the cell ``doh.slow``).
 
+What it proves. Our channel behind a proxy runs the same TRR mechanism as Mozilla's TRR channel for the timeout of a lookup: a DoH request not answered inside ``network.trr.request_timeout_mode_trronly_ms`` is given up at that timeout, with no fallback to the resolver of the machine, and the page then ends as on the stock browser behind the same proxy. Why the controls are retail in TRR mode 3 and not default retail: default retail has no DoH in its profile and resolves through the system or the proxy, so mode 3 with the lab's DoH provider is the only way to make retail use the same resolver as ours.
+It is NOT the parity of a page with the user at home. No cell of the matrix compares this reading with the user at home yet.
+
 What a site can read. A fetch of a name whose DNS answer comes late either loads or fails with a network error, and how long the page waited for either. In TRR mode 3 (``network.trr.mode`` 3, DoH only) a TRR request
 that is not answered inside the timeout of that mode ends with a failure and there is no fallback to the resolver of the machine; the timeout of mode 3 is ``network.trr.request_timeout_mode_trronly_ms``
 (default 30000), the other one, ``network.trr.request_timeout_ms`` (default 1500), is the timeout of the modes that fall back (modules/libpref/init/StaticPrefList.yaml:16240 and :16246). Behind a proxy that takes the
