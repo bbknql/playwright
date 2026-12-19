@@ -13,7 +13,7 @@ import threading
 
 import pytest
 
-from _doh_servers import DOH_BOOTSTRAP, DOH_HOST, DOH_PATH, FakeDoh, QTYPE_A, declared_forms_problems, encode_query, wait_until
+from _doh_servers import DOH_BOOTSTRAP, DOH_HOST, DOH_PATH, FakeDoh, QTYPE_A, declared_forms_problems, encode_query, road_form_problems, wait_until
 from _http_proxy import HttpProxy, basic, page_road_problems, road_evidence
 from _socks_servers import EXIT, declare_exit, forget_exit
 
@@ -499,3 +499,61 @@ def test_the_lab_saying_name_while_the_road_on_the_wire_says_address_is_a_proble
         road_of.say(proxy, "name", "address")
         problems = declared_forms_problems(proxy)
         assert len(problems) == 1 and "by name" in problems[0] and "'address': 'accepted'" in problems[0], problems
+
+
+class _Double:
+    """What ``road_form_problems`` reads of a proxy of the lab: its server, its name, its endpoint, and the CONNECTs it recorded (with the event of each)."""
+
+    name = "double"
+    server = "http://127.0.0.1:61998"
+    proxy = {"server": server}
+
+    def __init__(self, *targets):
+        self.connects = list(targets)
+        self.connect_events = [(n, host, port) for n, (host, port) in enumerate(targets)]
+
+
+def _echo_host():
+    from urllib.parse import urlsplit
+
+    from _lab_egress import echo_tables
+
+    return next(urlsplit(urls[0]).hostname for urls in echo_tables()[0].values())
+
+
+@pytest.fixture
+def road_that_accepts_addresses(monkeypatch):
+    """The lab says the road of ``_Double`` accepts addresses (it declared an exit) and the core put the same on the wire."""
+    import _udp_line
+
+    declare_exit(_Double.server, EXIT)
+    monkeypatch.setitem(_udp_line.DECLARED_ROADS, ("127.0.0.1", 61998), [{"forms": {"address": "accepted"}, "exit": {"v4": EXIT}}])
+    yield
+    forget_exit(_Double.server)
+
+
+def test_the_connect_of_the_question_of_the_exit_is_not_a_name_on_the_road_of_the_site(doh, road_that_accepts_addresses):
+    """The measurement of the exit asks the echoes of the core THROUGH the proxy, by name too: that CONNECT is the lab's and no form of the road of a site, so a road that accepts
+    addresses does not read it as a NAME nor as a CONNECT besides the DoH; a CONNECT to a name of a site on the same road is still red."""
+    from _lab_echo import is_destination
+
+    host = _echo_host()
+    assert is_destination(host, 443) and not is_destination("page-a.test", 443)
+    assert road_form_problems(_Double((host, 443), (host, 80)), doh) == []
+    problems = road_form_problems(_Double((host, 443), ("page-a.test", 443)), doh)
+    assert any("was sent a NAME in a CONNECT on a road that accepts addresses: ['page-a.test']" in p for p in problems), problems
+    assert not any(host in p for p in problems), problems
+
+
+def test_a_connect_to_the_echo_on_a_port_that_is_not_the_echoes_is_still_a_name_on_the_road_of_the_site(doh, road_that_accepts_addresses):
+    host = _echo_host()
+    problems = road_form_problems(_Double((host, 8443)), doh)
+    assert any("a NAME in a CONNECT" in p and host in p for p in problems), problems
+
+
+def test_the_connect_of_the_question_of_the_exit_is_not_a_connect_besides_the_doh_when_no_road_was_declared(doh):
+    """With no road declared the double must have carried nothing but the DoH: the question of the exit (the proxy of a launch is measured before any road) is the lab's."""
+    host = _echo_host()
+    assert declared_forms_problems(_Double((host, 443))) == []
+    problems = declared_forms_problems(_Double((host, 443), ("page-a.test", 443)))
+    assert len(problems) == 1 and "page-a.test" in problems[0] and host not in problems[0], problems

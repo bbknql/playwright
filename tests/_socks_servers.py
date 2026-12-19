@@ -27,10 +27,10 @@ documentation NUMBER of its own, so the datagrams of the measurement are told ap
 
 Everything is on loopback, so the "exit address" is made observable and
 controllable instead of real: the TCP exit is what the gateway declares
-(``declare_exit``) and the lab answers when the product asks "what is my address"
-through it (``tests/_lab_egress.py``; the product asks HTTPS, which no gateway can
-answer as the service; the plain-HTTP endpoint ``api.ipify.org:80`` is still
-answered here for the tests that ask it), and the UDP exit is what the fake STUN server puts in its XOR-MAPPED-ADDRESS.
+(``declare_exit``) and the echo of the lab (``tests/_lab_echo.py``) answers when the product asks "what is my address"
+THROUGH the gateway: the gateway carries the CONNECT to the echo, after its own rules, from a source address of its own (``127.0.0.N``), and the echo reads the exit
+of that source in the table of the NAT of the lab (the plain-HTTP endpoint ``api.ipify.org:80`` is still answered by the gateway itself for the tests that ask it),
+and the UDP exit is what the fake STUN server puts in its XOR-MAPPED-ADDRESS.
 Both are chosen by the test (``tcp_exit`` and ``udp_exit`` arguments).
 
 HERMETIC: a gateway of this module carries a CONNECT or a datagram only to the LAB (:func:`is_lab_destination`: loopback, the
@@ -69,6 +69,7 @@ import threading
 import time
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
+from _lab_echo import NoRoute, connect, route
 from _servers import LISTEN_QUEUE
 
 #: The name the product's STUN probe sends through the relay. The relay maps it
@@ -99,11 +100,12 @@ _MAGIC = b"\x21\x12\xa4\x42"
 
 
 # ----------------------------------------------------------------------------------------------------------------
-#  The exit of a proxy that relays CONNECTs. The question "where do I leave from" is HTTPS (api64.ipify.org:443), and no gateway
-#  of the tests can answer a TLS request as the service. A gateway of this module is hermetic (a CONNECT outside the lab is refused, see
-#  ``LabGuard``), so the question could not reach the internet through it anyway; but the product would then be told no exit at all. So such a
-#  proxy DECLARES its exit (``declare_exit``) and ``tests/_lab_egress.DeclaredExit`` answers the question with it; and as a backstop each of
-#  them refuses the question itself (``asks_the_world``), which records it and makes the test fail (``nobody_asked_the_world``), so that a
+#  The exit of a proxy that relays CONNECTs. The question "where do I leave from" is HTTPS (the echoes of the core, by name and by address, and the twin
+#  of each on port 80), and no gateway of the tests can answer a TLS request as the service. A gateway of this module is hermetic (a CONNECT outside the lab
+#  is refused, see ``LabGuard``), so the question could not reach the internet through it. So such a proxy DECLARES its exit (``declare_exit``: a row of the
+#  NAT of the lab, with a source address of its own), and the CONNECT of the question is judged by the rules the proxy applies to any destination and then carried
+#  to the ONE echo of the lab (``tests/_lab_echo.py``) from that source, which tells the echo whose exit to answer. A proxy that declared nothing has no row and
+#  no route to the echo: it refuses the question itself (``asks_the_world``), which records it and makes the test fail (``nobody_asked_the_world``), so that a
 #  proxy that forgot to declare is a red with its name and not a flaky green.
 # ----------------------------------------------------------------------------------------------------------------
 #: The NAMES of the services of the core that tell a caller its address (``invisible_core._geo._NAME_ECHOES``), written here:
@@ -127,6 +129,8 @@ _DECLARED_EXITS: Dict[str, str] = {}
 #: The IPv6 exit of such a proxy, for the one that has both families (``declare_exit(server, exit_ip, exit_ip6)``): the echoes of IPv6 and the address a
 #: site sees answer it, as the exit of a dual-stack network does.
 _DECLARED_EXITS6: Dict[str, str] = {}
+#: ``host:port`` of such a proxy -> the source address of the NAT of the lab it connects to the echo from (``tests/_lab_echo.py``).
+_ECHO_SOURCES: Dict[str, str] = {}
 #: The questions of the exit that reached a forwarding proxy and were refused there: one sentence each, until a test reads them.
 _WORLD_QUESTIONS: List[str] = []
 
@@ -137,15 +141,39 @@ def _endpoint(server: str) -> str:
 
 
 def declare_exit(server: str, exit_ip: str, exit_ip6: Optional[str] = None) -> None:
-    """The proxy at ``server`` relays CONNECTs and says its exit is ``exit_ip`` (and ``exit_ip6`` over IPv6, when it has that family too)."""
-    _DECLARED_EXITS[_endpoint(server)] = exit_ip
+    """The proxy at ``server`` relays CONNECTs and says its exit is ``exit_ip`` (and ``exit_ip6`` over IPv6, when it has that family too).
+
+    The exit is a row of the NAT of the lab (``tests/_lab_echo.py``): the proxy is given a source address of its own (``127.0.0.N``, :func:`echo_source_of`), and the echo
+    the question of the exit goes to answers a connection that came from that address with this exit. The proxy carries the question there when it is asked
+    (:meth:`Gateway._connect`, :class:`Socks5TcpOnly`, ``_http_proxy.HttpProxy``); nothing answers it for the proxy."""
+    from _lab_echo import allocate, declare
+
+    key = _endpoint(server)
+    _DECLARED_EXITS[key] = exit_ip
     if exit_ip6 is not None:
-        _DECLARED_EXITS6[_endpoint(server)] = exit_ip6
+        _DECLARED_EXITS6[key] = exit_ip6
+    else:
+        _DECLARED_EXITS6.pop(key, None)
+    source = _ECHO_SOURCES.get(key)
+    if source is None:
+        source = _ECHO_SOURCES[key] = allocate()
+    declare(source, exit_ip, exit_ip6)
 
 
 def forget_exit(server: str) -> None:
-    _DECLARED_EXITS.pop(_endpoint(server), None)
-    _DECLARED_EXITS6.pop(_endpoint(server), None)
+    from _lab_echo import release
+
+    key = _endpoint(server)
+    _DECLARED_EXITS.pop(key, None)
+    _DECLARED_EXITS6.pop(key, None)
+    source = _ECHO_SOURCES.pop(key, None)
+    if source is not None:
+        release(source)
+
+
+def echo_source_of(server: Optional[str]) -> Optional[str]:
+    """The source address (``127.0.0.N``) the proxy at ``server`` connects to the echo of the lab from, or None when it declared no exit."""
+    return _ECHO_SOURCES.get(_endpoint(server)) if server else None
 
 
 def declared_exit6_of(server: Optional[str]) -> Optional[str]:
@@ -428,8 +456,8 @@ class Gateway:
     """A SOCKS5 server. ``udp`` is ``"relay"`` or ``"refuse"`` (reply code 7)."""
 
     #: Whether this gateway relays the CONNECTs that are not special (to the lab: it is hermetic): such a gateway declares ``tcp_exit`` as its exit
-    #: (``declare_exit``). A subclass that refuses everything but loopback (``tests/_doh_servers.DohGateway``) sets False: it cannot carry the
-    #: question of the exit anywhere, and the question is left to what answers it.
+    #: (``declare_exit``) and carries the question of the exit to the echo of the lab. A subclass that refuses everything but loopback
+    #: (``tests/_doh_servers.DohGateway``) sets False: it declares no exit, has no route to the echo and refuses the question.
     forwards_for_real = True
     #: The name of the folder of the record of what this gateway refused under ``$RUNNER_TEMP/invpw-evidence/`` (a subclass may name its own).
     evidence_name = "socks5-gateway"
@@ -744,6 +772,12 @@ class Gateway:
         it (never widen it: call this one first)."""
         return self.guard.admits(host, port, atyp, protocol, target)
 
+    def _echo_route(self, host: str, port: int) -> Optional[Tuple[str, int]]:
+        """Where the question of the exit goes (the echo of the lab, ``tests/_lab_echo.py``) when ``host``:``port`` is one of its destinations and this gateway declared an
+        exit, else None (the question is then refused, :func:`asks_the_world`). Raises :class:`NoRoute` for an echo of a family the exit does not have."""
+        source = echo_source_of(self.server) if self.forwards_for_real else None
+        return route(source, host, port) if source is not None else None
+
     def _open_upstream(self, target: Tuple[str, int]) -> socket.socket:
         """The TCP connection of a CONNECT: from ``exit_host`` when ``tcp_from_exit``, else from wherever the system chooses."""
         if not self.tcp_from_exit:
@@ -777,12 +811,19 @@ class Gateway:
             self._send(c, b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\n"
                       b"Connection: close\r\n\r\n%s" % (len(body), body))
             return
-        if self.forwards_for_real and asks_the_world(self.server, host, port):
-            self._send(c, self._reply(2))      # not allowed: the exit of this gateway is declared, it is not asked of the internet
+        try:
+            echo = self._echo_route(host, port)
+        except NoRoute:
+            self._send(c, self._reply(4))      # host unreachable: an echo of IPv6 and the exit of this gateway has no IPv6
+            return
+        if echo is None and self.forwards_for_real and asks_the_world(self.server, host, port):
+            self._send(c, self._reply(2))      # not allowed: the question reached a gateway with no exit declared, it is not asked of the internet
             return
         atyp = getattr(_REQUEST, "atyp", 3)
         target = self._target(host, port)
-        if target == (host, port) and is_name(host):
+        if target == (host, port) and echo is not None:
+            target = echo                      # the question of the exit: carried to the echo of the lab, and judged as the echo
+        elif target == (host, port) and is_name(host):
             address = self._resolve(host)      # a name is resolved as a real proxy does, with the one table of the lab, and judged as its address
             if address is None:
                 self.guard.refuse(host, port, atyp, "tcp", reason=UNKNOWN_NAME_REASON)
@@ -793,7 +834,7 @@ class Gateway:
             self._send(c, self._reply(2))      # not allowed: the gateway carries nothing outside the lab
             return
         try:
-            up = self._open_upstream(target)
+            up = connect(echo_source_of(self.server), target) if target == echo else self._open_upstream(target)
         except OSError:
             self._send(c, self._reply(5))
             return
@@ -1110,12 +1151,18 @@ class Socks5TcpOnly:
                 conn.sendall(b"\x05\x07\x00\x01\x00\x00\x00\x00\x00\x00")  # cmd not supported
                 conn.close()
                 return
-            if asks_the_world(self.server, addr, port):
-                conn.sendall(b"\x05\x02\x00\x01\x00\x00\x00\x00\x00\x00")  # not allowed: the exit is declared, not asked of the internet
+            try:
+                echo = route(echo_source_of(self.server), addr, port) if echo_source_of(self.server) is not None else None
+            except NoRoute:
+                conn.sendall(b"\x05\x04\x00\x01\x00\x00\x00\x00\x00\x00")  # host unreachable: an echo of IPv6 and its exit has no IPv6
                 conn.close()
                 return
-            target = (addr, port)
-            if is_name(addr):
+            if echo is None and asks_the_world(self.server, addr, port):
+                conn.sendall(b"\x05\x02\x00\x01\x00\x00\x00\x00\x00\x00")  # not allowed: no exit declared, the question is not asked of the internet
+                conn.close()
+                return
+            target = (addr, port) if echo is None else echo           # the question of the exit goes to the echo of the lab, and is judged as the echo
+            if echo is None and is_name(addr):
                 address = self.resolver(addr) if self.resolver is not None else None
                 if address is None:
                     self.guard.refuse(addr, port, atyp, "tcp", reason=UNKNOWN_NAME_REASON)
@@ -1128,7 +1175,7 @@ class Socks5TcpOnly:
                 conn.close()
                 return
             try:
-                upstream = socket.create_connection(target, timeout=30)
+                upstream = connect(echo_source_of(self.server), target) if echo is not None else socket.create_connection(target, timeout=30)
             except OSError:
                 conn.sendall(b"\x05\x04\x00\x01\x00\x00\x00\x00\x00\x00")  # host unreachable
                 conn.close()

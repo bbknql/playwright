@@ -1244,10 +1244,19 @@ WINDOWS_WHY_OS: Dict[str, Tuple[str, str]] = {
 }
 
 
+def proxy_exits(router_label: str, label: str = DUAL_STACK) -> Tuple[str, ...]:
+    """The addresses the proxies of the router ``router_label`` (``px``, or ``CONTEXT_PROXY``) leave from towards the sites, for the families of the home ``label``, IPv4 first: the WAN legs of that router (``Router.wan4``,
+    ``Router.wan6``), the same addresses a site reads on Linux, where the namespace of the proxies holds them. On Windows the adapter holds them too (``windows_addresses``) and the proxies are given them as their
+    ``--declared-exits``, so a connection that crossed a proxy reaches the sites from an address of its own and never from the exit of the home the direct client has."""
+    families = client(label).families
+    wan = router(router_label)
+    return tuple(leg.client for family, leg in ((4, wan.wan4), (6, wan.wan6)) if leg is not None and family in families)
+
+
 def windows_addresses(label: str = DUAL_STACK) -> List[Tuple[str, int]]:
     """Every address of the Windows adapter, with its prefix length, for the home ``label`` (the dual-stack home by default; ``cli4``, the home with IPv4 only, gives the cell ``direct-cli4``): the sites and the DNS,
     the addresses of the services (``_dualstack_services.addresses_to_hold``), the home's own addresses (its LAN legs, with their prefix) and the exit of its router (the public IPv4 address its NAT44 would
-    show). The lab's addresses are hosts (/32, /128). A home with no IPv6 leg holds no IPv6 address at all: neither the site's nor the DNS's nor a service's."""
+    show) and the exits of the two namespaces of proxies (``proxy_exits``: an address of their own for each family of the home, other than the exit of the home). The lab's addresses are hosts (/32, /128). A home with no IPv6 leg holds no IPv6 address at all: neither the site's nor the DNS's nor a service's."""
     home = client(label)
     families = home.families
     out: List[Tuple[str, int]] = [(SITE4, 32), (DNS4, 32)] + ([(SITE6, 128), (DNS6, 128)] if 6 in families else [])
@@ -1257,6 +1266,8 @@ def windows_addresses(label: str = DUAL_STACK) -> List[Tuple[str, int]]:
     wan = router(home.router).wan4 if home.router is not None else None
     if wan is not None:
         out.append((wan.client, 32))
+    for router_label in ("px", CONTEXT_PROXY):
+        out += [(address, 32 if ipaddress.ip_address(address).version == 4 else 128) for address in proxy_exits(router_label, label)]
     return list(dict.fromkeys(out))
 
 
