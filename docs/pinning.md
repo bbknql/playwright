@@ -253,6 +253,14 @@ no pin.
 generated from the seed (around 20 entries of `{name, category, cookie_profile}`),
 so a fixed seed already fixes it. Read it back off the profile; do not pass it.
 
+**`windows_version` is a profile field but is not pinnable either.** It is the
+Windows version a page can read from the system, written `10.0.<build>.<ubr>`.
+The seed draws it from how often each (build, UBR) pair appears among real
+Firefox installs on Windows 11, as counted in Mozilla's crash reports. No pref
+reads it (the browser gets it through environment variables), so a pin of it is
+refused. A fixed seed already fixes it. Read it back off the profile; do not
+pass it.
+
 ## Reading the chosen values back
 
 Every drawn (or pinned) value lands in a `zoom.stealth.*` pref inside the browser. Open `about:config` in a launched invisible_playwright session and filter for `zoom.stealth` to see the exact values in effect.

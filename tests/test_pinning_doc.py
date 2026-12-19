@@ -38,6 +38,7 @@ _DOC = pathlib.Path(__file__).resolve().parents[1] / "docs" / "pinning.md"
 _NOT_PINNABLE = {
     "seed": "the pin's own input",
     "browsing_history": "drawn from the seed, and no pref reads it: fixing the seed fixes it",
+    "windows_version": "drawn from the seed, and no pref reads it (the engine gets it from the environment): fixing the seed fixes it",
 }
 
 #: Individual group FIELDS that exist on the profile and are deliberately not
