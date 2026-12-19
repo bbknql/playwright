@@ -747,7 +747,7 @@ def analyze_conftest(source: str) -> List[Violation]:
 
 
 def files(directory: Path = TESTS) -> Iterable[Path]:
-    """The python files of ``tests/`` (not the subfolders: ``gates/`` is data, ``playwright-upstream/`` is another suite)."""
+    """The python files of ``tests/`` (not the subfolders: ``gates/`` is data)."""
     return sorted(p for p in directory.glob("*.py") if p.name not in SELF)
 
 

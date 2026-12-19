@@ -14,11 +14,24 @@ name: firefox-launch-matrix
 # with NOT FOUND - a failure that looked exactly like the bug under investigation
 # and was not. Nine red cells read as "reproduced everywhere". The path now comes
 # from the last line of `fetch`, the command that verifies the sealed tree.
+#
+# WHEN (it starts by itself; a hand dispatch is only to run it again):
+#   * `workflow_run` of publish.yml, completed with success: the round after a publication, on what was published. The checkout is the commit the publish run
+#     built (`github.event.workflow_run.head_sha`, the tagged commit), and the pin of the core is read from that commit too (the `ref` of core-on-index.yml), not
+#     from the head of main, which a later commit may have moved. A publication that did not succeed runs nothing: there is nothing out to smoke;
+#   * `push` to main and `pull_request` that touch this file: the matrix proves itself, on the commit of the event;
+#   * `workflow_dispatch`: to run it again.
 
 on:
+  workflow_run:
+    workflows: [publish]
+    types: [completed]
   workflow_dispatch:
   push:
     branches: [main]
+    paths:
+      - '.github/workflows/firefox-launch-matrix.yml'
+  pull_request:
     paths:
       - '.github/workflows/firefox-launch-matrix.yml'
 
@@ -36,6 +49,12 @@ permissions:
 env:
   GITHUB_TOKEN: ${{ github.token }}
 
+# One run per pull request at a time: a newer push replaces the run it supersedes. Outside a pull request the group is unique to the run, so a run of main or
+# of a publication is never cancelled (tests/test_ci_runs_once_per_commit.py).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # `pip install .` below resolves `invisible-core==N.M.0` from the package
   # index, and the core is published BEFORE this package. This gate answers
@@ -44,16 +63,21 @@ jobs:
   # core is up it runs unchanged. See .github/workflows/core-on-index.yml.
   # A manual run on a branch (this file's `workflow_dispatch`) installs the core built from the core's branch when the pin is not on the index yet
   # (core-on-index.yml); a push to main keeps the index as the only source.
+  #
+  # After a publication the pin it reads is the one of the PUBLISHED commit: the checkout of the probe is its `head_sha`. On the other events `ref` is empty, which
+  # is the checkout of the event as it always was. A publication that did not succeed skips this job, and `smoke` with it.
   core-on-index:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     uses: ./.github/workflows/core-on-index.yml
     with:
       from-branch: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
       caller: launch-matrix
+      ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || '' }}
 
   smoke:
     name: launch (${{ matrix.os }}, py${{ matrix.python }})
     needs: core-on-index
-    if: needs.core-on-index.outputs.available == 'true'
+    if: needs.core-on-index.outputs.available == 'true' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ${{ matrix.os }}
     # A launch of firefox.exe on three Windows images: about 2 to 20 minutes a run (the runs of November); a job that outlives 30 is stuck, and red under its name.
     timeout-minutes: 30
@@ -72,7 +96,10 @@ jobs:
         python: ["3.12"]
 
     steps:
+      # After a publication: what was published (the commit the publish run built). On every other event: the commit of the event.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || '' }}
 
       - name: Set up Python ${{ matrix.python }}
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5 (v5.6.0)
@@ -95,6 +122,8 @@ jobs:
             Where-Object { $_.DisplayName -like '*Visual C++*Redist*' } |
             Select-Object DisplayName, DisplayVersion |
             Format-Table -AutoSize
+          # The build the runner REPORTS, not the name of its image: the step that launches the browser picks its expected result from it.
+          "HOST_BUILD=$($os.BuildNumber)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: the core built from the branch (a branch round whose pin is not on the index yet)
         uses: ./.github/actions/core-from-branch
@@ -148,18 +177,52 @@ jobs:
           }
           Write-Host "OK: firefox.exe runs and prints version."
 
+      # What this step expects comes from the build the runner reports (HOST_BUILD) and from the core's data, never from the name of the image. windows-2022 is
+      # build 20348, below the lowest build the core declares: there the engine refuses the launch BY DESIGN (platform/declaration-gate, state HostTooOld), and the
+      # cell is the proof of that refusal. It is red if the launch starts, and red if the message is any other. An image that moves to a newer build is expected
+      # to launch. The `--version` step above runs with no seed, never reaches that check, and passes on every image.
       - name: Run reporter's exact InvisiblePlaywright snippet
+        shell: python
         run: |
-          python -c "
-          import asyncio
+          import asyncio, importlib.resources, json, os, re, sys
+
           from invisible_playwright.async_api import InvisiblePlaywright
+
+          # The lowest build the core declares: the engine takes its threshold (`kStealthLowestHostBuild`) from the lowest build of these data.
+          data = importlib.resources.files("invisible_core") / "_fpforge" / "data" / "windows_version.json"
+          rows = json.loads(data.read_text(encoding="utf-8"))["rows"]
+          floor = min(int(r["build"]) for r in rows)
+          host = int(os.environ["HOST_BUILD"])
+
+
           async def main():
               async with InvisiblePlaywright(seed=9128) as browser:
                   page = await browser.new_page()
                   await page.goto('about:blank')
                   print('OK: page loaded, url =', page.url)
-          asyncio.run(main())
-          "
+
+
+          if host >= floor:
+              asyncio.run(main())
+              sys.exit(0)
+
+          # The text of the engine (platform/declaration-gate, StealthDeclarationGate.cpp): declared build, host build, floor, floor.
+          expected = re.compile(
+              re.escape("stealth: STEALTHFOX_WINDOWS_VERSION declares 10.0.") + r"\d+"
+              + re.escape(", but this host runs Windows 10.0.%d, below 10.0.%d, the lowest build the core declares. " % (host, floor))
+              + re.escape("Firefox calls into Windows by the version it reads, and on an older host those calls reach code that is not there. ")
+              + re.escape("Run on Windows 10.0.%d or later." % floor))
+          try:
+              asyncio.run(main())
+          except Exception as exc:
+              text = str(exc)
+              if expected.search(text):
+                  print("OK: host build %d is below the core's lowest build %d and the engine refused the launch with its message" % (host, floor))
+                  sys.exit(0)
+              print("RED: host build %d is below the core's lowest build %d: the launch failed, but not with the engine's message. Text of the error:\n%s" % (host, floor, text), file=sys.stderr)
+              sys.exit(1)
+          print("RED: host build %d is below the core's lowest build %d and the launch started: the engine must refuse it" % (host, floor), file=sys.stderr)
+          sys.exit(1)
 
       - name: Upload diagnostics on failure
         if: failure()
