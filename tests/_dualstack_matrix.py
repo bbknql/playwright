@@ -289,6 +289,11 @@ class Cell:
     #: writes ``udp_stun_servers`` as the lab's STUN over IPv4 at each of them, on Linux and on Windows, from any engine (an IPv4 entry is read by every core; the class has no IPv6 on the road, so no IPv6 entry is asked). Set by the module of the class, never decided
     #: from the id of the cell. Empty: the launch of ours is given what ``exit_stun`` and the platform say.
     exit_stun_ports: Tuple[int, ...] = ()
+    #: The launch of ours measures the UDP of its exit with the STUN list the core asks in production (``invisible_core._udp_exit.DEFAULT_STUN_SERVERS``, read through ``stun_servers(None)`` when the case is built, never copied), carried to the
+    #: lab: ``build_case`` writes ``udp_stun_servers`` as the lab's STUN of the family of each entry, at the port of that entry, in the order of the list, on Linux and on Windows; the entries over IPv6 from the engine that takes them
+    #: (``ENGINE_WITH_STUN6``). A port of the list that the lab's STUN does not answer at (``_dualstack_services.STUN_FIXED_PORTS``) is refused. The cell measures the product, not a list of the catalogue. Set by the module of the class, never decided from
+    #: the id of the cell; refused together with ``exit_stun_ports``. False: the launch of ours is given what ``exit_stun_ports``, ``exit_stun`` and the platform say.
+    exit_stun_core: bool = False
     #: The type of answer the network of the cell holds back (``Reference.held``): its references are given the same network. None: nothing is held.
     held: Optional[str] = None
     #: A preconnect cell towards ``https://pre.test`` only: retail run directly in the same network towards ``http://pre.test`` (its twin cell's reference). Where the real request of the retail run of the
@@ -796,6 +801,7 @@ CELL_MODULES: Tuple[str, ...] = (
     "_proxy_class_unanswered",
     "_proxy_class_port_80",
     "_proxy_class_udp_every_port",
+    "_proxy_class_udp_443",
 )
 
 #: The verifications ``judge_outcome`` runs, in this order, on every cell that has ``Cell.ref_outcome``: rows ``(module, function)``, each resolved by ``importlib`` when the cell is judged (a row that does not resolve is
@@ -1264,8 +1270,30 @@ def _body(name: str, workload: str, ports: Ports, udp: Optional[Reference]) -> D
     return case
 
 
+def core_stun_on_the_lab(cell: Cell, engine: int) -> List[str]:
+    """The ``udp_stun_servers`` of the launch of ours in a cell with ``exit_stun_core``: for each entry of the list the core asks in production (``stun_servers(None)``, ``DEFAULT_STUN_SERVERS`` of the core installed, read now), the lab's
+    STUN of the same family (``STUN4`` or ``STUN6``) at the same port, in the order of the list, each once; the entries over IPv6 only from ``ENGINE_WITH_STUN6``. ``ValueError`` naming the port and the cell for a port the lab's STUN does not answer at
+    (``STUN_FIXED_PORTS``)."""
+    from invisible_core._udp_exit import stun_servers
+
+    out: List[str] = []
+    for host, port in stun_servers(None):
+        if port not in services.STUN_FIXED_PORTS:
+            raise ValueError("cell %s: the core asks the STUN list at port %d, which the lab's STUN does not answer at (%s)" % (cell.id, port, ", ".join(str(p) for p in services.STUN_FIXED_PORTS)))
+        if ":" in host:
+            if engine >= ENGINE_WITH_STUN6:
+                entry = "[%s]:%d" % (services.STUN6, port)
+                if entry not in out:
+                    out.append(entry)
+        else:
+            entry = "%s:%d" % (services.STUN4, port)
+            if entry not in out:
+                out.append(entry)
+    return out
+
+
 def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_log: Optional[str] = None, engine: Optional[int] = None, platform: Optional[str] = None) -> Dict[str, Any]:
-    """The case file of ours for ``cell`` on ``platform`` (``linux`` or ``windows``; the system this process runs on when None, ``system_name``): the workload, the lab's STUN servers (``udp_stun``, where the core measures the UDP of the exit: on Linux in every cell, on Windows in the cells that ask it; in a cell with ``exit_stun_ports``, the lab's STUN over IPv4 at each of those ports on both systems), whether UDP reaches the site (``quic_road`` of its UDP reference) and with it the extra visits (``extra_visits``), the road, the contexts, the prefs (the DoH provider of the lab where a proxy is used), the declaration, the authority of the lab and its GeoIP database."""
+    """The case file of ours for ``cell`` on ``platform`` (``linux`` or ``windows``; the system this process runs on when None, ``system_name``): the workload, the lab's STUN servers (``udp_stun``, where the core measures the UDP of the exit: on Linux in every cell, on Windows in the cells that ask it; in a cell with ``exit_stun_ports``, the lab's STUN over IPv4 at each of those ports on both systems; in a cell with ``exit_stun_core``, the list of the core carried to the lab, ``core_stun_on_the_lab``), whether UDP reaches the site (``quic_road`` of its UDP reference) and with it the extra visits (``extra_visits``), the road, the contexts, the prefs (the DoH provider of the lab where a proxy is used), the declaration, the authority of the lab and its GeoIP database."""
     case = _body(cell.id, cell.workload, ports, cell.udp_reference)
     case["quic_road"] = quic_road(cell.udp_reference)
     case["road"] = _road_json(cell.road, ports)
@@ -1281,7 +1309,11 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     # names it and the last phase it wrote, and its record, its phase file and the servers' records are kept in the report folder as they are born. Until then the Windows cells keep the STUN they had: only
     # the cells that ask it (``exit_stun``), and only from the engine that takes it. No cell that runs on Windows asks it today (e1-permission is Linux only, e1e-permission-no-udp is off Windows with its
     # reference).
-    if cell.exit_stun_ports:
+    if cell.exit_stun_ports and cell.exit_stun_core:
+        raise ValueError("cell %s sets exit_stun_ports and exit_stun_core: the lab's STUN is asked at the ports of one list, not two" % cell.id)
+    if cell.exit_stun_core:
+        case["udp_stun"] = core_stun_on_the_lab(cell, number)
+    elif cell.exit_stun_ports:
         case["udp_stun"] = ["%s:%d" % (services.STUN4, port) for port in cell.exit_stun_ports]
     elif (system_name() if platform is None else platform) == "linux":
         case["udp_stun"] = cells.exit_stun_servers(ports.stun, ipv6=number >= ENGINE_WITH_STUN6)

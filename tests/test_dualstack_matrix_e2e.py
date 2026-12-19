@@ -1024,6 +1024,7 @@ def write_report(outcome: Outcome, part: Tuple[int, int]) -> Path:
         report_cells[cell.id] = {"references": [r.id for r in cell.references] or ["(none: measured against the plan of the lab)"], "status": "RED" if bad else "declared" if rows else "same",
                                  "rows": rows, "readings_ours": result.readings_ours, "readings_retail": result.readings_retail, "declared_v6": matrix.declared_v6(ours.declared),
                                  "webrtc.stun": matrix.stun_report(cell, ours, measured.references, measured.perimeters[cell.id].skip_slots),      # reported, never judged
+                                 "exit.udp": ours.record.get("exit_udp"),      # reported, never judged
                                  "prefs_that_differ": ours.record.get("prefs_that_differ"), "launch": ours.record.get("launch"), "errors": ours.record.get("errors"),
                                  "timeline": timeline_of(cell, ours, measured.references)}
     diagnosis: Dict[str, Any] = {"lab": measured.world.description, "diagnostic_runs": {}, "references": {}}

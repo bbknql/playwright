@@ -1474,14 +1474,24 @@ def test_ours_gets_the_lab_stun_in_every_cell_on_linux_and_in_the_e1_cells_on_wi
     e1 = cell.id in ("e1-permission", "e1e-permission-no-udp")
     assert cell.exit_stun is e1
     # The cell of the class that carries UDP to every port reads all of them: its expected value is the catalogue's, classes/udp-carries-every-port.json, request.ports [3478, 19302, 443], the lab's STUN over IPv4 at each (the class has no IPv6 on
-    # the road: its IPv6 STUN target never answers and its exit has no IPv6), on both systems and from any engine. Every other cell keeps what it had.
-    every_port = cell.id == "udp-every-port-socks5"
-    assert (cell.exit_stun_ports == (3478, 19302, 443)) is every_port and (cell.exit_stun_ports == ()) is not every_port
+    # the road: its IPv6 STUN target never answers and its exit has no IPv6), on both systems and from any engine; its variant on a road that takes names only reads the same. The two cells of the class that carries UDP to port 443 only
+    # measure the product: ours is launched with the STUN list of the core in production carried to the lab (``exit_stun_core``), from the core installed, on both systems. Every other cell keeps what it had.
+    every_port = cell.id in ("udp-every-port-socks5", "udp-every-port-socks5-names-only")
+    core_list = cell.id in ("udp-443-socks5", "udp-443-socks5-webrtc")
+    assert cell.exit_stun_core is core_list and (cell.exit_stun_ports == (3478, 19302, 443)) is every_port and (cell.exit_stun_ports == ()) is not every_port
     asked = platform == "linux" or e1
     wanted = ["%s:%d" % (cells.services.STUN4, STUN_PORT), "[%s]:%d" % (cells.services.STUN6, STUN_PORT)]
     on_74 = m.build_case(cell, fake_ports(), "ca.pem", "geoip.mmdb", engine=74, platform=platform)
     on_73 = m.build_case(cell, fake_ports(), "ca.pem", "geoip.mmdb", engine=73, platform=platform)
-    if every_port:
+    if core_list:
+        from invisible_core._udp_exit import DEFAULT_STUN_SERVERS      # read from the core installed, never copied
+        on_the_lab = [("[%s]:%d" % (cells.services.STUN6, int(entry.rsplit(":", 1)[1])) if entry.startswith("[") else "%s:%d" % (cells.services.STUN4, int(entry.rsplit(":", 1)[1])), entry.startswith("[")) for entry in DEFAULT_STUN_SERVERS]
+        carried_74 = list(dict.fromkeys(text for text, _is_v6 in on_the_lab))
+        carried_73 = list(dict.fromkeys(text for text, is_v6 in on_the_lab if not is_v6))
+        assert carried_74 != carried_73, "the list of the core has an IPv6 entry: the engine 74 carries it, the engine 73 does not"
+        assert on_74.get("udp_stun") == carried_74 and on_73.get("udp_stun") == carried_73, "the list of the core on the lab, the IPv6 entry from the engine 74, on both systems"
+        assert cells.parse_case(on_74, cell.side)["udp_stun"] == carried_74
+    elif every_port:
         ports_of_the_class = ["%s:%d" % (cells.services.STUN4, port) for port in (3478, 19302, 443)]
         assert on_74.get("udp_stun") == ports_of_the_class and on_73.get("udp_stun") == ports_of_the_class
         assert cells.parse_case(on_74, cell.side)["udp_stun"] == ports_of_the_class
@@ -3175,6 +3185,7 @@ def test_the_stun_servers_are_a_table_of_the_report_and_wired_in_the_executor_of
     stun = {"service": "stun", "family": 4, "via": "name", "port": 50000, "mapped": "rt6.wan6"}
     assert m.slices_of([{"service": "site"}, stun, {"service": "echo"}], [], set())["stun_log"] == [stun], "the slice of the STUN is the records of the service stun"
     assert '"webrtc.stun": matrix.stun_report(' in source, "the cell entry of the JSON report carries webrtc.stun"
+    assert '"exit.udp": ours.record.get("exit_udp")' in source, "the cell entry of the JSON report carries exit.udp, the verdict of the core on the UDP of the exit (reported, never judged)"
 
 
 def test_the_doh_report_shows_the_https_record_asked_for_a_name_and_for_a_name_of_the_service_binding():
@@ -3650,7 +3661,7 @@ NAMES_ONLY_CELLS = ("socks5-names-only", "http-names-only", "names-only-literal"
 #: The classes of proxies (``tests/_proxy_class_*.py``) whose road takes names only besides its class: the cells ``socks5-reply4-late-by-name-names-only``, ``connect-5s-page-name``, ``gateway-several-addresses``,
 #: ``udp-associate-refused-names-only``, ``udp-associate-silent-names-only``, ``http-522-late-names-only`` and ``fails-sometimes-socks5-names-only``, in a group of their own.
 NAMES_ONLY_CLASS_IDS = ("socks-reply-4-after-three-seconds-to-connect-by-name", "accepts-connect-after-about-five-seconds", "gateway-name-has-several-addresses", "refuses-udp-associate", "accepts-udp-associate-returns-no-datagram",
-                       "http-522-after-three-seconds-to-connect-by-name", "fails-sometimes-inside-session")
+                       "http-522-after-three-seconds-to-connect-by-name", "fails-sometimes-inside-session", "udp-carries-every-port")
 #: The cells of the exit with no IPv6 that visit the IPv6 literal and the name that has only IPv6 (``_proxy_class_no_v6_exit``): what each declares unreachable, because retail through the same double does not load them.
 NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS = {"no-v6-exit-socks5-v6-destinations": ("lit6", "v6only"), "no-v6-exit-http-v6-destinations": ("lit6", "v6only")}
 #: The cells of the plain proxy that stand for a class of real proxies (``_proxy_classes.CLASSES``, ``covered_by``) and are judged on the outcome (``judged_on_the_outcome``): the exit with both families under each kind of proxy,
@@ -3658,6 +3669,9 @@ NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS = {"no-v6-exit-socks5-v6-desti
 PLAIN_CELLS_ON_THE_OUTCOME = sorted(["proxy-%s-%s" % (kind, policy) for kind in ("http", "https", "socks5-both", "socks5-v4", "socks5-none", "socks4") for policy in ("v4first", "v6first")]
                                     + ["proxy-socks5-both-v4", "proxy-socks5-v4-v4", "proxy-socks5-none-v4"])
 PLAIN_CELLS_THAT_DECLARE_UNREACHABLE = {"proxy-socks5-both-v4": ("v6only", "lit6"), "proxy-socks5-v4-v4": ("v6only", "lit6"), "proxy-socks5-none-v4": ("v6only", "lit6"), "proxy-socks4-v4first": ("v6only", "lit6"), "proxy-socks4-v6first": ("v6only", "lit6")}
+#: The cell of the relay that carries UDP to every port on a road that takes names only (``_proxy_class_udp_every_port.NAMES_ONLY_CELL_ID``, workload ``standard``): its exit has no IPv6, so the IPv6-only name and the IPv6 literal are not reached
+#: (``unreachable_through``), and the road takes names only, so the IPv4 literal is refused as in ``names-only-literal``; a home line with IPv4 only reaches the IPv4 literal.
+UDP_ON_A_NAMES_ONLY_ROAD_CELL_THAT_DECLARES_UNREACHABLE = {"udp-every-port-socks5-names-only": ("v6only", "lit6", "lit4")}
 NAMES_ONLY_DUAL_CELLS = NAMES_ONLY_CELLS[:2]      # the ones that load the dual name alone
 
 
@@ -3690,7 +3704,7 @@ def test_the_cells_of_the_proxy_that_takes_names_only_are_judged_on_the_outcome_
         assert windows.skip_slots == (m.UDP,) and [key for key, _why, _cost in windows.why_os] == ["dual-stack network that filters UDP"], "the UDP columns need the network that filters UDP, which Windows cannot make: read on Linux only"
         needed = m.needed_references(cell, windows)
         assert cell.ref_family in needed and cell.ref_outcome in needed and cell.ref_udp not in needed, "on Windows: the family reference and the outcome through the proxy, not the reference of the UDP"
-    assert {c.id: c.unreachable for c in m.cells_catalogue() if c.unreachable} == {"names-only-literal": ("lit4",), **NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS, **PLAIN_CELLS_THAT_DECLARE_UNREACHABLE}, "the one cell that visits the IPv4 literal declares it unreachable, the cells of the exit with no IPv6 that visit the IPv6 literal and the IPv6-only name declare them, and so do the cells of the plain proxy whose exit lacks a family or whose protocol cannot name the destination"
+    assert {c.id: c.unreachable for c in m.cells_catalogue() if c.unreachable} == {"names-only-literal": ("lit4",), **NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS, **PLAIN_CELLS_THAT_DECLARE_UNREACHABLE, **UDP_ON_A_NAMES_ONLY_ROAD_CELL_THAT_DECLARES_UNREACHABLE}, "the one cell that visits the IPv4 literal declares it unreachable, the cells of the exit with no IPv6 that visit the IPv6 literal and the IPv6-only name declare them, and so do the cells of the plain proxy whose exit lacks a family or whose protocol cannot name the destination"
     assert m.WORKLOADS["dual-lit4"] == {"destinations": ["dual", "lit4"], "h3_visits": 0, "session": False, "webrtc": None}
     assert m.NAMES_ONLY_SOCKS5_ROAD.name == "socks5-none-v4-names-only" and m.NAMES_ONLY_HTTP_ROAD.name == "http-v4-names-only"
     configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT)}

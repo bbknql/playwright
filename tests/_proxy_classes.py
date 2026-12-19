@@ -11,8 +11,9 @@ exactly one of four things (``ClassEntry``; ``pending`` is the state of a class 
 
 THE PATH. Every entry says whether the class is ON THE PATH of the release (``ClassEntry.path``: empty is out; filled is the reason it is on, with where the catalogue says it was seen: ``seen[].provider`` and ``seen[].ingress`` of
 the entry of the class). A class on the path is never pending and never has a ``reason``: it has a ``module`` or ``covered_by``, because the release does not go out with a class that it needs and the lab does not measure. A pending class is out of the
-path, has a ``due`` (the day the double is due, ``test_proxy_classes``) and says in ``note`` why it is out: on which providers and ingresses it was seen, and why none of them is on the path. The path is the classes seen on P2 or on P5 over SOCKS5, and the
-defects that the release corrects (``test_proxy_classes.PATH_IDS``, the list that the test compares with the registry).
+path, has a ``due`` (the day the double is due, ``test_proxy_classes``) and says in ``note`` why it is out: on which providers and ingresses it was seen, and why none of them is on the path. The path is the classes seen on P2 or on P5 over SOCKS5, the
+defects that the release corrects, and the class (or, for a cell of names only, the combination) that the public documentation of the provider of P5 foresees for another product of it, never seen on a real proxy (``_predicted``; the note
+``notes/isp-b-predicted-road.md`` of the study repository, 1a40b6a) (``test_proxy_classes.PATH_IDS``, the list that the test compares with the registry).
 
 ``covered_by`` names only cells that exist in the catalogue of cells and that have a ``ref_outcome`` through their own road: retail through the same double as the cell, the rule of the matrix (``check_covered_by``).
 
@@ -161,6 +162,13 @@ def _defect(where: str) -> str:
     return "a defect the release corrects, seen on %s %s" % (where, _WHERE_IT_WAS_SEEN)
 
 
+def _predicted(where: str) -> str:
+    """The ``path`` of a class that is MEASURED (the catalogue has it seen on ``where``) and is on the path of the release for another reason, a prediction: the public documentation of the provider of P5 foresees it for another
+    product of that provider (the note ``notes/isp-b-predicted-road.md`` of the study repository, 1a40b6a), a prediction from public sources, never seen on a real proxy of that product and not a measurement."""
+    return ("measured: the class was seen on %s %s; on the path because the public documentation of the provider of P5 foresees it for another product of that provider "
+            "(notes/isp-b-predicted-road.md, 1a40b6a): a prediction, not a measurement" % (where, _WHERE_IT_WAS_SEEN))
+
+
 def _not_on_the_path(seen: str, why: str) -> str:
     """The ``note`` of a pending class: where the catalogue has it seen, and why that is not the path of the release (P2 or P5 over SOCKS5, and the defects it corrects)."""
     return "not on the path of the release: seen only on %s %s; %s; its double is due on %s" % (seen, _WHERE_IT_WAS_SEEN, why, _DUE)
@@ -232,8 +240,7 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                sometimes="On the real entries a share of the attempts got no answer, in every form and with no run in which every attempt was lost (143 of 634 attempts on one entry), so the same destination was answered on another attempt. "
                          "The double holds the first CONNECT to each destination and the greeting of the second connection, and serves every other attempt: no attempt is unanswered twice, and nothing is random."),
     ClassEntry("udp-carries-every-port", path=_seen("P2 over SOCKS5"), module="_proxy_class_udp_every_port"),
-    ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True, due=_DUE,
-               note=_not_on_the_path("P1 and P3 over SOCKS5", "neither is P2 or P5 and the release corrects no defect of this class")),
+    ClassEntry("udp-only-to-port-443", path=_predicted("P1 and P3 over SOCKS5"), module="_proxy_class_udp_443"),
     ClassEntry("udp-returns-unexpected-datagram", reason=_NOT_COMPLETE),
 )}
 

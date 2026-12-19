@@ -1,0 +1,284 @@
+"""The double of the class ``udp-only-to-port-443`` (``_proxy_class_udp_443``): the datagrams it relays and the ones it drops, the cell, and the rule that says the double did what the class does.
+
+* The decisions: ``udp_forwards`` is True for a datagram to port 443 (an IPv4 literal, an IPv6 literal and a name) and False for 3478, 19302 and any other port; the double overrides that and nothing else, and keeps no state.
+* The wire: the ASSOCIATE is accepted (reply 0, a relay address); a datagram to 3478 or to 19302 is dropped by the class and recorded, and nothing is sent. The port 443 is not bound here (a test never binds 3478 or 443): the carried
+  datagram is the decision of ``udp_forwards`` and the record the rule reads.
+* The cells: the SOCKS5 road with the exit policy ``v6first`` and ``udp`` ``both``, the outcome judged against retail through the same double. ``udp-443-socks5``: the workload ``hint`` (HTTP/3 visits, no WebRTC); the hint site is at the real 443, the port the
+  relay carries. ``udp-443-socks5-webrtc``: the workload ``permission`` (WebRTC, no HTTP/3 visit), the same road; the core measures the UDP at 3478, which the relay drops, and the cell reads the candidates against the home line. Both launch ours with the STUN
+  list of the core in production carried to the lab (``Cell.exit_stun_core``): the list is read from the core installed, never copied here.
+* The rule: ``rule_fired`` of both cells is None when the log holds a datagram dropped toward a port other than 443, and says there is none otherwise; it asks for no datagram carried toward 443 (the one of ours toward 443 is the QUIC of the page, the reading
+  the cell judges; that the double carries 443 is the test of ``udp_forwards``). The contract of ``_proxy_classes`` holds for the module.
+
+No test waits for a time, reads a clock or asserts a number of seconds: a test that has to know the proxy did something is told by an event, with a dead-man bound that is never a pace. Loopback only, no port of the lab's plan is bound.
+"""
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+import socket
+import struct
+import threading
+from typing import Any, Dict
+
+import pytest
+
+import _dualstack_matrix as m
+import _dualstack_proxies as px
+import _dualstack_services as services
+import _proxy_class_udp_443 as only
+import _proxy_classes as pc
+from test_proxy_class_udp_associate import DEAD_MAN, LOOP4, associate, records_of, running
+
+pytestmark = pytest.mark.unit
+
+
+def relay_of(answer: bytes):
+    return socket.inet_ntoa(answer[4:8]), struct.unpack(">H", answer[8:10])[0]
+
+
+def udp_record(port: int, outcome: str = px.FORWARDED, direction: str = "out", command: str = "UDP") -> Dict[str, Any]:
+    """A record of the log of a double, as ``Proxy._udp_record`` writes it (the fields ``rule_fired`` reads)."""
+    return {"command": command, "outcome": outcome, "direction": direction, "port": port, "target_kind": "lit4", "family": 4}
+
+
+def the_cell() -> "m.Cell":
+    return only.cells()[0]
+
+
+def the_webrtc_cell() -> "m.Cell":
+    return only.cells()[1]
+
+
+def test_the_values_of_the_double_are_the_fields_of_its_catalogue_entry():
+    """``double.parameters.datagrams_relayed_to_ports`` [443]; ``double.parameters.udp_associate_reply`` ``REP=0 succeeded``."""
+    assert only.RELAYED_PORT == 443 and only.ACCEPTED_REPLY == 0
+    assert sorted(only.DROPPED_PORTS) == [3478, 19302] and only.RELAYED_PORT not in only.DROPPED_PORTS
+    assert only.KLASS == "udp-only-to-port-443" and only.WORKLOAD == "hint"
+    assert only.WEBRTC_CELL_ID == "udp-443-socks5-webrtc" and only.WEBRTC_WORKLOAD == "permission" and only.CELL_ID != only.WEBRTC_CELL_ID
+
+
+def test_a_datagram_to_port_443_is_relayed_whatever_its_destination_and_one_to_any_other_port_is_dropped():
+    with running(only.PROXY, klass=only.KLASS, udp=px.UDP_BOTH) as (proxy, _records):
+        for host, family in ((LOOP4, 4), ("::1", 6), ("a.test", None)):
+            assert proxy.udp_forwards(host, 443, family) is True, host
+            for port in (3478, 19302, 1, 53, 80, 442, 444, 8443, 65535):
+                assert proxy.udp_forwards(host, port, family) is False, (host, port)
+        assert proxy.decide_associate() is None, "the ASSOCIATE is the udp mode's: both accepts it and relays"
+
+
+def test_the_proxy_of_the_module_overrides_the_datagrams_and_nothing_else_and_has_no_state():
+    assert only.PROXY.__mro__[1] is px.Proxy
+    assert [name for name in vars(only.PROXY) if not name.startswith("__")] == ["udp_forwards"]
+    assert only.PROXY.reset_state is px.Proxy.reset_state
+
+
+def test_the_associate_is_accepted_with_reply_0_and_a_relay_address():
+    with running(only.PROXY, klass=only.KLASS, udp=px.UDP_BOTH) as (proxy, _records):
+        control, answer = associate(proxy)
+        with contextlib.closing(control):
+            assert answer[:2] == bytes((5, only.ACCEPTED_REPLY)) and answer[3] == 1, "REP 0 and an IPv4 relay address"
+            assert relay_of(answer)[1] != 0
+
+
+@pytest.mark.parametrize("port", only.DROPPED_PORTS)
+def test_a_datagram_to_a_port_other_than_443_is_dropped_by_the_class_and_recorded_and_nothing_is_sent(port, monkeypatch):
+    """The record of the drop, and no datagram at a receiver: a datagram addressed to a receiver of the test (loopback, the port the system gave it, other than 443) is dropped too and the receiver is empty when the drop is recorded;
+    then the relay is made to carry that port and the next datagram to the same receiver is the first that arrives, so the one dropped before it was never sent (the datagrams of one loopback pair arrive in the order they were sent).
+    The events that decide are the records of the proxy; the one wait, ``DEAD_MAN``, is the guard against a test that never ends."""
+    dropped = threading.Semaphore(0)
+    with running(only.PROXY, on_record=lambda r: dropped.release() if r.get("outcome") == px.DROPPED_CLASS else None, klass=only.KLASS, udp=px.UDP_BOTH) as (proxy, records):
+        client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        control, answer = associate(proxy)
+        with contextlib.closing(control), contextlib.closing(client), contextlib.closing(receiver):
+            client.bind((LOOP4, 0))
+            receiver.bind((LOOP4, 0))
+            receiver_port = receiver.getsockname()[1]
+            assert receiver_port != only.RELAYED_PORT
+            for target in (port, receiver_port):
+                client.sendto(b"\x00\x00\x00\x01" + socket.inet_aton(LOOP4) + struct.pack(">H", target) + b"ping", relay_of(answer))
+                assert dropped.acquire(timeout=DEAD_MAN), "the proxy never dropped the datagram"
+            receiver.setblocking(False)
+            with pytest.raises(BlockingIOError):
+                receiver.recvfrom(65535)
+            monkeypatch.setattr(only, "RELAYED_PORT", receiver_port)
+            client.sendto(b"\x00\x00\x00\x01" + socket.inet_aton(LOOP4) + struct.pack(">H", receiver_port) + b"carried", relay_of(answer))
+            receiver.settimeout(DEAD_MAN)
+            arrived, _peer = receiver.recvfrom(65535)
+            assert arrived == b"carried", "the first datagram the receiver got is the one the relay carried: the dropped one was never sent"
+    datagrams = records_of(records, "UDP")
+    assert [(r["outcome"], r["port"], r["target_kind"], r["direction"]) for r in datagrams] == [(px.DROPPED_CLASS, port, "lit4", "out"), (px.DROPPED_CLASS, receiver_port, "lit4", "out"),
+                                                                                                (px.FORWARDED, receiver_port, "lit4", "out")]
+
+
+def test_the_cell_goes_through_a_socks5_road_with_the_policy_of_the_two_entries_and_a_relay_that_carries_udp_and_is_judged_against_retail_through_the_same_double():
+    found = only.cells()
+    assert [c.id for c in found] == [only.CELL_ID, only.WEBRTC_CELL_ID] and found[0].workload == "hint" and found[0].checks == ("exit-asked",)
+    assert all(c.exit_stun_core is True and c.exit_stun_ports == () for c in found), "both cells launch ours with the STUN list of the core, none with the ports of the census"
+    cell = found[0]
+    road = cell.road
+    assert (road.kind, road.policy, road.udp, road.names_only, road.by_name, road.klass, road.where) == ("socks5", "v6first", "both", False, False, only.KLASS, m.WHERE_PX)
+    assert road.name == "socks5-both-v6first-udp-only-to-port-443" and cell.ref_outcome == m.Reference("clipx", "hint", road=road)
+    family, udp_ref = m.road_references(road)
+    assert udp_ref is None and family == m.Reference("cli46", "standard") and cell.ref_family == m.Reference("cli46", "hint") and cell.ref_udp is None, \
+        "a relay with udp both carries the families of the exit: no reference of the UDP of its own"
+    assert cell.ref_outcome.road == cell.road and cell.windows_home is None and m.reference_deviations(cell) == [] and m.uncovered_reference_deviations([cell])[0] == []
+
+
+def test_the_workload_looks_for_http3_and_has_no_webrtc_and_the_hint_site_is_at_the_port_the_relay_carries():
+    """``hint``: ``h3_visits`` > 0, ``webrtc`` None; the hint site is at the real 443 (``default_plan``, ``hint_port=HTTPS_PORT``), the relay carries 443."""
+    cell = the_cell()
+    assert m.WORKLOADS[cell.workload]["h3_visits"] > 0 and m.WORKLOADS[cell.workload]["webrtc"] is None and m.WORKLOADS[cell.workload]["destinations"] == ["h3hint"]
+    assert services.default_plan().hint_port == services.HTTPS_PORT == only.RELAYED_PORT
+
+
+def test_ours_is_launched_on_a_road_that_carries_udp_so_the_visits_look_for_http3_and_retail_through_the_double_does_not():
+    cell = the_cell()
+    assert m.quic_road(cell.udp_reference) is True and m.extra_visits(cell.workload, cell.udp_reference) == m.WORKLOADS[cell.workload]["h3_visits"]
+    ports = m.Ports(1, services.HTTPS_PORT, 2, 3, {cell.road.name: ("127.0.0.1", 4)}, 5, 6)
+    case = m.build_case(cell, ports, "ca.pem", "geoip.mmdb", engine=74, platform="linux")
+    assert case["quic_road"] is True and case["h3_visits"] == m.WORKLOADS["hint"]["h3_visits"] and case["destinations"] == ["h3hint"]
+    assert case["hint_port"] == only.RELAYED_PORT and case.get("webrtc") is None
+    assert m.quic_road(cell.ref_outcome) is False and m.extra_visits(cell.workload, cell.ref_outcome) == 0
+    reference = m.build_reference_case(cell.ref_outcome, ports, "ca.pem")
+    assert reference["quic_road"] is False and reference["h3_visits"] == 0 and reference.get("webrtc") is None and "udp_stun" not in reference
+
+
+def core_list_on_the_lab(engine: int) -> list:
+    """The STUN list of the core installed, each entry on the lab's STUN of its family at its port (the IPv6 entries from the engine that takes them), each once, in order: what a cell with ``exit_stun_core`` is launched with."""
+    from invisible_core._udp_exit import DEFAULT_STUN_SERVERS
+    out: list = []
+    for entry in DEFAULT_STUN_SERVERS:
+        port = int(entry.rsplit(":", 1)[1])
+        text = "[%s]:%d" % (services.STUN6, port) if entry.startswith("[") else "%s:%d" % (services.STUN4, port)
+        if text not in out and (not entry.startswith("[") or engine >= m.ENGINE_WITH_STUN6):
+            out.append(text)
+    return out
+
+
+@pytest.mark.parametrize("platform", ["linux", "windows"])
+@pytest.mark.parametrize("engine", [73, 74])
+@pytest.mark.parametrize("which", [0, 1])
+def test_ours_is_launched_with_the_stun_list_of_the_core_carried_to_the_lab_on_both_systems(which, engine, platform):
+    """The cell measures the product: the list of ``DEFAULT_STUN_SERVERS`` of the core installed, on the lab's STUN of each family, at the port of each entry (3478), the IPv6 entry only from the engine that takes it, whatever the system."""
+    cell = only.cells()[which]
+    case = m.build_case(cell, m.Ports(1, 443, 2, 3, {cell.road.name: ("127.0.0.1", 4)}, 5, 6), "ca.pem", "geoip.mmdb", engine=engine, platform=platform)
+    assert case["udp_stun"] == core_list_on_the_lab(engine) and case["udp_stun"][0].startswith(services.STUN4)
+    assert any(entry.startswith("[") for entry in case["udp_stun"]) is (engine >= m.ENGINE_WITH_STUN6)
+    assert all(int(entry.rsplit(":", 1)[1]) in services.STUN_FIXED_PORTS for entry in case["udp_stun"]), "every port of the list is one the lab's STUN answers at"
+
+
+@pytest.mark.parametrize("leg", ["ours", "retail"])
+def test_the_rule_fired_when_the_log_holds_a_datagram_dropped_toward_a_port_other_than_443_and_asks_for_no_datagram_carried_toward_443(leg):
+    cell = the_cell()
+    for port in (3478, 19302, 8443):
+        assert only.rule_fired(cell, leg, [udp_record(port, px.DROPPED_CLASS)]) is None, "the drop is the rule; the datagram carried toward 443 is the QUIC of the page, a reading the cell judges, not a condition of the rule"
+    assert only.rule_fired(cell, leg, [udp_record(443), udp_record(3478, px.DROPPED_CLASS), udp_record(443, px.DELIVERED, "in")]) is None
+    assert only.rule_fired(cell, leg, [udp_record(3478, px.DROPPED_CLASS), udp_record(19302, px.DROPPED_CLASS), udp_record(443), udp_record(443)]) is None
+
+
+def test_the_rule_says_what_is_missing_when_no_datagram_was_dropped_toward_a_port_other_than_443():
+    cell = the_cell()
+    for records in ([], [udp_record(443)], [udp_record(3478)], [udp_record(443, px.DROPPED_CLASS)], [udp_record(3478, px.DROPPED_CLASS, "in")], [udp_record(3478, px.DROPPED_CLASS, command="CONNECT")]):
+        said = only.rule_fired(cell, "ours", records)
+        assert said is not None and "no datagram dropped toward a port other than 443" in said and "no datagram carried" not in said and "ours" in said, records
+    neither = only.rule_fired(cell, "retail", [])
+    assert "it carried toward none, it dropped toward none" in neither and "retail" in neither
+
+
+def test_the_rule_is_the_rule_of_this_cell_and_of_the_two_legs_only():
+    with pytest.raises(ValueError):
+        only.rule_fired(dataclasses.replace(the_cell(), id="another-cell"), "ours", [])
+    with pytest.raises(ValueError):
+        only.rule_fired(the_cell(), "third", [])
+
+
+def test_the_leg_that_sends_no_associate_is_retail_and_the_catalogue_and_the_road_say_so():
+    assert set(only.LEGS_WITHOUT_THE_REQUEST) == {only.CELL_ID, only.WEBRTC_CELL_ID} and all(set(legs) == {"retail"} for legs in only.LEGS_WITHOUT_THE_REQUEST.values())
+    reason = only.LEGS_WITHOUT_THE_REQUEST[only.CELL_ID]["retail"]
+    assert reason.strip() and "stock.sends_this_request is false" in reason and "stock.udp_associate_in_the_relay_log is 0" in reason
+    why = only.LEGS_WITHOUT_THE_REQUEST[only.WEBRTC_CELL_ID]["retail"]
+    assert why.strip() and "nsSOCKSIOLayer.cpp" in why and "CONNECT only" in why, "the declaration of the WebRTC cell rests on the SOCKS client of Firefox, which sends no ASSOCIATE"
+
+
+def test_the_module_keeps_the_contract_of_the_classes_of_proxies():
+    import sys
+    module = sys.modules[only.__name__]
+    found = only.cells()
+    pc.check_cells(only.__name__, found)
+    pc.check_rule_contract(only.__name__, module, found, (only.KLASS,))
+    assert all(cell.road.klass == only.KLASS and cell.ref_outcome.road == cell.road for cell in found)
+    assert issubclass(only.PROXY, px.Proxy) and only.PROXY is not px.Proxy
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the cell that reads the WebRTC candidates
+
+def test_the_webrtc_cell_is_on_the_road_of_the_other_cell_with_the_workload_permission_and_the_stun_list_of_the_core():
+    cell, other = the_webrtc_cell(), the_cell()
+    assert cell.id == only.WEBRTC_CELL_ID and cell.workload == "permission" and cell.checks == ("exit-asked",) and cell.exit_stun_ports == () and cell.exit_stun_core is True and cell.exit_stun is False
+    assert cell.road == other.road and cell.road.name == "socks5-both-v6first-udp-only-to-port-443" and cell.ref_outcome == m.Reference("clipx", "permission", road=cell.road)
+    assert cell.ref_family == m.Reference("cli46", "permission") and cell.ref_udp is None and cell.udp_reference == cell.ref_family, "the candidates are read against the home line, where UDP is carried"
+    assert m.reference_deviations(cell) == [] and m.uncovered_reference_deviations([cell])[0] == []
+
+
+def test_the_workload_of_the_webrtc_cell_gathers_with_the_lab_stun_and_visits_no_http3_and_the_candidates_are_of_the_udp_slot():
+    spec = m.WORKLOADS[the_webrtc_cell().workload]
+    assert spec["webrtc"]["permission"] is True and spec["h3_visits"] == 0 and spec["destinations"] == ["dual"]
+    assert m.UDP_WEBRTC_COLUMNS == ("webrtc.reflexive", "webrtc.relation.srflx") and all(m.slot_of(column) == m.UDP for column in m.UDP_WEBRTC_COLUMNS)
+    assert only.WEBRTC_WORKLOAD in m.WORKLOADS and m.extra_visits(only.WEBRTC_WORKLOAD, the_webrtc_cell().udp_reference) == 0
+
+
+@pytest.mark.parametrize("platform", ["linux", "windows"])
+@pytest.mark.parametrize("engine", [73, 74])
+def test_ours_in_the_webrtc_cell_measures_the_udp_with_the_list_of_the_core_on_the_lab_on_both_systems_and_the_page_gathers_at_the_port_of_the_lab_stun(engine, platform):
+    """The page gathers at the port the system gave the lab's STUN (``ports.stun``); the launch of ours is given the list of the core, at the ports of its entries, whatever that port is."""
+    cell = the_webrtc_cell()
+    ports = m.Ports(1, services.HTTPS_PORT, 4321, 3, {cell.road.name: ("127.0.0.1", 4)}, 5, 6)
+    case = m.build_case(cell, ports, "ca.pem", "geoip.mmdb", engine=engine, platform=platform)
+    assert case["udp_stun"] == core_list_on_the_lab(engine) and not any(entry.endswith(":4321") for entry in case["udp_stun"])
+    assert case["webrtc"] == {"permission": True, "stun": list(m.WORKLOADS["permission"]["webrtc"]["stun"]), "stun_port": 4321} and case["h3_visits"] == 0 and case["quic_road"] is True
+    assert case["destinations"] == ["dual"] and case["road"]["kind"] == "socks5"
+    reference = m.build_reference_case(cell.ref_outcome, ports, "ca.pem")
+    assert "udp_stun" not in reference and reference["h3_visits"] == 0 and reference["quic_road"] is False
+
+
+def test_a_port_of_the_core_list_that_the_lab_stun_does_not_answer_at_is_refused_naming_the_port_and_the_cell(monkeypatch):
+    from invisible_core import _udp_exit
+    cell = the_cell()
+    monkeypatch.setattr(_udp_exit, "DEFAULT_STUN_SERVERS", ("203.0.113.1:3478", "203.0.113.2:5349"))
+    with pytest.raises(ValueError) as refused:
+        m.build_case(cell, m.Ports(1, 443, 2, 3, {cell.road.name: ("127.0.0.1", 4)}, 5, 6), "ca.pem", "geoip.mmdb", engine=74, platform="linux")
+    assert "5349" in str(refused.value) and cell.id in str(refused.value)
+
+
+def test_the_list_of_the_core_is_read_when_the_case_is_built_in_its_order_each_entry_once_and_the_ipv6_entry_from_the_engine_that_takes_it(monkeypatch):
+    from invisible_core import _udp_exit
+    cell = the_cell()
+    ports = m.Ports(1, 443, 2, 3, {cell.road.name: ("127.0.0.1", 4)}, 5, 6)
+    monkeypatch.setattr(_udp_exit, "DEFAULT_STUN_SERVERS", ("[2001:db8::1]:19302", "203.0.113.1:443", "203.0.113.2:443", "203.0.113.3:3478", "[2001:db8::2]:19302"))
+    assert m.build_case(cell, ports, "ca.pem", "geoip.mmdb", engine=74, platform="linux")["udp_stun"] == ["[%s]:19302" % services.STUN6, "%s:443" % services.STUN4, "%s:3478" % services.STUN4]
+    assert m.build_case(cell, ports, "ca.pem", "geoip.mmdb", engine=73, platform="windows")["udp_stun"] == ["%s:443" % services.STUN4, "%s:3478" % services.STUN4]
+
+
+def test_a_cell_with_the_ports_of_a_census_and_the_list_of_the_core_together_is_refused():
+    cell = dataclasses.replace(the_cell(), exit_stun_ports=services.STUN_FIXED_PORTS)
+    with pytest.raises(ValueError) as refused:
+        m.build_case(cell, m.Ports(1, 443, 2, 3, {cell.road.name: ("127.0.0.1", 4)}, 5, 6), "ca.pem", "geoip.mmdb", engine=74, platform="linux")
+    assert "exit_stun_ports" in str(refused.value) and "exit_stun_core" in str(refused.value) and cell.id in str(refused.value)
+
+
+@pytest.mark.parametrize("leg", ["ours", "retail"])
+def test_the_rule_of_the_webrtc_cell_fired_when_the_log_holds_a_datagram_dropped_toward_a_port_other_than_443(leg):
+    cell = the_webrtc_cell()
+    for port in (3478, 19302, 3479, 8443):
+        assert only.rule_fired(cell, leg, [udp_record(port, px.DROPPED_CLASS)]) is None, port
+    assert only.rule_fired(cell, leg, [udp_record(443), udp_record(3478, px.DROPPED_CLASS), udp_record(443, px.DELIVERED, "in")]) is None, "the datagram carried toward 443 is no part of the rule here"
+
+
+def test_the_rule_of_the_webrtc_cell_says_what_is_missing_when_no_datagram_was_dropped_toward_a_port_other_than_443():
+    cell = the_webrtc_cell()
+    for records in ([], [udp_record(443)], [udp_record(3478)], [udp_record(443, px.DROPPED_CLASS)], [udp_record(3478, px.DROPPED_CLASS, "in")], [udp_record(3478, px.DROPPED_CLASS, command="CONNECT")]):
+        said = only.rule_fired(cell, "ours", records)
+        assert said is not None and "no datagram dropped toward a port other than 443" in said and "no datagram carried" not in said and "ours" in said, records
+    carried = only.rule_fired(cell, "retail", [udp_record(443)])
+    assert carried is not None and "it carried toward 443, it dropped toward none" in carried and "retail" in carried

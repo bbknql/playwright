@@ -23,7 +23,7 @@ THE CASE (a JSON object; ``parse_case`` is the one place that reads it and refus
   its own and its destinations; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process); ``first_startup`` (retail only, never with a ``profile_model``): the run is retail on a NEW profile started with the command-line flag ``-first-startup`` (see below).; ``model_reads``: the reads of what the rollouts of Nimbus change for a page, made once on the document of the first visit of the first destination (``measure_model``; the output has the key ``model`` only for a case that asked).
 
 THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok`` and, when it failed, the class and message of the error: no visit is made), ``visits`` (context, destination,
-n, outcome ``ok`` | ``error:<code of the error page>`` | ``unmeasured``, family, protocol, next hop), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for). A candidate of
+n, outcome ``ok`` | ``error:<code of the error page>`` | ``unmeasured``, family, protocol, next hop), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for), ``exit_udp`` (what the core reports of the UDP of the exit of ours in process, ``exit_udp_record``; None for retail and ours-remote: retail has no core, and the served browser measures in the process of the server, which the run cannot read). A candidate of
 WebRTC is written as type, protocol, family, port, related port and the CLASS of its address: ``mdns`` (a ``.local`` name), ``<client>.lan4`` / ``<client>.lan6`` and ``<router>.wan4`` / ``<router>.wan6`` (the
 addresses of the plan of ``_dualstack_lab``), ``private`` (any other private address), ``other``. The address itself is never written, in the record or in an error (``redact``).
 
@@ -1461,7 +1461,7 @@ def webrtc_result(state: Dict[str, Any], permission: bool, errors: List[str]) ->
 
 def new_record(side: str, name: str) -> Dict[str, Any]:
     return {"side": side, "case": name, "prefs_that_differ": {}, "tls": TLS_RETAIL if side == "retail" else TLS_OURS, "launch": {"ok": False, "error": None},
-            "visits": [], "webrtc": None, "session": None, "errors": [], "road": None, "declaration": None}
+            "visits": [], "webrtc": None, "session": None, "errors": [], "road": None, "declaration": None, "exit_udp": None}
 
 
 def error_of(failure: BaseException) -> Dict[str, str]:
@@ -1721,6 +1721,8 @@ class Opened:
         self.rollout: Optional[Dict[str, Any]] = None
         #: A browser started with ``-first-startup``, and what it held of the rollout pref on the default branch when its first window existed (``read_default_pref``); None for any other run.
         self.rollout_at_first_window: Optional[Dict[str, Any]] = None
+        #: What the core measured of the UDP of the exit of the launch (``exit_udp_record``), read from the session in process and copied to the record by ``run_side``; None where nothing can be read (retail, ours-remote).
+        self.exit_udp: Optional[Dict[str, Any]] = None
 
     def new_tab(self, road: Dict[str, Any]) -> Tab:
         if self._new_tab is None:
@@ -1826,6 +1828,30 @@ def ours_browser(session: Any, entered: Any, profile: Optional[Path]) -> Any:
     return root
 
 
+def exit_udp_record(exit: Any, udp_stun: Optional[Sequence[str]], proxy: Optional[Dict[str, str]]) -> Optional[Dict[str, Any]]:
+    """What the core reports of the UDP of the exit of a launch, as the record of the run holds it (``record["exit_udp"]``; reported, never judged): None for no exit (a session that measured none), else
+    ``verdict`` (``Exit.udp_verdict``: ``coherent``, ``no``, ``unmeasured`` or None for a road with no relay), ``probe`` (None, or ``{"outcome", "v4", "v6"}`` of ``Exit.udp``, the exchange through the relay), ``exit`` (``{"v4", "v6"}``,
+    what the core measured for the exit), ``road`` (the ``exit`` field of ``Exit.to_road`` on the road of ``proxy``, built as the launch builds it, ``road_of(parse_proxy(proxy))``: the families and the ``udp``, ``whole`` or ``none``, that
+    the engine is told) and ``servers`` (the STUN servers the core measured with, ``stun_servers(udp_stun or None)``, the list of the launch or ``DEFAULT_STUN_SERVERS`` of the core installed when the launch names none, each as
+    ``<who>/<family>/<port>``: ``lab-stun`` for the lab's STUN, else the class of its address, the family 4 or 6, the port as the core asked it). No address is written, in the record or in an error: the addresses of the exit and of the probe
+    are written as their class (``address_class``; None stays None), as a WebRTC candidate is."""
+    if exit is None:
+        return None
+    from invisible_core._proxy import parse_proxy, road_of
+    from invisible_core._udp_exit import stun_servers
+
+    def classed(address: Optional[str]) -> Optional[str]:
+        return None if address is None else address_class(address)
+
+    def server_text(host: str, port: int) -> str:
+        ours = host in (str(ipaddress.ip_address(services.STUN4)), str(ipaddress.ip_address(services.STUN6)))
+        return "%s/%d/%d" % ("lab-stun" if ours else address_class(host), 6 if ":" in host else 4, port)
+
+    probe = None if exit.udp is None else {"outcome": exit.udp.outcome, "v4": classed(exit.udp.v4), "v6": classed(exit.udp.v6)}
+    return {"verdict": exit.udp_verdict, "probe": probe, "exit": {"v4": classed(exit.v4), "v6": classed(exit.v6)}, "road": exit.to_road(road_of(parse_proxy(proxy)))["exit"],
+            "servers": [server_text(host, port) for host, port in stun_servers(udp_stun or None)]}
+
+
 def open_ours(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     """The wrapper in process: ``InvisiblePlaywright``, a page of a new context with ``ignore_https_errors``, and a context for each road a case adds. With a ``ca_bundle`` the launch is persistent, on a profile that
     trusts the CA (``trusting_profile``): the root is the browser's, so its own requests trust it too; the pages stay in new contexts of the browser, as they are without a profile."""
@@ -1834,7 +1860,15 @@ def open_ours(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     browser = ours_browser(session, stack.enter_context(session), profile)
     if case["mark_channel"] and ours_proxy(case["road"]) is not None:
         ask_for_mark()      # the launch has returned and the first page is not made: what the proxy of the road has received up to here (the launch of the core) is told from the requests of the run by the mark
-    return Opened(OursTab(browser.new_page(ignore_https_errors=True)), lambda road: context_tab(browser, stack, road))
+    opened = Opened(OursTab(browser.new_page(ignore_https_errors=True)), lambda road: context_tab(browser, stack, road))
+    # What the core measured of the UDP of the exit: the session holds the exit it measured (``session._exit``, None for a session that measured none). The other sides read none: retail has no core, and the served browser of ours-remote
+    # measures in the process of the server, which this process cannot read.
+    # A reading that fails is a record of its own failure: it never makes the launch fail.
+    try:
+        opened.exit_udp = exit_udp_record(getattr(session, "_exit", None), case["udp_stun"], ours_proxy(case["road"]))
+    except Exception as failure:      # noqa: BLE001  reported, never judged: the launch has returned and the cell measures what it measures
+        opened.exit_udp = {"error": error_of(failure)}
+    return opened
 
 
 def open_ours_remote(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
@@ -1891,6 +1925,7 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
                 record["launch"] = {"ok": False, "error": error_of(failure)}
                 return
             record["launch"] = {"ok": True, "error": None}
+            record["exit_udp"] = opened.exit_udp
             if side == "retail" and case["read_prefs"]:
                 record["build_prefs"] = read_retail_prefs(opened.default.session, case["read_prefs"], record["errors"])
             if case["profile_model"] is not None:

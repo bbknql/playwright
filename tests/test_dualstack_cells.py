@@ -566,9 +566,127 @@ def test_the_contexts_of_a_case_are_visited_with_their_own_tab():
 
 def test_the_record_has_its_fixed_keys_and_is_json():
     record = cells.new_record("retail", "unit")
-    assert set(record) == {"side", "case", "prefs_that_differ", "tls", "launch", "visits", "webrtc", "session", "errors", "road", "declaration"}
+    assert set(record) == {"side", "case", "prefs_that_differ", "tls", "launch", "visits", "webrtc", "session", "errors", "road", "declaration", "exit_udp"}
+    assert record["exit_udp"] is None
     assert record["tls"] == "acceptInsecureCerts" and cells.new_record("ours", "u")["tls"] == "ignore_https_errors" and cells.new_record("ours-remote", "u")["tls"] == "ignore_https_errors"
     assert record["launch"] == {"ok": False, "error": None} and record["webrtc"] is None and record["session"] is None
+    json.dumps(record)
+
+
+def test_the_exit_udp_of_a_silent_probe_is_unmeasured_and_the_road_the_engine_is_told_carries_no_udp():
+    import _lab_egress
+    from invisible_core._udp_exit import stun_servers
+
+    exit = _lab_egress.an_exit(verdict="unmeasured")
+    found = cells.exit_udp_record(exit, [], {"server": "socks5://px.test:1080"})
+    assert found["verdict"] == "unmeasured" and found["probe"] == {"outcome": "silent", "v4": None, "v6": None}
+    assert found["exit"] == {"v4": cells.address_class(exit.v4), "v6": None} and found["road"] == {"v4": True, "v6": False, "udp": "none"}
+    assert found["servers"] == ["%s/%d/%d" % (cells.address_class(host), 6 if ":" in host else 4, port) for host, port in stun_servers(None)] and found["servers"], "the list of the core, each as who/family/port"
+    json.dumps(found)
+    assert exit.v4 not in json.dumps(found), "no address is written"
+
+
+def test_the_exit_udp_of_a_coherent_mapped_probe_is_coherent_and_the_road_carries_the_udp_whole_behind_a_socks5_proxy_only():
+    import _lab_egress
+
+    v4, v6 = services.STUN4, services.STUN6      # two addresses of the lab: only that they differ and are of their family matters
+    elsewhere = str(ipaddress.ip_address(int(ipaddress.ip_address(v6)) + 1))      # the next address of the lab's network: not the lab's STUN
+    exit = _lab_egress.an_exit(verdict="coherent", v4=v4, v6=v6)
+    asked = ["%s:3478" % v4, "[%s]:19302" % v6, "[%s]:443" % elsewhere]
+    found = cells.exit_udp_record(exit, asked, {"server": "socks5://px.test:1080", "username": "u", "password": "p"})
+    assert found["verdict"] == "coherent" and found["probe"] == {"outcome": "mapped", "v4": cells.address_class(v4), "v6": cells.address_class(v6)}
+    assert found["exit"] == {"v4": cells.address_class(v4), "v6": cells.address_class(v6)} and found["road"] == {"v4": True, "v6": True, "udp": "whole"}
+    assert found["servers"] == ["lab-stun/4/3478", "lab-stun/6/19302", "%s/6/443" % cells.address_class(elsewhere)], "the list the core measured with, the ports included, the lab's STUN by its name"
+    assert not any(address in json.dumps(found) for address in (v4, v6, elsewhere)), "no address is written"
+    assert cells.exit_udp_record(exit, asked[:1], {"server": "http://px.test:8080"})["road"]["udp"] == "none", "a road without a UDP relay carries none whatever the verdict"
+    assert cells.exit_udp_record(exit, None, None)["road"]["udp"] == "whole", "the direct line is whole"
+
+
+def test_the_exit_udp_of_a_road_without_a_relay_has_no_probe_and_no_verdict_and_a_launch_that_measured_no_exit_has_none():
+    import _lab_egress
+
+    found = cells.exit_udp_record(_lab_egress.an_exit(verdict=None), None, None)
+    assert found["verdict"] is None and found["probe"] is None
+    assert cells.exit_udp_record(None, ["%s:3478" % services.STUN4], {"server": "socks5://px.test:1080"}) is None
+
+
+def test_the_servers_of_the_exit_udp_are_the_defaults_of_the_core_installed_when_the_launch_names_none():
+    import _lab_egress
+    from invisible_core import _udp_exit
+
+    exit = _lab_egress.an_exit(verdict="unmeasured")
+    expected = ["%s/%d/%d" % (cells.address_class(host), 6 if ":" in host else 4, port) for host, port in (_udp_exit._server(entry) for entry in _udp_exit.DEFAULT_STUN_SERVERS)]
+    assert expected, "the core has a default list"
+    for named in (None, []):
+        assert cells.exit_udp_record(exit, named, {"server": "socks5://px.test:1080"})["servers"] == expected
+
+
+def test_the_exit_udp_of_the_session_of_ours_is_in_its_record_and_the_other_sides_have_none(monkeypatch, tmp_path):
+    import _lab_egress
+    import invisible_playwright
+
+    class Session:
+        _exit = _lab_egress.an_exit(verdict="unmeasured")
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> Any:
+            class Browser:
+                def new_page(self, **options: Any) -> Any:
+                    return object()
+            return Browser()
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+    monkeypatch.setattr(invisible_playwright, "InvisiblePlaywright", Session)
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
+    monkeypatch.setattr(cells, "trusting_profile", lambda stack, case: None)
+    asked = ["%s:3478" % services.STUN4]
+    case = parsed(road={"kind": "socks5", "host": "px.test", "port": 7}, udp_stun=asked)
+    record = cells.new_record("ours", "unit")
+    cells.run_side("ours", case, record)
+    assert record["launch"]["ok"] is True and record["exit_udp"]["verdict"] == "unmeasured" and record["exit_udp"]["servers"] == ["lab-stun/4/3478"]
+    assert record["exit_udp"]["road"] == {"v4": True, "v6": False, "udp": "none"}
+    monkeypatch.setitem(cells.OPENERS, "ours-remote", lambda stack, case: cells.Opened(object()))
+    remote = cells.new_record("ours-remote", "unit")
+    cells.run_side("ours-remote", parsed("ours-remote"), remote)
+    assert remote["exit_udp"] is None, "the served browser measures in the process of the server: nothing to read here"
+    assert cells.new_record("retail", "unit")["exit_udp"] is None
+
+
+def test_a_reading_of_the_exit_udp_that_fails_is_a_record_of_the_failure_and_the_launch_stays_ok(monkeypatch):
+    import _lab_egress
+    import invisible_playwright
+
+    class Session:
+        _exit = _lab_egress.an_exit(verdict="unmeasured")
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> Any:
+            class Browser:
+                def new_page(self, **options: Any) -> Any:
+                    return object()
+            return Browser()
+
+        def __exit__(self, *exc: Any) -> None:
+            return None
+
+    def refusing(*args: Any, **kwargs: Any) -> Any:
+        raise ValueError("udp_stun_servers: a bad entry at %s" % services.STUN4)
+
+    monkeypatch.setattr(invisible_playwright, "InvisiblePlaywright", Session)
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
+    monkeypatch.setattr(cells, "trusting_profile", lambda stack, case: None)
+    monkeypatch.setattr(cells, "exit_udp_record", refusing)
+    record = cells.new_record("ours", "unit")
+    cells.run_side("ours", parsed(road={"kind": "socks5", "host": "px.test", "port": 7}), record)
+    assert record["launch"] == {"ok": True, "error": None}
+    assert set(record["exit_udp"]) == {"error"} and record["exit_udp"]["error"]["class"] == "ValueError" and "udp_stun_servers" in record["exit_udp"]["error"]["message"]
+    assert services.STUN4 not in json.dumps(record["exit_udp"]), "the message of the failure is redacted as every error of the record"
     json.dumps(record)
 
 

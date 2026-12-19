@@ -146,7 +146,7 @@ def test_the_registry_has_the_module_of_the_class_with_no_pending_and_no_sometim
 
 def test_the_cell_of_the_class_goes_through_a_socks5_road_with_an_exit_that_has_ipv4_only_and_a_relay_that_carries_udp_and_is_judged_against_retail_through_the_same_double():
     found = every.cells()
-    assert [c.id for c in found] == [every.CELL_ID] and found[0].workload == "dual-only" and found[0].checks == ("exit-asked",) and found[0].exit_stun_ports == every.PORTS
+    assert [c.id for c in found] == [every.CELL_ID, every.NAMES_ONLY_CELL_ID] and found[0].workload == "dual-only" and found[0].checks == ("exit-asked",) and found[0].exit_stun_ports == every.PORTS
     cell = found[0]
     road = cell.road
     assert (road.kind, road.policy, road.udp, road.names_only, road.by_name, road.klass, road.where) == ("socks5", "v4", "both", False, False, every.KLASS, m.WHERE_PX)
@@ -204,7 +204,7 @@ def test_the_rule_is_the_rule_of_this_cell_and_of_the_two_legs_only():
 
 def test_the_leg_that_sends_no_datagram_is_retail_and_the_workload_and_the_executor_say_so():
     """No WebRTC in the workload (``measure_webrtc`` runs only for a case that has one, ``_dualstack_cells``) and no visit looking for HTTP/3 (``h3_visits`` 0; ``quic_road`` false for a reference with a road)."""
-    assert set(every.LEGS_WITHOUT_THE_REQUEST) == {every.CELL_ID} and set(every.LEGS_WITHOUT_THE_REQUEST[every.CELL_ID]) == {"retail"} and every.LEGS_WITHOUT_THE_REQUEST[every.CELL_ID]["retail"].strip()
+    assert set(every.LEGS_WITHOUT_THE_REQUEST) == {every.CELL_ID, every.NAMES_ONLY_CELL_ID} and set(every.LEGS_WITHOUT_THE_REQUEST[every.CELL_ID]) == {"retail"} and every.LEGS_WITHOUT_THE_REQUEST[every.CELL_ID]["retail"].strip()
     cell = the_cell()
     assert m.WORKLOADS[cell.workload]["webrtc"] is None and m.WORKLOADS[cell.workload]["h3_visits"] == 0
     assert cell.ref_outcome is not None and m.quic_road(cell.ref_outcome) is False and m.extra_visits(cell.workload, cell.ref_outcome) == 0
