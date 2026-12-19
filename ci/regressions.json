@@ -1876,5 +1876,60 @@
   "fix": "oss-invisible/playwright@db0783d79ed0658bcb4e5892765bb666f86c4fe8",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_background_hosts_of_the_binary_are_read_from_its_jars.py::test_a_pref_defined_twice_with_different_values_is_an_error_that_names_the_pref_and_the_values",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a pref of the background services defined with different values added one host for each definition, so the hosts the entries declare were more than the ones the binary uses",
+  "fix": "oss-invisible/playwright@a0e7216a1da7a7c28f8d21e92184952edf0498ed",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_background_hosts_of_the_binary_are_read_from_its_jars.py::test_a_value_that_is_more_than_one_address_is_an_error_that_names_the_pref",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a pref whose value is more than one address (a list with spaces or commas) was read as one host, so the declared hosts did not say which address the browser uses",
+  "fix": "oss-invisible/playwright@a0e7216a1da7a7c28f8d21e92184952edf0498ed",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_background_hosts_of_the_binary_are_read_from_its_jars.py::test_the_prefs_the_declared_entries_name_in_their_source_are_the_prefs_the_code_reads",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the list of the measured prefs was written three times (the code, the test and the source of the entry) and the test compared only the code with the test: the source of the entry could name a pref the code does not read",
+  "fix": "oss-invisible/playwright@e2e24f87375de2a426f35434b344d6f2874e7056",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_decision_of_an_entry_that_is_not_beyond_retail_says_so_and_where_the_hosts_are_written",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the decision of the three entries of the requests retail sends through a proxy did not say where the decision or the measurement is written in the repository",
+  "fix": "oss-invisible/playwright@44c707e9d82e348264a7ca0f56a0231704130244",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_the_broken_control_lines_of_the_verdict_name_the_control_and_stay_recognisable",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lines of the verdict of the fake web said Playwright's Firefox or stock with no qualifier, while the control is Playwright's Firefox with the resolver settings of ours",
+  "fix": "oss-invisible/playwright@44c707e9d82e348264a7ca0f56a0231704130244",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
  }
 ]
