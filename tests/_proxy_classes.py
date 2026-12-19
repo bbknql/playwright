@@ -33,6 +33,8 @@ The points of ``Proxy`` that a class overrides (all in ``tests/_dualstack_proxie
   (a SOCKS5 REP or an HTTP status, nothing is tunnelled) or ``hold_until_closed()`` (no answer at all). The wait runs in the thread of the connection and ends when the proxy closes.
 * ``open_upstream(self, family, address, port) -> socket`` and ``exit_source(self, family, address, port) -> Optional[str]``: the socket towards the site, and the local address it leaves from (None: the system
   chooses). ``exit_source`` is the usual point; ``open_upstream`` is for a class that has to change the socket itself. An ``OSError`` is a failed try.
+* ``decide_associate(self) -> Optional[int]``: what to do with a SOCKS5 UDP ASSOCIATE before the ``udp`` mode of the road acts on it. None (the default) is what the mode does; an int from 1 to 8 is the REP of a refusal the class makes whatever
+  the mode is (the record is ``udp_refused`` with ``code``). A class that accepts the association and relays nothing does not use it: it leaves the mode ``both`` and drops every datagram in ``udp_forwards``.
 * ``udp_forwards(self, host, port, family) -> bool``: whether the UDP relay forwards the datagram addressed to ``host``:``port``. False drops it (the record says ``dropped_class``).
 * ``request_headers(self, method, target, headers) -> list of (name, value)``: the header lines the proxy writes to the site for a request of the absolute form, in the order it writes them.
 * ``relay_response(self, conn, upstream) -> None``: carries the site's answer to the client for a request of the absolute form: the head, its order and its lines, the form of the body (chunked or with
@@ -130,7 +132,7 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
     ClassEntry("accepts-connect-by-address-and-name", covered_by=_plain_cells("v4first") + _plain_cells("v6first"),
                note="the plain proxy tunnels to an IPv4 address and to a name (tests/_dualstack_proxies.py, Proxy._dial); the cells are those of the roads that have both families, on 443; the port 80 of the class is accepts-connect-to-port-80"),
     ClassEntry("accepts-connect-to-port-80", pending=True, note="no cell judges it against retail through the same double: the plain proxy serves a CONNECT to any port (_connect_port_refused), but the workloads of the matrix visit 443 and none does a CONNECT to port 80; outside the matrix the core has a test double with a port 80 switch (tests/_tunnel_lab.py of its branch)"),
-    ClassEntry("accepts-udp-associate-returns-no-datagram", pending=True, note="no cell judges it against retail through the same double: no road of the lab accepts UDP ASSOCIATE and relays nothing (the modes both, v4, none, strict and extra all forward or refuse); outside the matrix: silent_udp of tests/_socks_servers.py:1013, and the silent option of tests/_udp_gateway.py of the core"),
+    ClassEntry("accepts-udp-associate-returns-no-datagram", module="_proxy_class_udp_associate"),
     ClassEntry("dual-stack-name-family-varies", reason=_NOT_FIXED),
     ClassEntry("dual-stack-name-resolves-to-ipv4", covered_by=_plain_cells("v4first"), note="the policy v4first of the plain proxy: a name with A and AAAA arrives in IPv4 (tests/_dualstack_proxies.py, order)"),
     ClassEntry("dual-stack-name-resolves-to-ipv6", covered_by=_plain_cells("v6first"), note="the policy v6first of the plain proxy: a name with A and AAAA arrives in IPv6 (tests/_dualstack_proxies.py, order)"),
@@ -148,7 +150,7 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "as it does for retail when a name the browser asks in the background is answered late with 522."),
     ClassEntry("ipv6-literal-fails-name-works", module="_proxy_class_v6_literal", pending=True),
     ClassEntry("refuses-connect-to-address-accepts-name", covered_by=NAMES_ONLY_CELLS, note="the proxy that takes names only: reply 2 or 403 for an address, a tunnel for a name (tests/_dualstack_matrix.py, _names_only_cells)"),
-    ClassEntry("refuses-udp-associate", pending=True, note="no cell judges it against retail through the same double: the only road that refuses UDP ASSOCIATE with reply 2 (udp none and names only, _dualstack_proxies.py _socks5_associate) refuses addresses too, and the plain udp none road answers reply 7, not the reply of the class; outside the matrix: associate_reply of tests/_udp_gateway.py of the core"),
+    ClassEntry("refuses-udp-associate", module="_proxy_class_udp_associate"),
     ClassEntry("resolves-names-at-resolver-in-another-country", reason=_NOT_LOCAL),
     ClassEntry("response-chunked-to-content-length", module="_proxy_class_headers", pending=True),
     ClassEntry("response-headers-reordered", module="_proxy_class_headers", pending=True),
