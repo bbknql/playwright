@@ -13,7 +13,7 @@ The doubles (``_proxy_lab._start_proxy``, a ``LabProxy`` of ``_dualstack_proxies
 cells of ``_dualstack_matrix`` of the same names) and ``socks5`` (accepts every destination). SOCKS5 carries no UDP (UDP ASSOCIATE is refused at once, as in the cells of the names-only road). ONE NEW INSTANCE PER LEG, the
 same configuration: the control and ours never share the state of a double. No double has a delay, and nothing in this file waits for a time: the fake web decides each load by what the client hears and the site saw.
 
-The legs, stock first and then ours (``scripts/run_fakeweb.py``, the same client drives both): Playwright's Firefox launched with ``proxy=`` on the double and the DoH provider of the test, and no other pref (``p.firefox.launch(proxy=..., firefox_user_prefs=_doh_prefs())``); ours served
+The legs, stock first and then ours (``scripts/run_fakeweb.py``, the same client drives both): Playwright's Firefox launched with ``proxy=`` on the double and the DoH provider of the test with ``network.trr.mode`` 3 (``p.firefox.launch_persistent_context(..., proxy=..., firefox_user_prefs=_control_prefs(), ignore_https_errors=True)``); ours served
 (``launch_server(proxy=...)``, the launch of ``run_on_candidate``) behind the double with the DoH provider of the lab, the exit of its session discovered through the double, driven by the same stock client. Ours is not driven in process because the profiles reach the stock
 client's own objects (``profile_p2.navigate``: ``page._sync``, ``page._impl_obj``).
 
@@ -23,7 +23,8 @@ the Firefox of Playwright, and the leg of the row in the gate of the engine is n
 every name by DoH only, and the FakeDoh has a certificate of the CA of the lab: with no trust no name resolves (run 50520439567: "OURS DID NOT GO THROUGH THE DOUBLE", nothing served on the port of the site).
 
 Both legs resolve the names of the sites the way every other cell of the DoH does behind a proxy: by the DoH provider of the test (``_doh_servers.DOH_PROVIDER_PREFS``, ``https://doh.gateway.test:443/dns-query``, bootstrap ``192.0.2.53``) and
-``network.trr.allow-rfc1918`` (the answers of the FakeDoh are loopback addresses), and the CONNECT of a leg to the DoH goes to the double on the port 443 like any other CONNECT: each double ends it at the FakeDoh of the lab
+``network.trr.allow-rfc1918`` (the answers of the FakeDoh are loopback addresses); the control has ``network.trr.mode`` 3 too (ours is given it by the engine). The control trusts the FakeDoh by ``ignore_https_errors`` of a persistent
+context (stock does not carry the user context into the TRR channel, so its DoH runs in the user context 0: ``_control``), and the CONNECT of a leg to the DoH goes to the double on the port 443 like any other CONNECT: each double ends it at the FakeDoh of the lab
 (``LabProxy.serve_hosts``, ``_route_doh``), the way ``_doh_servers.DohGateway`` serves ``DOH_TARGETS``. The prefs are a formula of ``_doh_servers`` (``_doh_prefs``), never a value written here.
 
 Both legs must have reached the site through the double (a record of the double that served the site's port): a control that did not is a broken control, and ours that did not has left by another road.
@@ -52,7 +53,9 @@ import json
 import os
 import pathlib
 import secrets
+import shutil
 import sys
+import tempfile
 from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Tuple
 from unittest import mock
 
@@ -173,17 +176,29 @@ def _route_doh(lab: Lab, proxy: lab_of.LabProxy) -> None:
     proxy.serve_hosts([_doh_servers.DOH_HOST, _doh_servers.DOH_BOOTSTRAP], ("127.0.0.1", lab.doh.port), _doh_servers.DOH_PORT)
 
 
+def _control_prefs() -> Dict[str, Any]:
+    """The prefs of the control: the DoH provider of the test (``_doh_prefs()``) and ``network.trr.mode`` 3, the mode ours is given behind a proxy by the engine (nothing but DoH resolves)."""
+    return dict(_doh_prefs(), **{"network.trr.mode": 3})
+
+
 def _control(sync_playwright: Any, proxy: lab_of.LabProxy, kind: str, drive: Any) -> Any:
-    """Playwright's own Firefox, launched with ``proxy=`` on the double and the DoH provider of the test (``_doh_prefs()``), driven by ``drive(browser)``."""
+    """Playwright's own Firefox, behind the double with ``proxy=`` and the prefs of ``_control_prefs()`` (the DoH provider of the test and ``network.trr.mode`` 3, as ours has them), driven by ``drive(browser)``.
+
+    Stock Playwright does not carry the user context into the TRR channel (ours does, by ``StealthApplyTRRContextToChannel``, ``test_doh_through_the_proxy_e2e.py``), so in the control the DoH request of every resolution runs in
+    the user context 0, the default one, and the trust in the certificate of the FakeDoh (a leaf of the CA of the lab) has to be given to that context. That is ``launch_persistent_context(..., ignore_https_errors=True)``: it is
+    the one way the stock client gives it to the default context. The option touches only the TLS toward the FakeDoh, because the sites are served in plain HTTP on 127.0.0.1 (``sites.py``, ``journey_site.py``), so nothing the
+    site serves or sees changes. The browser the driver is given is the one of the persistent context (``context.browser``); the profile is a new folder of the temporary directory, deleted when the leg ends."""
     pw = sync_playwright().start()
+    profile = tempfile.mkdtemp(prefix="fakeweb-control-")
     try:
-        browser = pw.firefox.launch(proxy={"server": "%s://127.0.0.1:%d" % (kind, proxy.port)}, firefox_user_prefs=_doh_prefs())
+        context = pw.firefox.launch_persistent_context(profile, headless=True, proxy={"server": "%s://127.0.0.1:%d" % (kind, proxy.port)}, firefox_user_prefs=_control_prefs(), ignore_https_errors=True)
         try:
-            return drive(browser)
+            return drive(context.browser)
         finally:
-            browser.close()
+            context.close()
     finally:
         pw.stop()
+        shutil.rmtree(profile, ignore_errors=True)
 
 
 def _ours(sync_playwright: Any, lab: Lab, proxy: lab_of.LabProxy, kind: str, binary: str, drive: Any, echoes: Echoes) -> Any:
@@ -314,7 +329,7 @@ def _checked(leg: str, double: str, port: int, outcome: Any, records: List[Dict[
     if not _served_the_site(records, port):
         who = ("BROKEN CONTROL: Playwright's Firefox did not reach the fake web through the double (the double recorded: %s). Where: the control leg of %s, port %d. What: no request of the site was served by the "
                "double, so the control cannot say what stock does behind it (it may resolve the name itself instead of sending it to a double that takes names only). How to fix: read what the double refused and make the "
-               "control send the name through the double with the proxy option and the DoH provider of the test (``_doh_prefs``), and no other pref. " % (_seen(records), double, port)
+               "control send the name through the double with the proxy option and the prefs of the control (``_control_prefs``: the DoH provider of the test and ``network.trr.mode`` 3), and no other pref. " % (_seen(records), double, port)
                if leg == "control" else
                "OURS DID NOT GO THROUGH THE DOUBLE: the double recorded %s and served nothing for the site's port %d. Where: the leg of ours of %s. What: our browser did not load the fake web through the proxy it was given "
                "(or the double refused it). How to fix: read the record of the double and the refusal of the launch. " % (_seen(records), port, double))

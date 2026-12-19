@@ -7,12 +7,14 @@ name resolved, and the cell could not tell the product from the lab. Two things 
 * the launch of ours gives the server ``context_options={"ignoreHTTPSErrors": True}`` (the server applies it to every context the stock client creates without saying; the engine implements it per user
   context, as ``test_doh_through_the_proxy_e2e.py`` relies on), with the proxy and the DoH provider of the test as prefs (``_doh_prefs()``: the formula of ``_doh_servers.DOH_PROVIDER_PREFS`` and
   ``network.trr.allow-rfc1918``, on ``doh.gateway.test:443``, not the random port of the FakeDoh of ``lab.provider_prefs()``), and no other pref is added;
-* the same prefs are the ones the control is given, and every double (one for each leg) ends a CONNECT to port 443 of the DoH host and of its bootstrap at the FakeDoh of the lab, before the leg starts its browser
+* the control is a persistent context of the stock client (``firefox.launch_persistent_context``) with the same prefs and ``network.trr.mode`` 3, ``ignore_https_errors=True`` (stock does not carry the user context into the
+  TRR channel, so its DoH runs in the user context 0 and that context must trust the FakeDoh) and its drive is given ``context.browser``; the context is closed and the profile folder deleted also when the drive fails;
+* every double (one for each leg) ends a CONNECT to port 443 of the DoH host and of its bootstrap at the FakeDoh of the lab, before the leg starts its browser
   (``_route_doh``, called by ``_legs``);
 * ``_checked``, for a leg that served nothing on the site's port, writes in the failure the number of records, every record of the site's port, every record whose (target, port) is a DoH target
   (``_doh_servers.DOH_TARGETS``), the TLS handshakes the FakeDoh could not complete during the leg, and what the drive returned (cut); and a leg that did reach the site still passes, so no assertion is loosened.
 
-Known-bad inputs: the old launch (no ``context_options``, the prefs of ``lab.provider_prefs()``), a double that is not routed to the FakeDoh, a failure that prints only the first 12 records or the records of the port
+Known-bad inputs: the old launch (no ``context_options``, the prefs of ``lab.provider_prefs()``), a control launched with ``firefox.launch`` (no trust in the FakeDoh for its user context 0), a control without ``network.trr.mode`` 3, a double that is not routed to the FakeDoh, a failure that prints only the first 12 records or the records of the port
 of the FakeDoh instead of the DoH targets, a leg that served the site but is reported as failed.
 """
 from __future__ import annotations
@@ -229,3 +231,70 @@ def test_every_leg_has_its_double_routed_to_the_fakedoh_before_its_browser_start
     browsers = [i for i, e in enumerate(events) if e.endswith("browser")]
     assert len(browsers) == 2 and len([e for e in events if e == "routed"]) == 4        # the echoes' route (an empty host list) and the DoH's, for each of the two doubles
     assert events.index("control browser") > routed[1] and events.index("ours browser") > routed[3], "a double is routed after its browser started: %r" % events
+
+
+class _Context:
+    """The persistent context of the fake sort: ``browser`` is the one its drive is given, ``close()`` closes the browser with it."""
+
+    def __init__(self) -> None:
+        self.browser = _Browser()
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _ControlClient:
+    """The stock client of the fake sort for the control: ``sync_playwright().start()``, ``firefox.launch_persistent_context(folder, **options)``, ``stop()``. ``firefox.launch`` is the old launch of the control and it fails the test."""
+
+    def __init__(self) -> None:
+        self.launches: List[Dict[str, Any]] = []
+        self.context = _Context()
+        self.stopped = False
+        self.folder_existed = False
+        self.firefox = self
+
+    def start(self) -> "_ControlClient":
+        return self
+
+    def stop(self) -> None:
+        self.stopped = True
+
+    def launch(self, *args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("the control is launched with firefox.launch(): its DoH runs in the user context 0 and no option of a launch gives it the trust in the FakeDoh, so the control needs launch_persistent_context")
+
+    def launch_persistent_context(self, folder: str, **kwargs: Any) -> _Context:
+        self.folder_existed = pathlib.Path(folder).is_dir()
+        self.launches.append({"folder": folder, **kwargs})
+        return self.context
+
+
+def test_the_control_is_a_persistent_context_with_the_prefs_of_ours_and_the_trust_of_the_default_context():
+    client, double, seen = _ControlClient(), _Double(), []
+    outcome = cell._control(lambda: client, double, "http", lambda browser: seen.append(browser) or "driven")
+    assert outcome == "driven" and seen == [client.context.browser], "the drive is given the browser of the persistent context"
+    assert len(client.launches) == 1
+    launch = client.launches[0]
+    assert launch["ignore_https_errors"] is True, "the DoH of the control runs in the user context 0: that context must trust the FakeDoh"
+    assert launch["firefox_user_prefs"] == dict(DOH_PROVIDER_PREFS, **{"network.trr.allow-rfc1918": True, "network.trr.mode": 3}), launch
+    assert launch["firefox_user_prefs"] == dict(cell._doh_prefs(), **{"network.trr.mode": 3}) == cell._control_prefs()
+    assert launch["proxy"] == {"server": "http://127.0.0.1:%d" % double.port}
+    assert launch["headless"] is True
+    assert set(launch) == {"folder", "headless", "proxy", "firefox_user_prefs", "ignore_https_errors"}, "the launch of the control changed more than the prefs and the trust: %s" % sorted(launch)
+
+
+def test_the_control_closes_the_context_stops_the_client_and_deletes_its_profile_also_when_the_drive_fails():
+    client, double = _ControlClient(), _Double()
+
+    def failing(browser: Any) -> None:
+        raise RuntimeError("the drive failed")
+
+    with pytest.raises(RuntimeError, match="the drive failed"):
+        cell._control(lambda: client, double, "socks5", failing)
+    folder = pathlib.Path(client.launches[0]["folder"])
+    assert client.folder_existed, "the folder of the profile exists when the browser starts"
+    assert client.context.closed and client.stopped
+    assert not folder.exists(), "the profile of the control is deleted when the leg ends"
+    ok_client = _ControlClient()
+    cell._control(lambda: ok_client, double, "socks5", lambda browser: None)
+    assert ok_client.context.closed and ok_client.stopped and not pathlib.Path(ok_client.launches[0]["folder"]).exists()
