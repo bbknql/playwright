@@ -17,7 +17,7 @@ the ``delay_ms`` of the decision, carried out by the proxy in the thread of the 
 from __future__ import annotations
 
 import functools
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 from urllib.parse import urlsplit
 
 import _dualstack_proxies as proxies
