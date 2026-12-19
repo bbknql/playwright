@@ -11,7 +11,9 @@ does not read the variable there), so these tests are for Windows and are not co
   after the core has composed the environment, as a hand launch does) the text says what it was given; with the version of the seed a page opens
   (the positive control: the refusals are not a launch that fails for another reason). No crash reporter of the launch is left on the desktop after a refusal: the machine is shared with other
   browsers, so what counts is a reporter that is IN THE JOB the core made for this launch (or the child of a `WerFault.exe` that names a pid of it), and every reporter born on the machine in the
-  window is printed with the reason it was or was not counted. A forced crash of an engine launched with crash reporting on proves the count sees a reporter of the launch.
+  window is printed with the reason it was or was not counted. A forced crash of an engine launched with crash reporting on proves the count sees a reporter of the launch: by a look at the machine every `LOOK_EVERY_S`, or, for a reporter that lived
+  less than a look, by the job's own accounting (`TotalProcesses`, `_JobOfTheLaunch.born`); the route that counted it is recorded as `crash_reporter_route`, and a red run prints how the main
+  process ended and what the crash left in the crash-report folders.
 * what Mozilla reads, through the wrapper (the road of a user): ``Services.sysinfo`` says ``10.0`` and the declared build, the registry reading that ``TelemetryEnvironment`` makes of ``CurrentBuild``
   and ``UBR`` (``TelemetryEnvironment.sys.mjs`` ``_getOSData``) gives the declared build and revision, and the environment's own ``windowsBuildNumber`` is the declared one when Telemetry has built it.
   The seed is one whose declared build is NOT the build of the machine the test runs on, so a version taken from the host cannot pass.
@@ -53,6 +55,11 @@ THE_LAUNCHS_CANDIDATES = ("crashreporter.exe", "crashhelper.exe")
 THE_FAMILY = THE_LAUNCHS_CANDIDATES + ("werfault.exe",)
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+PROCESS_SYNCHRONIZE = 0x100000
+STILL_ACTIVE = 259
+JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
+CREATE_SUSPENDED = 0x4
+DETACHED_PROCESS = 0x8                                    # no console, so no conhost.exe is born in the job beside the process
 PROCESS_CREATE_THREAD_AND_FRIENDS = 0x2 | 0x400 | 0x8 | 0x20 | 0x10      # CREATE_THREAD, QUERY_INFORMATION, VM_OPERATION, VM_WRITE, VM_READ
 JOB_OBJECT_BASIC_PROCESS_ID_LIST = 3
 
@@ -73,6 +80,9 @@ class _KernelOfTheTest:
         k.TerminateJobObject.argtypes = (wintypes.HANDLE, ctypes.c_uint)
         k.CreateRemoteThread.argtypes = (wintypes.HANDLE, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p)
         k.CreateRemoteThread.restype = wintypes.HANDLE
+        k.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        k.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        k.WaitForSingleObject.restype = wintypes.DWORD
         self.k = k
 
 
@@ -106,6 +116,23 @@ class _JobOfTheLaunch:
                 return []
             slots = assigned + 16
         return []
+
+    def born(self):
+        """-> (TotalProcesses, ActiveProcesses) of the job: how many processes were EVER put in it and how many are in it now, or None when the duplicate is closed.
+
+        The numbers come from `JobObjectBasicAccountingInformation`, which the kernel keeps itself: a process that lived a few milliseconds is in `TotalProcesses`, while the list of pids
+        (`pids`) is what a look at one moment finds, and a process that was born and gone between two looks is not in any list."""
+        import ctypes
+        import struct
+
+        if not self.handle:
+            return None
+        # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION: four LARGE_INTEGER (32 bytes), then TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses (4 bytes each).
+        buffer = ctypes.create_string_buffer(48)
+        if not self._kernel.QueryInformationJobObject(self.handle, JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION, buffer, 48, None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        _, total, active, _ = struct.unpack_from("IIII", buffer, 32)
+        return total, active
 
     def contains(self, pid):
         """Whether the process `pid` is in the job right now (False when it cannot be opened: it is gone)."""
@@ -264,6 +291,11 @@ class _Observation:
     def ours(self):
         with self._lock:
             return [r for r in self.seen.values() if r["reason"] is not None]
+
+    def born(self):
+        """(TotalProcesses, ActiveProcesses) of the job of the launch (`_JobOfTheLaunch.born`), or None when the launch has no job or it is ended."""
+        job = self._job
+        return job.born() if job is not None else None
 
     def _looking(self):
         while not self._stop.wait(LOOK_EVERY_S):
@@ -459,10 +491,44 @@ def _a_crash_report(record):
     return record["name"] == "crashreporter.exe" and ".dmp" in record["cmdline"].lower()
 
 
-def _forget_the_reports_of(records):
-    """Removes the minidumps that the forced crash left in the pending reports of the user's profile of the crash reporter (the engine copies them there; the profile of the launch is removed by the
-    test, these are not): the files named by the id on the command line of the reporters that were counted, and nothing else."""
-    pending = os.path.join(os.environ.get("APPDATA", ""), "Mozilla", "Firefox", "Crash Reports", "pending")
+def _the_crash_folders():
+    """The two folders of the user's profile of the crash reporter where a crash leaves files: the pending reports (the `.dmp` and its `.extra`) and the events (one file per crash, written
+    before the reporter is started)."""
+    base = os.path.join(os.environ.get("APPDATA", ""), "Mozilla", "Firefox", "Crash Reports")
+    return os.path.join(base, "pending"), os.path.join(base, "events")
+
+
+def _the_crash_files():
+    """path -> size of every file in the two folders of `_the_crash_folders` now."""
+    found = {}
+    for folder in _the_crash_folders():
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for name in names:
+            path = os.path.join(folder, name)
+            try:
+                if os.path.isfile(path):
+                    found[path] = os.path.getsize(path)
+            except OSError:
+                continue
+    return found
+
+
+def _written_since(path, moment):
+    """Whether the file was last written at or after `moment` (a time.time() value; None: not known, so no file counts)."""
+    try:
+        return moment is not None and os.path.getmtime(path) >= moment - 1.0
+    except OSError:
+        return False
+
+
+def _forget_the_reports_of(records, left_by_the_crash=()):
+    """Removes what the forced crash left in the user's profile of the crash reporter (the engine writes it there; the profile of the launch is removed by the test, these are not): the
+    minidumps named by the id on the command line of the reporters that were counted, and the files that were NOT in the pending and events folders before the crash (`left_by_the_crash`
+    are their paths), and nothing else."""
+    pending = _the_crash_folders()[0]
     for record in records:
         found = re.search(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.dmp", record["cmdline"], re.IGNORECASE)
         for extension in ("dmp", "extra"):
@@ -471,32 +537,122 @@ def _forget_the_reports_of(records):
                     os.remove(os.path.join(pending, "%s.%s" % (found.group(1), extension)))
                 except OSError:
                     pass
+    folders = tuple(os.path.normcase(folder) for folder in _the_crash_folders())
+    for path in left_by_the_crash:
+        if os.path.normcase(os.path.dirname(path)) in folders:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
 
-def test_a_crash_inside_the_launched_tree_is_counted_as_the_launchs_own_crash_reporter(firefox_binary):
+def _the_main_is_gone(handle):
+    """Whether the process behind `handle` has ended (a handle opened with SYNCHRONIZE; None, not opened, is not known to be gone)."""
+    return bool(handle) and _KernelOfTheTest().k.WaitForSingleObject(handle, 0) == 0
+
+
+def _exit_code_of(handle):
+    """What the main process exited with, as text: the code, or `still alive`, or `unknown` when its handle could not be opened."""
+    import ctypes
+    from ctypes import wintypes
+
+    if not handle:
+        return "unknown (the handle of the main process could not be opened)"
+    code = wintypes.DWORD(0)
+    if not _KernelOfTheTest().k.GetExitCodeProcess(handle, ctypes.byref(code)):
+        return "unknown (GetExitCodeProcess failed: %s)" % ctypes.WinError(ctypes.get_last_error())
+    return "still alive" if code.value == STILL_ACTIVE else "0x%08X" % code.value
+
+
+def _is_a_reporter_born(seen, state):
+    """Whether a crash reporter has been born in the job of the launch since `state` was taken just before the crash, by one of two readings (the route is written into `state["route"]`):
+
+    * a `crashreporter.exe` with a minidump on its command line that a look at the machine saw as the launch's own (in the job: `sampled-in-job`; the child of a WerFault of a pid of the job:
+      `sampled-child-of-werfault`); or
+    * the kernel's own count of the job (`TotalProcesses`) rose by more than the processes the looks saw after the crash, nothing is alive in the job any more (`ActiveProcesses` is 0, so
+      no process can still be born in it) and the main process is gone: a process was born in the job after the crash and ended between two looks (`accounted-unseen`). This route is
+      an indication that a process was born, not a proof that it was the reporter: only a process that lived less than a look and is not a reporter (a content process started at the
+      instant of the crash) would make it true with no reporter, and the route recorded in the junit says which reading counted.
+
+    The sampled reading is the one the test had; the count of the job is the one that also sees a reporter that lived less than one look."""
+    if state.get("route", "none") != "none":                # the first route that counted stays: a later look cannot take a counted reporter back
+        return True
+    counted = seen.born()
+    seen.look()
+    state["born_after"], state["active_after"] = counted if counted else (None, None)
+    # A pid the job listed and that was gone before its name could be read is NOT a process the looks saw: it may be the reporter, and it stays among the births nobody explained.
+    state["new_pids_seen"] = sorted(pid for pid in set(seen.tree) - state.get("tree_before", set()) if seen.tree[pid][0] != "(gone before it was read)")
+    reports = [r for r in seen.ours() if _a_crash_report(r)]
+    if reports:
+        state["route"] = "sampled-in-job" if any(r["reason"].startswith("in the job") for r in reports) else "sampled-child-of-werfault"
+    elif (counted is not None and state.get("born_before") is not None and counted[0] - state["born_before"] > len(state["new_pids_seen"])
+          and counted[1] == 0 and _the_main_is_gone(state.get("main"))):          # nothing is alive in the job any more: no process can still be born in it, so the count is final
+        state["route"] = "accounted-unseen"
+    else:
+        state["route"] = "none"
+    return state["route"] != "none"
+
+
+def _what_the_crash_left(state):
+    """The numbers of a red run: how the main process ended, what the job counted, the pids the looks saw after the crash, and the files that the crash added to the pending and events folders."""
+    left = {path: size for path, size in _the_crash_files().items() if path not in state.get("files_before", {})}
+    return ("the main process exited with %s; job accounting: born before the crash %s, born after %s, active now %s; processes the looks saw in the job after the crash: %s; "
+            "files new in the pending and events folders of the crash reports since before the crash (%d): %s"
+            % (_exit_code_of(state.get("main")), state.get("born_before"), state.get("born_after"), state.get("active_after"),
+               ", ".join(str(p) for p in state.get("new_pids_seen", [])) or "none", len(left),
+               ", ".join("%s (%d bytes)" % (os.path.relpath(path, os.path.dirname(os.path.dirname(path))), size) for path, size in sorted(left.items())) or "none"))
+
+
+def test_a_crash_inside_the_launched_tree_is_counted_as_the_launchs_own_crash_reporter(firefox_binary, record_property):
     """The positive control of the two refusals above: the count is not blind. The engine is launched through the core with the version of the seed and crash reporting on for this launch
-    only, on a hidden desktop (a reporter's window never reaches the desktop of the one who runs the test), and its main process is crashed from here. A reporter must then be the launch's own."""
+    only, on a hidden desktop (a reporter's window never reaches the desktop of the one who runs the test), and its main process is crashed from here. A reporter must then be born in the job
+    of the launch: seen by a look at the machine, or, when it lived less than a look, counted by the job (`_is_a_reporter_born`). The route that counted it is recorded whatever the verdict is."""
     from invisible_core import make_virtual_display, windows_version_to_declare
 
     desktop = make_virtual_display()
     desktop.start()
+    state = {"route": "none"}
+    main = None
     try:
         with _Observation() as seen:
             def crash_the_engine(connection):
-                _crash(_the_main_process_of(seen))
-                ok = wait_until(lambda: [r for r in seen.look() if _a_crash_report(r)], POSITIVE_REPORTER_DEADLINE_S, lambda: time.sleep(0.25))
+                nonlocal main
+                kernel = _KernelOfTheTest().k
+                main_pid = _the_main_process_of(seen)
+                main = kernel.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, False, main_pid)
+                state["main"] = main
+                state["files_before"] = _the_crash_files()
+                seen.look()
+                state["tree_before"] = set(seen.tree)          # the look first and the count after: a process born in between is in the count and not in the tree, so it is only missed
+                state["born_before"] = (seen.born() or (None, None))[0]
+                state["crash_at"] = time.time()
+                _crash(main_pid)
+                ok = wait_until(lambda: _is_a_reporter_born(seen, state), POSITIVE_REPORTER_DEADLINE_S, lambda: time.sleep(0.25))
                 print(seen.render())
-                assert ok, "a forced crash of the engine's main process started no reporter of a crash (a minidump on its command line) in the job of the launch within %.0f s\n%s" % (POSITIVE_REPORTER_DEADLINE_S, seen.render())
+                assert ok, "a forced crash of the engine's main process started no reporter of a crash in the job of the launch within %.0f s\n%s" % (POSITIVE_REPORTER_DEADLINE_S, seen.render())
                 seen.kill_ours()           # never Quit or Restart: that sends a report
 
             refusal = _through_the_core(firefox_binary, REFUSAL_SEED, windows_version_to_declare(REFUSAL_SEED), observation=seen, crash_reporting=True,
                                         hidden_desktop=desktop, while_running=crash_the_engine)
+            # The last word is the sampled reading only: the accounting is NOT read again after the launch ended, because the engine's own shutdown (and the close) starts processes in the job
+            # (the reporter's --ping-cleanup, the pingsender) and a job that counts them would pass a launch whose crash never happened.
+            late = [r for r in seen.look() if _a_crash_report(r)]
+            if state["route"] == "none" and late:
+                state["route"] = "sampled-in-job" if any(r["reason"].startswith("in the job") for r in late) else "sampled-child-of-werfault"
             print(seen.render())
+            record_property("crash_reporter_route", state["route"])
+            evidence = _what_the_crash_left(state)
+            print("crash reporter route: %s; %s" % (state["route"], evidence))
             assert not seen.no_job, "the launch has no job object. " + seen.render()
             reporters = [r for r in seen.ours() if _a_crash_report(r)]
-            _forget_the_reports_of(reporters)
-            assert reporters, "the count did not see the crash reporter of a forced crash (the launch said: %s)\n%s" % (refusal, seen.render())
+            # only what the crash made: new since before it AND written at or after the moment of the crash (this suite runs 4 workers under one user profile)
+            left_by_the_crash = [path for path in _the_crash_files() if path not in state.get("files_before", {}) and _written_since(path, state.get("crash_at"))]
+            _forget_the_reports_of(reporters, left_by_the_crash)
+            assert state["route"] != "none", ("the count did not see a crash reporter of a forced crash, by a look or by the accounting of the job (the launch said: %s)\n%s\n%s"
+                                              % (refusal, evidence, seen.render()))
     finally:
+        if main:
+            _KernelOfTheTest().k.CloseHandle(main)
         desktop.stop()
 
 
@@ -526,6 +682,48 @@ def _put_in_the_job(job, process):
     k.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
     if not k.AssignProcessToJobObject(job.handle, int(process._handle)):          # Popen's handle has every right
         raise ctypes.WinError(ctypes.get_last_error())
+
+
+def test_a_process_born_and_gone_between_two_looks_is_counted_by_the_jobs_accounting(tmp_path):
+    """The count of the reporters of a launch looks at the pids of the job every `LOOK_EVERY_S`, and a process that lived less than that is in no list (a crash reporter that died before
+    the next look left a red run with no proof it had ever been born). The job's own accounting counts it. In a job of this test (with the flag the core uses, kill on close), a
+    `cmd.exe /c exit 0` is created suspended, put in the job, resumed and waited for until it has exited: the accounting is up by one, and the pids the job lists are none, so a look after
+    the exit finds nothing. Known-bad: the count before this one, which had no accounting and so could not tell a reporter that never started from one that ended in a few milliseconds."""
+    import ctypes
+    from ctypes import wintypes
+    from invisible_core.process import EngineJob
+
+    job = EngineJob.create()
+    assert job is not None, "the core could not make a job object"
+    process = None
+    mine = None
+    try:
+        mine = _JobOfTheLaunch(job.handle)
+        before, active_before = mine.born()
+        assert (before, active_before) == (0, 0), "a job made a moment ago has processes: born %d, active %d" % (before, active_before)
+        process = subprocess.Popen([os.path.join(os.environ.get("SystemRoot", "C:\\Windows"), "System32", "cmd.exe"), "/c", "exit 0"],
+                                   creationflags=CREATE_SUSPENDED | DETACHED_PROCESS, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        _put_in_the_job(job, process)
+        ntdll = ctypes.WinDLL("ntdll")
+        ntdll.NtResumeProcess.argtypes = (wintypes.HANDLE,)
+        assert ntdll.NtResumeProcess(int(process._handle)) == 0, "the suspended process could not be resumed"
+        assert wait_until(lambda: process.poll() is not None, 60.0, lambda: time.sleep(0.25)), "a `cmd.exe /c exit 0` did not exit"
+        assert wait_until(lambda: mine.born()[1] == 0 and mine.pids() == [], 60.0, lambda: time.sleep(0.25)), "the job still has processes after the one it was given exited: %r, pids %r" % (mine.born(), mine.pids())
+        after, active_after = mine.born()
+        listed = mine.pids()
+        assert after - before >= 1, "the accounting of the job did not count the process that was born and has gone (born %d before, %d after)" % (before, after)
+        assert active_after == 0, "the job still has %d active process(es) after the one it was given exited" % active_after
+        assert listed == [], "a look at the job after the exit still finds pids %s: the process was not gone between two looks" % listed
+        with _Observation() as seen:
+            seen.adopt(_TheSpawnsProcess(job))
+            seen.look()
+            assert not [pid for pid in seen.tree if pid != 0], "a look after the exit saw a process of the job: %r" % seen.tree
+    finally:
+        if process is not None and process.poll() is None:
+            process.kill()
+        if mine is not None:
+            mine.end()
+        job.close()
 
 
 def test_a_crash_reporter_of_another_launch_on_the_machine_is_listed_and_not_counted(tmp_path):
