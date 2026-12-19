@@ -163,8 +163,13 @@ class Road:
     #: A road given by name whose proxy does NOT listen at the first address of the name (``lab.GATEWAY_ADDRESSES[0]``) and listens at the other nine: the namespace holds that address, so the TCP connection to it is refused at once (a reset: an event,
     #: neither a wait nor a black hole) and the browser has to go on to the second address. A browser that tries the next address only when the TCP connection to the previous one failed ends up at the second. It is part of the name.
     first_dead: bool = False
+    #: An ``http`` proxy that serves a CONNECT to 443 only (``connect_ports`` of ``_dualstack_proxies``: the 443 where the lab answers the echo endpoints of the core's launch) and refuses with 403 a CONNECT to any other port, the port of the lab's https site
+    #: included (the sites of the lab are at ports the system picks, so that port stands for the 443 of a page): the https page of the lab is refused by it, in retail as in ours. Not ``ssl_ports_only``, which serves the port of the site too. It is part of the name.
+    ssl_443_only: bool = False
 
     def __post_init__(self) -> None:
+        if self.ssl_443_only and self.ssl_ports_only:
+            raise ValueError("a road serves a CONNECT to 443 only (ssl_443_only) or to 443 and the port of the site (ssl_ports_only), not both")
         if self.by_name and self.where != WHERE_PX:
             raise ValueError("a road given by name is in the namespace of the proxies (%s), not in %s: the addresses of its name are held there" % (WHERE_PX, self.where))
         if self.first_dead and not self.by_name:
@@ -172,7 +177,7 @@ class Road:
 
     @property
     def name(self) -> str:
-        parts = ([] if self.where == WHERE_PX else [self.where]) + [self.kind] + (["h2"] if self.h2 else []) + ([self.udp] if self.kind == proxies.SOCKS5 else []) + [self.policy] + (["ssl-ports"] if self.ssl_ports_only else []) + (["names-only"] if self.names_only else []) + (["by-name"] if self.by_name else []) + (["first-dead"] if self.first_dead else []) + ([self.klass] if self.klass else [])
+        parts = ([] if self.where == WHERE_PX else [self.where]) + [self.kind] + (["h2"] if self.h2 else []) + ([self.udp] if self.kind == proxies.SOCKS5 else []) + [self.policy] + (["ssl-ports"] if self.ssl_ports_only else []) + (["ssl-443"] if self.ssl_443_only else []) + (["names-only"] if self.names_only else []) + (["by-name"] if self.by_name else []) + (["first-dead"] if self.first_dead else []) + ([self.klass] if self.klass else [])
         return "-".join(parts)
 
     @property
@@ -181,8 +186,8 @@ class Road:
         return self.kind != proxies.SOCKS4
 
 
-def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_PX, h2: bool = False, ssl_ports_only: bool = False, names_only: bool = False, klass: str = "", by_name: bool = False, first_dead: bool = False) -> Road:
-    return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2, ssl_ports_only, names_only, klass, by_name, first_dead)
+def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_PX, h2: bool = False, ssl_ports_only: bool = False, names_only: bool = False, klass: str = "", by_name: bool = False, first_dead: bool = False, ssl_443_only: bool = False) -> Road:
+    return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2, ssl_ports_only, names_only, klass, by_name, first_dead, ssl_443_only)
 
 
 #: The last part of the id of a ``Reference`` that is started with ``-first-startup``.
@@ -277,12 +282,14 @@ H3_IDLE_TIMEOUT_PREF = "network.http.http3.idle_timeout"
 H3_IDLE_TIMEOUT_MS_PER_UNIT = 1000
 #: The check of the request a browser sends an HTTP proxy that refuses a CONNECT to the port of the page, read in the proxy's record of ours and of retail through the same road (``check_absolute_form``).
 ABSOLUTE_FORM_CHECK = "absolute-form"
+#: The check of the https page behind an HTTP proxy that refuses the CONNECT to its port, in ours and in retail through the same road (``check_connect_refused``): the error each shows and the refused CONNECT in the proxy's record.
+CONNECT_REFUSED_CHECK = "connect-refused"
 #: The checks a cell judged on the outcome (``Cell.ref_outcome``) may carry: each reads the records of ours only (its launch, the declaration, the log of the proxy, the echo, the DoH, the trap, the HTTPS record behind
 #: a proxy that takes names only), never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the records of ours; ``DIRECT_AFTER_REFUSAL_CHECK``, ``ABSOLUTE_FORM_CHECK``, ``NAME_ADDRESS_CHECK`` and ``CONNECT_FORM_CHECK`` read the records of the double of both legs, retail's the meter).
 #: ``exit-asked`` is read with the outcome (``verify_outcome_checks``); the others are read by ``judge_cell`` once the outcome is green, as in every other cell. ``doh`` is the one whose dispatcher also runs, on Windows, the control
 #: of the home line a cell keeps (``reference_resolution_problems``): that control reads ``ref_family``, which says only that the reference is broken and decides nothing about ours.
 #: The check ``preconnect`` of a cell run by the preconnect executor is the one other check allowed: it reads ours against the home line (``ref_family``), as every reading of a cell behind a proxy; the run of ``ref_outcome`` is judged on the outcome only (the real request reached the site).
-OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK, ABSOLUTE_FORM_CHECK, NAME_ADDRESS_CHECK, CONNECT_FORM_CHECK)
+OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK, ABSOLUTE_FORM_CHECK, NAME_ADDRESS_CHECK, CONNECT_FORM_CHECK, CONNECT_REFUSED_CHECK)
 
 
 @dataclass(frozen=True)
@@ -614,6 +621,8 @@ PLAIN_ROAD = road(proxies.HTTP, proxies.V4FIRST)
 #: An HTTP proxy that refuses a CONNECT to any port but the one of the https site (which stands for the lab's 443 of the page) and the 443 of the echo endpoints of the core's launch: the road of the two cells of the CONNECT to a
 #: port the proxy does not allow (the one refused is the port of the plain echo, ``Ports.echo``, a port the system picks that is neither of the two).
 SSL_PORTS_ROAD = road(proxies.HTTP, proxies.V6FIRST, ssl_ports_only=True)
+#: The same proxy that refuses the port of the https site too (``Road.ssl_443_only``): the road of the cell where the CONNECT of the https page is refused, in ours and in retail.
+SSL_443_ROAD = road(proxies.HTTP, proxies.V6FIRST, ssl_443_only=True)
 #: A SOCKS5 relay that carries IPv6 although the exit has only IPv4 (the core's rule: coherent only when the relay carries none of the families the exit lacks): no UDP is expected.
 EXTRA_ROAD = road(proxies.SOCKS5, proxies.V4, proxies.UDP_EXTRA)
 NO_UDP_V6_ROAD = road(proxies.SOCKS5, proxies.V6FIRST, proxies.UDP_NONE)
@@ -732,6 +741,9 @@ def _extra_cells() -> List[Cell]:
         Cell("e2-plain-http-connect-refused", "e2", "clipx", road=SSL_PORTS_ROAD, workload="plain", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "plain", executor=EXECUTOR_PLAIN),
              ref_outcome=retail_through("plain", SSL_PORTS_ROAD, EXECUTOR_PLAIN), checks=(ABSOLUTE_FORM_CHECK,), executor=EXECUTOR_PLAIN),
         Cell("e2-https-connect-allowed", "e2", "clipx", road=SSL_PORTS_ROAD, workload="dual-only", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "dual-only"), checks=("connect-allowed",)),
+        # The https page behind the proxy that serves 443 only: its CONNECT to the port of the site is refused with 403, in retail as in ours, so the page does not load on either side (``unreachable``) and the error each shows is the one of Mozilla (``check_connect_refused``).
+        Cell("e2-https-connect-refused", "e2", "clipx", road=SSL_443_ROAD, workload="dual-only", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "dual-only"), ref_outcome=retail_through("dual-only", SSL_443_ROAD),
+             checks=(CONNECT_REFUSED_CHECK,), unreachable=("dual",)),
         Cell("proxy-socks5-strict-v4", "strict", "clipx", road=STRICT_ROAD, ref_family=road_references(STRICT_ROAD)[0], prefs=_ours_proxy_prefs(), expect_v6=False,
              checks=("declaration", "atyp", "doh")),
         Cell("proxy-socks5-extra-v4", "extra", "clipx", road=EXTRA_ROAD, ref_family=road_references(EXTRA_ROAD)[0], ref_udp=road_references(EXTRA_ROAD)[1], prefs=_ours_proxy_prefs(),
@@ -1494,6 +1506,8 @@ def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]],
             if site_port is None:
                 raise ValueError("a road that serves a CONNECT to 443 and to the port of the site needs that port")
             item["connect_ports"] = [site_port, services.HTTPS_PORT]
+        if r.ssl_443_only:
+            item["connect_ports"] = [services.HTTPS_PORT]
         if r.kind == proxies.HTTPS:
             if certificate is None:
                 raise ValueError("an https proxy needs a certificate and its key")
@@ -2799,6 +2813,44 @@ def check_connect_allowed(proxy_log: Sequence[Dict[str, Any]], site_port: int) -
     return Difference(CONNECT_ALLOWED_COLUMN, "%s ours=%s expected=ok" % (CONNECT_ALLOWED_COLUMN, sorted({str(r.get("outcome")) for r in connects} - {proxies.OK})[0]))
 
 
+CONNECT_REFUSED_PAGE_COLUMN, CONNECT_REFUSED_PROXY_COLUMN = "connect.refused.page", "connect.refused.proxy"
+#: What ``request_form_reading`` writes for the CONNECT of the page that the proxy of ``Road.ssl_443_only`` refused.
+REFUSED_CONNECT_FORM = "connect/%s" % proxies.PORT_NOT_ALLOWED
+
+
+def visit_outcome(record: Dict[str, Any], dest: str) -> str:
+    """The outcome string of the first visit of ``dest`` in the default context of a record (``ok``, ``error:<name>``), ``UNMEASURED`` where the record holds none."""
+    rows = sorted((r for r in record.get("visits") or [] if r.get("context") == cells.DEFAULT_CONTEXT and r.get("dest") == dest), key=lambda r: r.get("n", 0))
+    outcome = rows[0].get("outcome") if rows else None
+    return outcome if isinstance(outcome, str) and outcome else UNMEASURED
+
+
+def check_connect_refused(ours: RunData, retail: Optional[RunData], ports: Ports, dest: str = "dual") -> List[Difference]:
+    """The https page behind the HTTP proxy that refuses the CONNECT to its port (``Road.ssl_443_only``), read in the records of ours and of retail through the same road (``Cell.ref_outcome``), in two columns:
+
+    * ``connect.refused.page``: the outcome of the page of each is one of the errors Mozilla gives the refusal the lab's proxy writes (``refused_connect_outcomes``: the 403 with no body is an empty response, with a body the error of the 403) and the two
+      are the same. An outcome outside them, or two that differ, is a difference with both and the name of the rule;
+    * ``connect.refused.proxy``: the proxy's record of each holds the CONNECT to the port of the page, refused (``connect/connect_port_not_allowed``, ``request_form_reading``): the page asked for the tunnel and was refused, it did not reach the site some other way.
+
+    A reading that one of the records does not hold (no visit, no row for the port, or a retail run that was not made) is not measured (red), never an agreement."""
+    expected, rule = refused_connect_outcomes()
+    mine, theirs = visit_outcome(ours.record, dest), visit_outcome(retail.record, dest) if retail is not None else UNMEASURED
+    page = "%s ours=%s retail=%s expected=%s" % (CONNECT_REFUSED_PAGE_COLUMN, mine, theirs, rule)
+    found: List[Difference] = []
+    if UNMEASURED in (mine, theirs):
+        found.append(Difference(CONNECT_REFUSED_PAGE_COLUMN, page, unmeasured=True))
+    elif mine != theirs or mine not in expected:
+        found.append(Difference(CONNECT_REFUSED_PAGE_COLUMN, page))
+    form_mine = request_form_reading(ours.proxy_log, ports.site)
+    form_theirs = request_form_reading(retail.proxy_log, ports.site) if retail is not None else UNMEASURED
+    proxy = "%s ours=%s retail=%s expected=%s" % (CONNECT_REFUSED_PROXY_COLUMN, form_mine, form_theirs, REFUSED_CONNECT_FORM)
+    if UNMEASURED in (form_mine, form_theirs):
+        found.append(Difference(CONNECT_REFUSED_PROXY_COLUMN, proxy, unmeasured=True))
+    elif form_mine != REFUSED_CONNECT_FORM or form_theirs != REFUSED_CONNECT_FORM:
+        found.append(Difference(CONNECT_REFUSED_PROXY_COLUMN, proxy))
+    return found
+
+
 def address_seen(label: str, family: int) -> str:
     """The address a server of the lab sees of the client ``label`` over ``family`` (its router's exit when the router translates IPv4)."""
     home = lab.client(label)
@@ -3308,6 +3360,8 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
             check_direct_after_refusal(cell, ours, outcome_run, result)
         elif check == ABSOLUTE_FORM_CHECK:
             result.differences += check_absolute_form(ours, outcome_run, ports)
+        elif check == CONNECT_REFUSED_CHECK:
+            result.differences += check_connect_refused(ours, outcome_run, ports)
         elif check == NAME_ADDRESS_CHECK:
             record_name_address(result, ours.proxy_log, outcome_run.proxy_log, cell.road.name)
         elif check == CONNECT_FORM_CHECK:
