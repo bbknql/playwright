@@ -46,6 +46,8 @@ PORTS = (80, 443)
 #: The port at which the two CONNECTs to an IPv4 literal that were served were made: classes/http-525-after-about-ten-seconds.json, response.same_session_others[].port (443, both).
 LITERAL_OK_PORT = 443
 
+#: Every wait below is a whole number of milliseconds: the median of the field of the entry that is cited (a one-value field is its own median), and a median that ends in .5 is rounded UP (the same rule in every module).
+
 #: The status of the refusal: classes/http-525-after-about-ten-seconds.json, response.answers.status (525, in 10 of 10 answers).
 REFUSE_STATUS = 525
 #: The wait before the 525, in milliseconds: classes/http-525-after-about-ten-seconds.json, response.answers.after_ms.median (also double.parameters.after_ms.median; min 10331, max 10355).
@@ -104,6 +106,31 @@ class Http525(proxies.Proxy):
 
 
 PROXY = Http525
+
+#: The legs that, by the way the road is built, never send the request the rule acts on: ``{cell id: {leg: why}}``. The requests of the class are a CONNECT to an IPv4 literal, to an IPv4-only name or to the IPv6 family, at port 80
+#: or 443; retail, which asks the page and the hosts of the browser by name, asks names that have both families and the double serves them at once (``Http525.decide_connect``, the last branch; ``stock.retail_connects_by_reply``
+#: of the entry: 22 CONNECTs, all 200), while the product's measurement of its exit sends the IPv4 literals and the names of the echo services (``request.sent_by.product``).
+LEGS_WITHOUT_THE_REQUEST = {
+    CELL_ID: {"retail": "retail asks the page and the hosts of the browser by name, names that have both families, which the double serves at once (_proxy_class_http525.py:95-101, the names with both families fall to the plain decision; "
+                        "classes/http-525-after-about-ten-seconds.json, stock.retail_connects_by_reply: 22 CONNECTs, all 200); the CONNECTs to IPv4 literals and IPv4-only names are the product's measurement of its exit "
+                        "(request.sent_by.product)"},
+}
+
+
+def rule_fired(cell: "Cell", leg: str, records: List[dict]) -> Optional[str]:    # noqa: F821
+    """``None`` when the rule of the class fired in this leg of the cell (``leg`` ``ours`` or ``retail``; ``records`` are the records of the double of the road of the cell in that leg, as ``Proxy._record`` wrote them):
+    a CONNECT to port 80 or 443 was answered with the code and after the wait of the class (``scripted_reply``: ``REFUSE_STATUS`` after ``REFUSE_AFTER_MS``, or ``V6_STATUS`` after ``V6_AFTER_MS``), or was served after one of the
+    two waits of the literals at 443 (``delay_ms`` ``FIRST_OK_AFTER_MS`` or ``SECOND_OK_AFTER_MS``), or the client went away during a wait (``client_gone``, at one of the ports of the class: the core's own timeout is shorter
+    than the 525). Otherwise the text of what is missing. A leg of ``LEGS_WITHOUT_THE_REQUEST`` is not due."""
+    answers = {(REFUSE_STATUS, REFUSE_AFTER_MS), (V6_STATUS, V6_AFTER_MS)}
+    connects = [r for r in records if r.get("command") == "CONNECT" and r.get("port") in PORTS]
+    for r in connects:
+        if r.get("outcome") == proxies.SCRIPTED_REPLY and (r.get("code"), r.get("delay_ms")) in answers:
+            return None
+        if r.get("delay_ms") in (FIRST_OK_AFTER_MS, SECOND_OK_AFTER_MS) or r.get("outcome") == proxies.CLIENT_GONE:
+            return None
+    return ("the %s leg of the cell %s sent %d CONNECTs to port 80 or 443 of the double of %s and none waited: no scripted_reply %d after %d ms or %d after %d ms, no CONNECT served after %d or %d ms and none client_gone"
+            % (leg, cell.id, len(connects), KLASS, REFUSE_STATUS, REFUSE_AFTER_MS, V6_STATUS, V6_AFTER_MS, FIRST_OK_AFTER_MS, SECOND_OK_AFTER_MS))
 
 
 def cells() -> List["Cell"]:    # noqa: F821

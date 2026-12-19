@@ -13,7 +13,9 @@ THE ANSWER. The status is ``REPLY_STATUS`` and the wait ``REPLY_AFTER_MS`` (see 
 form of the proxy (``Proxy._status``: ``HTTP/1.1 522 Connection Timed Out``, ``Content-Length``, ``Connection: close`` and a short body, then the close). Nothing of this module waits or reads a clock: the wait is the one of
 ``ConnectDecision.delay_ms``, carried out by the proxy in the thread of the connection and ended when the proxy closes.
 
-THE CELLS (``cells``): the dual-name page loaded through the double, in the two orders of the family of a name that has both (``V4FIRST``, ``V6FIRST``), as the cells of the plain proxy. The outcome is judged against retail through THE SAME double.
+THE CELLS (``cells``): the dual-name page loaded through the double, in the two orders of the family of a name that has both (``V4FIRST``, ``V6FIRST``), as the cells of the plain proxy, and on the road that takes names only (``http-522-late-names-only``). The outcome is judged against retail through THE SAME double.
+
+WHICH LEG SENDS THE REQUEST (``rule_fired``, ``LEGS_WITHOUT_THE_REQUEST``). The rule acts on a CONNECT by name. On the two roads that take addresses ours sends the address, so its leg is declared without the request and only retail's leg proves the rule fired; on the road that takes names only both legs send the name, so both must have been answered 522.
 """
 from __future__ import annotations
 
@@ -56,12 +58,36 @@ class Proxy522Late(proxies.Proxy):
 
 PROXY = Proxy522Late
 
+#: The legs that, by the way the road is built, never send the request the rule acts on (a CONNECT BY NAME to ``failing_name()``): ``{cell id: {leg: why}}``. Behind an HTTP proxy that takes addresses ours resolves every name
+#: by the DoH of the core and the CONNECT names the address, so the name of the rule never reaches the double (``Proxy522Late.decide_connect`` answers ``family is None`` only); ``http-522-late-names-only`` is the road
+#: where ours sends the name (the proxy refuses an address), so both its legs are due.
+_WHY_OURS_SENDS_THE_ADDRESS = ("ours, behind an HTTP proxy that takes addresses, resolves every name by the DoH of the core through the proxy and the CONNECT names the address (_dualstack_matrix.py:1654-1657, resolver_log: "
+                               "Juggler sets ALWAYS_TUNNEL_VIA_PROXY), and the rule of this double answers a name only (_proxy_class_522_late.py:54, family is None)")
+LEGS_WITHOUT_THE_REQUEST = {"http-522-late-" + policy: {"ours": _WHY_OURS_SENDS_THE_ADDRESS} for policy in (proxies.V4FIRST, proxies.V6FIRST)}
+
+
+def rule_fired(cell: "Cell", leg: str, records: List[dict]) -> Optional[str]:    # noqa: F821
+    """``None`` when the rule of the class fired in this leg of the cell (``leg`` ``ours`` or ``retail``; ``records`` are the records of the double of the road of the cell in that leg, as ``Proxy._record`` wrote them):
+    a CONNECT was answered ``REPLY_STATUS`` after ``REPLY_AFTER_MS`` (``scripted_reply`` with that ``code`` and ``delay_ms``), or the client went away during the wait of the name that fails (``client_gone`` for
+    ``failing_name()``). Otherwise the text of what is missing. A leg of ``LEGS_WITHOUT_THE_REQUEST`` is not due."""
+    connects = [r for r in records if r.get("command") == "CONNECT"]
+    for r in connects:
+        if r.get("outcome") == proxies.SCRIPTED_REPLY and r.get("code") == REPLY_STATUS and r.get("delay_ms") == REPLY_AFTER_MS:
+            return None
+        if r.get("outcome") == proxies.CLIENT_GONE and r.get("target_kind") == proxies.KIND_NAME and str(r.get("target") or "").strip().rstrip(".").lower() == failing_name():
+            return None
+    return ("the %s leg of the cell %s sent %d CONNECTs to the double of %s and none was answered %d after %d ms (scripted_reply) or left by the client during that wait (client_gone, to the name of the chain)"
+            % (leg, cell.id, len(connects), KLASS, REPLY_STATUS, REPLY_AFTER_MS))
+
 
 def cells() -> List["Cell"]:    # noqa: F821
     """The cells of the class: the HTTP road of the class with each order of the family (the proxy of the class tunnels the page as the plain one does), the workload ``dual-only`` and the outcome judged against retail through the same double.
 
     The class answers 522 to a CONNECT by NAME. Ours, on a road that takes addresses, sends the address the core's DoH resolved (``_dualstack_matrix.resolver_log``: behind an HTTP proxy the CONNECT names the address), so the
-    rule meets retail's CONNECTs by name and not those of ours. The cell judges the outcome of ours against retail through the same double, which is what the class asks."""
+    rule meets retail's CONNECTs by name and not those of ours (``LEGS_WITHOUT_THE_REQUEST`` says so, and the verification of the matrix reads it). The cell ``http-522-late-names-only`` is the road where ours does send the name: the
+    proxy takes names only (it refuses a CONNECT to an address), so the browser of ours asks the chain host by name and the double answers it 522 as it does to retail. The cells judge the outcome of ours against retail through
+    the same double, which is what the class asks."""
     import _dualstack_matrix as m
     from _proxy_classes import class_cell
-    return [class_cell("http-522-late-" + policy, m.road(proxies.HTTP, policy, klass=KLASS), "dual-only") for policy in (proxies.V4FIRST, proxies.V6FIRST)]
+    return ([class_cell("http-522-late-" + policy, m.road(proxies.HTTP, policy, klass=KLASS), "dual-only") for policy in (proxies.V4FIRST, proxies.V6FIRST)]
+            + [class_cell("http-522-late-names-only", m.road(proxies.HTTP, proxies.V4, names_only=True, klass=KLASS), "dual-only")])

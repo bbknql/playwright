@@ -36,8 +36,9 @@ import _dualstack_proxies as proxies  # noqa: E402
 
 KLASS = "accepts-connect-after-about-five-seconds"
 
-#: The wait before the accept, in milliseconds: classes/accepts-connect-after-about-five-seconds.json, stock.connects_answered_after_5s.ms.median (min 5253, max 5259: the CONNECTs retail sent through the entry that waited).
-ACCEPT_AFTER_MS = 5256
+#: The wait before the accept, in milliseconds: classes/accepts-connect-after-about-five-seconds.json, response.slow_accept_ms.median (n 5, min 5296, max 5483; also double.parameters.accept_delay_ms.median): the median of the
+#: field of the entry that says how long the entry takes to accept, as every module takes it. A whole number of milliseconds: the median as the entry has it, and a median that ends in .5 is rounded UP (the same rule in every module).
+ACCEPT_AFTER_MS = 5391
 
 #: The form of a CONNECT that is not one of the named ones but is a name: the first of these waits, once for the whole proxy.
 OTHER_NAME = "other-name"
@@ -88,6 +89,17 @@ class ConnectAfter5s(proxies.Proxy):
 
 
 PROXY = ConnectAfter5s
+
+
+def rule_fired(cell: "Cell", leg: str, records: List[dict]) -> Optional[str]:    # noqa: F821
+    """``None`` when the rule of the class fired in this leg of the cell (``leg`` ``ours`` or ``retail``; ``records`` are the records of the double of the road of the cell in that leg, as ``Proxy._record`` wrote them):
+    at least one CONNECT was accepted after the wait of the class (the record has ``delay_ms`` equal to ``ACCEPT_AFTER_MS``) or the client went away during that wait (``client_gone``: the only waits this double makes are its
+    own). Otherwise the text of what is missing. Both legs of both cells are due: retail asks the name of the page and ours asks the DoH of the core and the name of the page through the same double."""
+    connects = [r for r in records if r.get("command") == "CONNECT"]
+    if any(r.get("delay_ms") == ACCEPT_AFTER_MS or r.get("outcome") == proxies.CLIENT_GONE for r in connects):
+        return None
+    return ("the %s leg of the cell %s sent %d CONNECTs to the double of %s and none waited: no record accepted after %d ms (delay_ms) and none client_gone (the client leaving during the wait)"
+            % (leg, cell.id, len(connects), KLASS, ACCEPT_AFTER_MS))
 
 
 def cells() -> List["Cell"]:    # noqa: F821

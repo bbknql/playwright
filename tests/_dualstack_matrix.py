@@ -716,6 +716,7 @@ CELL_MODULES: Tuple[str, ...] = (
 OUTCOME_VERIFICATIONS: Tuple[Tuple[str, str], ...] = (
     ("_dualstack_matrix", "verify_outcome_loads"),
     ("_dualstack_matrix", "verify_outcome_checks"),
+    ("_dualstack_matrix", "verify_class_rule_fired"),
 )
 
 
@@ -2548,6 +2549,46 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
         if check == "exit-asked":
             found = check_exit_asked(ours.proxy_log, ours.echo_log)
             result.differences += [found] if found is not None else []
+
+
+def verify_class_rule_fired(cell: Cell, ours: RunData, outcome_run: RunData, ports: Ports, result: CellResult) -> None:
+    """The third row of ``OUTCOME_VERIFICATIONS``: the rule of the double of the class of the cell fired, in each leg that was due. A cell that is green against retail through a double whose rule never fired has proved nothing, and
+    that is an error of the laboratory (``result.reference_problems``, text ``lab error: ...``), never a finding about ours.
+
+    Only a cell whose road has a class (``cell.road.klass``) whose module the registry holds and has written (``_proxy_classes.modules()``) is read; any other cell, and a class of a module outside the registry, is left alone. The
+    module of the class has ``rule_fired(cell, leg, records) -> Optional[str]`` (the contract is in the docstring of ``_proxy_classes``): ``None`` when the rule of the class fired in that leg, otherwise a text that says what
+    was missing; and, where a leg by construction never sends the request the rule acts on, ``LEGS_WITHOUT_THE_REQUEST = {cell id: {leg: why}}``. For each leg (``ours``: ``ours.proxy_log``; ``retail``: ``outcome_run.proxy_log``,
+    the run of retail through the same road):
+
+    * a leg that is due and whose ``rule_fired`` gives a text is a lab error with that text;
+    * a leg declared without the request whose ``rule_fired`` says the rule fired is a lab error too: the declaration is false and the leg is due;
+    * a module that is registered and written and has no ``rule_fired`` is a lab error that names it.
+
+    HOW THE LOG TELLS THE ROADS APART. Every record the proxies write has ``proxy``, the name of its road (``Road.name``, the name of ``ProxyConfig``: ``_dualstack_proxies.Proxy._record``), and the slice of a run (``RunData.proxy_log``,
+    ``slices_of``, cut by ``test_dualstack_matrix_e2e.execute`` from the marks taken at the launch of the run) holds the records of the roads of that run: the road of the cell and those of its ``contexts``. The records
+    ``rule_fired`` is given are those with ``proxy`` equal to ``cell.road.name``, in the order they were written."""
+    klass = cell.road.klass if cell.road is not None else ""
+    if not klass:
+        return
+    import _proxy_classes      # the registry imports this module only inside its functions: no cycle
+    module_name = next((name for name, ids in _proxy_classes.modules().items() if klass in ids), None)
+    if module_name is None:
+        return
+    module = _proxy_classes.load_module(module_name)
+    rule_fired = getattr(module, "rule_fired", None)
+    if not callable(rule_fired):
+        result.reference_problems.append("lab error: the module %s of the class %s has no rule_fired(cell, leg, records), so nothing proves that the rule of the double fired in the cell %s" % (module_name, klass, cell.id))
+        return
+    without_the_request = dict(getattr(module, "LEGS_WITHOUT_THE_REQUEST", {}).get(cell.id, {}))
+    for leg, run in (("ours", ours), ("retail", outcome_run)):
+        records = [r for r in run.proxy_log if r.get("proxy") == cell.road.name]
+        missing = rule_fired(cell, leg, records)
+        if leg in without_the_request:
+            if missing is None:
+                result.reference_problems.append("lab error: the leg %s of the cell %s is declared without the request of the class %s (%s) and the rule fired in it: the declaration is false and the leg is due"
+                                                 % (leg, cell.id, klass, without_the_request[leg]))
+        elif missing is not None:
+            result.reference_problems.append("lab error: the rule of the class %s did not fire in the leg %s of the cell %s, so the cell proves nothing about it: %s" % (klass, leg, cell.id, missing))
 
 
 def socks_proxy_resolves_names(ref: Reference) -> bool:

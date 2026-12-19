@@ -19,7 +19,7 @@ A client that tries again after the timeout sees, for a destination: the CONNECT
 from __future__ import annotations
 
 import threading
-from typing import Any, List, Set, Tuple
+from typing import Any, List, Optional, Set, Tuple
 
 import _dualstack_proxies as proxies
 
@@ -67,6 +67,16 @@ class UnansweredProxy(proxies.Proxy):
 
 
 PROXY = UnansweredProxy
+
+
+def rule_fired(cell: Any, leg: str, records: List[Any]) -> Optional[str]:
+    """``None`` when the rule of the class fired in this leg of the cell (``leg`` ``ours`` or ``retail``; ``records`` are the records of the double of the road of the cell in that leg, as ``Proxy._record`` wrote them):
+    at least one CONNECT was held (``outcome`` ``held``: the first CONNECT to each destination, which both legs send, by name or by address). The held greeting (command ``AUTH``) is not counted: it is the rule of the
+    second connection and depends on how many connections the leg opened. Otherwise the text of what is missing."""
+    connects = [r for r in records if r.get("command") == "CONNECT"]
+    if any(r.get("outcome") == proxies.HELD for r in connects):
+        return None
+    return "the %s leg of the cell %s sent %d CONNECTs to the double of %s and none was held: no record with the outcome %s" % (leg, cell.id, len(connects), ID, proxies.HELD)
 
 
 def cells() -> List[Any]:
