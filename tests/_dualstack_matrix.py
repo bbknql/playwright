@@ -1149,20 +1149,26 @@ def diagnosis_runs() -> List[int]:
 
 
 SECONDS_RELATIVE = "tests/gates/dualstack_run_seconds.json"
+SECONDS_RELATIVE_WINDOWS = "tests/gates/dualstack_run_seconds_windows.json"
+
+
+def seconds_file(platform: str) -> str:
+    """The file of the measured seconds of ``platform`` (``scripts/dualstack_run_seconds.py`` makes it from the report artifacts of the legs of that system)."""
+    return SECONDS_RELATIVE_WINDOWS if platform == "windows" else SECONDS_RELATIVE
 
 
 @functools.lru_cache(maxsize=None)
-def run_seconds() -> Dict[str, float]:
-    """The seconds each browser run of the Linux legs took, as measured (``SECONDS_RELATIVE``: the run they come from and the way they were read are written in the file), by run name."""
-    return {name: float(seconds) for name, seconds in json.loads((ROOT / SECONDS_RELATIVE).read_text(encoding="utf-8"))["seconds"].items()}
+def run_seconds(platform: str = "linux") -> Dict[str, float]:
+    """The seconds each browser run of the legs of ``platform`` took, as measured (``seconds_file``: the runs they come from and the way they were read are written in the file), by run name."""
+    return {name: float(seconds) for name, seconds in json.loads((ROOT / seconds_file(platform)).read_text(encoding="utf-8"))["seconds"].items()}
 
 
 @functools.lru_cache(maxsize=None)
-def longest_measured_run() -> float:
-    """The seconds of the longest run in ``run_seconds``: what a run with no measure (a cell or a reference added after the run the file comes from) costs, never zero and never a count of visits."""
-    seconds = run_seconds()
+def longest_measured_run(platform: str = "linux") -> float:
+    """The seconds of the longest run in ``run_seconds(platform)``: what a run with no measure (a cell or a reference added after the runs the file comes from) costs, never zero and never a count of visits."""
+    seconds = run_seconds(platform)
     if not seconds:
-        raise ValueError("%s measures no run: a run with no measure has nothing to cost as" % SECONDS_RELATIVE)
+        raise ValueError("%s measures no run: a run with no measure has nothing to cost as" % seconds_file(platform))
     return max(seconds.values())
 
 
@@ -1199,15 +1205,20 @@ class PartPlan:
         """The estimated cost, in visits: every run costs its visits and ``START_VISITS``."""
         return self.visits + START_VISITS * self.browser_runs
 
+    def seconds_on(self, platform: str) -> float:
+        """The estimated time of the part on ``platform``, in seconds: each run takes the seconds measured for it on the legs of that system (``run_seconds``), and a run with no measure the seconds of the longest measured run
+        there (``longest_measured_run``)."""
+        measured, longest = run_seconds(platform), longest_measured_run(platform)
+        return sum(measured.get(name, longest) for name, _visits in self.named_runs)
+
     @property
     def seconds(self) -> float:
-        """The estimated time of the part, in seconds: each run takes the seconds measured for it (``run_seconds``), and a run with no measure the seconds of the longest measured run (``longest_measured_run``)."""
-        measured, longest = run_seconds(), longest_measured_run()
-        return sum(measured.get(name, longest) for name, _visits in self.named_runs)
+        """The estimated time of the part on Linux, in seconds (``seconds_on``)."""
+        return self.seconds_on("linux")
 
 
 def weigh_visits(part: PartPlan) -> float:
-    """The weight of a part in visits (``PartPlan.cost``): what the division of Windows uses."""
+    """The weight of a part in visits (``PartPlan.cost``): the count the seconds of a run are compared with."""
     return part.cost
 
 
@@ -1216,12 +1227,18 @@ def weigh_seconds(part: PartPlan) -> float:
     return part.seconds
 
 
+def weigh_windows_seconds(part: PartPlan) -> float:
+    """The weight of a part in the seconds its runs took on the Windows legs (``PartPlan.seconds_on``): what the division of Windows uses. The retail runs that go through a SOCKS5 proxy wait about 96 s on Windows
+    and 4 to 6 s on Linux, which neither a count of visits nor the seconds of the Linux legs shows."""
+    return part.seconds_on("windows")
+
+
 def plan_parts(all_cells: Sequence[Cell], total: int, platform: str = "linux", weigh: Optional[Callable[[PartPlan], float]] = None) -> List[PartPlan]:
     """The division of the cells of ``platform`` in ``total`` parts: disjoint, together every cell that runs there, the same on every call (no hash, no order of a set).
 
     A part runs its cells (ours) and, once each, the retail references they ask (``needed_references``: on Windows a cell that does not run there and a reference it does not read there do not count), so
-    cells that ask the same references belong together. The cost of a part is its weight (``weigh``; by default ``weigh_seconds`` on Linux, the seconds measured for each run (a run with no measure takes those of the longest measured run), and ``weigh_visits`` on Windows,
-    a count of visits, no clock). The algorithm:
+    cells that ask the same references belong together. The cost of a part is its weight (``weigh``; by default the seconds measured for each run on the legs of that system (a run with no measure takes those of the longest measured run there): ``weigh_seconds`` on Linux and
+    ``weigh_windows_seconds`` on Windows; ``weigh_visits`` is the count of visits, no clock). The algorithm:
 
     1. the cells that run on ``platform`` are grouped by the set of references they need; the diagnoses are one more group, with no cell;
     2. the groups are taken the most costly first (ties: the place in the catalogue); the mean cost is that of everything done once, divided by ``total``;
@@ -1235,7 +1252,7 @@ def plan_parts(all_cells: Sequence[Cell], total: int, platform: str = "linux", w
     """
     if total < 1:
         raise ValueError("the number of parts is %r: it must be at least 1" % total)
-    weigh = weigh or (weigh_seconds if platform == "linux" else weigh_visits)
+    weigh = weigh or (weigh_seconds if platform == "linux" else weigh_windows_seconds)
     place = {cell.id: n for n, cell in enumerate(all_cells)}
     perimeters = {cell.id: perimeter(cell, platform) for cell in all_cells}
 
@@ -1347,12 +1364,12 @@ def render_plan(parts: Sequence[PartPlan], platform: str) -> str:
     lines = []
     for p in parts:
         lines.append("part %d/%d (%s): cells=%d references=%d browser_runs=%d max_visits=%d cost=%d seconds=%.0f%s" % (p.index, len(parts), platform, len(p.cells), len(p.references), p.browser_runs, p.visits, p.cost,
-                                                                                                                      p.seconds, " diagnoses" if p.diagnostics else ""))
+                                                                                                                      p.seconds_on(platform), " diagnoses" if p.diagnostics else ""))
         lines.append("    cells: " + (", ".join(c.id for c in p.cells) or "none"))
         lines.append("    references: " + (", ".join(r.id for r in p.references) or "none"))
     lines.append("total (%s, %d parts): cells=%d references=%d browser_runs=%d max_visits=%d cost=%d, the most costly part %d, the cheapest %d; seconds: the longest part %.0f, the shortest %.0f"
                  % (platform, len(parts), sum(len(p.cells) for p in parts), sum(len(p.references) for p in parts), sum(p.browser_runs for p in parts), sum(p.visits for p in parts),
-                    sum(p.cost for p in parts), max(p.cost for p in parts), min(p.cost for p in parts), max(p.seconds for p in parts), min(p.seconds for p in parts)))
+                    sum(p.cost for p in parts), max(p.cost for p in parts), min(p.cost for p in parts), max(p.seconds_on(platform) for p in parts), min(p.seconds_on(platform) for p in parts)))
     return "\n".join(lines)
 
 

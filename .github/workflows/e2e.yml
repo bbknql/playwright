@@ -2046,9 +2046,10 @@ jobs:
 
   # ``The network matrix of the dual-stack lab``: tests/test_dualstack_matrix_e2e.py, our browser and RETAIL Firefox 159 reading the same cells in the same lab (tests/_dualstack_lab.py),
   # the verdict "the same outcome as retail" or a difference declared in tests/gates/dualstack_known_differences.json. The file is split by DUALSTACK_PART (i/n) in the rows
-  # `wrapper.e2e.dualstack.linux.1` to `.4` and `wrapper.e2e.dualstack.windows.1` to `.3` of ci/required-suites.json, of 15 minutes at most (the cells share the machine with no other
+  # `wrapper.e2e.dualstack.linux.1` to `.4` and `wrapper.e2e.dualstack.windows.1` to `.6` of ci/required-suites.json, of 15 minutes at most (the cells share the machine with no other
   # browser, no xdist, no rerun); the shared e2e jobs leave the file out (the exclusion of tests/test_the_e2e_suite_is_accounted_for.py). Windows runs one part in a job, as an administrator,
-  # on one loopback adapter. Linux builds the lab with network namespaces and so runs as root, the way the root suite does (`sudo -H -E env -u XDG_RUNTIME_DIR`, the engine copied to /opt/ff), and
+  # on one loopback adapter, and the cells are divided by the seconds the runs took on the Windows legs (tests/gates/dualstack_run_seconds_windows.json, made by scripts/dualstack_run_seconds.py
+  # --platform windows: a retail run behind a SOCKS5 proxy waits about 96 s there, which a count of visits does not show), in as many parts as the job needs to stay within its 15 minutes. Linux builds the lab with network namespaces and so runs as root, the way the root suite does (`sudo -H -E env -u XDG_RUNTIME_DIR`, the engine copied to /opt/ff), and
   # runs TWO parts in a job, the parts 2*pair-1 and 2*pair of 2 * the rows of the system, as two root processes at the same time, each with a lab of its own: the prefix of its namespaces
   # (DUALSTACK_NS_PREFIX, one of DUALSTACK_PREFIXES), its folder of work, its report folder, its junit and its GeoIP record, and no name, port or file in common (tests/_dualstack_lab.py: every
   # name of the namespace space of the machine carries the prefix, nothing of a lab is in the root namespace). The step waits for both, and is red when either is.
@@ -2446,7 +2447,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4, 5, 6]
     defaults:
       run:
         shell: bash
