@@ -2,7 +2,7 @@
 
 A run of a browser that goes through a proxy whose exit has only IPv6 takes minutes while one with the same number of visits elsewhere takes seconds, so a division that counts visits gave one part more than twice the
 time of another. The seconds of every run of the Linux legs of one run of the matrix are in ``tests/gates/dualstack_run_seconds.json``, those of the Windows legs of one run in ``tests/gates/dualstack_run_seconds_windows.json``
-(the source and the way they were read are written in each). On Windows the same run is not the same time: in run 50532641522 the four retail references ``retail-clipx_socks5-*_standard`` took 95 s there (6 to 8 s on Linux).
+(the source and the way they were read are written in each). On Windows the same run is not the same time: in run 50532641522 seven retail references behind a SOCKS5 proxy (``retail-clipx_socks5-*_standard`` and ``retail-clipx_socks5-both-v4-names-only-udp-carries-every-port_standard``) took 94 to 98 s there, and one of ours (``ours-udp-every-port-socks5-names-only``) 98 s (the six retail ones that run on Linux too took 6 to 8 s there).
 
 * no part takes more, by the seconds of its system, than the mean of the parts plus the longest single run (a division by whole runs cannot be sure of less), and the division by visits does take more;
 * the division keeps every cell once and the diagnoses in one part, the same set of cells as the division by visits;
@@ -78,8 +78,8 @@ def test_the_division_by_visits_is_over_that_quota_so_the_quota_can_be_red():
 
 
 def test_no_part_of_the_windows_division_takes_more_than_the_mean_plus_the_longest_run():
-    """The seconds are those of the Windows legs of run 50532641522 (``tests/gates/dualstack_run_seconds_windows.json``): there the references ``retail-clipx_socks5-*_standard`` take 95 s each, and a division that counts
-    visits puts all four in one part, 950 s of browser, over the 15 minutes of the job."""
+    """The seconds are those of the Windows legs of run 50532641522 (``tests/gates/dualstack_run_seconds_windows.json``): there seven retail references behind a SOCKS5 proxy take 94 to 98 s each, and a division that counts
+    visits puts four of them in one part, 950 s of browser, over the 15 minutes of the job."""
     everything = m.cells_catalogue()
     parts = m.plan_parts(everything, PARTS_WINDOWS, "windows")
     longest = max(parts, key=lambda p: measured_seconds(p, "windows"))
@@ -108,7 +108,7 @@ def test_the_division_by_seconds_keeps_the_cells_and_the_diagnoses_of_the_divisi
 
 @pytest.mark.parametrize("total", range(1, 13))
 def test_both_systems_are_divided_by_the_seconds_measured_on_that_system(total):
-    """Windows was divided by visits: in run 50532641522 its four references ``retail-clipx_socks5-*_standard`` took 95 s each (6 to 8 s on Linux) and the division by visits gave the part 4 950 s of browser."""
+    """Windows was divided by visits: in run 50532641522 seven of its retail references behind a SOCKS5 proxy took 94 to 98 s each (the six that run on Linux too took 6 to 8 s there) and the division by visits put four of them in the part 4, 950 s of browser."""
     everything = m.cells_catalogue()
     assert m.plan_parts(everything, total, "windows") == m.plan_parts(everything, total, "windows", weigh=m.weigh_seconds)
     assert m.plan_parts(everything, total, "linux") == m.plan_parts(everything, total, "linux", weigh=m.weigh_seconds)

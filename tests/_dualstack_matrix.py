@@ -1054,7 +1054,7 @@ SECONDS_FILES = {"linux": SECONDS_RELATIVE, "windows": SECONDS_RELATIVE_WINDOWS}
 @functools.lru_cache(maxsize=None)
 def run_seconds(platform: str = "linux") -> Dict[str, float]:
     """The seconds each browser run of the legs of ``platform`` took, as measured (``SECONDS_FILES``: the run they come from and the way they were read are written in each file), by run name. The same run takes another
-    time on each system: in run 50532641522 the retail references behind a SOCKS5 proxy took 95 s on Windows, where on Linux they take 6 to 8 s."""
+    time on each system: in run 50532641522 seven retail references behind a SOCKS5 proxy took 94 to 98 s on Windows (the six of them that run on Linux too took 6 to 8 s there), and one of ours, ``ours-udp-every-port-socks5-names-only``, took 98 s."""
     return {name: float(seconds) for name, seconds in json.loads((ROOT / SECONDS_FILES[platform]).read_text(encoding="utf-8"))["seconds"].items()}
 
 
@@ -1124,7 +1124,7 @@ def plan_parts(all_cells: Sequence[Cell], total: int, platform: str = "linux", w
 
     A part runs its cells (ours) and, once each, the retail references they ask (``needed_references``: on Windows a cell that does not run there and a reference it does not read there do not count), so
     cells that ask the same references belong together. The cost of a part is its weight (``weigh``; by default ``weigh_seconds`` on both systems: the seconds measured for each run on ``platform`` (a run with no measure takes those of the longest run measured there), never
-    a count of visits, which does not tell a run of 95 s on Windows from one of 6 s). The algorithm:
+    a count of visits, which does not tell a run of 94 to 98 s on Windows from one of 6 s). The algorithm:
 
     1. the cells that run on ``platform`` are grouped by the set of references they need; the diagnoses are one more group, with no cell;
     2. the groups are taken the most costly first (ties: the place in the catalogue); the mean cost is that of everything done once, divided by ``total``;
