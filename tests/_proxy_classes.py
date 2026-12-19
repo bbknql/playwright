@@ -149,11 +149,11 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                note="no cell can judge it against retail through the same double: the retail run of the lab cannot be given a proxy that asks for credentials (tests/_dualstack_cells.py, retail_road_prefs raises RoadUnsupported); "
                     "the way retail answers a 407 is a decision still to be taken"),
     ClassEntry("http-454-to-ipv6-literal", module="_proxy_class_http454",
-               sometimes="The real gateway answered 454 to 1 of 14 CONNECTs to an IPv6 literal of one page load of the product (the 13 others were tunnelled) and to 1 of 2 probes of the census, with no pattern worked out; the double "
-                         "fixes it by destination and by order instead of drawing it: the FIRST CONNECT to each IPv6 literal at port 80 or 443 of a run (the pairs asked are counted by the proxy and put back by reset_state) gets 454 after the "
-                         "wait, and every later CONNECT to the same literal and port is tunnelled; a name, an IPv4 literal and any other port are served at once, so retail, which asks for names, loads through the double and the CONNECT "
-                         "that fails is the one the product sends by address. What the cell judges is what the product does when the first CONNECT it sends to an IPv6 address is refused with 454 on a gateway whose exit has both families, "
-                         "against retail through the same double. Nothing is random."),
+               sometimes="The real gateway answered 454 to 5 of 5 CONNECTs to an IPv6 literal of the transparent run of the product (the 21 CONNECTs to an IPv4 literal or by name were tunnelled), to 1 of 14 of an earlier run and to 1 of 2 "
+                         "probes of the census, with no pattern worked out; the double fixes the session where all are refused: EVERY CONNECT to an IPv6 literal at port 80 or 443 (and to the lab's address of the page, whose port stands for the "
+                         "443 of the page) gets 454 after the wait, and a name, an IPv4 literal and any other port are tunnelled at once, so retail, which asks for names, loads through the double and the CONNECTs that fail are the ones the "
+                         "product sends by address. What the cell judges is what the product does when every CONNECT it sends to an IPv6 address is refused with 454 on a gateway whose exit has both families, against retail through the same "
+                         "double. Nothing is random and the double keeps no state."),
     ClassEntry("http-522-after-three-seconds-to-connect-by-name", module="_proxy_class_522_late",
                sometimes="The real proxy answered 522 for 11 of the 13 names the browser asked and tunnelled the other two; the double answers 522 for exactly one name, the host of the chain that signs the Remote Settings collections, on "
                          "every CONNECT to it, and tunnels every other name, so the same name fails in every run and the failing set is never drawn at random. What the cell judges is that the page the proxy does tunnel loads "
