@@ -198,8 +198,8 @@ class LabProxy(dsp.Proxy):
         #: The hosts :meth:`serve_hosts` ends at a server of the lab: ``{host: ((address, port) of the server, the destination port it serves)}``. Empty by default: no host is routed.
         self._routes: Dict[str, Tuple[Tuple[str, int], int]] = {}
         #: The last number given to a record once :meth:`number_records` was called (None: the records carry no ``seq``, the default).
-        self._seq: Optional[int] = None
-        self._seq_lock = threading.Lock()
+        self._record_seq: Optional[int] = None
+        self._record_seq_lock = threading.Lock()
 
     def answer_after(self, port: int, accept_s: float, refuse_s: float, refuse_until_first_answer: bool = False) -> _Field:
         """The latencies of a real proxy, for the CONNECTs to ``port`` that arrive from now on (SOCKS5: the reply follows the record). A CONNECT the proxy serves is answered ``accept_s`` after it arrived
@@ -223,19 +223,19 @@ class LabProxy(dsp.Proxy):
 
     def number_records(self) -> None:
         """From now on every record carries ``seq``, a whole number that grows by one with each record and each :meth:`mark`, as ``_proxy_requests_beyond_stock`` reads the birth of a run. No call, no ``seq``."""
-        with self._seq_lock:
-            if self._seq is None:
-                self._seq = 0
+        with self._record_seq_lock:
+            if self._record_seq is None:
+                self._record_seq = 0
 
     def mark(self, name: str) -> None:
         """Write the ``MARK`` record ``name`` (``{"command": "MARK", "mark": name, "seq": n}``) into the records: the records with a lower ``seq`` came before it. Needs :meth:`number_records`."""
-        self.log({"proxy": self.config.name, "command": "MARK", "mark": name, "seq": self._next_seq(), "at": time.perf_counter()})
+        self.log({"proxy": self.config.name, "command": "MARK", "mark": name, "seq": self._next_record_seq(), "at": time.perf_counter()})
 
-    def _next_seq(self) -> int:
-        with self._seq_lock:
-            assert self._seq is not None, "number_records() was not called: a record has no seq to be given"
-            self._seq += 1
-            return self._seq
+    def _next_record_seq(self) -> int:
+        with self._record_seq_lock:
+            assert self._record_seq is not None, "number_records() was not called: a record has no seq to be given"
+            self._record_seq += 1
+            return self._record_seq
 
     def hold_first_accepted(self, port: int, hold_s: float) -> None:
         """From now on, of the first two successful CONNECTs to ``port`` the one of the connection accepted FIRST is held ``hold_s`` seconds before its reply, and only when the second one has
@@ -335,8 +335,8 @@ class LabProxy(dsp.Proxy):
             return set(self._open.get(port, ()))
 
     def _record(self, command: str, outcome: str, **kwargs: Any) -> None:
-        if self._seq is not None:
-            kwargs["seq"] = self._next_seq()
+        if self._record_seq is not None:
+            kwargs["seq"] = self._next_record_seq()
         super()._record(command, outcome, at=time.perf_counter(), **kwargs)
 
     def _serve(self, conn: Any) -> None:
