@@ -1374,7 +1374,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 463,
+  "min_tests": 466,
   "exact": true,
   "tests": [
    "tests/test_a_click_under_the_login_autocomplete_list_reaches_the_page_e2e.py",
@@ -1559,7 +1559,7 @@
   "os": [
    "windows"
   ],
-  "min_tests": 430,
+  "min_tests": 433,
   "exact": true,
   "tests": [
    "tests/test_a_click_waits_for_the_navigation_it_plans_e2e.py",
