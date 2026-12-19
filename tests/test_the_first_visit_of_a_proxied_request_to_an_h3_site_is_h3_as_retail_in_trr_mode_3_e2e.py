@@ -7,10 +7,26 @@ request of the page came over QUIC or over TCP (the server sees the connection a
 of the origin: a browser that has the record when it chooses its connection (``alpn=h3,h2``) connects with QUIC, one that connects before the record has come back connects with TCP and gets ``h2``.
 
 Why ours reads what it reads (the reasons of the test, not a thing it asserts). A request of a context with a proxy reads TRR mode 3, so the channel waits for the HTTPS record (``NS_HTTP_FORCE_WAIT_HTTP_RR``,
-netwerk/protocol/http/nsHttpChannel.cpp:8336-8352) and its transaction takes the ALPN of the record (``noHttp3`` is ``NS_HTTP_DISALLOW_HTTP3``, netwerk/protocol/http/nsHttpTransaction.cpp:3835); behind a SOCKS5 proxy HTTP/3 is allowed
-(``StealthSocksProxyIsHttp3Capable``, netwerk/protocol/http/HttpBaseChannel.cpp:6752-6756, SOCKS5 only), and the proxy here relays UDP (``udp`` ``both``, the default of the lab). The site of the lab is on the loopback, and the engine sends the QUIC datagrams of a loopback destination directly (the proxy
-records no UDP ASSOCIATE), a property of this loopback lab and not of a real site: this test reads the protocol of the first visit and the connection the server saw, not the road of the datagrams. An engine that does not wait for the record connects
-with TCP at once and reads ``h2`` at the first visit.
+netwerk/protocol/http/nsHttpChannel.cpp:8336-8352) and its transaction takes the ALPN of the record (``noHttp3`` is ``NS_HTTP_DISALLOW_HTTP3``, netwerk/protocol/http/nsHttpTransaction.cpp:3835). Behind a SOCKS5 proxy the
+engine allows HTTP/3 only when the road the core declared for the proxy is ``whole`` (``road.exit.udp``), and the proxy here relays UDP (``udp`` ``both``, the default of the lab); this test reads the protocol of the
+first visit and the connection the server saw, not the road of the datagrams. An engine that does not wait for the record connects with TCP at once and reads ``h2`` at the first visit.
+
+The rule of the engine: HTTP/3 behind SOCKS5 only if the UDP of the road is whole. The session sets the flag ``CARRIES_COHERENT_UDP`` on the proxy info of a SOCKS5 proxy when ``road.exit.udp`` is ``'whole'``
+(automation/juggler/src/juggler/SessionRoute.js:154-159, ``udpFlagFor``), and the one predicate of the engine (network/proxy-udp/src/netwerk/protocol/http/StealthHttp3Socks.cpp:21-26, ``StealthRoadCarriesHttp3``) says that a SOCKS5
+proxy carries HTTP/3 exactly when it has the flag; any other proxy keeps Mozilla's answer. With ``road.exit.udp`` ``none`` the connection is never HTTP/3 (StealthHttp3Socks.cpp:52-57: an HTTP/3 socket behind a SOCKS5 proxy without the flag fails).
+
+Where the QUIC of this test goes as it is now. The site is on the loopback: the new name of the zone is answered with ``127.0.0.1`` (``_trr_columns.new_name``) and the browser resolves the name of an HTTP/3 connection itself, not the
+proxy (StealthHttp3Socks.cpp:42, ``StealthSocksResolvesHost``; network/proxy-udp/hooks.patch:510). The UDP socket of that connection is made with the SOCKS5 proxy of the connection (network/proxy-udp/hooks.patch:574, which calls
+StealthHttp3Socks.cpp:52-59, ``StealthSocksProxyOfUdpSocketFailed``, ``SetSocksProxy``; the proxy is kept by network/proxy-udp/src/netwerk/socket/StealthPcUdpProxy.cpp:155-159), the connection does its I/O through NSPR
+(StealthHttp3Socks.cpp:44-46, ``StealthUseNsprForSocksUdp``), and ``nsUDPSocket::InitWithAddress`` puts the SOCKS5 UDP layer on the socket (network/proxy-udp/hooks.patch:272, network/proxy-udp/src/netwerk/socket/nsSOCKSUDPIOLayer.cpp:1779-1799,
+1834-1835). That layer sends a datagram whose destination is a loopback address direct, in every state of its association (nsSOCKSUDPIOLayer.cpp:1271-1274, ``IsLoopbackAddr`` at :1158-1167), and hands over as they are the datagrams that come
+back from a loopback address (:1353-1361). So the QUIC datagrams of this test go from the browser to the server of the page at ``127.0.0.1`` and back directly, and do not go through the UDP relay of the lab proxy; what the test
+needs from the proxy is only that the engine allows HTTP/3 behind it (the flag above). A test that wants the datagrams to cross the relay needs a site at a destination that is not a loopback address.
+
+The exit ours declares. The exit is declared, not measured (in the e2e the exit is declared, so that no lookup of the egress goes to the internet), and a declared exit carries the UDP verdict of the relay it
+describes. This file declares ``GEO`` with the verdict ``coherent`` (``_lab_egress.an_exit(verdict="coherent")``), because the relay of the lab carries UDP (``udp`` ``both``): the core then tells the engine ``road.exit.udp`` ``whole``.
+With the exit of ``_trr_columns.GEO``, which has no verdict, the core tells it ``none`` and the engine does not send HTTP/3 through the proxy. If the relay of the lab changed (a ``udp`` other than ``both``), the declaration would
+have to follow it. The road the core told the engine is read from the recording of the commands (``_udp_line.declared_road_or_absent``) and printed with every reading of ours.
 
 The stimulus. One lab (``_proxy_lab.Lab``, loopback only) and an HTTP/3 server of its own (``_h3_server.H3Server``: TCP with HTTP/2 and an Alt-Svc, QUIC with HTTP/3, one port, with the certificate of the lab for ``*.<zone>``, signed by the
 lab CA the profiles trust). A new name of the zone with its A record; the FakeDoh answers the A and the AAAA at once and holds the HTTPS record (type 65, ``1 . alpn=h3,h2 port=<port of the server>``, under ``_<port of the origin>._https.<name>``)
@@ -48,11 +64,13 @@ Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and
 """
 from __future__ import annotations
 
+import json
 import secrets
 from typing import Any, Dict, List
 
 import pytest
 
+import _lab_egress
 import _trr_columns as shared
 from _doh_servers import QTYPE_HTTPS
 from _dualstack_cells import HTTP3_PREFS
@@ -60,6 +78,8 @@ from _dualstack_dns import encode_https
 from _h3_server import H3Server
 from _proxy_lab import Lab, ours_tab, retail_tab
 from _stock_twin import BrokenControl
+from _udp_line import declared_road_or_absent
+from invisible_core import SessionGeo, decide_session_locale
 
 pytestmark = [pytest.mark.e2e, pytest.mark.wall_clock]
 
@@ -71,11 +91,14 @@ PROTOCOL = "performance.getEntriesByType('navigation')[0].nextHopProtocol"
 #: The readings of the controls, as ``(nextHopProtocol, location.protocol, a QUIC request of the page at the server, a TCP request of the page at the server)``.
 H3_FIRST = ("h3", "https:", True, False)
 H2_FIRST = ("h2", "https:", False, True)
+#: The exit ours declares: the one of ``_trr_columns.GEO`` with the UDP verdict of the relay of the lab, which carries UDP (``udp`` ``both``). The module docstring says why.
+GEO = SessionGeo("America/New_York", _lab_egress.an_exit(verdict="coherent"), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
 
 
 @pytest.fixture(autouse=True)
 def _hermetic_session(monkeypatch):
-    shared.make_hermetic(monkeypatch)
+    """No egress lookup on the internet and no egress drift check through the proxy: the exit is declared (``GEO`` of this file), by ``_trr_columns.make_hermetic`` as for the other files."""
+    shared.make_hermetic(monkeypatch, GEO)
 
 
 def _arm(lab: Lab, h3: H3Server, goto: Any, evaluate: Any, secure: bool, record: bool) -> Dict[str, Any]:
@@ -106,8 +129,11 @@ def _arm(lab: Lab, h3: H3Server, goto: Any, evaluate: Any, secure: bool, record:
 
 
 def _line(label: str, reading: Dict[str, Any]) -> str:
-    return "%s: nextHopProtocol %s, location.protocol %s, QUIC request %s, TCP request %s, the FakeDoh %s the HTTPS question" % (
+    line = "%s: nextHopProtocol %s, location.protocol %s, QUIC request %s, TCP request %s, the FakeDoh %s the HTTPS question" % (
         label, reading["protocol"], reading["scheme"] or "none", "yes" if reading["quic"] else "no", "yes" if reading["tcp"] else "no", "received" if reading["asked"] else "never received")
+    if "road" in reading:
+        line += ", the road the core told the engine: %s" % (json.dumps(reading["road"], sort_keys=True) if reading["road"] is not None else "none declared")
+    return line
 
 
 def _readings(tmp_path: Any, secure: bool, retail_arms: List[Any]) -> Dict[str, Dict[str, Any]]:
@@ -119,8 +145,9 @@ def _readings(tmp_path: Any, secure: bool, retail_arms: List[Any]) -> Dict[str, 
         for label, prefs, record in retail_arms:
             with retail_tab(lab, dict(shared.RETAIL_USER_PREFS, **HTTP3_PREFS, **prefs)) as (evaluate, _pause, goto):
                 readings[label] = _arm(lab, h3, goto, evaluate, secure, record)
-        with ours_tab(lab, "socks5", lab.trust_model(), tmp_path, extra_prefs=HTTP3_PREFS) as (evaluate, _pause, goto, _proxy):
+        with ours_tab(lab, "socks5", lab.trust_model(), tmp_path, extra_prefs=HTTP3_PREFS) as (evaluate, _pause, goto, proxy):
             readings["ours"] = _arm(lab, h3, goto, evaluate, secure, True)
+            readings["ours"]["road"] = declared_road_or_absent({"server": "socks5://127.0.0.1:%d" % proxy.port})
         return readings
     finally:
         h3.close()

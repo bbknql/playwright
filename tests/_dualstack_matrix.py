@@ -200,9 +200,15 @@ class Reference:
 
 @dataclass(frozen=True)
 class Context:
+    """A context of the browser of ours with a road of its own, and the destinations it visits. ``webrtc``: the page of the context also runs the WebRTC gathering of the ``standard`` workload (the same STUN servers) on the
+    document of its first destination that loaded, and its columns (``ctx:<name>/webrtc.*``) are read against retail at the home line of its road (``road_references``, the ``standard`` workload). ``tcp_of_its_road``: the ``tcp.<dest>`` of its destinations
+    (``ctx:<name>/tcp.<dest>``) is compared with retail at the home line of the road of the context (``road_references``, the ``standard`` workload), as its WebRTC columns, and not with the reference of the cell: the family a context
+    reads follows its own road. False: it is compared with the reference of the cell (``Cell.ref_family``)."""
     name: str
     road: Road
     destinations: Tuple[str, ...]
+    webrtc: bool = False
+    tcp_of_its_road: bool = False
 
 
 #: The checks of the cell of the HTTPS record behind a proxy that takes names only and carries no UDP (``NAMES_ONLY_H3_CELL``): the CONNECT of the page names the site, and no datagram reaches the site direct.
@@ -247,7 +253,8 @@ class Cell:
     #: The product promises to refuse this launch (direct, on an exit with no IPv4): the cell asserts the refusal, nothing is compared.
     refusal: bool = False
     #: On Windows, a cell that sets this is launched with ``udp_stun_servers`` naming the lab's STUN over IPv4 and over IPv6, so that the engine observes the IPv6 of the exit; the retail browser is given nothing. On Linux every cell is (``build_case``).
-    #: Today no cell that runs on Windows sets it: e1-permission is Linux only (``windows_key``) and e1e-permission-no-udp has a reference on the network that filters UDP, which Windows does not make.
+    #: On Windows the cells that set it and run there are ``context-b`` (its context gathers WebRTC and its reference, the home with both families, is one Windows makes); e1-permission is Linux only (``windows_key``), e1e-permission-no-udp
+    #: has a reference on the network that filters UDP, which Windows does not make, and ``context-d`` and ``context-e`` are off Windows with their reference ``cli4`` (the home with IPv4 only).
     exit_stun: bool = False
     #: The type of answer the network of the cell holds back (``Reference.held``): its references are given the same network. None: nothing is held.
     held: Optional[str] = None
@@ -295,8 +302,14 @@ class Cell:
             raise ValueError("the cell %s has unreachable destinations %s that its workload %s does not visit (it visits %s)" % (self.id, absent, self.workload, reads_of(self.workload)))
 
     @property
+    def context_references(self) -> Tuple[Reference, ...]:
+        """The retail runs the columns of the contexts that are read against the home line of their own road (the WebRTC of a context that gathers, the ``tcp.<dest>`` of a context with ``tcp_of_its_road``): for each such context the references of the home line of its road (``road_references``, the ``standard`` workload)."""
+        found = [r for ctx in self.contexts if ctx.webrtc or ctx.tcp_of_its_road for r in road_references(ctx.road) if r is not None]
+        return tuple(dict.fromkeys(found))
+
+    @property
     def references(self) -> Tuple[Reference, ...]:
-        found = [r for r in (self.ref_family, self.ref_udp, self.ref_plain, self.ref_outcome) if r is not None]
+        found = [r for r in (self.ref_family, self.ref_udp, self.ref_plain, self.ref_outcome) if r is not None] + list(self.context_references)
         return tuple(dict.fromkeys(found))
 
     @property
@@ -498,6 +511,7 @@ HE_PREFS = HAPPY_EYEBALLS
 #: The roads of the extra cells (their proxies are hosted by the catalogue too).
 LAUNCH_ROAD = road(proxies.SOCKS5, proxies.V4)
 CONTEXT_ROAD_DUAL = road(proxies.SOCKS5, proxies.V6FIRST)
+CONTEXT_ROAD_V4 = road(proxies.SOCKS5, proxies.V4)
 CONTEXT_ROAD_V6 = road(proxies.SOCKS5, proxies.V6)
 HOME_SOCKS5_V4 = road(proxies.SOCKS5, proxies.V4, where=WHERE_CTX)
 HOME_HTTP_V4 = road(proxies.HTTP, proxies.V4, where=WHERE_CTX)
@@ -563,8 +577,16 @@ def _extra_cells() -> List[Cell]:
         Cell("context-a", "context", "cli46", workload="contexts", prefs=_ours_proxy_prefs(), ref_family=Reference("cli4", "dual-only"), expect_v6=True,
              contexts=(Context("socks5v4", HOME_SOCKS5_V4, ("dual",)), Context("httpv4", HOME_HTTP_V4, ("dual",))), checks=("declaration", "order", "leak"),
              windows_key="proxies with an exit of their own, reached from a home"),
-        Cell("context-b", "context", "clipx", road=LAUNCH_ROAD, workload="contexts", prefs=_ours_proxy_prefs(), ref_family=cli46_dual, expect_v6=False,
-             contexts=(Context("dual", CONTEXT_ROAD_DUAL, ("dual",)),), checks=("declaration",)),
+        #: The launch is on IPv4 only (``v6=0``) and the context has a proxy of its own with both families: its page gathers WebRTC (``Context.webrtc``) and reads the candidates against retail at the home line of its
+        #: road, the dual-stack home (host IPv4 and IPv6, server-reflexive of both). Runs on Windows as it did.
+        Cell("context-b", "context", "clipx", road=LAUNCH_ROAD, workload="contexts", prefs=_ours_proxy_prefs(), ref_family=cli46_dual, expect_v6=False, exit_stun=True,
+             contexts=(Context("dual", CONTEXT_ROAD_DUAL, ("dual",), webrtc=True),), checks=("declaration",)),
+        #: The same launch with a second context whose proxy has an exit with IPv4 only, read against retail at the home with IPv4 only (``cli4``, which Windows cannot make: off Windows with the key of that network).
+        Cell("context-e", "context", "clipx", road=LAUNCH_ROAD, workload="contexts", prefs=_ours_proxy_prefs(), ref_family=cli46_dual, expect_v6=False, exit_stun=True,
+             contexts=(Context("dual", CONTEXT_ROAD_DUAL, ("dual",), webrtc=True), Context("v4", CONTEXT_ROAD_V4, ("dual",), webrtc=True, tcp_of_its_road=True)), checks=("declaration",)),
+        #: The other way round: the launch is on a road with both families (``v6=1``), the contexts are the ones of ``context-e``.
+        Cell("context-d", "context", "clipx", road=CONTEXT_ROAD_DUAL, workload="contexts", prefs=_ours_proxy_prefs(), ref_family=cli46_dual, expect_v6=True, exit_stun=True,
+             contexts=(Context("v4", CONTEXT_ROAD_V4, ("dual",), webrtc=True, tcp_of_its_road=True), Context("dual", CONTEXT_ROAD_DUAL, ("dual",), webrtc=True)), checks=("declaration",)),
         Cell("context-c", "context", "clipx", road=LAUNCH_ROAD, workload="contexts", prefs=_ours_proxy_prefs(), contexts=(Context("own", CONTEXT_ROAD_V6, ("dual",)),),
              checks=("context-zone", DOH_HOME_CHECK), executor=EXECUTOR_CONTEXT, windows_key="browser with a proxy and no direct road"),
         #: ``launch_server`` serves no persistent profile, so ours-remote cannot come back from a model and stays on a NEW profile; the pair is coherent (new with new): its retail reference is retail on a new profile started
@@ -871,6 +893,10 @@ def perimeter(cell: Cell, platform: str) -> Perimeter:
     if cell.ref_family is not None and cell.ref_family.net in keys_of_net:
         runs = False
         why.append(keys_of_net[cell.ref_family.net])
+    for ref in cell.context_references:      # the home line a context that gathers WebRTC is read against: a network Windows cannot make keeps the cell off Windows, with the words of that network
+        if ref.net in keys_of_net:
+            runs = False
+            why.append(keys_of_net[ref.net])
     skip: Tuple[str, ...] = ()
     udp = cell.udp_reference
     if runs and udp is not None and udp.net in keys_of_net:
@@ -1165,7 +1191,8 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     case["quic_road"] = quic_road(cell.udp_reference)
     case["road"] = _road_json(cell.road, ports)
     if cell.contexts:
-        case["contexts"] = [{"name": c.name, "road": _road_json(c.road, ports), "destinations": list(c.destinations)} for c in cell.contexts]
+        case["contexts"] = [{"name": c.name, "road": _road_json(c.road, ports), "destinations": list(c.destinations),
+                             **({"webrtc": {"permission": False, "stun": list(WORKLOADS["standard"]["webrtc"]["stun"]), "stun_port": ports.stun}} if c.webrtc else {})} for c in cell.contexts]
     if cell.prefs:
         case["prefs"] = dict(cell.prefs)
     if cell.declaration is not None:
@@ -1174,8 +1201,8 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     # TODO(75): every cell on Windows too. What kept it out: in run 48991925386 the leg windows.2 was cancelled at 15 minutes with the main thread in ``execute``, waiting for a run; which run it was is not
     # known, because nothing recorded it. The wait did not come back in run 49061443448 (windows.2 ended in 3 min 33 s). A run that hangs now names itself: ``CASE_DEADLINE_S`` (600 s) cuts it, its record
     # names it and the last phase it wrote, and its record, its phase file and the servers' records are kept in the report folder as they are born. Until then the Windows cells keep the STUN they had: only
-    # the cells that ask it (``exit_stun``), and only from the engine that takes it. No cell that runs on Windows asks it today (e1-permission is Linux only, e1e-permission-no-udp is off Windows with its
-    # reference).
+    # the cells that ask it (``exit_stun``), and only from the engine that takes it. The cell that runs on Windows and asks it is ``context-b``; e1-permission is Linux only, e1e-permission-no-udp is off
+    # Windows with its reference, and ``context-d`` and ``context-e`` are off Windows with their reference ``cli4``.
     if (system_name() if platform is None else platform) == "linux":
         case["udp_stun"] = cells.exit_stun_servers(ports.stun, ipv6=number >= ENGINE_WITH_STUN6)
     elif cell.exit_stun and number >= ENGINE_WITH_STUN6:
@@ -1355,6 +1382,12 @@ def webrtc_columns(webrtc: Any) -> Dict[str, str]:
     for item in relations.get("srflx_matches_host") or []:
         reflexive.append("rel:srflx/%s/%s/matches_host=%s" % (item.get("family"), item.get("protocol"), item.get("matches_host")))
     return {"webrtc.host": "|".join(sorted(host)), "webrtc.reflexive": "|".join(sorted(reflexive)) or "none", **relation_reading(relations)}
+
+
+def context_webrtc_columns(record: Dict[str, Any], context: str) -> Dict[str, str]:
+    """The WebRTC columns (``webrtc_columns``) of the page of ``context``: a context that asked for a gathering and has none in the record (``record["context_webrtc"]``) reads unmeasured, never nothing."""
+    found = (record.get("context_webrtc") or {}).get(context)
+    return webrtc_columns(found if isinstance(found, dict) else {})
 
 
 def host_ports_reading(webrtc: Any) -> str:
@@ -2590,13 +2623,30 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
         udp_ref = readings(udp_run.record, dests=dests, sync=cell.sync)
         udp_tcp = {k: v for k, v in udp_ref.items() if k.startswith("tcp.")}
         udp_ref = h3_where_reached(udp_ref, family_ref)
-        for ctx in cell.contexts:
+        for ctx in (c for c in cell.contexts if not c.tcp_of_its_road):      # read against the reference of the cell; the context that reads its own road is below
             prefix = "ctx:%s/" % ctx.name
             mine.update(readings(ours.record, ctx.name, ctx.destinations, prefix, kinds=("tcp",), webrtc=False))
             family_ref.update(readings(family_run.record, cells.DEFAULT_CONTEXT, ctx.destinations, prefix, kinds=("tcp",), webrtc=False))
             udp_tcp.update(readings(udp_run.record, cells.DEFAULT_CONTEXT, ctx.destinations, prefix, kinds=("tcp",), webrtc=False))
         if UDP not in skip and cell.ref_udp is not None and cell.ref_udp != cell.ref_family:
             family_ref = with_udp_protocol(family_ref, udp_tcp)
+        for ctx in (c for c in cell.contexts if c.webrtc or c.tcp_of_its_road):      # a context with a proxy of its own: its WebRTC and, with ``tcp_of_its_road``, its ``tcp.<dest>``, against retail at the home line of that road (never the reference of the launch)
+            prefix = "ctx:%s/" % ctx.name
+            family, udp_of_road = road_references(ctx.road)
+            ctx_family_run = references.get(family.id)
+            ctx_udp_run = ctx_family_run if UDP in skip else references.get((udp_of_road or family).id)
+            if ctx_family_run is None or ctx_udp_run is None:      # a retail run that was not made is already a problem of the reference
+                continue
+            if ctx.tcp_of_its_road:
+                road_tcp = readings(ctx_family_run.record, cells.DEFAULT_CONTEXT, ctx.destinations, prefix, kinds=("tcp",), webrtc=False)
+                if UDP not in skip and udp_of_road is not None:      # the protocol of the first visit is the one of the UDP of the road
+                    road_tcp = with_udp_protocol(road_tcp, readings(ctx_udp_run.record, cells.DEFAULT_CONTEXT, ctx.destinations, prefix, kinds=("tcp",), webrtc=False))
+                mine.update(readings(ours.record, ctx.name, ctx.destinations, prefix, kinds=("tcp",), webrtc=False))
+                family_ref.update(road_tcp)
+            if ctx.webrtc:
+                mine.update({prefix + column: value for column, value in context_webrtc_columns(ours.record, ctx.name).items()})
+                family_ref.update({prefix + column: value for column, value in webrtc_columns(ctx_family_run.record.get("webrtc")).items()})
+                udp_ref.update({prefix + column: value for column, value in webrtc_columns(ctx_udp_run.record.get("webrtc")).items()})
         if cell.sync:      # the first visit is a race between the families: what is judged is the family of the HTTP/3 visits (see ``without_the_race``)
             mine, raced["ours"] = without_the_race(mine)
             family_ref, raced["retail"] = without_the_race(family_ref)
