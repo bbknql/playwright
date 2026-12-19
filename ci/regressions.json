@@ -467,7 +467,7 @@
    "linux",
    "windows"
   ],
-  "defect": "the division of the dual-stack matrix in parts weighed each run of the Windows legs by its visits, but the four retail references behind a SOCKS5 proxy (retail-clipx_socks5-*_standard) take 95 s on Windows and 6 to 8 s on Linux, so the division put all four in part 4, which had 950 s of browser and went over the 15 minutes of the job in run 50532641522; the division of Windows now weighs each run by the seconds measured for it on Windows (tests/gates/dualstack_run_seconds_windows.json, read from that run, a run with no measure by the seconds of the longest run measured there) and no part takes more than the mean of the parts plus the longest run",
+  "defect": "the division of the dual-stack matrix in parts weighed each run of the Windows legs by its visits, but the four retail references behind a SOCKS5 proxy (retail-clipx_socks5-*_standard) took 95 s on Windows in run 50532641522 (6 to 8 s on Linux), so the division put all four in part 4, which had 950 s of browser and went over the 15 minutes of the job; the division of Windows now weighs each run by the seconds measured for it on Windows (tests/gates/dualstack_run_seconds_windows.json, read from that run, a run with no measure by the seconds of the longest run measured there) and no part takes more than the mean of the parts plus the longest run",
   "fix": "oss-invisible/playwright@0b534edf34070e7cca4e5c300d212549f37056d5",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-19"

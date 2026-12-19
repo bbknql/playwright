@@ -2,7 +2,7 @@
 
 A run of a browser that goes through a proxy whose exit has only IPv6 takes minutes while one with the same number of visits elsewhere takes seconds, so a division that counts visits gave one part more than twice the
 time of another. The seconds of every run of the Linux legs of one run of the matrix are in ``tests/gates/dualstack_run_seconds.json``, those of the Windows legs of one run in ``tests/gates/dualstack_run_seconds_windows.json``
-(the source and the way they were read are written in each). On Windows the same run is not the same time: the four retail references ``retail-clipx_socks5-*_standard`` take 95 s there (6 to 8 s on Linux).
+(the source and the way they were read are written in each). On Windows the same run is not the same time: in run 50532641522 the four retail references ``retail-clipx_socks5-*_standard`` took 95 s there (6 to 8 s on Linux).
 
 * no part takes more, by the seconds of its system, than the mean of the parts plus the longest single run (a division by whole runs cannot be sure of less), and the division by visits does take more;
 * the division keeps every cell once and the diagnoses in one part, the same set of cells as the division by visits;
@@ -143,8 +143,9 @@ def test_a_run_measured_differently_on_the_two_systems_takes_the_seconds_of_the_
     assert m.PartPlan(1, (cell,), (), platform="windows").seconds == SECONDS_WINDOWS[key]
     assert m.PartPlan(1, (cell,), (), platform="linux").seconds == SECONDS[key]
     assert m.PartPlan(1, (cell,), ()).seconds == SECONDS[key], "a part with no system is a Linux part"
-    reference = next(r for r in m.references_of(m.cells_catalogue()) if name("retail-" + r.id) in SECONDS and name("retail-" + r.id) in SECONDS_WINDOWS and SECONDS_WINDOWS[name("retail-" + r.id)] >= 90)
-    assert m.PartPlan(1, (), (reference,), platform="windows").seconds >= 90 > m.PartPlan(1, (), (reference,), platform="linux").seconds
+    reference = next(r for r in m.references_of(m.cells_catalogue()) if name("retail-" + r.id) in both)
+    assert m.PartPlan(1, (), (reference,), platform="windows").seconds == SECONDS_WINDOWS[name("retail-" + reference.id)]
+    assert m.PartPlan(1, (), (reference,), platform="linux").seconds == SECONDS[name("retail-" + reference.id)]
 
 
 def test_a_run_with_no_measure_takes_the_longest_run_measured_on_its_own_system():

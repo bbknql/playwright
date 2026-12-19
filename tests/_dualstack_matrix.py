@@ -1054,7 +1054,7 @@ SECONDS_FILES = {"linux": SECONDS_RELATIVE, "windows": SECONDS_RELATIVE_WINDOWS}
 @functools.lru_cache(maxsize=None)
 def run_seconds(platform: str = "linux") -> Dict[str, float]:
     """The seconds each browser run of the legs of ``platform`` took, as measured (``SECONDS_FILES``: the run they come from and the way they were read are written in each file), by run name. The same run takes another
-    time on each system: the retail references behind a SOCKS5 proxy take 6 to 8 s on Linux and 95 s on Windows."""
+    time on each system: in run 50532641522 the retail references behind a SOCKS5 proxy took 95 s on Windows, where on Linux they take 6 to 8 s."""
     return {name: float(seconds) for name, seconds in json.loads((ROOT / SECONDS_FILES[platform]).read_text(encoding="utf-8"))["seconds"].items()}
 
 

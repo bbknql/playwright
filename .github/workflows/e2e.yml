@@ -2259,7 +2259,7 @@ jobs:
   # THE SECONDS OF EACH BROWSER RUN OF THE WINDOWS DUAL-STACK MATRIX, the twin of e2e-dualstack-run-seconds for the legs of Windows (scripts/dualstack_run_seconds.py --platform windows): it downloads the zips of the
   # artifacts `dualstack-windows-*` of this run, reads in them the time of `<name>.stderr.txt` and of `<name>.out.json` of each browser run, and writes the file that
   # `tests/gates/dualstack_run_seconds_windows.json` is, so that file is made from one run and not by hand: download the artifact `dualstack-run-seconds-windows-<run id>-<attempt>` and copy it over. The same
-  # run does not take the same time on the two systems (a retail Firefox behind a SOCKS5 proxy takes 6 to 8 s on Linux and 95 s on Windows), and the division of the Windows legs in parts weighs each run by the
+  # run does not take the same time on the two systems (in run 50532641522 a retail Firefox behind a SOCKS5 proxy took 95 s on Windows, where on Linux it takes 6 to 8 s), and the division of the Windows legs in parts weighs each run by the
   # seconds of this file. It compares nothing of ours with retail and is no row of the verdict of the matrix: it runs whether the legs were green or red, and it is skipped only when the legs were. It is red (the
   # script exits non-zero) when the measure cannot be taken: the run has no artifact `dualstack-windows-*` that has not expired, a download fails, the zips hold no browser run with both of its files, or the matrix
   # cannot be imported to list the runs with no seconds; a red here says the seconds were not measured, never that ours differs from retail. It only reads zips, so it runs on Linux. The names of the runs the matrix
