@@ -787,7 +787,7 @@ def lab_errors_of(result: m.CellResult) -> List[str]:
 
 
 @pytest.mark.parametrize("net, held, road, family, order", [
-    ("cli4", None, None, 4, False), ("cli6", None, None, 6, True), ("cli46", None, None, 6, True), ("cli46", "AAAA", None, 4, False), ("cli46", "A", None, 6, False),
+    ("cli4", None, None, 4, False), ("cli6", None, None, 6, False), ("cli46", None, None, 6, True), ("cli46", "AAAA", None, 4, False), ("cli46", "A", None, 6, False),
     ("cli46u", None, None, 6, True), ("cli46", None, m.road("socks5", "v6first"), None, False), ("clipx", None, m.road("http", "v4"), None, False),
 ])
 def test_the_family_the_network_declares_comes_from_its_client_what_it_holds_back_and_its_order(net, held, road, family, order):
@@ -803,9 +803,37 @@ def test_a_cell_and_its_reference_declare_the_order_with_the_one_function():
     assert not m.cell_by_id("direct-cli4").aaaa_first and not m.cell_by_id("proxy-socks5-both-v6first").aaaa_first, "no IPv6 at the client, or a road: no order of the answers is declared"
     for cell in m.cells_catalogue():
         for ref in cell.references:
-            assert ref.aaaa_first == m.aaaa_first(ref.net, ref.held, ref.road), ref.id
-        assert cell.aaaa_first == m.aaaa_first(cell.net, cell.held, cell.road), cell.id
+            assert ref.aaaa_first == m.aaaa_first(ref.net, ref.held, ref.road, ipv6_off=m.ipv6_off_in_the_browser(ref.prefs), sync=ref.id in m.sync_reference_ids()), ref.id
+        assert cell.aaaa_first == m.aaaa_first(cell.net, cell.held, cell.road, contexts=cell.contexts, ipv6_off=m.ipv6_off_in_the_browser(cell.prefs, cell.declaration), sync=cell.sync), cell.id
     assert m.cell_by_id("e4-v6off").ref_family.net == "cli4" and m.declared_family(m.cell_by_id("e4-v6off").ref_family) == 4, "a cell that declares IPv6 off is read against the family of the network it is compared with"
+
+
+def test_the_order_is_declared_only_where_the_a_has_an_aaaa_to_follow_and_the_race_is_not_the_question():
+    """The A of a name goes out after its AAAA, so the order is declared only for a browser that asks both and whose resolver is the lab's DNS: a cell that declares IPv6 off, the diagnosis with the pref, a client with IPv6 only, a cell that is the race
+    of the families (``Cell.sync``) with its reference, and a cell with a road in a context (the resolver of the fake proxies asks the A and then the AAAA one after the other)."""
+    for cell_id in ("e4-v6off", "e4-sym", "context-a", "direct-cli6"):
+        assert not m.cell_by_id(cell_id).aaaa_first, cell_id
+    assert not m.cell_by_id("e4-sym").ref_family.aaaa_first, "the reference of a cell that is the race is no order either"
+    (diagnosis,) = m.DIAGNOSTICS
+    assert not diagnosis.aaaa_first and diagnosis.net == "cli46" and m.declared_family(diagnosis) == 4, "IPv6 off in the browser: IPv4, from the pref"
+    assert m.declared_family(m.Reference("cli6", "standard", prefs=(("network.dns.disableIPv6", True),))) == 6, "a client with IPv6 only keeps it"
+    assert m.cell_by_id("direct-cli46").aaaa_first and m.cell_by_id("direct-cli46").ref_family.aaaa_first, "the plain dual-stack cell keeps the order"
+    assert m.cell_by_id("e4-sym").sync and m.sync_reference_ids() == {"cli46/hint/network.http.happy_eyeballs_enabled=True"}
+
+
+def test_a_reference_of_a_cell_that_is_the_race_of_the_families_is_used_by_no_cell_that_is_not():
+    """A reference is shared between the cells that name it by id, and what it declares (``Reference.aaaa_first``) is a function of the reference alone: a cell that is not the race and runs against the reference of one that is would be read against an order its
+    reference was not given."""
+    cells = m.cells_catalogue()
+    race = m.sync_reference_ids()
+    shared = sorted("%s uses %s" % (cell.id, ref.id) for cell in cells if not cell.sync for ref in cell.references if ref.id in race)
+    assert shared == [], shared
+
+
+def test_the_zone_is_read_by_a_family_for_each_cell_that_has_the_check_and_the_family_is_the_one_of_its_condition():
+    declared = {cell.id: m.declared_family(cell.ref_family) for cell in m.cells_catalogue() if "zone" in cell.checks and cell.ref_family is not None}
+    assert all(family is not None for family in declared.values()), declared
+    assert declared == {"direct-cli4": 4, "direct-cli46": 6, "direct-cli46u": 6, "remote-cli46": 6}, declared
 
 
 def test_ours_is_read_against_the_family_the_network_declares_and_retail_that_lost_the_race_is_a_lab_error():

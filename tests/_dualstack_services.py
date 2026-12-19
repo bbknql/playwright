@@ -1074,8 +1074,9 @@ class LabDoh(FakeDoh):
         self.lab_latency = latency
         self._h1_thread = threading.local()
         self._order_lock = threading.Lock()
-        self._asked_a: Dict[str, int] = {}
-        self._answered_aaaa: Dict[str, int] = {}
+        #: The counts of the order of a network that sends the AAAA first, by (generation of the profile, name): the service lives for many runs, and the AAAA answers of a run that was left behind never count for the next one.
+        self._asked_a: Dict[Tuple[Any, str], int] = {}
+        self._answered_aaaa: Dict[Tuple[Any, str], int] = {}
 
     def _serve_h1(self, tls: ssl.SSLSocket, via: str) -> None:
         """A connection of h1 answers one request at a time: an answer that waits for its event waits in ``_answer``, in the thread of the connection, where a sleep of the loop of ``FakeDoh`` would have been."""
@@ -1094,10 +1095,11 @@ class LabDoh(FakeDoh):
             mark = accepts.count(None, family)
             return lambda: accepts.count(None, family) > mark
         if release == AFTER_AAAA:
+            key = (self.lab_latency.generation(), query.name)
             with self._order_lock:
-                ticket = self._asked_a.get(query.name, 0)
-                self._asked_a[query.name] = ticket + 1
-            return lambda: self._answered_aaaa.get(query.name, 0) > ticket
+                ticket = self._asked_a.get(key, 0)
+                self._asked_a[key] = ticket + 1
+            return lambda: self._answered_aaaa.get(key, 0) > ticket
         return None
 
     def _wait_released(self, released: Callable[[], bool], guard: float) -> None:
@@ -1128,8 +1130,9 @@ class LabDoh(FakeDoh):
             else:
                 delay = _ReleasedOn(reply.delay + guard, released)
         if query.type_name == "AAAA" and self.lab_latency is not None and self.lab_latency.aaaa_first(query.name):
+            key = (self.lab_latency.generation(), query.name)
             with self._order_lock:
-                self._answered_aaaa[query.name] = self._answered_aaaa.get(query.name, 0) + 1      # the AAAA reply goes out as soon as this returns, in the loop that asked: the A that follows it is released after it
+                self._answered_aaaa[key] = self._answered_aaaa.get(key, 0) + 1      # the AAAA reply goes out as soon as this returns, in the loop that asked: the A that follows it is released after it
         return reply._replace(body=dns.answer(query, self.lab_zone), delay=delay)
 
     def close(self) -> None:

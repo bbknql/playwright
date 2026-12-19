@@ -131,6 +131,12 @@ class Profile:
             self._key, self._value = key, value if isinstance(value, dict) else {}
         return self._value
 
+    def generation(self) -> Optional[Tuple[int, int]]:
+        """The key of the file of the profile as the last read saw it, ``(st_mtime_ns, st_size)``, None when there is no file: it changes with every write of the profile, which the harness makes before each run, so it names the network of
+        ONE run. A count that an order keeps (``_dualstack_dns.ZoneServer``, ``_dualstack_services.LabDoh``) is kept under it: the questions of a run that was left behind never count for the next."""
+        self._read()
+        return self._key
+
     def _listed(self, name: str) -> bool:
         return name.lower().rstrip(".") in self._read().get("names", ())
 

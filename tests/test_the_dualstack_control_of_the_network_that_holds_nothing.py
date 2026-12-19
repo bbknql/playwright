@@ -102,11 +102,33 @@ def test_the_default_network_of_a_cell_and_of_a_reference_holds_nothing_and_only
     assert matrix.Reference("cli46", "dual-only").id == "cli46/dual-only"
 
 
+def ordered_log(started: float) -> List[Dict[str, Any]]:
+    """The lab's records on a network that says the AAAA is first: the A answer says it was sent after the AAAA answer."""
+    return [dict(row, order="after-aaaa", order_guard_expired=False) if row["type"] == "A" else row for row in unheld_log(started)]
+
+
 def test_a_direct_cell_given_the_network_that_holds_nothing_is_green_through_the_column_for_both_browsers(tmp_path):
     cell = next(c for c in matrix.cells_catalogue() if c.id == "direct-cli46")
+    ours = matrix.RunData({}, dns_log=ordered_log(STARTED), mozlog=served_in(tmp_path, "o", {"AAAA": BEFORE}))
+    retail = matrix.RunData({}, dns_log=ordered_log(STARTED), mozlog=served_in(tmp_path, "r", {"A": BEFORE, "AAAA": BEFORE + 0.005}))
+    problems, mine, theirs = matrix.he_control(cell, ours, retail)
+    assert problems == [] and mine["he.control"] == "ok" and theirs["he.control"] == "ok", problems
+
+
+def test_the_control_of_a_cell_asks_the_lab_for_the_order_its_network_declares_for_each_browser(tmp_path):
+    """direct-cli46 declares the AAAA first for ours and for retail: a lab that did not say it sent the A after the AAAA is red on each side. e4-v6off has IPv6 off in ours and its retail is the IPv4 home: no order is declared, and the A alone is judged by the column."""
+    direct = next(c for c in matrix.cells_catalogue() if c.id == "direct-cli46")
     ours = matrix.RunData({}, dns_log=unheld_log(STARTED), mozlog=served_in(tmp_path, "o", {"AAAA": BEFORE}))
     retail = matrix.RunData({}, dns_log=unheld_log(STARTED), mozlog=served_in(tmp_path, "r", {"A": BEFORE, "AAAA": BEFORE + 0.005}))
-    problems, mine, theirs = matrix.he_control(cell, ours, retail)
+    problems, mine, theirs = matrix.he_control(direct, ours, retail)
+    assert mine["he.control"] == "red (1)" and theirs["he.control"] == "red (1)", (mine, theirs)
+    assert len(problems) == 2 and all("was to send the AAAA answer first" in p for p in problems), problems
+    assert problems[0].startswith("he.control ours ") and problems[1].startswith("he.control retail "), problems
+    only_a = [row for row in unheld_log(STARTED) if row["type"] == "A"]
+    off = next(c for c in matrix.cells_catalogue() if c.id == "e4-v6off")
+    ours = matrix.RunData({}, dns_log=only_a, mozlog=served_in(tmp_path, "o4", {"A": BEFORE}))
+    retail = matrix.RunData({}, dns_log=only_a, mozlog=served_in(tmp_path, "r4", {"A": BEFORE}))
+    problems, mine, theirs = matrix.he_control(off, ours, retail)
     assert problems == [] and mine["he.control"] == "ok" and theirs["he.control"] == "ok", problems
 
 

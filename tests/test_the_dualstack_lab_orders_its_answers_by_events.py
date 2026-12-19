@@ -274,6 +274,31 @@ def test_the_guard_that_let_an_a_go_does_not_leave_the_next_lookup_a_number_behi
     assert [r.get("order_guard_expired") for r in rows if r["type"] == "A"] == [True, False]
 
 
+def test_the_aaaa_answers_of_a_run_that_was_left_behind_do_not_release_the_a_of_the_next_run(tmp_path):
+    """The lab's DNS lives for many runs and the harness writes the profile before each of them: two AAAA answers of a run (a browser that asked more AAAA than A) are not the AAAA the A of the next run waits for."""
+    with Running(tmp_path) as lab:
+        raw_profile(lab.profile, None, [BOTH], 30.0, True)
+        for ident in (1, 2):
+            assert lab.ask_together(BOTH, ("AAAA",)) == ["AAAA"]
+        lab.log()
+        raw_profile(lab.profile, None, [BOTH], 30.25, True)      # the profile of the next run
+        hold = lab.server._hold_of(dns.parse(query(BOTH, "A", 9)), "127.0.0.1", None)
+        assert hold is not None and hold.kind == latency.AFTER_AAAA and not hold.ready(), "the A of the next run goes out before its own AAAA: the two AAAA of the run before were counted for it"
+
+
+def test_the_a_asked_first_in_a_run_after_one_with_more_aaaa_than_a_is_answered_after_its_aaaa(tmp_path):
+    with Running(tmp_path) as lab:
+        raw_profile(lab.profile, None, [BOTH], 30.0, True)
+        for ident in (1, 2):
+            assert lab.ask_together(BOTH, ("AAAA",)) == ["AAAA"]
+        lab.log()
+        raw_profile(lab.profile, None, [BOTH], 30.25, True)
+        assert lab.ask_together(BOTH, ("A", "AAAA")) == ["AAAA", "A"], "the A of the next run went out before its AAAA"
+        rows = lab.log()
+    a = [r for r in rows if r["type"] == "A"][-1]
+    assert a.get("order") == "after-aaaa" and a.get("order_guard_expired") is False, a
+
+
 def test_a_held_answer_is_ready_when_a_connection_of_its_client_over_the_other_family_was_accepted_after_its_question(tmp_path):
     profile = tmp_path / "latency.json"
     raw_profile(profile, "AAAA", [BOTH], 30.0, False)
@@ -358,5 +383,23 @@ def test_the_doh_of_the_lab_holds_its_answer_until_the_same_accept(tmp_path):
         assert doh.wait_until(lambda: due <= 100.0, DEADLINE), "the IPv4 connection the site accepted does not release it (the accept is read in the worker of the site, after the connect returned)"
         plain = lab.services.doh._answer("4", "POST", doh.DOH_PATH, "application/dns-message", doh.encode_query(BOTH, doh.QTYPE_A, 2))
         assert plain.delay == 0.0, "the other type is sent at once"
+    finally:
+        lab.close()
+
+
+def test_the_doh_of_the_lab_counts_the_aaaa_answers_of_the_run_that_asks_and_not_those_of_a_run_left_behind(tmp_path):
+    import _doh_servers as doh
+
+    lab = _Lab(tmp_path)
+    try:
+        raw_profile(lab.profile, None, [BOTH], 30.0, True)
+        for ident in (1, 2):
+            lab.services.doh._answer("4", "POST", doh.DOH_PATH, "application/dns-message", doh.encode_query(BOTH, doh.QTYPE_AAAA, ident))
+        raw_profile(lab.profile, None, [BOTH], 30.25, True)      # the profile of the next run
+        asked = lab.services.doh._answer("4", "POST", doh.DOH_PATH, "application/dns-message", doh.encode_query(BOTH, doh.QTYPE_A, 3))
+        due = 100.0 + asked.delay
+        assert not (due <= 100.0), "the A of the next run goes out before its own AAAA: the two AAAA of the run before were counted for it"
+        lab.services.doh._answer("4", "POST", doh.DOH_PATH, "application/dns-message", doh.encode_query(BOTH, doh.QTYPE_AAAA, 4))
+        assert due <= 100.0, "the AAAA of its own run releases it"
     finally:
         lab.close()

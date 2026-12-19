@@ -34,7 +34,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -197,10 +197,11 @@ class ZoneServer:
         self._lock = threading.Lock()
         self._closing = threading.Event()
         self._local = threading.local()
-        #: The A answers of the names that send the AAAA first, by (client, name): how many A questions were asked (each takes the number of the AAAA answer it waits for) and how many AAAA answers were sent.
+        #: The A answers of the names that send the AAAA first, by (generation of the profile, client, name): how many A questions were asked (each takes the number of the AAAA answer it waits for) and how many AAAA answers were sent.
+        #: The server lives for many runs and the profile is written before each of them (``_dualstack_latency.Profile.generation``), so the counts of a run that was left behind never count for the next one.
         self._order_lock = threading.Lock()
-        self._asked_a: Dict[Tuple[str, str], int] = {}
-        self._aaaa_sent: Dict[Tuple[str, str], int] = {}
+        self._asked_a: Dict[Tuple[Any, str, str], int] = {}
+        self._aaaa_sent: Dict[Tuple[Any, str, str], int] = {}
         #: The records of the answers sent, in order, and the thread that passes them to ``log``; no thread and no queue work when ``log`` is None.
         self._records: "queue.Queue[Union[Dict[str, object], threading.Event, object]]" = queue.Queue()
         self._writer: Optional[threading.Thread] = None
@@ -419,12 +420,13 @@ class ZoneServer:
 
     def _hold_of(self, query: "Query", source: str, exchange: Optional[_Exchange]) -> Optional[_Hold]:
         """What the network of the lab makes this question's answer wait for (None: it is sent at once). The held type waits for the next connection the site accepts from the same client over the other family: the count of those
-        is read NOW, when the question arrives, and the answer goes when it has grown. The A of a name that sends the AAAA first takes the number of the AAAA answer it follows (the k-th A of a client and name follows the k-th AAAA),
+        is read NOW, when the question arrives, and the answer goes when it has grown. The A of a name that sends the AAAA first takes the number of the AAAA answer it follows (the k-th A of a client and name follows the k-th AAAA, counted in the network of ONE run: the generation of the profile is part of the key),
         and the AAAA of such a name counts itself when it has been sent. The client is the one of the plan whose address the question came from (``lab.client_of_source``), as the site's accept reads it."""
         assert self.latency is not None
         client = lab.client_of_source(source)
+        generation = self.latency.generation()
         if query.type_name == "AAAA" and self.latency.aaaa_first(query.name) and exchange is not None:
-            key = (client, query.name)
+            key = (generation, client, query.name)
             exchange.after_send = lambda: self._note_aaaa_sent(key)
         kind = self.latency.release_of(query.name, query.type_name)
         if kind is None:
@@ -434,13 +436,13 @@ class ZoneServer:
             family, accepts = RELEASING_FAMILY[query.type_name], self.latency.accepts
             mark = accepts.count(client, family)
             return _Hold(kind, guard, lambda: accepts.count(client, family) > mark)
-        key = (client, query.name)
+        key = (generation, client, query.name)
         with self._order_lock:
             ticket = self._asked_a.get(key, 0)
             self._asked_a[key] = ticket + 1
         return _Hold(kind, guard, lambda: self._aaaa_sent.get(key, 0) > ticket, lambda: self._note_aaaa_sent(key, at_least=ticket + 1))
 
-    def _note_aaaa_sent(self, key: Tuple[str, str], at_least: int = 0) -> None:
+    def _note_aaaa_sent(self, key: Tuple[Any, str, str], at_least: int = 0) -> None:
         """An AAAA answer of ``key`` was sent: one more A of it may go. ``at_least`` is how far an A that the guard let go without its AAAA moves the count, so that the A questions that follow are not left a number behind."""
         with self._order_lock:
             self._aaaa_sent[key] = max(self._aaaa_sent.get(key, 0) + (0 if at_least else 1), at_least)

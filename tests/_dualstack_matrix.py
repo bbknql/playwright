@@ -192,7 +192,7 @@ class Reference:
     prefs: Tuple[Tuple[str, Any], ...] = ()
     executor: str = EXECUTOR_CELLS
     #: The type of answer the network of the run holds back for the names that have both families (``_dualstack_latency``): None is the network of the lab (nothing is held), ``AAAA`` its twin. A network that holds nothing, for a run
-    #: with IPv6 and no road, declares the order too: the AAAA answer arrives first (``AAAA_FIRST``, ``aaaa_first``), so the family of the first connection to such a name is declared by the network (``declared_family``), never read from the race of retail.
+    #: whose client has both families, whose browser has IPv6 and that has no road and is not a race on purpose (``aaaa_first``), declares the order too: the AAAA answer arrives first (``AAAA_FIRST``, ``aaaa_first``), so the family of the first connection to such a name is declared by the network (``declared_family``), never read from the race of retail.
     held: Optional[str] = None
     #: Retail started on a NEW profile with the command-line flag ``-first-startup`` (``FirstStartup.sys.mjs``: the first window waits for the first Nimbus update). It is part of the id: it is a run of its own, never shared with
     #: the reference of the same network and workload that comes back from a model, and it never comes back (``test_dualstack_matrix_e2e.returns_reference``).
@@ -214,7 +214,7 @@ class Reference:
     @property
     def aaaa_first(self) -> bool:
         """The order the network of the run is declared to answer in (``AAAA_FIRST``): the same function as the one of ``Cell.aaaa_first``, written to the lab with ``held`` (``test_dualstack_matrix_e2e.World.set_network``)."""
-        return aaaa_first(self.net, self.held, self.road)
+        return aaaa_first(self.net, self.held, self.road, ipv6_off=ipv6_off_in_the_browser(self.prefs), sync=self.id in sync_reference_ids())
 
 
 def home_twin(r: Road) -> Road:
@@ -300,7 +300,7 @@ class Cell:
     #: (``ENGINE_WITH_STUN6``). A port of the list that the lab's STUN does not answer at (``_dualstack_services.STUN_FIXED_PORTS``) is refused. The cell measures the product, not a list of the catalogue. Set by the module of the class, never decided from
     #: the id of the cell; refused together with ``exit_stun_ports``. False: the launch of ours is given what ``exit_stun_ports``, ``exit_stun`` and the platform say.
     exit_stun_core: bool = False
-    #: The type of answer the network of the cell holds back (``Reference.held``): its references are given the same network. None: nothing is held, and a cell with IPv6 and no road is then given the order ``AAAA_FIRST`` (``Cell.aaaa_first``);
+    #: The type of answer the network of the cell holds back (``Reference.held``): its references are given the same network. None: nothing is held, and a cell that ``aaaa_first`` says so of (both families at its client, IPv6 on in its browser, no road, no road in a context, not ``sync``) is then given the order ``AAAA_FIRST`` (``Cell.aaaa_first``);
     #: the family ours must read for a name of ``HE_DESTINATIONS`` is the one the condition of its reference declares (``declared_family``), whoever wins the race.
     held: Optional[str] = None
     #: A preconnect cell towards ``https://pre.test`` only: retail run directly in the same network towards ``http://pre.test`` (its twin cell's reference). Where the real request of the retail run of the
@@ -321,7 +321,7 @@ class Cell:
     @property
     def aaaa_first(self) -> bool:
         """The order the network of the cell is declared to answer in (``AAAA_FIRST``): the same function as the one of ``Reference.aaaa_first``, written to the lab with ``held`` (``test_dualstack_matrix_e2e.World.set_network``)."""
-        return aaaa_first(self.net, self.held, self.road)
+        return aaaa_first(self.net, self.held, self.road, contexts=self.contexts, ipv6_off=ipv6_off_in_the_browser(self.prefs, self.declaration), sync=self.sync)
 
     def __post_init__(self) -> None:
         if self.unreachable and self.ref_outcome is None:
@@ -665,8 +665,8 @@ def _extra_cells() -> List[Cell]:
         #: ``launch_server`` serves no persistent profile, so ours-remote cannot come back from a model and stays on a NEW profile; the pair is coherent (new with new): its retail reference is retail on a new profile started
         #: with ``-first-startup``, which holds the first window until the first Nimbus update ends (``FirstStartup.sys.mjs``, ``BrowserContentHandler.sys.mjs`` 706-712), and is no run of ``direct-cli46``'s reference.
         Cell("remote-cli46", "remote", "cli46", side="ours-remote", ref_family=Reference("cli46", "standard", first_startup=True), expect_v6=True, checks=("declaration", "zone", "model")),
-        #: The twin network (``_dualstack_latency``): the lab holds the AAAA of the names that have both families ``heorder.held_seconds()`` and answers the A at once, so both browsers read the A first and connect over IPv4 where Happy Eyeballs
-        #: waits for the preferred family no longer than its own delay. The same dual-stack home, the same name: the first visit of ``dual`` is read against retail in the network of the A first, as it is read
+        #: The twin network (``_dualstack_latency``): the lab holds the AAAA of the names that have both families until the site has accepted the IPv4 connection of the same client (never a time) and answers the A at once, so both browsers read the A first and connect over IPv4
+        #: where Happy Eyeballs waits for the preferred family no longer than its own delay. The same dual-stack home, the same name: the first visit of ``dual`` is read against retail in the network of the A first, as it is read
         #: in the network that holds nothing (the AAAA within the wait of Happy Eyeballs after the A or before it) by every other cell.
         Cell("held-aaaa-cli46", "held", "cli46", workload="dual-only", held=heorder.HELD_AAAA, ref_family=Reference("cli46", "dual-only", held=heorder.HELD_AAAA), expect_v6=True,
              checks=("declaration",)),
@@ -1066,7 +1066,7 @@ SECONDS_FILES = {"linux": SECONDS_RELATIVE, "windows": SECONDS_RELATIVE_WINDOWS}
 @functools.lru_cache(maxsize=None)
 def run_seconds(platform: str = "linux") -> Dict[str, float]:
     """The seconds each browser run of the legs of ``platform`` took, as measured (``SECONDS_FILES``: the run they come from and the way they were read are written in each file), by run name. The same run takes another
-    time on each system: in run 50532641522 seven retail references behind a SOCKS5 proxy took 94 to 98 s on Windows (the six of them that run on Linux too took 6 to 8 s there), and one of ours, ``ours-udp-every-port-socks5-names-only``, took 98 s."""
+    time on each system: in run 50541882455 the longest runs on Windows were two of ours, ``ours-http-525-late`` (98 s) and ``ours-udp-every-port-socks5-names-only`` (96 s), while the seven retail references behind a SOCKS5 proxy took 4 to 6 s; in run 50532641522 those seven took 94 to 98 s (the six of them that run on Linux too took 6 to 8 s on Linux)."""
     return {name: float(seconds) for name, seconds in json.loads((ROOT / SECONDS_FILES[platform]).read_text(encoding="utf-8"))["seconds"].items()}
 
 
@@ -1136,7 +1136,7 @@ def plan_parts(all_cells: Sequence[Cell], total: int, platform: str = "linux", w
 
     A part runs its cells (ours) and, once each, the retail references they ask (``needed_references``: on Windows a cell that does not run there and a reference it does not read there do not count), so
     cells that ask the same references belong together. The cost of a part is its weight (``weigh``; by default ``weigh_seconds`` on both systems: the seconds measured for each run on ``platform`` (a run with no measure takes those of the longest run measured there), never
-    a count of visits, which does not tell a run of 94 to 98 s on Windows from one of 6 s). The algorithm:
+    a count of visits, which does not tell a run of 96 to 98 s on Windows (``ours-http-525-late``, ``ours-udp-every-port-socks5-names-only``, run 50541882455) from one of 4 to 6 s (a retail reference behind SOCKS5 in the same run)). The algorithm:
 
     1. the cells that run on ``platform`` are grouped by the set of references they need; the diagnoses are one more group, with no cell;
     2. the groups are taken the most costly first (ties: the place in the catalogue); the mean cost is that of everything done once, divided by ``total``;
@@ -2574,21 +2574,44 @@ def zone_reader(mmdb: Path) -> Callable[[str], Optional[str]]:
 HE_DESTINATIONS = ("dual", cells.HINT_DESTINATION)
 
 
-#: The order a network that holds nothing is declared to answer in, for a run that has IPv6 and no road: "the AAAA answer arrives first". The lab's DNS sends the A answer of a name of ``HE_DESTINATIONS`` only after it has sent the AAAA
-#: answer of the same name to the same client (``_dualstack_latency.write_network(..., aaaa_first=True)``), so the family of the first connection to the name is the lab's, never the winner of a race between two answers that the
-#: machine orders (the DNS client of Windows sends the A and the AAAA of one lookup apart by a time of its own, ``_dualstack_latency``).
+#: The order a network that holds nothing is declared to answer in, for a run whose client has both families and whose browser has IPv6: "the AAAA answer arrives first". The lab's DNS sends the A answer of a name of ``HE_DESTINATIONS``
+#: only after it has sent the AAAA answer of the same name to the same client (``_dualstack_latency.write_network(..., aaaa_first=True)``), so the family of the first connection to the name is the lab's, never the winner of a race
+#: between two answers that the machine orders (the DNS client of Windows sends the A and the AAAA of one lookup apart by a time of its own, ``_dualstack_latency``).
 AAAA_FIRST = "the AAAA answer arrives first"
+#: The pref that turns IPv6 off in the browser: it asks no AAAA, so the A of a name has no AAAA to follow.
+IPV6_OFF_PREF = "network.dns.disableIPv6"
 
 
-def aaaa_first(net: str, held: Optional[str], road: Optional[Road]) -> bool:
-    """Whether the network of a run is declared with the condition ``AAAA_FIRST``: nothing is held (``held`` None), the browser resolves the names itself (no ``road``) and its client has IPv6. The one function ``Cell.aaaa_first`` and
-    ``Reference.aaaa_first`` call, and the one ``declared_family`` takes the order from."""
-    return held is None and road is None and 6 in lab.client(net).families
+def ipv6_off_in_the_browser(prefs: Sequence[Tuple[str, Any]], declaration: Optional[str] = None) -> bool:
+    """Whether the browser of a run has IPv6 turned off: the pref ``IPV6_OFF_PREF`` is true, or the declaration of the machine (``declaration_text``, ``v4=<address>;v6=<0|1>``) says ``v6=0``. A browser with IPv6 off asks the A of a
+    name and never its AAAA."""
+    if any(name == IPV6_OFF_PREF and value is True for name, value in prefs):
+        return True
+    return declaration is not None and "v6=0" in declaration.split(";")
+
+
+def sync_reference_ids() -> frozenset:
+    """The ids of the references of the cells that are ``Cell.sync`` (the question of HTTP/3 by the families, a race between the families that no order may remove), derived from the catalogue. A reference is shared between the cells that
+    name it by id, so what a reference declares depends on it alone: ``test_dualstack_matrix_verdict`` is red for a reference of such a cell that a cell that is not sync uses too."""
+    return _sync_reference_ids(CELL_MODULES)
+
+
+@functools.lru_cache(maxsize=None)
+def _sync_reference_ids(modules: Tuple[str, ...]) -> frozenset:
+    return frozenset(ref.id for cell in cells_catalogue() if cell.sync for ref in cell.references)
+
+
+def aaaa_first(net: str, held: Optional[str], road: Optional[Road], *, contexts: Sequence[Context] = (), ipv6_off: bool = False, sync: bool = False) -> bool:
+    """Whether the network of a run is declared with the condition ``AAAA_FIRST``: nothing is held (``held`` None), the browser resolves the names itself (no ``road``, and none in its ``contexts``: the resolver of the fake proxies asks the A and
+    then the AAAA one after the other, so the A would wait for its guard), its client has both families (the A of a client with one family has no AAAA to follow), its browser has IPv6 (``ipv6_off`` False: it asks no AAAA) and the
+    run is not a race on purpose (``sync``). The one function ``Cell.aaaa_first`` and ``Reference.aaaa_first`` call, and the one ``declared_family`` takes the order from."""
+    families = lab.client(net).families
+    return held is None and road is None and not any(c.road is not None for c in contexts) and 4 in families and 6 in families and not ipv6_off and not sync
 
 
 def declared_family(reference: Reference) -> Optional[int]:
     """The family the first connection to a name of ``HE_DESTINATIONS`` is declared to have in the network of ``reference``, from its condition and from nothing the run did: the only family of the client (``lab.client(net).families``);
-    with both, IPv4 where the network holds the AAAA back (``held`` ``AAAA``) and IPv6 where it holds the A back or declares the AAAA first (``AAAA_FIRST``). None for a run through a proxy (the family is the proxy's, not a network's)
+    with both, IPv4 where the browser has IPv6 off (it asks no AAAA), IPv4 where the network holds the AAAA back (``held`` ``AAAA``) and IPv6 where it holds the A back or declares the AAAA first (``AAAA_FIRST``). None for a run through a proxy (the family is the proxy's, not a network's)
     or for an order that is not declared. A reference that does not read it is a lab error (``family_by_the_condition``); ours is read against it, whatever retail won."""
     if reference.road is not None:
         return None
@@ -2597,6 +2620,8 @@ def declared_family(reference: Reference) -> Optional[int]:
         return 4 if 4 in families else None
     if 4 not in families:
         return 6
+    if ipv6_off_in_the_browser(reference.prefs):
+        return 4
     if reference.held == heorder.HELD_AAAA:
         return 4
     return 6 if reference.held == heorder.HELD_A or reference.aaaa_first else None
@@ -2668,15 +2693,16 @@ def he_control(cell: Cell, ours: RunData, family_run: Optional[RunData]) -> Tupl
         return problems, readings[0], readings[1]
     hosts = he_hosts(cell.workload)
     reference = cell.ref_family
-    sides = (("ours", ours, cell.road, cell.held, cell.prefs),
-             ("retail", family_run, reference.road if reference is not None else None, reference.held if reference is not None else None, reference.prefs if reference is not None else ()))
+    sides = (("ours", ours, cell.road, cell.held, cell.prefs, cell.aaaa_first),
+             ("retail", family_run, reference.road if reference is not None else None, reference.held if reference is not None else None, reference.prefs if reference is not None else (),
+              reference.aaaa_first if reference is not None else False))
     found_by_side: Dict[str, List[str]] = {}
     sourced: Dict[str, Dict[str, Optional[str]]] = {}
-    for side, run, road, held, prefs in sides:
+    for side, run, road, held, prefs, order in sides:
         if run is None or run.mozlog is None or road is not None or not hosts:
             continue
         attempts = heorder.read_files(run.mozlog) if run.mozlog else []
-        found_by_side[side] = heorder.control(side, held, hosts, run.dns_log, run.mozlog, attempts, happy_eyeballs=heorder.happy_eyeballs_on(prefs), dns_path=run.dns_path)
+        found_by_side[side] = heorder.control(side, held, hosts, run.dns_log, run.mozlog, attempts, happy_eyeballs=heorder.happy_eyeballs_on(prefs), dns_path=run.dns_path, aaaa_first=order)
         sourced[side] = heorder.sources(hosts, run.dns_log, run.mozlog, attempts, held)
     if len(sourced) == 2:      # each browser was given the network the lab says; was it given the same facts: the source of the first address is the one of retail
         found_by_side["ours"] += ["ours %s" % p for p in heorder.same_source_as_retail(hosts, sourced["ours"], sourced["retail"])]
