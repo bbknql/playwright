@@ -99,15 +99,19 @@ def test_a_name_is_an_echo_whatever_its_case_and_a_trailing_dot():
 
 
 def test_the_double_puts_the_count_back_with_reset_state_so_two_runs_see_the_same_rule():
+    # A run of 9 echoes, not a multiple of fails.REQUESTS_PER_RUN (6): after 12 echoes the rule (the 5th, then every 6th) is back at the same place, so a second run of 12
+    # would fail at the same places with or without the reset and the first assertion below could never be red (run 50518071631).
+    run = 9
+    assert run % fails.REQUESTS_PER_RUN != 0
     with serving() as (proxy, _records):
-        first = decisions(proxy, echo_sequence(12))
-        assert [d == FAILED for d in first] == [n in (5, 11) for n in range(1, 13)]
-        assert decisions(proxy, echo_sequence(12)) != first, "without the reset the proxy goes on counting where the first run stopped"
+        first = decisions(proxy, echo_sequence(run))
+        assert [d == FAILED for d in first] == [n in (5, 11) for n in range(1, run + 1)]
+        assert decisions(proxy, echo_sequence(run)) != first, "without the reset the proxy goes on counting where the first run stopped"
         proxy.reset_state()
-        assert decisions(proxy, echo_sequence(12)) == first
+        assert decisions(proxy, echo_sequence(run)) == first
         proxy.reset_state()
         proxy.reset_state()
-        assert decisions(proxy, echo_sequence(12)) == first, "a reset on a proxy that holds a count again changes nothing"
+        assert decisions(proxy, echo_sequence(run)) == first, "a reset on a proxy that holds a count again changes nothing"
 
 
 def test_the_order_the_proxy_counts_is_not_the_count_of_the_rule():
