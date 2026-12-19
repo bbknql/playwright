@@ -4,6 +4,8 @@
 * The wire: the ASSOCIATE is accepted (reply 0, a relay address); a datagram to the lab's STUN on each of three ports (the ports of the lab's STUN are the system's here, a test never binds 3478 or 443) is relayed, answered and
   delivered; a datagram to an IPv6 literal is dropped by the class and recorded; the address the STUN reports is the address the TCP side reports for the same client (the plain listener at the echoes), both read through the double.
 * The registry: the entry has the module, is not pending and has no ``sometimes``. The cell goes through the SOCKS5 road with the exit policy ``v4`` and ``udp`` ``both`` and is judged against retail through the same double.
+* The cell reads every port of the class: ours is launched with the lab's STUN over IPv4 at 3478, 19302 and 443 (``Cell.exit_stun_ports``), on both systems and any engine, and ``rule_fired`` says which of the three ports a log of the double carried nothing toward;
+  the leg of retail sends none (``LEGS_WITHOUT_THE_REQUEST``), which the workload and the code of the executor say.
 
 No test waits for a time, reads a clock or asserts a number of seconds: a test that has to know the proxy did something is told by an event or by a datagram that comes back, with a dead-man bound that is never a pace. Loopback only.
 """
@@ -15,7 +17,7 @@ import os
 import socket
 import struct
 import threading
-from typing import Iterator, List, Tuple
+from typing import Any, Dict, Iterator, List, Tuple
 
 import pytest
 
@@ -144,7 +146,7 @@ def test_the_registry_has_the_module_of_the_class_with_no_pending_and_no_sometim
 
 def test_the_cell_of_the_class_goes_through_a_socks5_road_with_an_exit_that_has_ipv4_only_and_a_relay_that_carries_udp_and_is_judged_against_retail_through_the_same_double():
     found = every.cells()
-    assert [c.id for c in found] == [every.CELL_ID] and found[0].workload == "dual-only" and found[0].checks == ("exit-asked",)
+    assert [c.id for c in found] == [every.CELL_ID] and found[0].workload == "dual-only" and found[0].checks == ("exit-asked",) and found[0].exit_stun_ports == every.PORTS
     cell = found[0]
     road = cell.road
     assert (road.kind, road.policy, road.udp, road.names_only, road.by_name, road.klass, road.where) == ("socks5", "v4", "both", False, False, every.KLASS, m.WHERE_PX)
@@ -153,3 +155,68 @@ def test_the_cell_of_the_class_goes_through_a_socks5_road_with_an_exit_that_has_
     assert udp_ref is None and cell.ref_family == m.Reference(family.net, "dual-only") == m.Reference("cli4", "dual-only") and cell.ref_udp is None, "a relay with udp both carries the families of the exit: no reference of the UDP of its own"
     assert cell.windows_home == "cli4" and every.CELL_ID in [c.id for c in m.cells_catalogue()]
     assert m.reference_deviations(cell) == [] and m.uncovered_reference_deviations([cell])[0] == []
+
+
+def udp_record(port: int, outcome: str = px.FORWARDED, direction: str = "out", command: str = "UDP") -> Dict[str, Any]:
+    """A record of the log of a double, as ``Proxy._udp_record`` writes it (the fields ``rule_fired`` reads)."""
+    return {"command": command, "outcome": outcome, "direction": direction, "port": port, "target_kind": "lit4", "family": 4}
+
+
+def the_cell() -> "m.Cell":
+    return every.cells()[0]
+
+
+@pytest.mark.parametrize("leg", ["ours", "retail"])
+def test_the_rule_fired_when_the_relay_carried_a_datagram_toward_each_of_the_three_ports_and_says_nothing(leg):
+    records = [udp_record(port) for port in every.PORTS] + [udp_record(3478), udp_record(443, px.DELIVERED, "in")]
+    assert every.rule_fired(the_cell(), leg, records) is None
+
+
+def missing_of(text: str) -> str:
+    """The part of the text of ``rule_fired`` that names the ports the relay carried nothing toward."""
+    return text.split(" (it carried")[0]
+
+
+@pytest.mark.parametrize("port", every.PORTS)
+def test_the_rule_did_not_fire_and_names_the_port_the_relay_carried_nothing_toward(port):
+    text = every.rule_fired(the_cell(), "ours", [udp_record(p) for p in every.PORTS if p != port])
+    assert text is not None and missing_of(text).endswith("toward port %d" % port) and "ours" in text
+    assert all(str(other) not in missing_of(text) for other in every.PORTS if other != port), "only the missing port is named as missing"
+
+
+def test_a_datagram_the_class_dropped_one_only_delivered_back_a_record_of_another_command_and_an_empty_log_are_not_a_datagram_carried():
+    cell = the_cell()
+    empty = every.rule_fired(cell, "ours", [])
+    assert empty is not None and all(str(port) in missing_of(empty) for port in every.PORTS) and empty.endswith("(it carried none)")
+    noise = [udp_record(3478, px.DROPPED_CLASS), udp_record(19302, px.DELIVERED, "in"), udp_record(443, px.FORWARDED, "out", command="CONNECT"), udp_record(3478, px.DELIVERED)]
+    text = every.rule_fired(cell, "ours", noise)
+    assert text is not None and all(str(port) in missing_of(text) for port in every.PORTS)
+    two = every.rule_fired(cell, "ours", [udp_record(3478), udp_record(19302)])
+    assert two is not None and missing_of(two).endswith("toward port 443") and "3478" not in missing_of(two) and "19302" not in missing_of(two)
+
+
+def test_the_rule_is_the_rule_of_this_cell_and_of_the_two_legs_only():
+    with pytest.raises(ValueError):
+        every.rule_fired(dataclasses.replace(the_cell(), id="another-cell"), "ours", [])
+    with pytest.raises(ValueError):
+        every.rule_fired(the_cell(), "third", [])
+
+
+def test_the_leg_that_sends_no_datagram_is_retail_and_the_workload_and_the_executor_say_so():
+    """No WebRTC in the workload (``measure_webrtc`` runs only for a case that has one, ``_dualstack_cells``) and no visit looking for HTTP/3 (``h3_visits`` 0; ``quic_road`` false for a reference with a road)."""
+    assert every.LEGS_WITHOUT_THE_REQUEST == ("retail",)
+    cell = the_cell()
+    assert m.WORKLOADS[cell.workload]["webrtc"] is None and m.WORKLOADS[cell.workload]["h3_visits"] == 0
+    assert cell.ref_outcome is not None and m.quic_road(cell.ref_outcome) is False and m.extra_visits(cell.workload, cell.ref_outcome) == 0
+    case = m.build_reference_case(cell.ref_outcome, m.Ports(1, 443, 2, 3, {cell.road.name: ("127.0.0.1", 4)}, 5, 6), "ca.pem")
+    assert case.get("webrtc") is None and case["h3_visits"] == 0 and "udp_stun" not in case
+
+
+@pytest.mark.parametrize("platform", ["linux", "windows"])
+@pytest.mark.parametrize("engine", [73, 74])
+def test_ours_is_launched_with_the_lab_stun_over_ipv4_at_every_port_of_the_class_on_both_systems_and_no_ipv6_entry(platform, engine):
+    """``request.ports`` of the catalogue; no IPv6 entry because the class has none (its IPv6 STUN target never answers, its exit has no IPv6)."""
+    cell = the_cell()
+    case = m.build_case(cell, m.Ports(1, 443, 2, 3, {cell.road.name: ("127.0.0.1", 4)}, 5, 6), "ca.pem", "geoip.mmdb", engine=engine, platform=platform)
+    assert case["udp_stun"] == ["%s:%d" % (services.STUN4, port) for port in (3478, 19302, 443)]
+    assert not any(entry.startswith("[") for entry in case["udp_stun"])
