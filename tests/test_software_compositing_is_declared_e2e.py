@@ -50,16 +50,23 @@ LAUNCH = dict(seed=42, headless=True, locale="en-US", timezone="Europe/Rome")
 
 #: The persona the reference of test 3 (tests/data/page_bytes_<os>.json) was taken on: the one the generator before the one-draw-per-field
 #: rewrite (core issue #419) gave seed 42. The rewritten generator gives seed 42 another machine, so test 3 pins these fields of it and
-#: the rest of the persona is what the references hold: with these pins `translate_profile_to_prefs(generate_profile(42, pin=...))` gives
-#: the same prefs as the old core's seed 42 (249 prefs, the path of the branding archive aside). Tests 1 and 2 read no persona bytes: they stay on LAUNCH.
+#: the rest of the persona is what the references hold. The probe (tests/page_bytes_probe.js) reads the GPU strings, the thread count and the
+#: render noise seed, and nothing of the media: no MediaRecorder, no isTypeSupported, no enumerateDevices. So the reference does not depend on
+#: `hardware.media_enumeration_ms` or `codec.webm_encoder_enabled`, and they are not pinned (the core declares the WebM encoder always on).
+#:
+#: How close these pins bring the new core to the old one was compared by hand when this was written, and no test holds it:
+#:   py -c "from invisible_core import generate_profile; from invisible_core.prefs import translate_profile_to_prefs as t; \
+#:          print(sorted(t(generate_profile(42, pin=<REFERENCE_PERSONA>), timezone='Europe/Rome').items()))"
+#: run once on the core of e76/road-on-the-wire at 15f4ebc (without the pin, the persona the reference was taken on) and once on the core of
+#: e77/generator-one-draw-per-field at 85a42c18 (with the pin). Both give 249 prefs; they differ in `zoom.stealth.branding.archive` (the path
+#: of the checkout), `media.encoder.webm.enabled` (False before, True now) and `zoom.stealth.media.enumeration_ms` (543 before, 251 now). The
+#: probe reads none of the three.
 REFERENCE_PERSONA = {
     "gpu.vendor": "Google Inc. (Intel)",
     "gpu.renderer": "ANGLE (Intel, Intel(R) HD Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)",
     "gpu.device": "icl_2145",
     "hardware.concurrency": 8,
-    "hardware.media_enumeration_ms": 543,
     "webgl.render_noise_seed": 19,
-    "codec.webm_encoder_enabled": False,
 }
 LAUNCH_REFERENCE = dict(LAUNCH, pin=REFERENCE_PERSONA)
 
