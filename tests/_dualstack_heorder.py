@@ -2,16 +2,20 @@
 
 With Happy Eyeballs on, the family of the first connection to a name that has both families is decided by WHEN each answer reaches it (``third_party/rust/happy-eyeballs/src/lib.rs`` ``wait_for_preferred_address``:
 the HTTPS record fails at once, ``network.http.happy_eyeballs_resolution_delay`` is waited for, then the first address wins). The lab gives every browser the same network (``_dualstack_latency``). The network of every cell holds
-nothing: the lab answers both types at once and the browser reads the AAAA within the wait after the A (or before it), and connects over IPv6. The twin cell (``held-aaaa-cli46``) is given the network that holds the AAAA of
-``dual.test`` ``held_seconds()`` after its question, the A at once: both browsers read the A first and connect over IPv4. Retail and ours then decide on the same facts whatever the DNS client of the host does, and ``tcp.<dest>`` is a
-comparison and not a race (run 49732743388: Windows sent retail's questions 42-47 ms after the call and ours 1 ms after, and the family differed).
+nothing: the lab answers both types at once, or (``aaaa_first``) sends the AAAA before the A, and the browser reads the answer of the family it prefers within the wait after the other one (or before it). The twin cell (``held-aaaa-cli46``)
+is given the network that holds the AAAA of ``dual.test`` until the site has accepted the IPv4 connection of the client, the A at once: both browsers read the A first and connect over IPv4. Retail and ours then decide on the same facts
+whatever the DNS client of the host does, and ``tcp.<dest>`` is a comparison and not a race (run 49732743388: Windows sent retail's questions 42-47 ms after the call and ours 1 ms after, and the family differed). The lab orders by
+events and never by a time (``_dualstack_latency``): a time is only its guard, and a guard that ran out is a lab blocked.
 
 The control reads two things of each run that resolved the names itself (a direct run), both of the run's own records:
 
-* the lab's DNS (``dns_log``): on the network that holds nothing, every record of the name says ``held`` 0 (the lab held neither answer, whatever the load of the machine); on the network that holds a type, the held answer was sent at least
-  ``margin_seconds()`` after the other one (``MARGIN_FACTOR`` times ``wait_ms()``: the time from the prefetch of the channel to the attempt, at most ``G_MAX_MS``, and the delay of Happy Eyeballs), the input of the run, the same for both browsers.
+* the lab's DNS (``dns_log``): on the network that holds nothing, every record of the name says ``held`` 0 (the lab held neither answer, whatever the load of the machine), and, where the network says the AAAA comes first
+  (``aaaa_first``), the A answer says it was sent after the AAAA answer (``order`` ``after-aaaa``); on the network that holds a type, the held answer was released by the accept of the connection of the other family
+  (``released_on`` ``accept``): the lab orders its answers by events, never by a time (``_dualstack_latency``). A guard that ran out (``released_on`` ``guard``, ``order_guard_expired``) is a lab that was BLOCKED, named so, and no result.
   A name the browser asked for one type only (IPv6 off in the browser, or a host that has none) has no two answers to order: it is not judged here, and the family it chose is the difference ``tcp.<dest>`` reads;
-* the Firefox log (``MOZ_LOG`` ``nsHttp``): in the first Happy Eyeballs attempt of the name, on the network that holds nothing, the AAAA reached Happy Eyeballs before the A or at most the timer Happy Eyeballs set for its own wait after it; on the
+* the Firefox log (``MOZ_LOG`` ``nsHttp``): in the first Happy Eyeballs attempt of the name, on the network that holds nothing, the answer of the family the attempt PREFERS (``CreateHappyEyeballs ipPref``: the AAAA for ``PREFER_V6``, the
+  A for ``PREFER_V4``; with an attempt for one family only there is no race) reached Happy Eyeballs before the other one or before the timer Happy Eyeballs had set for its own wait ran out (``timer_deadline``); a preferred answer that
+  reached it after both is a lab error (``lab error: <side> was outside the conditions of the lab``): the network gave Happy Eyeballs a race it did not order. An attempt with no ``ipPref`` line is not measured; on the
   network that holds a type, the answer of the OTHER type reached it before the held one (a held answer that never reached it before the attempt ended is the same fact), and when both reached it, more than the timer apart. In a run
   that has Happy Eyeballs the first connection to the name is made by it: a ``Creating DnsAndConnectSocket`` of the name before the first attempt (or with none) is a connection set up without it, and red (retail writes none).
 
@@ -41,12 +45,19 @@ DELAY_PATH = ROOT / "ci" / "firefox-happy-eyeballs-delay.json"
 #: (``NS_HTTP_USE_HAPPY_EYEBALLS`` in the log of the channel), in ms: the held answer is sent when the prefetch asks, so it reaches the attempt that much sooner than the hold. Measured in e2e run 49853965544 (dispatch on ba3b05f2,
 #: ``dualstack_mozlog`` on): ours and retail, Linux (at most 9.0 ms) and Windows (at most 16 ms, a coarse clock).
 G_MAX_MS = 16
-#: How many times (the delay of Happy Eyeballs plus ``G_MAX_MS``) the held answer is held (``_dualstack_latency.held_seconds``), and how many times it the held answer must be behind the other one for the run to count (half of that).
+#: How many times (the delay of Happy Eyeballs plus ``G_MAX_MS``) ``held_seconds`` is: the length a unit test gives the guard of a hold that nothing releases (a profile it writes by ``_dualstack_latency.write_profile``). The guard of the
+#: lab itself is ``_dualstack_latency.RELEASE_GUARD_SECONDS``, and no run is judged by either.
 HELD_FACTOR = 4
-MARGIN_FACTOR = HELD_FACTOR / 2
 HELD_A, HELD_AAAA = "A", "AAAA"
 HELD_TYPES = (HELD_A, HELD_AAAA)
 OTHER = {HELD_A: HELD_AAAA, HELD_AAAA: HELD_A}
+#: The preference a Happy Eyeballs attempt was created with (``CreateHappyEyeballs ipPref=N``, the enum of ``third_party/rust/happy-eyeballs/src/lib.rs`` ``IpPreference`` of Firefox 159: DualStackPreferV6, DualStackPreferV4, Ipv6Only,
+#: Ipv4Only; ``netwerk/protocol/http/HappyEyeballsConnectionAttempt.cpp`` ``CreateHappyEyeballs``): the type of the answer it waits for first (``preferred_dns_record_type``), and the two that have one family only and so no race.
+PREFER_V6, PREFER_V4, ONLY_V6, ONLY_V4 = 0, 1, 2, 3
+PREFERRED_TYPE = {PREFER_V6: HELD_AAAA, PREFER_V4: HELD_A}
+ONE_FAMILY = (ONLY_V6, ONLY_V4)
+#: What the record of a held answer of the lab says released it, and what the record of an A answer that follows the AAAA says (``_dualstack_latency``).
+RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, ORDER_AFTER_AAAA = "accept", "guard", "after-aaaa"
 #: The id Happy Eyeballs gives each question of an attempt (``HappyEyeballsEvent::Tag::SendDnsQuery id=N``), and the type of each.
 QUERY_IDS = {0: "HTTPS", 1: "AAAA", 2: "A"}
 #: The lines of the Firefox log the control reads about Happy Eyeballs all say this, and the line that says a connection to a name was set up WITHOUT it (``nsHttpConnectionMgr``: ``Creating DnsAndConnectSocket [this=.. trans=.. ent=<name> key=..]``)
@@ -89,23 +100,20 @@ def wait_ms() -> int:
 
 
 def held_seconds() -> float:
-    """How long the network of the lab holds an answer it holds: ``HELD_FACTOR`` times ``wait_ms``."""
+    """The guard a unit test gives a hold that nothing releases: ``HELD_FACTOR`` times ``wait_ms``."""
     return HELD_FACTOR * wait_ms() / 1000.0
-
-
-def margin_seconds() -> float:
-    """How far behind the other answer the held one must have been sent for the run to count: ``MARGIN_FACTOR`` times ``wait_ms``."""
-    return MARGIN_FACTOR * wait_ms() / 1000.0
 
 
 @dataclass
 class Attempt:
-    """One ``HappyEyeballsConnectionAttempt`` of the log: when it started (the call), the name, the timer it set first, when each answer reached it (type -> (time, ok); ``HTTPS`` is the record whose hints can start a
-    connection), when its first connection result came and the family of that connection."""
+    """One ``HappyEyeballsConnectionAttempt`` of the log: when it started (the call), the name, the preference it was created with (``ip_pref``), the timer it set first (its length and the instant of the line), when each answer
+    reached it (type -> (time, ok); ``HTTPS`` is the record whose hints can start a connection), when its first connection result came and the family of that connection."""
     pointer: str
     started: float
     host: Optional[str] = None
     timer_ms: Optional[int] = None
+    timer_at: Optional[float] = None
+    ip_pref: Optional[int] = None
     answers: Dict[str, Tuple[float, bool]] = field(default_factory=dict)
     family: Optional[int] = None
     connected: Optional[float] = None
@@ -118,6 +126,8 @@ _SEND = re.compile(r"HappyEyeballsEvent::Tag::SendDnsQuery id=(\d+) hostname=(\S
 _FLAGS = re.compile(r"HappyEyeballsConnectionAttempt::SetupDnsFlags \[this=(\S+) aType=(\d+)\]")
 _ANSWER = re.compile(r"HappyEyeballsConnectionAttempt::On(A|AAAA|HTTPS)Record:? (?:this=)?(\S+) status[ =](\S+) id=(\d+)")
 _TIMER = re.compile(r"HappyEyeballsConnectionAttempt::SetupTimer to (\d+)ms \[this=(\S+)\]")
+#: ``CreateHappyEyeballs ipPref=N`` has no pointer: Firefox writes it in the ``Init`` of the attempt, on the line after its ctor and before the ctor of any other.
+_IPPREF = re.compile(r"CreateHappyEyeballs ipPref=(\d+)")
 _RESULT = re.compile(r"HappyEyeballsConnectionAttempt::HandleConnectionResult (\S+) addr=\S+ family=\[(\d+)\]")
 
 
@@ -135,6 +145,7 @@ def read_attempts(lines: Iterable[str]) -> List[Attempt]:
     attempts: List[Attempt] = []
     live: Dict[str, Attempt] = {}
     last_host: Dict[int, str] = {}
+    created: Optional[Attempt] = None
     for line in lines:
         if LOG_MARK not in line:
             continue
@@ -146,6 +157,13 @@ def read_attempts(lines: Iterable[str]) -> List[Attempt]:
             attempt = Attempt(found.group(1), at)
             live[attempt.pointer] = attempt
             attempts.append(attempt)
+            created = attempt
+            continue
+        found = _IPPREF.search(line)
+        if found:
+            if created is not None and created.ip_pref is None:
+                created.ip_pref = int(found.group(1))      # the line of the attempt whose ctor was the last one written
+            created = None
             continue
         found = _SEND.search(line)
         if found:
@@ -164,7 +182,8 @@ def read_attempts(lines: Iterable[str]) -> List[Attempt]:
         found = _TIMER.search(line)
         if found and found.group(2) in live:
             attempt = live[found.group(2)]
-            attempt.timer_ms = attempt.timer_ms if attempt.timer_ms is not None else int(found.group(1))
+            if attempt.timer_ms is None:
+                attempt.timer_ms, attempt.timer_at = int(found.group(1)), at
             continue
         found = _RESULT.search(line)
         if found and found.group(1) in live:
@@ -259,8 +278,12 @@ def _lab_input(record: Optional[Dict[str, Any]], origin: float) -> str:
     if record is None:
         return "not asked"
     took = answered_after(record)
-    return "asked %s, %s%s" % (_ms(record.get("arrived_wall"), origin), "never answered" if took is None else "answered after %.0f ms" % (took * 1000.0),
-                               "" if "held" not in record else ", held %.0f ms" % (float(record["held"]) * 1000.0))
+    if "released_on" in record:
+        held = ", held until the accept of the other family%s, released on %s" % ("" if "held" not in record else " (guard %.0f ms)" % (float(record["held"]) * 1000.0), record["released_on"])
+    else:
+        held = "" if "held" not in record else ", held %.0f ms" % (float(record["held"]) * 1000.0)
+    return "asked %s, %s%s%s" % (_ms(record.get("arrived_wall"), origin), "never answered" if took is None else "answered after %.0f ms" % (took * 1000.0), held,
+                                 "" if "order" not in record else ", order %s%s" % (record["order"], " (guard ran out)" if record.get("order_guard_expired") else ""))
 
 
 def inputs_of(host: str, held: Optional[str], lab: Dict[str, Optional[Dict[str, Any]]], attempt: Optional[Attempt]) -> str:
@@ -346,15 +369,61 @@ def answers_by_path(lab: Dict[str, Optional[Dict[str, Any]]], attempt: Attempt, 
     return "%s; between the lab's DNS and Happy Eyeballs the answers go through %s" % ("; ".join(parts), dns_path or NO_DNS_PATH)
 
 
+def timer_deadline(attempt: Attempt) -> float:
+    """The instant the wait Happy Eyeballs set for its preferred answer runs out, as the log says it. ``third_party/rust/happy-eyeballs/src/lib.rs`` ``delay`` gives the timer the time that is LEFT of ``resolution_delay`` since the first
+    query of the attempt completed (HTTPS included), so the line ``SetupTimer to N ms`` (the first of the attempt) written at an instant ends at that instant plus N ms, whenever the first answer came. An attempt with no such line
+    (nothing was left to wait for) has the first answer it got plus the length of its timer, or ``resolution_delay_ms()`` when it set none: the same fact from the other side."""
+    if attempt.timer_at is not None and attempt.timer_ms is not None:
+        return attempt.timer_at + attempt.timer_ms / 1000.0
+    first = min((at for at, _ok in attempt.answers.values()), default=attempt.started)
+    return first + (attempt.timer_ms if attempt.timer_ms is not None else resolution_delay_ms()) / 1000.0
+
+
+def release_problems(side: str, host: str, held: str, lab: Dict[str, Optional[Dict[str, Any]]], inputs: str) -> List[str]:
+    """The problems of the lab's part of a network that holds ``held``: the held answer was released by the accept of the connection of the other family (``released_on`` ``accept``). A guard that ran out is a lab BLOCKED and says so,
+    and a record that says nothing of what released the answer is not an accord: the lab did not say it held the answer for the connection."""
+    record = lab[held] or {}
+    released = record.get("released_on")
+    if released == RELEASED_BY_ACCEPT:
+        return []
+    if released == RELEASED_BY_GUARD:
+        return ["%s %s: blocked: the guard of the lab ran out and the held %s answer was sent all the same: no connection of the other family was accepted for the client (%s)" % (side, host, held, inputs)]
+    return ["%s %s: the network held the %s answer and the accept of the connection of the other family did not release it: the lab's record says released_on %r (%s)" % (side, host, held, released, inputs)]
+
+
+def blocked_problems(side: str, host: str, lab: Dict[str, Optional[Dict[str, Any]]], inputs: str) -> List[str]:
+    """The problems that say the lab was BLOCKED, for a name of which it may have been asked one type only (IPv6 off in the browser): an A answer whose guard ran out (``order_guard_expired``) was sent without the AAAA answer of the name
+    having been sent first, and a held answer whose guard ran out (``released_on`` ``guard``) was sent without the connection it waited for."""
+    out: List[str] = []
+    for kind in HELD_TYPES:
+        record = lab.get(kind) or {}
+        if record.get("order_guard_expired"):
+            out.append("%s %s: blocked: the guard of the lab ran out and the %s answer was sent without the AAAA answer of the name having been sent first (%s)" % (side, host, kind, inputs))
+        if record.get("released_on") == RELEASED_BY_GUARD:
+            out.append("%s %s: blocked: the guard of the lab ran out and the held %s answer was sent without the accept of the connection of the other family (%s)" % (side, host, kind, inputs))
+    return out
+
+
+def order_problems(side: str, host: str, lab: Dict[str, Optional[Dict[str, Any]]], aaaa_first: bool, inputs: str) -> List[str]:
+    """The problems of the lab's part of a network that holds nothing, about the ORDER of its answers: a guard that ran out is a lab BLOCKED (``blocked_problems``), whether the network said ``aaaa_first`` or not; on a network
+    that says it (``aaaa_first``) the A answer says it was sent after the AAAA answer (``order`` ``after-aaaa``)."""
+    out = blocked_problems(side, host, lab, inputs)
+    if aaaa_first and (lab[HELD_A] or {}).get("order") != ORDER_AFTER_AAAA:
+        out.append("%s %s: the network was to send the AAAA answer first and the lab's record of the A question does not say that the A answer was sent after it (order %r) (%s)" % (side, host, (lab[HELD_A] or {}).get("order"), inputs))
+    return out
+
+
 def control(side: str, held: Optional[str], hosts: Sequence[str], dns_log: Sequence[Dict[str, Any]], mozlog: Optional[Sequence[Path]],
-            attempts: Optional[Sequence[Attempt]] = None, *, happy_eyeballs: bool, sockets: Optional[Sequence[Tuple[float, str]]] = None, dns_path: Optional[str] = None) -> List[str]:
+            attempts: Optional[Sequence[Attempt]] = None, *, happy_eyeballs: bool, sockets: Optional[Sequence[Tuple[float, str]]] = None, dns_path: Optional[str] = None, aaaa_first: bool = False) -> List[str]:
     """The problems of one run against the control of this module (empty: the run was given the network the lab says), for each name of ``hosts`` it visited. ``side`` names the run in the messages
     (``ours``, ``retail``), ``held`` is the type its network holds (``A`` or ``AAAA``), or None when it holds nothing, ``dns_log`` the questions the lab's DNS answered during the run, ``mozlog`` the files of its Firefox log (None: the run
     was not observed, nothing is judged; an empty list: observed and no file was written, red), ``attempts`` and ``sockets`` what is already read from those files (read here when None), ``happy_eyeballs`` whether the run has Happy Eyeballs on
     (``happy_eyeballs_on``): an observed run that has it on and wrote no Happy Eyeballs line is not measured and is red; one that has it off has nothing of it to judge.
 
-    A network that holds nothing is judged by what the lab wrote (every record of the name says ``held`` 0: the lab held neither answer, whatever the load of the machine) and by the browser: the AAAA reached Happy Eyeballs before the A,
-    or at most the timer Happy Eyeballs set (``resolution_delay_ms`` when it set none) after it. A network that holds a type is judged by the order of the two answers, as in the module's docstring.
+    A network that holds nothing is judged by what the lab wrote (every record of the name says ``held`` 0: the lab held neither answer, whatever the load of the machine; with ``aaaa_first``, that the A answer was sent after the AAAA
+    answer) and by the browser: the answer of the type the attempt prefers (``Attempt.ip_pref``) reached Happy Eyeballs before the other one or before the timer it had set ran out (``timer_deadline``); else the lab gave it a race it
+    did not order, and the run is a lab error, not a finding. A network that holds a type is judged by the lab (the held answer was released by the accept of the other family) and by the order of the two answers in the browser,
+    as in the module's docstring. A guard of the lab that ran out is a problem that starts ``blocked:``, whatever the browser read. An attempt with no ``ipPref`` line is not measured, and is a problem.
 
     ``dns_path`` names the DNS path of the client machine (``_dualstack_lab.dns_path_of``): a problem of the browser part says, besides the inputs, when the lab's DNS sent each answer, when each reached Happy Eyeballs and
     that between the two the answers go through that path (nothing of which changes what is judged)."""
@@ -374,6 +443,7 @@ def control(side: str, held: Optional[str], hosts: Sequence[str], dns_log: Seque
         inputs = inputs_of(host, held, lab, attempt)
         # the lab's input
         if lab[kinds[0]] is None or lab[kinds[1]] is None:
+            problems += blocked_problems(side, host, lab, inputs)      # a guard that ran out waiting for the other type that never came is a lab blocked, whatever the browser asked
             continue      # the browser asked for one type of this name only (IPv6 off, or a host with no IPv6): there is no race between two answers to control, and what it chose is read by ``tcp.<dest>``
         elif held is None:
             for kind in HELD_TYPES:
@@ -382,12 +452,9 @@ def control(side: str, held: Optional[str], hosts: Sequence[str], dns_log: Seque
                     problems.append("%s %s: the lab's record of the %s question does not say what the lab held, and the network was to hold nothing (%s)" % (side, host, kind, inputs))
                 elif record_held != 0:
                     problems.append("%s %s: the network held the %s answer %.0f ms, and it was to hold nothing (%s)" % (side, host, kind, record_held * 1000.0, inputs))
+            problems += order_problems(side, host, lab, aaaa_first, inputs)
         else:
-            other = OTHER[held]
-            hold, quick = answered_after(lab[held]), answered_after(lab[other])
-            if hold is None or quick is None or hold - quick < margin_seconds():
-                problems.append("%s %s: the network held the %s answer %s ms behind the %s answer, and %.0f ms (%g times the %d ms of the prefetch of the channel and Happy Eyeballs) was the least (%s)"
-                                % (side, host, held, "?" if hold is None or quick is None else "%.0f" % ((hold - quick) * 1000.0), other, margin_seconds() * 1000.0, MARGIN_FACTOR, wait_ms(), inputs))
+            problems += release_problems(side, host, held, lab, inputs)
         # the browser
         if not found:
             if happy_eyeballs:
@@ -397,18 +464,30 @@ def control(side: str, held: Optional[str], hosts: Sequence[str], dns_log: Seque
         if attempt is None:
             problems.append("%s %s: Happy Eyeballs made no attempt for the name (%s)" % (side, host, inputs))
             continue
+        if attempt.ip_pref is None:
+            problems.append("%s %s: not measured: the log of the attempt of Happy Eyeballs for the name has no CreateHappyEyeballs ipPref line, so the family it prefers is not known (%s)" % (side, host, inputs))
+            continue
+        if attempt.ip_pref in ONE_FAMILY:
+            continue      # an attempt that has one family only has no race between two answers to judge
+        if attempt.ip_pref not in PREFERRED_TYPE:
+            problems.append("%s %s: the attempt of Happy Eyeballs was created with ipPref=%d, which is none of 0 to 3 of the enum of Firefox 159 (%s)" % (side, host, attempt.ip_pref, inputs))
+            continue
         if connected_from_hint(attempt):
             continue      # the first connection came from the hints of the HTTPS record, before any address answer: no answer was ordered by the lab, and ``same_source_as_retail`` reads that retail did the same
         timer = (attempt.timer_ms if attempt.timer_ms is not None else resolution_delay_ms()) / 1000.0
         with_path = lambda inputs=inputs, lab=lab, attempt=attempt: "%s; %s" % (inputs, answers_by_path(lab, attempt, dns_path))      # noqa: E731  made only for a problem that is appended
         if held is None:
-            a, aaaa = attempt.answers.get(HELD_A), attempt.answers.get(HELD_AAAA)
-            if aaaa is None:
-                problems.append("%s %s: the AAAA answer never reached Happy Eyeballs (%s)" % (side, host, with_path()))
-            elif not aaaa[1]:
-                problems.append("%s %s: the AAAA answer reached Happy Eyeballs failed (%s)" % (side, host, with_path()))
-            elif a is not None and aaaa[0] - a[0] > timer:
-                problems.append("%s %s: the AAAA answer reached Happy Eyeballs %.0f ms after the A answer, beyond the %.0f ms Happy Eyeballs waits (%s)" % (side, host, (aaaa[0] - a[0]) * 1000.0, timer * 1000.0, with_path()))
+            preferred = PREFERRED_TYPE[attempt.ip_pref]
+            first, behind = attempt.answers.get(preferred), attempt.answers.get(OTHER[preferred])
+            if first is None:
+                problems.append("%s %s: the %s answer never reached Happy Eyeballs (%s)" % (side, host, preferred, with_path()))
+            elif not first[1]:
+                problems.append("%s %s: the %s answer reached Happy Eyeballs failed (%s)" % (side, host, preferred, with_path()))
+            elif behind is not None and first[0] > behind[0] and first[0] > timer_deadline(attempt):
+                problems.append("%s %s: lab error: %s was outside the conditions of the lab: the %s answer, the one the attempt prefers (ipPref=%d), reached Happy Eyeballs %.0f ms after the %s answer and %.0f ms after the timer "
+                                "it had set ran out (the timer was set at %s for %d ms), so Happy Eyeballs was given a race the lab did not order (%s)"
+                                % (side, host, side, preferred, attempt.ip_pref, (first[0] - behind[0]) * 1000.0, OTHER[preferred], (first[0] - timer_deadline(attempt)) * 1000.0,
+                                   _ms(attempt.timer_at, attempt.started) if attempt.timer_at is not None else "no line", round(timer * 1000.0), with_path()))
             continue
         first, behind = attempt.answers.get(OTHER[held]), attempt.answers.get(held)
         if behind is not None and (first is None or behind[0] <= first[0]):

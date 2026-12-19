@@ -1,14 +1,22 @@
-"""The latency of the network of the dual-stack lab: which answer of which name the lab's resolvers hold back, and for how long.
+"""The latency of the network of the dual-stack lab: which answer of which name the lab's resolvers hold back, until WHAT, and in which order they send the two types of a name.
 
 A browser that has both families of a name and Happy Eyeballs on connects over the family whose answer reaches it first (``third_party/rust/happy-eyeballs`` ``wait_for_preferred_address``: after the HTTPS
 record has failed it waits ``network.http.happy_eyeballs_resolution_delay`` for the preferred family, then the first address wins). On Windows the DNS client sends the A and the AAAA of one lookup
-apart by a time that is the machine's (retail: 42-47 ms after the call, ours: 1 ms, run 49732743388). The network of a cell holds nothing: both answers come back at once, and the browser reads the AAAA within the wait of Happy
-Eyeballs after the A or before it, as ``he.control`` reads. The twin network gives both browsers the same facts the other way round: for the names the profile lists (the ones that have both families and are visited: ``dual.test``
-and ``h3hint.test``) the answer of ONE type (``held``) comes back ``held_seconds()`` after its question, the other at once. Every road a name is resolved by uses the same profile (``Profile.delay_of``): the lab's DNS over
-UDP and TCP (``_dualstack_dns.ZoneServer``), its DoH (``_dualstack_services.LabDoh``), and the resolver of the fake proxies, which asks the lab's DNS.
+apart by a time that is the machine's (retail: 42-47 ms after the call, ours: 1 ms, run 49732743388). The lab therefore never leaves the order of the two answers to the machine: it orders them by EVENTS, for the names the
+profile lists (the ones that have both families and are visited: ``dual.test`` and ``h3hint.test``), on every road a name is resolved by (``Profile`` is read by the lab's DNS over UDP and TCP, ``_dualstack_dns.ZoneServer``, by its
+DoH, ``_dualstack_services.LabDoh``, and by the resolver of the fake proxies, which asks the lab's DNS):
 
-The delay is a multiple of what the held answer must outlast: ``HELD_FACTOR`` times ``wait_ms()`` (the time from the prefetch of the channel to the attempt of Happy Eyeballs, ``G_MAX_MS`` at most, and
-``network.http.happy_eyeballs_resolution_delay``, whose value is read from ``ci/firefox-happy-eyeballs-delay.json``: ``scripts/extract_happy_eyeballs_delay.py`` writes it from the list of preferences of the retail tag).
+* ``held`` (``A`` or ``AAAA``): the answer of that type of a name is sent to a client when the site of the lab has ACCEPTED a connection of the same client over the OTHER family (``ACCEPT``): the AAAA waits for the IPv4 connection
+  of the client, the A for its IPv6 connection. The browser's own wait for the preferred family is over by then, whatever the load of the machine, so the held answer reaches Happy Eyeballs after the other one and after its timer
+  without the lab ever giving a time. The question is answered at once for the other type.
+* ``aaaa_first`` (nothing is held): the A answer of a name is sent to a client only after the AAAA answer of the same name has been sent to the same client (``AFTER_AAAA``), so the AAAA is the first answer on the wire.
+
+A time is only the guard against a hold that nothing releases (``RELEASE_GUARD_SECONDS``, the ``seconds`` of the profile): when it runs out the answer is sent all the same, the record of the lab says so (``released_on`` ``guard``,
+``order_guard_expired``), and the control reads a guard that ran out as a lab BLOCKED (``_dualstack_heorder.control``), never as a result of the comparison.
+
+The event travels between two processes, the lab's DNS and the services of the sites, which on Linux run in two network namespaces (the loopback is not shared, the file system is) and on Windows on the same host. The channel is a
+folder of the file system whose path is derived from the profile file both processes are given (``Accepts``): the services append one byte to the file of the client and family of each connection they accept, and the DNS, which
+read the size of that file when the question arrived, releases the answer when the size has grown.
 
 The profile is a file in the work folder of the lab, written by the harness before each run (``write_profile``) and read by the servers at each question (``Profile``): it is the network the run is made in,
 not an expectation of a test. A profile that holds nothing (``held`` None) is a network the lab says so of: its records say ``held`` 0. A server without a profile (or whose file is not there) holds nothing and its records do not
@@ -18,40 +26,93 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple
 
 from _dualstack_heorder import HELD_A, HELD_AAAA, HELD_FACTOR, HELD_TYPES, held_seconds, resolution_delay_ms  # noqa: F401  (the one place the delay and its multiple are: the control reads them too)
 
 PROFILE_FILE = "latency.json"
+#: The guard against a hold that nothing releases, in seconds: the answer goes out when it runs out, and the record says so. It decides no result: it is far above what the event takes (the connection of a browser to a site of the lab
+#: after the answer it waits for), so a run in which it runs out is a lab that was blocked, and is named so.
+RELEASE_GUARD_SECONDS = 10.0
+#: What releases the answer of a held type (a connection of the site accepted over the other family), and what the A answer of an ``aaaa_first`` name waits for (the AAAA answer of the name sent to the same client).
+ACCEPT, AFTER_AAAA = "accept", "after-aaaa"
+#: What the record of a held answer says released it: the event, the guard that ran out, or the server that was stopped.
+RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP = "accept", "guard", "stop"
+#: How often a waiting answer reads the channel: the pace of a read of a file, never the condition of a release.
+POLL_SECONDS = 0.002
+ACCEPTS_SUFFIX = ".accepts"
+#: The family whose accepted connection releases the held type: the AAAA waits for IPv4, the A for IPv6.
+RELEASING_FAMILY = {HELD_AAAA: 4, HELD_A: 6}
 
 
-def write_profile(path: Path, held: Optional[str], names: Sequence[str], seconds: float) -> None:
-    """The network of the next runs: the answers of ``held`` (``A`` or ``AAAA``) of ``names`` are held ``seconds``; ``held`` None is the network that holds nothing (no name, no second: a server that reads it answers all at once and
+def write_profile(path: Path, held: Optional[str], names: Sequence[str], seconds: float, aaaa_first: bool = False) -> None:
+    """The network of the next runs: the answers of ``held`` (``A`` or ``AAAA``) of ``names`` are held until the connection of the other family is accepted, and at most ``seconds`` (the guard); ``aaaa_first`` (with ``held``
+    None) sends the A of ``names`` after their AAAA, at most ``seconds`` after the question. ``held`` None with no ``aaaa_first`` is the network that holds nothing (no name, no second: a server that reads it answers all at once and
     its records say ``held`` 0). The file is replaced as a whole, so a server never reads half of it."""
-    if held is None:
+    if aaaa_first and held is not None:
+        raise ValueError("a network that sends the AAAA first holds no type, not %r" % (held,))
+    if held is None and not aaaa_first:
         if names or seconds:
             raise ValueError("a network that holds nothing has no names and no seconds, not %r and %r" % (list(names), seconds))
-    elif held not in HELD_TYPES:
+    elif held is not None and held not in HELD_TYPES:
         raise ValueError("a held type is one of %s, not %r" % (", ".join(HELD_TYPES), held))
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".new")
-    temporary.write_text(json.dumps({"held": held, "names": sorted(n.lower() for n in names), "seconds": seconds}, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.write_text(json.dumps({"held": held, "names": sorted(n.lower() for n in names), "seconds": seconds, "aaaa_first": aaaa_first}, sort_keys=True) + "\n", encoding="utf-8")
     os.replace(temporary, path)
 
 
-def write_network(path: Path, held: Optional[str], names: Sequence[str]) -> None:
-    """The network of a cell (``Cell.held``): nothing is held (``held`` None), or the answers of ``held`` of ``names`` are held ``held_seconds()``."""
-    write_profile(path, held, names if held is not None else (), held_seconds() if held is not None else 0.0)
+def write_network(path: Path, held: Optional[str], names: Sequence[str], aaaa_first: bool = False) -> None:
+    """The network of a cell (``Cell.held``): nothing is held (``held`` None), or the answers of ``held`` of ``names`` wait for the connection of the other family; with ``aaaa_first`` (``held`` None only, else ValueError) the A of
+    ``names`` is sent after their AAAA. The seconds written are the guard (``RELEASE_GUARD_SECONDS``)."""
+    if aaaa_first and held is not None:
+        raise ValueError("a network that sends the AAAA first holds no type, not %r" % (held,))
+    on = held is not None or aaaa_first
+    write_profile(path, held, names if on else (), RELEASE_GUARD_SECONDS if on else 0.0, aaaa_first)
+
+
+class Accepts:
+    """The channel of the connections the site accepted: a folder next to the profile file (``<profile>.accepts``) with one file for each client of the plan (``lab.client_of_source``) and family, to which the services append one
+    byte for each connection they accept. ``count`` is the size of that file: a reader that wants the NEXT accept reads it when its question arrives and waits for it to grow. ``base`` None is a channel nobody can write or read."""
+
+    def __init__(self, base: Optional[Path]) -> None:
+        self.directory: Optional[Path] = None if base is None else base.with_name(base.name + ACCEPTS_SUFFIX)
+
+    def _file(self, client: str, family: int) -> Path:
+        assert self.directory is not None
+        return self.directory / ("%s-%d" % (re.sub(r"[^a-z0-9]", "_", client.lower()), family))
+
+    def record(self, client: str, family: int) -> None:
+        """One connection of ``client`` over ``family`` was accepted: one byte is appended to its file (one write in append mode, which two threads of the services do not interleave)."""
+        if self.directory is None:
+            return
+        self.directory.mkdir(parents=True, exist_ok=True)
+        with open(self._file(client, family), "ab") as handle:
+            handle.write(b".")
+
+    def count(self, client: Optional[str], family: int) -> int:
+        """How many connections of ``client`` over ``family`` were accepted (of every client of the folder when ``client`` is None: a reader that does not know whose question it answers, the DoH)."""
+        if self.directory is None:
+            return 0
+        try:
+            if client is not None:
+                return self._file(client, family).stat().st_size
+            return sum(entry.stat().st_size for entry in self.directory.iterdir() if entry.name.endswith("-%d" % family))
+        except OSError:
+            return 0      # no file yet is no connection accepted
 
 
 class Profile:
-    """The profile a server reads: ``delay_of(name, type)`` is the seconds to hold the answer of that question (0 for any other)."""
+    """The profile a server reads: ``delay_of(name, type)`` is the guard in seconds of the held answer of that question (0 for any other), ``release_of(name, type)`` what that answer waits for."""
 
     def __init__(self, path: Optional[Path]) -> None:
         self.path = path
         self._key: Optional[Tuple[int, int]] = None
         self._value: Dict[str, Any] = {}
+        #: The connections the site accepted, as the services write them and the lab's DNS reads them (the same folder: the path is derived from the profile file both are given).
+        self.accepts = Accepts(path)
 
     def _read(self) -> Dict[str, Any]:
         if self.path is None:
@@ -70,9 +131,29 @@ class Profile:
             self._key, self._value = key, value if isinstance(value, dict) else {}
         return self._value
 
-    def delay_of(self, name: str, qtype: str) -> float:
+    def _listed(self, name: str) -> bool:
+        return name.lower().rstrip(".") in self._read().get("names", ())
+
+    def aaaa_first(self, name: str) -> bool:
+        """Whether the network sends the A answer of ``name`` only after its AAAA answer."""
+        return bool(self._read().get("aaaa_first")) and self._listed(name)
+
+    def release_of(self, name: str, qtype: str) -> Optional[str]:
+        """What the answer to the question waits for: ``ACCEPT`` (the held type of a listed name), ``AFTER_AAAA`` (the A of a listed name of a network that sends the AAAA first), None (it is sent at once)."""
         profile = self._read()
-        if profile.get("held") != qtype or name.lower().rstrip(".") not in profile.get("names", ()):
+        if profile.get("held") == qtype and self._listed(name):
+            return ACCEPT
+        if qtype == HELD_A and self.aaaa_first(name):
+            return AFTER_AAAA
+        return None
+
+    def guard_of(self, name: str, qtype: str) -> float:
+        """The guard of the answer to the question, in seconds: how long it waits at most for its event (0 when it waits for none)."""
+        if self.release_of(name, qtype) is None:
             return 0.0
-        seconds = profile.get("seconds", 0.0)
+        seconds = self._read().get("seconds", 0.0)
         return float(seconds) if isinstance(seconds, (int, float)) and seconds > 0 else 0.0
+
+    def delay_of(self, name: str, qtype: str) -> float:
+        """The guard in seconds of a HELD answer (the one a record says it ``held``), 0 for any other, the A of an ``aaaa_first`` name included: that one is ordered, not held."""
+        return self.guard_of(name, qtype) if self.release_of(name, qtype) == ACCEPT else 0.0
