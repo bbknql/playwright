@@ -1,5 +1,11 @@
 """The double of the class ``gateway-name-has-several-addresses``: a SOCKS5 gateway whose host name has ten IPv4 addresses, all reaching the one proxy, whose exit has no IPv6 and which never answers a CONNECT to IPv6.
 
+THE TWO CLASSES IT COMBINES. The gateway of the entry that has the most addresses on a SOCKS5 ingress (``p5-socks5-a``) is also an entry of two other classes of the catalogue, and the road of this double is theirs together:
+``refuses-connect-to-address-accepts-name`` (the road takes names only: ``seen[].what`` of ``p5-socks5-a``, "CONNECT to an address refused, same hosts by name accepted"; its refusal of an address is the lab's own, before the class is asked) and
+``exit-without-ipv6-family`` (the exit has IPv4 only, the policy ``v4``: "IPv6-only name fails (6 of 6)", 320 of 320 attempts in the runs whose exit had no IPv6). This class replaces what the second one answers for the family the exit lacks (a reply
+4 after a wait) with a hold, because that is what the gateway does to the core's probe when its name has several addresses. The road has no UDP (``udp`` ``none``) too: that is the road of every gateway that takes names only
+(``_dualstack_matrix.NAMES_ONLY_SOCKS5_ROAD``, whose ASSOCIATE answer is the one ``refuses-udp-associate`` also saw on ``p5-socks5-a``), an option of the road and no rule of this double.
+
 The class (``classes/gateway-name-has-several-addresses.json`` of the study repository, ``description``): the host name of the gateway has several addresses, and a client that asks every address in turn after a failed request
 sends the gateway the same request once per address. What the lab makes of it:
 
@@ -26,7 +32,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -62,6 +68,25 @@ class _GatewayWithSeveralAddresses(proxies.Proxy):
 
 
 PROXY = _GatewayWithSeveralAddresses
+
+#: The cell where retail does not send the request on which the rule fires, a CONNECT towards the family the exit does not have. The workload ``dual-only`` has retail visit the name of the page only (``_dualstack_matrix.py``
+#: ``WORKLOADS["dual-only"]``: ``destinations`` ``["dual"]``, a name with both families), which the exit serves; the road takes names only, so an IPv6 literal is refused before the class is asked (the module docstring, THE HOLD), and the name
+#: with no A record that the class holds is the core's IPv6 echo name of its exit measurement.
+LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {CELL_ID: {"retail": "retail visits only the name of the page, which has an IPv4 address and is served at once (workload dual-only, _dualstack_matrix.py WORKLOADS), and the road "
+                                                                        "takes names only, so an IPv6 literal never reaches the class; the held name is the core's IPv6 echo name"}}
+
+
+def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
+    """None when the rule of the class fired in the leg ``leg`` (``ours`` or ``retail``) of the proxy of the road of ``cell``, else the text of what is missing. ``records`` are the records of that proxy for the road of the cell
+    (``_dualstack_proxies.Proxy._record``). The rule fired when a CONNECT was held: a record with the command ``CONNECT`` and the outcome ``held`` (written by ``Proxy._connect_settled`` for a ``hold_until_closed``), towards the
+    family the exit does not have. That the browser was given the proxy by the name of the gateway and asked it of its resolver is not in the record of the proxy: it is the record of the DNS trap (``_dualstack_lab.trap_gateway_queries``)."""
+    if leg not in ("ours", "retail"):
+        raise ValueError("a leg is ours or retail, got %r" % (leg,))
+    connects = [r for r in records if r.get("command") == "CONNECT"]
+    if any(r.get("outcome") == proxies.HELD for r in connects):
+        return None
+    outcomes = sorted({"%s/%s" % (r.get("target_kind"), r.get("outcome")) for r in connects})
+    return "no CONNECT held (outcome %s) in the %s leg (%d CONNECTs; the kinds and outcomes: %s)" % (proxies.HELD, leg, len(connects), ", ".join(outcomes) or "none")
 
 
 def road():

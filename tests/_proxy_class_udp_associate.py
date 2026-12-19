@@ -57,7 +57,7 @@ from __future__ import annotations
 import dataclasses
 import sys
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -109,6 +109,34 @@ class UdpAssociateProxy(proxies.Proxy):
 
 
 PROXY = UdpAssociateProxy
+
+#: The cells where a leg does not send the request on which the rule fires, by cell and leg, with the reason. Retail sends no SOCKS5 UDP ASSOCIATE for the page the cells load: ``classes/refuses-udp-associate.json`` (``request.sent_by.stock``,
+#: ``stock.sends_this_request`` false: 0 ASSOCIATE in the relay logs of retail's page loads) and ``classes/accepts-udp-associate-returns-no-datagram.json`` (``stock.sends_this_request`` false), and the workload ``dual-only`` loads one page and makes
+#: no HTTP/3 visit (``_dualstack_matrix.py``, ``WORKLOADS["dual-only"]``: ``h3_visits`` 0). The request is the core's own, its UDP measurement (``request.sent_by.product``), so on these cells the rule is read in the leg of ours only.
+_RETAIL_SENDS_NO_ASSOCIATE = ("retail sends no UDP ASSOCIATE for this workload: classes/<id>.json stock.sends_this_request is false (0 ASSOCIATE in the relay logs of its page loads) and the workload dual-only has h3_visits 0 "
+                              "(_dualstack_matrix.py WORKLOADS); the ASSOCIATE and the datagram are the core's UDP measurement")
+LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {cell_id: {"retail": _RETAIL_SENDS_NO_ASSOCIATE} for cell_id in (*CELL_IDS.values(), *NAMES_ONLY_CELL_IDS.values())}
+
+
+def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
+    """None when the rule of the class of ``cell`` fired in the leg ``leg`` (``ours`` or ``retail``) of the proxy of its road, else the text of what is missing. ``records`` are the records of that proxy for the road of the cell
+    (``_dualstack_proxies.Proxy._record``). ``refuses-udp-associate``: a record ``UDP_ASSOCIATE`` with the outcome ``udp_refused`` and ``code`` ``REFUSED_REPLY`` (written by ``Proxy._socks5_associate`` when ``decide_associate``
+    gives the reply: the ``udp_refused`` of the ``udp`` mode ``none`` has no ``code``). ``accepts-udp-associate-returns-no-datagram``: a record ``UDP`` with the outcome ``dropped_class`` towards the site (``direction`` ``out``,
+    written by ``Proxy._udp_out`` when ``udp_forwards`` is False)."""
+    if leg not in ("ours", "retail"):
+        raise ValueError("a leg is ours or retail, got %r" % (leg,))
+    klass = cell.road.klass
+    if klass == REFUSES:
+        if any(r.get("command") == "UDP_ASSOCIATE" and r.get("outcome") == proxies.UDP_REFUSED and r.get("code") == REFUSED_REPLY for r in records):
+            return None
+        asked = ["%s%s" % (r.get("outcome"), "" if r.get("code") is None else "/%s" % r.get("code")) for r in records if r.get("command") == "UDP_ASSOCIATE"]
+        return "no UDP_ASSOCIATE refused with the reply %d in the %s leg (the ASSOCIATE records: %s)" % (REFUSED_REPLY, leg, ", ".join(asked) or "none")
+    if klass == SILENT:
+        if any(r.get("command") == "UDP" and r.get("direction") == "out" and r.get("outcome") == proxies.DROPPED_CLASS for r in records):
+            return None
+        seen = sorted({str(r.get("outcome")) for r in records if r.get("command") in ("UDP", "UDP_ASSOCIATE")})
+        return "no datagram dropped by the class (outcome %s) in the %s leg (the UDP outcomes: %s)" % (proxies.DROPPED_CLASS, leg, ", ".join(seen) or "none")
+    raise ValueError("the module of the classes of the UDP ASSOCIATE has no class %r" % (klass,))
 
 
 def road(klass: str, names_only: bool = False):
