@@ -24,13 +24,31 @@ THE ROADS, from the catalogue (each option is the one an entry of the class has)
 * ``socks5``: ``seen[].ingress`` of every entry of both classes.
 * the exit policy ``v4first`` (a name with both families arrives in IPv4, the exit has both): ``p1-socks5-a`` (the entry of ``refuses-udp-associate`` that takes addresses, ``accepts-connect-by-address-and-name``
   ``seen[].entry``) and ``p5-socks5-b`` (the entry of the other class) are ``seen[].entry`` of ``dual-stack-name-resolves-to-ipv4``, and the core's measurement found an exit with IPv4 and IPv6 on ``p1-socks5-a`` in every run
-  without a session (``product.exit_measure.p1-socks5-a.<core>.nosession.exit_with_v4`` and ``exit_with_v6``, 8 of 8 for each core). The roads do not take names only (``names_only`` is another class, ``refuses-connect-to-address-accepts-name``, which the cells ``socks5-names-only`` and ``names-only-literal`` already measure
-  with the reply 0x02): the refusal of an ASSOCIATE with reply 2 is judged alone, on the entry that takes addresses.
+  without a session (``product.exit_measure.p1-socks5-a.<core>.nosession.exit_with_v4`` and ``exit_with_v6``, 8 of 8 for each core). The roads of ``CELL_IDS`` do not take names only (``names_only`` is another class, ``refuses-connect-to-address-accepts-name``, which the cells ``socks5-names-only`` and ``names-only-literal`` already measure
+  with the reply 0x02): the refusal of an ASSOCIATE with reply 2 is judged alone, on the entry that takes addresses; the entries that take names only are the cells of ``NAMES_ONLY_CELL_IDS`` (THE VARIANT, below).
 * THE REFERENCE OF THE UDP (``_dualstack_matrix.road_references``). ``refuses-udp-associate``: ``udp`` ``none`` is a road that carries no UDP, so ``road_references`` gives the family of the exit (cli46, the exit has both) and
   the UDP of the home whose router drops every datagram (cli46u): retail behind a gateway that refuses the ASSOCIATE has no UDP either. ``accepts-udp-associate-returns-no-datagram``: ``udp`` ``both`` is the road of a relay that
   carries UDP, and ``road_references`` would give it no reference of the UDP (the home line carries it), which is not what this relay does: nothing returns, as in cli46u. The cell takes the UDP reference of the
   road that carries nothing, cli46u, explicitly (``cells``): h3 and the reflexive candidates of ours and of retail through the double are read against the home that has none. cli46u has both families, as the exit has, so
   it is no exception of ``REFERENCE_EXCEPTIONS`` and the cells are in none of the lists of the verdict tests for an exit with one family.
+
+THE VARIANT ON THE ROAD OF THE GATE THAT TAKES NAMES ONLY (one more cell for each class, ``NAMES_ONLY_CELL_IDS``). The same two answers to the ASSOCIATE were seen on the entries of the provider whose gateway also refuses
+every CONNECT to an address and accepts the name (``classes/refuses-connect-to-address-accepts-name.json``, ``seen[].what``: "CONNECT to an address refused, same hosts by name accepted", 8 of 8 on each of the two entries below):
+
+* ``refuses-udp-associate``: the entry ``p5-socks5-a`` (``classes/refuses-udp-associate.json``, ``seen[]`` with ``entry`` ``p5-socks5-a``: "UDP ASSOCIATE refused" 2 of 2, 16 of 16 runs of the core's exit measurement on each
+  core, and "refused with reply 2" 2 of 2 in each arm of the page load through the relay), which is also a ``seen[].entry`` of ``refuses-connect-to-address-accepts-name``;
+* ``accepts-udp-associate-returns-no-datagram``: the entry ``p5-socks5-b`` (``classes/accepts-udp-associate-returns-no-datagram.json``, ``seen[]``: every row of the class is of this entry: 0 of 54 datagrams back, 16 of 16
+  runs of the core's exit measurement on each core), which is also a ``seen[].entry`` of ``refuses-connect-to-address-accepts-name``.
+
+The road of each is the road of the class with ``names_only`` (a CONNECT to an address is refused with reply 2 before the class is asked, a CONNECT to a name is resolved by the lab and served) and the exit policy ``v4``
+(``NAMES_ONLY_POLICY``): on both entries the IPv6-only name was not accepted (``ingress.by_entry.<entry>.ipv6_by_name``: "0 of 6 IPv6-only-name probes accepted" in the two classes' files), and the entries are seen entries of
+``exit-without-ipv6-family`` (``classes/exit-without-ipv6-family.json``, ``seen[]`` of ``p5-socks5-a`` and ``p5-socks5-b``: "IPv6-only name fails (6 of 6)"). The "sometimes" of the exit: the core measured an exit with no IPv6
+in 8 of 16 runs on ``p5-socks5-a`` (``b2d31a1``) and 13 of 16 (``b5cb55d``), and in 8 of 16 and 13 of 16 on ``p5-socks5-b``, the other runs had IPv6, which this variant does not do (the roads of the cells above, whose exit has both families, are the plain proxies' exit); the double fixes the exit with IPv4 only, for every run,
+and draws nothing. The answer to the ASSOCIATE and the datagrams are those of the class, unchanged, and the proxy still keeps no state. THE ROAD DIFFERS
+from the one of the plain cells in the policy (``v4``, not ``v4first``) and in ``names_only``; the UDP of the first is ``none`` (the reply 2 that the mode ``none`` gives where ``names_only`` is set is the reply of the class,
+and ``decide_associate`` says it explicitly: the class holds it whatever the mode is), and the UDP of the second is ``both`` with every datagram dropped. The reference of the UDP of both cells is the home whose router
+drops every datagram (cli46u): at an exit with one family it is the declared exception of ``REFERENCE_EXCEPTIONS`` (``_udp_reference_drops_every_datagram``), so the cells are in the list of the cells of an exit with one family
+and no UDP relay of the verdict tests. Neither cell has a wait.
 
 Imports only ``_dualstack_proxies`` at the top (the contract of ``_proxy_classes``): the matrix is imported inside ``cells()``.
 """
@@ -60,6 +78,14 @@ DATAGRAMS_RELAYED = 0
 #: The cells, one for each class: the dual-stack name loaded behind the double (the workload ``dual-only``: the class has no other in the catalogue), the outcome judged against retail through the same double.
 CELL_IDS = {REFUSES: "udp-associate-refused", SILENT: "udp-associate-silent"}
 WORKLOAD = "dual-only"
+#: The cells of the variant on the road of the gateway that takes names only (see THE VARIANT in the docstring of the module): the dual-stack name behind the same double, with the exit policy ``NAMES_ONLY_POLICY``.
+NAMES_ONLY_CELL_IDS = {REFUSES: "udp-associate-refused-names-only", SILENT: "udp-associate-silent-names-only"}
+#: The entry of the catalogue of each class that takes names only: ``seen[].entry`` of ``classes/refuses-udp-associate.json`` and of ``classes/accepts-udp-associate-returns-no-datagram.json`` that is also a ``seen[].entry``
+#: of ``classes/refuses-connect-to-address-accepts-name.json``.
+NAMES_ONLY_ENTRIES = {REFUSES: "p5-socks5-a", SILENT: "p5-socks5-b"}
+#: The exit policy of the road that takes names only: the exit has IPv4 only.      # classes/<id>.json, ingress.by_entry.<entry>.ipv6_by_name ("0 of 6 IPv6-only-name probes accepted") of both classes, and
+#: classes/exit-without-ipv6-family.json, seen[] of p5-socks5-a and p5-socks5-b ("IPv6-only name fails (6 of 6)")
+NAMES_ONLY_POLICY = proxies.V4
 
 
 class UdpAssociateProxy(proxies.Proxy):
@@ -85,21 +111,26 @@ class UdpAssociateProxy(proxies.Proxy):
 PROXY = UdpAssociateProxy
 
 
-def road(klass: str):
-    """The road of a class of the module: SOCKS5 with the exit policy ``v4first`` and no option else, with ``udp`` ``none`` for the class that refuses the association and ``both`` for the one that accepts it. Call it inside
-    ``cells()`` or a test."""
+def road(klass: str, names_only: bool = False):
+    """The road of a class of the module: SOCKS5 with no option else, with ``udp`` ``none`` for the class that refuses the association and ``both`` for the one that accepts it. The default is the exit policy ``v4first`` and
+    the proxy that takes names and addresses; ``names_only`` is the road of the gateway that takes names only, with the exit policy ``NAMES_ONLY_POLICY`` (``v4``). Call it inside ``cells()`` or a test."""
     import _dualstack_matrix as m
     if klass not in CELL_IDS:
         raise ValueError("the module of the classes of the UDP ASSOCIATE has no class %r (it has %s and %s)" % (klass, REFUSES, SILENT))
-    return m.road(proxies.SOCKS5, proxies.V4FIRST, proxies.UDP_NONE if klass == REFUSES else proxies.UDP_BOTH, klass=klass)
+    return m.road(proxies.SOCKS5, NAMES_ONLY_POLICY if names_only else proxies.V4FIRST, proxies.UDP_NONE if klass == REFUSES else proxies.UDP_BOTH, names_only=names_only, klass=klass)
 
 
 def cells() -> List["Cell"]:    # noqa: F821
-    """The two cells: the dual-stack page loaded through the gateway that refuses the ASSOCIATE (the readings against the home of its road, cli46, and the UDP against cli46u: ``road_references``) and through the gateway that
-    accepts it and returns nothing (the same families, and the UDP against cli46u by the cell, not by ``road_references``: see the docstring of the module). Each is judged on the outcome against retail through the same double."""
+    """The cells: for each class, the dual-stack page loaded through the gateway that refuses the ASSOCIATE (the readings against the home of its road, cli46, and the UDP against cli46u: ``road_references``) and through the
+    gateway that accepts it and returns nothing (the same families, and the UDP against cli46u by the cell, not by ``road_references``: see the docstring of the module); then the same two through the gateway that takes
+    names only, whose exit has IPv4 only (the readings against the home of its road, cli4, and the UDP against cli46u). Each is judged on the outcome against retail through the same double."""
     import _dualstack_matrix as m
     from _proxy_classes import class_cell
-    refused = class_cell(CELL_IDS[REFUSES], road(REFUSES), WORKLOAD)
-    silent = class_cell(CELL_IDS[SILENT], road(SILENT), WORKLOAD)
-    # ``road_references`` gives a road with ``udp`` ``both`` no reference of the UDP of its own (the home line carries UDP): this relay carries none, so the cell is read against the home that carries none.
-    return [refused, dataclasses.replace(silent, ref_udp=m.Reference("cli46u", WORKLOAD))]
+    found = []
+    for names_only in (False, True):
+        ids = NAMES_ONLY_CELL_IDS if names_only else CELL_IDS
+        refused = class_cell(ids[REFUSES], road(REFUSES, names_only), WORKLOAD)
+        silent = class_cell(ids[SILENT], road(SILENT, names_only), WORKLOAD)
+        # ``road_references`` gives a road with ``udp`` ``both`` no reference of the UDP of its own (the home line carries UDP): this relay carries none, so the cell is read against the home that carries none.
+        found += [refused, dataclasses.replace(silent, ref_udp=m.Reference("cli46u", WORKLOAD))]
+    return found
