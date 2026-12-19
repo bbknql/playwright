@@ -9,7 +9,8 @@ that did not, with the real measurement of the core and nothing replaced:
   exit has, by name and by address, and the echo read the source of the double; a double that takes names only still refuses the literal of an echo; an echo at another port, and a double that declared nothing,
   are what they were (refused as outside the lab); a host of ``serve_hosts`` is served where it was told, whatever the exit; ``stop`` takes the declaration away;
 * ``_start_proxy`` of the lab declares the exit of the doubles it starts;
-* ``DohGateway`` (``tests/_doh_servers.py``): a gateway whose exit a test declared carries the question to the echo and a gateway nobody declared an exit for refuses it, as before.
+* ``DohGateway`` (``tests/_doh_servers.py``): a gateway whose exit a test declared carries the question to the echo and a gateway nobody declared an exit for refuses it, as before;
+* ``CounterProxy`` (the proxy of the launch-counter e2e test): declared, it carries the CONNECT of the question to the echo; undeclared, it refuses it and records it.
 """
 from __future__ import annotations
 
@@ -64,7 +65,7 @@ def _measure(proxy):
     """The real measurement of the core through ``proxy``, with no UDP exchange."""
     from invisible_core import _geo
 
-    return _geo.measure_exit({"server": proxy.server}, (), timeout=5, budget=15)
+    return _geo.measure_exit({"server": proxy.server}, (), timeout=3, budget=6)
 
 
 def _socks5_connect(port, host, dport):
@@ -225,14 +226,63 @@ def test_the_relay_of_a_lab_proxy_is_measured_coherent_against_a_stun_server_of_
         proxy.declare_exit(servers.EXIT)
         refusing.declare_exit(servers.EXIT)
         servers_of_the_lab = _udp_exit.stun_servers(["%s:%d" % stun.address])
-        coherent = _geo.measure_exit({"server": proxy.server}, servers_of_the_lab, timeout=5, budget=15)
-        no = _geo.measure_exit({"server": refusing.server}, servers_of_the_lab, timeout=5, budget=15)
+        coherent = _geo.measure_exit({"server": proxy.server}, servers_of_the_lab, timeout=3, budget=6)
+        no = _geo.measure_exit({"server": refusing.server}, servers_of_the_lab, timeout=3, budget=6)
     finally:
         proxy.stop()
         refusing.stop()
         stun.close()
     assert coherent.seen == servers.EXIT and coherent.udp_verdict == "coherent", (coherent, coherent.udp)
     assert no.seen == servers.EXIT and no.udp_verdict == "no", (no, no.udp)
+
+
+def _counter_proxy(tmp_path):
+    """The proxy of the launch-counter test (an e2e file whose class is the one that test launches behind), with a leaf for a made-up host: the tests below ask it the question of the exit and nothing else."""
+    from _doh_servers import FakeDoh
+    from test_the_launch_counter_is_one_plain_get_before_any_page_e2e import CounterProxy, Order
+
+    ca = LabCa(tmp_path, "unit counter CA")
+    leaf, key = ca.leaf("counter", ["counter.invalid"], [], None)
+    doh = FakeDoh({})
+    return CounterProxy("counter.invalid", 443, leaf, key, Order(), doh), doh
+
+
+def test_the_proxy_of_the_launch_counter_test_that_declared_its_exit_carries_the_question_of_the_exit_to_the_echo(tmp_path):
+    """Known bad: the proxy of the launch-counter test answered every CONNECT that was not the counter's or the DoH's with 403, so the measurement of the exit through it saw no address and the launch was refused
+    (``the proxy opened no tunnel to any destination asked``). Declared (as the test does), it carries the CONNECT of the question to the echo of the lab and the measurement sees the exit; the counter's own
+    CONNECT and the GETs it records are not touched by it."""
+    proxy, doh = _counter_proxy(tmp_path)
+    try:
+        servers.declare_exit(proxy.server, servers.EXIT)
+        source = servers.echo_source_of(proxy.server)
+        measured = _geo_measure(proxy)
+        arrived = _lab_echo.current().requests_from(source)
+        other, gets = list(proxy.other), proxy.seen()
+    finally:
+        servers.forget_exit(proxy.server)
+        proxy.close()
+        doh.close()
+    assert measured.seen == servers.EXIT and measured.v4 == servers.EXIT, measured
+    assert arrived and gets == [], (arrived, gets)
+    assert [t for t in other if t.startswith("CONNECT") and any(host in t for host in _hosts().values())] == [], "a CONNECT to an echo was refused: %s" % (other,)
+
+
+def test_the_proxy_of_the_launch_counter_test_that_declared_nothing_still_refuses_the_question_of_the_exit(tmp_path):
+    """The control: with no declaration the same proxy refuses every CONNECT to an echo, and records it."""
+    proxy, doh = _counter_proxy(tmp_path)
+    try:
+        measured = _geo_measure(proxy)
+        other = list(proxy.other)
+    finally:
+        proxy.close()
+        doh.close()
+    assert measured.seen is None and other, (measured, other)
+
+
+def _geo_measure(proxy):
+    from invisible_core import _geo
+
+    return _geo.measure_exit({"server": proxy.server}, (), timeout=3, budget=6)
 
 
 def test_stopping_a_lab_proxy_takes_its_declared_exit_away(tmp_path):
@@ -308,7 +358,7 @@ def test_a_doh_gateway_whose_exit_a_test_declared_carries_the_question_to_the_ec
 def _measure_gateway(gateway):
     from invisible_core import _geo
 
-    return _geo.measure_exit(gateway.proxy, (), timeout=5, budget=15)
+    return _geo.measure_exit(gateway.proxy, (), timeout=3, budget=6)
 
 
 def test_a_doh_gateway_still_carries_the_doh_and_refuses_the_world_once_its_exit_is_declared(tmp_path):
