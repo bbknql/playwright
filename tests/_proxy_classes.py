@@ -31,6 +31,9 @@ class's own entry here (with its ``sometimes``, the one place that text lives: t
 * ``rule_fired(cell, leg, records) -> Optional[str]``: whether the rule of the class fired in a run. ``leg`` is ``"ours"`` or ``"retail"``; ``records`` are the records of the log of the double of that leg, on the road of the cell. It returns None when the
   rule of the class fired (the double did what the class does: it held, refused or delayed the request it is made for), and otherwise a text that says what was missing. The verification of the matrix that calls it
   (``_dualstack_matrix.verify_class_rule_fired``, the third row of ``OUTCOME_VERIFICATIONS``) makes a rule that did not fire where it is due, or that fired where it is declared absent, an error of the lab (``reference_problems``), never a difference of the product.
+* ``context_rule_fired(cell, leg, records) -> Optional[str]`` (optional; required, in practice, by a module that has a cell whose second context is on ANOTHER road than the cell's, ``Cell.ref_context_outcome``): the rule of ``rule_fired`` for the road of that
+  context, with the records of that road only. The matrix calls it (``_dualstack_matrix.verify_context_rule_fired``) on the retail run through the road of the context, with ``leg`` ``"retail"``; a module that has such a cell and no ``context_rule_fired`` is an error of the lab
+  (``reference_problems``): nothing proves that the double of the road of the context received the page. The leg of ours is read by columns of the cell, as a difference of the product.
 * ``LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]]`` (optional, empty by default): ``{cell_id: {leg: reason}}`` for a leg that, by construction, does not send the request the rule fires on (a browser that asks by name does not send the
   CONNECT to an address that a class refuses). In that leg the rule must NOT have fired, and ``rule_fired`` says the truth of the records there too: it is called on every leg, declared or not, and returns None only if the rule did fire in those records (a declared leg that gets None is a false declaration). Every key is a cell of the module, every leg is ``"ours"`` or ``"retail"``, and every class of the module has at least one cell in which the leg ``"ours"`` is not
   declared without the request: the class is proven where the product sends the request (``check_rule_contract``, ``test_proxy_classes``).
@@ -166,7 +169,7 @@ def _not_on_the_path(seen: str, why: str) -> str:
     return "not on the path of the release: seen only on %s %s; %s; its double is due on %s" % (seen, _WHERE_IT_WAS_SEEN, why, _DUE)
 
 
-#: Every class of the catalogue (``classes/*.json`` on main of the study repository: 29 files), in the order of the catalogue. ``tests/test_proxy_classes.py`` holds the list of the ids and refuses an id that is not in it or one that is missing. ``sometimes`` (the one place that says
+#: Every class of the catalogue (``classes/*.json`` on main of the study repository: 29 files; ``proxy-given-by-name`` is the road variant of the cells that give the proxy by name and ``socks5-takes-addresses`` the one of the cell of the proxy that takes addresses, with no file of their own), in the order of the catalogue, and the class of the lab whose measure was made on retail 159.0.1 and has no file of the catalogue yet (``socks-reply-4-after-three-seconds-to-a-service-of-mozilla``). ``tests/test_proxy_classes.py`` holds the list of the ids and refuses an id that is not in it or one that is missing. ``sometimes`` (the one place that says
 #: how a fixed rule of the double stands for the "sometimes" of the real proxy) is filled for the classes whose double is written; the pending ones of ``test_proxy_classes.SOMETIMES_IDS`` have none yet, and are red
 #: for being pending.
 CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
@@ -215,6 +218,8 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "The sessions in which the entry served everything with 200 are the plain proxy's, which this class does not do. Nothing is random."),
     ClassEntry("ipv6-literal-fails-name-works", module="_proxy_class_v6_literal", pending=True, due=_DUE,
                note=_not_on_the_path("P1 and P3 over HTTP, HTTPS and SOCKS5", "none of them is P2 or P5 over SOCKS5 and the release corrects no defect of this class")),
+    ClassEntry("proxy-given-by-name", module="_proxy_class_proxy_by_name"),
+    ClassEntry("socks5-takes-addresses", module="_proxy_class_takes_addresses"),
     ClassEntry("refuses-connect-to-address-accepts-name", path=_seen("P5 over SOCKS5"), covered_by=NAMES_ONLY_CELLS, note="the proxy that takes names only: reply 2 or 403 for an address, a tunnel for a name (tests/_dualstack_matrix.py, _names_only_cells)"),
     ClassEntry("refuses-udp-associate", path=_seen("P5 over SOCKS5"), module="_proxy_class_udp_associate"),
     ClassEntry("resolves-names-at-resolver-in-another-country", reason=_NOT_LOCAL),
@@ -232,6 +237,12 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                sometimes="On the real entries a share of the attempts got no answer, in every form and with no run in which every attempt was lost (143 of 634 attempts on one entry), so the same destination was answered on another attempt. "
                          "The double holds the first CONNECT to each port of the session, in whatever form (name, IPv4 literal, IPv6 literal), and the greeting of the second connection, and serves every other attempt: no attempt is unanswered twice, and nothing is random. "
                          "The port as the memory of the double, and the port of the page as the one where a held CONNECT proves the rule fired, are choices of the lab beyond the words of the catalogue, which names the ports 443 and 80 only."),
+    ClassEntry("socks-reply-4-after-three-seconds-to-a-service-of-mozilla", module="_proxy_class_refuses_service",
+               sometimes="Measured on retail 159.0.1: a SOCKS5 proxy that answers reply 4 after 3.0 s to the CONNECT to content-signature-2.cdn.mozilla.net is followed by the browser resolving the name itself and "
+                         "connecting direct (netwerk/protocol/http/nsHttpChannel.cpp:9777-9788 and 4047-4081, network.proxy.failover_direct true, for the channels that are be-conservative). That measure is one refusal of one name; the double refuses by name and by port instead of drawing: "
+                         "EVERY CONNECT by name to the two hosts of Mozilla that the lab answers (the server of Remote Settings and the host of the chain that signs its collections) at port 443 gets reply 4 after the wait, and every other name, port and literal is served, so the page loads as for retail and "
+                         "the CONNECTs that fail are the ones the browser sends in its own background. What the cell reads is whether the browser then asks the resolver of its own machine for the names the double refused (``direct.after_refusal``), as retail does. Nothing is random. The class is on no "
+                         "file of the catalogue of the proxies yet: its measure is the run of retail 159.0.1 described above."),
     ClassEntry("udp-carries-every-port", path=_seen("P2 over SOCKS5"), module="_proxy_class_udp_every_port"),
     ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True, due=_DUE,
                note=_not_on_the_path("P1 and P3 over SOCKS5", "neither is P2 or P5 and the release corrects no defect of this class")),
@@ -325,6 +336,8 @@ def check_rule_contract(name: str, module: Any, found: List["Cell"], ids: Tuple[
         raise ValueError("%s has no callable rule_fired(cell, leg, records): the module says when the rule of its class fired" % name)
     if list(inspect.signature(rule).parameters) != ["cell", "leg", "records"]:
         raise ValueError("rule_fired of %s takes (cell, leg, records), it takes %s" % (name, list(inspect.signature(rule).parameters)))
+    if hasattr(module, "context_rule_fired") and (not callable(module.context_rule_fired) or list(inspect.signature(module.context_rule_fired).parameters) != ["cell", "leg", "records"]):
+        raise ValueError("context_rule_fired of %s takes (cell, leg, records): the rule of the road of the second context of a cell" % name)
     without = getattr(module, "LEGS_WITHOUT_THE_REQUEST", {})
     cell_ids = {cell.id for cell in found}
     for cell_id, legs in without.items():

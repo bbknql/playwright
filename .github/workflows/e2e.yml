@@ -64,6 +64,8 @@ on:
 
 permissions:
   contents: read
+  # actions: read, because .github/actions/core-from-branch lists and downloads the artifact of this run with `gh run download` (scripts/ci_download_artifact.sh).
+  actions: read
 
 # A newer push to a pull request cancels the older in-flight run of THIS
 # workflow on that pull request as a whole, cleanly, instead of leaving its

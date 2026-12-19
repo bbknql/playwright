@@ -176,6 +176,7 @@ def test_the_module_says_what_the_retail_run_waits_for_and_the_contract_accepts_
 
 
 def test_only_the_module_of_this_class_has_the_wait():
-    """The other modules of the registry keep the run of their retail as it was."""
+    """The other modules of the registry keep the run of their retail as it was: the class of the refused service of Mozilla (``_proxy_class_refuses_service``) is the other module that names the record its retail run waits for, and its run
+    closes on the question to the resolver of its machine after that record (``tests/test_proxy_classes.py``), not on the record alone."""
     for name in pc.modules():
-        assert hasattr(pc.load_module(name), "retail_waits_for") == (name == "_proxy_class_522_late"), name
+        assert hasattr(pc.load_module(name), "retail_waits_for") == (name in ("_proxy_class_522_late", "_proxy_class_refuses_service")), name
