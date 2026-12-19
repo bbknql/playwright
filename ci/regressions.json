@@ -1931,5 +1931,16 @@
   "fix": "oss-invisible/playwright@a273bd706770c523386a8d7618c98165516653d0",
   "pr": "oss-invisible/playwright#714",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_context_with_its_own_proxy_follows_its_exit_mid_session.py::test_a_new_page_after_the_exit_changed_moves_the_zone_and_the_position_of_the_context_and_of_the_others_of_its_endpoint",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a context given a proxy of its own was decided its zone and its position once, at its birth, from the exit of that proxy, and nothing looked at that exit again: when it changed while the session was open (a sticky session of that proxy that expires) the context kept declaring the place of the old exit; ExitFollow now measures the exit of each endpoint again at most every 120 s, on a new page of a context behind it or a new context given it, and tells every live context of the endpoint the zone and the position the core decides for the exit now, for the fields its caller did not write (red on the parent of cfadce67: the contexts were sent no command after the exit changed)",
+  "fix": "oss-invisible/playwright@cfadce67c712fbf34a6a8f1f73c9ba9f645def2d",
+  "pr": "oss-invisible/playwright#713",
+  "added": "2026-12-19"
  }
 ]
