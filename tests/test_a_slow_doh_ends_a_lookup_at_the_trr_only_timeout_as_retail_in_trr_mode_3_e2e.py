@@ -51,6 +51,7 @@ import _trr_columns as shared
 from _doh_servers import QTYPE_A
 from invisible_core import SessionGeo, decide_session_locale
 from invisible_core._exit import ACCEPTED, Forms
+from test_a_new_name_costs_dns_time_behind_a_proxy_e2e import NAME_ROAD_DIFFERENCE, NAME_ROAD_TIMES
 from _proxy_lab import Lab, ours_page, retail_page, stock_page, visit
 from _stock_twin import BrokenControl
 from _waits import wait_until
@@ -134,6 +135,10 @@ DELAY_MS = DELAY_S * 1000.0
 #: ``_other_outcome``, :226-231); it is the tick of the clock of a page (``TICK_MS`` of ``tests/test_the_response_bodies_the_client_holds_are_not_read_by_a_page_e2e.py:152``: ``privacy.resistFingerprinting.reduceTimerPrecision.microseconds`` 1000,
 #: modules/libpref/init/StaticPrefList.yaml:18372-18374, toolkit/components/resistfingerprinting/nsRFPService.cpp:548-555).
 CLAMP_MS = 1.0
+#: The ceiling of the first byte of ours, as a ratio of the first byte of home read in the same run: ``ours <= home * SERIAL_RATIO``. The defect it is there to catch is the HTTPS record and the A question asked one after the other, which is two waits
+#: of the stimulus (``DELAY_S`` each) against the one of home; 1.5 is the middle between one wait (home) and two (the defect), and it holds under any load because it scales with home. A bound against a value measured in the same run and scaled is
+#: not an absolute limit (``tests/_e2e_clocks.py:14-16``, rule ``bound``).
+SERIAL_RATIO = 1.5
 #: The three outcomes of a fetch that opens the connection (``_other_outcome`` of the DNS-time cell, the same numbers with ``DELAY_MS`` of this file).
 PREFETCH_TIMES, CONNECTION_TIMES, LATE_TIMES = "the prefetch's times", "the connection's times", "the times of a lookup that started late"
 #: The exit as the core measures it for a proxy that answered the exit echoes and tunnels every form: the engine takes the ADDRESS road (the common one in production, ``ADDRESS_ROAD_GEO`` of the DNS-time cell); ``shared.GEO`` has every form
@@ -153,10 +158,12 @@ def _timed_arm(lab: Lab, evaluate: Any, pause: Any) -> Dict[str, Any]:
     return reading
 
 
-def _outcome(reading: Dict[str, Any]) -> Optional[str]:
+def _outcome(reading: Dict[str, Any], road: Optional[str] = None) -> Optional[str]:
     """The outcome of the lookup of a fetch, as ``_other_outcome`` of the DNS-time cell gives it with ``DELAY_MS`` the delay of the FakeDoh: the prefetch's times (``dns >= DELAY_MS - 1`` and ``gap < DELAY_MS``), the connection's times
     (``gap + dns >= DELAY_MS - 1`` and ``dns < DELAY_MS - 1``), the times of a lookup that started late (``dns >= DELAY_MS - 1`` and ``gap >= DELAY_MS``); None when the held time is nowhere (a lookup that took the delay and a page that reads none of it). Which
-    of the first two a visit gets is a race between threads of Firefox that retail itself loses in some visits (``nsHttpChannel.cpp:10426-10434``), so a visit is judged by the set of the three, which retail connected directly gives."""
+    of the first two a visit gets is a race between threads of Firefox that retail itself loses in some visits (``nsHttpChannel.cpp:10426-10434``), so a visit is judged by the set of the three, which retail connected directly gives. With ``road`` "name" (and only there, never for home) a fourth outcome is admitted, the one of ``NAME_ROAD_DIFFERENCE`` of the DNS-time cell
+    (``tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py:61`` and :132, applied by ``_is_the_name_road_numbers`` at :209): ``dns <= 1`` (``CLAMP_MS``) and ``gap + dns < DELAY_MS - 1``, ``NAME_ROAD_TIMES``; the function of that file reads its own ``DELAY_MS`` (60 ms), so the
+    same form is written here with the one of this file. On the address road, and for every other number, the held time that is nowhere is None."""
     if reading["dns"] is None:
         return None
     floor = DELAY_MS - CLAMP_MS
@@ -166,14 +173,16 @@ def _outcome(reading: Dict[str, Any]) -> Optional[str]:
         return CONNECTION_TIMES
     if reading["dns"] >= floor and reading["gap"] >= DELAY_MS:
         return LATE_TIMES
+    if road == "name" and reading["dns"] <= CLAMP_MS and reading["gap"] + reading["dns"] < floor:
+        return NAME_ROAD_TIMES
     return None
 
 
-def _numbers(label: str, reading: Dict[str, Any]) -> str:
+def _numbers(label: str, reading: Dict[str, Any], road: Optional[str] = None) -> str:
     text = "%s: %s" % (label, _line_of(reading))
     if reading["dns"] is None:
         return text
-    return text + "; gap %.1f ms, dns %.1f ms, first byte %.1f ms -> %s" % (reading["gap"], reading["dns"], reading["ttfb"], _outcome(reading) or "the held time is nowhere")
+    return text + "; gap %.1f ms, dns %.1f ms, first byte %.1f ms -> %s" % (reading["gap"], reading["dns"], reading["ttfb"], _outcome(reading, road) or "the held time is nowhere")
 
 
 def _line_of(reading: Dict[str, Any]) -> str:
@@ -213,8 +222,9 @@ def test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3(road, slow_lab
 
     The verdict, ours against home, with the tolerance of the cells of the lab that read the time of a lookup: ``CLAMP_MS``, one millisecond (the clamp of the timings of the page). (1) ours loads as home does. (2) the held time is in the lookup that the page reads, in one of
     the three outcomes that retail connected directly gives (``_outcome``: the prefetch's times, the connection's times, the times of a lookup that started late), where which of the first two a visit gets is a race of Firefox that retail loses in some visits, so
-    the set of the three is the same for both arms; a fetch whose lookup took ``DELAY_MS`` and whose page reads none of it (``dns`` and ``gap`` under ``DELAY_MS - CLAMP_MS``) is red. (3) the first byte comes after the held time: ``first byte >= DELAY_MS - CLAMP_MS``, as it
-    does at home. The numbers of both arms are in the message of every case.
+    the set of the three is the same for both arms; a fetch whose lookup took ``DELAY_MS`` and whose page reads none of it (``dns`` and ``gap`` under ``DELAY_MS - CLAMP_MS``) is red, except on the NAME road, where the numbers of ``NAME_ROAD_DIFFERENCE`` of the DNS-time cell (``dns <= CLAMP_MS`` and ``gap + dns < DELAY_MS - CLAMP_MS``, the same form as ``_is_the_name_road_numbers``, :209 of that file) are admitted and
+    never on the address road nor at home. (3) the first byte comes after the held time: ``first byte >= DELAY_MS - CLAMP_MS``, as it does at home; and it does not come after two waits where home has one: ``ours first byte <= home first byte * SERIAL_RATIO`` (1.5), the HTTPS
+    record and the A question in series being the defect it catches (the ceiling scales with home, so it holds at any load). The numbers of both arms are in the message of every case.
 
     The controls (``BrokenControl`` otherwise, the lab or the reference is broken and that says nothing about ours). Home loads, the FakeDoh answered its type A question (the DoH request was not cancelled), its outcome is one of the three and its first byte is
     at or after ``DELAY_MS - CLAMP_MS``. A visit of ours whose DoH request was not answered is a failure of the lab: the case did not run the path it is about.
@@ -231,7 +241,7 @@ def test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3(road, slow_lab
     with ours_page(slow_lab, "socks5", slow_lab.trust_model(), tmp_path, extra_prefs=HAPPY_EYEBALLS) as (evaluate, pause, proxy):
         ours = _timed_arm(slow_lab, evaluate, pause)
         connects = [r for r in proxy.records if r.get("command") == "CONNECT" and r.get("port") == slow_lab.site_port]
-    listing += "; " + _numbers("ours, %s road" % road, ours)
+    listing += "; " + _numbers("ours, %s road" % road, ours, road)
     if not connects or any(r.get("atyp") not in atyps for r in connects):
         pytest.fail("LAB FAILURE, no finding about ours: the case did not run the %s road (the CONNECTs to the site recorded by the proxy carry the ATYP %s). %s" % (road, [r.get("atyp") for r in connects], listing), pytrace=False)
     if ours["class"] == "ok" and ours["doh"] != "answered":
@@ -240,8 +250,11 @@ def test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3(road, slow_lab
     if ours["class"] != arm_home["class"]:
         problems.append("the fetch of ours ended %s where it ends ok at home" % ours["class"])
     else:
-        if _outcome(ours) is None:
+        if _outcome(ours, road) is None:
             problems.append("the lookup of ours took the delay of the DoH (%.0f ms) and the page reads none of it: gap %.1f ms and dns %.1f ms are both under %.0f ms (DELAY_MS - CLAMP_MS), where at home one of the three outcomes holds it" % (DELAY_MS, ours["gap"], ours["dns"], DELAY_MS - CLAMP_MS))
+        if ours["ttfb"] > arm_home["ttfb"] * SERIAL_RATIO:
+            problems.append("the first byte of ours came %.1f ms after the start of the fetch and that of home %.1f ms, a ratio of %.2f over the ceiling %.2f (SERIAL_RATIO): the HTTPS record and the A question were waited for one after the other, two waits of %.0f s against one"
+                            % (ours["ttfb"], arm_home["ttfb"], ours["ttfb"] / arm_home["ttfb"], SERIAL_RATIO, DELAY_S))
         if ours["ttfb"] < DELAY_MS - CLAMP_MS:
             problems.append("the first byte of ours came %.1f ms after the start of the fetch, before the answer of the DoH (%.0f ms), where at home it comes after it" % (ours["ttfb"], DELAY_MS))
     assert not problems, "ours behind a SOCKS5 proxy on the %s road does not read what the user at home reads on a slow DoH: %s. %s" % (road, "; ".join(problems), listing)
