@@ -2753,7 +2753,9 @@ def test_retail_that_reaches_a_destination_and_never_over_http3_on_a_network_wit
     assert len(named) == 1 and "lit4" in named[0]
 
 
-#: The WebRTC and its error that retail 159 wrote on Windows through the SOCKS4 proxy of the lab, which resolves the names (candidate run 49106034642, windows.2, clipx/socks4-v6/standard).
+#: The WebRTC and its error that retail 159 wrote on Windows through the SOCKS4 proxy of the lab, which resolves the names (candidate run 49106034642, windows.2, clipx/socks4-v6/standard). That run had
+#: ``network.proxy.socks_remote_dns`` true, which is no longer what the road gives retail (``cells.retail_road_prefs``: the default, false, resolves by the browser): the references that stand for it say the pref.
+SOCKS4_RESOLVED_BY_THE_PROXY = (("network.proxy.socks_remote_dns", True),)
 WINDOWS_SOCKS4_RTC = {"candidates": [], "gathering": "new", "get_user_media": None, "permission": False,
                       "relations": {"has_srflx": {"v4": False, "v6": False}, "host_is_public": {"v4": None, "v6": None}, "host_udp_ports_consecutive": None, "srflx_matches_host": []}}
 WINDOWS_SOCKS4_ERROR = "webrtc: the gathering did not reach 'complete' before the deadline (last state: new)"
@@ -2768,7 +2770,7 @@ def socks_control(rtc: Any, *errors: str) -> m.RunData:
 
 @pytest.mark.parametrize("kind", ["socks4", "socks5"])
 def test_retail_on_windows_through_a_socks_proxy_that_resolves_the_names_starts_no_gathering_and_anything_else_is_a_broken_control(kind):
-    ref = m.Reference("clipx", "standard", road=m.road(kind, "v6"))
+    ref = m.Reference("clipx", "standard", road=m.road(kind, "v6"), prefs=SOCKS4_RESOLVED_BY_THE_PROXY if kind == "socks4" else ())
     problems = lambda data, system="windows", of=ref: m.control_problems({of.id: data}, [of], system=system)      # noqa: E731
     tcp_only = webrtc([candidate("host", None, "mdns", "tcp")])
     assert problems(socks_control(WINDOWS_SOCKS4_RTC, WINDOWS_SOCKS4_ERROR)) == []
@@ -2783,7 +2785,7 @@ def test_retail_on_windows_through_a_socks_proxy_that_resolves_the_names_starts_
 def test_the_control_of_retail_behind_a_socks_proxy_that_resolves_the_names_is_sound_on_windows_with_no_gathering(monkeypatch):
     """The record of candidate run 49106034642 (windows.2), judged on Windows with the arguments the control always had: the old control said its four WebRTC columns were not measured."""
     monkeypatch.setattr(m, "system_name", lambda: "windows")
-    ref = m.cell_by_id("proxy-socks4-v6").ref_family
+    ref = m.Reference("clipx", "standard", road=m.cell_by_id("proxy-socks4-v6").ref_family.road, prefs=SOCKS4_RESOLVED_BY_THE_PROXY)
     assert m.control_problems({ref.id: socks_control(WINDOWS_SOCKS4_RTC, WINDOWS_SOCKS4_ERROR)}, [ref]) == []
 
 
@@ -2792,14 +2794,15 @@ def test_only_the_webrtc_of_a_run_on_windows_whose_socks_proxy_resolves_the_name
     problems = lambda ref, data, system: m.control_problems({ref.id: data}, [ref], system=system)      # noqa: E731
     new, complete = socks_control(WINDOWS_SOCKS4_RTC, WINDOWS_SOCKS4_ERROR), socks_control(webrtc([candidate("host", None, "mdns", "tcp")]))
     unmeasured = lambda ref: ["the retail run %s: %s was not measured" % (ref.id, column) for column in NOT_COMPLETE_COLUMNS]      # noqa: E731
-    by_browser = through("socks4", prefs=(("network.proxy.socks_remote_dns", False),))
-    assert problems(through("socks4"), new, "linux") == unmeasured(through("socks4")) and problems(through("socks4"), complete, "linux") == []
-    for ref in (through("http"), through("https"), through(None), by_browser):
+    by_proxy = through("socks4", prefs=SOCKS4_RESOLVED_BY_THE_PROXY)
+    by_browser = (through("socks4"), through("socks4", prefs=(("network.proxy.socks_remote_dns", False),)))      # the default of Firefox 159 for SOCKS4 is false (StaticPrefList.yaml:16027-16030)
+    assert problems(by_proxy, new, "linux") == unmeasured(by_proxy) and problems(by_proxy, complete, "linux") == []
+    for ref in (through("http"), through("https"), through(None)) + by_browser:
         assert problems(ref, new, "windows") == unmeasured(ref) and problems(ref, complete, "windows") == [], ref.id
     blind = socks_control(WINDOWS_SOCKS4_RTC, WINDOWS_SOCKS4_ERROR)
     blind.record["visits"] = [{**v, "outcome": m.UNMEASURED, "family": None} if v["dest"] == "dual" else v for v in blind.record["visits"]]
-    assert any("tcp.dual was not measured" in p for p in problems(through("socks4"), blind, "windows")), "every other reading of the run is still asked for"
-    assert [c.id for c in m.cells_catalogue() for r in (c.ref_family, c.ref_udp) if r is not None and m.socks_proxy_resolves_names(r)] == ["proxy-socks4-v6"]
+    assert any("tcp.dual was not measured" in p for p in problems(by_proxy, blind, "windows")), "every other reading of the run is still asked for"
+    assert [c.id for c in m.cells_catalogue() for r in (c.ref_family, c.ref_udp) if r is not None and m.socks_proxy_resolves_names(r)] == [], "with the defaults of its prefs no retail of the catalogue goes through a SOCKS4 proxy that resolves the names"
     assert m.cell_by_id("proxy-socks4-v6").refusal, "the cell asserts a refusal: no WebRTC of ours is compared with that run"
 
 
@@ -3615,10 +3618,10 @@ NAMES_ONLY_CLASS_IDS = ("socks-reply-4-after-three-seconds-to-connect-by-name", 
 #: The cells of the exit with no IPv6 that visit the IPv6 literal and the name that has only IPv6 (``_proxy_class_no_v6_exit``): what each declares unreachable, because retail through the same double does not load them.
 NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS = {"no-v6-exit-socks5-v6-destinations": ("lit6", "v6only"), "no-v6-exit-http-v6-destinations": ("lit6", "v6only")}
 #: The cells of the plain proxy that stand for a class of real proxies (``_proxy_classes.CLASSES``, ``covered_by``) and are judged on the outcome (``judged_on_the_outcome``): the exit with both families under each kind of proxy,
-#: and the SOCKS5 proxy with the exit ``v4``; and what the ones that declare destinations unreachable declare (an exit with IPv4 only has no route to the IPv6 literal or to the name that has only an AAAA; SOCKS4 cannot name an IPv6 literal).
+#: and the SOCKS5 proxy with the exit ``v4``; and what the ones that declare destinations unreachable declare (an exit with IPv4 only has no route to the IPv6 literal or to the name that has only an AAAA; SOCKS4 with the default prefs of retail resolves the name itself and sends an IPv4 address, so it carries neither the IPv6 literal nor the name that has only an AAAA).
 PLAIN_CELLS_ON_THE_OUTCOME = sorted(["proxy-%s-%s" % (kind, policy) for kind in ("http", "https", "socks5-both", "socks5-v4", "socks5-none", "socks4") for policy in ("v4first", "v6first")]
                                     + ["proxy-socks5-both-v4", "proxy-socks5-v4-v4", "proxy-socks5-none-v4"])
-PLAIN_CELLS_THAT_DECLARE_UNREACHABLE = {"proxy-socks5-both-v4": ("v6only", "lit6"), "proxy-socks5-v4-v4": ("v6only", "lit6"), "proxy-socks5-none-v4": ("v6only", "lit6"), "proxy-socks4-v4first": ("lit6",), "proxy-socks4-v6first": ("lit6",)}
+PLAIN_CELLS_THAT_DECLARE_UNREACHABLE = {"proxy-socks5-both-v4": ("v6only", "lit6"), "proxy-socks5-v4-v4": ("v6only", "lit6"), "proxy-socks5-none-v4": ("v6only", "lit6"), "proxy-socks4-v4first": ("v6only", "lit6"), "proxy-socks4-v6first": ("v6only", "lit6")}
 NAMES_ONLY_DUAL_CELLS = NAMES_ONLY_CELLS[:2]      # the ones that load the dual name alone
 
 
@@ -3830,7 +3833,7 @@ def test_the_cells_of_the_plain_proxy_that_stand_for_a_class_are_judged_on_the_o
 
 @pytest.mark.parametrize("kind, policy, expected", [
     ("http", "v4", ("v6only", "lit6")), ("http", "v6", ("v4only", "lit4")), ("http", "v6first", ()), ("socks5", "v4first", ()),
-    ("socks4", "v4", ("v6only", "lit6")), ("socks4", "v6first", ("lit6",)), ("socks4", "v4first", ("lit6",)),
+    ("socks4", "v4", ("v6only", "lit6")), ("socks4", "v6first", ("v6only", "lit6")), ("socks4", "v4first", ("v6only", "lit6")),
 ])
 def test_what_the_plain_proxy_cannot_carry_is_what_its_exit_lacks_and_the_ipv6_literal_where_the_protocol_cannot_name_it(kind, policy, expected):
     assert m.unreachable_through(m.road(kind, policy)) == expected
@@ -3882,7 +3885,7 @@ def test_a_road_given_by_name_names_the_gateway_to_ours_and_to_retail_and_its_pr
     assert ours["host"] == retail["host"] == services.GATEWAY_HOST and ours["port"] == retail["port"] == full.proxies[named.name][1] and ours["kind"] == retail["kind"] == "socks5"
     assert cells.ours_proxy(ours)["server"] == "socks5://%s:%d" % (services.GATEWAY_HOST, ours["port"])
     prefs = cells.retail_road_prefs(retail)
-    assert prefs["network.proxy.socks"] == services.GATEWAY_HOST and prefs["network.proxy.socks_port"] == ours["port"] and prefs["network.proxy.socks_remote_dns"] is True
+    assert prefs["network.proxy.socks"] == services.GATEWAY_HOST and prefs["network.proxy.socks_port"] == ours["port"] and "network.proxy.socks5_remote_dns" not in prefs and m.socks_proxy_resolves_names(m.Reference("clipx", "standard", road=named)), "SOCKS5 resolves by the proxy with its default pref (true)"
     configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT)}
     config = configs[named.name]
     assert config["host"] == lab.GATEWAY_ADDRESSES[0] and config["also_listen"] == list(lab.GATEWAY_ADDRESSES[1:]) and config["port"] == 0

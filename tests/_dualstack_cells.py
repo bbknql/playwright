@@ -496,7 +496,11 @@ def ours_proxy(road: Dict[str, Any]) -> Optional[Dict[str, str]]:
 
 
 def retail_road_prefs(road: Dict[str, Any]) -> Dict[str, Any]:
-    """The prefs that give the retail browser a road (diagnosis only): what a user's proxy settings write. A road with credentials has no such prefs: ``RoadUnsupported``."""
+    """The prefs that give the retail browser a road (diagnosis only): what a user's proxy settings write. A road with credentials has no such prefs: ``RoadUnsupported``.
+
+    A SOCKS road gets only the proxy, its port and its version: the prefs that say where the names are resolved stay at their defaults, as in a Firefox of the shelf behind the same proxy (Firefox 159, sources of Mozilla unchanged:
+    modules/libpref/init/StaticPrefList.yaml:16027-16030 ``network.proxy.socks_remote_dns`` false, :16020-16022 ``network.proxy.socks5_remote_dns`` true; netwerk/base/nsProtocolProxyService.cpp:2135-2139 ``SOCKSRemoteDNS()`` reads
+    the first only for version 4 and the second only for version 5). So retail resolves the names by the proxy behind SOCKS5 and by itself behind SOCKS4, which then carries an IPv4 address and cannot name an IPv6 one."""
     kind = road["kind"]
     if kind == ROAD_DIRECT:
         return {"network.proxy.type": 0}
@@ -508,7 +512,7 @@ def retail_road_prefs(road: Dict[str, Any]) -> Dict[str, Any]:
         script = 'function FindProxyForURL(url, host) { return "HTTPS %s:%d"; }' % (road["host"], road["port"])
         return {"network.proxy.type": 2, "network.proxy.autoconfig_url": "data:text/javascript," + urllib.parse.quote(script)}
     return {"network.proxy.type": 1, "network.proxy.socks": road["host"], "network.proxy.socks_port": road["port"],
-            "network.proxy.socks_version": 5 if kind == "socks5" else 4, "network.proxy.socks_remote_dns": True}
+            "network.proxy.socks_version": 5 if kind == "socks5" else 4}
 
 
 def road_record(road: Dict[str, Any]) -> Dict[str, Any]:

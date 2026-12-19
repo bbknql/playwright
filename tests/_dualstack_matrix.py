@@ -265,7 +265,7 @@ class Cell:
     #: as the cell of any proxy; when it is red the outcome is the verdict and no reading is compared. None in every other cell.
     ref_outcome: Optional[Reference] = None
     #: The destinations of the workload that the road cannot reach: for a road which takes names only a resource written as an IP address (the browser sends the address, the proxy takes names only; a home line reaches it), and for
-    #: the plain proxy what its exit has no family for (``unreachable_through``: an exit with IPv4 only has no route to the IPv6 literal or to the name that has only an AAAA, and SOCKS4 cannot name an IPv6 literal). Only a cell
+    #: the plain proxy what its exit has no family for (``unreachable_through``: an exit with IPv4 only has no route to the IPv6 literal or to the name that has only an AAAA, and SOCKS4 with its default prefs resolves the name itself and sends an IPv4 address, so it cannot carry the IPv6 literal or the name that has only an AAAA). Only a cell
     #: that has ``ref_outcome`` has them. It is the declared difference from the home line, measured by this cell against retail through the same proxy and against the home line: the retail run through the same proxy must not
     #: load them (one that does is a problem of the reference: the proxy of the lab tunnelled an address, so it does not take names only), ours loading one is a difference (``load.<dest> ours=ok expected=not loaded``, red),
     #: and the readings against the home line skip them. stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
@@ -543,9 +543,10 @@ def judged_on_the_outcome(r: Road) -> bool:
 def unreachable_through(r: Road) -> Tuple[str, ...]:
     """The destinations of the lab that the plain proxy ``r`` cannot carry, so that retail through it does not load them and ours must not either (``Cell.unreachable``), in the order of ``lab.DESTINATIONS``: a destination of a
     family the exit lacks (a name with no address of the exit's families fails, SOCKS5 reply 4 and HTTP 502; a literal of the other family fails, SOCKS5 reply 3, SOCKS4 0x5B and HTTP 502), and the IPv6 literal where the protocol
-    cannot name it (SOCKS4). A name that has only an AAAA is not one of them behind SOCKS4 with an exit that has IPv6: SOCKS4a sends the name and the exit resolves it."""
+    cannot name it (SOCKS4): retail through SOCKS4 with the defaults of its prefs (``network.proxy.socks_remote_dns`` false: ``cells.retail_road_prefs``) resolves the name itself and sends the proxy an IPv4 address, so the IPv6 literal
+    and the name that has only an AAAA (which it resolves to an IPv6 address it cannot send) do not load, whatever the exit has."""
     exit_families = set(proxies.preference(r.policy))
-    gone = [dest for dest, family, literal in (("v6only", 6, False), ("v4only", 4, False), ("lit6", 6, True), ("lit4", 4, True)) if family not in exit_families or (literal and family == 6 and not r.carries_v6)]
+    gone = [dest for dest, family in (("v6only", 6), ("v4only", 4), ("lit6", 6), ("lit4", 4)) if family not in exit_families or (family == 6 and not r.carries_v6)]
     return tuple(dest for dest in lab.DESTINATIONS if dest in gone)
 
 
@@ -2599,10 +2600,13 @@ def verify_class_rule_fired(cell: Cell, ours: RunData, outcome_run: RunData, por
 
 
 def socks_proxy_resolves_names(ref: Reference) -> bool:
-    """Whether the retail run ``ref`` goes through a SOCKS proxy that resolves the names, read from the prefs its road gives the browser (``cells.retail_road_prefs``) and its own."""
+    """Whether the retail run ``ref`` goes through a SOCKS proxy that resolves the names: the pref that ``nsProtocolProxyService::SOCKSRemoteDNS`` reads for the version of the road (``network.proxy.socks5_remote_dns``, default true,
+    for SOCKS5; ``network.proxy.socks_remote_dns``, default false, for SOCKS4: netwerk/base/nsProtocolProxyService.cpp:2135-2139, modules/libpref/init/StaticPrefList.yaml:16020-16030), from the prefs its road gives the browser
+    (``cells.retail_road_prefs``, which leaves both at their defaults) and its own."""
     if ref.road is None or ref.road.kind not in (proxies.SOCKS5, proxies.SOCKS4):
         return False
-    return {**cells.retail_road_prefs({"kind": ref.road.kind, "host": "", "port": 0}), **dict(ref.prefs)}.get("network.proxy.socks_remote_dns") is True
+    pref, default = ("network.proxy.socks5_remote_dns", True) if ref.road.kind == proxies.SOCKS5 else ("network.proxy.socks_remote_dns", False)
+    return {**cells.retail_road_prefs({"kind": ref.road.kind, "host": "", "port": 0}), **dict(ref.prefs)}.get(pref, default) is True
 
 
 def no_gathering_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:

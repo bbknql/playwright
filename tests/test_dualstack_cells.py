@@ -139,7 +139,7 @@ def test_the_retail_browser_is_given_the_road_by_its_prefs():
     for kind, version in (("socks5", 5), ("socks4", 4)):
         socks = cells.retail_road_prefs({"kind": kind, "host": "px.test", "port": 9})
         assert socks["network.proxy.socks"] == "px.test" and socks["network.proxy.socks_port"] == 9 and socks["network.proxy.socks_version"] == version
-        assert socks["network.proxy.socks_remote_dns"] is True
+        assert "network.proxy.socks_remote_dns" not in socks and "network.proxy.socks5_remote_dns" not in socks, "where the names are resolved stays at the defaults of Firefox 159 (StaticPrefList.yaml:16020-16030): retail resolves by the proxy behind SOCKS5 and by itself behind SOCKS4"
     tls = cells.retail_road_prefs({"kind": "https", "host": "px.test", "port": 10})
     assert tls["network.proxy.type"] == 2 and "HTTPS%20px.test%3A10" in tls["network.proxy.autoconfig_url"], tls
     with pytest.raises(cells.RoadUnsupported, match="credentials"):
