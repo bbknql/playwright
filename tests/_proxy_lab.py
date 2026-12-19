@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import http.server
+import ipaddress
 import json
 import os
 import secrets
@@ -26,7 +27,7 @@ import ssl
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 import pytest
 
@@ -37,6 +38,7 @@ import _retail_reference as retail
 from _doh_servers import CONNECTIVITY_CHECK_NAME, CONNECTIVITY_CHECK_RDATA, DOH_BOOTSTRAP, DOH_HOST, QTYPE_HTTPS, FakeDoh
 from _servers import LocalServer
 from _session_end import EndingPlaywright
+from _tcp_nodelay import no_delay
 from _waits import wait_until
 
 ZONE = "dns-timing.test"
@@ -144,6 +146,15 @@ class _Field:
         self.first_answer_at: Optional[float] = None
 
 
+def _route_key(host: str) -> str:
+    """The form a host is kept in by :meth:`LabProxy.serve_hosts`: a name in lower case with no final dot, an IP literal compressed with no brackets and no zone."""
+    text = host.strip().strip("[]").split("%", 1)[0].lower().rstrip(".")
+    try:
+        return ipaddress.ip_address(text).compressed
+    except ValueError:
+        return text
+
+
 class LabProxy(dsp.Proxy):
     """A proxy of the lab that counts the connections it accepted and can be told to refuse the next connections to one port (``arm``): HTTP 502 for the HTTP and HTTPS proxies, SOCKS5 reply 1
     (general failure) for the SOCKS5 one. Every other connection is served as the lab proxy serves it; the refusal is in the record (``outcome`` :data:`REFUSED`). Every record carries ``at``,
@@ -181,6 +192,11 @@ class LabProxy(dsp.Proxy):
         self._last_hold: Optional[_Hold] = None
         #: The latest arming of ``answer_after`` (None: no latency, the default).
         self._field: Optional[_Field] = None
+        #: The hosts :meth:`serve_hosts` ends at a server of the lab: ``{host: ((address, port) of the server, the destination port it serves)}``. Empty by default: no host is routed.
+        self._routes: Dict[str, Tuple[Tuple[str, int], int]] = {}
+        #: The last number given to a record once :meth:`number_records` was called (None: the records carry no ``seq``, the default).
+        self._seq: Optional[int] = None
+        self._seq_lock = threading.Lock()
 
     def answer_after(self, port: int, accept_s: float, refuse_s: float, refuse_until_first_answer: bool = False) -> _Field:
         """The latencies of a real proxy, for the CONNECTs to ``port`` that arrive from now on (SOCKS5: the reply follows the record). A CONNECT the proxy serves is answered ``accept_s`` after it arrived
@@ -190,6 +206,33 @@ class LabProxy(dsp.Proxy):
         with self._guard:
             self._field = _Field(port, accept_s, refuse_s, refuse_until_first_answer)
             return self._field
+
+    def serve_hosts(self, hosts: Iterable[str], at: Tuple[str, int], port: int) -> None:
+        """From now on a CONNECT (and a request of an HTTP proxy) to ``port`` of each of ``hosts``, names and IP literals, is served by dialling ``at`` (the address and port of a server of the lab, on loopback) in place of the host, and
+        is recorded as a request to the host. A literal is made a destination the proxy may serve (``networks``) and nothing else of its network is: a request to the literal at another port is refused (``refused_outside_lab``) and
+        never dialled; a name at another port is a name the lab does not know. A proxy that takes names only still refuses a literal before it dials (``names_only``). No call, no host routed."""
+        for host in hosts:
+            key = _route_key(host)
+            with self._guard:
+                self._routes[key] = (at, port)
+            if dsp.address_of(key) is not None:
+                self.networks = self.networks + (ipaddress.ip_network(key),)
+
+    def number_records(self) -> None:
+        """From now on every record carries ``seq``, a whole number that grows by one with each record and each :meth:`mark`, as ``_proxy_requests_beyond_stock`` reads the birth of a run. No call, no ``seq``."""
+        with self._seq_lock:
+            if self._seq is None:
+                self._seq = 0
+
+    def mark(self, name: str) -> None:
+        """Write the ``MARK`` record ``name`` (``{"command": "MARK", "mark": name, "seq": n}``) into the records: the records with a lower ``seq`` came before it. Needs :meth:`number_records`."""
+        self.log({"proxy": self.config.name, "command": "MARK", "mark": name, "seq": self._next_seq(), "at": time.perf_counter()})
+
+    def _next_seq(self) -> int:
+        with self._seq_lock:
+            assert self._seq is not None, "number_records() was not called: a record has no seq to be given"
+            self._seq += 1
+            return self._seq
 
     def hold_first_accepted(self, port: int, hold_s: float) -> None:
         """From now on, of the first two successful CONNECTs to ``port`` the one of the connection accepted FIRST is held ``hold_s`` seconds before its reply, and only when the second one has
@@ -289,6 +332,8 @@ class LabProxy(dsp.Proxy):
             return set(self._open.get(port, ()))
 
     def _record(self, command: str, outcome: str, **kwargs: Any) -> None:
+        if self._seq is not None:
+            kwargs["seq"] = self._next_seq()
         super()._record(command, outcome, at=time.perf_counter(), **kwargs)
 
     def _serve(self, conn: Any) -> None:
@@ -317,13 +362,36 @@ class LabProxy(dsp.Proxy):
                     self._refuse_port = None
         if refuse:
             return dsp.Dial(dsp.KIND_LIT4 if dsp.address_of(host) else dsp.KIND_NAME, host, REFUSED)
-        dial = super()._dial(host, port, declared_name)
+        routed = self._routes.get(_route_key(host))
+        dial = self._dial_routed(host, port, declared_name, *routed) if routed is not None else super()._dial(host, port, declared_name)
         if dial.outcome == dsp.OK:
             with self._guard:
                 self._next_id += 1
                 self._open.setdefault(port, set()).add(self._next_id)
                 self._local.tunnels.append((port, self._next_id))
         return dial
+
+    def _dial_routed(self, host: str, port: int, declared_name: bool, at: Tuple[str, int], served: int) -> dsp.Dial:
+        """The Dial of a host of :meth:`serve_hosts`: the destination is named as the request names it (a name, or an address; an address in an ATYP 3 is a name, as in ``Proxy._candidates``), and the connection goes to ``at``, loopback, when the
+        request is for the port the server serves. The literal of the request is never dialled."""
+        literal = dsp.address_of(host)
+        kind = dsp.KIND_NAME if literal is None or declared_name else dsp.kind_of(literal[0])
+        if port != served:
+            return dsp.Dial(kind, host, dsp.OUTSIDE_LAB if literal is not None and not declared_name else dsp.NO_ADDRESS)
+        if literal is not None and not declared_name and literal[0] not in dsp.preference(self.config.policy):
+            return dsp.Dial(kind, host, dsp.FAMILY_NOT_ALLOWED)
+        sock = socket.socket(socket.AF_INET)
+        try:
+            no_delay(sock)
+            sock.settimeout(dsp.CONNECT_SECONDS)
+            sock.connect(at)
+            sock.settimeout(None)
+            with self._lock:
+                self._upstream_peers.add(tuple(sock.getsockname()[:2]))
+        except OSError as failure:
+            sock.close()
+            return dsp.Dial(kind, host, dsp.CONNECT_FAILED, detail=type(failure).__name__)
+        return dsp.Dial(kind, host, dsp.OK, family=4, upstream=sock)
 
 
 class _Pair:
@@ -800,9 +868,10 @@ def retail_tab(lab: Lab, prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tup
         yield driver.eval, pause, driver.goto
 
 
-def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH) -> LabProxy:
-    """A started lab proxy of ``kind``, which records into the log of the lab and into its own ``records``."""
-    config = dsp.ProxyConfig(name=name, kind=PROXY_KINDS[kind], host="127.0.0.1", udp=udp,
+def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH, names_only: bool = False) -> LabProxy:
+    """A started lab proxy of ``kind``, which records into the log of the lab and into its own ``records``. With ``names_only`` (``http`` and ``socks5`` only) it takes a destination by name and refuses an address
+    (``ProxyConfig.names_only`` of ``_dualstack_proxies``); a caller that does not pass it gets the proxy it always got."""
+    config = dsp.ProxyConfig(name=name, kind=PROXY_KINDS[kind], host="127.0.0.1", udp=udp, names_only=names_only,
                              cert=str(lab.proxy_certificate[0]) if kind == "https" else None, key=str(lab.proxy_certificate[1]) if kind == "https" else None)
     proxy = LabProxy(config, lab.resolve, lab.proxy_log.append)
     proxy.start()

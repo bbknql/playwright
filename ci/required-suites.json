@@ -314,11 +314,12 @@
   "exact": true,
   "tests": [
    "tests/test_fakeweb_p2_e2e.py",
-   "tests/test_fakeweb_p4_e2e.py"
+   "tests/test_fakeweb_p4_e2e.py",
+   "tests/test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": false,
-  "note": "The fake web, offline: our browser on the hard pages (profile P2: a reused routed page reaches networkidle every time, also under a load of three other browsers; the other site is another process) and on the 17-step journey of a person (profile P4: every step as stock, and every page left only once its noise is done), each judged against what stock Firefox does, as tests/fakeweb/pages.json declares it. 7 = 3 + 4 (the last two: a `load` that takes 20 s is a step that succeeds, and a `load` that never comes ends in an error that names the wait and the page). Stock itself is held to that declaration, and compared with ours step by step, by scripts/run_fakeweb.py in .github/workflows/fakeweb.yml. Needs the candidate binary (STEALTHFOX_E2E_BINARY).",
+  "note": "The fake web, offline: our browser on the hard pages (profile P2: a reused routed page reaches networkidle every time, also under a load of three other browsers; the other site is another process) and on the 17-step journey of a person (profile P4: every step as stock, and every page left only once its noise is done), each judged against what stock Firefox does, as tests/fakeweb/pages.json declares it. 7 = 3 + 4 (the last two: a `load` that takes 20 s is a step that succeeds, and a `load` that never comes ends in an error that names the wait and the page). Stock itself is held to that declaration, and compared with ours step by step, by scripts/run_fakeweb.py in .github/workflows/fakeweb.yml. Needs the candidate binary (STEALTHFOX_E2E_BINARY). The cell of tests/test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py adds 6 (a fragment of required-suites.d): the fake web of profiles P2 and P4 behind a double of a proxy (SOCKS5 and HTTP that take names only, and plain SOCKS5), ours and Playwright's Firefox each behind a new instance of the same double, judged as the fake web judges it, with every request ours sends the double beyond that Firefox declared and the exit of ours discovered through the double.",
   "stock_firefox": true,
   "extra_steps": [
    "fakeweb_profiles"
