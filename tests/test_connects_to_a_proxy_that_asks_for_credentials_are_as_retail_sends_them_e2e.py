@@ -17,9 +17,9 @@ that every part opens at least one tunnel to a name the browser has not seen. Th
 Why the preconnect, and why no request to its name. A client whose driver of tunnels sends a CONNECT with no ``Proxy-Authorization`` gets the ``407`` only when something makes it open a tunnel before the transaction that carries the credentials:
 the speculative connection of the channel of the fetch runs beside that transaction, so by itself the case depends on which of the two wins. A preconnect is the speculative connection a page asks for with an action of its own, and
 retail Firefox sends nothing for it behind a proxy: ``netwerk/base/nsIOService.cpp:2202-2207`` (``proxies dont do speculative connect``) drops it, so the proxy of the retail run sees no CONNECT for the name, and that absence comes from the code, not from a
-time. A client that lets the preconnect go through the proxy sends its CONNECT with no credentials, and the proxy answers it ``auth_failed``, in every part, whatever the timing. The name of the preconnect is new in every part and no request goes to it
+time. A client whose driver of tunnels lets the preconnect through the proxy and sends its CONNECT with no ``Proxy-Authorization`` gets ``auth_failed`` in every part, whatever the timing. A client that sends the CONNECT of the preconnect with the credentials has it served: a request retail does not send, which this cell does not judge (it counts the requests without credentials); what ours sends to a proxy beyond retail is judged against ``tests/gates/proxy_requests_beyond_stock.json``. The name of the preconnect is new in every part and no request goes to it
 (a request would put the race between the speculative connection and the transaction back). The event of the part stays the end of the fetch to the third name, which starts after the preconnect (a call of its own, before ``window.__visit``) and so fences it, as
-the fence of the preconnect cell does (``tests/_dualstack_matrix.py``, ``FENCE_VISIT``); the test does not wait for a record of the proxy for the preconnect, which behind a proxy that retail serves with no CONNECT does not exist.
+the fence of the preconnect cell does (``tests/_dualstack_matrix.py``, ``FENCE_VISIT``); the test does not wait for a record of the proxy for the preconnect: for a client that sends no CONNECT for it (retail, or an engine whose speculative connection behind an HTTP proxy opens only the TCP connection to the proxy) that record does not exist.
 
 What is counted, in two places, and no CONNECT without credentials of ours escapes both.
   * At EVERY destination: the records the proxy answered ``auth_failed`` of any port, any host and any command (the site, the DoH of the user, the echoes of the question of the exit, port 80, the counter, a service of the
@@ -351,7 +351,7 @@ def _visit(evaluate: Any, pause: Any, goto: Any, proxy: Any, tops: Sequence[str]
     """The parts of the visit in one browser; returns what went wrong (a page that did not load, a preconnect the page did not insert, a fetch that failed). Fails the test when a fetch does not end within the deadline.
 
     In every part, after the page has loaded and BEFORE the fetch, the page inserts a ``<link rel="preconnect">`` to a name it never asks for (``PRECONNECT_JS``). Retail drops a preconnect behind a proxy (``netwerk/base/nsIOService.cpp:2202-2207``,
-    ``proxies dont do speculative connect``) and sends the proxy nothing for it; a client that lets it through the proxy sends a CONNECT with no ``Proxy-Authorization`` and gets the ``407``, in every part, because the action of
+    ``proxies dont do speculative connect``) and sends the proxy nothing for it; a client whose driver of tunnels lets it through the proxy and sends its CONNECT with no ``Proxy-Authorization`` gets ``auth_failed`` in every part, because the action of
     the page makes it and no timing does. No request goes to that name: one would put back the race between the speculative connection of the channel of the fetch and the transaction that carries the credentials. The event of the part is the
     end of the fetch to the third name, which starts after the preconnect, as a call of its own."""
     problems: List[str] = []
@@ -533,7 +533,7 @@ def test_connects_to_a_proxy_that_asks_for_credentials_carry_them_as_retail_send
     none where retail has none; and it has a tunnel served in every part; and the question of its exit went through the proxy and an echo answered it (``exit_problem``).
 
     In every part the page inserts, after it has loaded and before the fetch, a ``<link rel="preconnect">`` to a name that is new in that part and that no request goes to: retail sends the proxy nothing for it (``netwerk/base/nsIOService.cpp:2202-2207``,
-    a preconnect behind a proxy is dropped), and a client that lets it through the proxy sends its CONNECT with no credentials, so a driver of tunnels that does that is red in every part by the action of the page, not by a timing. The event of
+    a preconnect behind a proxy is dropped), and a client whose driver of tunnels lets it through the proxy and sends its CONNECT with no ``Proxy-Authorization`` gets ``auth_failed`` in every part, so it is red in every part by the action of the page, not by a timing. The event of
     the part is the end of the fetch to the third name, which starts after the preconnect (``PRECONNECT_JS`` is a call of its own).
 
     The control first (``BrokenControl`` otherwise): retail loads every page, every record of the proxy has a ``seq``, the proxy asked retail for the credentials in the start (the birth and part 1, at any destination: retail with the login saved meets the first demand at the birth, on the calls of the background, and then sends the credentials from the first request), and retail had a tunnel served in every part. On an engine whose
