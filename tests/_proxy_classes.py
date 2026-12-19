@@ -9,6 +9,13 @@ exactly one of four things (``ClassEntry``; ``pending`` is the state of a class 
 * ``pending``: no double yet (``module`` names the module still to be written, or ``note`` says why no cell judges the class against retail through the same double). It is not a class less: the cells of a pending class
   are not in the matrix, and a pending class is allowed only with its reason written in ``note`` (``tests/test_proxy_classes.py``): the pending classes are the list of what is not measured, which blocks the publication from the sheet of the release, not the verdict of a round. A registered module that is NOT pending and is missing is an error everywhere.
 
+THE PATH. Every entry says whether the class is ON THE PATH of the release (``ClassEntry.path``: empty is out; filled is the reason it is on, with where the catalogue says it was seen: ``seen[].provider`` and ``seen[].ingress`` of
+the entry of the class). A class on the path is never pending and never has a ``reason``: it has a ``module`` or ``covered_by``, because the release does not go out with a class that it needs and the lab does not measure. A pending class is out of the
+path, has a ``due`` (the day the double is due, ``test_proxy_classes``) and says in ``note`` why it is out: on which providers and ingresses it was seen, and why none of them is on the path. The path is the classes seen on P2 or on P5 over SOCKS5, and the
+defects that the release corrects (``test_proxy_classes.PATH_IDS``, the list that the test compares with the registry).
+
+``covered_by`` names only cells that exist in the catalogue of cells and that have a ``ref_outcome`` through their own road: retail through the same double as the cell, the rule of the matrix (``check_covered_by``).
+
 A road of the matrix that has a class (``Road.klass`` of ``_dualstack_matrix``, ``road(..., klass=<id>)``) becomes ``klass`` of the proxy's configuration (``ProxyConfig.klass``), and the process of the doubles builds the
 proxy from the class of the module (``proxy_class``, through ``_dualstack_proxies.proxy_type``). The cells of a module are in the matrix (``_dualstack_matrix.CELL_MODULES`` names the module, ``cells_catalogue`` takes its ``cells()`` and ``check_cells`` checks them). A module that is registered and is
 missing is an error in both, never a class or a cell less.
@@ -16,11 +23,17 @@ missing is an error in both, never a class or a cell less.
 THE CONTRACT OF A MODULE ``tests/_proxy_class_<slug>.py``
 
 A module is written by whoever writes the class, and touches no file of the infrastructure (this one, ``_dualstack_proxies``, ``_dualstack_matrix``) but the one line that names it in ``_dualstack_matrix.CELL_MODULES``, and the
-class's own entry here (with its ``sometimes``, the one place that text lives: the module does not repeat it). It has two names at the top level:
+class's own entry here (with its ``sometimes``, the one place that text lives: the module does not repeat it). It has three names at the top level (the third is optional):
 
 * ``PROXY``: a subclass of ``_dualstack_proxies.Proxy``. It overrides the points below and nothing else: every other point does what the proxy does without a class. A module of several ids has ONE ``PROXY``, which
   reads ``self.config.klass`` to know which class of the module it is.
 * ``cells()``: the list of ``Cell`` of the class, at least one for each id of the module (see THE CELLS).
+* ``rule_fired(cell, leg, records) -> Optional[str]``: whether the rule of the class fired in a run. ``leg`` is ``"ours"`` or ``"retail"``; ``records`` are the records of the log of the double of that leg, on the road of the cell. It returns None when the
+  rule of the class fired (the double did what the class does: it held, refused or delayed the request it is made for), and otherwise a text that says what was missing. The verification of the matrix that calls it
+  (``_dualstack_matrix.verify_class_rule_fired``, the third row of ``OUTCOME_VERIFICATIONS``) makes a rule that did not fire where it is due, or that fired where it is declared absent, an error of the lab (``reference_problems``), never a difference of the product.
+* ``LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]]`` (optional, empty by default): ``{cell_id: {leg: reason}}`` for a leg that, by construction, does not send the request the rule fires on (a browser that asks by name does not send the
+  CONNECT to an address that a class refuses). In that leg the rule must NOT have fired. Every key is a cell of the module, every leg is ``"ours"`` or ``"retail"``, and every class of the module has at least one cell in which the leg ``"ours"`` is not
+  declared without the request: the class is proven where the product sends the request (``check_rule_contract``, ``test_proxy_classes``).
 
 The process of the doubles imports the module to get ``PROXY``, and that process loads the lab's modules as little as it can: the module imports ``_dualstack_proxies`` at the top and ``_dualstack_matrix`` (and
 ``_proxy_classes.class_cell``) INSIDE ``cells()`` only.
@@ -61,10 +74,11 @@ of ours against the outcome of retail), and a test of a double asserts what it a
 from __future__ import annotations
 
 import importlib
+import inspect
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -95,8 +109,16 @@ class ClassEntry:
     #: How a fixed rule of the double (by name or by order number, never random) stands for the "sometimes" seen on the real proxy of the class. Required for the classes that were seen to answer differently from one
     #: time to the next (``test_proxy_classes``).
     sometimes: str = ""
+    #: Empty: the class is not on the path of the release. Filled: why it is on it, with where the catalogue says it was seen (``seen[].provider``, ``seen[].ingress``). A class on the path is never pending and has no ``reason``.
+    path: str = ""
+    #: For a pending class: the day its double is due (``YYYY-MM-DD``; ``test_proxy_classes`` holds the date). Only a pending class has one.
+    due: str = ""
 
     def __post_init__(self) -> None:
+        if self.path and (self.pending or self.reason):
+            raise ValueError("the class %s is on the path of the release: it is never pending and has no reason, it has a module or covered_by" % self.id)
+        if self.due and not self.pending:
+            raise ValueError("the class %s has a due date and is not pending: only a pending class has one" % self.id)
         if self.pending:
             if self.reason or self.covered_by:
                 raise ValueError("the class %s is pending: it has no reason and no covered_by, only a module still to be written or a note" % self.id)
@@ -118,39 +140,57 @@ def _plain_cells(policy: str) -> Tuple[str, ...]:
 NAMES_ONLY_CELLS = ("socks5-names-only", "http-names-only", "names-only-literal")
 
 _NOT_COMPLETE = "to be remeasured: the bytes of the unexpected datagram were not stored"
-_NOT_FIXED = "not reproducible in the lab: the family of a name changes from one round to the next by itself, and a double's policy is fixed"
 _NOT_LOCAL = "not reproducible in the lab: the lab has one local resolver, not a resolver in another country than the exit"
+
+_WHERE_IT_WAS_SEEN = "(the catalogue entry of the class, seen[].provider and seen[].ingress)"
+_DUE = "2026-12-23"
+
+
+def _seen(*where: str) -> str:
+    """The ``path`` of a class that is on the path of the release because the catalogue has it seen on P2 or on P5 over SOCKS5."""
+    return "seen on %s %s" % (" and ".join(where), _WHERE_IT_WAS_SEEN)
+
+
+def _defect(where: str) -> str:
+    """The ``path`` of a class that is on the path of the release because it is a defect that the release corrects."""
+    return "a defect the release corrects, seen on %s %s" % (where, _WHERE_IT_WAS_SEEN)
+
+
+def _not_on_the_path(seen: str, why: str) -> str:
+    """The ``note`` of a pending class: where the catalogue has it seen, and why that is not the path of the release (P2 or P5 over SOCKS5, and the defects it corrects)."""
+    return "not on the path of the release: seen only on %s %s; %s; its double is due on %s" % (seen, _WHERE_IT_WAS_SEEN, why, _DUE)
+
 
 #: Every class of the catalogue (``classes/*.json`` on main of the study repository: 29 files), in the order of the catalogue. ``tests/test_proxy_classes.py`` holds the list of the ids and refuses an id that is not in it or one that is missing. ``sometimes`` (the one place that says
 #: how a fixed rule of the double stands for the "sometimes" of the real proxy) is filled for the classes whose double is written; the pending ones of ``test_proxy_classes.SOMETIMES_IDS`` have none yet, and are red
 #: for being pending.
 CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
-    ClassEntry("accepts-connect-after-about-five-seconds", module="_proxy_class_connect_5s",
+    ClassEntry("accepts-connect-after-about-five-seconds", path=_defect("P4 over HTTP"), module="_proxy_class_connect_5s",
                sometimes="The real proxy accepted late 66 of 345 CONNECTs (5 of 12 probes of the census, 2 of 13 CONNECTs of one page load), with no pattern worked out; the double delays the FIRST CONNECT to each of a fixed set of forms "
                          "(the DoH by name and by address, the name of the page, and the first other name) and serves every other CONNECT at once, so the same CONNECTs wait in every run and the late ones are never drawn at random. "
                          "What the cell judges is what the product does when some of its questions through the proxy come after the core's timeout and the others do not, against retail through the same double."),
-    ClassEntry("accepts-connect-by-address-and-name", covered_by=_plain_cells("v4first") + _plain_cells("v6first"),
+    ClassEntry("accepts-connect-by-address-and-name", path=_seen("P2 over SOCKS5"), covered_by=_plain_cells("v4first") + _plain_cells("v6first"),
                note="the plain proxy tunnels to an IPv4 address and to a name (tests/_dualstack_proxies.py, Proxy._dial); the cells are those of the roads that have both families, on 443, each judged on the outcome against retail run through the same plain proxy "
                     "(Cell.ref_outcome, _dualstack_matrix.judged_on_the_outcome) and read against the home line of its road; the port 80 of the class is accepts-connect-to-port-80"),
-    ClassEntry("accepts-connect-to-port-80", module="_proxy_class_port_80"),
-    ClassEntry("accepts-udp-associate-returns-no-datagram", module="_proxy_class_udp_associate"),
-    ClassEntry("dual-stack-name-family-varies", reason=_NOT_FIXED),
-    ClassEntry("dual-stack-name-resolves-to-ipv4", covered_by=_plain_cells("v4first"), note="the policy v4first of the plain proxy: a name with A and AAAA arrives in IPv4 (tests/_dualstack_proxies.py, order)"),
+    ClassEntry("accepts-connect-to-port-80", path=_seen("P2 over SOCKS5"), module="_proxy_class_port_80"),
+    ClassEntry("accepts-udp-associate-returns-no-datagram", path=_seen("P5 over SOCKS5"), module="_proxy_class_udp_associate"),
+    ClassEntry("dual-stack-name-family-varies", module="_proxy_class_family_varies", pending=True, due=_DUE,
+               note=_not_on_the_path("P3 over HTTP", "the double is written with a fixed rule (the family of the name is decided by its name and by order, never drawn), which stands for the family that changes from one round to the next")),
+    ClassEntry("dual-stack-name-resolves-to-ipv4", path=_seen("P2 over SOCKS5", "P5 over SOCKS5"), covered_by=_plain_cells("v4first"), note="the policy v4first of the plain proxy: a name with A and AAAA arrives in IPv4 (tests/_dualstack_proxies.py, order)"),
     ClassEntry("dual-stack-name-resolves-to-ipv6", covered_by=_plain_cells("v6first"), note="the policy v6first of the plain proxy: a name with A and AAAA arrives in IPv6 (tests/_dualstack_proxies.py, order)"),
-    ClassEntry("exit-changes-every-connection-without-session", module="_proxy_class_exit_rotates"),
+    ClassEntry("exit-changes-every-connection-without-session", path=_seen("P5 over SOCKS5"), module="_proxy_class_exit_rotates"),
     ClassEntry("exit-changes-inside-session", module="_proxy_class_exit_rotates",
                sometimes="On the real session the exit measured twice in one run differed in 4 of 8 runs (3 to 5 of 8 on the entries and cores seen) and was the same in the others; the double changes the exit after the first connection to each destination, "
                          "and the core's probes of its launch (three IPv4 probes by name, and the lab zone maps all echo names to one address) and its check of the exit at the first page both connect to the same destinations, so EVERY run "
                          "meets a changed exit, and the runs that keep their exit are the plain proxy's fixed exit, which this class does not do. Nothing is random."),
-    ClassEntry("exit-without-ipv6-family", module="_proxy_class_no_v6_exit"),
-    ClassEntry("fails-sometimes-inside-session", module="_proxy_class_fails_sometimes", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
-    ClassEntry("fixed-exit-without-session-parameter", covered_by=("proxy-socks5-both-v4", "proxy-socks5-v4-v4", "proxy-socks5-none-v4"), note="the plain proxy has one exit and no session parameter (tests/_dualstack_proxies.py, Proxy.exit_source returns None): the double of the class is the plain SOCKS5 proxy with the exit v4 (classes/fixed-exit-without-session-parameter.json, double.today.reproduces, missing null); "
+    ClassEntry("exit-without-ipv6-family", path=_seen("P2 over SOCKS5", "P5 over SOCKS5"), module="_proxy_class_no_v6_exit"),
+    ClassEntry("fails-sometimes-inside-session", path=_seen("P5 over SOCKS5"), module="_proxy_class_fails_sometimes"),
+    ClassEntry("fixed-exit-without-session-parameter", path=_seen("P2 over SOCKS5"), covered_by=("proxy-socks5-both-v4", "proxy-socks5-v4-v4", "proxy-socks5-none-v4"), note="the plain proxy has one exit and no session parameter (tests/_dualstack_proxies.py, Proxy.exit_source returns None): the double of the class is the plain SOCKS5 proxy with the exit v4 (classes/fixed-exit-without-session-parameter.json, double.today.reproduces, missing null); "
                     "each cell is judged on the outcome against retail run through the same proxy (Cell.ref_outcome, _dualstack_matrix.judged_on_the_outcome) and read against the home line of its road"),
-    ClassEntry("gateway-name-has-several-addresses", module="_proxy_class_several_addresses"),
-    ClassEntry("http-407-connection-close-without-credentials", pending=True,
-               note="no cell can judge it against retail through the same double: the retail run of the lab cannot be given a proxy that asks for credentials (tests/_dualstack_cells.py, retail_road_prefs raises RoadUnsupported); "
-                    "the way retail answers a 407 is a decision still to be taken"),
-    ClassEntry("http-454-to-ipv6-literal", module="_proxy_class_http454",
+    ClassEntry("gateway-name-has-several-addresses", path=_seen("P5 over SOCKS5"), module="_proxy_class_several_addresses"),
+    ClassEntry("http-407-connection-close-without-credentials", module="_proxy_class_http407", pending=True, due=_DUE,
+               note=_not_on_the_path("P3 over HTTP", "the outcome is the same as stock: retail answers a 407 as the product does")),
+    ClassEntry("http-454-to-ipv6-literal", path=_defect("P3 over HTTP and HTTPS"), module="_proxy_class_http454",
                sometimes="The real gateway answered 454 to 5 of 5 CONNECTs to an IPv6 literal of the transparent run of the product (the 21 CONNECTs to an IPv4 literal or by name were tunnelled), to 1 of 14 of an earlier run and to 1 of 2 "
                          "probes of the census, with no pattern worked out; the double fixes the session where all are refused: EVERY CONNECT to an IPv6 literal at port 80 or 443 (and to the lab's address of the page, whose port stands for the "
                          "443 of the page) gets 454 after the wait, and a name, an IPv4 literal and any other port are tunnelled at once, so retail, which asks for names, loads through the double and the CONNECTs that fail are the ones the "
@@ -160,29 +200,34 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                sometimes="The real proxy answered 522 for 11 of the 13 names the browser asked and tunnelled the other two; the double answers 522 for exactly one name, the host of the chain that signs the Remote Settings collections, on "
                          "every CONNECT to it, and tunnels every other name, so the same name fails in every run and the failing set is never drawn at random. What the cell judges is that the page the proxy does tunnel loads "
                          "as it does for retail when a name the browser asks in the background is answered late with 522."),
-    ClassEntry("http-525-after-about-ten-seconds", module="_proxy_class_http525",
+    ClassEntry("http-525-after-about-ten-seconds", path=_defect("P4 over HTTP"), module="_proxy_class_http525",
                sometimes="The real gateway answered 525 after about ten seconds to 10 of the 12 CONNECTs of the IPv4 family (addresses and IPv4-only names, ports 80 and 443) in 1 of 3 sessions, served the other two with 200 (after 2181 ms "
                          "and after 8223 ms, both by an IPv4 literal at port 443) and answered all of them with 200 in the other two sessions. The double fixes it by the kind of destination and by order instead of drawing it: every CONNECT to an "
                          "IPv4-only name and every IPv4 literal at port 80 gets 525 after the wait; the first two IPv4 literals at port 443 of each run (the order is counted by the proxy and put back by reset_state) are served after the "
                          "two waits of the entry; every later one gets 525; every IPv6 destination gets 400 after about three seconds, as in every session of the entry; a name with both families (the page, the hosts of the browser's own "
                          "services, which retail asks and the entry served with 200) and any other port are served at once, so retail loads through the double and the CONNECTs that wait are the ones the product's measurement of its exit sends. "
                          "The sessions in which the entry served everything with 200 are the plain proxy's, which this class does not do. Nothing is random."),
-    ClassEntry("ipv6-literal-fails-name-works", module="_proxy_class_v6_literal", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
-    ClassEntry("refuses-connect-to-address-accepts-name", covered_by=NAMES_ONLY_CELLS, note="the proxy that takes names only: reply 2 or 403 for an address, a tunnel for a name (tests/_dualstack_matrix.py, _names_only_cells)"),
-    ClassEntry("refuses-udp-associate", module="_proxy_class_udp_associate"),
+    ClassEntry("ipv6-literal-fails-name-works", module="_proxy_class_v6_literal", pending=True, due=_DUE,
+               note=_not_on_the_path("P1 and P3 over HTTP, HTTPS and SOCKS5", "none of them is P2 or P5 over SOCKS5 and the release corrects no defect of this class")),
+    ClassEntry("refuses-connect-to-address-accepts-name", path=_seen("P5 over SOCKS5"), covered_by=NAMES_ONLY_CELLS, note="the proxy that takes names only: reply 2 or 403 for an address, a tunnel for a name (tests/_dualstack_matrix.py, _names_only_cells)"),
+    ClassEntry("refuses-udp-associate", path=_seen("P5 over SOCKS5"), module="_proxy_class_udp_associate"),
     ClassEntry("resolves-names-at-resolver-in-another-country", reason=_NOT_LOCAL),
-    ClassEntry("response-chunked-to-content-length", module="_proxy_class_headers", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
-    ClassEntry("response-headers-reordered", module="_proxy_class_headers", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
-    ClassEntry("rewrites-request-headers-absolute-form", module="_proxy_class_headers", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
-    ClassEntry("socks-reply-4-after-three-seconds-to-connect-by-name", module="_proxy_class_reply4_late",
+    ClassEntry("response-chunked-to-content-length", module="_proxy_class_headers", pending=True, due=_DUE,
+               note=_not_on_the_path("P1 and P5 over HTTP and HTTPS", "the class is about the answer of a proxy to a request of the absolute form, which only an HTTP proxy carries; no SOCKS5 ingress has it")),
+    ClassEntry("response-headers-reordered", module="_proxy_class_headers", pending=True, due=_DUE,
+               note=_not_on_the_path("P4 over HTTP", "the class is about the answer of a proxy to a request of the absolute form, which only an HTTP proxy carries")),
+    ClassEntry("rewrites-request-headers-absolute-form", module="_proxy_class_headers", pending=True, due=_DUE,
+               note=_not_on_the_path("P1, P3, P4 and P5 over HTTP and HTTPS", "the class is about the request of the absolute form, which only an HTTP proxy carries; no SOCKS5 ingress has it")),
+    ClassEntry("socks-reply-4-after-three-seconds-to-connect-by-name", path=_seen("P5 over SOCKS5"), module="_proxy_class_reply4_late",
                sometimes="The real entries answered 4 for only some of their CONNECTs by name (14 of 24 in one measure, 1 of 26 in the other) and tunnelled the rest, the page included; which names failed was not the same on the two entries. "
                          "The double fixes the choice by name instead of drawing it: always the same names get reply 4 after the wait (Firefox's own hosts of the lab and the first name the core asks at its start), and every other name, "
                          "the page's included, is tunnelled at once."),
-    ClassEntry("socks-reply-unanswered-within-three-seconds", module="_proxy_class_unanswered",
+    ClassEntry("socks-reply-unanswered-within-three-seconds", path=_seen("P5 over SOCKS5"), module="_proxy_class_unanswered",
                sometimes="On the real entries a share of the attempts got no answer, in every form and with no run in which every attempt was lost (143 of 634 attempts on one entry), so the same destination was answered on another attempt. "
                          "The double holds the first CONNECT to each destination and the greeting of the second connection, and serves every other attempt: no attempt is unanswered twice, and nothing is random."),
-    ClassEntry("udp-carries-every-port", module="_proxy_class_udp_every_port"),
-    ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
+    ClassEntry("udp-carries-every-port", path=_seen("P2 over SOCKS5"), module="_proxy_class_udp_every_port"),
+    ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True, due=_DUE,
+               note=_not_on_the_path("P1 and P3 over SOCKS5", "neither is P2 or P5 and the release corrects no defect of this class")),
     ClassEntry("udp-returns-unexpected-datagram", reason=_NOT_COMPLETE),
 )}
 
@@ -228,20 +273,62 @@ def proxy_class(klass: str) -> type:
 
 
 def check_cells(name: str, found: List["Cell"]) -> List["Cell"]:
-    """The cells ``found`` that the module ``name`` (an entry of ``_dualstack_matrix.CELL_MODULES``) brought, checked when the registry holds the module: each cell has a road of one of the module's classes and a ``ref_outcome``
-    through its own road, and every class of the module has a cell; one that is not so is an error that names it. A module the registry does not hold (another coordinator's) is not checked here and its cells are returned as they are."""
+    """The cells ``found`` that the module ``name`` (an entry of ``_dualstack_matrix.CELL_MODULES``) brought. EVERY module of ``CELL_MODULES`` is checked, the registry's or another coordinator's: each cell has a road and a ``ref_outcome``
+    through that road (retail through the same double, the rule of the matrix); a cell that has not is an error that names it. For a module the registry holds there are also the checks of the class: each cell has a road of one of the
+    module's classes, and every class of the module has a cell."""
     ids = modules().get(name)
-    if ids is None:
-        return found
     for cell in found:
-        if cell.road is None or cell.road.klass not in ids:
+        if ids is not None and (cell.road is None or cell.road.klass not in ids):
             raise ValueError("the cell %s of %s has the road %s, whose class is not one of %s" % (cell.id, name, cell.road.name if cell.road is not None else None, ", ".join(ids)))
+        if cell.road is None:
+            raise ValueError("the cell %s of %s has no road: it must have one, and a ref_outcome through it" % (cell.id, name))
         if cell.ref_outcome is None or cell.ref_outcome.road != cell.road:
             raise ValueError("the cell %s of %s has no ref_outcome through its own road: retail must pass through the same double" % (cell.id, name))
+    if ids is None:
+        return found
     missing = [klass for klass in ids if not any(cell.road.klass == klass for cell in found)]
     if missing:
         raise ValueError("%s has no cell for the class %s" % (name, ", ".join(missing)))
     return found
+
+
+def check_covered_by(cells: Iterable["Cell"]) -> None:
+    """The rule of ``covered_by``: every cell it names exists in ``cells`` (the catalogue of cells) and has a ``ref_outcome`` through the road of the cell, that is, stock behind the same double (rule C4). An error names the class and the cell."""
+    by_id = {cell.id: cell for cell in cells}
+    for entry in CLASSES.values():
+        for cell_id in entry.covered_by:
+            cell = by_id.get(cell_id)
+            if cell is None:
+                raise ValueError("the class %s is covered by the cell %s, which is not in the catalogue of cells" % (entry.id, cell_id))
+            if cell.road is None or cell.ref_outcome is None or cell.ref_outcome.road != cell.road:
+                raise ValueError("the class %s is covered by the cell %s, which has no ref_outcome through its own road: stock must run behind the same double" % (entry.id, cell_id))
+
+
+#: The two legs of a cell: ours and retail.
+LEGS = ("ours", "retail")
+
+
+def check_rule_contract(name: str, module: Any, found: List["Cell"], ids: Tuple[str, ...]) -> None:
+    """The contract of a module about ``rule_fired`` (see THE CONTRACT above), checked on ``module`` (the module ``name``), its cells ``found`` and the ids of its classes ``ids``: ``rule_fired(cell, leg, records)`` is callable;
+    ``LEGS_WITHOUT_THE_REQUEST`` (empty if absent) maps a cell of the module to legs that are ``"ours"`` or ``"retail"``, each with a reason; and every class of the module has a cell in which the leg ``"ours"`` is not declared without the request."""
+    rule = getattr(module, "rule_fired", None)
+    if not callable(rule):
+        raise ValueError("%s has no callable rule_fired(cell, leg, records): the module says when the rule of its class fired" % name)
+    if list(inspect.signature(rule).parameters) != ["cell", "leg", "records"]:
+        raise ValueError("rule_fired of %s takes (cell, leg, records), it takes %s" % (name, list(inspect.signature(rule).parameters)))
+    without = getattr(module, "LEGS_WITHOUT_THE_REQUEST", {})
+    cell_ids = {cell.id for cell in found}
+    for cell_id, legs in without.items():
+        if cell_id not in cell_ids:
+            raise ValueError("LEGS_WITHOUT_THE_REQUEST of %s names the cell %s, which is not a cell of the module" % (name, cell_id))
+        for leg, why in legs.items():
+            if leg not in LEGS:
+                raise ValueError("LEGS_WITHOUT_THE_REQUEST of %s names the leg %r of the cell %s: a leg is one of %s" % (name, leg, cell_id, ", ".join(LEGS)))
+            if not (isinstance(why, str) and why.strip()):
+                raise ValueError("LEGS_WITHOUT_THE_REQUEST of %s has no reason for the leg %s of the cell %s" % (name, leg, cell_id))
+    for klass in ids:
+        if not any(cell.road is not None and cell.road.klass == klass and "ours" not in without.get(cell.id, {}) for cell in found):
+            raise ValueError("every cell of the class %s of %s declares ours without the request: the class is proven nowhere the product sends the request" % (klass, name))
 
 
 def class_cell(cell_id: str, r: "Road", workload: str = "dual-only", checks: Tuple[str, ...] = ("exit-asked",), unreachable: Tuple[str, ...] = ()) -> "Cell":
