@@ -682,6 +682,7 @@ def test_the_network_oracle_has_a_job_of_its_own_on_each_system_and_the_shared_j
         assert body.count(network) == 1 and "scripts/run_e2e.py" not in body and "timeout-minutes: 50" in body and _needs_core_on_index(body, body is linux)
         assert "      - name: Run the network oracle's A/A\n" in body and "skipped\": 0" in body, "the job refuses a skipped test: one test, passed"
         assert NETWORK_CELL_FILES[1] not in body and NETWORK_CELL_FILES[2] not in body, "the two cells run in the jobs of the network cells, not in the oracle's"
+        assert NETWORK_CELL_FILES[3] not in body, "the cell of the slow DoH runs in the jobs of the network cells, not in the oracle's"
     assert "xvfb-run -a" in linux
     shared_linux, shared_windows = _job(text, "e2e-linux"), _job(text, "e2e-windows")
     host_file = "tests/test_ab_host_e2e.py"
@@ -704,12 +705,13 @@ def test_the_network_oracle_has_a_job_of_its_own_on_each_system_and_the_shared_j
     assert network_e2e.budget_s(5, 2) == 2197 and network_e2e.budget_s(5, 2) + 120 + 60 + 10 * 60 <= 50 * 60
 
 
-#: The two cells of the network and the part of the jobs of the network cells that each one is, with the number of tests its step counts.
+#: The cells of the network and the part of the jobs of the network cells that each one is, with the number of tests its step counts. Part 3 is the slow DoH against the user at home: one test of two cases (the address road and the name road), by node id.
 NETWORK_CELL_FILES = {1: "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py",
-                      2: "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py"}
-NETWORK_CELL_TESTS = {1: 2, 2: 4}
-#: Run 50549935938: the DoH step took 51 s on Linux and 64 s on Windows; its limit is the double of the longest (128 s) rounded up to a whole minute. The 15 of part 1 is an estimate, to be set with the first measure.
-NETWORK_CELL_LIMITS = {1: 15, 2: 3}
+                      2: "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py",
+                      3: "tests/test_a_slow_doh_ends_a_lookup_at_the_trr_only_timeout_as_retail_in_trr_mode_3_e2e.py::test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3"}
+NETWORK_CELL_TESTS = {1: 2, 2: 4, 3: 2}
+#: Run 50549935938: the DoH step took 51 s on Linux and 64 s on Windows; its limit is the double of the longest (128 s) rounded up to a whole minute. The 15 of part 1 is an estimate, to be set with the first measure; so is the 8 of part 3 (about the double of its duration, which no run has measured).
+NETWORK_CELL_LIMITS = {1: 15, 2: 3, 3: 8}
 
 
 def _step_of(body, needle):
@@ -731,7 +733,7 @@ def test_the_cells_of_the_network_run_in_a_job_of_their_own_on_each_system_with_
         assert "    name: e2e (network cells, %s, part ${{ matrix.part }})\n" % system in body and "runs-on: %s" % runner in body and _needs_core_on_index(body, system == "linux"), name
         condition = lambda job: re.search(r"^    if: (.+)$", job, re.M).group(1)
         assert condition(body) == condition(_job(text, oracle)), "the cells run when the jobs of the network oracle run"
-        assert "    strategy:\n      fail-fast: false\n      matrix:\n        part: [1, 2]\n" in body, "a part for each cell, the others go on when one is red"
+        assert "    strategy:\n      fail-fast: false\n      matrix:\n        part: [1, 2, 3]\n" in body, "a part for each cell, the others go on when one is red"
         assert "    timeout-minutes: 27\n" in body, "the most a part needs: the retail fetch (10) + its step (15 for part 1) + 2 minutes for the steps that have no limit"
         assert "tests/test_ab_network_e2e.py" not in body and "scripts/run_e2e.py" not in body and "uses: ./.github/actions/retail-firefox" in body
         for part, file in NETWORK_CELL_FILES.items():

@@ -912,14 +912,14 @@ jobs:
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
     runs-on: ubuntu-24.04
     # 27 minutes: the most a part needs, the retail fetch (limit 10) + the step of the part + 2 minutes for the steps that have no limit. Part 1 (the CONNECTs to a proxy that asks for credentials) is 10 + 15 + 2 = 27, part 2 (the DoH
-    # questions of a visit) is 10 + 3 + 2 = 15 (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py reads the limits of each part: a step held to `matrix.part == N` counts in that part only). The 15 minutes of part 1 are an
+    # questions of a visit) is 10 + 3 + 2 = 15, part 3 (the slow DoH against the user at home) is 10 + 8 + 2 = 20 (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py reads the limits of each part: a step held to `matrix.part == N` counts in that part only). The 15 minutes of part 1 are an
     # estimate, to be set with the first measure (the retail arm of that test failed before ours ran in run 50549935938); the 3 minutes of part 2 are the double of its longest measured duration (51 s on Linux, 64 s on Windows in
     # the same run, so 128 s) rounded up to a whole minute. A job that hangs is ended by this limit with its evidence uploaded (if: always()).
     timeout-minutes: 27
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: { fetch-depth: 1 }
@@ -1014,6 +1014,25 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 4, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      # The source of the entry of the slow DoH against the user at home (the row wrapper.e2e.doh, one test, two cases: the address road and the name road of a SOCKS5 proxy): a fetch of a new name whose DoH answer the FakeDoh holds 5 seconds, from a page of ours behind the SOCKS5 lab proxy,
+      # against retail Firefox 159 connected directly in TRR mode 3 to the same FakeDoh, both with Happy Eyeballs on (read back in each) and the default timeouts. It compares the outcome of the load, the DNS phase (one of the three forms of retail, and on the name road a fourth) and the first
+      # byte (at the floor of the held time and at most 1.5 times the first byte of retail in the same run). The retail build is the one fetched above. Part 3 of this job, on the published engine. The limit of the step, 8 minutes, is an estimate to be set with the first measure
+      # (about the double of its normal duration, the rule of docs/decisions/ci-release-19): there is no measured duration of this step to take it from yet.
+      - name: Run the slow DoH in TRR mode 3, retail connected directly and ours behind a proxy
+        if: matrix.part == 3
+        timeout-minutes: 8
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" env -u PYTEST_ADDOPTS INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_a_slow_doh_ends_a_lookup_at_the_trr_only_timeout_as_retail_in_trr_mode_3_e2e.py::test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3 -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/slow-doh-e2e.xml"
+          python - "$RUNNER_TEMP/slow-doh-e2e.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print(counts)
+          sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          PY
       - name: The leg ran with the pinned GeoIP database
         if: always()
         shell: bash
@@ -1029,6 +1048,7 @@ jobs:
             ${{ runner.temp }}/invpw-evidence
             ${{ runner.temp }}/proxy-credentials-e2e.xml
             ${{ runner.temp }}/doh-questions-e2e.xml
+            ${{ runner.temp }}/slow-doh-e2e.xml
           if-no-files-found: ignore
           retention-days: 14
 
@@ -1184,14 +1204,14 @@ jobs:
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
     runs-on: windows-latest
     # 27 minutes: the most a part needs, the retail fetch (limit 10) + the step of the part + 2 minutes for the steps that have no limit. Part 1 (the CONNECTs to a proxy that asks for credentials) is 10 + 15 + 2 = 27, part 2 (the DoH
-    # questions of a visit) is 10 + 3 + 2 = 15 (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py reads the limits of each part: a step held to `matrix.part == N` counts in that part only). The 15 minutes of part 1 are an
+    # questions of a visit) is 10 + 3 + 2 = 15, part 3 (the slow DoH against the user at home) is 10 + 8 + 2 = 20 (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py reads the limits of each part: a step held to `matrix.part == N` counts in that part only). The 15 minutes of part 1 are an
     # estimate, to be set with the first measure (the retail arm of that test failed before ours ran in run 50549935938); the 3 minutes of part 2 are the double of its longest measured duration (51 s on Linux, 64 s on Windows in
     # the same run, so 128 s) rounded up to a whole minute. A job that hangs is ended by this limit with its evidence uploaded (if: always()).
     timeout-minutes: 27
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3]
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
       TEMP: 'D:\a\_temp'
@@ -1298,6 +1318,25 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 4, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      # The source of the entry of the slow DoH against the user at home (the row wrapper.e2e.doh, one test, two cases: the address road and the name road of a SOCKS5 proxy): a fetch of a new name whose DoH answer the FakeDoh holds 5 seconds, from a page of ours behind the SOCKS5 lab proxy,
+      # against retail Firefox 159 connected directly in TRR mode 3 to the same FakeDoh, both with Happy Eyeballs on (read back in each) and the default timeouts. It compares the outcome of the load, the DNS phase (one of the three forms of retail, and on the name road a fourth) and the first
+      # byte (at the floor of the held time and at most 1.5 times the first byte of retail in the same run). The retail build is the one fetched above. Part 3 of this job, on the published engine. The limit of the step, 8 minutes, is an estimate to be set with the first measure
+      # (about the double of its normal duration, the rule of docs/decisions/ci-release-19): there is no measured duration of this step to take it from yet.
+      - name: Run the slow DoH in TRR mode 3, retail connected directly and ours behind a proxy
+        if: matrix.part == 3
+        timeout-minutes: 8
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_a_slow_doh_ends_a_lookup_at_the_trr_only_timeout_as_retail_in_trr_mode_3_e2e.py::test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3 -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/slow-doh-e2e.xml"
+          python - "$RUNNER_TEMP/slow-doh-e2e.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print(counts)
+          sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          PY
       - name: The leg ran with the pinned GeoIP database
         if: always()
         run: |
@@ -1322,6 +1361,7 @@ jobs:
             ${{ runner.temp }}/invpw-evidence
             ${{ runner.temp }}/proxy-credentials-e2e.xml
             ${{ runner.temp }}/doh-questions-e2e.xml
+            ${{ runner.temp }}/slow-doh-e2e.xml
           if-no-files-found: ignore
           retention-days: 14
 

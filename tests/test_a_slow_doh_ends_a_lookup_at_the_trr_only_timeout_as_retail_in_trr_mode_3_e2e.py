@@ -255,7 +255,7 @@ def test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3(road, slow_lab
     the test) holds Happy Eyeballs true before the visit. LIMIT, as in the cell of the DoH questions: for ours what is read is that file and not the running browser, so the cell does not prove that the browser of ours holds the pref. A load of ours whose A question the FakeDoh did not answer (never asked on the NAME road, or cancelled on either road) is a failure of the lab:
     the case did not run the lookup it is about.
 
-    Where it runs. The step of the jobs ``e2e-network`` (Linux) and ``e2e-network-windows`` of ``.github/workflows/e2e.yml``, on the published engine, and the row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail), on the engine under test of the series' gate.
+    Where it runs. Part 3 of the jobs ``e2e-network-cells`` (Linux) and ``e2e-network-cells-windows`` of ``.github/workflows/e2e.yml``, on the published engine, and the row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail), on the engine under test of the series' gate.
     """
     arm_home = home
     listing = _numbers("home", arm_home)
