@@ -126,11 +126,13 @@ def test_every_class_has_its_module_or_its_reason_or_cells_that_exist(klass):
 
 @pytest.mark.parametrize("klass", [klass for klass, entry in pc.CLASSES.items() if entry.covered_by])
 def test_a_class_covered_by_cells_of_the_matrix_has_them_judged_against_retail_through_the_same_double(klass):
-    """A class that has no module of its own is the cells of the matrix it names (``covered_by``): each is judged on the outcome against retail run through its own double (``Cell.ref_outcome``), as the cells of a module are."""
+    """A class that has no module of its own is the cells of the matrix it names (``covered_by``): each is judged on the outcome against retail run through its own double (``Cell.ref_outcome``), as the cells of a module are. The double of the retail is the one ``retail_through`` gives: the road itself, or behind SOCKS4 its home twin (``home_twin``, tests/_dualstack_matrix.py:214-230)."""
     cells_by_id = {c.id: c for c in m.cells_catalogue()}
     for cell_id in pc.CLASSES[klass].covered_by:
         cell = cells_by_id[cell_id]
-        assert cell.road is not None and cell.ref_outcome is not None and cell.ref_outcome.road == cell.road, "the cell %s of the class %s is not judged against retail through its own double" % (cell_id, klass)
+        assert cell.road is not None and cell.ref_outcome is not None
+        expected = m.retail_through(cell.workload, cell.road).road
+        assert cell.ref_outcome.road == expected, "the cell %s of the class %s is not judged against retail through its own double: expected %r, found %r" % (cell_id, klass, expected, cell.ref_outcome.road)
 
 
 @pytest.mark.parametrize("module", MODULES)
