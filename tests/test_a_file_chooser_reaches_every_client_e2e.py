@@ -25,6 +25,15 @@ WHAT THE STOCK CLIENT SENDS OVER `connect` (playwright 1.61.0, `playwright/_impl
     `setInputFiles` with `payloads` (base64), which `_upload_paths` stages as a file of the session.
 Tests 3 to 7 say that the chooser is carried to a remote client and what its upload does; test 8 says what the page reads of a streamed file.
 The red tests name the path that loses the event.
+
+An event the SERVER drops (a listener that raises, a `fileChooser` it cannot announce) is written to `conn.handler_errors` of the browser's Juggler
+connection, a list nothing else reads: the test would only die on its own timeout. The two browser fixtures read it: every entry that appears during
+a test, in the connection of any `BrowserDispatcher` of the server, is reported with its text (`HANDLER ERRORS`) as an ERROR OF THE TEST'S TEARDOWN (the
+fixture fails after its `yield`, so the test itself is counted as passed and the teardown as an error: the verdict counts it red all the same), before the
+browser is closed. Two limits of that reading, known and left as they are:
+  * it counts every new entry of `handler_errors`, not only those of the file chooser: an unrelated event the server drops during the test is reported here too;
+  * on the connection that `served` (a fixture of the module) shares between its tests, an entry written late by the previous test, after its own reading,
+    would be counted against the test that follows.
 """
 from __future__ import annotations
 
@@ -85,22 +94,54 @@ def served(firefox_binary):
         server.close()
 
 
+def _handler_errors_watch(server):
+    """Photograph, now, how many `handler_errors` the Juggler connection of each `BrowserDispatcher` of `server` holds; the function it returns fails with the
+    entries that came after (those of a browser born since count from zero). It is called after the `yield` of the fixture, before the browser is closed, so
+    the failure is an ERROR OF THE TEARDOWN of the test (the test body is counted as passed; the verdict counts the error red all the same).
+    The list holds 32 entries at most (`server.py`, `if len(conn.handler_errors) < 32`): a connection that is already full says nothing new.
+    Two limits: (a) it counts every new entry, not only those of the file chooser; (b) on the connection of `served`, shared by the tests of the module, an
+    entry written late by the previous test (after its reading) would be attributed to the test that follows."""
+    from invisible_playwright._juggler.server import BrowserDispatcher
+
+    def connections():
+        with server._lock:
+            registered = list(server._objects.values())
+        return {obj.guid: obj.conn for obj in registered if isinstance(obj, BrowserDispatcher)}
+
+    before = {guid: len(conn.handler_errors) for guid, conn in connections().items()}
+
+    def fail_on_new():
+        new = []
+        for guid, conn in connections().items():
+            new.extend(list(conn.handler_errors)[before.get(guid, 0):])
+        if new:
+            pytest.fail("HANDLER ERRORS: the server dropped %d event(s) in silence: %s" % (len(new), " | ".join(str(entry) for entry in new)), pytrace=False)
+    return fail_on_new
+
+
 @pytest.fixture
 def stock_browser(served):
-    """The stock client connected to the served browser, closed after the test (the served browser stays)."""
+    """The stock client connected to the served browser, closed after the test (the served browser stays). The server is the one `launch_server` made:
+    `RemoteServer._endpoint.server` (`remote.py`), the registry every client of the served browser shares."""
     with _stock_playwright()() as p:
         browser = p.firefox.connect(served.ws_endpoint)
         try:
+            fail_on_new = _handler_errors_watch(served._endpoint.server)
             yield browser
+            fail_on_new()
         finally:
             browser.close()
 
 
 @pytest.fixture
 def in_process_browser(firefox_binary):
+    """Our own client in this process. Its server is the one at the other end of its transport: `Browser._impl_obj._connection._transport._server`
+    (`InProcessTransport._server`, `transport.py`)."""
     from invisible_playwright import InvisiblePlaywright
     with InvisiblePlaywright(seed=4271, binary_path=firefox_binary, headless=True) as browser:
+        fail_on_new = _handler_errors_watch(browser._impl_obj._connection._transport._server)
         yield browser
+        fail_on_new()
 
 
 def _lost(where):
