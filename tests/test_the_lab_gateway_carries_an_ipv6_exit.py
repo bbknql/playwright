@@ -123,10 +123,12 @@ def test_a_gateway_without_an_ipv6_exit_has_no_ipv6_server_and_the_list_says_so(
 
 def test_the_exit_the_core_measures_through_a_gateway_with_an_ipv6_exit_has_both_families_and_a_coherent_relay(monkeypatch):
     from invisible_core import _geo, _udp_exit
+    from _lab_echo import trust_the_echo
     from _lab_egress import DeclaredExit
     from _udp_line import measure_servers
     with coherent(exit_ip6=V6_EXIT) as gateway:
-        monkeypatch.setattr(_geo, "_http_get", DeclaredExit(None))
+        monkeypatch.setattr(_geo, "_http_get", DeclaredExit(_geo._http_get))      # the question goes through the gateway, to the echo of the lab
+        trust_the_echo(monkeypatch)
         exit = _udp_exit.context_exit(gateway.proxy, measure_servers(gateway))
         assert (exit.v4, exit.v6, exit.udp_verdict) == (EXIT, V6_EXIT, "coherent"), exit
 

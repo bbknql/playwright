@@ -350,6 +350,7 @@ def test_the_tcp_only_proxy_refuses_a_public_connect_and_carries_a_loopback_one(
 def test_the_proxy_that_asks_for_the_exit_still_fails_the_test_that_asked_the_world():
     """The question of the exit keeps its own backstop (``asks_the_world``) ahead of the rule, so a proxy that forgot to declare its exit is a red with its name."""
     proxy = Socks5TcpOnly()
+    servers.forget_exit(proxy.server)
     try:
         s, code = _connect(proxy.port, "api.ipify.org", 443, NAMED)
         s.close()
