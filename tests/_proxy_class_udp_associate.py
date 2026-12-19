@@ -1,0 +1,105 @@
+"""The doubles of two classes about the SOCKS5 UDP ASSOCIATE: ``refuses-udp-associate`` and ``accepts-udp-associate-returns-no-datagram``.
+
+Both are a SOCKS5 gateway that serves CONNECT as the plain proxy does (the greeting, the exit policy, the tunnels, the names: nothing of ``Proxy`` changes); what changes is the answer to the UDP ASSOCIATE, and only that.
+One ``PROXY`` serves both ids and reads ``self.config.klass`` to know which one it is.
+
+* ``refuses-udp-associate`` (``classes/refuses-udp-associate.json``): the gateway refuses the ASSOCIATE with the reply ``REFUSED_REPLY`` while it serves the CONNECT (``double.parameters.tcp_connect``: "unchanged"). The
+  lab had no road for it: ``udp`` ``none`` answers 0x07, and the only road that answers 0x02 (``udp`` ``none`` and ``names_only``) refuses addresses too, which is another class (``refuses-connect-to-address-accepts-name``).
+  The double overrides ``decide_associate`` (the point of ``Proxy`` for an ASSOCIATE: the default is None and the ``udp`` mode decides) and refuses with that reply on every ASSOCIATE; the road keeps ``udp`` ``none``, the
+  mode that carries no UDP, so the record of the proxy and the reference of the UDP of the cell say the same. THE WAIT. The catalogue has a delay of the refusal (``response.refuses[0].ms``: 125 to 141 ms, median 140.5;
+  ``product.relay_phase3.*.by_code."2".ms``: 26 to 31 ms behind the product's own relay) and says what it is worth: ``double.today.rule`` counts a delay only "where the delay is what the class is about", and
+  ``double.today.reproduces`` is "the chosen reply code, at once". The round trip to a gateway is a datum of the network between the client and the gateway, not a wait of the class, so the double answers at once and
+  has no wait constant.
+* ``accepts-udp-associate-returns-no-datagram`` (``classes/accepts-udp-associate-returns-no-datagram.json``): the gateway accepts the ASSOCIATE (reply 0, a relay address: ``double.parameters.udp_associate_reply``) and no
+  datagram ever comes back, from any target and on any port (``double.parameters.datagrams_relayed`` 0, ``applies_to_ports`` "all"; ``response.drops.datagrams_back`` 0 of 54). The double is the road with ``udp``
+  ``both``, which accepts and relays, and ``udp_forwards`` answers False for every datagram: the relay takes it, records it as ``dropped_class`` and sends nothing to any exit, so nothing is sent and nothing returns.
+  The wait the core makes for the answer (10016 ms in the census, 11109 to 20531 ms in the core's measurement) is the core's own timeout for a datagram that does not come, not a wait of the double: the double
+  never waits, and the cell does not read a clock.
+
+NO "SOMETIMES". Both classes were seen to do the same every time they were measured (the refusal 4 of 4 answers and 16 of 16 runs of the core's measurement on each of its two entries; the datagrams 0 of 54 and the
+core's measurement 16 of 16 runs on each of its two cores), so neither entry of ``_proxy_classes.CLASSES`` has a ``sometimes``, and the double has no state (``reset_state`` is the default).
+
+THE ROADS, from the catalogue (each option is the one an entry of the class has):
+
+* ``socks5``: ``seen[].ingress`` of every entry of both classes.
+* the exit policy ``v4first`` (a name with both families arrives in IPv4, the exit has both): ``p1-socks5-a`` (the entry of ``refuses-udp-associate`` that takes addresses, ``accepts-connect-by-address-and-name``
+  ``seen[].entry``) and ``p5-socks5-b`` (the entry of the other class) are ``seen[].entry`` of ``dual-stack-name-resolves-to-ipv4``, and the core's measurement found an exit with IPv4 and IPv6 on ``p1-socks5-a`` in every run
+  without a session (``product.exit_measure.p1-socks5-a.<core>.nosession.exit_with_v4`` and ``exit_with_v6``, 8 of 8 for each core). The roads do not take names only (``names_only`` is another class, ``refuses-connect-to-address-accepts-name``, which the cells ``socks5-names-only`` and ``names-only-literal`` already measure
+  with the reply 0x02): the refusal of an ASSOCIATE with reply 2 is judged alone, on the entry that takes addresses.
+* THE REFERENCE OF THE UDP (``_dualstack_matrix.road_references``). ``refuses-udp-associate``: ``udp`` ``none`` is a road that carries no UDP, so ``road_references`` gives the family of the exit (cli46, the exit has both) and
+  the UDP of the home whose router drops every datagram (cli46u): retail behind a gateway that refuses the ASSOCIATE has no UDP either. ``accepts-udp-associate-returns-no-datagram``: ``udp`` ``both`` is the road of a relay that
+  carries UDP, and ``road_references`` would give it no reference of the UDP (the home line carries it), which is not what this relay does: nothing returns, as in cli46u. The cell takes the UDP reference of the
+  road that carries nothing, cli46u, explicitly (``cells``): h3 and the reflexive candidates of ours and of retail through the double are read against the home that has none. cli46u has both families, as the exit has, so
+  it is no exception of ``REFERENCE_EXCEPTIONS`` and the cells are in none of the lists of the verdict tests for an exit with one family.
+
+Imports only ``_dualstack_proxies`` at the top (the contract of ``_proxy_classes``): the matrix is imported inside ``cells()``.
+"""
+from __future__ import annotations
+
+import dataclasses
+import sys
+from pathlib import Path
+from typing import Any, List, Optional
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import _dualstack_proxies as proxies  # noqa: E402
+
+#: The two ids this module is the double of.
+REFUSES = "refuses-udp-associate"
+SILENT = "accepts-udp-associate-returns-no-datagram"
+
+#: The reply to the UDP ASSOCIATE of the refusing gateway: classes/refuses-udp-associate.json, response.refuses[0].reply ("REP=2 not allowed by ruleset", in 4 of 4 answers; also double.parameters.udp_associate_reply and
+#: product.relay_phase3.<arm>.by_code "2", 2 of 2 in each arm).
+REFUSED_REPLY = 2
+#: The reply to the UDP ASSOCIATE of the silent gateway: classes/accepts-udp-associate-returns-no-datagram.json, response.drops.associate ("REP=0 succeeded"; double.parameters.udp_associate_reply: a relay address is given).
+ACCEPTED_REPLY = 0
+#: How many datagrams the silent gateway relays, on any port: classes/accepts-udp-associate-returns-no-datagram.json, double.parameters.datagrams_relayed (0) and applies_to_ports ("all"); response.drops.datagrams_back 0 of 54.
+DATAGRAMS_RELAYED = 0
+
+#: The cells, one for each class: the dual-stack name loaded behind the double (the workload ``dual-only``: the class has no other in the catalogue), the outcome judged against retail through the same double.
+CELL_IDS = {REFUSES: "udp-associate-refused", SILENT: "udp-associate-silent"}
+WORKLOAD = "dual-only"
+
+
+class UdpAssociateProxy(proxies.Proxy):
+    """A SOCKS5 proxy whose UDP ASSOCIATE is refused with ``REFUSED_REPLY`` (the class ``refuses-udp-associate``) or accepted with every datagram dropped (the class ``accepts-udp-associate-returns-no-datagram``). It overrides
+    ``decide_associate`` and ``udp_forwards`` and nothing else: the CONNECT, the greeting, the exit and the names are those of ``Proxy``."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if self.config.klass not in (REFUSES, SILENT):
+            raise ValueError("the module of the classes of the UDP ASSOCIATE has no class %r (it has %s and %s)" % (self.config.klass, REFUSES, SILENT))
+
+    def decide_associate(self) -> Optional[int]:
+        """``REFUSED_REPLY`` for the class that refuses, whatever the ``udp`` mode of the road is; None for the class that accepts: its mode (``both``) accepts and relays, and ``udp_forwards`` drops what comes."""
+        return REFUSED_REPLY if self.config.klass == REFUSES else None
+
+    def udp_forwards(self, host: str, port: int, family: Optional[int]) -> bool:
+        """False for every datagram of the class that accepts the association and returns nothing (``DATAGRAMS_RELAYED`` is 0, on every port); the default for the class that refuses (it has no association)."""
+        if self.config.klass == SILENT:
+            return DATAGRAMS_RELAYED > 0
+        return super().udp_forwards(host, port, family)
+
+
+PROXY = UdpAssociateProxy
+
+
+def road(klass: str):
+    """The road of a class of the module: SOCKS5 with the exit policy ``v4first`` and no option else, with ``udp`` ``none`` for the class that refuses the association and ``both`` for the one that accepts it. Call it inside
+    ``cells()`` or a test."""
+    import _dualstack_matrix as m
+    if klass not in CELL_IDS:
+        raise ValueError("the module of the classes of the UDP ASSOCIATE has no class %r (it has %s and %s)" % (klass, REFUSES, SILENT))
+    return m.road(proxies.SOCKS5, proxies.V4FIRST, proxies.UDP_NONE if klass == REFUSES else proxies.UDP_BOTH, klass=klass)
+
+
+def cells() -> List["Cell"]:    # noqa: F821
+    """The two cells: the dual-stack page loaded through the gateway that refuses the ASSOCIATE (the readings against the home of its road, cli46, and the UDP against cli46u: ``road_references``) and through the gateway that
+    accepts it and returns nothing (the same families, and the UDP against cli46u by the cell, not by ``road_references``: see the docstring of the module). Each is judged on the outcome against retail through the same double."""
+    import _dualstack_matrix as m
+    from _proxy_classes import class_cell
+    refused = class_cell(CELL_IDS[REFUSES], road(REFUSES), WORKLOAD)
+    silent = class_cell(CELL_IDS[SILENT], road(SILENT), WORKLOAD)
+    # ``road_references`` gives a road with ``udp`` ``both`` no reference of the UDP of its own (the home line carries UDP): this relay carries none, so the cell is read against the home that carries none.
+    return [refused, dataclasses.replace(silent, ref_udp=m.Reference("cli46u", WORKLOAD))]

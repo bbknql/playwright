@@ -11,7 +11,7 @@ socket listens. SIGTERM, SIGINT and CTRL_BREAK close everything: the listeners, 
 
 A CLASS (``klass``: the id of a class of the catalogue of proxies, ``_proxy_classes.CLASSES``). The proxy is then an instance of the subclass of ``Proxy`` that the module of the class gives (``proxy_type``), which
 overrides the points of ``Proxy`` listed in ``_proxy_classes``: the SOCKS5 greeting (``socks5_negotiate``), the decision on a CONNECT (``decide_connect``: serve, serve late, answer with a code after a time, or hold),
-the socket towards the site (``open_upstream``, ``exit_source``), the UDP relay (``udp_forwards``) and the request and the answer of the absolute form (``request_headers``, ``relay_response``). A proxy without a class
+the socket towards the site (``open_upstream``, ``exit_source``), the answer to a UDP ASSOCIATE (``decide_associate``), the UDP relay (``udp_forwards``) and the request and the answer of the absolute form (``request_headers``, ``relay_response``). A proxy without a class
 is the plain ``Proxy``: the points do what the proxy did before they existed. A class that keeps a state between connections (a first CONNECT that waits, a greeting held once, an exit that changes) gives it back
 in ``reset_state``: the process reads its standard input, and the line ``reset`` (``_dualstack_lab.RESET_COMMAND``) puts every proxy of the process back to what a new one has (``Proxy.begin_run``: the count of the CONNECTs
 to 0, then ``reset_state``) and is answered with ``RESET`` alone on a line once that is done for all of them; any other line is ignored, and the end of the input stops nothing. The lab asks before each run, so the run of
@@ -47,7 +47,8 @@ families the exit has; ``v4`` relays only IPv4 ones and drops (and records) the 
 a family the exit lacks); ``none`` refuses UDP ASSOCIATE with reply 0x07 (0x02 where ``names_only`` is set, see THE NAMES ONLY). BND.ADDR is the local address of the control connection; the replies come back with the SOCKS5 header and the
 ATYP of their source; the relay lives as long as the control connection. ``strict`` relays like ``both``
 and applies RFC 1928 section 7: the association is bound to the address and the SOURCE PORT of the client's first datagram, a datagram from another source port (or address) is dropped and
-recorded (``dropped_source``, with ``source_port`` and ``reason``), and a DST.ADDR / DST.PORT that is not zero in the UDP ASSOCIATE limits the association to that source from the first datagram.
+recorded (``dropped_source``, with ``source_port`` and ``reason``), and a DST.ADDR / DST.PORT that is not zero in the UDP ASSOCIATE limits the association to that source from the first datagram. A class of the catalogue
+may refuse a UDP ASSOCIATE with the REP of its own whatever the mode is (``Proxy.decide_associate``, None by default: the mode decides); the record is ``udp_refused`` with ``code`` that REP.
 
 HTTP/2 (``h2: true`` on an ``https`` proxy): ALPN offers ``h2`` and ``http/1.1``; a client that picks ``http/1.1`` or sends no ALPN is served as before. In h2 a request is CONNECT with ``:authority``
 (RFC 9113 section 8.5) and the stream is the tunnel, with the exit policy of every other request. The record has ``form`` ``h2``, ``authority`` (the RAW value of ``:authority``, as it arrived, null only
@@ -963,6 +964,12 @@ class Proxy:
             raise
         return sock
 
+    def decide_associate(self) -> Optional[int]:
+        """What a SOCKS5 proxy does with a UDP ASSOCIATE before its ``udp`` mode acts on it: None does what the mode does (``both``, ``v4``, ``strict`` and ``extra`` accept it and relay, ``none`` refuses it with reply 0x07, or
+        0x02 where ``names_only`` is set); an int is the REP of a refusal that the class makes whatever the mode is (1 to 8: the reply is sent, no relay is made, and the record of the request is ``udp_refused`` with
+        ``code`` that REP). The default is None: a proxy without a class answers as it did before this point existed."""
+        return None
+
     def udp_forwards(self, host: str, port: int, family: Optional[int]) -> bool:
         """Whether the UDP relay forwards a datagram addressed to ``host``:``port`` (``family``: 4 or 6 for an address, None for a name): False drops it, recorded as ``dropped_class``. It is asked for each datagram of
         a whole, unfragmented request, before the destination is resolved."""
@@ -1481,6 +1488,13 @@ class Proxy:
     def _socks5_associate(self, conn: socket.socket, atyp: int, host: str, port: int) -> None:
         literal = address_of(host) if atyp != ATYP_NAME else None
         requested = kind_of(literal[0]) if literal else KIND_NAME
+        refused = self.decide_associate()
+        if refused is not None:
+            if not 1 <= refused <= 8:
+                raise ValueError("a refusal of UDP ASSOCIATE is a SOCKS5 REP from 1 to 8, got %r" % (refused,))
+            self._record("UDP_ASSOCIATE", UDP_REFUSED, kind=requested, atyp=atyp, code=refused)
+            conn.sendall(socks5_reply(refused))
+            return
         if self.config.udp == UDP_NONE:
             self._record("UDP_ASSOCIATE", UDP_REFUSED, kind=requested, atyp=atyp)
             conn.sendall(socks5_reply(0x02 if self.config.names_only else 0x07))      # the answer of a provider that takes names only on its endpoint without UDP (THE NAMES ONLY)

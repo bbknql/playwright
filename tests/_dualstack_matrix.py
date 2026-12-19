@@ -672,6 +672,7 @@ DIAGNOSTICS: Tuple[Reference, ...] = (Reference("cli46", "hint", prefs=(("networ
 #: modules of the classes of proxies, in the order of the registry.
 CELL_MODULES: Tuple[str, ...] = (
     "_proxy_class_connect_5s",
+    "_proxy_class_udp_associate",
     "_proxy_class_exit_rotates",
     "_proxy_class_no_v6_exit",
     "_proxy_class_several_addresses",
