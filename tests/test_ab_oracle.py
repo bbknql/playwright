@@ -708,8 +708,8 @@ def test_the_network_oracle_has_a_job_of_its_own_on_each_system_and_the_shared_j
 NETWORK_CELL_FILES = {1: "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py",
                       2: "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py"}
 NETWORK_CELL_TESTS = {1: 2, 2: 4}
-#: Run 50549935938: the DoH step took 51 s on Linux and 64 s on Windows; its limit is the double of the longest (128 s) rounded up to a whole minute. The 15 of part 1 is an estimate, to be set with the first measure.
-NETWORK_CELL_LIMITS = {1: 15, 2: 3}
+#: Part 2, run 50549935938: the DoH step took 51 s on Linux and 64 s on Windows; its limit is the double of the longest (128 s) rounded up to a whole minute. Part 1, runs 50554311024 (20 s on Linux, 25 s on Windows) and 50555952004 (18 s, 21 s): its limit is the double of the longest (50 s) rounded up to a whole minute.
+NETWORK_CELL_LIMITS = {1: 1, 2: 3}
 
 
 def _step_of(body, needle):
@@ -732,7 +732,7 @@ def test_the_cells_of_the_network_run_in_a_job_of_their_own_on_each_system_with_
         condition = lambda job: re.search(r"^    if: (.+)$", job, re.M).group(1)
         assert condition(body) == condition(_job(text, oracle)), "the cells run when the jobs of the network oracle run"
         assert "    strategy:\n      fail-fast: false\n      matrix:\n        part: [1, 2]\n" in body, "a part for each cell, the others go on when one is red"
-        assert "    timeout-minutes: 27\n" in body, "the most a part needs: the retail fetch (10) + its step (15 for part 1) + 2 minutes for the steps that have no limit"
+        assert "    timeout-minutes: 15\n" in body, "the most a part needs: the retail fetch (10) + the longest step of the parts (3, part 2) + 2 minutes for the steps that have no limit"
         assert "tests/test_ab_network_e2e.py" not in body and "scripts/run_e2e.py" not in body and "uses: ./.github/actions/retail-firefox" in body
         for part, file in NETWORK_CELL_FILES.items():
             assert body.count(file) == 1, (name, file)

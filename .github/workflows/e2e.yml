@@ -911,11 +911,11 @@ jobs:
     needs: [core-on-index, linux-deps-e2e]
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
     runs-on: ubuntu-24.04
-    # 27 minutes: the most a part needs, the retail fetch (limit 10) + the step of the part + 2 minutes for the steps that have no limit. Part 1 (the CONNECTs to a proxy that asks for credentials) is 10 + 15 + 2 = 27, part 2 (the DoH
-    # questions of a visit) is 10 + 3 + 2 = 15 (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py reads the limits of each part: a step held to `matrix.part == N` counts in that part only). The 15 minutes of part 1 are an
-    # estimate, to be set with the first measure (the retail arm of that test failed before ours ran in run 50549935938); the 3 minutes of part 2 are the double of its longest measured duration (51 s on Linux, 64 s on Windows in
-    # the same run, so 128 s) rounded up to a whole minute. A job that hangs is ended by this limit with its evidence uploaded (if: always()).
-    timeout-minutes: 27
+    # 15 minutes: the most a part needs, the retail fetch (limit 10) + the longest step of the parts (3, part 2) + 2 minutes for the steps that have no limit. Part 1 (the CONNECTs to a proxy that asks for credentials) is 10 + 1 + 2 = 13, part 2 (the DoH
+    # questions of a visit) is 10 + 3 + 2 = 15 (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py reads the limits of each part: a step held to `matrix.part == N` counts in that part only). The 1 minute of part 1 is the double of its
+    # longest measured duration (25 s on Windows, 20 s on Linux in run 50554311024; 21 s and 18 s in run 50555952004, so 50 s) rounded up to a whole minute; the 3 minutes of part 2 are the double of its longest measured duration (51 s on Linux,
+    # 64 s on Windows in run 50549935938, so 128 s) rounded up to a whole minute. A job that hangs is ended by this limit with its evidence uploaded (if: always()).
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -977,12 +977,11 @@ jobs:
         uses: ./.github/actions/retail-firefox
       # The source of the entry of the CONNECTs to a proxy that asks for credentials (the row wrapper.e2e.doh, one file, two cases: an HTTP proxy and an HTTPS proxy): behind a lab proxy that answers a CONNECT with no Proxy-Authorization
       # with a 407, in every part of a visit of four new sites ours sends no more CONNECTs without the credentials than retail Firefox 159 does behind the same double (a few at the start, none after), has a tunnel served in every part, and
-      # discovers its exit through the double. The retail build is the one fetched above. Part 1 of this job. The limit of the step, 15 minutes, is an estimate to be set with the first measure: in run 50549935938 the retail arm of this test failed before
-      # ours ran (it was one launch that took the 407 before the login was saved), and the arm is now two launches of one profile, so there is no duration of this step to take it from. The rule of this file is a limit of about
-      # the double of the normal duration of the step.
+      # discovers its exit through the double. The retail build is the one fetched above. Part 1 of this job. The step took 20 seconds on Linux and 25 seconds on Windows in run 50554311024, and 18 seconds on Linux and 21 seconds on Windows in
+      # run 50555952004, and its limit is 1 minute: the double of the longest of them is 50 seconds, rounded up to a whole minute, the rule of this file (a limit of about the double of the normal duration of the step).
       - name: Run the CONNECTs to a proxy that asks for credentials, retail and ours
         if: matrix.part == 1
-        timeout-minutes: 15
+        timeout-minutes: 1
         env:
           PYTHONUNBUFFERED: "1"
         run: |
@@ -1183,11 +1182,11 @@ jobs:
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
     runs-on: windows-latest
-    # 27 minutes: the most a part needs, the retail fetch (limit 10) + the step of the part + 2 minutes for the steps that have no limit. Part 1 (the CONNECTs to a proxy that asks for credentials) is 10 + 15 + 2 = 27, part 2 (the DoH
-    # questions of a visit) is 10 + 3 + 2 = 15 (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py reads the limits of each part: a step held to `matrix.part == N` counts in that part only). The 15 minutes of part 1 are an
-    # estimate, to be set with the first measure (the retail arm of that test failed before ours ran in run 50549935938); the 3 minutes of part 2 are the double of its longest measured duration (51 s on Linux, 64 s on Windows in
-    # the same run, so 128 s) rounded up to a whole minute. A job that hangs is ended by this limit with its evidence uploaded (if: always()).
-    timeout-minutes: 27
+    # 15 minutes: the most a part needs, the retail fetch (limit 10) + the longest step of the parts (3, part 2) + 2 minutes for the steps that have no limit. Part 1 (the CONNECTs to a proxy that asks for credentials) is 10 + 1 + 2 = 13, part 2 (the DoH
+    # questions of a visit) is 10 + 3 + 2 = 15 (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py reads the limits of each part: a step held to `matrix.part == N` counts in that part only). The 1 minute of part 1 is the double of its
+    # longest measured duration (25 s on Windows, 20 s on Linux in run 50554311024; 21 s and 18 s in run 50555952004, so 50 s) rounded up to a whole minute; the 3 minutes of part 2 are the double of its longest measured duration (51 s on Linux,
+    # 64 s on Windows in run 50549935938, so 128 s) rounded up to a whole minute. A job that hangs is ended by this limit with its evidence uploaded (if: always()).
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -1261,12 +1260,11 @@ jobs:
         uses: ./.github/actions/retail-firefox
       # The source of the entry of the CONNECTs to a proxy that asks for credentials (the row wrapper.e2e.doh, one file, two cases: an HTTP proxy and an HTTPS proxy): behind a lab proxy that answers a CONNECT with no Proxy-Authorization
       # with a 407, in every part of a visit of four new sites ours sends no more CONNECTs without the credentials than retail Firefox 159 does behind the same double (a few at the start, none after), has a tunnel served in every part, and
-      # discovers its exit through the double. The retail build is the one fetched above. Part 1 of this job. The limit of the step, 15 minutes, is an estimate to be set with the first measure: in run 50549935938 the retail arm of this test failed before
-      # ours ran (it was one launch that took the 407 before the login was saved), and the arm is now two launches of one profile, so there is no duration of this step to take it from. The rule of this file is a limit of about
-      # the double of the normal duration of the step.
+      # discovers its exit through the double. The retail build is the one fetched above. Part 1 of this job. The step took 20 seconds on Linux and 25 seconds on Windows in run 50554311024, and 18 seconds on Linux and 21 seconds on Windows in
+      # run 50555952004, and its limit is 1 minute: the double of the longest of them is 50 seconds, rounded up to a whole minute, the rule of this file (a limit of about the double of the normal duration of the step).
       - name: Run the CONNECTs to a proxy that asks for credentials, retail and ours
         if: matrix.part == 1
-        timeout-minutes: 15
+        timeout-minutes: 1
         env:
           PYTHONUNBUFFERED: "1"
         run: |
