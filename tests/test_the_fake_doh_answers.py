@@ -566,7 +566,7 @@ def test_an_open_connection_is_listed_and_the_wait_for_its_end_returns_with_the_
     # The server ends an h2 connection with nothing held after `idle_s`: the default is a minute, and a test that judges who ends a connection puts it out of reach.
     assert doh.idle_s == ds.SERVER_IDLE_S == 60.0
     doh.idle_s = 0.2
-    pytest.importorskip("h2.connection")
+    import h2.connection  # noqa: F401  (a missing dependency is red, not a skip)
     idle = _tls(("127.0.0.1", doh.port), alpn=["h2"])
     try:
         assert idle.selected_alpn_protocol() == "h2"
