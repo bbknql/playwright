@@ -10,6 +10,9 @@ THE CASES (``cells_catalogue``). Each cell is run by OURS in a network of the la
   policies ``v4``, ``v6``, ``v6first``, ``v4first``. TCP and the families are read against the network that has the exit's families (``v4``: cli4, ``v6``: cli6, both: cli46); what travels over UDP (HTTP/3, the
   reflexive WebRTC candidates) against the network that has the road's UDP (a road that carries no UDP, or none over IPv6 where the exit has it: cli46u, whose router drops every datagram). SOCKS4 sends only IPv4
   literals: an exit with IPv4 reads as cli4; an exit with IPv6 only reads as the retail through the same SOCKS4 proxy (the protocol has no IPv6: both fail);
+  the cells of the exit policies ``v4first`` and ``v6first`` of every kind (the classes ``accepts-connect-by-address-and-name`` and ``dual-stack-name-resolves-to-ipv4`` and ``-ipv6``) and those of the SOCKS5 proxy with the exit ``v4`` (the class
+  ``fixed-exit-without-session-parameter``) are also judged on the OUTCOME against retail run through the SAME proxy (``Cell.ref_outcome``, ``judged_on_the_outcome``), as the cells of a proxy that takes names only are, and keep their readings
+  against the home line;
 * the cells of a proxy that takes names only (``socks5-names-only``, ``http-names-only``, ``names-only-literal``): the dual name loaded behind it (and an IPv4 literal, which such a proxy cannot reach). The OUTCOME is judged against retail run through the SAME proxy (``Cell.ref_outcome``, ``judge_outcome``; a proxy that refuses a CONNECT to an address and serves one to a name: ours must start, measure its exit and load the page where retail loads it, and a cell that is red there says nothing of its readings); the READINGS of a cell whose outcome is green are compared with the user at home on the road of the cell (``road_references``: ``ref_family``, ``ref_udp``), as every cell behind a proxy is, except the destinations a road that takes names only cannot reach (``Cell.unreachable``);
 * the preconnect cell of the road that sends the name (``preconnect-socks5``, group ``preconnect-names-only``): the page's preconnect behind the SOCKS5 proxy that takes names only, against retail run directly in the home of the exit; the connection it prepares arrives ahead of the first request;
 * the cell of the HTTPS record behind such a proxy that carries no UDP (``names-only-h3``): the page ``h3hint.test`` (``alpn=h3,h2`` and the two address hints) loaded from a HOME that has a road to the site, through a SOCKS5 proxy that takes names only and refuses UDP ASSOCIATE. The outcome is judged as the cells above are, and two more checks read the records of ours: ``connect-name`` (the CONNECT of the page is to the name, never to a hint address) and ``direct-udp`` (no datagram reaches the UDP port of the site from the home: the listener of the site counts every source, and the run begins with a datagram of the test itself per family, which the listener must count, so a count of zero is not a deaf listener); the same browser then opens a second context (``SECOND_CONTEXT``) on the same road and loads the page again, judged by a column of its own (``load.ctx:second-context/h3hint``), because what the first answers of the DoH set in the browser is in force for the second context only. A third check reads the TIME of the page (``connect-start``, ``check_connect_start``): the ``connectStart`` of its navigation, in each context, against the idle timeout of HTTP/3 of the browser's own build (a pref read from the browser, ``H3_IDLE_TIMEOUT_PREF``), because engine 76 loads the page only after waiting for that timeout; retail through the same proxy, in the same run, is the meter of the load (``Reference.reads``);
@@ -37,6 +40,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import functools
+import importlib
 import ipaddress
 import json
 import os
@@ -45,7 +49,7 @@ import subprocess
 import sys
 import urllib.parse
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Collection, Dict, Iterable, List, Optional, Sequence, Tuple
 from unittest import mock
@@ -150,10 +154,20 @@ class Road:
     #: An ``http`` or ``socks5`` proxy that takes a destination by name and never by address (``names_only`` of ``_dualstack_proxies``): the CONNECT to a literal is refused (HTTP 403, SOCKS5 reply 2) and the CONNECT to a name is
     #: resolved by the lab's DNS and served. A proxy of a provider that resolves every name with its own resolver is such a proxy.
     names_only: bool = False
+    #: The id of a class of the catalogue of proxies (``_proxy_classes.CLASSES``, the file ``classes/<id>.json`` of the study repository): the proxy of this road is the double of that class (the subclass of ``Proxy`` of its module
+    #: ``tests/_proxy_class_<slug>.py``, ``ProxyConfig.klass``). Empty: the plain proxy. It is part of the name, so two roads that differ only by class are two proxies.
+    klass: str = ""
+    #: The browser, ours and retail, is given the proxy BY NAME: the host of the road is ``services.GATEWAY_HOST``, a name whose A records are ``lab.GATEWAY_ADDRESSES`` (the host name of a gateway that has several addresses), and
+    #: the proxy listens at all of them at its one port (``ProxyConfig.also_listen``). A road in the namespace of the proxies (``WHERE_PX``) only. It is part of the name.
+    by_name: bool = False
+
+    def __post_init__(self) -> None:
+        if self.by_name and self.where != WHERE_PX:
+            raise ValueError("a road given by name is in the namespace of the proxies (%s), not in %s: the addresses of its name are held there" % (WHERE_PX, self.where))
 
     @property
     def name(self) -> str:
-        parts = ([] if self.where == WHERE_PX else [self.where]) + [self.kind] + (["h2"] if self.h2 else []) + ([self.udp] if self.kind == proxies.SOCKS5 else []) + [self.policy] + (["ssl-ports"] if self.ssl_ports_only else []) + (["names-only"] if self.names_only else [])
+        parts = ([] if self.where == WHERE_PX else [self.where]) + [self.kind] + (["h2"] if self.h2 else []) + ([self.udp] if self.kind == proxies.SOCKS5 else []) + [self.policy] + (["ssl-ports"] if self.ssl_ports_only else []) + (["names-only"] if self.names_only else []) + (["by-name"] if self.by_name else []) + ([self.klass] if self.klass else [])
         return "-".join(parts)
 
     @property
@@ -162,8 +176,8 @@ class Road:
         return self.kind != proxies.SOCKS4
 
 
-def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_PX, h2: bool = False, ssl_ports_only: bool = False, names_only: bool = False) -> Road:
-    return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2, ssl_ports_only, names_only)
+def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_PX, h2: bool = False, ssl_ports_only: bool = False, names_only: bool = False, klass: str = "", by_name: bool = False) -> Road:
+    return Road(kind, policy, (udp or proxies.UDP_BOTH) if kind == proxies.SOCKS5 else proxies.UDP_NONE, where, h2, ssl_ports_only, names_only, klass, by_name)
 
 
 #: The last part of the id of a ``Reference`` that is started with ``-first-startup``.
@@ -198,6 +212,25 @@ class Reference:
         return "/".join(parts)
 
 
+def home_twin(r: Road) -> Road:
+    """The same double as ``r`` (kind, exit policy, options) hosted where the dual-stack home reaches it (``WHERE_CTX``, the namespace ``pxa``), so a retail run in ``cli46`` can go through it."""
+    return replace(r, where=WHERE_CTX)
+
+
+def retail_through(workload: str, r: Road) -> Reference:
+    """The retail run through the proxy ``r``: where it runs and which double it goes through.
+
+    THE RULE: a retail reference behind SOCKS4 runs in a network whose DNS answers the zone of the lab (the home line, ``cli46``, through the twin of the road with the SAME exit policy: ``home_twin``); ours stays
+    in ``clipx``, whose resolver is the trap that records and refuses every question. The retail run behind SOCKS5, HTTP or HTTPS stays in ``clipx`` through the road itself: those browsers send the NAME to the proxy
+    and ask no DNS of their own machine.
+    Sources, Firefox 159: behind SOCKS4 the browser resolves the names itself (``network.proxy.socks_remote_dns`` is false by default: modules/libpref/init/StaticPrefList.yaml:16027-16030;
+    netwerk/base/nsProtocolProxyService.cpp:2135-2139), so a real user behind a SOCKS4 proxy has a local DNS that answers. In ``clipx`` retail got dnsNotFound for every name (run 50518071631, part 1, Linux,
+    ``retail-clipx_socks4-v4first_standard``: dual, v6only and v4only ``error:dnsNotFound``), a reference that is no user."""
+    if r.kind == proxies.SOCKS4:
+        return Reference(lab.DUAL_STACK, workload, road=home_twin(r))
+    return Reference(lab.PROXY_CLIENT, workload, road=r)
+
+
 @dataclass(frozen=True)
 class Context:
     """A context of the browser of ours with a road of its own, and the destinations it visits. ``webrtc``: the page of the context also runs the WebRTC gathering of the ``standard`` workload (the same STUN servers) on the
@@ -211,6 +244,8 @@ class Context:
     tcp_of_its_road: bool = False
 
 
+#: The check of the name of the DoH of a session whose exit has no IPv4: the browser sends the NAME to the exit (the proxy resolves it with the DNS of the exit) and never asks the resolver of its own machine for it.
+DOH_HOME_CHECK = "doh-home"
 #: The checks of the cell of the HTTPS record behind a proxy that takes names only and carries no UDP (``NAMES_ONLY_H3_CELL``): the CONNECT of the page names the site, and no datagram reaches the site direct.
 CONNECT_NAME_CHECK, DIRECT_UDP_CHECK = "connect-name", "direct-udp"
 #: The name of the second context of the cell of the HTTPS record (``Cell.contexts`` of a cell judged on the outcome): a new context of the SAME browser, on the same road, loading the same destinations after the first context had its
@@ -223,9 +258,12 @@ H3_IDLE_TIMEOUT_PREF = "network.http.http3.idle_timeout"
 #: The unit of that pref: SECONDS. modules/libpref/init/StaticPrefList.yaml:17023-17026 (``value: 30``) and netwerk/protocol/http/Http3Session.cpp:162 hand it to ``NeqoHttp3Conn::Init``, which makes ``Duration::from_secs(idle_timeout.into())``
 #: (netwerk/socket/neqo_glue/src/lib.rs:517); Navigation Timing reads milliseconds.
 H3_IDLE_TIMEOUT_MS_PER_UNIT = 1000
-#: The checks a cell judged on the outcome alone (``Cell.ref_outcome``) may carry: each reads the records of ours only, never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the
-#: records of ours). The check ``preconnect`` of a cell run by the preconnect executor is the one other check allowed: it reads ours against the home line (``ref_family``), as every reading of a cell behind a proxy; the run of ``ref_outcome`` is judged on the outcome only (the real request reached the site).
-OUTCOME_CHECKS = ("exit-asked", CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK)
+#: The checks a cell judged on the outcome (``Cell.ref_outcome``) may carry: each reads the records of ours only (its launch, the declaration, the log of the proxy, the echo, the DoH, the trap, the HTTPS record behind
+#: a proxy that takes names only), never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the records of ours).
+#: ``exit-asked`` is read with the outcome (``verify_outcome_checks``); the others are read by ``judge_cell`` once the outcome is green, as in every other cell. ``doh`` is the one whose dispatcher also runs, on Windows, the control
+#: of the home line a cell keeps (``reference_resolution_problems``): that control reads ``ref_family``, which says only that the reference is broken and decides nothing about ours.
+#: The check ``preconnect`` of a cell run by the preconnect executor is the one other check allowed: it reads ours against the home line (``ref_family``), as every reading of a cell behind a proxy; the run of ``ref_outcome`` is judged on the outcome only (the real request reached the site).
+OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK)
 
 
 @dataclass(frozen=True)
@@ -256,6 +294,10 @@ class Cell:
     #: On Windows the cells that set it and run there are ``context-b`` (its context gathers WebRTC and its reference, the home with both families, is one Windows makes); e1-permission is Linux only (``windows_key``), e1e-permission-no-udp
     #: has a reference on the network that filters UDP, which Windows does not make, and ``context-d`` and ``context-e`` are off Windows with their reference ``cli4`` (the home with IPv4 only).
     exit_stun: bool = False
+    #: The fixed UDP ports of the lab's STUN (``_dualstack_services.STUN_FIXED_PORTS``) at which the launch of ours measures the UDP of its exit, in a cell that stands for a class of proxy whose catalogue entry names ports (``request.ports``): ``build_case``
+    #: writes ``udp_stun_servers`` as the lab's STUN over IPv4 at each of them, on Linux and on Windows, from any engine (an IPv4 entry is read by every core; the class has no IPv6 on the road, so no IPv6 entry is asked). Set by the module of the class, never decided
+    #: from the id of the cell. Empty: the launch of ours is given what ``exit_stun`` and the platform say.
+    exit_stun_ports: Tuple[int, ...] = ()
     #: The type of answer the network of the cell holds back (``Reference.held``): its references are given the same network. None: nothing is held.
     held: Optional[str] = None
     #: A preconnect cell towards ``https://pre.test`` only: retail run directly in the same network towards ``http://pre.test`` (its twin cell's reference). Where the real request of the retail run of the
@@ -266,7 +308,8 @@ class Cell:
     #: the lab that refuses what retail sends proves nothing). When that is green the READINGS are compared with the home line of the road (``ref_family`` and ``ref_udp``, both retail run directly, which such a cell must have),
     #: as the cell of any proxy; when it is red the outcome is the verdict and no reading is compared. None in every other cell.
     ref_outcome: Optional[Reference] = None
-    #: The destinations of the workload that a road which takes names only cannot reach, a resource written as an IP address (the browser sends the address, the proxy takes names only; a home line reaches it). Only a cell
+    #: The destinations of the workload that the road cannot reach: for a road which takes names only a resource written as an IP address (the browser sends the address, the proxy takes names only; a home line reaches it), and for
+    #: the plain proxy what its exit has no family for (``unreachable_through``: an exit with IPv4 only has no route to the IPv6 literal or to the name that has only an AAAA, and SOCKS4 with its default prefs resolves the name itself and sends an IPv4 address, so it cannot carry the IPv6 literal or the name that has only an AAAA). Only a cell
     #: that has ``ref_outcome`` has them. It is the declared difference from the home line, measured by this cell against retail through the same proxy and against the home line: the retail run through the same proxy must not
     #: load them (one that does is a problem of the reference: the proxy of the lab tunnelled an address, so it does not take names only), ours loading one is a difference (``load.<dest> ours=ok expected=not loaded``, red),
     #: and the readings against the home line skip them. stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
@@ -279,8 +322,8 @@ class Cell:
             return
         if self.road is None:
             raise ValueError("the cell %s has a ref_outcome and no road: the retail run it is judged against goes through the proxy of the cell" % self.id)
-        if self.ref_outcome.road != self.road:
-            raise ValueError("the cell %s has a ref_outcome that does not go through the road of the cell (%s): it must be retail through the same proxy" % (self.id, self.road.name))
+        if self.ref_outcome.road != retail_through(self.ref_outcome.workload, self.road).road:
+            raise ValueError("the cell %s has a ref_outcome that does not go through the road of the cell (%s): it must be retail through the same proxy (``retail_through``: behind SOCKS4 its twin on the home line)" % (self.id, self.road.name))
         if self.ref_outcome.prefs != ():
             raise ValueError("the cell %s has a ref_outcome with prefs of its own: retail runs with its defaults and the prefs of the road only" % self.id)
         if CONNECT_START_CHECK in self.checks and H3_IDLE_TIMEOUT_PREF not in self.ref_outcome.reads:
@@ -447,7 +490,7 @@ def road_references(r: Road) -> Tuple[Reference, Optional[Reference]]:
     """``(the reference of the families, the reference of what travels over UDP or None when it is the same)`` of a proxy road, with the standard workload."""
     if r.kind == proxies.SOCKS4:
         if r.policy == proxies.V6:
-            both = Reference("clipx", "standard", road=r)
+            both = retail_through("standard", r)      # the control that the road carries nothing: retail behind SOCKS4 on the home line (``retail_through``) loads no destination (``refusal_control``)
             return both, None
         family = Reference("cli4", "standard")
     else:
@@ -553,6 +596,37 @@ def refusal_behind(r: Road) -> bool:
     return r.kind == proxies.SOCKS4 and r.policy == proxies.V6
 
 
+def refusal_control(cell: Cell) -> bool:
+    """Whether the reference of the families of ``cell`` is the control of a refusal whose road loads no destination: the cell asserts the refusal of the core (``refusal``), behind a road that ``refusal_behind`` says carries nothing
+    (SOCKS4 whose exit has only IPv6), and its ``ref_family`` is retail through that road (``retail_through``).
+
+    That control is read for what it says and for nothing else: retail loads no destination through the road, and its WebRTC has no page to run on. SOCKS4 sends the proxy IPv4 addresses only and the exit has no IPv4, so every
+    visit fails (run 50518071631, Windows, ``error:connectionFailure`` for the six destinations, with a resolver that answered); for a destination that is an IPv6 address Firefox tries SOCKS5 (netwerk/socket/nsSOCKSIOLayer.cpp:459-462,
+    Firefox 159) and the double of SOCKS4 answers ``bad_request``. With no page loaded the WebRTC has no secure document to run on (``webrtc: no destination of the default context was reached``), so its four columns are unmeasured.
+    This is the same reason the core refuses the launch. The rule holds for this reference only: every other reference is asked for every column measured (``control_problems``)."""
+    return cell.refusal and cell.road is not None and refusal_behind(cell.road) and cell.ref_family is not None and cell.ref_family.road == retail_through("standard", cell.road).road
+
+
+def judged_on_the_outcome(r: Road) -> bool:
+    """Whether the cell of the plain proxy ``r`` is judged on the outcome against retail through the same proxy (``Cell.ref_outcome``): the cells that stand for a class of real proxies in ``_proxy_classes.CLASSES`` (``covered_by``),
+    that is, the exit with both families (``v4first`` and ``v6first``, every kind: ``accepts-connect-by-address-and-name``) and the SOCKS5 proxy with the exit ``v4`` (``fixed-exit-without-session-parameter``)."""
+    return r.policy in (proxies.V4FIRST, proxies.V6FIRST) or (r.kind == proxies.SOCKS5 and r.policy == proxies.V4)
+
+
+def unreachable_through(r: Road) -> Tuple[str, ...]:
+    """The destinations of the lab that the plain proxy ``r`` cannot carry, so that retail through it does not load them and ours must not either (``Cell.unreachable``), in the order of ``lab.DESTINATIONS``: a destination of a
+    family the exit lacks (a name with no address of the exit's families fails, SOCKS5 reply 4 and HTTP 502; a literal of the other family fails, SOCKS5 reply 3, SOCKS4 0x5B and HTTP 502), and the IPv6 literal where the protocol
+    cannot name it (SOCKS4): retail through SOCKS4 with the defaults of its prefs (``network.proxy.socks_remote_dns`` false: ``cells.retail_road_prefs``) resolves the name itself and sends the proxy an IPv4 address, so the IPv6 literal
+    and the name that has only an AAAA (which it resolves to an IPv6 address it cannot send) do not load, whatever the exit has.
+
+    The retail run that decides this is the one of ``retail_through``: on the home line (``cli46``), whose DNS answers the zone, through the twin of the road. For a destination that is an IPv6 address retail behind
+    SOCKS4 does not stay on version 4: it tries SOCKS5 (netwerk/socket/nsSOCKSIOLayer.cpp:459-462, \"Try socks5 if the destination address is IPv6\"), so the double of SOCKS4 records ``bad_request`` (\"a SOCKS4 proxy was sent
+    version byte 5\") and ``lit6`` and ``v6only`` do not load, which is what this list says."""
+    exit_families = set(proxies.preference(r.policy))
+    gone = [dest for dest, family in (("v6only", 6), ("v4only", 4), ("lit6", 6), ("lit4", 4)) if family not in exit_families or (family == 6 and not r.carries_v6)]
+    return tuple(dest for dest in lab.DESTINATIONS if dest in gone)
+
+
 def _proxy_cells() -> List[Cell]:
     out = []
     for kind, udp in ROAD_KINDS:
@@ -566,8 +640,9 @@ def _proxy_cells() -> List[Cell]:
             checks = ["declaration"] + (["atyp", "doh"] if kind == proxies.SOCKS5 else ["doh"] if kind == proxies.SOCKS4 else [])
             if policy == proxies.V6:      # an exit with no IPv4: the name of the DoH goes to the exit, never to the resolver of the machine of the browser
                 checks.append(DOH_HOME_CHECK)
+            outcome = dict(ref_outcome=retail_through("standard", r), unreachable=unreachable_through(r)) if judged_on_the_outcome(r) else {}
             out.append(Cell("proxy-" + r.name, "proxy", "clipx", road=r, ref_family=family, ref_udp=udp_ref, prefs=_ours_proxy_prefs(), expect_v6=road_expects_v6(r, family),
-                            checks=tuple(checks)))
+                            checks=tuple(checks), **outcome))
     return out
 
 
@@ -630,7 +705,7 @@ def _names_only_cells() -> List[Cell]:
                                               ("names-only-literal", NAMES_ONLY_SOCKS5_ROAD, "dual-lit4", ("lit4",))):
         family, udp = road_references(r)
         out.append(Cell(cell_id, NAMES_ONLY_GROUP, "clipx", road=r, workload=workload, prefs=_ours_proxy_prefs(), ref_family=Reference(family.net, workload), ref_udp=Reference(udp.net, workload) if udp is not None else None,
-                        expect_v6=road_expects_v6(r, family), ref_outcome=Reference("clipx", workload, road=r), checks=("exit-asked",), unreachable=unreachable,
+                        expect_v6=road_expects_v6(r, family), ref_outcome=retail_through(workload, r), checks=("exit-asked",), unreachable=unreachable,
                         windows_home=family.net if family.net == WINDOWS_IPV4_ONLY_HOME else None))
     return out
 
@@ -738,8 +813,51 @@ PROXY_DIAGNOSES: Tuple[ProxyDiagnosis, ...] = (ProxyDiagnosis("d-h2-authority-of
 DIAGNOSTICS: Tuple[Reference, ...] = (Reference("cli46", "hint", prefs=(("network.dns.disableIPv6", True),) + HE_PREFS),)
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------------------- THE EXPLICIT POINT OF THE EXTENSIONS
+# Two lists, in this one place, are the only door by which a module that is not this one adds to the matrix. Another module (of another coordinator) adds its rows to these two lists after the merge, one line each,
+# and touches no other line of this file. NOTHING IS FOUND BY THE NAME OF A FILE: no glob, no listing of the folder, no scan of a prefix; a module that is not named here is not in the matrix, and a module that is named
+# here and does not exist is an error that names it.
+
+#: The modules whose ``cells()`` enter the catalogue (``cells_catalogue``), in this order, after the built-in cells. A module that is registered in ``_proxy_classes.CLASSES`` and is not pending must be named here, and a
+#: ``_proxy_class_<slug>`` named here must be registered and not pending (``tests/test_proxy_classes.py``); for such a module the checks of the registry still apply to its cells (``_proxy_classes.check_cells``). The
+#: modules of the classes of proxies, in the order of the registry.
+CELL_MODULES: Tuple[str, ...] = (
+    "_proxy_class_connect_5s",
+    "_proxy_class_udp_associate",
+    "_proxy_class_exit_rotates",
+    "_proxy_class_no_v6_exit",
+    "_proxy_class_fails_sometimes",
+    "_proxy_class_several_addresses",
+    "_proxy_class_http454",
+    "_proxy_class_522_late",
+    "_proxy_class_http525",
+    "_proxy_class_reply4_late",
+    "_proxy_class_unanswered",
+    "_proxy_class_port_80",
+    "_proxy_class_udp_every_port",
+)
+
+#: The verifications ``judge_outcome`` runs, in this order, on every cell that has ``Cell.ref_outcome``: rows ``(module, function)``, each resolved by ``importlib`` when the cell is judged (a row that does not resolve is
+#: an error that names it: ``outcome_verifications``) and each called as ``function(cell, ours, outcome_run, ports, result) -> None``: ``ours`` and ``outcome_run`` are the ``RunData`` of ours and of the retail run through the
+#: same proxy (never None), ``result`` is the ``CellResult`` being judged, on which the verification appends its ``differences`` and ``reference_problems`` (``judge_outcome`` has already put the readings of the two runs in
+#: ``result.readings_ours`` and ``result.readings_retail``). The three rows of this module: what every destination of the workload did (``verify_outcome_loads``), the checks of the cell (``verify_outcome_checks``) and that the rule of the double of the class of the cell fired in each leg that was due (``verify_class_rule_fired``).
+OUTCOME_VERIFICATIONS: Tuple[Tuple[str, str], ...] = (
+    ("_dualstack_matrix", "verify_outcome_loads"),
+    ("_dualstack_matrix", "verify_outcome_checks"),
+    ("_dualstack_matrix", "verify_class_rule_fired"),
+)
+
+
 def cells_catalogue() -> Tuple[Cell, ...]:
-    return tuple(_direct_cells() + _proxy_cells() + _extra_cells() + _names_only_cells() + _names_only_h3_cells() + _preconnect_names_cells())
+    """The cells of the matrix: the direct ones, those behind each kind of proxy, the extra ones, those of the proxy that takes names only (and its HTTPS record, ``_names_only_h3_cells``), the cells of the preconnect of the road that sends the name
+    (``_preconnect_names_cells``, the group ``preconnect-names-only``) and those of each module of ``CELL_MODULES`` (the classes of the catalogue of
+    proxies: each class that has a double brings its own cells, judged on the outcome against retail through the same double). A module that is named and missing is an error here, never a cell less; the cells of a module that
+    the registry of the classes holds are checked by it (``_proxy_classes.check_cells``)."""
+    import _proxy_classes      # the registry imports this module only inside its functions: no cycle
+    found: List[Cell] = []
+    for name in CELL_MODULES:
+        found += _proxy_classes.check_cells(name, list(_proxy_classes.load_module(name).cells()))
+    return tuple(_direct_cells() + _proxy_cells() + _extra_cells() + _names_only_cells() + _names_only_h3_cells() + _preconnect_names_cells() + found)
 
 
 def judged_ids() -> List[str]:
@@ -833,8 +951,11 @@ def _udp_reference_drops_every_datagram(cell: Cell) -> bool:
 #: THE table of the references that are not a direct retail at the families of the exit. Each entry says which reference of which cells, why, and the tests that measure it and break if it stops being true.
 REFERENCE_EXCEPTIONS: Tuple[ReferenceException, ...] = (
     ReferenceException("ref_family", lambda cell: cell.id == "proxy-socks4-v6",
-                       "a control that the road works, not a reference of comparison: the cell asserts the refusal and compares nothing with it",
-                       ("tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",)),
+                       "the control that the road carries nothing, not a reference of comparison: the cell asserts the refusal and compares nothing with it. Retail through SOCKS4 whose exit has only IPv6 loads no destination (SOCKS4 sends the proxy "
+                       "IPv4 addresses only and the exit has none; for an IPv6 destination Firefox tries SOCKS5, netwerk/socket/nsSOCKSIOLayer.cpp:459-462, and the double answers bad_request; run 50518071631, Windows, error:connectionFailure for the six "
+                       "destinations), so its WebRTC has no secure document to run on and is not measured: the same reason the core refuses the launch. The control is red if retail loads a destination or measures its WebRTC "
+                       "(``refusal_control``, ``refusal_control_problems``)",
+                       ("tests/test_the_retail_control_of_the_refusal_behind_socks4_with_an_exit_of_only_ipv6_loads_nothing.py::test_the_control_of_the_refusal_is_sound_when_no_destination_loads_and_the_webrtc_is_not_measured",)),
     ReferenceException("ref_udp", _udp_reference_drops_every_datagram,
                        "every UDP datagram is dropped except port 53 of the lab's DNS: from this reference only h3.*, h3.sync.*, webrtc.reflexive, webrtc.relation.srflx and the protocol of the first visit are read, "
                        "and each is a yes or a no that does not depend on the families (cells whose exit has one family only)",
@@ -1172,6 +1293,8 @@ def _road_json(r: Optional[Road], ports: Ports) -> Dict[str, Any]:
     if r is None:
         return {"kind": cells.ROAD_DIRECT}
     host, port = ports.proxies[r.name]
+    if r.by_name:
+        host = services.GATEWAY_HOST      # the proxy is given by its name: the address it announced is one of the name's, and the browser is never told it
     return {"kind": r.kind, "host": host, "port": port}
 
 
@@ -1186,7 +1309,7 @@ def _body(name: str, workload: str, ports: Ports, udp: Optional[Reference]) -> D
 
 
 def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_log: Optional[str] = None, engine: Optional[int] = None, platform: Optional[str] = None) -> Dict[str, Any]:
-    """The case file of ours for ``cell`` on ``platform`` (``linux`` or ``windows``; the system this process runs on when None, ``system_name``): the workload, the lab's STUN servers (``udp_stun``, where the core measures the UDP of the exit: on Linux in every cell, on Windows in the cells that ask it), whether UDP reaches the site (``quic_road`` of its UDP reference) and with it the extra visits (``extra_visits``), the road, the contexts, the prefs (the DoH provider of the lab where a proxy is used), the declaration, the authority of the lab and its GeoIP database."""
+    """The case file of ours for ``cell`` on ``platform`` (``linux`` or ``windows``; the system this process runs on when None, ``system_name``): the workload, the lab's STUN servers (``udp_stun``, where the core measures the UDP of the exit: on Linux in every cell, on Windows in the cells that ask it; in a cell with ``exit_stun_ports``, the lab's STUN over IPv4 at each of those ports on both systems), whether UDP reaches the site (``quic_road`` of its UDP reference) and with it the extra visits (``extra_visits``), the road, the contexts, the prefs (the DoH provider of the lab where a proxy is used), the declaration, the authority of the lab and its GeoIP database."""
     case = _body(cell.id, cell.workload, ports, cell.udp_reference)
     case["quic_road"] = quic_road(cell.udp_reference)
     case["road"] = _road_json(cell.road, ports)
@@ -1202,8 +1325,10 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     # known, because nothing recorded it. The wait did not come back in run 49061443448 (windows.2 ended in 3 min 33 s). A run that hangs now names itself: ``CASE_DEADLINE_S`` (600 s) cuts it, its record
     # names it and the last phase it wrote, and its record, its phase file and the servers' records are kept in the report folder as they are born. Until then the Windows cells keep the STUN they had: only
     # the cells that ask it (``exit_stun``), and only from the engine that takes it. The cell that runs on Windows and asks it is ``context-b``; e1-permission is Linux only, e1e-permission-no-udp is off
-    # Windows with its reference, and ``context-d`` and ``context-e`` are off Windows with their reference ``cli4``.
-    if (system_name() if platform is None else platform) == "linux":
+    # Windows with its reference, and ``context-d`` and ``context-e`` are off Windows with their reference ``cli4``. A cell with ``exit_stun_ports`` asks the lab's STUN at those ports, on both systems.
+    if cell.exit_stun_ports:
+        case["udp_stun"] = ["%s:%d" % (services.STUN4, port) for port in cell.exit_stun_ports]
+    elif (system_name() if platform is None else platform) == "linux":
         case["udp_stun"] = cells.exit_stun_servers(ports.stun, ipv6=number >= ENGINE_WITH_STUN6)
     elif cell.exit_stun and number >= ENGINE_WITH_STUN6:
         case["udp_stun"] = cells.exit_stun_servers(ports.stun)
@@ -1217,7 +1342,20 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     return case
 
 
-def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log: Optional[str] = None) -> Dict[str, Any]:
+def retail_waits_for(ref: Reference) -> Optional[Dict[str, Any]]:
+    """The record of the double of its class that the retail run ``ref`` waits for before it closes its browser, or None. Only a road of a class whose module has ``retail_waits_for()`` (the optional name of the contract in
+    ``_proxy_classes``) is made to wait: that is the fields a record of the road's proxy must have (the record of the CONNECT the rule acts on, which the browser may ask in its own background after the page was read), and
+    this adds the name of the road, so the record of another road is not taken for it. Every other reference waits for nothing."""
+    klass = ref.road.klass if ref.road is not None else ""
+    if not klass:
+        return None
+    import _proxy_classes      # the registry imports this module only inside its functions: no cycle
+    module_name = next((name for name, ids in _proxy_classes.modules().items() if klass in ids), None)
+    waits = getattr(_proxy_classes.load_module(module_name), "retail_waits_for", None) if module_name is not None else None
+    return None if waits is None else dict(waits(), proxy=ref.road.name)
+
+
+def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log: Optional[str] = None, proxy_logs: Sequence[str] = ()) -> Dict[str, Any]:
     """The case file of the retail run of ``ref``: whether UDP reaches the site (``quic_road``), no declaration, no contexts, the same prefs ours was given where the cell says so, and the authority of the lab (the executor imports it into the retail profile)."""
     case = _body("retail-" + ref.id, ref.workload, ports, ref)
     case["quic_road"] = quic_road(ref)
@@ -1232,6 +1370,9 @@ def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log:
     case["ca_bundle"] = ca_bundle
     if site_log is not None:
         case["site_log"] = site_log
+    waits = retail_waits_for(ref) if proxy_logs else None      # the logs of the proxies are those of the lab that runs the case (``World.proxy_logs``): a case built to be read has none
+    if waits is not None:
+        case["wait_for_record"] = {"logs": [str(path) for path in proxy_logs], "match": waits}
     return case
 
 
@@ -1243,12 +1384,16 @@ def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]],
         if r.where != where:
             continue
         item: Dict[str, Any] = {"name": r.name, "type": r.kind, "host": host, "port": 0, "policy": r.policy}
+        if r.by_name:
+            item["host"], item["also_listen"] = lab.GATEWAY_ADDRESSES[0], list(lab.GATEWAY_ADDRESSES[1:])
         if r.kind == proxies.SOCKS5:
             item["udp"] = r.udp
         if r.h2:
             item["h2"] = True
         if r.names_only:
             item["names_only"] = True
+        if r.klass:
+            item["klass"] = r.klass
         if r.ssl_ports_only:
             if site_port is None:
                 raise ValueError("a road that serves a CONNECT to 443 and to the port of the site needs that port")
@@ -1899,10 +2044,6 @@ def check_doh(doh_log: Sequence[Dict[str, Any]]) -> Optional[Difference]:
     if asked and not wrong:
         return None
     return Difference("doh.types", "doh.types ours=%s expected=%s" % ("|".join(wrong) or "none", RESOLVED_TYPES))
-
-
-#: The check of the name of the DoH of a session whose exit has no IPv4: the browser sends the NAME to the exit (the proxy resolves it with the DNS of the exit) and never asks the resolver of its own machine for it.
-DOH_HOME_CHECK = "doh-home"
 
 
 def check_doh_home(trap_log: Optional[Sequence[Dict[str, Any]]], name: str = DOH_HOST) -> Optional[Difference]:
@@ -2594,6 +2735,9 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     if cell.refusal:
         if cell.road is not None:
             result.differences += check_proxy_refusal(launch)
+            control = references.get(cell.ref_family.id) if refusal_control(cell) else None
+            if control is not None and (control.record.get("launch") or {}).get("ok"):      # a run that did not launch is already a broken control (``control_problems``)
+                result.reference_problems += refusal_control_problems(cell.ref_family, control.record)
         else:
             result.differences += check_refusal(launch, sorted(services.echo_hosts()[0]) if echo_names is None else echo_names)
         return result
@@ -2727,22 +2871,48 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     return result
 
 
+def outcome_verifications() -> List[Tuple[Tuple[str, str], Callable[..., None]]]:
+    """The rows of ``OUTCOME_VERIFICATIONS`` with their function, in order. A row that does not resolve (the module is not there, or has no such name, or the name is not callable) is an error that names the row, never a
+    verification less; an error inside a module that is there is its own error."""
+    resolved: List[Tuple[Tuple[str, str], Callable[..., None]]] = []
+    for row in OUTCOME_VERIFICATIONS:
+        module_name, function_name = row
+        try:
+            function = getattr(importlib.import_module(module_name), function_name, None)
+        except ModuleNotFoundError as failure:
+            if failure.name != module_name:
+                raise
+            function = None
+        if not callable(function):
+            raise ValueError("the row %r of OUTCOME_VERIFICATIONS (tests/_dualstack_matrix.py) does not resolve: the module %s has no function %s" % (row, module_name, function_name))
+        resolved.append((row, function))
+    return resolved
+
+
 def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], ports: Ports, result: CellResult) -> CellResult:
-    """The outcome of a cell that has ``Cell.ref_outcome``, after its launch succeeded: for each destination of its workload, the retail run through the same proxy must have loaded it (``tcp.<dest>`` is ``ok``:
-    a proxy of the lab that refuses what retail sends proves nothing, a problem of the reference) and ours must have loaded it too (a difference ``load.<dest>`` when it did not, whatever the reason), then the checks of the
-    cell (``OUTCOME_CHECKS``) on the records of ours. A destination of ``Cell.unreachable`` is the other way: retail through the proxy must not have loaded it (one that did is a problem of the reference: the proxy of the lab
-    tunnelled an address, so it does not take names only and the cell proves nothing), and ours loading it is the difference (``load.<dest> ours=ok expected=not loaded``). What the page was loaded over (family, protocol, HTTP/3, WebRTC) is not read here: ``tcp.<dest>`` of both runs is shown in the readings. A retail run that
-    was not made is already a problem of the reference (``judge_cell``), and nothing more is said. ``judge_cell`` goes on to compare the readings with the home line (``ref_family``, ``ref_udp``) only when this found
-    no difference and no problem of the reference: the outcome is the verdict, and the readings say nothing of a cell that is red here. A cell of the preconnect executor has no destination to read: the retail run through
-    the same proxy must have sent the real request of the page to the site (otherwise a problem of the reference) and ours must have sent it too (otherwise the difference ``load.pre``)."""
+    """The outcome of a cell that has ``Cell.ref_outcome``, after its launch succeeded: the readings of the two runs (``tcp.<dest>`` of each destination of the workload) are put in ``result``, and then every row of
+    ``OUTCOME_VERIFICATIONS`` is called, in order, on the cell (``function(cell, ours, outcome_run, ports, result)``). The three rows of this module are ``verify_outcome_loads`` (for each destination of its workload, the
+    retail run through the same proxy must have loaded it (``tcp.<dest>`` is ``ok``: a proxy of the lab that refuses what retail sends proves nothing, a problem of the reference) and ours must have loaded it too (a
+    difference ``load.<dest>`` when it did not, whatever the reason); a destination of ``Cell.unreachable`` is the other way: retail through the proxy must not have loaded it (one that did is a problem of the reference:
+    the proxy of the lab tunnelled an address, so it does not take names only and the cell proves nothing), and ours loading it is the difference (``load.<dest> ours=ok expected=not loaded``); a cell of the preconnect executor has no destination
+    to read: the retail run through the same proxy must have sent the real request of the page to the site (otherwise a problem of the reference) and ours must have sent it too (otherwise the difference ``load.pre``)) and
+    ``verify_outcome_checks`` (the question of the exit, ``exit-asked``, and the checks of the HTTPS record behind a proxy that takes names only, ``connect-name``, ``direct-udp`` and ``connect-start``, on the records of ours; the other checks of the cell, all of ``OUTCOME_CHECKS``, are read by ``judge_cell`` once this is green) and ``verify_class_rule_fired`` (the rule of the double of the class of the cell fired in each leg that was due: a lab error, in ``reference_problems``, which is red). What the page was loaded over (family, protocol, HTTP/3, WebRTC) is not read here: ``tcp.<dest>`` of both runs is shown
+    in the readings. A retail run that was not made is already a problem of the reference (``judge_cell``), and nothing more is said. ``judge_cell`` goes on to compare the readings with the home line (``ref_family``,
+    ``ref_udp``) only when this found no difference and no problem of the reference: the outcome is the verdict, and the readings say nothing of a cell that is red here."""
     if outcome_run is None:
         return result
     dests = reads_of(cell.workload)
-    mine = readings(ours.record, dests=dests, kinds=("tcp",), webrtc=False)
-    theirs = readings(outcome_run.record, dests=dests, kinds=("tcp",), webrtc=False)
-    result.readings_ours = dict(mine)
-    result.readings_retail = dict(theirs)
-    for dest in dests:
+    result.readings_ours = dict(readings(ours.record, dests=dests, kinds=("tcp",), webrtc=False))
+    result.readings_retail = dict(readings(outcome_run.record, dests=dests, kinds=("tcp",), webrtc=False))
+    for _row, verification in outcome_verifications():
+        verification(cell, ours, outcome_run, ports, result)
+    return result
+
+
+def verify_outcome_loads(cell: Cell, ours: RunData, outcome_run: RunData, ports: Ports, result: CellResult) -> None:
+    """The first row of ``OUTCOME_VERIFICATIONS``: what each destination of the workload did in the two runs, from the readings ``judge_outcome`` put in ``result`` (``tcp.<dest>``): see ``judge_outcome``."""
+    mine, theirs = result.readings_ours, result.readings_retail
+    for dest in reads_of(cell.workload):
         column = "tcp." + dest
         if dest in cell.unreachable:
             if theirs[column].split("/")[0] == "ok":
@@ -2768,6 +2938,12 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
         for dest in (d for d in ctx.destinations if d not in cell.unreachable):
             if shown["%stcp.%s" % (prefix, dest)].split("/")[0] != "ok":
                 result.differences.append(Difference("load.%s%s" % (prefix, dest), "load.%s%s ours=%s retail=ok" % (prefix, dest, shown["%stcp.%s" % (prefix, dest)])))
+
+
+def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports: Ports, result: CellResult) -> None:
+    """The second row of ``OUTCOME_VERIFICATIONS``: the check of the cell that is part of the outcome, on the records of ours: ``exit-asked`` reads that the core asked its exit through the proxy; ``connect-name``, ``direct-udp`` and ``connect-start`` (the cell of the HTTPS
+    record behind a proxy that takes names only) are read here too. The other checks a cell judged on the outcome may carry (``OUTCOME_CHECKS``: the declaration, the ATYP, the DoH) read the records of ours too and are read by
+    ``judge_cell``, in its loop of the checks, once the outcome is green."""
     for check in cell.checks:
         if check == "exit-asked":
             found = check_exit_asked(ours.proxy_log, ours.echo_log)
@@ -2778,7 +2954,7 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
         elif check == DIRECT_UDP_CHECK:
             result.differences += check_direct_udp(ours.site_log, cell.net, ours.record.get("udp_probe"))
         elif check == CONNECT_START_CHECK:
-            for context, prefix, dest in connect_start_pages(cell, dests):
+            for context, prefix, dest in connect_start_pages(cell, reads_of(cell.workload)):
                 late, broken = check_connect_start(ours.record, outcome_run.record, context, dest, prefix)
                 result.differences += late
                 result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
@@ -2787,14 +2963,56 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
                 if not prefix:
                     meter = navigation_connect_start(outcome_run.record, context, dest)
                     result.readings_retail[connect_start_column(prefix, dest)] = cells.UNMEASURED if meter is None else "%.0f ms" % meter
-    return result
+
+
+def verify_class_rule_fired(cell: Cell, ours: RunData, outcome_run: RunData, ports: Ports, result: CellResult) -> None:
+    """The third row of ``OUTCOME_VERIFICATIONS``: the rule of the double of the class of the cell fired, in each leg that was due. A cell that is green against retail through a double whose rule never fired has proved nothing, and
+    that is an error of the laboratory (``result.reference_problems``, text ``lab error: ...``), never a finding about ours.
+
+    Only a cell whose road has a class (``cell.road.klass``) whose module the registry holds and has written (``_proxy_classes.modules()``) is read; any other cell, and a class of a module outside the registry, is left alone. The
+    module of the class has ``rule_fired(cell, leg, records) -> Optional[str]`` (the contract is in the docstring of ``_proxy_classes``): ``None`` when the rule of the class fired in that leg, otherwise a text that says what
+    was missing; and, where a leg by construction never sends the request the rule acts on, ``LEGS_WITHOUT_THE_REQUEST = {cell id: {leg: why}}``. For each leg (``ours``: ``ours.proxy_log``; ``retail``: ``outcome_run.proxy_log``,
+    the run of retail through the same road):
+
+    * a leg that is due and whose ``rule_fired`` gives a text is a lab error with that text;
+    * a leg declared without the request whose ``rule_fired`` says the rule fired is a lab error too: the declaration is false and the leg is due;
+    * a module that is registered and written and has no ``rule_fired`` is a lab error that names it.
+
+    HOW THE LOG TELLS THE ROADS APART. Every record the proxies write has ``proxy``, the name of its road (``Road.name``, the name of ``ProxyConfig``: ``_dualstack_proxies.Proxy._record``), and the slice of a run (``RunData.proxy_log``,
+    ``slices_of``, cut by ``test_dualstack_matrix_e2e.execute`` from the marks taken at the launch of the run) holds the records of the roads of that run: the road of the cell and those of its ``contexts``. The records
+    ``rule_fired`` is given are those with ``proxy`` equal to ``cell.road.name``, in the order they were written."""
+    klass = cell.road.klass if cell.road is not None else ""
+    if not klass:
+        return
+    import _proxy_classes      # the registry imports this module only inside its functions: no cycle
+    module_name = next((name for name, ids in _proxy_classes.modules().items() if klass in ids), None)
+    if module_name is None:
+        return
+    module = _proxy_classes.load_module(module_name)
+    rule_fired = getattr(module, "rule_fired", None)
+    if not callable(rule_fired):
+        result.reference_problems.append("lab error: the module %s of the class %s has no rule_fired(cell, leg, records), so nothing proves that the rule of the double fired in the cell %s" % (module_name, klass, cell.id))
+        return
+    without_the_request = dict(getattr(module, "LEGS_WITHOUT_THE_REQUEST", {}).get(cell.id, {}))
+    for leg, run in (("ours", ours), ("retail", outcome_run)):
+        records = [r for r in run.proxy_log if r.get("proxy") == cell.road.name]
+        missing = rule_fired(cell, leg, records)
+        if leg in without_the_request:
+            if missing is None:
+                result.reference_problems.append("lab error: the leg %s of the cell %s is declared without the request of the class %s (%s) and the rule fired in it: the declaration is false and the leg is due"
+                                                 % (leg, cell.id, klass, without_the_request[leg]))
+        elif missing is not None:
+            result.reference_problems.append("lab error: the rule of the class %s did not fire in the leg %s of the cell %s, so the cell proves nothing about it: %s" % (klass, leg, cell.id, missing))
 
 
 def socks_proxy_resolves_names(ref: Reference) -> bool:
-    """Whether the retail run ``ref`` goes through a SOCKS proxy that resolves the names, read from the prefs its road gives the browser (``cells.retail_road_prefs``) and its own."""
+    """Whether the retail run ``ref`` goes through a SOCKS proxy that resolves the names: the pref that ``nsProtocolProxyService::SOCKSRemoteDNS`` reads for the version of the road (``network.proxy.socks5_remote_dns``, default true,
+    for SOCKS5; ``network.proxy.socks_remote_dns``, default false, for SOCKS4: netwerk/base/nsProtocolProxyService.cpp:2135-2139, modules/libpref/init/StaticPrefList.yaml:16020-16030), from the prefs its road gives the browser
+    (``cells.retail_road_prefs``, which leaves both at their defaults) and its own."""
     if ref.road is None or ref.road.kind not in (proxies.SOCKS5, proxies.SOCKS4):
         return False
-    return {**cells.retail_road_prefs({"kind": ref.road.kind, "host": "", "port": 0}), **dict(ref.prefs)}.get("network.proxy.socks_remote_dns") is True
+    pref, default = ("network.proxy.socks5_remote_dns", True) if ref.road.kind == proxies.SOCKS5 else ("network.proxy.socks_remote_dns", False)
+    return {**cells.retail_road_prefs({"kind": ref.road.kind, "host": "", "port": 0}), **dict(ref.prefs)}.get(pref, default) is True
 
 
 def no_gathering_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:
@@ -2825,6 +3043,26 @@ def outcome_only_references(catalogue: Optional[Sequence[Cell]] = None) -> froze
     return frozenset(c.ref_outcome for c in cells_of if c.ref_outcome is not None and c.ref_outcome not in read)
 
 
+def refusal_control_references() -> Tuple[Reference, ...]:
+    """The retail runs that are the control of a refusal whose road loads nothing (``refusal_control``) and the reference of no other cell: the only runs whose WebRTC is not asked for measured."""
+    others = {ref for cell in cells_catalogue() if not refusal_control(cell) for ref in cell.references}
+    return tuple(ref for ref in dict.fromkeys(cell.ref_family for cell in cells_catalogue() if refusal_control(cell)) if ref not in others)
+
+
+def refusal_control_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:
+    """What is wrong with the retail run ``ref``, the control of a refusal whose road loads nothing (``refusal_control``): it is a broken control if it loaded any destination of its workload through the road, if one of its visits was
+    not made, or if its WebRTC was measured. Every destination failed and the WebRTC is not measured is what the control says; the columns of its WebRTC are not asked for as measured."""
+    values = readings(record, dests=reads_of(ref.workload), webrtc=False, kinds=("tcp",))
+    problems = ["the retail run %s: %s was not measured" % (ref.id, column) for column, value in sorted(values.items()) if value == UNMEASURED]
+    loaded = sorted(column[len("tcp."):] for column, value in values.items() if value.startswith("ok/"))
+    if loaded:
+        problems.append("the retail run %s loaded %s through the road the core refuses (SOCKS4 whose exit has only IPv6 carries no destination): the control of the refusal is broken, the road is not what the cell says it is" % (ref.id, ", ".join(loaded)))
+    measured = sorted(column for column, value in webrtc_columns(record.get("webrtc")).items() if value != UNMEASURED)
+    if measured:
+        problems.append("the retail run %s measured its WebRTC (%s) with no page loaded through the road the core refuses: the control of the refusal is broken, the run is not the one the cell says it is" % (ref.id, ", ".join(measured)))
+    return problems
+
+
 def control_problems(runs: Dict[str, RunData], references: Sequence[Reference], system: Optional[str] = None) -> List[str]:
     """What is wrong with the retail runs themselves (a broken control, always red): a run that did not launch or read something, retail not reaching the sites over IPv6 on cli46 or cli6, or over IPv6 on cli4.
     ``system`` is the one the runs were made on (this one when None, ``system_name``): it decides only what the WebRTC of a run through a SOCKS proxy must be (``no_gathering_problems``). A preconnect reference that only
@@ -2845,6 +3083,8 @@ def control_problems(runs: Dict[str, RunData], references: Sequence[Reference], 
             problems.append("the retail run %s did not import the lab's authority into its profile (tls is %s): every https visit of it would be a certificate error" % (ref.id, data.record.get("tls")))
             continue
         if ref in DIAGNOSTICS:
+            continue
+        if ref.road is not None and refusal_behind(ref.road) and ref in refusal_control_references():      # the control of a refusal whose road loads nothing: it is read by ``judge_cell`` (``refusal_control_problems``), not for measured readings
             continue
         if ref.executor == EXECUTOR_PRECONNECT:
             if preconnect_reading(data.site_log) == UNMEASURED:

@@ -60,7 +60,22 @@ READY_LINE = "READY"
 #: (``ServerProcess.flush``) so that every query a client was answered is in the file; it waits for the line, never for a time.
 FLUSH_COMMAND = "flush"
 FLUSHED_LINE = "FLUSHED"
-#: How long ``ServerProcess.flush`` and ``stop`` wait for ``FLUSHED``: a bound for a server that is stuck, never the pace of a server that works.
+#: The line the process of the fake proxies reads on its standard input to put every proxy of the process back to what a new one has (``Proxy.begin_run``), and the line it prints, alone, once it has done it for all of them.
+#: The lab asks (``ServerProcess.reset``) before each run, so that the doubles of the classes of the catalogue that keep a state (a first CONNECT that waits, an exit that changes) give every run the stimulus a new
+#: process gives: it waits for the line, never for a time.
+RESET_COMMAND = "reset"
+RESET_LINE = "RESET"
+#: The line the process of the fake proxies reads on its standard input to make every proxy write a record ``{"command": "MARK", "seq": <the count of the requests that had arrived>}`` (``Proxy.mark``), and the line it prints,
+#: alone, after the last of them (``ServerProcess.mark``). A run that wants its own requests told from the ones before it asks for a mark at the moment its browser has been launched, before its first page.
+MARK_COMMAND = "mark"
+MARK_LINE = "MARK"
+#: The channel between the executor of a cell (the child process of ``execute``) and its parent, for a run of ours that has a road of its own: the executor cannot write on the standard input of the proxies, so on
+#: its standard output it writes ``MARK_REQUEST`` alone on a line and waits for a line on its standard input; the parent asks every process of proxies for a mark and answers ``MARK_ANSWER`` (done) or ``MARK_FAILED``
+#: (a process of proxies did not answer: the run is a lab error). Only a case with ``mark_channel`` true has the channel (``execute`` writes it); a run without it asks nothing and waits for nothing.
+MARK_REQUEST = "MARK_REQUEST"
+MARK_ANSWER = "MARK_DONE"
+MARK_FAILED = "MARK_FAILED"
+#: How long ``ServerProcess.flush``, ``reset`` and ``stop`` wait for their answer line: a bound for a server that is stuck, never the pace of a server that works.
 FLUSH_DEADLINE = 60.0
 #: How many characters of the end of a failed server's stderr go into the message of the error.
 STDERR_TAIL = 1500
@@ -192,6 +207,14 @@ def wan4(country: str) -> Leg:
     return Leg(str(ipaddress.IPv4Address(base + 5)), str(ipaddress.IPv4Address(base + 1)), 24)
 
 
+def exit_hosts(country: str, count: int) -> Tuple[str, ...]:
+    """The ``count`` hosts of the /24 of ``country`` that follow the router of ``wan4`` (.6, .7, ...): the extra source addresses of a namespace of proxies whose exit changes (``Router.exits4``)."""
+    base = int(_network_of(country, 4).network_address)
+    if not 0 < count <= 200:
+        raise LabError("the plan has room for 1 to 200 extra exits in the /24 of %s, not %d" % (country, count))
+    return tuple(str(ipaddress.IPv4Address(base + 6 + index)) for index in range(count))
+
+
 def subnet6(country: str, index: int) -> Leg:
     """The ``index``-th /64 of the /48 of ``country`` (3000::/5, scripts/ci_lab_geoip.py NETWORKS6): the host is ::2, its gateway ::1."""
     base = int(_network_of(country, 6).network_address) + (index << 64)
@@ -222,6 +245,9 @@ class Router:
     behind: Optional[str] = None
     up4: Optional[Leg] = None
     up6: Optional[Leg] = None
+    #: Source addresses besides ``wan4`` that the namespace holds on its WAN link, in the same /24 (``exit_hosts``): the exits a double of a class of proxies leaves from when its exit changes
+    #: (``_proxy_class_exit_rotates``). The server reaches them through the same link. Empty for every router that has one exit.
+    exits4: Tuple[str, ...] = ()
 
     @property
     def ns(self) -> str:
@@ -277,13 +303,16 @@ class Client:
         return tuple(a for a in (self.exit_address(4), self.exit_address(6)) if a is not None)
 
 
+#: The extra exits of the namespace of the proxies: six, the most a class of the catalogue needs (classes/exit-changes-every-connection-without-session.json, response.without_session.distinct_exits_per_6_requests).
+PROXY_EXITS4 = exit_hosts("BR", 6)
+
 #: THE table of the routers: each one's links to the server. Exits are public: the IPv4 network is the one of ``scripts/ci_lab_geoip.py`` NETWORKS for the country named, the IPv6 prefix
 #: one of its NETWORKS6 (3000::/5, see there). A home's IPv4 and IPv6 exits are in different countries on purpose.
 ROUTERS: Tuple[Router, ...] = (
     Router("rt4", wan4("JP"), None, nat44=True),
     Router("rt46", wan4("DE"), link6("PT"), nat44=True),
     Router("rt46u", wan4("IN"), link6("ES"), nat44=True, drops_udp=True),
-    Router("px", wan4("BR"), lan6("KR"), forwards=False),
+    Router("px", wan4("BR"), lan6("KR"), forwards=False, exits4=PROXY_EXITS4),
     # The proxies of context A: reachable from the dual-stack home over its extended LAN (private IPv4, a second /64 of the home's prefix, no translation) and leaving by an exit of their own.
     Router("pxa", wan4("AU"), lan6("AU"), forwards=False, behind="rt46", up4=Leg(v4(192, 168, 146, 2), v4(192, 168, 146, 1), 24), up6=subnet6("PT", 2)),
 )
@@ -291,6 +320,11 @@ ROUTERS: Tuple[Router, ...] = (
 #: The LAN of the proxies (the namespace of the proxies is the gateway of ``clipx``): where the proxies listen and where the DNS trap listens.
 PROXY_LAN4 = v4(192, 168, 200, 1)
 PROXY_LAN6 = v6(0x3000, 0x651, 0xC, 0, 0, 0, 0, 1)
+#: The IPv4 addresses of the host name of a SOCKS5 gateway that has several (``_dualstack_services.GATEWAY_HOST``): all reach the same proxy at the same port (``ProxyConfig.also_listen``). TEN, the most any SOCKS5 entry of the
+#: catalogue has (classes/gateway-name-has-several-addresses.json, ``ingress.name_addresses.p5-socks5-a``: 10; ``tests/_proxy_class_several_addresses.ADDRESSES`` is the same number and a test compares them). Documentation
+#: addresses (RFC 5737) of the lab's own range, at host numbers no service of the lab uses (``_dualstack_services``: .53 .65 .77 .81-.84 .131 .132). The same on both systems: Linux holds them on the LAN device of the proxies'
+#: namespace (``LinuxLab._gateway``), Windows on its adapter (``windows_addresses``), and the zone gives the name exactly these.
+GATEWAY_ADDRESSES: Tuple[str, ...] = tuple(v4(198, 51, 100, 91 + index) for index in range(10))
 
 #: THE table of the clients (the one place their addresses are written). Homes: ``cli4`` (IPv4 only, NAT44), ``cli46`` (dual stack: NAT44 and IPv6 routed without NAT), ``cli46u`` (as cli46,
 #: and the router drops every forwarded UDP datagram except those to port 53 of the lab's DNS), ``cli6`` (IPv6 only, linked to the server without a router), ``clipx`` (the browser behind a
@@ -496,10 +530,11 @@ def say_ready() -> None:
 
 class ServerProcess:
     """A server of the lab (DNS or echo) as a child process: started with a prefix (``ip netns exec ds-srv`` on Linux), ready when it prints ``READY``, closed with its tree. A server of DNS (``flushable``) is given a pipe
-    for its standard input: ``flush`` asks it to write its log and waits for ``FLUSHED``, ``stop`` asks first, so that the file holds every query the server answered."""
+    for its standard input: ``flush`` asks it to write its log and waits for ``FLUSHED``, ``stop`` asks first, so that the file holds every query the server answered. The process of the fake proxies
+    (``resettable``) is given the pipe too: ``reset`` asks it to put every proxy back to what a new one has and waits for ``RESET``; it has no log to flush, so ``stop`` asks it nothing."""
 
-    def __init__(self, name: str, argv: Sequence[str], folder: Path, flushable: bool = False) -> None:
-        self.name, self.argv, self.folder, self.flushable = name, list(argv), folder, flushable
+    def __init__(self, name: str, argv: Sequence[str], folder: Path, flushable: bool = False, resettable: bool = False) -> None:
+        self.name, self.argv, self.folder, self.flushable, self.resettable = name, list(argv), folder, flushable, resettable
         self.process: Optional["subprocess.Popen[str]"] = None
         self._stderr = None
         self._lines: Optional[LineReader] = None
@@ -508,7 +543,7 @@ class ServerProcess:
     def start(self, seconds: float = 60.0) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         self._stderr = open(self.stderr_path, "w", encoding="utf-8")
-        self.process = subprocess.Popen(self.argv, stdin=subprocess.PIPE if self.flushable else None, stdout=subprocess.PIPE, stderr=self._stderr, text=True)
+        self.process = subprocess.Popen(self.argv, stdin=subprocess.PIPE if self.flushable or self.resettable else None, stdout=subprocess.PIPE, stderr=self._stderr, text=True)
         self._lines = LineReader(self.process)
         if not self._lines.wait(READY_LINE, seconds):
             code = self._exit_code()
@@ -520,16 +555,35 @@ class ServerProcess:
         """Returns once the server has written to its log every query it had answered before the call. ``LabError`` when the server is not one that flushes, is gone, or does not say ``FLUSHED``."""
         if not self.flushable:
             raise LabError("the %s server was not started to flush its log" % self.name)
+        self._ask(FLUSH_COMMAND, FLUSHED_LINE, seconds, "its log cannot be flushed", "its log may lack queries it answered")
+
+    def reset(self, seconds: float = FLUSH_DEADLINE) -> None:
+        """Returns once the proxies of this process have all been put back to what a new one has (``Proxy.begin_run``): the line ``RESET`` is printed after the last one. ``LabError`` when the process is not one that
+        resets, is gone, or does not say ``RESET``: a run made after that would be given the state the doubles had at the end of the one before."""
+        if not self.resettable:
+            raise LabError("the %s server was not started to reset its proxies" % self.name)
+        self._ask(RESET_COMMAND, RESET_LINE, seconds, "its proxies cannot be reset", "its proxies may still hold the state of the run before")
+
+    def mark(self, seconds: float = FLUSH_DEADLINE) -> None:
+        """Returns once every proxy of this process has written its mark record (``Proxy.mark``): the line ``MARK`` is printed after the last one. ``LabError`` when the process is not one that marks (it is the one that
+        resets), is gone, or does not say ``MARK``: the run that asked would have no mark to cut its requests by."""
+        if not self.resettable:
+            raise LabError("the %s server was not started to mark its proxies" % self.name)
+        self._ask(MARK_COMMAND, MARK_LINE, seconds, "its proxies cannot be marked", "its proxies may not have written their marks")
+
+    def _ask(self, command: str, answer: str, seconds: float, unasked: str, unanswered: str) -> None:
+        """Writes ``command`` on the standard input of the server and returns once it has printed ``answer`` alone on a line: the wait is on that line, ``seconds`` is only the guard that turns a server that is stuck into a
+        ``LabError`` (``unasked``: what could not be done when the server is gone, ``unanswered``: what may be wrong when it does not answer)."""
         process = self.process
         if process is None or process.stdin is None or self._lines is None:
-            raise LabError("the %s server is not running: its log cannot be flushed" % self.name)
+            raise LabError("the %s server is not running: %s" % (self.name, unasked))
         try:
-            process.stdin.write(FLUSH_COMMAND + "\n")
+            process.stdin.write(command + "\n")
             process.stdin.flush()
         except (OSError, ValueError) as failure:
             raise LabError("the %s server does not read its standard input (exit %r): %s: %s" % (self.name, process.poll(), type(failure).__name__, failure)) from failure
-        if not self._lines.wait(FLUSHED_LINE, seconds):
-            raise LabError("the %s server did not print %s after %s (exit %r); its log may lack queries it answered" % (self.name, FLUSHED_LINE, FLUSH_COMMAND, process.poll()))
+        if not self._lines.wait(answer, seconds):
+            raise LabError("the %s server did not print %s after %s (exit %r); %s" % (self.name, answer, command, process.poll(), unanswered))
 
     def _exit_code(self, seconds: float = 10.0) -> Optional[int]:
         """The exit code of a server whose output ended (the process may be a moment from being reaped), None if it still runs after ``seconds`` (a bound, never a pace)."""
@@ -744,6 +798,7 @@ class LinuxLab:
             self._router(r)
         for c in CLIENTS:
             self._client(c)
+        self._gateway()
         self.permanent_neighbours()
         for r in ROUTERS:
             self._firewall(r)
@@ -777,6 +832,11 @@ class LinuxLab:
             self.add_address(r.ns, "wan0", leg.client, leg.prefix)
             self.default_route(r.ns, "wan0", leg.gateway)
             self.gateway_is(r.ns, "wan0", leg.gateway, server_ns(), device)
+        if r.exits4 and r.wan4 is None:
+            raise LabError("the router %s has extra exits and no IPv4 WAN link to hold them on" % r.label)
+        for address in r.exits4:
+            self.add_address(r.ns, "wan0", address, r.wan4.prefix)
+            self.gateway_is(server_ns(), device, address, r.ns, "wan0")
         if r.behind is not None:
             self._uplink(r)
 
@@ -815,6 +875,13 @@ class LinuxLab:
             prefix = ipaddress.ip_interface("%s/%d" % (c.v6.client, c.v6.prefix)).network
             self.ip("-6", "route", "add", str(prefix), "via", home.wan6.client, "dev", "s-" + home.label, ns=server_ns())
             self.gateway_is(server_ns(), "s-" + home.label, home.wan6.client, home.ns, "wan0")
+
+    def _gateway(self) -> None:
+        """The addresses of the name of a gateway that has several (``GATEWAY_ADDRESSES``), held by the namespace of the proxies on its LAN device (``lan0``, the one ``_client`` made for ``clipx``) as host addresses: a connection of
+        the browser's namespace to one of them goes to the proxies' namespace by its default route (the namespace of the proxies is its gateway) and is delivered locally there. The reject rule of the entrance (``_firewall``)
+        takes ``fib daddr type unicast`` only: an address the namespace holds is ``local`` and passes."""
+        for address in GATEWAY_ADDRESSES:
+            self.add_address(router("px").ns, "lan0", address, 32)
 
     # ------------------------------------------------------------------------------------------------------------------------------------ NAT and filters
 
@@ -1185,6 +1252,7 @@ def windows_addresses(label: str = DUAL_STACK) -> List[Tuple[str, int]]:
     families = home.families
     out: List[Tuple[str, int]] = [(SITE4, 32), (DNS4, 32)] + ([(SITE6, 128), (DNS6, 128)] if 6 in families else [])
     out += [(address, 32 if family == 4 else 128) for family, address in held_addresses(families)]
+    out += [(address, 32) for address in GATEWAY_ADDRESSES]
     out += [(leg.client, leg.prefix) for leg in (home.v4, home.v6) if leg is not None]
     wan = router(home.router).wan4 if home.router is not None else None
     if wan is not None:
@@ -1388,8 +1456,9 @@ def stop_process(pid: int) -> None:
 
 
 def http_port_target(families: Sequence[int]) -> Tuple[List[str], int]:
-    """``(the addresses, the port)`` of the portal server of ``families`` (the families of the lab, ``_dualstack_services`` plan): the one service of the lab whose port is below 1024 and fixed, which http.sys can hold.
-    The addresses are those the lab holds: a lab of a home with IPv4 only binds and checks no IPv6 address."""
+    """``(the addresses, the port)`` of the portal server of ``families`` (the families of the lab, ``_dualstack_services`` plan): the services of the lab whose TCP port is below 1024 and fixed (the portal server and the plain
+    listener at the echoes, ``plan.echo_plain``, which listens on the same port 80) are held by http.sys at that port, and the portal addresses are the ones the lab checks. The addresses are those the lab holds: a lab of a home
+    with IPv4 only binds and checks no IPv6 address."""
     try:
         import _dualstack_services as services
 
@@ -1885,12 +1954,21 @@ def read_jsonl(path: Path) -> List[Dict[str, Any]]:
 #: The field the DNS trap writes (true) in the record of a question of Firefox's connectivity service, which the trap answers: a question the browser asks of the system's resolver at any road, which a retail
 #: Firefox behind a proxy asks of the resolver of its home too. Every other record of the trap is a leak.
 TRAP_CONNECTIVITY_FIELD = "connectivity"
+#: The field the DNS trap writes (true) in the record of a question for the host name of a gateway (``_dualstack_services.GATEWAY_HOST``), which the trap answers: a user's browser (retail or ours) that is given its proxy BY NAME
+#: asks that name of the resolver of its own machine, the home's, and is answered; it is no leak of a name the proxy should resolve.
+TRAP_GATEWAY_FIELD = "gateway"
 
 
 def trap_queries(records: Sequence[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """``(the leaks, the questions of the connectivity service)`` of the records of the DNS trap: the second are the ones it answered and marked ``TRAP_CONNECTIVITY_FIELD``."""
+    """``(the leaks, the questions of the connectivity service)`` of the records of the DNS trap: the second are the ones it answered and marked ``TRAP_CONNECTIVITY_FIELD``. A question for the name of a gateway
+    (``TRAP_GATEWAY_FIELD``, ``trap_gateway_queries``) is neither."""
     service = [r for r in records if r.get(TRAP_CONNECTIVITY_FIELD) is True]
-    return [r for r in records if r.get(TRAP_CONNECTIVITY_FIELD) is not True], service
+    return [r for r in records if r.get(TRAP_CONNECTIVITY_FIELD) is not True and r.get(TRAP_GATEWAY_FIELD) is not True], service
+
+
+def trap_gateway_queries(records: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The questions of the records of the DNS trap that it answered and marked ``TRAP_GATEWAY_FIELD``: the browser asking the name of its proxy."""
+    return [r for r in records if r.get(TRAP_GATEWAY_FIELD) is True]
 
 
 def resolve_families(name: str, port: int) -> Dict[str, Any]:

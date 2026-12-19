@@ -1887,5 +1887,60 @@
   "fix": "oss-invisible/playwright@19061fc273c3d6251d79363d96facf042b9e629a",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_names_a_browser_resolves_are_the_labs_own.py::test_a_name_the_lab_doh_answered_after_the_nxdomain_of_its_dns_is_a_name_the_lab_answered",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "names.control said the lab never answered a name that a browser resolved through the lab's DoH after the NXDOMAIN of the lab's DNS: known_names took the names of the DNS log, the trap log and the zone and not those of the records of service doh in the log of the services (run 50507016959, job 155843003600); known_names now counts them, and the test gives the world a DoH record for a name the Firefox log resolved and no DNS record, which the parent of the fix does not know",
+  "fix": "oss-invisible/playwright@a780d10ec4e83d28d0f7d039de426bc4a365d00a",
+  "pr": "oss-invisible/playwright#700",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_every_retail_reference_behind_a_socks4_road_runs_where_the_dns_of_the_lab_answers_and_not_in_the_trap",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail reference behind SOCKS4 ran in clipx, whose resolver is the trap that refuses every question; Firefox 159 behind SOCKS4 resolves names itself (network.proxy.socks_remote_dns is false by default), so retail had dnsNotFound on every name and the reference was not a user (run 50518071631, part 1 Linux, retail-clipx_socks4-v4first_standard); it now runs on the home line cli46 through the twin of the double in pxa, with the same policy",
+  "fix": "oss-invisible/playwright@156ff2fbc896fab86910bb2dd98d0a769d24685d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_retail_run_of_the_522_cells_closes_after_the_connect_to_the_chain_host_is_recorded.py::test_the_retail_run_is_closed_only_after_the_connect_to_the_chain_host_is_in_the_log",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail run of the http-522-late cells closed the browser as soon as it had read the page, before the browser asked in the background for the CONNECT to the name of the chain; in run 50518071631 on Windows http-522-late-v4first was a lab error because the rule had not fired in the retail leg; the run now waits for the record in the log of the double, an event guarded by SETTLE_DEADLINE_S",
+  "fix": "oss-invisible/playwright@db80965cc5f7181686064ccd6b5b8a864aed8062",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_retail_control_of_the_refusal_behind_socks4_with_an_exit_of_only_ipv6_loads_nothing.py::test_the_control_of_the_refusal_is_sound_when_no_destination_loads_and_the_webrtc_is_not_measured[linux]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail control of the refusal cell proxy-socks4-v6 asked for the measured webrtc columns from a retail that, through SOCKS4 with an exit of only IPv6, loads no destination: SOCKS4 sends only IPv4 addresses and the exit has none, and for an IPv6 destination Firefox tries SOCKS5 (nsSOCKSIOLayer.cpp:459-462) and the double answers bad_request (red in run 50520556280, jobs 155885086379 and 155884974891); the control now says the road loads nothing, and is red if it loads anything or if it measures the WebRTC",
+  "fix": "oss-invisible/playwright@61ae652e9bde46d4833fb94ac9107eb4a85143bd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_retail_control_of_the_refusal_behind_socks4_with_an_exit_of_only_ipv6_loads_nothing.py::test_the_control_of_the_refusal_is_sound_when_no_destination_loads_and_the_webrtc_is_not_measured[windows]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail control of the refusal cell proxy-socks4-v6 asked for the measured webrtc columns from a retail that, through SOCKS4 with an exit of only IPv6, loads no destination: SOCKS4 sends only IPv4 addresses and the exit has none, and for an IPv6 destination Firefox tries SOCKS5 (nsSOCKSIOLayer.cpp:459-462) and the double answers bad_request (red in run 50520556280, jobs 155885086379 and 155884974891); the control now says the road loads nothing, and is red if it loads anything or if it measures the WebRTC",
+  "fix": "oss-invisible/playwright@61ae652e9bde46d4833fb94ac9107eb4a85143bd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
  }
 ]
