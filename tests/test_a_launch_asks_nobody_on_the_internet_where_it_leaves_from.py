@@ -259,7 +259,8 @@ def _stun_of(proxy):
     return _udp_exit.stun_servers(measure_servers(proxy) if hasattr(proxy, "measure_servers") else None)
 
 
-ECHO_CARRIERS = [pytest.param(_socks5_tcp_only, id="Socks5TcpOnly"), pytest.param(_gateway_that_forwards, id="Gateway")]
+ECHO_CARRIERS = [pytest.param(_socks5_tcp_only, id="Socks5TcpOnly"), pytest.param(_socks5_with_credentials, id="Socks5AuthRecorder"),
+                 pytest.param(_gateway_that_forwards, id="Gateway")]
 
 
 @pytest.mark.parametrize("make", ECHO_CARRIERS)
@@ -297,7 +298,7 @@ def test_a_forwarding_proxy_refuses_the_question_it_was_not_declared_for_and_the
 
     _socks_servers.nobody_asked_the_world()
     proxy, endpoint, _exit = make()
-    _socks_servers.forget_exit(proxy.server)         # a proxy that forgot to declare its exit (the one of the e2e file refuses the question whatever it declared)
+    _socks_servers.forget_exit(proxy.server)         # a proxy that forgot to declare its exit (or a test that took the declaration away)
     try:
         measured = _geo.measure_exit(endpoint, _stun_of(proxy), timeout=3, budget=6)
     finally:
