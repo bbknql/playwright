@@ -2016,7 +2016,9 @@ jobs:
   # THE SECONDS OF EACH BROWSER RUN OF THE LINUX DUAL-STACK MATRIX, measured in the same run as the matrix (scripts/dualstack_run_seconds.py): it downloads the zips of the artifacts
   # `dualstack-linux-*` of this run, reads in them the time of `<name>.stderr.txt` (made when a browser run starts) and of `<name>.out.json` (made when it ends), and writes the file that
   # `tests/gates/dualstack_run_seconds.json` is, so that file is made from one run and not by hand: download the artifact `dualstack-run-seconds-<run id>-<attempt>` and copy it over.
-  # It judges nothing and is no check of the release: it runs whether the legs were green or red (a red leg still has the times of the runs it made), it is skipped only when the legs were. The names
+  # It compares nothing of ours with retail and is no row of the verdict of the matrix: it runs whether the legs were green or red (a red leg still has the times of the runs it made), and it is skipped
+  # only when the legs were. It is red (the script exits non-zero) when the measure cannot be taken: the run has no artifact `dualstack-linux-*` that has not expired, a download fails, the zips hold
+  # no browser run with both of its files, or the matrix cannot be imported to list the runs with no seconds; a red here says the seconds were not measured, never that ours differs from retail. The names
   # of the runs the matrix makes on Linux that the zips give no seconds for are listed on its stderr. `actions: read` lets `gh api` list and download the artifacts of this run: branch.yml, which
   # calls this file, grants it to this file (a called workflow cannot hold more than its caller gives).
   e2e-dualstack-run-seconds:
