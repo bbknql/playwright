@@ -423,7 +423,7 @@ def _was_handed(case: Case, proxy, doh, host: str, port: int) -> bool:
     (``_connect_target``): the CONNECT counts with any status, the proxy of the lab refuses a non-loopback target with a 403 and ``seen`` lists it."""
     target = _connect_target(doh, proxy, host)
     if case.proxy == "http":
-        return target is not None and any(s.host == target and s.port == port for s in proxy.seen)
+        return target is not None and any(s.method == "CONNECT" and s.host == target and s.port == port for s in proxy.seen)
     return target is not None and (target, port) in proxy.connects
 
 

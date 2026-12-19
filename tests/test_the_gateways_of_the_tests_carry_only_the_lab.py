@@ -422,7 +422,7 @@ def test_the_record_is_written_when_the_gateway_is_closed_under_the_evidence_fol
     gateway = coherent()
     s, code = _connect(gateway.port, NAME, 80, NAMED)
     s.close()
-    assert code == 2
+    assert code == 4        # host unreachable, as a real proxy answers for a name its resolver lacks (tests/_socks_servers.py:789, UNKNOWN_NAME_REASON); the refusal is recorded below
     gateway.close()
     gateway.close()
     files = sorted((tmp_path / "invpw-evidence").rglob("*.json"))
