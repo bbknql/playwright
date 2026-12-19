@@ -161,8 +161,8 @@ def _strings(tree: ast.AST) -> List[Tuple[int, str]]:
         if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
             first = node.body[0]
             if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
-                docs.add(id(first.value))
-    return [(n.lineno, n.value) for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs]
+                docs.add(first.value)
+    return [(n.lineno, n.value) for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n not in docs]
 
 
 def _imports(tree: ast.AST) -> Set[str]:
@@ -179,7 +179,7 @@ def files() -> Dict[Path, ast.AST]:
     out = {}
     for folder in ("tests", "scripts"):
         for path in sorted((ROOT / folder).rglob("*.py")):
-            if "vendor" in path.parts or "playwright-upstream" in path.parts or path == Path(__file__).resolve():
+            if "vendor" in path.parts or path == Path(__file__).resolve():
                 continue
             try:
                 out[path] = ast.parse(path.read_text(encoding="utf-8"))

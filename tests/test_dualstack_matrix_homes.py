@@ -94,12 +94,19 @@ def test_the_windows_part_with_direct_cli4_is_the_dual_stack_group_and_then_the_
 
 
 @pytest.mark.parametrize("total", [3, 8])
-def test_a_windows_part_with_no_cell_of_another_home_is_one_group(total: int) -> None:
-    others = [plan for _part, plan in parts_of("windows", total) if not cli4_cells_and_references(plan)[0]]
-    assert others
-    for plan in others:
-        (group,) = matrix.homes_of_part(plan, "windows")
-        assert group.home == lab.DUAL_STACK and group.cells == plan.cells and group.references == plan.references and group.diagnostics == plan.diagnostics
+def test_a_windows_part_without_its_cells_of_another_home_is_one_group(total: int) -> None:
+    """Since the cell ``preconnect-socks5`` (home cli4) every part of the division in 3 has a cell of the home cli4, so no part of it is left without one: each part, built without its cells of the home cli4 and without the references only they
+    need (a part that has none is checked as it is), is one group of the dual-stack home with the cells, the references and the diagnoses of what is left."""
+    checked, stripped_of_cli4 = 0, 0
+    for _part, plan in parts_of("windows", total):
+        of_cli4, references_of_cli4 = cli4_cells_and_references(plan)
+        rest = dataclasses.replace(plan, cells=tuple(c for c in plan.cells if c not in of_cli4), references=tuple(r for r in plan.references if r not in references_of_cli4)) if of_cli4 else plan
+        assert not cli4_cells_and_references(rest)[0] and bool(of_cli4) == (rest != plan)
+        (group,) = matrix.homes_of_part(rest, "windows")
+        assert group.home == lab.DUAL_STACK and group.cells == rest.cells and group.references == rest.references and group.diagnostics == plan.diagnostics, "part %d/%d" % (plan.index, total)
+        checked, stripped_of_cli4 = checked + 1, stripped_of_cli4 + bool(of_cli4)
+    assert checked == total
+    assert total != 3 or stripped_of_cli4, "the division in 3 has cells of the home cli4 to take out"
 
 
 def test_a_reference_that_cells_of_two_homes_ask_is_an_error_that_names_it_and_the_cells() -> None:
@@ -315,7 +322,7 @@ class Session:
         self.events.append(("model", world.home, side))
         return e2e.Model(side, self.tmp_path / ("model-%s-%s" % (side, world.home)), {"name": "pref", "branch": "default", "value": True})
 
-    def execute(self, world: e2e.World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Any, watch: bool, observed: bool = False, held: Optional[str] = None) -> matrix.RunData:
+    def execute(self, world: e2e.World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Any, watch: bool, observed: bool = False, held: Optional[str] = None, probe_udp: bool = False) -> matrix.RunData:
         self.events.append(("run", world.home, run_id))
         self.runs[run_id] = {"home": world.home, "case": case, "side": side}
         return matrix.RunData(record={"launch": {"ok": True}, "errors": []})

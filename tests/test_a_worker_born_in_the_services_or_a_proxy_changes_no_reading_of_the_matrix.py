@@ -515,7 +515,7 @@ def scenarios(rows: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Callable[[], T
     }
     for cell_id in verdict.PRECONNECT_CELLS:
         made["preconnect-agree/" + cell_id] = preconnect(cell_id, 0, [])
-        made["preconnect-late/" + cell_id] = preconnect(cell_id, 1, ["preconnect.reuse ours=2 retail=1", "preconnect.openings ours=2 expected=1"])
+        made["preconnect-late/" + cell_id] = preconnect(cell_id, 2, ["preconnect.reuse ours=3 retail=1..2", "preconnect.openings ours=3 expected=1..2"])
     return made
 
 
