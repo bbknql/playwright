@@ -125,17 +125,15 @@ def _declared_by_the_core() -> dict:
     """What the installed core declares for ``SEED``: its profile, the pref the launch writes (``renderer``), the persona the core reads back
     for the profile's GPU, and the name the page reads (``renderer_out``, the field of the persona's entry of the pool file, ``None`` when
     the entry has none)."""
-    import json
-
     from invisible_core import generate_profile, translate_profile_to_prefs
-    from invisible_core import _webgl_personas
+    from invisible_core._fpforge.tables import read
     from invisible_core._webgl_personas import persona_for
 
     profile = generate_profile(seed=SEED)
     prefs = translate_profile_to_prefs(profile, timezone="America/New_York")
     persona = persona_for(profile.gpu.renderer, profile.gpu.vendor)
     # The pool file has one entry for each persona: the one that declares the persona's renderer is the persona's own.
-    entries = [e for e in json.loads(_webgl_personas._POOL_PATH.read_text(encoding="utf-8"))["win"]
+    entries = [e for e in read("webgl_gpu_pool")["win"]
                if e["prefs"]["zoom.stealth.webgl.renderer"] == profile.gpu.renderer]
     assert persona is not None and len(entries) == 1, (
         "the core's pool file has %d entries for the renderer %r of seed %d, and the persona read back is %r" % (
