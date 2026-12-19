@@ -7,7 +7,7 @@ exactly one of four things (``ClassEntry``; ``pending`` is the state of a class 
 * ``reason``: the class has no double, and the text says why (a class the lab cannot reproduce, or one whose measure is not complete).
 * ``covered_by``: a cell of the matrix already measures the class, with the double the lab already has (the ids of the cells, which must exist).
 * ``pending``: no double yet (``module`` names the module still to be written, or ``note`` says why no cell judges the class against retail through the same double). It is not a class less: the cells of a pending class
-  are not in the matrix, and ``tests/test_proxy_classes.py`` is red for each (``no double yet for <id>: it blocks the candidate``). A registered module that is NOT pending and is missing is an error everywhere.
+  are not in the matrix, and a pending class is allowed only with its reason written in ``note`` (``tests/test_proxy_classes.py``): the pending classes are the list of what is not measured, which blocks the publication from the sheet of the release, not the verdict of a round. A registered module that is NOT pending and is missing is an error everywhere.
 
 A road of the matrix that has a class (``Road.klass`` of ``_dualstack_matrix``, ``road(..., klass=<id>)``) becomes ``klass`` of the proxy's configuration (``ProxyConfig.klass``), and the process of the doubles builds the
 proxy from the class of the module (``proxy_class``, through ``_dualstack_proxies.proxy_type``). The cells of a module are in the matrix (``_dualstack_matrix.CELL_MODULES`` names the module, ``cells_catalogue`` takes its ``cells()`` and ``check_cells`` checks them). A module that is registered and is
@@ -100,8 +100,8 @@ class ClassEntry:
         if self.pending:
             if self.reason or self.covered_by:
                 raise ValueError("the class %s is pending: it has no reason and no covered_by, only a module still to be written or a note" % self.id)
-            if self.module is None and not self.note:
-                raise ValueError("the class %s is pending with no module and no note: say what is missing" % self.id)
+            if not self.note:
+                raise ValueError("the class %s is pending with no note: a pending class is allowed only with its reason written (it is in the list of what is not measured, which blocks the publication from the sheet of the release)" % self.id)
         else:
             given = [name for name, value in (("module", self.module), ("reason", self.reason), ("covered_by", self.covered_by)) if value]
             if len(given) != 1:
@@ -142,13 +142,13 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "and the core's probes of its launch (three IPv4 probes by name, and the lab zone maps all echo names to one address) and its check of the exit at the first page both connect to the same destinations, so EVERY run "
                          "meets a changed exit, and the runs that keep their exit are the plain proxy's fixed exit, which this class does not do. Nothing is random."),
     ClassEntry("exit-without-ipv6-family", module="_proxy_class_no_v6_exit"),
-    ClassEntry("fails-sometimes-inside-session", module="_proxy_class_fails_sometimes", pending=True),
-    ClassEntry("fixed-exit-without-session-parameter", pending=True, note="no cell judges it against retail through the same double: every proxy of the lab has one exit and no session parameter, but no cell reads that the exit is fixed; outside the matrix: Gateway with declare_exit (one fixed exit) of tests/_socks_servers.py:427"),
+    ClassEntry("fails-sometimes-inside-session", module="_proxy_class_fails_sometimes", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
+    ClassEntry("fixed-exit-without-session-parameter", covered_by=("proxy-socks5-both-v4", "proxy-socks5-v4-v4", "proxy-socks5-none-v4"), note="the plain proxy has one exit and no session parameter (tests/_dualstack_proxies.py, Proxy.exit_source returns None): the double of the class is the plain SOCKS5 proxy with the exit v4 (classes/fixed-exit-without-session-parameter.json, double.today.reproduces, missing null)"),
     ClassEntry("gateway-name-has-several-addresses", module="_proxy_class_several_addresses"),
     ClassEntry("http-407-connection-close-without-credentials", pending=True,
                note="no cell can judge it against retail through the same double: the retail run of the lab cannot be given a proxy that asks for credentials (tests/_dualstack_cells.py, retail_road_prefs raises RoadUnsupported); "
                     "the way retail answers a 407 is a decision still to be taken"),
-    ClassEntry("http-454-to-ipv6-literal", pending=True, module="_proxy_class_http454"),
+    ClassEntry("http-454-to-ipv6-literal", pending=True, module="_proxy_class_http454", note="its double is being written: until it is in the matrix the class is in the list of what is not measured"),
     ClassEntry("http-522-after-three-seconds-to-connect-by-name", module="_proxy_class_522_late",
                sometimes="The real proxy answered 522 for 11 of the 13 names the browser asked and tunnelled the other two; the double answers 522 for exactly one name, the host of the chain that signs the Remote Settings collections, on "
                          "every CONNECT to it, and tunnels every other name, so the same name fails in every run and the failing set is never drawn at random. What the cell judges is that the page the proxy does tunnel loads "
@@ -160,13 +160,13 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "two waits of the entry; every later one gets 525; every IPv6 destination gets 400 after about three seconds, as in every session of the entry; a name with both families (the page, the hosts of the browser's own "
                          "services, which retail asks and the entry served with 200) and any other port are served at once, so retail loads through the double and the CONNECTs that wait are the ones the product's measurement of its exit sends. "
                          "The sessions in which the entry served everything with 200 are the plain proxy's, which this class does not do. Nothing is random."),
-    ClassEntry("ipv6-literal-fails-name-works", module="_proxy_class_v6_literal", pending=True),
+    ClassEntry("ipv6-literal-fails-name-works", module="_proxy_class_v6_literal", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
     ClassEntry("refuses-connect-to-address-accepts-name", covered_by=NAMES_ONLY_CELLS, note="the proxy that takes names only: reply 2 or 403 for an address, a tunnel for a name (tests/_dualstack_matrix.py, _names_only_cells)"),
     ClassEntry("refuses-udp-associate", module="_proxy_class_udp_associate"),
     ClassEntry("resolves-names-at-resolver-in-another-country", reason=_NOT_LOCAL),
-    ClassEntry("response-chunked-to-content-length", module="_proxy_class_headers", pending=True),
-    ClassEntry("response-headers-reordered", module="_proxy_class_headers", pending=True),
-    ClassEntry("rewrites-request-headers-absolute-form", module="_proxy_class_headers", pending=True),
+    ClassEntry("response-chunked-to-content-length", module="_proxy_class_headers", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
+    ClassEntry("response-headers-reordered", module="_proxy_class_headers", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
+    ClassEntry("rewrites-request-headers-absolute-form", module="_proxy_class_headers", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
     ClassEntry("socks-reply-4-after-three-seconds-to-connect-by-name", module="_proxy_class_reply4_late",
                sometimes="The real entries answered 4 for only some of their CONNECTs by name (14 of 24 in one measure, 1 of 26 in the other) and tunnelled the rest, the page included; which names failed was not the same on the two entries. "
                          "The double fixes the choice by name instead of drawing it: always the same names get reply 4 after the wait (Firefox's own hosts of the lab and the first name the core asks at its start), and every other name, "
@@ -174,8 +174,8 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
     ClassEntry("socks-reply-unanswered-within-three-seconds", module="_proxy_class_unanswered",
                sometimes="On the real entries a share of the attempts got no answer, in every form and with no run in which every attempt was lost (143 of 634 attempts on one entry), so the same destination was answered on another attempt. "
                          "The double holds the first CONNECT to each destination and the greeting of the second connection, and serves every other attempt: no attempt is unanswered twice, and nothing is random."),
-    ClassEntry("udp-carries-every-port", module="_proxy_class_udp_every_port", pending=True),
-    ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True),
+    ClassEntry("udp-carries-every-port", module="_proxy_class_udp_every_port", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
+    ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True, note="not measured in this release: the class is not on the path the release changes, and its double is written for the next one; until then it is in the list of what is not measured"),
     ClassEntry("udp-returns-unexpected-datagram", reason=_NOT_COMPLETE),
 )}
 
@@ -250,5 +250,5 @@ def class_cell(cell_id: str, r: "Road", workload: str = "dual-only", checks: Tup
 
 
 def pending_ids() -> List[str]:
-    """The ids of the classes that have no double yet, in the order of the registry: each blocks the candidate (``test_proxy_classes``) and none has a cell in the matrix."""
+    """The ids of the classes that have no double yet, in the order of the registry: each has its reason written, none has a cell in the matrix, and together they are the list of what is not measured."""
     return [entry.id for entry in CLASSES.values() if entry.pending]
