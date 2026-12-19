@@ -110,7 +110,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   is open, as when a sticky session expires, the next call that opens a context or a page raises `ProxyEgressDrifted` and nothing new
   opens from the other exit; the pages already open stay, and the time zone and the locale stay those of the first exit.
 - The theme, touch, audio (sample rate, latency, channels), codecs, ClearType and storage quota are a constant, equal for every seed,
-  until their share among real users is measured (#419): a value equal for every seed is equal across sessions.
+  until their share among real users is measured (invisible-core issue #419): a value equal for every seed is equal across sessions.
 - Renaming a field of the generator changes the values the seeds give that field: the draw is tied to the name of the field.
 - With a pin `screen.taskbar_px: 0` (a taskbar that hides), the maximized window was not measured against a retail Firefox with the
   taskbar hidden. Windows 11's "Show smaller taskbar buttons" is not measured either.
