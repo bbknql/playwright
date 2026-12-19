@@ -132,7 +132,10 @@ jobs:
     needs: [core-on-index, linux-deps-e2e]
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # 45 minutes: the job carries, besides the run of its part (limit 30; 16.5 minutes in run 50515832747, part 1, and 16.2 in part 3), the steps that run the trap tests again as root
+    # (part 1: root step 8 and sandbox step 3; part 3: 12). It was 40 when the run of the part was its only long step. The limits of the steps of a part, with 2 minutes for the
+    # steps that have none, may not add up to more than this (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py): part 1 2+30+8+3 = 43, part 3 2+30+12 = 44.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -235,7 +238,7 @@ jobs:
       - name: The files of this part (the row of the suite, in ci/required-suites.json)
         run: python scripts/ci_verdict.py args --required ci/required-suites.json --suite "wrapper.e2e.suite.linux.${{ matrix.part }}" --os linux > "$RUNNER_TEMP/e2e_args.txt"
       - name: Run this part of the e2e under a virtual display, without the root ones
-        # The step has its own timeout, under the 40 minutes of the job, and the run goes through the memory guard (scripts/e2e_memory_guard.py): in run 48707505879
+        # The step has its own timeout, under the 45 minutes of the job, and the run goes through the memory guard (scripts/e2e_memory_guard.py): in run 48707505879
         # (job 149722355039, `e2e (windows, part 2)`) the job went past its 40 minutes, this step was still in_progress when the job ended, its log never existed and the
         # steps with `if: always()` (watchdog, junit, invpw-evidence) never started. Now a stuck part ends at 30 minutes and those steps still run, and a machine
         # with no memory left is a red with its log (invpw-evidence/memory-guard.log) and not a hang.
@@ -280,10 +283,10 @@ jobs:
       # /etc/resolv.conf is pointed at, which needs root, so as the runner user of a part it was missing and nothing said so.
       - name: The root e2e (wrapper.e2e.udp.exit), as root, as the gate runs them
         if: matrix.part == 1 && (success() || failure())
-        # The limit of this step is PROVISIONAL, not a measure: it holds the run of the suite wrapper.e2e.udp.exit and the run of the trap tests (59), and it is added to the
-        # 30 minutes of the run of the part and to the sandbox step inside the 40 minutes of the job. Its job is to end a stuck run before the job does, so that the steps with
-        # `if: always()` still upload the evidence; the real duration is read from the first round of this change (run 50515832747) and the value is set from it.
-        timeout-minutes: 25
+        # The limit of this step is 8 minutes: about 2.5 times what it took in run 50515832747 (linux, part 1, job 155870524466): 3 min 10 s, of which the root suite 64 s (7 passed)
+        # and the trap run 125 s (59 passed). It ends a stuck run before the job does, so that the steps with `if: always()` still upload the evidence. The limits of the steps of a
+        # part, with 2 minutes for the steps that have none, add up to at most the 45 minutes of the job (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py).
+        timeout-minutes: 8
         env:
           PYTHONUNBUFFERED: "1"
           ROOT_FILES: tests/test_a_proxy_that_cannot_carry_udp_leaks_nothing_direct_e2e.py
@@ -351,6 +354,8 @@ jobs:
       # tests/test_the_sandbox_e2e_runs_where_user_namespaces_are_on.py holds this step to the suite's list, the rows of the parts without it, the part and the order.
       - name: The sandbox e2e (wrapper.e2e.udp.sandbox), with unprivileged user namespaces on
         if: matrix.part == 1 && (success() || failure())
+        # The limit of this step is 3 minutes: about 3 times what it took in run 50515832747 (linux, part 1, job 155870524466): 55 s for 13 tests.
+        timeout-minutes: 3
         env:
           PYTHONUNBUFFERED: "1"
           SANDBOX_FILES: tests/test_the_socket_process_is_sandboxed_e2e.py
@@ -374,10 +379,10 @@ jobs:
       # where the trap can run and is required (INVPW_REQUIRE_TRAP=1). After the run of the runner user, like the root step.
       - name: The e2e of the context rows that ask for the resolver trap, as root, with the trap required
         if: matrix.part == 3 && (success() || failure())
-        # The limit of this step is PROVISIONAL, not a measure: 49 tests that open a browser behind a proxy, after the run of the part (30 minutes) inside the 40 minutes of the
-        # job. Its job is to end a stuck run before the job does, so that the steps with `if: always()` still upload the evidence; the real duration is read from the first
-        # round of this change (run 50515832747) and the value is set from it.
-        timeout-minutes: 20
+        # The limit of this step is 12 minutes: about 2.5 times what it took in run 50515832747 (linux, part 3, job 155870524515): 5 min 19 s for 49 tests. It ends a stuck run before
+        # the job does, so that the steps with `if: always()` still upload the evidence. The limits of the steps of a part, with 2 minutes for the steps that have none, add up to at
+        # most the 45 minutes of the job (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py).
+        timeout-minutes: 12
         env:
           PYTHONUNBUFFERED: "1"
           TRAP_NODES: >-

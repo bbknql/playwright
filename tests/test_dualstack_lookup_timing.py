@@ -6,7 +6,7 @@ What is held:
 * two forms that differ are a finding for every pair, among them the two cases of the road behind a proxy (a lookup phase home does not read, and a gap before a lookup of almost no time: the open defect of the changelog);
 * an agreement is never made of two readings that were not measured: ours not measured is a finding that cannot be declared, home not measured is a broken control;
 * only the first visit of a destination, in one context, is read; the resources are not judged;
-* the text of the difference that stays on the road that takes names names this file as its test, and the finding has the shape of the difference of the matrix.
+* a finding has the shape of the difference of the matrix.
 """
 from __future__ import annotations
 
@@ -191,7 +191,7 @@ def test_the_columns_follow_the_order_of_the_destinations():
     assert [f.column for f in compare(ours, home, dests=("b", "a")).differences] == ["timing.b", "timing.a"]
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------- the text and its type
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the type of a finding
 
 def test_a_finding_has_the_shape_of_the_difference_of_the_matrix():
     assert [f.name for f in dataclasses.fields(lt.Finding)] == [f.name for f in dataclasses.fields(matrix.Difference)]
