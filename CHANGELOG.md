@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Pins invisible-core 76.90.0 on the engine firefox-76 (Firefox 159.0).
 - When the exit of a session behind a proxy changes while the session is open, the session goes on: the time zone and the position follow
   the new exit (the language does not), for the contexts opened from then on and for the contexts that took the zone or the position of the
-  session. `ProxyEgressDrifted` and `ProxyEgressNonVerificabile`, which refused the next context or page, are gone: they lived in
+  session, also in a browser served by `launch_server`. `ProxyEgressDrifted` and `ProxyEgressNonVerificabile`, which refused the next context or page, are gone: they lived in
   `invisible_playwright._session` and were never exported by `invisible_playwright`, so no code that imports the package by its public names
   can have used them. Three unmeasurable checks in a row no longer end the session either: the zone and the position stay what they were.
 - On Windows the browser starts only on a host of build 26100 (Windows 11 24H2) or later, the oldest version a seed declares. On an older
@@ -106,7 +106,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   every 120 seconds the call that opens a context or a page measures the exit again, and the zone and the position the core decides for it
   go to the contexts you open from then on and to every context you made with no `timezone_id`, no `geolocation` and no `proxy` of your own.
   A zone written with `timezone=` stays, a context with its own zone, position or proxy is not touched, and the exit coming back gives back
-  the zone and the position of the launch. The language does not change. Before, the next call raised `ProxyEgressDrifted` and nothing new
+  the zone and the position of the launch. The language does not change. The served browser (`launch_server`) does the same before a
+  `newContext` or a `newPage`; the measurement holds the worker of the transport up to 20 seconds every 120. Before, the next call raised `ProxyEgressDrifted` and nothing new
   opened from the other exit. **Known limit:** the network WebRTC declares (the /64 of the IPv6 exit) stays the one of the launch.
 - A context made with a proxy of its own (`new_context(proxy=...)`, `browser.new_page(proxy=...)`) follows the exit of that proxy while the session
   is open, the way the session follows its own: the session goes on, and the time zone and the position follow. At most every 120 seconds per

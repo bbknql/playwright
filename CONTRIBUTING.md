@@ -42,20 +42,19 @@ One of: Windows x86_64, Linux x86_64.
 
 ## Running tests
 
-```bash
-pytest                # unit + integration (default - fast)
-pytest -m e2e         # end-to-end, requires the patched binary
-pytest -m slow        # wheel-build regression tests
-```
+The verdict on a change is the CI run of its pull request: the job `gate` of `tests.yml` (the unit suite and the checks)
+and the browser suites of `e2e.yml`. On your own machine, `python -m pytest tests/test_<name>.py` runs the file you
+changed.
 
-Markers are defined in `pyproject.toml`. The default run excludes `slow` and `e2e`.
+Markers are defined in `pyproject.toml`. The default selection excludes `slow` (builds a wheel or an sdist, selected
+with `-m slow`) and `e2e` (needs the patched binary and a display; run by `e2e.yml`).
 
 ## Pull requests
 
 1. Fork and create a topic branch (`fix/...`, `feat/...`, `docs/...`).
 2. Keep PRs focused - one logical change per PR.
 3. Add or update tests for any behavior change.
-4. Make sure the default `pytest` run is green.
+4. Open the pull request: the `gate` job of `tests.yml` runs the default suite and gives the verdict.
 5. Follow [Conventional Commits](https://www.conventionalcommits.org/) for commit messages (e.g. `fix(launcher): handle missing profile dir`).
 6. Update `README.md` or `docs/` when changing user-visible behavior.
 7. Open the PR against `main`, fill in the PR template, and link any related issue.

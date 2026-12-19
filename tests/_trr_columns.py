@@ -28,11 +28,11 @@ GEO = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, lo
 RETAIL_USER_PREFS: Dict[str, Any] = dict(cells.RETAIL_RESTORED_PREFS)
 
 
-def make_hermetic(monkeypatch: Any) -> None:
-    """No egress lookup on the internet and no egress drift check through the proxy: the exit is declared (``GEO``)."""
-    monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: GEO)
+def make_hermetic(monkeypatch: Any, geo: SessionGeo = GEO) -> None:
+    """No egress lookup on the internet and no egress drift check through the proxy: the exit is declared (``geo``, ``GEO`` by default; a file whose exit carries another UDP verdict gives its own)."""
+    monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: geo)
     monkeypatch.setattr(InvisiblePlaywright, "_segui_uscita", lambda self: None)
-    monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(GEO.exit.v4))
+    monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(geo.exit.v4))
 
 
 def new_name(lab: Any) -> str:

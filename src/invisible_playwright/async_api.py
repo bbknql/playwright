@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Union
 
@@ -156,8 +155,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
                     **self._default_context_kwargs(),
                 )
                 self._arm_cursor_engine(self._persistent_context)
-                # It was made with the zone and the position of the session, so it follows them with the other contexts.
-                self._take_session_geo(self._persistent_context, self._default_context_kwargs(), {})
+                self._follow_exit_in_persistent_context(self._persistent_context)
                 return self._persistent_context
             self._browser = await self._pw.firefox.launch(
                 executable_path=str(executable),
@@ -184,15 +182,24 @@ class InvisiblePlaywright(_session.CommonLaunch):
     #: repeating, and it has already produced three bugs.
     _INTERVALLO_CONTROLLO_USCITA_S = 120.0
 
+    def _follow_exit_in_persistent_context(self, context: BrowserContext) -> None:
+        """See the sync twin in `launcher.py`: the persistent context is kept with the contexts that took the zone and the position of the session,
+        and the call that opens a page in it makes the check, with the page's number reserved before it as `_new_page_guarded` does."""
+        self._take_session_geo(context, self._default_context_kwargs(), {})
+        original = context.new_page
+
+        async def new_page_guarded(**kw: Any) -> Any:
+            with page_number_reserved(context._impl_obj._browser):
+                await self._segui_uscita()
+                return await original(**kw)
+
+        context.new_page = new_page_guarded  # type: ignore[assignment]
+
     async def _segui_uscita(self) -> None:
         """Make the zone and the position of the session follow its exit, whatever the exit does; never refuses. See the sync twin in `launcher.py`
         for what it measures, what moves and what does not (the language and the declared network stay those of the launch)."""
-        if not self._proxy or self._exit is None or not self._exit.seen:
+        if not self._exit_check_is_due():
             return
-        now = time.monotonic()
-        if now - self._ultimo_controllo_uscita < self._INTERVALLO_CONTROLLO_USCITA_S:
-            return
-        self._ultimo_controllo_uscita = now
         # Discovery is synchronous and hits the network: must not block the loop.
         outcome, current = await asyncio.get_running_loop().run_in_executor(
             None, _session.egress_ancora_valido, self._proxy, self._exit)

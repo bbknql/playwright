@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 from ._cursor import (ENGINE_PYTHON,
                       enable_for as _enable_cursor_engine,
                       max_seconds_for as _cursor_max_seconds)
@@ -549,6 +550,18 @@ class CommonLaunch:
                 self._session_geo_contexts.remove(entry)
 
         context.on("close", forget)
+
+    def _exit_check_is_due(self) -> bool:
+        """Whether the exit of the session is to be measured again now, and if so the interval starts: there is a proxy and an exit seen at launch, and
+        `_INTERVALLO_CONTROLLO_USCITA_S` has gone by since the last check (the first one is due at once). The ONE rule of the sync launcher, the async
+        one and the served browser (`RemoteEndpoint._follow_exit`), so the three ask the proxy no more often than each other."""
+        if not self._proxy or self._exit is None or not self._exit.seen:
+            return False
+        now = time.monotonic()
+        if now - self._ultimo_controllo_uscita < self._INTERVALLO_CONTROLLO_USCITA_S:
+            return False
+        self._ultimo_controllo_uscita = now
+        return True
 
     def _session_geo_commands(self, changes: Dict[str, Any]) -> "list[tuple[Any, Dict[str, Any]]]":
         """(context, the fields of ``setSessionGeo``) for every live context that took what `changes` says moved; a context that took neither field moved is left out."""

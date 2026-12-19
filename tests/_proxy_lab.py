@@ -135,12 +135,15 @@ class _Hold:
 
 
 class _Field:
-    """The state of one arming of :meth:`LabProxy.answer_after`: the port, the two latencies, the rule of the burst, and ``first_answer_at``, the ``time.perf_counter()`` at which the proxy sent its first answer
-    to a CONNECT to that port (None before)."""
+    """The state of one arming of :meth:`LabProxy.answer_after`: the port, the two latencies, the rule of the burst, ``armed_at``, the ``time.perf_counter()`` of the arming (taken under the lock of the proxy, the
+    same lock under which a CONNECT takes its ``arrival`` and the arming it belongs to, so a CONNECT whose ``arrival`` is after ``armed_at`` belongs to this arming or a later one), and ``first_answer_at``, the
+    ``time.perf_counter()`` at which the proxy sent its first answer to a CONNECT of THIS arming (None before). A CONNECT is bound to the arming current at its arrival and its answer sets that arming's
+    ``first_answer_at`` only, so a late answer to a CONNECT of an earlier arming never closes the burst of a later one."""
 
     def __init__(self, port: int, accept_s: float, refuse_s: float, refuse_until_first_answer: bool) -> None:
         self.port, self.accept_s, self.refuse_s = port, accept_s, refuse_s
         self.refuse_until_first_answer = refuse_until_first_answer
+        self.armed_at = time.perf_counter()
         self.first_answer_at: Optional[float] = None
 
 
@@ -405,9 +408,19 @@ class H2SiteServer:
         """The hold itself: the stimulus of the lab (a server that is slow on purpose)."""
         time.sleep(seconds)
 
+    def streams_on(self, number: int) -> List[Dict[str, Any]]:
+        """The streams the site recorded on connection ``number``, in the order they arrived."""
+        with self._lock:
+            return [dict(stream) for stream in self.streams if stream["conn"] == number]
+
     def streams_of(self, host: str) -> List[Dict[str, Any]]:
         with self._lock:
             return [dict(stream) for stream in self.streams if stream["host"] == host]
+
+    def accepted_time(self, number: int) -> Optional[float]:
+        """The ``time.perf_counter()`` at which the accept loop took connection ``number``, None for a number it never took."""
+        with self._lock:
+            return self.accepted_at.get(number)
 
     def first_accepted_after(self, mark: int) -> Optional[float]:
         """The ``time.perf_counter()`` at which the first connection numbered above ``mark`` was accepted (``mark`` is ``len(accepted_at)`` taken before the stimulus), None when there was none."""
@@ -728,16 +741,23 @@ def handshakes_held(lab: Lab, seconds: float) -> Iterator[None]:
 def top_level_round(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[], Any], goto: Callable[[str], Any], tops: Tuple[str, str]) -> Dict[str, Any]:
     """One round of the connection-per-site measure: a new third-party name on the h2 site, fetched (``<base>?1``) from the page of the first top-level URL of ``tops`` and then (``<base>?2``) from the page of the second.
 
-    Returns ``{"name", "fetches": [one per top-level page, in order], "problems": [what the lab did not see]}``; a fetch is ``{"path", "gap", "dns", "connect", "conn", "streams"}`` (``conn``: the number of the
-    connection of the h2 site the stream came on, None when the site recorded none; ``streams``: how many streams the site recorded for the path), or has ``error`` (the page's) instead of the three numbers.
+    Returns ``{"name", "fetches": [one per top-level page, in order], "problems": [what the lab did not see]}``; a fetch is ``{"path", "gap", "dns", "connect", "conn", "streams", "accepted_ms", "earlier_streams",
+    "proxy"}`` (``conn``: the number of the connection of the h2 site the stream came on, None when the site recorded none; ``streams``: how many streams the site recorded for the path), or has ``error`` (the page's)
+    instead of the three numbers. The last three say whether the connection was open before the page asked for the fetch, on the one clock of the lab (``time.perf_counter()``, the one of ``H2SiteServer.accepted_at``
+    and of the ``at`` of the records of the lab proxies), taken as ``visit_at`` just before the page is told to fetch: ``accepted_ms`` is ``(accepted_at[conn] - visit_at)`` in ms, negative when the site had already
+    accepted the connection before the request of the fetch (None when the site recorded no stream); ``earlier_streams`` is the ``"host path"`` of every stream the site recorded on that connection before the stream of the
+    fetch; ``proxy`` is one ``{"ms", "command", "target", "outcome"}`` for every CONNECT a lab proxy recorded to the port of the h2 site since the round began (none in the arm with no proxy), ``ms`` being its ``at`` (the
+    moment the record was written, after the proxy dialed) minus ``visit_at``. A record of the proxy with no time is a problem of the lab.
     A fetch that fails is in ``problems``, never raised. Fails the test when a fetch neither ends nor fails within the deadline."""
     base = lab.new_url(lab.h2_site.port)
     host = host_of(base)
     fetches: List[Dict[str, Any]] = []
     problems: List[str] = []
+    begun = len(lab.proxy_log)
     for index, top in enumerate(tops):
         goto(top)
         url = "%s?%d" % (base, index + 1)
+        visit_at = time.perf_counter()
         evaluate("window.__visit(%s)" % json.dumps(url))
         seen: List[Any] = []
 
@@ -749,6 +769,16 @@ def top_level_round(lab: Lab, evaluate: Callable[[str], Any], pause: Callable[[]
             pytest.fail("the fetch of %s from the page %s did not end within %s s (the site recorded: %s)" % (url, top, FETCH_DEADLINE_S, lab.h2_site.streams_of(host)), pytrace=False)
         streams = [s for s in lab.h2_site.streams_of(host) if s["path"] == "/x?%d" % (index + 1)]
         fetch: Dict[str, Any] = {"path": "/x?%d" % (index + 1), "conn": streams[0]["conn"] if streams else None, "streams": len(streams)}
+        accepted = lab.h2_site.accepted_time(fetch["conn"]) if streams else None
+        fetch["accepted_ms"] = None if accepted is None else (accepted - visit_at) * 1000
+        fetch["earlier_streams"] = ["%s %s" % (s["host"], s["path"]) for s in lab.h2_site.streams_on(fetch["conn"]) if s["order"] < streams[0]["order"]] if streams else []
+        fetch["proxy"] = []
+        for record in list(lab.proxy_log[begun:]):
+            if record.get("command") == "CONNECT" and record.get("port") == lab.h2_site.port:
+                if record.get("at") is None:
+                    problems.append("a record of a lab proxy to the h2 site has no time (its CONNECT to %s)" % record.get("target"))
+                    continue
+                fetch["proxy"].append({"ms": (record["at"] - visit_at) * 1000, "command": record.get("command"), "target": record.get("target"), "outcome": record.get("outcome")})
         if "error" in seen[0]:
             fetch["error"] = seen[0]["error"]
             problems.append("the fetch of %s from the page %s failed: %s" % (url, top, seen[0]["error"]))
@@ -794,6 +824,21 @@ def retail_page(lab: Lab, native: bool = False, prefs: Optional[Dict[str, Any]] 
 
 
 @contextlib.contextmanager
+def stock_page(lab: Lab, kind: str) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy]]:
+    """Retail Firefox 159 with its default prefs behind a lab proxy of ``kind``, the reference for the outcome of a cell of ours behind the same proxy: ``(evaluate, pause, proxy)``, on the page of the lab. The proxy is
+    started for it (UDP both, as :func:`_start_proxy` makes it) and stopped after the browser ended; the browser is given :data:`RETAIL_PREFS`, no TRR pref (its lookups are the resolver's, as for a user who has not turned DoH on) and
+    the prefs of the road a user's proxy settings write (``cells.retail_road_prefs``)."""
+    proxy = _start_proxy(lab, kind, "stock-" + kind)
+    try:
+        road = cells.retail_road_prefs({"kind": kind, "host": "127.0.0.1", "port": proxy.port})
+        with _retail_driver(lab, native=True, prefs=road) as (driver, pause):
+            driver.goto(lab.page_url())
+            yield driver.eval, pause, proxy
+    finally:
+        proxy.stop()
+
+
+@contextlib.contextmanager
 def retail_tab(lab: Lab, prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any]]]:
     """Retail Firefox 159 as in :func:`retail_page`, on no page of the lab yet: ``(evaluate, pause, goto)``, ``goto(url)`` loads a top-level page in the one tab."""
     with _retail_driver(lab, prefs=prefs) as (driver, pause):
@@ -810,10 +855,11 @@ def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH) -> Lab
 
 
 @contextlib.contextmanager
-def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True, extra_prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
+def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True, extra_prefs: Optional[Dict[str, Any]] = None,
+          before_context: Optional[Callable[[LabProxy], Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
     """Ours launched as the product launches it behind the lab proxy of ``kind`` (the proxy is the core's, the provider is the FakeDoh's), with the page of the lab open in the default context
     (``own_context`` false) or in a new context made through the product with a proxy of its own, of the same kind (true): ``(evaluate, pause, launch proxy, proxy of the page, goto)``; both proxies are
-    the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended. ``extra_prefs`` are given to the core with the provider of the lab (``Lab.provider_prefs``), after it: none by default.
+    the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended. ``extra_prefs`` are given to the core with the provider of the lab (``Lab.provider_prefs``), after it: none by default. With ``own_context``, ``before_context(proxy of the page)`` is called once the proxy of the page is started and before the context is made (None: nothing), for a test that arms the proxy from the birth of the context.
 
     ``kind`` :data:`DIRECT` is ours with no proxy and no pref of the lab: the product's own state, which resolves with the resolver of the machine (``netwerk/dns/StealthSessionResolver.h``: a context that has no
     proxy has no TRR, the native resolver, as in retail). It has no launch proxy and no page proxy (both are None) and no context of its own."""
@@ -834,6 +880,8 @@ def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, 
                 # test wait for that measurement); the page of the test makes TCP only.
                 page_proxy = _start_proxy(lab, kind, kind + "-context", dsp.UDP_NONE)
                 proxies.append(page_proxy)
+                if before_context is not None:
+                    before_context(page_proxy)
                 context = root.new_context(proxy={"server": "%s://127.0.0.1:%d" % (kind, page_proxy.port)}, ignore_https_errors=True)
                 page = context.new_page()
             else:
@@ -870,9 +918,10 @@ def ours_tab(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Opt
 
 
 @contextlib.contextmanager
-def ours_tab_in_a_context_of_its_own(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
-    """Ours as in :func:`ours_page_in_a_context_of_its_own`, on no page of the lab yet: ``(evaluate, pause, P2, P1, goto)``, ``goto(url)`` loads a top-level page in the tab of the new context."""
-    with _ours(lab, kind, model, directory, own_context=True, start=False) as (evaluate, pause, launch_proxy, page_proxy, goto):
+def ours_tab_in_a_context_of_its_own(lab: Lab, kind: str, model: Path, directory: Path, before_context: Optional[Callable[[LabProxy], Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
+    """Ours as in :func:`ours_page_in_a_context_of_its_own`, on no page of the lab yet: ``(evaluate, pause, P2, P1, goto)``, ``goto(url)`` loads a top-level page in the tab of the new context.
+    ``before_context(P2)`` is called with P2 started and the context not yet made (None: nothing), so a test can arm P2 for everything the browser asks it from the birth of the context."""
+    with _ours(lab, kind, model, directory, own_context=True, start=False, before_context=before_context) as (evaluate, pause, launch_proxy, page_proxy, goto):
         yield evaluate, pause, page_proxy, launch_proxy, goto
 
 
