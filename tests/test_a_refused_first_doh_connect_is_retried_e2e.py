@@ -256,18 +256,21 @@ def retail_loaded_top_level(lab):
 
 
 @pytest.mark.parametrize("kind", ("socks5",))
-def test_a_burst_of_refused_doh_connects_on_a_slow_proxy_is_retried(kind, lab, retail_loaded_top_level, trust_model, engine_at_least, tmp_path):
+def test_a_burst_of_refused_doh_connects_on_a_slow_proxy_is_retried(kind, lab, retail_loaded_top_level, trust_model, engine_at_least, tmp_path, record_property):
     """The https page of a new name, opened in a context behind a slow SOCKS5 proxy that refuses every DoH CONNECT that arrives before its first DoH answer; the page loads, as on retail. The red on an engine
     that does not retry the lookup is the page's own failure (``dnsNotFound``); the four conditions at once, as the field has them, are what makes it red.
 
-    The window of the refusals starts at the birth of the page's context: P2 is armed before the context is made. The engine opens the DoH connection of a context that has a proxy (the warm one) when the
-    context is made, so the first DoH CONNECT P2 receives is that one, and it is the first of the burst: it is refused, and the first answer of the burst is its refusal, ``REFUSE_S`` after it arrived. From the birth to the visit the test reads of P2 only the CONNECTs to the DoH server's port, which belong to the page's context because P2 is its alone; the check that the page's context was alone stays on the window of the visit. The lookup
-    of the visit meets the burst only if the visit begins before that answer, so a control says it: a refused DoH CONNECT must have arrived after the visit began, else the lab is the failure (a visit that begins
-    after the first answer is served by the proxy at once, and would pass on an engine with no retry).
+    The refusals are armed twice. At the birth of the page's context (P2 armed before the context is made): the engine opens the DoH connection of a context that has a proxy (the warm one) when the context is
+    made, so the first DoH CONNECT P2 receives is that one; it is refused, and no DoH connection is open when the visit begins. From the birth to the visit the test reads of P2 only the CONNECTs to the DoH
+    server's port, which belong to the page's context because P2 is its alone; the check that the page's context was alone stays on the window of the visit. And again when the visit begins, with an arming of
+    its own (``answer_after`` called again, a new field): the burst of the visit is whole whatever time passed since the birth, so there is no race with the ``REFUSE_S`` of the warm's refusal. A CONNECT is bound
+    to the arming current at its arrival and its answer closes that arming's burst only (``_proxy_lab._Field``), so a late answer to a CONNECT of the birth never closes the burst of the visit. A control still
+    says the visit met the burst: a refused DoH CONNECT must have arrived after the visit began (a visit that opened no DoH CONNECT would pass on an engine with no retry). The junit carries two numbers of every
+    run, green or red: the ms from the birth of the context to the visit and the count of refused DoH CONNECTs after the visit began.
 
     The four conditions: (1) the page is https, a top-level navigation; (2) the DoH is TLS with ALPN h2 (the FakeDoh of the lab offers h2, and the test checks that the browser used it); (3) the proxy of the
     page's context (P2) answers a DoH CONNECT ``ACCEPT_S`` after it arrived when it serves it and ``REFUSE_S`` after when it refuses it (SOCKS5 reply 1: ``LabProxy.answer_after``); (4) the burst: P2 refuses
-    every DoH CONNECT that arrives from the birth of the context and before it has sent its first DoH answer, an event of the proxy and not a time window (the first round of the lookup, the HTTPS record, the AAAA and the A and the
+    every DoH CONNECT of an arming that arrives before it has sent its first DoH answer of that arming, an event of the proxy and not a time window (the first round of the lookup, the HTTPS record, the AAAA and the A and the
     backup tunnels Necko opens, all arrive within a fraction of the 2.66 s the first answer takes), and serves the later ones. Why it fails on an engine without the retry (MOZ_LOG of a run on the engine of candidate 49174639260): the lookup of the channel (``flags 1812``: speculative, TRR only) asks the HTTPS record
     and the A on tunnels that the burst refuses; the lookup the connection makes for the same name is appended to that record in flight ("is being resolved. Appending callback"); the A fails with
     NS_ERROR_CONNECTION_REFUSED (804B000D), the AAAA check that follows goes on a tunnel that arrived after the first answer, which P2 serves, and says the name has no AAAA: the record is negative ("has NO
@@ -275,8 +278,8 @@ def test_a_burst_of_refused_doh_connects_on_a_slow_proxy_is_retried(kind, lab, r
     one refusal, which the HTTPS-record request takes and the A never meets, so for [socks5] it is green with or without the retry.
 
     The controls of the first test hold here too: retail loads the page (BROKEN CONTROL if not), the lab refused (a refused CONNECT to the DoH port at P2 from the birth of the context), and the page's context was alone
-    behind P2 (from its birth to the end of the visit). Then, the visit met the burst (a refused DoH CONNECT arrived after the visit began), on the lab's own record: the burst happened (every DoH CONNECT that arrived before the first answer was refused, and there was a first answer), the page loaded, and the lookup
-    went on a new tunnel (a DoH CONNECT arrived after the first answer, was served, and the FakeDoh received the A question of the page's name)."""
+    behind P2 during the visit. Then, the visit met the burst (a refused DoH CONNECT arrived after the visit began), on the lab's own record: each burst happened (every DoH CONNECT of the arming of the birth that arrived before that arming's first answer was refused, every one of the arming of the visit that arrived before its first answer was refused, and the visit's arming had a first answer), the page loaded, and the lookup
+    went on a new tunnel (a DoH CONNECT arrived after the first answer of the visit's arming, was served, and the FakeDoh received the A question of the page's name)."""
     engine_at_least("firefox-74")
     if "error" in retail_loaded_top_level:
         raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159, connected directly with DNS over HTTPS to the FakeDoh, did not load the https page of a new name: %s (after %d ms)"
@@ -284,17 +287,18 @@ def test_a_burst_of_refused_doh_connects_on_a_slow_proxy_is_retried(kind, lab, r
     armed: Dict[str, Any] = {}
 
     def arm_at_the_birth(page_proxy: LabProxy) -> None:
-        """P2 is armed with the proxy started and the context not yet made: ``since`` and the field are taken at the same instant."""
+        """P2 is armed with the proxy started and the context not yet made: ``since`` and the field of the birth are taken at the same instant."""
         armed["since"] = len(page_proxy.records)
-        armed["field"] = page_proxy.answer_after(lab.doh.port, ACCEPT_S, REFUSE_S, refuse_until_first_answer=True)
+        armed["birth"] = page_proxy.answer_after(lab.doh.port, ACCEPT_S, REFUSE_S, refuse_until_first_answer=True)
 
     with ours_tab_in_a_context_of_its_own(lab, kind, trust_model, tmp_path, before_context=arm_at_the_birth) as (_evaluate, _pause, page_proxy, launch_proxy, goto):
-        since, field = armed["since"], armed["field"]
+        since, birth = armed["since"], armed["birth"]
         begin = _mark(page_proxy, launch_proxy)
         connections = len(lab.doh.connections)
         url = lab.new_url()
         host = lab_of.host_of(url)
-        visit_began = time.perf_counter()
+        field = page_proxy.answer_after(lab.doh.port, ACCEPT_S, REFUSE_S, refuse_until_first_answer=True)   # the arming of the visit: its burst is whole
+        visit_began = field.armed_at
         reading = _top_level(goto, url)
         end = _mark(page_proxy, launch_proxy)
     doh = [r for r in page_proxy.records[since:] if r.get("port") == lab.doh.port]
@@ -305,16 +309,19 @@ def test_a_burst_of_refused_doh_connects_on_a_slow_proxy_is_retried(kind, lab, r
     print("doh burst [%s]: page %s in %d ms; DoH CONNECTs at the proxy of the page's context (command, answer, arrival and answer in ms from the first arrival): %s; DoH connections served, by ALPN: %s; "
           "A questions of %s at the FakeDoh: %d" % (kind, "FAILED: " + reading["error"] if "error" in reading else "loaded", reading["ms"], timeline, alpn, host, len(lab.doh.queries_for(host, 1))))
     refused = [r for r in doh if r.get("outcome") == lab_of.REFUSED]
+    met = [r for r in refused if r["arrival"] >= visit_began]
+    record_property("ms_from_the_birth_of_the_context_to_the_visit", round((visit_began - birth.armed_at) * 1000))
+    record_property("refused_doh_connects_after_the_visit_began", len(met))
     assert refused, ("the lab did not refuse: the proxy of the page's context recorded no refused CONNECT to the DoH server (port %d) from the birth of the context, so a page that loads or fails says nothing "
                      "about a retry. DoH CONNECTs: %s" % (lab.doh.port, timeline))
     _assert_the_page_context_was_alone(lab, page_proxy, launch_proxy, begin, end)
     assert alpn and set(alpn) == {"h2"}, "the DoH was not over h2 (ALPN of the connections the FakeDoh served during the visit: %s), so the lab is not the case under test" % alpn
-    assert first is not None, "the proxy never sent a first DoH answer, so the burst never closed: %s" % timeline
-    unrefused_in_the_burst = [r for r in doh if r["arrival"] < first and r.get("outcome") != lab_of.REFUSED]
+    assert first is not None, "the proxy never sent a first DoH answer of the visit's arming, so the burst of the visit never closed: %s" % timeline
+    birth_first = birth.first_answer_at if birth.first_answer_at is not None else visit_began
+    unrefused_in_the_burst = [r for r in doh if (r["arrival"] < first if r["arrival"] >= visit_began else r["arrival"] < birth_first) and r.get("outcome") != lab_of.REFUSED]
     assert not unrefused_in_the_burst, ("the lab served a DoH CONNECT that arrived before the first DoH answer: %s" % [(r.get("outcome"), "%+.0f ms" % ((r["arrival"] - doh[0]["arrival"]) * 1000)) for r in unrefused_in_the_burst])
-    met = [r for r in refused if r["arrival"] >= visit_began]
-    assert met, ("LAB FAILURE: the visit did not meet the burst (no refused DoH CONNECT arrived after the visit began, so the lookup of the visit was served by the proxy at once and a page that loads says nothing about a retry): "
-                 "the visit began %+.0f ms after the first DoH CONNECT, the first DoH answer %+.0f ms after it; the DoH CONNECTs at the proxy of the page's context: %s"
+    assert met, ("LAB FAILURE: the visit did not meet the burst (no refused DoH CONNECT arrived after the visit began, with P2 armed again when it began: the visit opened no DoH CONNECT, so a page that loads says nothing about a retry): "
+                 "the visit began %+.0f ms after the first DoH CONNECT, the first DoH answer of its arming %+.0f ms after it; the DoH CONNECTs at the proxy of the page's context: %s"
                  % ((visit_began - doh[0]["arrival"]) * 1000, (first - doh[0]["arrival"]) * 1000, timeline))
     assert "error" not in reading, ("the https page did not load behind the %s proxy that refused every DoH CONNECT that arrived before its first DoH answer (retail connected directly loads it): the page said %r "
                                     "after %d ms (the first DoH answer %+.0f ms after the first CONNECT); the DoH CONNECTs at the proxy of the page's context: %s"

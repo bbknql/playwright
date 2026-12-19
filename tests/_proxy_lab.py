@@ -135,12 +135,15 @@ class _Hold:
 
 
 class _Field:
-    """The state of one arming of :meth:`LabProxy.answer_after`: the port, the two latencies, the rule of the burst, and ``first_answer_at``, the ``time.perf_counter()`` at which the proxy sent its first answer
-    to a CONNECT to that port (None before)."""
+    """The state of one arming of :meth:`LabProxy.answer_after`: the port, the two latencies, the rule of the burst, ``armed_at``, the ``time.perf_counter()`` of the arming (taken under the lock of the proxy, the
+    same lock under which a CONNECT takes its ``arrival`` and the arming it belongs to, so a CONNECT whose ``arrival`` is after ``armed_at`` belongs to this arming or a later one), and ``first_answer_at``, the
+    ``time.perf_counter()`` at which the proxy sent its first answer to a CONNECT of THIS arming (None before). A CONNECT is bound to the arming current at its arrival and its answer sets that arming's
+    ``first_answer_at`` only, so a late answer to a CONNECT of an earlier arming never closes the burst of a later one."""
 
     def __init__(self, port: int, accept_s: float, refuse_s: float, refuse_until_first_answer: bool) -> None:
         self.port, self.accept_s, self.refuse_s = port, accept_s, refuse_s
         self.refuse_until_first_answer = refuse_until_first_answer
+        self.armed_at = time.perf_counter()
         self.first_answer_at: Optional[float] = None
 
 
