@@ -1456,8 +1456,9 @@ def stop_process(pid: int) -> None:
 
 
 def http_port_target(families: Sequence[int]) -> Tuple[List[str], int]:
-    """``(the addresses, the port)`` of the portal server of ``families`` (the families of the lab, ``_dualstack_services`` plan): the one service of the lab whose port is below 1024 and fixed, which http.sys can hold.
-    The addresses are those the lab holds: a lab of a home with IPv4 only binds and checks no IPv6 address."""
+    """``(the addresses, the port)`` of the portal server of ``families`` (the families of the lab, ``_dualstack_services`` plan): the services of the lab whose TCP port is below 1024 and fixed (the portal server and the plain
+    listener at the echoes, ``plan.echo_plain``, which listens on the same port 80) are held by http.sys at that port, and the portal addresses are the ones the lab checks. The addresses are those the lab holds: a lab of a home
+    with IPv4 only binds and checks no IPv6 address."""
     try:
         import _dualstack_services as services
 

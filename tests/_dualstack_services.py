@@ -32,6 +32,9 @@ exit of the core.
   ``cloudflare-dns.com`` (its answer decides whether the browser asks the HTTPS record of a site, netwerk/protocol/http/nsHttpChannel.cpp ``canUseHTTPSRRonNetwork``), the A and AAAA of ``ipv4only.arpa`` (the NAT64
   check) and ``http://firefox-portal-detection.com/success.txt`` (the IPv4 and IPv6 checks, ``?ipv4`` and ``?ipv6``); the captive-portal service of the desktop browser asks ``/generate_204`` of the same host. The zone
   answers each as the internet does, and the portal server answers HTTP on port 80 at the addresses of ``firefox-portal-detection.com`` (``success\\n`` for ``/success.txt``, 204 for ``/generate_204``).
+* THE ECHOES ON PORT 80 (:class:`PlainEchoServer`): plain HTTP/1.1 on port 80 at the same addresses as the echoes, with the same answer (``echo_answer``). The core's probe of the tunnel to port 80 (``invisible_core._geo._connect_to_port_80``) asks the
+  echo hosts it asks on 443, in plain text through the proxy, and reads the status line of the origin: a proxy that tunnels to port 80 as to 443 reaches this listener and the probe reads 200. Its records have ``service`` ``echo-plain``,
+  so the records of ``echo`` stay the question of the exit on 443. The plan of the lab has it (``Plan.echo_plain``); the plan of the unit tests (``loopback_plan``) has none, because port 80 is not free on every machine.
 * THE MOZILLA OF THE LAB (:class:`MozillaServer`, ``_dualstack_mozilla``): HTTPS on 443 for the two production names Nimbus needs (the server of Remote Settings and the host of the chain that signs its collections), at ``MOZILLA4`` and
   ``MOZILLA6``, with a leaf of the lab's CA. It answers the pinned record of Nimbus (``_nimbus_record``) at the production paths and 404 for any other path; every other name of Mozilla is NXDOMAIN in the zone.
 * THE ECHOES (:class:`EchoServer`): HTTPS on 443 for each host the installed core asks (``_geo._IP_ECHO_ENDPOINTS``, ``_IPV6_ECHO_ENDPOINTS`` and, when it has it, ``_IPV6_LITERAL_ECHO_ENDPOINTS``,
@@ -44,7 +47,7 @@ exit of that family (the STUN keeps the real port), and the plan of the lab serv
 (Linux, where the namespaces are real) the plan has both families and they answer the source address the request really came from. The records hold the family either way.
 
 The port numbers are the system's (port 0, the same number on every address of a service, TCP and UDP together) and are published in ``--ports-file`` (``{"site": N, "hint": 443, "doh": 443,
-"echo": 443, "mozilla": 443, "portal": 80, "plain": N, "plain-page": N, "stun": N, "stun_core_0": P, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
+"echo": 443, "echo-plain": 80, "mozilla": 443, "portal": 80, "plain": N, "plain-page": N, "stun": N, "stun_core_0": P, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
 CTRL_BREAK close everything; the exit code is 1 if a thread outlived the close. ``zone --out FILE`` writes the complete zone (the names of the lab and of the services) as JSON, the file the DNS
 server of ``ds-srv`` is given with ``--zone``: this module imports ``_dualstack_dns``, never the other way round.
 
@@ -135,6 +138,8 @@ HTTP_PORT = 80
 SUCCESS_PATH = "/success.txt"
 SUCCESS_BODY = b"success\n"
 NO_CONTENT_PATH = "/generate_204"
+#: The ``service`` of the records of the plain-HTTP listener at the echoes (``PlainEchoServer``) and its key in the ports file.
+PLAIN_ECHO_SERVICE = "echo-plain"
 LOOPBACK4 = lab.v4(127, 0, 0, 1)
 LOOPBACK6 = lab.v6(0, 0, 0, 0, 0, 0, 0, 1)
 
@@ -293,6 +298,9 @@ class Plan:
     #: The ports of the two plain sites (``PlainSiteServer``) at the addresses of ``site``, the origin of ``pre.test`` and the one of the page: 0 the system's pick, None no plain sites.
     plain_port: Optional[int] = None
     plain_page_port: int = 0
+    #: The addresses and the port of the plain-HTTP listener at the addresses of the echoes (``PlainEchoServer``): the core's probe of the tunnel to port 80 asks the same hosts as its echoes, in plain text, through the proxy; no address, no listener.
+    echo_plain: Tuple[str, ...] = ()
+    echo_plain_port: int = 0
 
 
 def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -> Plan:
@@ -311,7 +319,8 @@ def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -
         measured += [(address, port) for family, address in ((4, STUN4), (6, STUN6)) if family in named_families and family in families]
     return Plan(site=of_families((lab.SITE4, lab.SITE6)), site_port=0, hint_port=HTTPS_PORT, stun=of_families((STUN4, STUN6, STUN_NAME4, STUN_NAME6)), stun_port=0, doh=of_families((DOH_BOOTSTRAP, DOH6)), doh_port=DOH_PORT,
                 echo=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_port=HTTPS_PORT, core_stun=tuple(dict.fromkeys(measured)),
-                portal=of_families((PORTAL4, PORTAL6)), portal_port=HTTP_PORT, plain_port=0, mozilla=of_families((MOZILLA4, MOZILLA6)), mozilla_port=HTTPS_PORT)
+                portal=of_families((PORTAL4, PORTAL6)), portal_port=HTTP_PORT, plain_port=0, mozilla=of_families((MOZILLA4, MOZILLA6)), mozilla_port=HTTPS_PORT,
+                echo_plain=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_plain_port=HTTP_PORT)
 
 
 def loopback_plan() -> Plan:
@@ -1219,6 +1228,14 @@ class PlainSiteServer:
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the echoes
 
+def echo_answer(path: str, reported: str) -> bytes:
+    """The whole HTTP/1.1 answer of an echo to a request for ``path``: 200 and ``reported`` (the address the client is taken for) as plain text, ``ip=`` lines for ``TRACE_PATH``. The one answer of the echoes over TLS (``EchoServer``)
+    and in plain text (``PlainEchoServer``)."""
+    text = ("ip=%s\n" % reported) if path == TRACE_PATH else reported + "\n"
+    body = text.encode("utf-8")
+    return b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" % len(body) + body
+
+
 class EchoServer:
     """HTTPS for the hosts the core asks where it leaves from: the answer is the address the request came from (the declared exit of its family when ``exits`` is given; plain text, ``ip=`` lines
     for ``TRACE_PATH``), the record holds the family, the host the client asked for and the path."""
@@ -1244,12 +1261,43 @@ class EchoServer:
             _method, target, headers = _request_of(head)
             path = target.split("?", 1)[0]
             self._record({"service": "echo", "family": family_of(source), "host": headers.get("host", ""), "path": path, "client": lab.client_of_source(source)})
-            reported = reported_address(source, self._exits)
-            text = ("ip=%s\n" % reported) if path == TRACE_PATH else reported + "\n"
-            body = text.encode("utf-8")
-            tls.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" % len(body) + body)
+            tls.sendall(echo_answer(path, reported_address(source, self._exits)))
         finally:
             tls.close()
+
+    def start(self) -> None:
+        for service in self._services:
+            service.start()
+
+    def stop(self) -> List[str]:
+        survivors: List[str] = []
+        for service in self._services:
+            survivors += service.stop()
+        return survivors
+
+
+class PlainEchoServer:
+    """Plain HTTP/1.1 on port 80 (``HTTP_PORT``) at the addresses of the echoes, and the answer of the echoes (``echo_answer``): what a tunnel to port 80 of an echo host reaches. The core's probe of the tunnel to port 80 asks the
+    echo hosts it asks on 443, by the same name or address, in plain text through the proxy (``invisible_core._geo._connect_to_port_80``) and reads the status line of the origin, whatever it is: a proxy that tunnels to port 80 as to
+    443 (the class ``accepts-connect-to-port-80``) gets 200 from here. The record, with ``service`` ``echo-plain`` (not ``echo``: the records of ``echo`` are what the cells read of the question of the exit on 443), holds the
+    family of the client, the host asked for and the path."""
+
+    def __init__(self, sockets: Dict[Tuple[str, str], socket.socket], record: Callable[[Dict[str, Any]], None], failed: Callable[[str, BaseException], None],
+                 exits: Optional[Dict[int, str]] = None, workers: Optional[lab.Workers] = None) -> None:
+        self._record, self._exits = record, exits
+        listeners = [s for (_a, kind), s in sockets.items() if kind == "tcp"]
+        self.port: int = listeners[0].getsockname()[1]
+        self._services = [_TcpService(PLAIN_ECHO_SERVICE, listener, self._serve, failed, None, workers) for listener in listeners]
+
+    def _serve(self, connection: socket.socket, peer: Tuple[Any, ...], _track: Track, _token: Any) -> None:
+        source = _unmapped(peer[0])
+        head = _read_head(connection)      # type: ignore[arg-type] - a plain socket reads as the TLS one does
+        if head is None:
+            return
+        _method, target, headers = _request_of(head)
+        path = target.split("?", 1)[0]
+        self._record({"service": PLAIN_ECHO_SERVICE, "family": family_of(source), "host": headers.get("host", ""), "path": path, "client": lab.client_of_source(source)})
+        connection.sendall(echo_answer(path, reported_address(source, self._exits)))
 
     def start(self) -> None:
         for service in self._services:
@@ -1391,6 +1439,10 @@ class Services:
                 server = MozillaServer(self._open(plan.mozilla, ("tcp",), plan.mozilla_port), *mozilla_cert, self._record, self._failed, self._workers)
                 self._parts.append(server)
                 self.ports["mozilla"] = server.port
+            if plan.echo_plain:
+                plain_echo = PlainEchoServer(self._open(plan.echo_plain, ("tcp",), plan.echo_plain_port), self._record, self._failed, self.declared_exits, self._workers)
+                self._parts.append(plain_echo)
+                self.ports[PLAIN_ECHO_SERVICE] = plain_echo.port
             if plan.portal:
                 portal = PortalServer(self._open(plan.portal, ("tcp",), plan.portal_port), self._record, self._failed, self._workers)
                 self._parts.append(portal)

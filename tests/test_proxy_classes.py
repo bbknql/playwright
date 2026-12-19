@@ -175,7 +175,7 @@ def test_judge_outcome_calls_every_row_of_the_verifications_in_order_with_the_ce
     assert m.judge_outcome(cell, ours, None, ports, result) is result and calls == [], "a retail run that was not made is a problem of the reference already, and no row is called"
 
 
-@pytest.mark.parametrize("klass", ["udp-returns-unexpected-datagram", "refuses-connect-to-address-accepts-name", "accepts-connect-to-port-80"])
+@pytest.mark.parametrize("klass", ["udp-returns-unexpected-datagram", "refuses-connect-to-address-accepts-name", "udp-only-to-port-443"])
 def test_a_class_without_a_module_has_no_proxy_class(klass):
     with pytest.raises(ValueError, match=klass):
         pc.proxy_class(klass)
