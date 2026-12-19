@@ -2,7 +2,7 @@
 that the browser asks in its own background (the server of Remote Settings and the host of the chain that signs its collections), and serves everything else.
 
 WHAT WAS MEASURED. Retail Firefox 159.0.1, behind a SOCKS5 proxy that answers REP 4 after 3.0 s to the CONNECT to ``content-signature-2.cdn.mozilla.net``, resolves that name itself and connects to it direct; behind an HTTP proxy that answers 407 with
-``Connection: close`` to the CONNECT to ``firefox.settings.services.mozilla.com`` it goes direct too, 8 runs out of 8. The note is ``notes/proxy-failover-direct.md`` of the study repository SystemProxy (PR 19, commit e02e6682). The code of Mozilla
+``Connection: close`` to the CONNECT to ``firefox.settings.services.mozilla.com`` it goes direct too, 8 runs out of 8. Both measures are of retail 159.0.1 behind a double of the lab. The code of Mozilla
 that does it: ``netwerk/protocol/http/nsHttpChannel.cpp:9777-9788`` and ``4047-4081``, the pref ``network.proxy.failover_direct`` (true), for the channels that are be-conservative (the requests the browser makes for itself). Our build has
 ``failover_direct`` false (``invisible_core`` ``prefs.py:450``), so it never goes direct after a refusal; the cell reads the difference (``_dualstack_matrix.check_direct_after_refusal``, the column ``direct.after_refusal``).
 
@@ -34,11 +34,11 @@ import _dualstack_proxies as proxies  # noqa: E402
 
 ID = "socks-reply-4-after-three-seconds-to-a-service-of-mozilla"
 
-#: The SOCKS5 reply of the class: 4, host unreachable.      # notes/proxy-failover-direct.md of the study repository SystemProxy: "REP 4" to the CONNECT to content-signature-2.cdn.mozilla.net
+#: The SOCKS5 reply of the class: 4, host unreachable (the reply retail 159.0.1 was measured to go direct after, to the CONNECT to content-signature-2.cdn.mozilla.net).
 REPLY_CODE = 4
-#: How long the proxy waits before it answers.      # notes/proxy-failover-direct.md: "3.0 s" (the wait of the measure, 3000 ms)
+#: How long the proxy waits before it answers: 3000 ms, the wait of the measure on retail.
 REPLY_AFTER_MS = 3000
-#: The port of the CONNECTs that are refused: the services of Mozilla are https.      # notes/proxy-failover-direct.md: the CONNECT to content-signature-2.cdn.mozilla.net, 443
+#: The port of the CONNECTs that are refused: the services of Mozilla are https (the measured CONNECT to content-signature-2.cdn.mozilla.net was to 443).
 PORT = 443
 
 

@@ -48,7 +48,7 @@ LOOP4 = "127.0.0.1"
 #: A socket or a wait that has not finished in this many seconds is stuck, not slow: a bound for a failure, never a pace.
 DEAD_MAN = 20.0
 
-#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``; 29 files, ``classes/*.json`` on main of the study repository, which is the source), ``proxy-given-by-name``, the road variant of the cells that give the proxy by name, which has no file of its own, and the one class of the lab that has its measure in a note of the study repository (``notes/proxy-failover-direct.md``) and no file of the catalogue yet, as the registry must have them: no more, no fewer.
+#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``; 29 files, ``classes/*.json`` on main of the study repository, which is the source), ``proxy-given-by-name``, the road variant of the cells that give the proxy by name, which has no file of its own, and the one class of the lab that has its measure on retail 159.0.1 and no file of the catalogue yet, as the registry must have them: no more, no fewer.
 EXPECTED_IDS = (
     "accepts-connect-after-about-five-seconds", "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-family-varies",
     "dual-stack-name-resolves-to-ipv4", "dual-stack-name-resolves-to-ipv6", "exit-changes-every-connection-without-session", "exit-changes-inside-session", "exit-without-ipv6-family",
@@ -909,7 +909,7 @@ def _mozilla_names() -> Tuple[str, ...]:
 def test_the_class_of_the_refused_service_is_registered_with_its_module_and_its_cell_and_is_named_in_the_matrix():
     entry = pc.CLASSES[REFUSES]
     assert entry.module == "_proxy_class_refuses_service" and not entry.pending and not entry.reason and entry.sometimes.strip()
-    assert "notes/proxy-failover-direct.md" in entry.sometimes and "nsHttpChannel.cpp" in entry.sometimes, "the entry carries the measure and the lines of Mozilla it stands on"
+    assert "retail 159.0.1" in entry.sometimes and "nsHttpChannel.cpp" in entry.sometimes and "failover_direct" in entry.sometimes, "the entry carries the measure on retail and the lines of Mozilla it stands on"
     assert "_proxy_class_refuses_service" in m.CELL_MODULES and "_proxy_class_refuses_service" in pc.modules()
     assert [c.id for c in pc.load_module("_proxy_class_refuses_service").cells()] == [REFUSES_CELL]
 
