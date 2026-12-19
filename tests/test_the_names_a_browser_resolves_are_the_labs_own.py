@@ -219,7 +219,7 @@ def test_the_run_of_the_resolver_free_modules_needs_a_log_and_no_resolver_line(t
     """The retail run of ``proxy-socks4-v6`` is logged with ``signaling`` and ``mtransport`` (``mozlog.SOCKS4_V6_MOZ_LOG``): it must have a log, and a log without ``nsHostResolver`` is what it was asked for."""
     import test_dualstack_matrix_e2e as e2e
 
-    run_id = "retail-clipx_socks4-v6_standard"
+    run_id = "retail-cli46_pxa-socks4-v6_standard"
     assert not mozlog.logs_names(run_id) and mozlog.logs_names("ours-direct-cli46")
     world = _world(tmp_path, ["dual.test"])
     made = matrix.RunData(record={}, declared=None, mozlog=_log(tmp_path / "ice.moz.log", "2026-12-16 06:28:52.659000 UTC - [Parent 6852: Main Thread]: D/signaling something\n"))
