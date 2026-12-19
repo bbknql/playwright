@@ -11,7 +11,7 @@ THE CASES (``cells_catalogue``). Each cell is run by OURS in a network of the la
   reflexive WebRTC candidates) against the network that has the road's UDP (a road that carries no UDP, or none over IPv6 where the exit has it: cli46u, whose router drops every datagram). SOCKS4 sends only IPv4
   literals: an exit with IPv4 reads as cli4; an exit with IPv6 only reads as the retail through the same SOCKS4 proxy (the protocol has no IPv6: both fail);
 * the cells of a proxy that takes names only (``socks5-names-only``, ``http-names-only``, ``names-only-literal``): the dual name loaded behind it (and an IPv4 literal, which such a proxy cannot reach). The OUTCOME is judged against retail run through the SAME proxy (``Cell.ref_outcome``, ``judge_outcome``; a proxy that refuses a CONNECT to an address and serves one to a name: ours must start, measure its exit and load the page where retail loads it, and a cell that is red there says nothing of its readings); the READINGS of a cell whose outcome is green are compared with the user at home on the road of the cell (``road_references``: ``ref_family``, ``ref_udp``), as every cell behind a proxy is, except the destinations a road that takes names only cannot reach (``Cell.unreachable``);
-* the cell of the HTTPS record behind such a proxy that carries no UDP (``names-only-h3``): the page ``h3hint.test`` (``alpn=h3,h2`` and the two address hints) loaded from a HOME that has a road to the site, through a SOCKS5 proxy that takes names only and refuses UDP ASSOCIATE. The outcome is judged as the cells above are, and two more checks read the records of ours: ``connect-name`` (the CONNECT of the page is to the name, never to a hint address) and ``direct-udp`` (no datagram reaches the UDP port of the site from the home: the listener of the site counts every source, and the run begins with a datagram of the test itself per family, which the listener must count, so a count of zero is not a deaf listener); the same browser then opens a second context (``SECOND_CONTEXT``) on the same road and loads the page again, judged by a column of its own (``load.ctx:second-context/h3hint``), because what the first answers of the DoH set in the browser is in force for the second context only;
+* the cell of the HTTPS record behind such a proxy that carries no UDP (``names-only-h3``): the page ``h3hint.test`` (``alpn=h3,h2`` and the two address hints) loaded from a HOME that has a road to the site, through a SOCKS5 proxy that takes names only and refuses UDP ASSOCIATE. The outcome is judged as the cells above are, and two more checks read the records of ours: ``connect-name`` (the CONNECT of the page is to the name, never to a hint address) and ``direct-udp`` (no datagram reaches the UDP port of the site from the home: the listener of the site counts every source, and the run begins with a datagram of the test itself per family, which the listener must count, so a count of zero is not a deaf listener); the same browser then opens a second context (``SECOND_CONTEXT``) on the same road and loads the page again, judged by a column of its own (``load.ctx:second-context/h3hint``), because what the first answers of the DoH set in the browser is in force for the second context only. A third check reads the TIME of the page (``connect-start``, ``check_connect_start``): the ``connectStart`` of its navigation, in each context, against the idle timeout of HTTP/3 of the browser's own build (a pref read from the browser, ``H3_IDLE_TIMEOUT_PREF``), because engine 76 loads the page only after waiting for that timeout; retail through the same proxy, in the same run, is the meter of the load (``Reference.reads``);
 * the extra cells: the contexts A, B and C, the remote client, E1 and E1-e (WebRTC with the permission), E2 (plain HTTP through an HTTP proxy), E4 (Happy Eyeballs with a forced declaration), the preconnect through each kind of proxy (``preconnect-<kind>-proxy`` towards ``https://pre.test``, ``preconnect-<kind>-proxy-plain`` towards ``http://pre.test``, each against retail run directly in the network that has the families of the exit; a cell towards ``https://pre.test`` reads ``preconnect.reuse`` and ``preconnect.openings`` against the plain one of that network where that retail run sent the real request over QUIC: ``Cell.ref_plain``), and one diagnosis
   (the ``:authority`` an HTTP/2 proxy is sent for an IPv6 literal): ours is judged against RFC 3986, retail's is only reported (``PROXY_DIAGNOSES``).
 
@@ -182,6 +182,8 @@ class Reference:
     #: Retail started on a NEW profile with the command-line flag ``-first-startup`` (``FirstStartup.sys.mjs``: the first window waits for the first Nimbus update). It is part of the id: it is a run of its own, never shared with
     #: the reference of the same network and workload that comes back from a model, and it never comes back (``test_dualstack_matrix_e2e.returns_reference``).
     first_startup: bool = False
+    #: The prefs of the BUILD the run reads once from the browser itself and writes in its record (``build_prefs``, the case key ``read_prefs``). Not part of the id: it adds a read, not a run.
+    reads: Tuple[str, ...] = ()
 
     @property
     def id(self) -> str:
@@ -207,8 +209,16 @@ CONNECT_NAME_CHECK, DIRECT_UDP_CHECK = "connect-name", "direct-udp"
 #: The name of the second context of the cell of the HTTPS record (``Cell.contexts`` of a cell judged on the outcome): a new context of the SAME browser, on the same road, loading the same destinations after the first context had its
 #: answers of the DoH. The state of the browser that the first answers set (the DoH of the browser tried on HTTP/3 first) is the browser's, so it is in force for the second context and not for the first: a load of its own, judged by its own column.
 SECOND_CONTEXT = "second-context"
-#: The checks a cell judged on the outcome alone (``Cell.ref_outcome``) may carry: each reads the records of ours only, never a reading of retail.
-OUTCOME_CHECKS = ("exit-asked", CONNECT_NAME_CHECK, DIRECT_UDP_CHECK)
+#: The time check of the same cell: the page loaded as soon as the proxy answered, and did not wait for the idle timeout of HTTP/3 (``check_connect_start``). Its threshold is a pref of the BUILD under test (``H3_IDLE_TIMEOUT_PREF``, read
+#: from the browser, never a number written here); retail through the same proxy, in the same job, is the meter of the load (``Cell.ref_outcome``).
+CONNECT_START_CHECK = "connect-start"
+H3_IDLE_TIMEOUT_PREF = "network.http.http3.idle_timeout"
+#: The unit of that pref: SECONDS. modules/libpref/init/StaticPrefList.yaml:17023-17026 (``value: 30``) and netwerk/protocol/http/Http3Session.cpp:162 hand it to ``NeqoHttp3Conn::Init``, which makes ``Duration::from_secs(idle_timeout.into())``
+#: (netwerk/socket/neqo_glue/src/lib.rs:517); Navigation Timing reads milliseconds.
+H3_IDLE_TIMEOUT_MS_PER_UNIT = 1000
+#: The checks a cell judged on the outcome alone (``Cell.ref_outcome``) may carry: each reads the records of ours only, never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the
+#: records of ours).
+OUTCOME_CHECKS = ("exit-asked", CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK)
 
 
 @dataclass(frozen=True)
@@ -265,6 +275,8 @@ class Cell:
             raise ValueError("the cell %s has a ref_outcome that does not go through the road of the cell (%s): it must be retail through the same proxy" % (self.id, self.road.name))
         if self.ref_outcome.prefs != ():
             raise ValueError("the cell %s has a ref_outcome with prefs of its own: retail runs with its defaults and the prefs of the road only" % self.id)
+        if CONNECT_START_CHECK in self.checks and H3_IDLE_TIMEOUT_PREF not in self.ref_outcome.reads:
+            raise ValueError("the cell %s has the check %s and its ref_outcome does not read %s: retail through the same proxy is the meter of the load, and its record must carry the pref of its build" % (self.id, CONNECT_START_CHECK, H3_IDLE_TIMEOUT_PREF))
         if self.ref_family is None:
             raise ValueError("the cell %s has a ref_outcome and no ref_family: its readings are compared with the home line of its road (road_references), as every cell behind a proxy" % self.id)
         through_proxy = [slot for slot in ("ref_family", "ref_udp") if getattr(self, slot) is not None and getattr(self, slot).road is not None]
@@ -609,7 +621,7 @@ def _names_only_h3_cells() -> List[Cell]:
     r = HOME_NAMES_ONLY_SOCKS5_ROAD
     family, udp = road_references(r)
     return [Cell(NAMES_ONLY_H3_CELL, NAMES_ONLY_H3_GROUP, "cli46", road=r, workload="hint", prefs=_ours_proxy_prefs(), ref_family=Reference(family.net, "hint"), ref_udp=Reference(udp.net, "hint") if udp is not None else None,
-                 expect_v6=road_expects_v6(r, family), ref_outcome=Reference("cli46", "hint", road=r), checks=("exit-asked", CONNECT_NAME_CHECK, DIRECT_UDP_CHECK),
+                 expect_v6=road_expects_v6(r, family), ref_outcome=Reference("cli46", "hint", road=r, reads=(H3_IDLE_TIMEOUT_PREF,)), checks=("exit-asked", CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK),
                  contexts=(Context(SECOND_CONTEXT, r, tuple(reads_of("hint"))),), windows_key="proxies with an exit of their own, reached from a home")]
 
 
@@ -1146,6 +1158,8 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     case.update({"ca_bundle": ca_bundle, "geoip_mmdb": geoip_mmdb, "seed": SEED})
     if MODEL_CHECK in cell.checks:
         case["model_reads"] = True
+    if CONNECT_START_CHECK in cell.checks:
+        case["read_prefs"] = [H3_IDLE_TIMEOUT_PREF]      # the threshold is the pref of the build under test, read from the browser (``read_ours_prefs``)
     if site_log is not None:
         case["site_log"] = site_log
     return case
@@ -1161,6 +1175,8 @@ def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log:
     if ref.first_startup:
         case["first_startup"] = True
         case["model_reads"] = True      # the run a cell with the check ``model`` is read against (``MODEL_CHECK``): the same reads, on the same visit
+    if ref.reads:
+        case["read_prefs"] = list(ref.reads)
     case["ca_bundle"] = ca_bundle
     if site_log is not None:
         case["site_log"] = site_log
@@ -1580,20 +1596,87 @@ def udp_sources(site_log: Sequence[Dict[str, Any]], home: str) -> List[Dict[str,
     return [r for r in site_log if r.get("service") in ("site", "hint") and r.get("event") == "datagram" and r.get("client") == home]
 
 
-def check_direct_udp(site_log: Sequence[Dict[str, Any]], home: str) -> List[Difference]:
+def blocked_probe_reading(seconds: float) -> str:
+    """What ``direct.udp.listener`` reads when the guard of the wait for the listener to count the datagram of the test ended (``test_dualstack_matrix_e2e.PROBE_DEADLINE_S``): ``blocked: ...`` as ``cells.blocked_quic_reading`` says it of
+    the visits. Red and never green, and not the same as ``unmeasured``: the listener was not shown deaf, the wait was cut."""
+    return "%s the listener of the site counted no datagram of the test within the guard of %d s" % (cells.BLOCKED, seconds)
+
+
+def check_direct_udp(site_log: Sequence[Dict[str, Any]], home: str, probe: Optional[Dict[str, Any]] = None) -> List[Difference]:
     """No datagram reached the UDP port of the site from ``home`` during the run, which is the browser sending QUIC around the proxy, and the listener was shown to hear: the run began with one datagram of the test per
-    family (``UDP_PROBE``, from the home to the site), and the listener must have counted both. The probe not counted is ``direct.udp.listener`` unmeasured (red: a count of zero from a listener that heard nothing proves nothing);
-    a source whose first datagram is not the probe is ``direct.udp.site`` (the count, expected 0)."""
+    family (``UDP_PROBE``, from the home to the site), and the listener must have counted both. ``probe`` is what the record of the run says of that wait (``{"counted": bool, "guard_s": seconds}``): a wait the guard ended
+    is ``direct.udp.listener ours=blocked: ...`` (red, cannot be declared, ``blocked_probe_reading``); a probe not counted with the wait over is ``direct.udp.listener`` unmeasured (red: a count of zero from a listener that heard
+    nothing proves nothing); a source whose first datagram is not the probe is ``direct.udp.site`` (the count, expected 0)."""
     heard = udp_sources(site_log, home)
     probes = [r for r in heard if r.get("head") == UDP_PROBE.hex()]
     deaf = sorted({4, 6} - {r.get("family") for r in probes})
+    expected = "the datagram of the test counted, over IPv%s" % "+".join(map(str, deaf or (4, 6)))
     found: List[Difference] = []
-    if deaf:
-        found.append(_unmeasured(DIRECT_UDP_COLUMN + ".listener", "the datagram of the test counted, over IPv%s" % "+".join(map(str, deaf))))
+    if isinstance(probe, dict) and probe.get("counted") is False:
+        found.append(Difference(DIRECT_UDP_COLUMN + ".listener", "%s.listener ours=%s expected=%s" % (DIRECT_UDP_COLUMN, blocked_probe_reading(float(probe.get("guard_s") or 0)), expected), unmeasured=True))
+    elif deaf:
+        found.append(_unmeasured(DIRECT_UDP_COLUMN + ".listener", expected))
     leaked = [r for r in heard if r.get("head") != UDP_PROBE.hex()]
     if leaked:
         found.append(Difference(DIRECT_UDP_COLUMN + ".site", "%s.site ours=%d expected=0" % (DIRECT_UDP_COLUMN, len(leaked))))
     return found
+
+
+CONNECT_START_COLUMN = "connect."
+
+
+def build_pref_ms(record: Dict[str, Any], name: str) -> Optional[float]:
+    """The pref ``name`` of the build that made ``record``, as the browser itself reported it (``build_prefs``, ``cells.read_pref``), in MILLISECONDS (``H3_IDLE_TIMEOUT_MS_PER_UNIT``); None where the record has none, or not a positive number."""
+    entry = (record.get("build_prefs") or {}).get(name)
+    value = entry.get("value") if isinstance(entry, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    return float(value) * H3_IDLE_TIMEOUT_MS_PER_UNIT
+
+
+def navigation_connect_start(record: Dict[str, Any], context: str, dest: str) -> Optional[float]:
+    """``connectStart`` (ms, Navigation Timing of the document) of the FIRST visit of ``dest`` in ``context``, as the page read it; None where that visit is not in the record, did not load, or the page gave no number."""
+    rows = [r for r in record.get("visits") or [] if r.get("context") == context and r.get("dest") == dest and r.get("n") == 1 and r.get("outcome") == cells.OUTCOME_OK]
+    navigation = (rows[0].get("timing") or {}).get("navigation") if rows and isinstance(rows[0].get("timing"), dict) else None
+    value = navigation.get("connectStart") if isinstance(navigation, dict) else None
+    return None if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 else float(value)
+
+
+def check_connect_start(ours: Dict[str, Any], retail: Dict[str, Any], context: str, dest: str, prefix: str = "") -> Tuple[Optional[Difference], List[str]]:
+    """``(the difference or None, what is wrong with the reference)`` for the page ``dest`` in ``context`` of ours: how long after the start of the navigation the browser began to connect (``connectStart``), against the idle
+    timeout of HTTP/3 of ITS OWN BUILD (``H3_IDLE_TIMEOUT_PREF``, read from the browser: ours from ours, retail from retail). A browser that is told there is no UDP road, and takes HTTP/3 first, waits for that timeout before it falls
+    back to TCP: the page loads, late, and the time is the only thing a page reads of it. With T the timeout and the page of ours reading ``c``:
+      * ``c`` < T/2 and retail through the same proxy in the same job read less than T/2 (``retail``, its own build's T: the meter of the load): green, ``None``;
+      * ``c`` >= T: red, ``<column> ours=<c> ms expected=below <T> ms``, the page waited for the HTTP/3 timeout (cannot be undone by a declaration of known differences: it is a defect, not a difference);
+      * ``c`` from T/2 to T, or retail itself at T/2 or more: ``blocked: ...``, red and never green (the load of the machine is not shown to be small, or the time is neither a wait nor a quick connect), ``cells.BLOCKED`` as the visits
+        that a guard ended say it;
+      * T or ``c`` not in the record of ours: unmeasured, red (``_unmeasured``); T or the reading of retail not in the record of retail: a problem of the reference (the meter is broken).
+    The visit of ours that did not load has no ``c``, and says so by its own column (``load.<dest>``): nothing is said here. The same reading of retail (its first context) is the meter of every context of ours."""
+    column = "%s%s%s" % (CONNECT_START_COLUMN, prefix, dest)
+    own = build_pref_ms(ours, H3_IDLE_TIMEOUT_PREF)
+    if not any(r.get("context") == context and r.get("dest") == dest and r.get("n") == 1 and r.get("outcome") == cells.OUTCOME_OK for r in ours.get("visits") or []):
+        return None, []
+    mine = navigation_connect_start(ours, context, dest)
+    if own is None:
+        return _unmeasured(column, "the pref %s of the build, read from the browser" % H3_IDLE_TIMEOUT_PREF), []
+    if mine is None:
+        return _unmeasured(column, "the connectStart of the navigation of the page"), []
+    seconds = own / H3_IDLE_TIMEOUT_MS_PER_UNIT
+    if mine >= own:
+        return Difference(column, "%s ours=%.0f ms expected=below %.0f ms: the page waited for the HTTP/3 idle timeout of the build (%s = %g s)" % (column, mine, own, H3_IDLE_TIMEOUT_PREF, seconds)), []
+    meter, meter_limit = navigation_connect_start(retail, cells.DEFAULT_CONTEXT, dest), build_pref_ms(retail, H3_IDLE_TIMEOUT_PREF)
+    problems: List[str] = []
+    retail_loaded = any(r.get("context") == cells.DEFAULT_CONTEXT and r.get("dest") == dest and r.get("n") == 1 and r.get("outcome") == cells.OUTCOME_OK for r in retail.get("visits") or [])
+    if retail_loaded and (meter is None or meter_limit is None):      # a retail run that did not load the page is already a problem of the reference (``judge_outcome``)
+        problems.append("the retail run through the same proxy did not measure the load of %s (its connectStart is %s, the pref %s of its build is %s): the meter of the load is broken, so the cell proves nothing"
+                        % (dest, "missing" if meter is None else "%.0f ms" % meter, H3_IDLE_TIMEOUT_PREF, "missing" if meter_limit is None else "%g s" % (meter_limit / H3_IDLE_TIMEOUT_MS_PER_UNIT)))
+    if mine >= own / 2:
+        return Difference(column, "%s ours=%s expected=below %.0f ms (half of the HTTP/3 idle timeout, %s = %g s)" % (
+            column, "%s connectStart %.0f ms is between half of the idle timeout and the whole of it: neither a quick connect nor a wait for the timeout" % (cells.BLOCKED, mine), own / 2, H3_IDLE_TIMEOUT_PREF, seconds), unmeasured=True), problems
+    if meter is not None and meter_limit is not None and meter >= meter_limit / 2:
+        return Difference(column, "%s ours=%s expected=below %.0f ms (half of the HTTP/3 idle timeout, %s = %g s)" % (
+            column, "%s retail through the same proxy read %.0f ms, which is half of its idle timeout or more: the load of the machine is not small, so %.0f ms of ours is not shown to be quick" % (cells.BLOCKED, meter, mine), own / 2, H3_IDLE_TIMEOUT_PREF, seconds), unmeasured=True), []
+    return None, problems
 
 
 #: The names of the pages of the lab: what the browser looks up to load a destination. Any other name a session asks the DoH for (the STUN server of an ICE lookup) is not a name of the page.
@@ -2418,6 +2501,8 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     result.reference_problems += ["the retail reading %s was not measured" % column for column in broken]
     result.readings_ours = dict(mine)
     result.readings_retail = {**{k: v for k, v in udp_ref.items() if slot_of(k.split("/")[-1]) == UDP}, **{k: v for k, v in family_ref.items() if slot_of(k.split("/")[-1]) in (FAMILY, RESOLVER)}}
+    for side, shown in (("ours", result.readings_ours), ("retail", result.readings_retail)):      # the time of the page, shown with the readings (``check_connect_start`` judged it)
+        shown.update({column: value for column, value in outcome[side].items() if column.startswith(CONNECT_START_COLUMN)})
     problems, he_ours, he_retail = he_control(cell, ours, family_run)      # the network each browser was given (the control of ``tcp.<dest>``), shown and never compared
     result.reference_problems += problems
     result.readings_ours.update(he_ours)
@@ -2520,7 +2605,18 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
             named = check_connect_name(ours.proxy_log, ports.hint)
             result.differences += [named] if named is not None else []
         elif check == DIRECT_UDP_CHECK:
-            result.differences += check_direct_udp(ours.site_log, cell.net)
+            result.differences += check_direct_udp(ours.site_log, cell.net, ours.record.get("udp_probe"))
+        elif check == CONNECT_START_CHECK:
+            for context, prefix, destinations in [(cells.DEFAULT_CONTEXT, "", dests)] + [(c.name, "ctx:%s/" % c.name, c.destinations) for c in cell.contexts]:
+                for dest in (d for d in destinations if d not in cell.unreachable):
+                    late, broken = check_connect_start(ours.record, outcome_run.record, context, dest, prefix)
+                    result.differences += [late] if late is not None else []
+                    result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
+                    reading = navigation_connect_start(ours.record, context, dest)
+                    result.readings_ours["%s%s%s" % (CONNECT_START_COLUMN, prefix, dest)] = cells.UNMEASURED if reading is None else "%.0f ms" % reading
+                    if not prefix:
+                        meter = navigation_connect_start(outcome_run.record, context, dest)
+                        result.readings_retail["%s%s" % (CONNECT_START_COLUMN, dest)] = cells.UNMEASURED if meter is None else "%.0f ms" % meter
     return result
 
 

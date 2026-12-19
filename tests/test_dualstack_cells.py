@@ -19,7 +19,7 @@ import os
 import re
 import shutil
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -2003,3 +2003,59 @@ def test_a_navigation_that_left_no_page_of_the_error_is_not_a_blocked_error():
     errors: List[str] = []
     row = cells.read_visit(UrlTab("Page.goto: NS_ERROR_CONNECTION_REFUSED", "about:blank"), "default", "dual", 1, "https://dual.test/family?v=1", errors)
     assert row["outcome"] == "error:NS_ERROR_CONNECTION_REFUSED" and errors == []
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the prefs of the build
+
+IDLE_PREF = "network.http.http3.idle_timeout"
+
+
+def test_a_case_may_ask_for_the_prefs_of_the_build_and_has_none_by_default():
+    assert parsed().get("read_prefs") == [] and parsed(read_prefs=[IDLE_PREF, "a.b"]).get("read_prefs") == [IDLE_PREF, "a.b"]
+
+
+@pytest.mark.parametrize("names", [[], IDLE_PREF, [1], [""], [IDLE_PREF, IDLE_PREF]])
+def test_a_list_of_prefs_that_is_not_a_list_of_distinct_names_is_refused(names):
+    with pytest.raises(cells.CaseError, match="read_prefs"):
+        parsed(read_prefs=names)
+
+
+class ChromeSession:
+    """A retail session that answers the chrome script that reads a pref: ``answers`` is ``{name: what the browser holds (None: no such pref)}``, and a name that is an exception fails the read."""
+
+    def __init__(self, answers: Dict[str, Any]) -> None:
+        self.answers = answers
+        self.calls: List[Tuple[str, str, Any]] = []
+
+    def call(self, context: str, command: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        self.calls.append((context, command, params["args"]))
+        value = self.answers[params["args"][0]]
+        if isinstance(value, Exception):
+            raise value
+        return {"value": json.dumps({"value": value})}
+
+
+def test_the_prefs_of_a_retail_build_are_read_once_in_chrome_and_a_read_that_failed_is_unmeasured_with_its_reason():
+    session = ChromeSession({IDLE_PREF: 30, "no.such": None, "broken": RuntimeError("chrome is gone")})
+    errors: List[str] = []
+    found = cells.read_retail_prefs(session, [IDLE_PREF, "no.such", "broken"], errors)
+    assert found[IDLE_PREF] == {"branch": "effective", "value": 30}, "the value the browser holds is the record's, not a number of the test"
+    assert found["no.such"]["value"] == cells.UNMEASURED and found["broken"]["value"] == cells.UNMEASURED
+    assert len(errors) == 2 and "no pref named no.such" in errors[0] and "broken was not read" in errors[1] and "chrome is gone" in errors[1], errors
+    assert [call[:2] for call in session.calls] == [("chrome", "WebDriver:ExecuteScript")] * 3 and [call[2] for call in session.calls] == [[IDLE_PREF], ["no.such"], ["broken"]]
+
+
+def test_the_command_that_reads_the_prefs_of_ours_writes_its_answer_and_an_unreadable_one_is_unmeasured(monkeypatch, tmp_path):
+    case_file, out = tmp_path / "case.json", tmp_path / "out" / "prefs.json"
+    case_file.write_text(json.dumps(case_of(read_prefs=[IDLE_PREF])), encoding="utf-8")
+    monkeypatch.setattr(cells, "read_ours_prefs", lambda case: {"build_prefs": {name: cells.pref_reading(30) for name in case["read_prefs"]}, "errors": []})
+    assert cells.main(["prefs", "--side", "ours", "--case", str(case_file), "--out", str(out)]) == 0
+    assert json.loads(out.read_text(encoding="utf-8")) == {"build_prefs": {IDLE_PREF: {"branch": "effective", "value": 30}}, "errors": []}
+
+    def fails(case: Dict[str, Any]) -> Dict[str, Any]:
+        raise RuntimeError("the launch failed")
+
+    monkeypatch.setattr(cells, "read_ours_prefs", fails)
+    assert cells.main(["prefs", "--side", "ours", "--case", str(case_file), "--out", str(out)]) == 0
+    answer = json.loads(out.read_text(encoding="utf-8"))
+    assert answer["build_prefs"][IDLE_PREF]["value"] == cells.UNMEASURED and "the launch failed" in answer["errors"][0], answer
