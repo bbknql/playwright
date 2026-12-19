@@ -123,20 +123,59 @@ EVERY_CELLS = ("exit-rotates-http", "exit-rotates-https", "exit-rotates-socks5")
 INSIDE_CELLS = ("exit-changes-in-session-http", "exit-changes-in-session-socks5")
 
 
-def opened(c: px.ProxyConfig, target: Any, port: int = 443) -> Dict[str, Any]:
-    return written(c, "CONNECT", px.OK, kind=px.KIND_NAME if target else px.KIND_LIT4, target=target, port=port, family=4, seq=1)
+def opened(c: px.ProxyConfig, target: Any, port: int = 443, exit: Any = None) -> Dict[str, Any]:
+    """The record of a connection the proxy opened, with the exit it was assigned (``exit``, the field ``rotates.EXIT_FIELD``) when the case gives one."""
+    extra = {} if exit is None else {rotates.EXIT_FIELD: exit}
+    return written(c, "CONNECT", px.OK, kind=px.KIND_NAME if target else px.KIND_LIT4, target=target, port=port, family=4, seq=1, **extra)
+
+
+EXIT_A, EXIT_B = rotates.lab.PROXY_EXITS4[0], rotates.lab.PROXY_EXITS4[1]
 
 
 @pytest.mark.parametrize("leg", LEGS)
 @pytest.mark.parametrize("cell_id", EVERY_CELLS)
 def test_the_rotation_of_the_exit_is_read_from_the_second_connection_the_proxy_opened(cell_id, leg):
     c = config(px.HTTP, rotates.EVERY_CONNECTION)
-    failed = written(c, "CONNECT", px.CONNECT_FAILED, kind=px.KIND_NAME, target="dual.test", port=443, family=None, seq=3)
+    failed = written(c, "CONNECT", px.CONNECT_FAILED, kind=px.KIND_NAME, target="dual.test", port=443, family=None, seq=3, **{rotates.EXIT_FIELD: EXIT_B})
     udp_associate = written(c, "UDP_ASSOCIATE", px.OK, kind=px.KIND_LIT4, atyp=px.ATYP_V4, port=0, seq=4)
-    assert missing(rotates, cell_id, leg, [opened(c, "a.test"), opened(c, "b.test")]) is None
+    assert missing(rotates, cell_id, leg, [opened(c, "a.test", exit=EXIT_A), opened(c, "b.test", exit=EXIT_B)]) is None
     # one connection opened, a connection that failed and a UDP association are no second connection
-    assert "two" in missing(rotates, cell_id, leg, [opened(c, "a.test"), failed, udp_associate])
+    assert "two" in missing(rotates, cell_id, leg, [opened(c, "a.test", exit=EXIT_A), failed, udp_associate])
     assert "0 connections" in missing(rotates, cell_id, leg, [])
+
+
+@pytest.mark.parametrize("leg", LEGS)
+@pytest.mark.parametrize("cell_id", EVERY_CELLS)
+def test_two_connections_from_the_same_exit_are_no_rotation_of_the_exit(cell_id, leg):
+    c = config(px.HTTP, rotates.EVERY_CONNECTION)
+    # two connections opened, both from the first exit; two that name no exit; one that names one and one that names none
+    for records in ([opened(c, "a.test", exit=EXIT_A), opened(c, "b.test", exit=EXIT_A)], [opened(c, "a.test"), opened(c, "b.test")], [opened(c, "a.test", exit=EXIT_A), opened(c, "b.test")]):
+        assert "two different exits" in missing(rotates, cell_id, leg, records)
+    assert "1 distinct exit(s)" in missing(rotates, cell_id, leg, [opened(c, "a.test", exit=EXIT_A), opened(c, "b.test", exit=EXIT_A)])
+
+
+@pytest.mark.parametrize("leg", LEGS)
+@pytest.mark.parametrize("cell_id", EVERY_CELLS)
+def test_connections_from_two_different_exits_are_a_rotation_of_the_exit(cell_id, leg):
+    c = config(px.HTTP, rotates.EVERY_CONNECTION)
+    # the two exits need not be the first two, nor follow one another
+    assert missing(rotates, cell_id, leg, [opened(c, "a.test", exit=EXIT_B), opened(c, "b.test", exit=EXIT_B), opened(c, "c.test", exit=EXIT_A)]) is None
+
+
+def test_the_record_of_a_connection_the_proxy_opened_carries_the_exit_it_was_assigned():
+    """The proxy itself (not started: no socket opens), through the log it was given: the exit ``exit_source`` assigned is written in the record of the connection, once, and only in the record of a dial."""
+    out: List[Dict[str, Any]] = []
+    proxy = rotates.PROXY(config(px.HTTP, rotates.EVERY_CONNECTION), lambda name: [(4, "127.0.0.1")], out.append)
+    try:
+        first = proxy.exit_source(4, "198.51.100.9", 443)
+        proxy._record_dial("CONNECT", px.Dial(px.KIND_NAME, "a.test", px.OK), 443)
+        second = proxy.exit_source(4, "198.51.100.9", 443)
+        proxy._record_dial("CONNECT", px.Dial(px.KIND_NAME, "b.test", px.OK), 443)
+        proxy._record_dial("CONNECT", px.Dial(px.KIND_NAME, "c.test", px.OK), 443)      # no exit_source before this record: it carries none
+    finally:
+        proxy.stop()
+    assert first != second
+    assert [r.get(rotates.EXIT_FIELD) for r in out] == [first, second, None]
 
 
 @pytest.mark.parametrize("leg", LEGS)

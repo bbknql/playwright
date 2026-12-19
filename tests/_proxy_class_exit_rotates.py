@@ -25,6 +25,7 @@ whatever it binds to, so there is no second exit to change to (``lab.WINDOWS_WHY
 from __future__ import annotations
 
 import dataclasses
+import threading
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import _dualstack_lab as lab
@@ -45,6 +46,9 @@ SESSION_CHANGES_AFTER = 1
 INGRESS_EVERY = (("http", proxies.HTTP), ("https", proxies.HTTPS), ("socks5", proxies.SOCKS5))
 INGRESS_INSIDE = (("http", proxies.HTTP), ("socks5", proxies.SOCKS5))
 
+#: The field of the record of a connection the proxy opened that says the exit it was assigned (the local address ``exit_source`` gave it), written by ``ExitRotatesProxy._with_exit``.
+EXIT_FIELD = "exit"
+
 #: The configuration of the lab that keeps these cells off Windows (``lab.WINDOWS_WHY_OS``).
 WHY_NOT_WINDOWS = "proxies with an exit of their own, reached from a home"
 
@@ -62,6 +66,21 @@ class ExitRotatesProxy(proxies.Proxy):
         #: which the plain proxy does not hold while it calls ``exit_source``.
         self._opened = 0
         self._opened_to: Dict[Tuple[str, int], int] = {}
+        #: The exit ``exit_source`` gave the connection that this thread is serving, until the record of that connection is written (``_with_exit`` takes it). The proxy serves each connection in one thread, from the dial to
+        #: its record, so the record of a connection carries the exit of that connection and no other. A thread of the pool serves many connections: the value is taken (and cleared) by the first record written after it was set.
+        self._assigned = threading.local()
+        if self.log is not None:
+            written_to = self.log
+            self.log = lambda record: written_to(self._with_exit(record))
+
+    def _with_exit(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        """The record of a connection the proxy opened (a dial: its outcome ``ok`` or ``connect_failed``) with ``EXIT_FIELD``, the exit ``exit_source`` assigned to it; any other record as it is. The value of the thread is cleared by
+        whatever record comes first, so a connection that does not dial never carries the exit of an earlier one."""
+        assigned = getattr(self._assigned, "exit", None)
+        self._assigned.exit = None
+        if assigned is not None and record.get("command") not in _NOT_A_CONNECTION and record.get("outcome") in (proxies.OK, proxies.CONNECT_FAILED):
+            record[EXIT_FIELD] = assigned
+        return record
 
     def exit_source(self, family: int, address: str, port: int) -> Optional[str]:
         if family != 4:
@@ -73,8 +92,11 @@ class ExitRotatesProxy(proxies.Proxy):
             self._opened_to[(address, port)] = self._opened_to.get((address, port), 0) + 1
             opened_to = self._opened_to[(address, port)]
         if self.config.klass == EVERY_CONNECTION:
-            return exits[(opened - 1) % EXITS_IN_ROTATION]
-        return exits[0] if opened_to <= SESSION_CHANGES_AFTER else exits[1]
+            chosen = exits[(opened - 1) % EXITS_IN_ROTATION]
+        else:
+            chosen = exits[0] if opened_to <= SESSION_CHANGES_AFTER else exits[1]
+        self._assigned.exit = chosen
+        return chosen
 
     def reset_state(self) -> None:
         """The count of the connections opened and the count by destination go back to what a new instance has: the rotation starts again at the first exit, and the first connection to a destination leaves from the first
@@ -95,18 +117,20 @@ _NOT_A_CONNECTION = ("UDP_ASSOCIATE", "UDP", "AUTH", "MARK")
 
 def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
     """None when the rule of the class of ``cell`` fired in the leg ``leg`` (``ours`` or ``retail``) of the proxy of its road, else the text of what is missing. ``records`` are the records of that proxy for the road of the cell
-    (``_dualstack_proxies.Proxy._record``). The record of the proxy does not say which exit a connection left from (the exit is read from the echo of the site), so the rule is read from what it counts: the connections the proxy
-    opened, a record with the outcome ``ok`` that is not a UDP one (written by ``Proxy._record_dial`` after ``open_upstream`` called ``exit_source``). ``exit-changes-every-connection-without-session``: at least two, so that the
-    exit rotated from the first to the second. ``exit-changes-inside-session``: more than ``SESSION_CHANGES_AFTER`` to the same destination, the same ``target`` at the same ``port`` (a target the record hides, an address outside
+    (``_dualstack_proxies.Proxy._record``). The rule is read from the connections the proxy opened: a record with the outcome ``ok`` that is not a UDP one (written by ``Proxy._record_dial`` after ``open_upstream`` called
+    ``exit_source``), and each of them says the exit it was assigned (``EXIT_FIELD``, written by ``ExitRotatesProxy._with_exit``). ``exit-changes-every-connection-without-session``: at least two such connections that
+    name at least TWO DIFFERENT exits (two connections from one exit are not a rotation), so that the exit rotated from the first to the second. ``exit-changes-inside-session``: more than ``SESSION_CHANGES_AFTER`` to the same destination, the same ``target`` at the same ``port`` (a target the record hides, an address outside
     the lab, is no destination here), so that the exit changed after the first one."""
     if leg not in ("ours", "retail"):
         raise ValueError("a leg is ours or retail, got %r" % (leg,))
     opened = [r for r in records if r.get("outcome") == proxies.OK and r.get("command") not in _NOT_A_CONNECTION]
     klass = cell.road.klass
     if klass == EVERY_CONNECTION:
-        if len(opened) >= 2:
+        exits = {r.get(EXIT_FIELD) for r in opened if r.get(EXIT_FIELD) is not None}
+        if len(opened) >= 2 and len(exits) >= 2:
             return None
-        return "the %s leg has %d connections opened by the proxy, and the rotation of the exit needs two" % (leg, len(opened))
+        return "the %s leg has %d connections opened by the proxy, from %d distinct exit(s) named in the field %r of their records, and the rotation of the exit needs two connections from two different exits" % (
+            leg, len(opened), len(exits), EXIT_FIELD)
     if klass == INSIDE_SESSION:
         to_destination: Dict[Tuple[Any, Any], int] = {}
         for r in opened:
