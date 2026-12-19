@@ -1,11 +1,11 @@
 """The maximized window of the engine reads as retail Windows Firefox 159.0: the window, its frames (also transformed) and its popups.
 
 What it checks, per display scale, against retail Firefox 159.0 on Windows 11 measured live (GitHub runs oss-invisible/core 45657528859, 45672953042,
-45679625406 and 45695770162 for the window; 45952171443 for frames and popups; 46052782097 for transformed frames; RetailCaptures ``notes/window-geometry.md``):
+45679625406 and 45695770162 for the window; 45952171443 for frames and popups; 46052782097 for transformed frames):
 
   1. the window as it opens, maximized: the numbers a page reads (``outerWidth``, ``outerHeight``, ``innerWidth``, ``innerHeight``, ``screenX``, ``screenY``,
      ``mozInnerScreenX/Y``) and the offset the mouse events carry (``screenX - clientX``, ``screenY - clientY``), and the page's probe (a copy of the one of
-     RetailCaptures' ``window_geometry/page.html``): ``matchMedia`` width, height, aspect-ratio and resolution (found exactly by binary search over ``min-``
+     the retail captures' ``window_geometry/page.html``): ``matchMedia`` width, height, aspect-ratio and resolution (found exactly by binary search over ``min-``
      queries), ``documentElement.clientWidth`` and ``clientHeight``, and ``visualViewport`` width, height, scale, offsetLeft, offsetTop, pageLeft and pageTop
      (``RETAIL_PROBE``, printed from the raw files of capture round 4);
   2. fullscreen in and out FROM the maximized window: the page enters fullscreen with a real click on a button whose handler calls
@@ -37,7 +37,7 @@ assertions: the declaration, not the host, is what is read.
 
 The page is a local one (``Sites``); the mouse is the client's own (``page.mouse.move``), so the events are trusted ones.
 
-Frames and popups, against retail round 5 (GitHub run oss-invisible/core 45952171443; RetailCaptures ``captures/WINDOW_GEOMETRY_POPUP_FRAME.csv``, whose values are
+Frames and popups, against retail round 5 (GitHub run oss-invisible/core 45952171443; the retail captures, ``captures/WINDOW_GEOMETRY_POPUP_FRAME.csv``, whose values are
 copied by a script into ``RETAIL_FRAMES`` and ``RETAIL_POPUPS`` below, with the file's sha256). This is the comparison with RETAIL; the popup test of the repo
 (``test_popup_geometry_is_the_declared_frame_e2e.py``) compares with the core's declaration.
 
@@ -54,7 +54,7 @@ copied by a script into ``RETAIL_FRAMES`` and ``RETAIL_POPUPS`` below, with the 
     rounds by the point, so away from scale 1.0 the offset may differ from retail's by one; at scale 1.0 it is equal. In every case it is within one pixel of
     ``mozInnerScreen`` (the invariant above).
 
-Transformed cross-site frames, against retail round 6 (GitHub run oss-invisible/core 46052782097; RetailCaptures commit 4a37f5f,
+Transformed cross-site frames, against retail round 6 (GitHub run oss-invisible/core 46052782097; the retail captures, commit 4a37f5f,
 ``captures/WINDOW_GEOMETRY_TRANSFORMED_FRAME.csv``, sha256 38aef449e69f8204a57ef308b6dc55437245a66512a28ae3e2d800b6dab98180; launch "b" equals launch "a" in every
 value used): in the maximized state, a container ``div`` fixed at CSS (10, 200), 300x120, with ``transform: scale(1.5)`` or ``rotate(10deg)`` and
 ``transform-origin: 0 0``, holding a 300x120 cross-site frame; one at a time. The real mouse moves to the three top-page CSS points retail used; the frame
@@ -219,31 +219,31 @@ CASES: Dict[str, Dict[str, Any]] = {
 }
 
 
-# What retail answers to the page's probe (``window.__probe`` above, the very function of RetailCaptures' page.html), per case: the media queries found
+# What retail answers to the page's probe (``window.__probe`` above, the very function of the page.html of the retail captures), per case: the media queries found
 # by binary search (width, height, aspect-ratio times 10000 rounded down, resolution in dppx times 100), the root's client size and the visual viewport.
 # Each value below is the one printed by a script from the raw.json named in the comment above its case (round 4 of the window-geometry capture, Firefox 159.0
 # retail on GitHub's Windows runners, display launch "a"); none is retyped. The key of a case is the capture's step name ("maximized"). Round 3 (window-geometry-r3)
 # holds the same values for the step it has.
 RETAIL_PROBE: Dict[str, Dict[str, Dict[str, Any]]] = {
-    # source: RetailCaptures/captures/firefox-159.0/github-runner/2026-11-25-window-geometry-r4/dpr1/1920x1080/a/raw.json, steps[...].content.probe
+    # source: captures/firefox-159.0/github-runner/2026-11-25-window-geometry-r4/dpr1/1920x1080/a/raw.json, steps[...].content.probe
     # sha256 5b6eea2939717aacafb539af3f67611a151a4ae0cfabb7b60dcf5a71c8c575be
     "1920x1080-dpr1.0": {
         # maximized
         "maximized": {"mq_width": 1920, "mq_height": 947, "mq_aspect_x10000": 20274, "mq_resolution_x100": 100, "client_w": 1920, "client_h": 947, "vv_w": 1920, "vv_h": 947, "vv_scale": 1, "vv_left": 0, "vv_top": 0, "vv_page_left": 0, "vv_page_top": 0},
     },
-    # source: RetailCaptures/captures/firefox-159.0/github-runner/2026-11-25-window-geometry-r4/dpr1.25/1920x1080/a/raw.json, steps[...].content.probe
+    # source: captures/firefox-159.0/github-runner/2026-11-25-window-geometry-r4/dpr1.25/1920x1080/a/raw.json, steps[...].content.probe
     # sha256 17ba49d7573e3aa61ff439e89392c9d3ea6dc83051f97b6dbd2a4fb7a8fb9887
     "1920x1080-dpr1.25": {
         # maximized
         "maximized": {"mq_width": 1536, "mq_height": 731, "mq_aspect_x10000": 21006, "mq_resolution_x100": 125, "client_w": 1536, "client_h": 731, "vv_w": 1536, "vv_h": 731.2000122070312, "vv_scale": 1, "vv_left": 0, "vv_top": 0, "vv_page_left": 0, "vv_page_top": 0},
     },
-    # source: RetailCaptures/captures/firefox-159.0/github-runner/2026-11-25-window-geometry-r4/dpr1.5/1920x1080/a/raw.json, steps[...].content.probe
+    # source: captures/firefox-159.0/github-runner/2026-11-25-window-geometry-r4/dpr1.5/1920x1080/a/raw.json, steps[...].content.probe
     # sha256 6422295bf112ab74b1c4cf691fd1c0382655093037c39aa6cae96d91fca5785f
     "1920x1080-dpr1.5": {
         # maximized
         "maximized": {"mq_width": 1280, "mq_height": 599, "mq_aspect_x10000": 21357, "mq_resolution_x100": 150, "client_w": 1280, "client_h": 599, "vv_w": 1280, "vv_h": 599.3333129882812, "vv_scale": 1, "vv_left": 0, "vv_top": 0, "vv_page_left": 0, "vv_page_top": 0},
     },
-    # source: RetailCaptures/captures/firefox-159.0/github-runner/2026-11-25-window-geometry-r4/dpr2/1600x1200/a/raw.json, steps[...].content.probe
+    # source: captures/firefox-159.0/github-runner/2026-11-25-window-geometry-r4/dpr2/1600x1200/a/raw.json, steps[...].content.probe
     # sha256 be0c1610951900a32095d4965a7c9a9eae2fbf3e14791b2a55fdc8d25c75e360
     "1600x1200-dpr2.0": {
         # maximized
@@ -254,7 +254,7 @@ RETAIL_PROBE: Dict[str, Dict[str, Dict[str, Any]]] = {
 
 # What retail answers to a frame and to a popup (round 5 of the window-geometry capture: Firefox 159.0 retail on GitHub's Windows runners, GitHub run
 # oss-invisible/core 45952171443, display launch "a"; launch "b" equals it in every value below). Every value is printed by a script from
-# RetailCaptures/captures/WINDOW_GEOMETRY_POPUP_FRAME.csv (sha256 64f1d437a261e0305604f16ac9a6b60c62546101ac994712fbdec251e8a9c2af); none is retyped.
+# captures/WINDOW_GEOMETRY_POPUP_FRAME.csv (sha256 64f1d437a261e0305604f16ac9a6b60c62546101ac994712fbdec251e8a9c2af); none is retyped.
 # RETAIL_FRAMES[case][state][kind]: a 300x120 frame at ``rect`` (CSS pixels of the page) in a same-origin or a cross-site page, read from inside the frame:
 # the parent's mozInnerScreen (parent_mx, parent_my), the frame's (mx, my), what it reads beyond parent + rect (``extra``: 0.4 CSS pixel in x for the cross-site
 # frame at scale 1.25, nothing anywhere else), outer, screenX/Y, devicePixelRatio and the events' offset (dx, dy), in the capture's state "maximized".
@@ -506,7 +506,7 @@ TRANSFORMED_OFF = "() => { document.querySelectorAll('#transformed').forEach(b =
 
 # What retail answers to a cross-site frame under a transform (round 6 of the window-geometry capture: Firefox 159.0 retail on GitHub's Windows runners, GitHub run
 # oss-invisible/core 46052782097, display launch "a"; launch "b" equals it in every value below). Every value is printed by a script from
-# RetailCaptures (commit 4a37f5f) captures/WINDOW_GEOMETRY_TRANSFORMED_FRAME.csv (sha256 38aef449e69f8204a57ef308b6dc55437245a66512a28ae3e2d800b6dab98180); none is retyped.
+# The retail captures (commit 4a37f5f) captures/WINDOW_GEOMETRY_TRANSFORMED_FRAME.csv (sha256 38aef449e69f8204a57ef308b6dc55437245a66512a28ae3e2d800b6dab98180); none is retyped.
 # RETAIL_TRANSFORMED[case][frame]: the frame's own mozInnerScreen (mx, my; the capture's columns mozInnerScreenX/Y) and, for each of the three real mouse moves, the
 # CSS point of the top page it was asked to (the capture's asked_css_x, asked_css_y) and what the frame's trusted mousemove carried there: clientX, clientY, screenX,
 # screenY (cx, cy, sx, sy). A comment on a move says what retail's same-origin frame (frame same_scale, same_rotate) reads when it differs by one pixel.

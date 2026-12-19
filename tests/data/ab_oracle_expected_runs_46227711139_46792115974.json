@@ -145,7 +145,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a click event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a click event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "linux-seed63-state.after_fullscreen.events.mousedown",
@@ -165,7 +165,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousedown event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousedown event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "linux-seed63-state.after_fullscreen.events.mousemove",
@@ -193,7 +193,7 @@
           72
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousemove event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousemove event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "linux-seed63-state.after_fullscreen.events.mouseup",
@@ -213,7 +213,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mouseup event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mouseup event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "linux-seed63-state.after_fullscreen.innerHeight",
@@ -223,7 +223,7 @@
       "leaf": "state.after_fullscreen.innerHeight",
       "published": 587,
       "candidate": 599,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.innerHeight, the viewport height in CSS px."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.innerHeight, the viewport height in CSS px."
     },
     {
       "id": "linux-seed63-state.after_fullscreen.mozInnerScreenY",
@@ -233,7 +233,7 @@
       "leaf": "state.after_fullscreen.mozInnerScreenY",
       "published": 84.66666412353516,
       "candidate": 72.66666412353516,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.mozInnerScreenY, the screen Y of the content's top in CSS px (the bar above the content)."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.mozInnerScreenY, the screen Y of the content's top in CSS px (the bar above the content)."
     },
     {
       "id": "linux-seed63-state.normal.events.click",
@@ -253,7 +253,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a click event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a click event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "linux-seed63-state.normal.events.mousedown",
@@ -273,7 +273,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousedown event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousedown event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "linux-seed63-state.normal.events.mousemove",
@@ -301,7 +301,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousemove event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousemove event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "linux-seed63-state.normal.events.mouseup",
@@ -321,7 +321,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mouseup event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mouseup event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "linux-seed63-state.normal.innerHeight",
@@ -331,7 +331,7 @@
       "leaf": "state.normal.innerHeight",
       "published": 587,
       "candidate": 599,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.innerHeight, the viewport height in CSS px."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.innerHeight, the viewport height in CSS px."
     },
     {
       "id": "linux-seed63-state.normal.mozInnerScreenY",
@@ -341,7 +341,7 @@
       "leaf": "state.normal.mozInnerScreenY",
       "published": 84.66666412353516,
       "candidate": 72.66666412353516,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.mozInnerScreenY, the screen Y of the content's top in CSS px (the bar above the content)."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.mozInnerScreenY, the screen Y of the content's top in CSS px (the bar above the content)."
     },
     {
       "id": "linux-seed63-surface.visualViewport.height",
@@ -351,7 +351,7 @@
       "leaf": "surface.visualViewport.height",
       "published": 587.3333129882812,
       "candidate": 599.3333129882812,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: visualViewport.height, the viewport height in CSS px."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: visualViewport.height, the viewport height in CSS px."
     },
     {
       "id": "linux-seed63-surface.window.innerHeight",
@@ -361,7 +361,7 @@
       "leaf": "surface.window.innerHeight",
       "published": 587,
       "candidate": 599,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.innerHeight, the viewport height in CSS px."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.innerHeight, the viewport height in CSS px."
     },
     {
       "id": "linux-seed63-surface.window.mozInnerScreenY",
@@ -371,7 +371,7 @@
       "leaf": "surface.window.mozInnerScreenY",
       "published": 84.66666412353516,
       "candidate": 72.66666412353516,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.mozInnerScreenY, the screen Y of the content's top in CSS px (the bar above the content)."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.mozInnerScreenY, the screen Y of the content's top in CSS px (the bar above the content)."
     },
     {
       "id": "windows-seed6-state.after_fullscreen.events.mousemove",
@@ -517,7 +517,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a click event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a click event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "windows-seed63-state.after_fullscreen.events.mousedown",
@@ -537,7 +537,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousedown event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousedown event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "windows-seed63-state.after_fullscreen.events.mousemove",
@@ -565,7 +565,7 @@
           72
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousemove event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousemove event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "windows-seed63-state.after_fullscreen.events.mouseup",
@@ -585,7 +585,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mouseup event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mouseup event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "windows-seed63-state.after_fullscreen.innerHeight",
@@ -595,7 +595,7 @@
       "leaf": "state.after_fullscreen.innerHeight",
       "published": 587,
       "candidate": 599,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.innerHeight, the viewport height in CSS px."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.innerHeight, the viewport height in CSS px."
     },
     {
       "id": "windows-seed63-state.after_fullscreen.mozInnerScreenY",
@@ -605,7 +605,7 @@
       "leaf": "state.after_fullscreen.mozInnerScreenY",
       "published": 84.66666412353516,
       "candidate": 72.66666412353516,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.mozInnerScreenY, the screen Y of the content's top in CSS px (the bar above the content)."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.mozInnerScreenY, the screen Y of the content's top in CSS px (the bar above the content)."
     },
     {
       "id": "windows-seed63-state.normal.events.click",
@@ -625,7 +625,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a click event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a click event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "windows-seed63-state.normal.events.mousedown",
@@ -645,7 +645,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousedown event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousedown event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "windows-seed63-state.normal.events.mousemove",
@@ -673,7 +673,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousemove event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mousemove event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "windows-seed63-state.normal.events.mouseup",
@@ -693,7 +693,7 @@
           73
         ]
       ],
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mouseup event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: the distinct (screenY - clientY) that a mouseup event of the page was seen with, in CSS px: the bar above the content as the page reads it from a pointer event."
     },
     {
       "id": "windows-seed63-state.normal.innerHeight",
@@ -703,7 +703,7 @@
       "leaf": "state.normal.innerHeight",
       "published": 587,
       "candidate": 599,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.innerHeight, the viewport height in CSS px."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.innerHeight, the viewport height in CSS px."
     },
     {
       "id": "windows-seed63-state.normal.mozInnerScreenY",
@@ -713,7 +713,7 @@
       "leaf": "state.normal.mozInnerScreenY",
       "published": 84.66666412353516,
       "candidate": 72.66666412353516,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.mozInnerScreenY, the screen Y of the content's top in CSS px (the bar above the content)."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.mozInnerScreenY, the screen Y of the content's top in CSS px (the bar above the content)."
     },
     {
       "id": "windows-seed63-surface.visualViewport.height",
@@ -723,7 +723,7 @@
       "leaf": "surface.visualViewport.height",
       "published": 587.3333129882812,
       "candidate": 599.3333129882812,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: visualViewport.height, the viewport height in CSS px."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: visualViewport.height, the viewport height in CSS px."
     },
     {
       "id": "windows-seed63-surface.window.innerHeight",
@@ -733,7 +733,7 @@
       "leaf": "surface.window.innerHeight",
       "published": 587,
       "candidate": 599,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.innerHeight, the viewport height in CSS px."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.innerHeight, the viewport height in CSS px."
     },
     {
       "id": "windows-seed63-surface.window.mozInnerScreenY",
@@ -743,7 +743,7 @@
       "leaf": "surface.window.mozInnerScreenY",
       "published": 84.66666412353516,
       "candidate": 72.66666412353516,
-      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; RetailCaptures analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.mozInnerScreenY, the screen Y of the content's top in CSS px (the bar above the content)."
+      "reason": "Seed 63 is at 1.5, and the work area of its screen is under 720 CSS px high (about 693 on a 1920x1080 panel), so retail Firefox 159 chooses the compact density by itself (browser.js gUIDensity: compact while 36 CSS px over the reference height is more than browser.compactmode.auto.threshold 0.05, that is below 720 CSS px; the retail captures, analysis/window-geometry/chrome-density; retail Firefox 159 on Windows, measured by the core's retail window-geometry capture workflow (rounds 2 and 3, runs 45672953042 and 45679625406)). The bar is the compact 109 device px = 73 CSS px, not the normal 127 device px = 85 CSS px that the published engine's core declares: the core's constants.ui_density and declared_maximized_ui pick the density, window_frame.chrome_height_device(1.5, 'compact') gives the bar. This leaf: window.mozInnerScreenY, the screen Y of the content's top in CSS px (the bar above the content)."
     },
     {
       "id": "linux-seed0-relaunch.surface.systemColors.Highlight",
@@ -753,7 +753,7 @@
       "leaf": "relaunch.surface.systemColors.Highlight",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "linux-seed0-relaunch.surface.systemColors.SelectedItem",
@@ -763,7 +763,7 @@
       "leaf": "relaunch.surface.systemColors.SelectedItem",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "linux-seed0-surface.systemColors.Highlight",
@@ -773,7 +773,7 @@
       "leaf": "surface.systemColors.Highlight",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "linux-seed0-surface.systemColors.SelectedItem",
@@ -783,7 +783,7 @@
       "leaf": "surface.systemColors.SelectedItem",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "linux-seed2-surface.systemColors.Highlight",
@@ -793,7 +793,7 @@
       "leaf": "surface.systemColors.Highlight",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "linux-seed2-surface.systemColors.SelectedItem",
@@ -803,7 +803,7 @@
       "leaf": "surface.systemColors.SelectedItem",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "linux-seed4-surface.systemColors.Highlight",
@@ -813,7 +813,7 @@
       "leaf": "surface.systemColors.Highlight",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "linux-seed4-surface.systemColors.SelectedItem",
@@ -823,7 +823,7 @@
       "leaf": "surface.systemColors.SelectedItem",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "linux-seed6-surface.systemColors.Highlight",
@@ -833,7 +833,7 @@
       "leaf": "surface.systemColors.Highlight",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "linux-seed6-surface.systemColors.SelectedItem",
@@ -843,7 +843,7 @@
       "leaf": "surface.systemColors.SelectedItem",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "linux-seed63-surface.systemColors.Highlight",
@@ -853,7 +853,7 @@
       "leaf": "surface.systemColors.Highlight",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "linux-seed63-surface.systemColors.SelectedItem",
@@ -863,7 +863,7 @@
       "leaf": "surface.systemColors.SelectedItem",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "windows-seed0-relaunch.surface.systemColors.Highlight",
@@ -873,7 +873,7 @@
       "leaf": "relaunch.surface.systemColors.Highlight",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "windows-seed0-relaunch.surface.systemColors.SelectedItem",
@@ -883,7 +883,7 @@
       "leaf": "relaunch.surface.systemColors.SelectedItem",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "windows-seed0-surface.systemColors.Highlight",
@@ -893,7 +893,7 @@
       "leaf": "surface.systemColors.Highlight",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "windows-seed0-surface.systemColors.SelectedItem",
@@ -903,7 +903,7 @@
       "leaf": "surface.systemColors.SelectedItem",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "windows-seed2-surface.systemColors.Highlight",
@@ -913,7 +913,7 @@
       "leaf": "surface.systemColors.Highlight",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "windows-seed2-surface.systemColors.SelectedItem",
@@ -923,7 +923,7 @@
       "leaf": "surface.systemColors.SelectedItem",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "windows-seed4-surface.systemColors.Highlight",
@@ -933,7 +933,7 @@
       "leaf": "surface.systemColors.Highlight",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "windows-seed4-surface.systemColors.SelectedItem",
@@ -943,7 +943,7 @@
       "leaf": "surface.systemColors.SelectedItem",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "windows-seed6-surface.systemColors.Highlight",
@@ -953,7 +953,7 @@
       "leaf": "surface.systemColors.Highlight",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "windows-seed6-surface.systemColors.SelectedItem",
@@ -963,7 +963,7 @@
       "leaf": "surface.systemColors.SelectedItem",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "windows-seed63-surface.systemColors.Highlight",
@@ -973,7 +973,7 @@
       "leaf": "surface.systemColors.Highlight",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     },
     {
       "id": "windows-seed63-surface.systemColors.SelectedItem",
@@ -983,7 +983,7 @@
       "leaf": "surface.systemColors.SelectedItem",
       "published": "rgb(0, 120, 215)",
       "candidate": "rgb(0, 120, 212)",
-      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (RetailCaptures captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
+      "reason": "Windows 11 24H2/25H2 GetSysColor(COLOR_HIGHLIGHT) is #0078D4 (nsLookAndFeel.cpp:188); retail Firefox 159 reads rgb(0, 120, 212) on build 26100 (the retail captures, captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01, xul.dll fec21f3e…) and on client build 26200 (captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02, run 46828919060, xul.dll 204f37aa…); core #376 declared it; only build 20348 reads 215"
     }
   ]
 }

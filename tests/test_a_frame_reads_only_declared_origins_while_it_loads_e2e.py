@@ -1,6 +1,6 @@
 """A frame reads its ``mozInnerScreen`` only as (0, 0), as the client origin of the window, or as its settled value, from the first line of its script to ``load``.
 
-Retail Firefox 159.0 on Windows, round 7 of the window-geometry capture (RetailCaptures ``captures/WINDOW_GEOMETRY_FRAME_EARLY.csv``, steps ``iframes_max``
+Retail Firefox 159.0 on Windows, round 7 of the window-geometry capture (the retail captures, ``captures/WINDOW_GEOMETRY_FRAME_EARLY.csv``, steps ``iframes_max``
 and ``iframes_transformed``, columns ``moment``, ``mozInnerScreenX/Y``, ``settled_mozInnerScreenX/Y``, ``client_origin_css_x/y``): in a maximized window every
 reading of a frame, at parse, ``DOMContentLoaded``, the first two animation frames and ``load``, is one of
 three values and no other:
