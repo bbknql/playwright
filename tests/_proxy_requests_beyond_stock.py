@@ -424,12 +424,19 @@ def birth_problem(records: Iterable[Mapping[str, Any]], entries: Sequence[Mappin
             "arrival of every request and the 'MARK' record that the cell of ours sends as 'MARK birth' between the return of the launch and its first page (rule: at_most_at_birth of that file)%s" % (run, DECLARED_RELATIVE, " and ".join(missing), where))
 
 
-def at_birth(records: Iterable[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
-    """The records of ``records`` that came before the earliest ``MARK birth`` record (its smallest ``seq``), by ``seq``. Raises ``ValueError`` when the birth is not marked (``birth_problem`` says how)."""
+def birth_seq(records: Iterable[Mapping[str, Any]]) -> int:
+    """The ``seq`` that ends the birth: the smallest ``seq`` of a ``MARK birth`` record. Raises ``ValueError`` when the birth is not marked (``birth_problem`` says how)."""
     records = list(records)
     boundary = birth_boundary(records)
     if boundary is None or any(request_of(r) is not None and not _whole(r.get("seq")) for r in records):
         raise ValueError("the birth is not marked: the records of the proxy have no 'MARK birth' record with a whole 'seq', or a request record has none")
+    return boundary
+
+
+def at_birth(records: Iterable[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
+    """The records of ``records`` that came before the earliest ``MARK birth`` record (its smallest ``seq``), by ``seq``. Raises ``ValueError`` when the birth is not marked (``birth_problem`` says how)."""
+    records = list(records)
+    boundary = birth_seq(records)
     return [r for r in records if _whole(r.get("seq")) and r["seq"] < boundary]
 
 
@@ -445,9 +452,9 @@ def repeated(records: Iterable[Mapping[str, Any]], entries: Sequence[Mapping[str
     counts: Dict[Tuple[Any, ...], int] = {}
     first: Dict[Tuple[Any, ...], Request] = {}
     records = list(records)
-    born = {id(record) for record in at_birth(records)}
+    boundary = birth_seq(records)
     for record, request in annotated(records):
-        if request is not None and id(record) in born and not _failed(record):
+        if request is not None and _whole(record.get("seq")) and record["seq"] < boundary and not _failed(record):
             key = key_of(request)
             counts[key] = counts.get(key, 0) + 1
             first.setdefault(key, request)
