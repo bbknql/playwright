@@ -18,6 +18,7 @@ What is held:
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 import os
 import re
@@ -3778,6 +3779,9 @@ def test_the_cell_of_the_https_record_is_a_home_that_reaches_the_site_behind_a_p
     assert parsed["road"]["kind"] == proxies.SOCKS5 and parsed["destinations"] == [cells.HINT_DESTINATION]
     assert [c["name"] for c in m.proxy_configs(m.WHERE_CTX, FAKE_HOST, ("c", "k"), SITE_PORT) if c.get("names_only")] == [road.name]
     assert len(m.UDP_PROBE) == services.UDP_HEAD_BYTES and not m.UDP_PROBE[0] & 0x80, "the probe is not a QUIC packet (the high bit of the first byte)"
+    assert cell.contexts == (m.Context(m.SECOND_CONTEXT, road, (cells.HINT_DESTINATION,)),), "a second context of the same browser, on the same road, loads the same page"
+    assert parsed["contexts"] == [{"name": m.SECOND_CONTEXT, "road": parsed["road"], "destinations": [cells.HINT_DESTINATION]}], "the case file makes the executor open it and visit the page after the default context"
+    assert m.exit_families(cell) == (4,) and m.all_roads().count(road) == 1, "the second context adds no road and no family"
 
 
 def test_no_datagram_from_the_home_counts_as_zero_only_when_the_listener_heard_the_probe_over_both_families():
@@ -3822,9 +3826,11 @@ def h3_connect(target: str, kind: str, outcome: str = "ok") -> Dict[str, Any]:
     return {"proxy": "x", "type": "socks5", "command": "CONNECT", "target_kind": kind, "target": target, "port": HINT_PORT, "outcome": outcome}
 
 
-def names_only_h3_ours(connects: Sequence[Dict[str, Any]], site_log: Sequence[Dict[str, Any]]) -> m.RunData:
-    """Ours in the cell of the HTTPS record: the page loaded over HTTP/2, the exit asked through the proxy, ``connects`` the CONNECTs of the page and ``site_log`` what the listener of the site counted."""
-    return run(record([visit(cells.HINT_DESTINATION, 4, "h2")]), proxy_log=[names_only_proxy_rows()[0]] + list(connects), echo_log=[{"service": "echo", "family": 4}], site_log=list(site_log))
+def names_only_h3_ours(connects: Sequence[Dict[str, Any]], site_log: Sequence[Dict[str, Any]], first: Optional[Dict[str, Any]] = None, second: Optional[Dict[str, Any]] = None) -> m.RunData:
+    """Ours in the cell of the HTTPS record: the page loaded over HTTP/2 in the default context and again in the second context of the same browser (``first`` and ``second`` are the visits when a test gives them), the exit asked
+    through the proxy, ``connects`` the CONNECTs of the page and ``site_log`` what the listener of the site counted."""
+    visits = [first or visit(cells.HINT_DESTINATION, 4, "h2"), second or visit(cells.HINT_DESTINATION, 4, "h2", context=m.SECOND_CONTEXT)]
+    return run(record(visits), proxy_log=[names_only_proxy_rows()[0]] + list(connects), echo_log=[{"service": "echo", "family": 4}], site_log=list(site_log))
 
 
 @pytest.mark.parametrize("connects, site_log, signatures", [
@@ -3840,3 +3846,35 @@ def test_a_page_that_loaded_is_red_when_a_datagram_reached_the_site_direct_or_th
     assert green.differences == [] and green.reference_problems == []
     red = judge_names_only(cell, names_only_h3_ours(connects, site_log), through)
     assert [d.signature for d in red.differences] == signatures and red.reference_problems == []
+
+
+def timed_out(context: str) -> Dict[str, Any]:
+    return visit(cells.HINT_DESTINATION, outcome="error:timeout", context=context)
+
+
+@pytest.mark.parametrize("first, second, signatures", [
+    pytest.param(None, timed_out(m.SECOND_CONTEXT), ["load.ctx:second-context/h3hint ours=error retail=ok"], id="the-second-context-does-not-load"),
+    pytest.param(None, {**visit(cells.HINT_DESTINATION, 4, "h2", context="elsewhere")}, ["load.ctx:second-context/h3hint ours=unmeasured retail=ok"], id="the-second-context-never-loaded-the-page"),
+    pytest.param(timed_out(cells.DEFAULT_CONTEXT), None, ["load.h3hint ours=error retail=ok"], id="the-first-context-does-not-load-and-the-second-does"),
+])
+def test_the_page_of_the_second_context_of_the_same_browser_is_judged_as_the_first_and_a_red_says_which_context_did_not_load(first, second, signatures):
+    """What the first answers of the DoH set in the browser is in force for the second context and not for the first: the page loads in the first and its lookups never answer in the second. The load of each context is a column
+    of its own, so a red says which one failed: ``load.h3hint`` is the default context, ``load.ctx:second-context/h3hint`` the second."""
+    cell = m.cell_by_id(m.NAMES_ONLY_H3_CELL)
+    through = run(record([visit(cells.HINT_DESTINATION, 4, "h2")]))
+    green = m.judge_outcome(cell, names_only_h3_ours([h3_connect(services.HINT_HOST, "name")], PROBES), through, fake_ports(), m.CellResult(cell.id, []))
+    assert green.differences == [] and green.reference_problems == [] and green.readings_ours["ctx:second-context/tcp.h3hint"].startswith("ok/4"), "both contexts loaded: nothing is red, and the second one is shown"
+    red = judge_names_only(cell, names_only_h3_ours([h3_connect(services.HINT_HOST, "name")], PROBES, first=first, second=second), through)
+    assert [d.signature for d in red.differences] == signatures and red.reference_problems == []
+
+
+def test_a_cell_judged_on_the_outcome_takes_no_context_but_a_second_one_of_its_own_browser_on_its_road_and_workload():
+    cell = m.cell_by_id(m.NAMES_ONLY_H3_CELL)
+    other = m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_NONE, where=m.WHERE_CTX)
+    assert other != cell.road
+    for text, context in (("another road", m.Context(m.SECOND_CONTEXT, other, (cells.HINT_DESTINATION,))), ("another name", m.Context("c", cell.road, (cells.HINT_DESTINATION,))),
+                          ("another destination", m.Context(m.SECOND_CONTEXT, cell.road, ("dual",)))):
+        with pytest.raises(ValueError, match="has a ref_outcome and contexts") as caught:
+            dataclasses.replace(cell, contexts=(context,))
+        assert "the cell %s" % cell.id in str(caught.value), text
+    assert dataclasses.replace(cell, contexts=()).contexts == () and dataclasses.replace(cell).contexts == cell.contexts
