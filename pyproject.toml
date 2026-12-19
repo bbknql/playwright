@@ -23,11 +23,6 @@ requires-python = ">=3.11"
 # have been the wrong deduction, and `tests/test_fork.py` asserts the surviving
 # obligation by name so that nobody makes it later.
 #
-# This is not a theoretical precaution: this same file, a few lines below,
-# already excludes tests/playwright-upstream from the sdist for the identical
-# reason. That time the choice was not to ship; here the choice is to ship, so
-# it must be declared.
-#
 # The file that makes the redistribution lawful is `_pw/LICENSE`, untouched.
 license = "LicenseRef-PolyForm-Noncommercial-1.0.0 AND Apache-2.0"
 authors = [{ name = "feder-cr", email = "85809106+feder-cr@users.noreply.github.com" }]
@@ -176,14 +171,6 @@ addopts = "-m 'not slow and not e2e' --strict-markers"
 # working copies of this repo stop fighting over one interpreter.
 pythonpath = ["src"]
 
-# tests/playwright-upstream/ is a vendored Microsoft Playwright test suite
-# used for compatibility verification on demand. It has its own deps
-# (pixelmatch with API not matching our version) and a conftest that fails
-# collection in our env. Run it explicitly with --override-ini for compat
-# audits, not on every push. Also why --strict-markers above is safe: its
-# only_browser / skip_browser / only_platform markers are never collected.
-norecursedirs = ["playwright-upstream"]
-
 [project.scripts]
 invisible-playwright = "invisible_playwright.cli:main"
 
@@ -205,16 +192,6 @@ exclude = ["*.bak", "*-bak"]
 
 [tool.hatch.build.targets.sdist]
 include = ["src/invisible_playwright", "tests", "README.md", "LICENSE", "pyproject.toml"]
-# tests/playwright-upstream/ is a vendored copy of microsoft/playwright-python,
-# Apache-2.0, ~322 files. Redistributing it inside an sdist that does not declare
-# Apache-2.0 for it misstates the licence of what is being distributed, and a PyPI
-# filename can never be re-uploaded once published.
-#
-# The forbidden-name guard used to be excluded here too. It is no longer in this
-# repository at all: it needs a word list that deliberately lives outside every
-# public repo, so as a shipped test it handed every user three red tests they
-# could not make green. It is a workbench gate now, run by the pre-push hook.
-exclude = ["tests/playwright-upstream"]
 
 # Which pre-push gates this repository wants. `.githooks/pre-push` is a stub;
 # the policy is invisible_core.hooks, and this block is the only per-repo part

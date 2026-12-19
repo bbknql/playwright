@@ -19,9 +19,8 @@ SRC = pathlib.Path(__file__).resolve().parents[1] / "src" / "invisible_playwrigh
 TESTS = pathlib.Path(__file__).resolve().parent
 
 #: The vendored client's own files import themselves under their full name,
-#: so they are not violations. Same for Microsoft's upstream suite, which is a
-#: reference copy and should be read as-is.
-ESCLUSI = ("_pw", "_driver", "playwright-upstream", "vendor")
+#: so they are not violations.
+ESCLUSI = ("_pw", "_driver", "vendor")
 
 RIGA_VIETATA = re.compile(r"^\s*(from playwright[\s.]|import playwright[\s.])")
 

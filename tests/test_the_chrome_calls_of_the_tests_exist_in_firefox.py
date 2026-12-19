@@ -179,7 +179,7 @@ def files() -> Dict[Path, ast.AST]:
     out = {}
     for folder in ("tests", "scripts"):
         for path in sorted((ROOT / folder).rglob("*.py")):
-            if "vendor" in path.parts or "playwright-upstream" in path.parts or path == Path(__file__).resolve():
+            if "vendor" in path.parts or path == Path(__file__).resolve():
                 continue
             try:
                 out[path] = ast.parse(path.read_text(encoding="utf-8"))
