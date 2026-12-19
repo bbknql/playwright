@@ -19,7 +19,7 @@ retail through THE SAME double (``_proxy_classes.class_cell``). The launch of ou
 
 THE VARIANT ON A ROAD THAT TAKES NAMES ONLY (``NAMES_ONLY_CELL_ID``, ``udp-every-port-socks5-names-only``). PREDICTED, NOT MEASURED: no entry of the catalogue is both. ``classes/udp-carries-every-port.json`` has one entry, ``p2-socks5-a``, that takes addresses; the entries that refuse every CONNECT to an address and
 accept the name (``classes/refuses-connect-to-address-accepts-name.json``, ``seen[]``: "CONNECT to an address refused, same hosts by name accepted", 8 of 8) are of provider P5, whose entries answered the ASSOCIATE by refusing it or by accepting it and returning nothing. A third branch is
-predicted from the public documentation of a provider, never seen on a real proxy, with low confidence (the sources disagree): UDP carried on a road whose TCP side takes names only, so HTTP/3 and WebRTC go through the relay on that
+a prediction from the public documentation of a provider, never seen on a real proxy, not a measurement, with low confidence (the sources disagree): UDP carried on a road whose TCP side takes names only, so HTTP/3 and WebRTC go through the relay on that
 road. The cell is that branch, built from the two doubles that exist: the TCP side of ``Proxy`` with ``names_only`` (the double of ``refuses-connect-to-address-accepts-name``, the cells ``socks5-names-only`` of ``_dualstack_matrix._names_only_cells``) and the relay of this module (``UdpEveryPortProxy``). No
 code is new in ``PROXY``. The road is SOCKS5, the exit policy ``v4`` (as the cell above: the exit of the class has no IPv6, ``ingress.by_entry.p2-socks5-a.ipv6_by_name`` "0 of 6"), ``udp`` ``both``, ``names_only`` true, ``klass`` ``udp-carries-every-port``, so its name is ``socks5-both-v4-names-only-udp-carries-every-port``; the workload is ``standard``
 (the visits of HTTP/3 and the WebRTC STUN through the relay are what the cell reads), ``Cell.exit_stun_ports`` is ``PORTS``. What the code says, read before the cell was written:
@@ -57,7 +57,7 @@ import _dualstack_proxies as proxies  # noqa: E402
 
 KLASS = "udp-carries-every-port"
 CELL_ID = "udp-every-port-socks5"
-#: The cell of the variant on a road that takes names only: predicted from the public documentation of a provider, never seen on a real proxy, not measured (see THE VARIANT in the docstring of the module).
+#: The cell of the variant on a road that takes names only: a prediction from the public documentation of a provider, never seen on a real proxy, not a measurement (see THE VARIANT in the docstring of the module).
 NAMES_ONLY_CELL_ID = "udp-every-port-socks5-names-only"
 #: The destinations of the lab written as an address (``_dualstack_lab.destination_host``): the browser sends them to a proxy as an address, so a road that takes names only does not carry them (``_dualstack_proxies.py:917-919``).
 LITERAL_DESTINATIONS = ("lit6", "lit4")

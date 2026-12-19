@@ -1,6 +1,6 @@
 """The double of the class ``udp-only-to-port-443``: a SOCKS5 gateway that accepts the UDP ASSOCIATE and relays datagrams only to destination port 443, and drops every other port.
 
-The class (``classes/udp-only-to-port-443.json`` of the catalogue, commit f293b9f): two entries (``p1-socks5-b`` of P1 and ``p3-socks5-a`` of P3, residential, ``seen[].ingress`` socks5) accepted the ASSOCIATE with ``REP=0 succeeded``
+The class (``classes/udp-only-to-port-443.json``): two entries (``p1-socks5-b`` of P1 and ``p3-socks5-a`` of P3, residential, ``seen[].ingress`` socks5) accepted the ASSOCIATE with ``REP=0 succeeded``
 (``double.parameters.udp_associate_reply``) and answered the datagrams sent to port 443 (30 of 36, ``response.answered_by_port``: 12 of 18 probes on one entry and 18 of 18 on the other, ``seen[0].what`` and ``seen[1].what``) and none
 sent to port 3478 or 19302 (0 of 36 on the census, ``seen[].non_443``; 0 of 72 in ``response.answered_by_port``), whatever the STUN operator (``description``). The catalogue says the relay carries ``datagrams_relayed_to_ports``
 [443] and drops ``datagrams_dropped_to_ports`` "every other port" (``double.parameters``).
