@@ -30,10 +30,31 @@ Two tests, one launch each, on Linux and on Windows:
 * the first input in full: on the served page, the move is the first event, and every event of it is trusted, at (x, y) in
   client coordinates, and of a kind a move alone makes.
 
+The coordinates the page is expected to hear are those of the physical pixel nearest to the point, at the scale of the seed (`window.devicePixelRatio`,
+1.25 on some seeds): the test's CSS point goes to whole physical pixels and comes back to CSS. A pointer event carries that point as it is (211 * 1.25 = 263.75
+-> 264 -> 211.2), a mouse event carries it rounded (211). The three rules are in the code of Firefox 159 (engine source, paths from its root):
+
+* the point goes to a whole physical pixel, rounded half up: `nsContentUtils::ToWidgetPoint` (dom/base/nsContentUtils.cpp:10368-10372) takes the CSS point to
+  app units (`CSSPoint::ToAppUnits`, 60 per CSS px, layout/base/Units.h:365-367) and `LayoutDeviceIntPoint::FromAppUnitsRounded` divides by the app units per
+  device pixel (48 at 1.25) and rounds (`NSAppUnitsToIntPixels` -> `NSToIntRound`, gfx/src/nsCoord.h:334-336); a real mouse hands the widget the
+  physical pixel directly and from there on the path is the same;
+* a pointer event keeps the fraction, as a 32-bit float: the pref `dom.event.pointer.fractional_coordinates.enabled` is `true`
+  (modules/libpref/init/StaticPrefList.yaml:3097-3101) and `WidgetMouseEventBase::DOMEventShouldUseFractionalCoords` (widget/WidgetEventImpl.cpp:1079-1090) answers
+  true for a pointer event that is not click, auxclick or contextmenu; `Event::GetClientCoords` computes the point as a `CSSPoint`, which is float
+  (`const CSSPoint pt = CSSPixel::FromAppUnits(...)`, dom/events/Event.cpp:730-734; `FromAppUnits` is `float(app units) / 60`, layout/base/Units.h:304-305),
+  and only then widens it to `CSSDoublePoint` (double);
+* a mouse event is rounded: `dom.event.mouse.fractional_coordinates.trusted.enabled` is `false` (StaticPrefList.yaml:3070-3074), so `MouseEvent::ClientPoint`
+  returns `mUseFractionalCoords ? clientPoint : RoundedToInt(clientPoint)` (dom/events/MouseEvent.cpp:404), and `RoundedToInt` is `floor(x + 0.5)`
+  (gfx/2d/Point.h:86-88, 181-183). The test asked for a move at scale 1 only
+while every seed was scale 1.
+
 The listeners are on `window` in the capture phase (a `mouseenter` does not bubble) and on `document`. The humaniser is off:
 the move is one move, not a stroke from somewhere else.
 """
 from __future__ import annotations
+
+import math
+import struct
 
 import pytest
 from _fission_frames import Sites
@@ -86,6 +107,25 @@ def _heard(page):
     return page.evaluate("() => window.__ev")
 
 
+def _dpr(page):
+    return page.evaluate("() => window.devicePixelRatio")
+
+
+def _expected(point, dpr):
+    """What the page hears of a move to `point` (CSS px) at scale `dpr`: {"pointer": (x, y), "mouse": (x, y)}. The point goes to the nearest whole
+    physical pixel, and comes back to CSS: a pointer event keeps the fraction (the engine holds the point of a pointer event as a
+    32-bit float, so the expected value is the float32 of phys / dpr), a mouse event is rounded to a whole CSS pixel."""
+    phys = [math.floor(c * dpr + 0.5) for c in point]
+    return {"pointer": tuple(struct.unpack("f", struct.pack("f", c / dpr))[0] for c in phys), "mouse": tuple(math.floor(c / dpr + 0.5) for c in phys)}
+
+
+def _is_at(event, expected):
+    """The event is where the move put it: exact for a mouse event, and exact for a pointer event against its float32 value (the engine holds that point in 32 bits)."""
+    if event["t"].startswith("pointer"):
+        return (event["x"], event["y"]) == expected["pointer"]
+    return (event["x"], event["y"]) == expected["mouse"]
+
+
 def _launch(binary, seed):
     from invisible_playwright import InvisiblePlaywright
 
@@ -95,12 +135,13 @@ def _launch(binary, seed):
 def _the_move_is_the_first_event(page, point, where):
     """One move after the frames; it must be recorded, and be the first event the page recorded."""
     _frames(page)
+    expected = _expected(point, _dpr(page))
     page.mouse.move(*point)
     page.wait_for_function("([x, y]) => window.__ev.some(e => e.t === 'mousemove' && e.x === x && e.y === y)",
-                           arg=list(point), timeout=30_000)
+                           arg=list(expected["mouse"]), timeout=30_000)
     events = _heard(page)
     first = events[0]
-    assert first["t"] in FIRST_KINDS and (first["x"], first["y"]) == point and first["trusted"], (
+    assert first["t"] in FIRST_KINDS and _is_at(first, expected) and first["trusted"], (
         "%s: the first event the page recorded is %r, not an over, an enter or a move of the move at %r; all: %r" % (where, first, point, events))
 
 
@@ -134,17 +175,18 @@ def test_the_first_event_a_page_sees_is_the_one_the_first_mouse_move_makes(firef
             page = browser.new_page()
             page.goto(sites.url("A", "/listening"), wait_until="load", timeout=30_000)
             _frames(page)
+            expected = _expected((X, Y), _dpr(page))
 
             page.mouse.move(X, Y)
             page.wait_for_function("([x, y]) => window.__ev.some(e => e.t === 'mousemove' && e.x === x && e.y === y)",
-                                   arg=[X, Y], timeout=30_000)
+                                   arg=list(expected["mouse"]), timeout=30_000)
             events = _heard(page)
 
     assert events, "the page heard nothing of the move"
     first = events[0]
-    assert first["t"] in FIRST_KINDS and (first["x"], first["y"]) == (X, Y), (
-        "the first event of the page is %r, not an over, an enter or a move at the move's point %r; all: %r" % (first, (X, Y), events))
+    assert first["t"] in FIRST_KINDS and _is_at(first, expected), (
+        "the first event of the page is %r, not an over, an enter or a move at the move's point %r (as %r); all: %r" % (first, (X, Y), expected, events))
     assert all(e["trusted"] for e in events), "an event of the move is not trusted: %r" % [e for e in events if not e["trusted"]]
-    assert all((e["x"], e["y"]) == (X, Y) for e in events), "an event of the move is not at %r: %r" % ((X, Y), events)
+    assert all(_is_at(e, expected) for e in events), "an event of the move is not at %r (as %r): %r" % ((X, Y), expected, events)
     assert {e["t"] for e in events} <= set(FIRST_KINDS), (
         "a move made an event a move does not make: %r" % sorted({e["t"] for e in events} - set(FIRST_KINDS)))
