@@ -10,6 +10,9 @@ THE CASES (``cells_catalogue``). Each cell is run by OURS in a network of the la
   policies ``v4``, ``v6``, ``v6first``, ``v4first``. TCP and the families are read against the network that has the exit's families (``v4``: cli4, ``v6``: cli6, both: cli46); what travels over UDP (HTTP/3, the
   reflexive WebRTC candidates) against the network that has the road's UDP (a road that carries no UDP, or none over IPv6 where the exit has it: cli46u, whose router drops every datagram). SOCKS4 sends only IPv4
   literals: an exit with IPv4 reads as cli4; an exit with IPv6 only reads as the retail through the same SOCKS4 proxy (the protocol has no IPv6: both fail);
+  the cells of the exit policies ``v4first`` and ``v6first`` of every kind (the classes ``accepts-connect-by-address-and-name`` and ``dual-stack-name-resolves-to-ipv4`` and ``-ipv6``) and those of the SOCKS5 proxy with the exit ``v4`` (the class
+  ``fixed-exit-without-session-parameter``) are also judged on the OUTCOME against retail run through the SAME proxy (``Cell.ref_outcome``, ``judged_on_the_outcome``), as the cells of a proxy that takes names only are, and keep their readings
+  against the home line;
 * the cells of a proxy that takes names only (``socks5-names-only``, ``http-names-only``, ``names-only-literal``): the dual name loaded behind it (and an IPv4 literal, which such a proxy cannot reach). The OUTCOME is judged against retail run through the SAME proxy (``Cell.ref_outcome``, ``judge_outcome``; a proxy that refuses a CONNECT to an address and serves one to a name: ours must start, measure its exit and load the page where retail loads it, and a cell that is red there says nothing of its readings); the READINGS of a cell whose outcome is green are compared with the user at home on the road of the cell (``road_references``: ``ref_family``, ``ref_udp``), as every cell behind a proxy is, except the destinations a road that takes names only cannot reach (``Cell.unreachable``);
 * the extra cells: the contexts A, B and C, the remote client, E1 and E1-e (WebRTC with the permission), E2 (plain HTTP through an HTTP proxy), E4 (Happy Eyeballs with a forced declaration), the preconnect through each kind of proxy (``preconnect-<kind>-proxy`` towards ``https://pre.test``, ``preconnect-<kind>-proxy-plain`` towards ``http://pre.test``, each against retail run directly in the network that has the families of the exit; a cell towards ``https://pre.test`` reads ``preconnect.reuse`` and ``preconnect.openings`` against the plain one of that network where that retail run sent the real request over QUIC: ``Cell.ref_plain``), and one diagnosis
   (the ``:authority`` an HTTP/2 proxy is sent for an IPv6 literal): ours is judged against RFC 3986, retail's is only reported (``PROXY_DIAGNOSES``).
@@ -212,8 +215,12 @@ class Context:
     destinations: Tuple[str, ...]
 
 
-#: The checks a cell judged on the outcome alone (``Cell.ref_outcome``) may carry: each reads the records of ours only, never a reading of retail.
-OUTCOME_CHECKS = ("exit-asked",)
+#: The check of the name of the DoH of a session whose exit has no IPv4: the browser sends the NAME to the exit (the proxy resolves it with the DNS of the exit) and never asks the resolver of its own machine for it.
+DOH_HOME_CHECK = "doh-home"
+#: The checks a cell judged on the outcome (``Cell.ref_outcome``) may carry: each reads the records of ours only (its launch, the declaration, the log of the proxy, the echo, the DoH, the trap), never a reading of retail.
+#: ``exit-asked`` is read with the outcome (``verify_outcome_checks``); the others are read by ``judge_cell`` once the outcome is green, as in every other cell. ``doh`` is the one whose dispatcher also runs, on Windows, the control
+#: of the home line a cell keeps (``reference_resolution_problems``): that control reads ``ref_family``, which says only that the reference is broken and decides nothing about ours.
+OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK)
 
 
 @dataclass(frozen=True)
@@ -253,7 +260,8 @@ class Cell:
     #: the lab that refuses what retail sends proves nothing). When that is green the READINGS are compared with the home line of the road (``ref_family`` and ``ref_udp``, both retail run directly, which such a cell must have),
     #: as the cell of any proxy; when it is red the outcome is the verdict and no reading is compared. None in every other cell.
     ref_outcome: Optional[Reference] = None
-    #: The destinations of the workload that a road which takes names only cannot reach, a resource written as an IP address (the browser sends the address, the proxy takes names only; a home line reaches it). Only a cell
+    #: The destinations of the workload that the road cannot reach: for a road which takes names only a resource written as an IP address (the browser sends the address, the proxy takes names only; a home line reaches it), and for
+    #: the plain proxy what its exit has no family for (``unreachable_through``: an exit with IPv4 only has no route to the IPv6 literal or to the name that has only an AAAA, and SOCKS4 cannot name an IPv6 literal). Only a cell
     #: that has ``ref_outcome`` has them. It is the declared difference from the home line, measured by this cell against retail through the same proxy and against the home line: the retail run through the same proxy must not
     #: load them (one that does is a problem of the reference: the proxy of the lab tunnelled an address, so it does not take names only), ours loading one is a difference (``load.<dest> ours=ok expected=not loaded``, red),
     #: and the readings against the home line skip them. stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
@@ -522,6 +530,21 @@ def refusal_behind(r: Road) -> bool:
     return r.kind == proxies.SOCKS4 and r.policy == proxies.V6
 
 
+def judged_on_the_outcome(r: Road) -> bool:
+    """Whether the cell of the plain proxy ``r`` is judged on the outcome against retail through the same proxy (``Cell.ref_outcome``): the cells that stand for a class of real proxies in ``_proxy_classes.CLASSES`` (``covered_by``),
+    that is, the exit with both families (``v4first`` and ``v6first``, every kind: ``accepts-connect-by-address-and-name``) and the SOCKS5 proxy with the exit ``v4`` (``fixed-exit-without-session-parameter``)."""
+    return r.policy in (proxies.V4FIRST, proxies.V6FIRST) or (r.kind == proxies.SOCKS5 and r.policy == proxies.V4)
+
+
+def unreachable_through(r: Road) -> Tuple[str, ...]:
+    """The destinations of the lab that the plain proxy ``r`` cannot carry, so that retail through it does not load them and ours must not either (``Cell.unreachable``), in the order of ``lab.DESTINATIONS``: a destination of a
+    family the exit lacks (a name with no address of the exit's families fails, SOCKS5 reply 4 and HTTP 502; a literal of the other family fails, SOCKS5 reply 3, SOCKS4 0x5B and HTTP 502), and the IPv6 literal where the protocol
+    cannot name it (SOCKS4). A name that has only an AAAA is not one of them behind SOCKS4 with an exit that has IPv6: SOCKS4a sends the name and the exit resolves it."""
+    exit_families = set(proxies.preference(r.policy))
+    gone = [dest for dest, family, literal in (("v6only", 6, False), ("v4only", 4, False), ("lit6", 6, True), ("lit4", 4, True)) if family not in exit_families or (literal and family == 6 and not r.carries_v6)]
+    return tuple(dest for dest in lab.DESTINATIONS if dest in gone)
+
+
 def _proxy_cells() -> List[Cell]:
     out = []
     for kind, udp in ROAD_KINDS:
@@ -535,8 +558,9 @@ def _proxy_cells() -> List[Cell]:
             checks = ["declaration"] + (["atyp", "doh"] if kind == proxies.SOCKS5 else ["doh"] if kind == proxies.SOCKS4 else [])
             if policy == proxies.V6:      # an exit with no IPv4: the name of the DoH goes to the exit, never to the resolver of the machine of the browser
                 checks.append(DOH_HOME_CHECK)
+            outcome = dict(ref_outcome=Reference("clipx", "standard", road=r), unreachable=unreachable_through(r)) if judged_on_the_outcome(r) else {}
             out.append(Cell("proxy-" + r.name, "proxy", "clipx", road=r, ref_family=family, ref_udp=udp_ref, prefs=_ours_proxy_prefs(), expect_v6=road_expects_v6(r, family),
-                            checks=tuple(checks)))
+                            checks=tuple(checks), **outcome))
     return out
 
 
@@ -1714,10 +1738,6 @@ def check_doh(doh_log: Sequence[Dict[str, Any]]) -> Optional[Difference]:
     return Difference("doh.types", "doh.types ours=%s expected=%s" % ("|".join(wrong) or "none", RESOLVED_TYPES))
 
 
-#: The check of the name of the DoH of a session whose exit has no IPv4: the browser sends the NAME to the exit (the proxy resolves it with the DNS of the exit) and never asks the resolver of its own machine for it.
-DOH_HOME_CHECK = "doh-home"
-
-
 def check_doh_home(trap_log: Optional[Sequence[Dict[str, Any]]], name: str = DOH_HOST) -> Optional[Difference]:
     """The resolver of the machine of the browser (the trap of the lab, which records every question and refuses it) was never asked the name of the DoH of the session: where the exit has no IPv4 the literal of the
     bootstrap is out of reach, the name goes to the exit (SOCKS5 DOMAINNAME, SOCKS4a, the name of the CONNECT behind an HTTP or an HTTPS proxy) and the proxy resolves it with the DNS of the exit. ``ours`` is the number of
@@ -2487,7 +2507,7 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
     retail run through the same proxy must have loaded it (``tcp.<dest>`` is ``ok``: a proxy of the lab that refuses what retail sends proves nothing, a problem of the reference) and ours must have loaded it too (a
     difference ``load.<dest>`` when it did not, whatever the reason); a destination of ``Cell.unreachable`` is the other way: retail through the proxy must not have loaded it (one that did is a problem of the reference:
     the proxy of the lab tunnelled an address, so it does not take names only and the cell proves nothing), and ours loading it is the difference (``load.<dest> ours=ok expected=not loaded``)) and
-    ``verify_outcome_checks`` (the checks of the cell, ``OUTCOME_CHECKS``, on the records of ours). What the page was loaded over (family, protocol, HTTP/3, WebRTC) is not read here: ``tcp.<dest>`` of both runs is shown
+    ``verify_outcome_checks`` (the question of the exit, ``exit-asked``, on the records of ours; the other checks of the cell, all of ``OUTCOME_CHECKS``, are read by ``judge_cell`` once this is green). What the page was loaded over (family, protocol, HTTP/3, WebRTC) is not read here: ``tcp.<dest>`` of both runs is shown
     in the readings. A retail run that was not made is already a problem of the reference (``judge_cell``), and nothing more is said. ``judge_cell`` goes on to compare the readings with the home line (``ref_family``,
     ``ref_udp``) only when this found no difference and no problem of the reference: the outcome is the verdict, and the readings say nothing of a cell that is red here."""
     if outcome_run is None:
@@ -2519,7 +2539,8 @@ def verify_outcome_loads(cell: Cell, ours: RunData, outcome_run: RunData, ports:
 
 
 def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports: Ports, result: CellResult) -> None:
-    """The second row of ``OUTCOME_VERIFICATIONS``: the checks of the cell (``OUTCOME_CHECKS``) on the records of ours: ``exit-asked`` reads that the core asked its exit through the proxy."""
+    """The second row of ``OUTCOME_VERIFICATIONS``: the check of the cell that is part of the outcome, on the records of ours: ``exit-asked`` reads that the core asked its exit through the proxy. The other checks a cell judged on the
+    outcome may carry (``OUTCOME_CHECKS``: the declaration, the ATYP, the DoH) read the records of ours too and are read by ``judge_cell``, in its loop of the checks, once the outcome is green."""
     for check in cell.checks:
         if check == "exit-asked":
             found = check_exit_asked(ours.proxy_log, ours.echo_log)

@@ -470,7 +470,8 @@ def scenarios(rows: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Callable[[], T
             connect = [{"command": "CONNECT", "port": SITE, "atyp": 4, "outcome": "ok"}]
             doh = [{"service": "doh", "type": "A", "name": "dual.test"}, {"service": "doh", "type": "AAAA", "name": "dual.test"}] + verdict.lab_rows(rec, tuple(doh_types))
             ours = verdict.run(rec, verdict.declared(declared_v6), proxy_log=connect, echo_log=[{"service": "echo", "family": 6, "host": "icanhazip.com"}], doh_log=doh if "AAAA" in doh_types else doh[:1] + verdict.lab_rows(rec, ("A",)))
-            return "proxy-socks5-both-v6first", {"ours": ours, "cli46/standard": verdict.run(verdict.standard_record())}, signatures
+            cell = m.cell_by_id("proxy-socks5-both-v6first")
+            return cell.id, {"ours": ours, "cli46/standard": verdict.run(verdict.standard_record()), **verdict.outcome_ref(cell, verdict.standard_record())}, signatures
         return make
 
     def context_a(proxy_log: List[Dict[str, Any]], site_log: List[Dict[str, Any]], signatures: List[str]) -> Callable[[], Tuple[str, Dict[str, m.RunData], List[str]]]:
