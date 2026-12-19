@@ -238,12 +238,13 @@ def test_socks_still_goes_out_through_the_proxy_after_the_roads_were_merged(fire
     Since the DoH road (docs decision core-19) the browser behind a proxy asks the name to a DNS-over-HTTPS server THROUGH the
     proxy first. So this asserts that the DoH request and the page both travelled the gateway, the page in the form of the road
     of this launch proxy (not measured: the NAME, and only after the DoH answered it, as a retail Firefox names the origin).
+    The DoH server is reached in the form of that road too: by name here, as the road is not measured.
     The gateway is the suite's one SOCKS5 gateway that carries the DoH (the old fake of this file accepted every CONNECT and
     answered nothing to the DoH, so the name never resolved).
     """
     from invisible_playwright import InvisiblePlaywright
 
-    from _doh_servers import DOH_BOOTSTRAP, DOH_PORT, DOH_PROVIDER_PREFS, QTYPE_A, page_target, road_form_problems
+    from _doh_servers import DOH_PROVIDER_PREFS, QTYPE_A, doh_server_problems, page_target, road_form_problems
 
     gw = gateway("gw1")
     prefs = {"network.proxy.allow_hijacking_localhost": True, "network.proxy.no_proxies_on": "", **DOH_PROVIDER_PREFS}
@@ -258,6 +259,6 @@ def test_socks_still_goes_out_through_the_proxy_after_the_roads_were_merged(fire
     seen = "gateway CONNECTs: %s; DoH queries: %s" % (gw.connects, [tuple(q) for q in doh.queries])
     assert "HOST=page-a.test:%d" % pages.port in text, "the page did not load through the proxy: %r" % text + " " + seen
     assert doh.vias_of("page-a.test", QTYPE_A) == {"gw1"}, "the name was not asked to the DoH through the proxy: " + seen
-    assert (DOH_BOOTSTRAP, DOH_PORT) in gw.connects, "no DoH CONNECT reached the proxy: " + seen
+    assert doh_server_problems(gw) == [], "the DoH did not reach the proxy in the form of its road: %s: %s" % (doh_server_problems(gw), seen)
     assert page_target(gw, doh, "page-a.test", pages.port) in gw.connects, "the page was not reached, in the form of the road, through the proxy: " + seen
     assert road_form_problems(gw, doh) == [], "the form in which the proxy was shown the page is not the one of its road: %s: %s" % (road_form_problems(gw, doh), seen)

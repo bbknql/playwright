@@ -82,7 +82,7 @@ from invisible_playwright import InvisiblePlaywright
 import _doh_servers as ds
 import _lab_egress
 import _trap_policy
-from _doh_servers import DOH_BOOTSTRAP, DOH_HOST, DOH_PORT, DOH_PROVIDER_PREFS, QTYPE_A, DohGateway, FakeDoh
+from _doh_servers import DOH_BOOTSTRAP, DOH_PROVIDER_PREFS, QTYPE_A, DohGateway, FakeDoh
 from _http_proxy import HttpProxy, basic
 from _leaks import ResolverTrap, Watcher
 from _socks_servers import declare_exit, forget_exit
@@ -255,7 +255,8 @@ def _create_a_peer_connection_for(page, name):
 # ============================================================================================================ tests
 def test_names_resolve_through_doh_by_the_proxy(firefox_binary, doh, pages, gateway, trap, watcher):
     """A page name is asked to the DoH, by the proxy, and the page is then reached in the form of the road: by ADDRESS where the lab
-    answered the exit echoes of the proxy, by NAME (after the DoH answered it) where the road is not measured."""
+    answered the exit echoes of the proxy, by NAME (after the DoH answered it) where the road is not measured. The DoH server itself is
+    reached in the same way: at the bootstrap address where the road accepts addresses and its exit has IPv4, by name otherwise."""
     gw1 = gateway("gw1")
     with _launch(firefox_binary, gw1.proxy) as browser:
         context, page = _page_in(browser)
@@ -267,11 +268,11 @@ def test_names_resolve_through_doh_by_the_proxy(firefox_binary, doh, pages, gate
     assert "HOST=page-a.test:%d" % pages.port in text, "the page did not load through the proxy: %r" % text
     why = _why(doh, gw1)
     assert doh.vias_of("page-a.test", QTYPE_A) == {"gw1"}, "page-a.test (A) was not asked by gw1 only" + why
-    assert (DOH_BOOTSTRAP, DOH_PORT) in gw1.connects, "no DoH CONNECT to the bootstrap address" + why
+    assert ds.doh_server_problems(gw1) == [], "the DoH did not reach gw1 in the form of its road: %s" % ds.doh_server_problems(gw1) + why
     problems = ds.zone_name_problems(gw1, doh, ZONE) + ds.declared_forms_problems(gw1)
     assert problems == [], "the form of the road of gw1 is not the one of its declaration: %s" % problems + why
     if ds.expected_form(gw1) == "address":
-        assert [h for h, _p in gw1.connects if not _is_address(h) and h != DOH_HOST] == [], (
+        assert [h for h, _p in gw1.connects if not _is_address(h) and h != ds.doh_server_target(gw1)[0]] == [], (
             "a CONNECT carried a name: on a road that accepts addresses the browser must connect by address" + why)
         assert ("127.0.0.1", pages.port) in gw1.connects, "the page was not reached by address through gw1" + why
     else:

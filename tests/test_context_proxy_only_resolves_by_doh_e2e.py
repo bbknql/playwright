@@ -42,7 +42,7 @@ from test_doh_through_the_proxy_e2e import (  # noqa: F401  (the hermetic sessio
     _hermetic_session, _is_address, _launch, _page_in, _text, _why)
 
 import _doh_servers as ds
-from _doh_servers import DOH_BOOTSTRAP, DOH_PORT, QTYPE_A
+from _doh_servers import QTYPE_A
 
 pytestmark = pytest.mark.e2e
 
@@ -74,7 +74,7 @@ def test_a_context_that_is_the_only_proxy_resolves_its_names_by_doh_through_it(f
         "the page did not load: the name page-a.test, which only the FakeDoh can resolve, was not resolved by DoH through "
         "the proxy of the context (the lookup of a context with a proxy did not go to the DoH?): %r" % text + why)
     assert doh.vias_of("page-a.test", QTYPE_A) == {"gw"}, "page-a.test (A) was not asked by gw (the proxy of the context) only" + why
-    assert (DOH_BOOTSTRAP, DOH_PORT) in gw.connects, "no DoH CONNECT to the bootstrap address reached the gateway of the context" + why
+    assert ds.doh_server_problems(gw) == [], "the DoH did not reach the gateway of the context in the form of its road: %s" % ds.doh_server_problems(gw) + why
     assert ds.road_form_problems(gw, doh) == [], (
         "the form in which the browser named the page to the gateway is not the one of its road: %s" % ds.road_form_problems(gw, doh) + why)
     assert ds.page_target(gw, doh, "page-a.test", pages.port) in gw.connects, (

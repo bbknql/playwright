@@ -42,7 +42,7 @@ from test_doh_through_the_proxy_e2e import (  # noqa: F401  (the hermetic sessio
     _hermetic_session, _is_address, _launch, _page_in, _text, _why)
 
 import _doh_servers as ds
-from _doh_servers import DOH_BOOTSTRAP, DOH_PORT, QTYPE_A, QTYPE_AAAA
+from _doh_servers import QTYPE_A, QTYPE_AAAA
 
 pytestmark = pytest.mark.e2e
 
@@ -96,7 +96,7 @@ def _only_the_doh_road_was_used(doh, gw, watcher):
     form of its road (by address where the lab answered its exit echoes, by name after the DoH answer where the road is not measured),
     and nothing went past it."""
     why = _why(doh, gw)
-    assert (DOH_BOOTSTRAP, DOH_PORT) in gw.connects, "no DoH CONNECT to the bootstrap address reached the gateway" + why
+    assert ds.doh_server_problems(gw) == [], "the DoH did not reach the gateway in the form of its road: %s" % ds.doh_server_problems(gw) + why
     assert ds.road_form_problems(gw, doh) == [], (
         "the form in which the browser named the page to the gateway is not the one of its road: %s" % ds.road_form_problems(gw, doh) + why)
     assert "direct" not in {q.via for q in doh.queries}, "something reached the DoH without the proxy of the context" + why
