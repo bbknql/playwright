@@ -1832,5 +1832,170 @@
   "fix": "oss-invisible/playwright@3afc2ca8c0f4696d2d14a42f83233112884ef948",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_a_client_with_ipv4_only_that_prefers_the_a_and_got_it_first_is_in_the_conditions_of_the_lab_though_the_aaaa_never_came",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of Happy Eyeballs of a run on the network that holds nothing judged the AAAA answer whatever type the attempt preferred, so the retail reference of names-only-literal, on a client with IPv4 only whose attempt prefers the A (ipPref=1), was called outside the conditions of the lab because the AAAA never reached Happy Eyeballs, though the A it prefers came first and the IPv4 connection succeeded 7 ms after the call (run 50536673850); the control now reads the type the attempt prefers (the ipPref of its log) against the timer the attempt set",
+  "fix": "oss-invisible/playwright@9cc3564a7e1cf12297b10f1b134454b34d537e4d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_a_run_whose_preferred_aaaa_came_after_the_a_and_after_its_timer_is_a_lab_error_and_the_message_says_what_was_seen",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of the network that holds nothing did not name as a lab error a retail run whose preferred AAAA answer reached Happy Eyeballs after the A and after the timer the attempt had set (remote-cli46: A at +59.3 ms, AAAA at +59.7 ms, a timer of 24 ms set at the failure of the HTTPS record, run 50531001205), where the machine ordered the two answers and not the lab; the control now compares the preferred answer with the instant the timer runs out (the line that set it plus its length) and prints when each answer reached Happy Eyeballs and when the lab sent it",
+  "fix": "oss-invisible/playwright@9cc3564a7e1cf12297b10f1b134454b34d537e4d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_a_held_answer_with_no_accept_to_release_it_is_a_problem_whatever_time_it_waited",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control accepted a held answer of the lab whatever released it, so a hold that was a time (the answer sent after a number of seconds) read as green; the held answer of the lab now waits for the accept of the connection of the other family and its record says released_on accept, and the control is red for a held answer whose record does not say so",
+  "fix": "oss-invisible/playwright@9cc3564a7e1cf12297b10f1b134454b34d537e4d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_a_guard_that_ran_out_is_a_lab_blocked_and_is_named_so",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a guard of the lab that ran out (a held answer or the A of a name that sends the AAAA first sent when its guard ran out, nothing having released it) was read as a result of the comparison of the browser; it is now a lab blocked, named so in the message (blocked: ...), never a verdict about the browser",
+  "fix": "oss-invisible/playwright@9cc3564a7e1cf12297b10f1b134454b34d537e4d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_a_asked_first_is_answered_after_the_aaaa_on_a_network_that_sends_the_aaaa_first",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab's DNS answered the A and the AAAA of a name in the order the machine sent the questions (the DNS client of Windows sends them apart by a time of its own), so the family of the first connection of a retail run was a race of its machine (remote-cli46, run 50531001205); on a network that sends the AAAA first the A answer of a name now leaves only after the AAAA answer of the same name to the same client, and its record says order after-aaaa",
+  "fix": "oss-invisible/playwright@9cc3564a7e1cf12297b10f1b134454b34d537e4d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_ours_is_read_against_the_family_the_network_declares_and_retail_that_lost_the_race_is_a_lab_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell remote-cli46 read ours against the family retail won, so a retail run that connected over IPv4 for a stall of its machine on a network that declares the AAAA answer first made ours, over IPv6, the browser that differed (run 50541882455); ours is now read against the family the condition of the network declares for its reference (declared_family) and a retail that read another is a lab error",
+  "fix": "oss-invisible/playwright@2016784f2d817417673e3d3b0784c849a6b44576",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_on_the_network_that_holds_the_aaaa_back_ours_is_read_against_ipv4_and_retail_on_ipv6_is_a_lab_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell held-aaaa-cli46 read ours against the family retail won, so a retail run that read IPv6 on the network that holds the AAAA back (its IPv4 connection was left hanging, run 50534582311) made ours, on IPv4, the browser that differed; the family of the condition is IPv4 and a retail on IPv6 is a lab error",
+  "fix": "oss-invisible/playwright@2016784f2d817417673e3d3b0784c849a6b44576",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_cell_behind_a_proxy_is_read_against_the_family_of_the_network_of_its_direct_reference",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a cell behind a proxy was read against the family that its direct reference won in a race of its machine, so a retail that lost the race made ours, over the family of the proxy, the browser that differed; it is read against the family the network of the direct reference declares",
+  "fix": "oss-invisible/playwright@2016784f2d817417673e3d3b0784c849a6b44576",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_zone_is_read_by_the_family_the_network_declares_and_not_by_the_one_retail_won",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the zone ours declares on remote-cli46 was read against the address of the family retail won, so a retail that connected over IPv4 on a network that declares the AAAA first made the zone of ours (that of the IPv6 exit) a difference; the zone is read by the family the network declares",
+  "fix": "oss-invisible/playwright@2016784f2d817417673e3d3b0784c849a6b44576",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_gathering_that_waits_for_the_deadline_behind_a_socks_proxy_is_blocked_and_never_the_retail_that_does_not_start",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of the retail runs on Windows behind a SOCKS proxy that resolves the names did not name as blocked a run that waited for the deadline of the gathering (the error not_complete_error(\"new\") of run 49106034642) or whose ICE connection and connection never failed, though the retail that does not start the gathering fails its connection at once and never waits for the deadline (run 50541882455: new, no candidate, failed state, no error of the deadline); such a run is now a lab blocked, never a sound reference",
+  "fix": "oss-invisible/playwright@2016784f2d817417673e3d3b0784c849a6b44576",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_control_of_the_network_that_holds_nothing.py::test_the_control_of_a_cell_asks_the_lab_for_the_order_its_network_declares_for_each_browser",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "he_control did not pass the order the network of the run declares (aaaa_first) to the control of ours or of retail, so a lab that did not send the A after the AAAA on a network that declares the AAAA first (direct-cli46) was read as green by both controls",
+  "fix": "oss-invisible/playwright@9aedee9f29e000de4cd8fef11d1e7de0381d51f4",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_order_is_declared_only_where_the_a_has_an_aaaa_to_follow_and_the_race_is_not_the_question",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the network of a run was declared AAAA first for every run with IPv6 and no road, so the A of a browser with IPv6 off (e4-v6off, the diagnosis with network.dns.disableIPv6), of the cell that is the race of the families (e4-sym and its reference) and of a cell with a road in a context (context-a, whose fake proxies ask the A and then the AAAA one after the other) waited for an AAAA that was not asked, or was not asked in time, and went out at its guard: a lab blocked; and the family declared for a browser with IPv6 off on a client with both families was IPv6",
+  "fix": "oss-invisible/playwright@9aedee9f29e000de4cd8fef11d1e7de0381d51f4",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_family_the_network_declares_comes_from_its_client_what_it_holds_back_and_its_order[cli6-None-None-6-False]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the order AAAA first was declared for a client with IPv6 only (cli6), whose A has no AAAA of its own to follow; it is declared only where the client has both families",
+  "fix": "oss-invisible/playwright@9aedee9f29e000de4cd8fef11d1e7de0381d51f4",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_aaaa_answers_of_a_run_that_was_left_behind_do_not_release_the_a_of_the_next_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab's DNS kept the counts of its AAAA-first order (the A questions asked and the AAAA answers sent, by client and name) for the whole life of the server, which lives for many runs, so two AAAA answers more than A in one run (on Windows the lab's DNS saw more AAAA than A) let the A of a later run go out before its own AAAA while its record still said after-aaaa; the counts are kept under the generation of the profile file, which is written before each run",
+  "fix": "oss-invisible/playwright@9aedee9f29e000de4cd8fef11d1e7de0381d51f4",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_doh_of_the_lab_counts_the_aaaa_answers_of_the_run_that_asks_and_not_those_of_a_run_left_behind",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the DoH of the lab kept the counts of its AAAA-first order (the A questions asked and the AAAA answers given, by name) for the whole life of the service, which lives for many runs, so the AAAA answers of a run that was left behind released the A of the next run before its own AAAA; the counts are kept under the generation of the profile file",
+  "fix": "oss-invisible/playwright@9aedee9f29e000de4cd8fef11d1e7de0381d51f4",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
  }
 ]
