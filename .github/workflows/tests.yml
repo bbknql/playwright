@@ -38,12 +38,13 @@ env:
 jobs:
   # The gate was written FOR this repository on 2026-08-27, after 549 lines of
   # Italian shipped here in one subsystem and 852 more were found in 33 files
-  # that were already public. It has been wired nowhere ever since: not into
-  # tests.yml, not into the pre-push hook, whose steps are pytest, pin, names,
-  # internals and publish. Both sibling packages copied the script AND the CI
+  # that were already public. It had been wired nowhere: not into tests.yml, not
+  # into the pre-push hook. Both sibling packages copied the script AND the CI
   # step; this one kept only the script, so the one repository the rule exists
   # for is the one that never checked. Measured 2026-09-03, the first time
-  # anybody ran it here: four files, red.
+  # anybody ran it here: four files, red. It runs in this job, and only here:
+  # the pre-push hook keeps the name scan, the disclosure scan and the identity
+  # check, and runs no check that GitHub runs.
   #
   # Its own job, and deliberately NOT behind core-on-index. Reading files needs
   # no install, and hanging a language check off the availability of a package on

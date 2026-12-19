@@ -2,8 +2,8 @@
 
 The rule: a push does not wait for a local run of the unit suite, of the `invisible-core==` pin check or of the language gate. They run on GitHub, in
 `.github/workflows/tests.yml`: the pytest (`unit`) job, `core-on-index` and `english`. The hook keeps the forbidden-name scan, the disclosure scan, the
-identity check and the version gate on a release tag (`release_tags = ["v"]`, which the core's `assert_pre_push_policy_is_wired` needs, see
-tests/test_publish_gate_wiring.py).
+identity check, and nothing that GitHub runs: the version gate on a release tag runs in publish.yml (`release_tags` is declared off, and the core
+accepts the retired keys only off), see tests/test_publish_gate_wiring.py.
 
 Driven, not read: `invisible_core.hooks.main` runs in-process on this repository's own root, for an ordinary branch push, with a recording runner (the
 pattern of `assert_pre_push_policy_is_wired` in the core). The pin check is pointed at an empty stand-in, so that a hook that still asked for it would
@@ -53,7 +53,7 @@ def test_an_ordinary_push_runs_no_test_no_pin_check_and_no_language_gate(tmp_pat
     assert language == [], f"the pre-push runs the language gate: {language!r}"
 
 
-def test_the_block_of_this_repository_switches_the_three_checks_off_and_keeps_the_release_tag_gate():
+def test_the_block_of_this_repository_switches_the_three_checks_and_the_release_tag_gate_off():
     from invisible_core import hooks
 
     cfg = hooks.hook_config(_REPO)
@@ -62,7 +62,7 @@ def test_the_block_of_this_repository_switches_the_three_checks_off_and_keeps_th
     assert not cfg.get("english", False), f"the pre-push runs the language gate: {cfg!r}"
     assert not cfg.get("lint"), f"the pre-push runs a lint gate: {cfg!r}"
     assert cfg.get("identity", True), f"the pre-push no longer checks the identity of the commits: {cfg!r}"
-    assert cfg["release_tags"] == ["v"], f"the version gate on a release tag changed: {cfg!r}"
+    assert not cfg.get("release_tags"), f"the pre-push runs the version gate on tags {cfg.get('release_tags')!r}, which publish.yml runs: {cfg!r}"
 
 
 def test_the_checks_the_pre_push_does_not_run_run_in_jobs_of_tests_yml():
