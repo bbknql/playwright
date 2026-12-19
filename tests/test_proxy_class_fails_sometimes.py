@@ -190,12 +190,13 @@ def test_the_text_of_a_rule_that_did_not_fire_says_what_the_records_had():
     assert "2 records of CONNECTs to an echo name" in text and "5th" in text
 
 
-def test_the_leg_of_retail_is_declared_without_the_request_and_is_not_one_the_rule_is_asked_of():
+def test_the_leg_of_retail_is_declared_without_the_request_and_its_records_say_the_rule_did_not_fire():
     assert set(fails.LEGS_WITHOUT_THE_REQUEST) == {fails.CELL_ID} and set(fails.LEGS_WITHOUT_THE_REQUEST[fails.CELL_ID]) == {"retail"}
     reason = fails.LEGS_WITHOUT_THE_REQUEST[fails.CELL_ID]["retail"]
     assert "_NAME_ECHOES" in reason and reason.strip()
-    said = fails.rule_fired(cell_stub(), "retail", [])
-    assert isinstance(said, str) and reason in said, "asked for the leg of retail, the answer is the reason it has no request, never a pass"
+    said = fails.rule_fired(cell_stub(), "retail", [record(px.OK, PAGE)])
+    assert isinstance(said, str) and "retail leg" in said, "asked for the leg of retail, the answer is what its records hold (no echo answered with reply 4), never a pass"
+    assert fails.rule_fired(cell_stub(), "retail", [record(px.SCRIPTED_REPLY, ECHOES[0], 4)]) is None, "a rule that fired in the records of retail is reported as fired: the verification of the matrix then calls the declaration false"
 
 
 def test_a_cell_or_a_leg_that_is_not_the_class_s_is_an_error():

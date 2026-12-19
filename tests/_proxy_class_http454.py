@@ -1,6 +1,6 @@
 """The double of the class ``http-454-to-ipv6-literal``: an HTTP gateway that answers a CONNECT to an IPv6 literal with the status 454 after about a second, and tunnels every other CONNECT.
 
-The class (``classes/http-454-to-ipv6-literal.json`` of the catalogue): a real HTTP gateway (the entry is of the HTTP ingress and of the HTTPS one; the product's page load went through the HTTP one) answers a CONNECT
+The class (``classes/http-454-to-ipv6-literal.json`` of the catalogue, commit f293b9f): a real HTTP gateway (the entry is of the HTTP ingress and of the HTTPS one; the product's page load went through the HTTP one) answers a CONNECT
 to an IPv6 ADDRESS, bracketed, at port 443 (the census) or 443 or 80 (the page load and the core's probes: ``request.ports``) with ``HTTP/1.1 454 status code 454``, Content-Length 0 and Connection: close
 (``response.refuses.headers``) after about a second, and the exit has both families (``ingress.exit_has_ipv6``). Retail sends no CONNECT to an IPv6 address (``stock.sends_this_request`` false: it asks the proxy for
 names, 33 CONNECTs by name, all 200); the product does (``product.sends_this_request``), by the address its own lookup gave, so the class is met by the product only, and the cell reads what the product does with it
@@ -30,8 +30,8 @@ WHAT THE CELL IS EXPECTED TO SAY (read in the core, ``git show <sha>:src/invisib
 * Core 660360e: ``judge_probes`` (``_geo.py:1097-1126``) declares the form ``address`` ``accepted`` when ANY probe by address answered (``form_of``, :1116-1119). The IPv4 probes of the core (``_LITERAL_ECHOES["v4"]``,
   :294-296) answer through the double, so the road is by addresses; the CONNECT of the page goes to the IPv6 literal (:910-930), gets 454 and the page ends with NS_ERROR_NET_EMPTY_RESPONSE while retail, by name, loads:
   RED (``product.cause`` of the catalogue).
-* Core c569679 (a181f1a, "the road is by addresses only when the proxy tunnels to the addresses of every family the exit has, else the names"): the IPv6 probes of the core are ``CONNECT [2606:4700:4700::1111]:443`` and
-  ``[2606:4700:4700::1001]:443`` (``_LITERAL_ECHOES["v6"]``, :296) and their twins ``CONNECT [..]:80`` (``_connect_to_port_80``, :736-737, and ``_probe_the_road``, :1228) through the HTTP proxy
+* Core c569679 (a181f1a, "the road is by addresses only when the proxy tunnels to the addresses of every family the exit has, else the names"): the IPv6 probes of the core are the ``CONNECT`` to the two IPv6 echo literals of the
+  core at 443 (``_LITERAL_ECHOES["v6"]``, :296) and their twins ``CONNECT [..]:80`` (``_connect_to_port_80``, :736-737, and ``_probe_the_road``, :1228) through the HTTP proxy
   (``Road.address_families=(4, 6)``, ``_proxy.py:113``); the lab serves those echoes at 443 (``_dualstack_services.default_plan``, ``echo_port=HTTPS_PORT``), so each of them reaches this double as a CONNECT to an IPv6
   literal at 443 or 80 and gets the 454. The IPv6-only names of the core (``_NAME_ECHOES["v6"]``) are served, so the exit has IPv6 by name (``exit_families``, :1124) and not by address (``by_address``, :1125):
   ``address`` is ``refused`` (:1130-1131), the declared forms (``_exit.py:231``, ``:252``) say names, the road is the names, the page loads: GREEN.
@@ -49,12 +49,12 @@ import _dualstack_proxies as proxies  # noqa: E402
 KLASS = "http-454-to-ipv6-literal"
 CELL_ID = "http-454-v6-literal"
 
-#: The ports of the class: classes/http-454-to-ipv6-literal.json, request.ports ([443, 80]).
+#: The ports of the class: classes/http-454-to-ipv6-literal.json (catalogue commit f293b9f), request.ports ([443, 80]).
 PORTS = (80, 443)
 
-#: The status of the refusal: classes/http-454-to-ipv6-literal.json, response.refuses.status (454; the status line of the census is in ``seen[0].what``).
+#: The status of the refusal: classes/http-454-to-ipv6-literal.json (catalogue commit f293b9f), response.refuses.status (454; the status line of the census is in ``seen[0].what``).
 REPLY_STATUS = 454
-#: The wait before the 454, in milliseconds: classes/http-454-to-ipv6-literal.json, response.refuses.transparent_run.after_ms.median (also double.parameters.after_ms.median; the transparent run, n=5, 819-1391).
+#: The wait before the 454, in milliseconds: classes/http-454-to-ipv6-literal.json (catalogue commit f293b9f), response.refuses.transparent_run.after_ms.median (also double.parameters.after_ms.median; the transparent run, n=5, 819-1391).
 REPLY_AFTER_MS = 1217
 
 
@@ -77,10 +77,10 @@ class Http454(proxies.Proxy):
 
 PROXY = Http454
 
-#: The cell where retail does not send the request on which the rule fires, a CONNECT to an IPv6 literal. Retail asks the proxy for names: ``classes/http-454-to-ipv6-literal.json``, ``stock.sends_this_request`` false (33 CONNECTs by name, all 200;
+#: The cell where retail does not send the request on which the rule fires, a CONNECT to an IPv6 literal. Retail asks the proxy for names: ``classes/http-454-to-ipv6-literal.json`` (catalogue commit f293b9f), ``stock.sends_this_request`` false (33 CONNECTs by name, all 200;
 #: the module docstring, lines 5-7). Through this double (the policy ``v6first``, the exit with both families) a name is tunnelled at once, so retail never meets the 454 and loads the page; the product sends the address its own
 #: lookup gave (the module docstring, lines 24-27).
-LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {CELL_ID: {"retail": "retail asks the proxy for names and sends no CONNECT to an IPv6 literal (classes/http-454-to-ipv6-literal.json stock.sends_this_request false; "
+LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {CELL_ID: {"retail": "retail asks the proxy for names and sends no CONNECT to an IPv6 literal (classes/http-454-to-ipv6-literal.json at the catalogue commit f293b9f, stock.sends_this_request false; "
                                                                         "_proxy_class_http454.py module docstring), and a name is tunnelled at once"}}
 
 

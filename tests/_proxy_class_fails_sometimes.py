@@ -55,7 +55,7 @@ FAILS_AT_POSITION = 5
 #: The requests of a run, after which the failure comes again at the same position.      # classes/fails-sometimes-inside-session.json, double.parameters.requests_per_sticky_run ([6])
 REQUESTS_PER_RUN = 6
 
-#: The legs of a cell on which the request the rule counts is never made, and why (what ``rule_fired`` is not asked of).
+#: The legs of a cell on which the request the rule counts is never made, and why (why the rule does not fire there).
 LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {
     CELL_ID: {"retail": "Firefox retail never asks an address-echo service: the exit is measured by the core of the product (invisible_core._geo._probe_the_road, the names of _NAME_ECHOES), which retail does not run, "
                         "so the CONNECTs retail sends through the double are the page's and Firefox's own services', none of them an echo, and the rule counts echoes only"},
@@ -117,18 +117,16 @@ PROXY = FailsSometimesProxy
 
 def rule_fired(cell: Any, leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:
     """Whether the rule of the double fired on the leg ``leg`` (``ours`` or ``retail``) of ``cell``, read from ``records``, the records of the double of that leg on the road of the cell: ``None`` when it did (a
-    ``scripted_reply`` with code ``REPLY_CODE`` to an echo name), else the text that says what the records had. The leg of retail has no request to count (``LEGS_WITHOUT_THE_REQUEST``): it is not asked, and if it is the text says so."""
+    ``scripted_reply`` with code ``REPLY_CODE`` to an echo name), else the text that says what the records had. It says the same on both legs: the leg of retail is declared without the request (``LEGS_WITHOUT_THE_REQUEST``) because its records have no echo to count, and the text is then the expected answer."""
     if cell.id != CELL_ID:
         raise ValueError("the cell %s is not the cell of the double of %s (%s)" % (cell.id, KLASS, CELL_ID))
-    if leg == "retail":
-        return "the leg retail of %s has no request the rule counts: %s" % (CELL_ID, LEGS_WITHOUT_THE_REQUEST[CELL_ID]["retail"])
-    if leg != "ours":
+    if leg not in ("ours", "retail"):
         raise ValueError("a leg is ours or retail, got %r" % (leg,))
     echoes = [r for r in records if r.get("command") == "CONNECT" and isinstance(r.get("target"), str) and is_echo(r["target"])]
     if any(r.get("outcome") == proxies.SCRIPTED_REPLY and r.get("code") == REPLY_CODE for r in echoes):
         return None
-    return ("the double of %s answered no CONNECT to an echo name of the core with reply %d: it has %d records of CONNECTs to an echo name (outcomes %s), and the rule fails the %dth and every %dth after it"
-            % (KLASS, REPLY_CODE, len(echoes), sorted({str(r.get("outcome")) for r in echoes}) or "none", FAILS_AT_POSITION, REQUESTS_PER_RUN))
+    return ("the double of %s answered no CONNECT to an echo name of the core with reply %d in the %s leg: it has %d records of CONNECTs to an echo name (outcomes %s), and the rule fails the %dth and every %dth after it"
+            % (KLASS, REPLY_CODE, leg, len(echoes), sorted({str(r.get("outcome")) for r in echoes}) or "none", FAILS_AT_POSITION, REQUESTS_PER_RUN))
 
 
 def road():
