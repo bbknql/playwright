@@ -106,6 +106,14 @@ class World:
     home: str = lab.DUAL_STACK
     #: The call that closes this lab and every server in it (``run_matrix`` calls it, after reading the structure, before the lab of the next home is built); None where whoever built the world closes it.
     close: Optional[Callable[[], None]] = None
+    #: The processes of the fake proxies (one per namespace on Linux, one in all on Windows), each started to answer ``lab.RESET_COMMAND``: ``reset_proxies`` asks every one before a run, so that the doubles of the classes
+    #: that keep a state are new for each run (retail, ours, diagnosis) and not left as the run before left them. Empty where the world has none (a stand-in).
+    proxy_servers: List[lab.ServerProcess] = field(default_factory=list)
+
+    def reset_proxies(self) -> None:
+        """Put every proxy of every process of proxies back to what a new one has and return once each process has said so (``ServerProcess.reset``). ``lab.LabError`` when one does not answer."""
+        for server in self.proxy_servers:
+            server.reset()
 
     def set_network(self, held: Optional[str]) -> None:
         """The network the next run is made in: the answers of type ``held`` of the names that have both families are held ``latency.held_seconds()`` by the lab's DNS and DoH, whoever asks (both browsers, the proxies); ``held`` None
@@ -127,8 +135,8 @@ class World:
         return self.read(path)[max(marks.get(path, 0), self.diagnostic.get(path, 0)):]
 
 
-def _start(stack: contextlib.ExitStack, name: str, prefix: Sequence[str], argv: Sequence[str], folder: Path, flushable: bool = False) -> lab.ServerProcess:
-    server = lab.ServerProcess(name, list(prefix) + list(argv), folder, flushable)
+def _start(stack: contextlib.ExitStack, name: str, prefix: Sequence[str], argv: Sequence[str], folder: Path, flushable: bool = False, resettable: bool = False) -> lab.ServerProcess:
+    server = lab.ServerProcess(name, list(prefix) + list(argv), folder, flushable, resettable)
     stack.callback(server.stop)
     server.start()
     return server
@@ -221,6 +229,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     authority = services.LabAuthority(work / "proxy-authority")
     proxy_ports: Dict[str, Tuple[str, int]] = {}
     proxy_logs: List[Path] = []
+    proxy_servers: List[lab.ServerProcess] = []
     configs_of: Dict[str, List[Dict[str, Any]]] = {}
     for name, namespace, wheres, host in _proxy_places(platform):
         certificate = authority.issue(name, [], [host])
@@ -231,7 +240,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
         prefix = linux.exec_prefix(namespace) if platform == LINUX else []
         argv = [sys.executable, str(PROXIES_SCRIPT), "serve", "--config", str(config), "--dns", lab.DNS4, "--dns-port", str(lab.DNS_PORT), "--log", str(log), "--allow", str(allow),
                 "--ports-file", str(listed)]
-        _start(stack, name, prefix, argv, work)
+        proxy_servers.append(_start(stack, name, prefix, argv, work, resettable=True))
         proxy_logs.append(log)
         proxy_ports.update({key: (item["host"], int(item["port"])) for key, item in _read_ports(listed)["ports"].items()})
     capture: Optional[mozlog.DnsCapture] = None
@@ -242,7 +251,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     geoip = work / "geoip-aio-all.mmdb"
     geoip.write_bytes(_lab_egress.lab_database_bytes())
     ports = matrix.Ports(site=int(published["site"]), hint=int(published["hint"]), stun=int(published["stun"]), echo=lab.read_echo_port(work / "echo-port.json"), proxies=proxy_ports, plain=int(published["plain"]), plain_page=int(published["plain-page"]))
-    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers, latency=network, windows_build=matrix.host_windows_build(), capture=capture, home=home)
+    return World(platform, work, ports, _trust_of_the_lab(work, out / services.CA_BUNDLE_NAME, authority.bundle), geoip, prefix_of, out / services.LOG_NAME, proxy_logs, trap_log, description, dns_log, diagnostic=diagnostic, flushers=flushers, latency=network, windows_build=matrix.host_windows_build(), capture=capture, home=home, proxy_servers=proxy_servers)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- one run
@@ -314,7 +323,7 @@ def _command(executor: str, side: str, case: Path, out: Path, world: World) -> L
 
 def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Sequence[matrix.Road], watch: bool, observed: bool = False, held: Optional[str] = None) -> matrix.RunData:
     """One run, in the network ``net``: the executor as a child process (closed with its tree at the deadline), its record, the declaration its browser carried, and the slices of the servers' records
-    written during it. ``observed`` (``matrix.observed_by_the_control``): the run's Firefox log is the one of the control column, and the files it left are in ``RunData.mozlog``. ``held`` is the type of answer the network of the run holds back (``World.set_network``, written before the run starts). Never raises: a run that produced nothing is
+    written during it. Before the marks of the logs are taken the proxies are put back to what new ones have (``World.reset_proxies``): a reset that is not answered is the record of a run that was not launched (``_not_launched``). ``observed`` (``matrix.observed_by_the_control``): the run's Firefox log is the one of the control column, and the files it left are in ``RunData.mozlog``. ``held`` is the type of answer the network of the run holds back (``World.set_network``, written before the run starts). Never raises: a run that produced nothing is
     a record that says so."""
     folder = world.work / "runs"
     folder.mkdir(parents=True, exist_ok=True)
@@ -328,6 +337,10 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     phase_file.unlink(missing_ok=True)
     servers_file.unlink(missing_ok=True)
     world.set_network(held)
+    try:      # every run is born with the doubles of the proxies as new (retail, ours and diagnosis alike): a double that keeps a state is not left as the run before left it
+        world.reset_proxies()
+    except lab.LabError as failure:
+        return _not_launched(world, run_id, side, "lab error, no finding about ours: the fake proxies were not reset before the run: %s" % failure)
     marks = world.marks()
     env = {k: v for k, v in os.environ.items() if k != cells.core_environment.WEBRTC_NETWORK}
     log_folder = world.work / "mozlog"
@@ -615,6 +628,7 @@ def _leave(world: World) -> None:
     world.structure = structure.read_back(world.platform)
     if world.close is not None:
         world.close()
+        world.proxy_servers.clear()      # the processes of the proxies are gone with the lab: no run is made in it after this
         world.flushers.clear()      # the servers are gone, and each flushed its log before it was stopped (``ServerProcess.stop``): the files hold every record, and a reader that asked a server for the barrier would find none
 
 

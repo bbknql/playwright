@@ -11,6 +11,7 @@ What is held, with no browser and no lab:
   lab when it is not;
 * the record of a run that wrote none (a run that was cut, or that died) is written to its ``out.json`` at the moment it is born, and a run that failed or was cut leaves the slices of the servers' records
   (``<run>.servers.json``) beside it: a job cancelled later (run 49135577921, leg windows.2) loses neither;
+* every run (``execute``) is born with the doubles of the fake proxies as new: the processes of the proxies are asked to reset before the marks of the logs are taken, and a reset that is not answered is the record of a run that was not launched;
 * the executor writes one line to ``<run>.phase.txt`` BEFORE each phase starts (``_dualstack_phases``), so the file is there while the run is executed, and the record of a cut run names the last phase.
 """
 from __future__ import annotations
@@ -27,6 +28,7 @@ from typing import Any, Dict, List
 import pytest
 
 import _dualstack_cells as cells
+import _dualstack_lab as lab
 import _dualstack_matrix as matrix
 import _dualstack_phases as phases
 import test_dualstack_matrix_e2e as e2e
@@ -287,3 +289,43 @@ def test_the_executor_follows_its_phases_in_a_file_next_to_its_out_file(tmp_path
     out = tmp_path / "runs" / "ours-main.out.json"
     assert cells.main(["run", "--side", "ours", "--case", str(case_file), "--out", str(out)]) == 0
     assert phases.lines(tmp_path / "runs" / "ours-main.phase.txt")[0].endswith(" launching") and out.is_file()
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the doubles of the proxies are new for each run
+
+class _Proxies:
+    """A stand-in for a process of the fake proxies (``lab.ServerProcess`` started to reset): it says when it was asked, and fails when it is told to."""
+
+    def __init__(self, events: List[str], fails: bool = False) -> None:
+        self.events, self.fails = events, fails
+
+    def reset(self) -> None:
+        self.events.append("reset")
+        if self.fails:
+            raise lab.LabError("the proxies-px server did not print RESET after reset (exit None); its proxies may still hold the state of the run before")
+
+
+def test_every_run_asks_every_process_of_proxies_to_reset_before_the_marks_of_the_logs_are_taken(tmp_path, monkeypatch):
+    _child(monkeypatch, "import sys; open(sys.argv[1], 'w').write('{\"side\": \"ours\", \"name\": \"ok\", \"launch\": {\"ok\": true}, \"errors\": []}')")
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(tmp_path / "report"))
+    world = _world(tmp_path)
+    events: List[str] = []
+    world.proxy_servers = [_Proxies(events), _Proxies(events)]
+    marks = world.marks
+    monkeypatch.setattr(world, "marks", lambda: events.append("marks") or marks())
+    e2e.execute(world, "retail-one", matrix.EXECUTOR_CELLS, "retail", {"name": "one"}, "cli46", [], watch=False)
+    e2e.execute(world, "ours-one", matrix.EXECUTOR_CELLS, "ours", {"name": "one"}, "cli46", [], watch=False)
+    assert events == ["reset", "reset", "marks"] * 2, "each run, whichever its side, resets every process before its marks: %s" % events
+
+
+def test_a_run_whose_proxies_were_not_reset_is_not_made_and_its_record_says_so(tmp_path, monkeypatch):
+    _child(monkeypatch, "import sys; open(sys.argv[1] + '.ran', 'w').write('x')")
+    report = tmp_path / "report"
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(report))
+    world = _world(tmp_path)
+    world.proxy_servers = [_Proxies([], fails=True)]
+    data = e2e.execute(world, "ours-stale", matrix.EXECUTOR_CELLS, "ours", {"name": "stale"}, "cli46", [], watch=False)
+    message = data.record["launch"]["error"]["message"]
+    assert "not launched: lab error, no finding about ours: the fake proxies were not reset before the run: the proxies-px server did not print RESET" in message, message
+    assert json.loads((report / "runs" / "ours-stale.out.json").read_text(encoding="utf-8"))["launch"]["ok"] is False, "the record is kept in the report folder like every run's"
+    assert not list((report / "runs").glob("*.ran")), "the child of the run was never started"
