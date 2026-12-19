@@ -15,7 +15,8 @@ WHAT THE CLASS IS. Real proxies are given to the browser as a host name, and the
 * ``by-name-http``: HTTP (an HTTP proxy, exit ``v4``), the road of the CONNECT through a proxy given by name.
 
 THE DOUBLE. It has no rule of its own: it is the plain proxy of the road (``PROXY`` overrides nothing). The class is the road: ``Road.by_name`` makes both browsers, ours and retail Firefox, be given ``GATEWAY_HOST`` and never an address (``_dualstack_matrix._road_json``),
-asks it of the resolver of the browser's machine (the trap of ``_dualstack_trap`` answers it) and has the proxy listen at all its addresses. Retail goes through the same double, and the cell is judged on the outcome (``_proxy_classes.class_cell``): the page loads where retail loads it.
+asks it of the resolver of the browser's machine (the trap of ``_dualstack_trap`` answers it) and has the proxy listen at all its addresses. Retail goes through the same double, and the cell is judged on the outcome (``_proxy_classes.class_cell``): the page loads where retail loads it. In the cell of the second context retail goes through the double of the road of the context too
+(``Cell.ref_context_outcome``), and the page of the context is judged against that run.
 
 WHEN THE RULE FIRED. ``rule_fired`` reads the log of the double of a leg. The browser is never told an address of the proxy, so a request that reached the double was resolved from the name; the rule fired when the double received what the road is for:
 a CONNECT served (outcome ``ok``) to the name of the page, in every cell (``by-name-socks5-context`` too, on the road of the launch; the road of its second context has its own rule, ``context_rule_fired``: the same CONNECT in the double of that road, in the retail run through it);
@@ -103,7 +104,7 @@ def context_rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]
 
 def roads() -> Dict[str, "Road"]:
     """The road of each cell, given by name: ``by-name-socks5-udp`` SOCKS5 with a relay (``udp`` ``both``) and the exit ``v4``; ``by-name-socks5-context`` HTTP with the exit ``v4`` (the proxy of the launch: the road of
-    ``by-name-http``, which is the same double); ``by-name-http`` HTTP with the exit ``v4``. None takes names only: the browser may send an address. Call it inside ``cells()`` or a test."""
+    ``by-name-http``, which is the same double; the road of its second context is ``context_road``); ``by-name-http`` HTTP with the exit ``v4``. None takes names only: the browser may send an address. Call it inside ``cells()`` or a test."""
     import _dualstack_matrix as m
     return {CELL_UDP: m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_BOTH, by_name=True, klass=KLASS),
             CELL_CONTEXT: m.road(proxies.HTTP, proxies.V4, by_name=True, klass=KLASS),

@@ -241,8 +241,9 @@ class Context:
 DOH_HOME_CHECK = "doh-home"
 #: The checks of the cell of the HTTPS record behind a proxy that takes names only and carries no UDP (``NAMES_ONLY_H3_CELL``): the CONNECT of the page names the site, and no datagram reaches the site direct.
 CONNECT_NAME_CHECK, DIRECT_UDP_CHECK = "connect-name", "direct-udp"
-#: The name of the second context of the cell of the HTTPS record (``Cell.contexts`` of a cell judged on the outcome): a new context of the SAME browser, on the same road, loading the same destinations after the first context had its
-#: answers of the DoH. The state of the browser that the first answers set (the DoH of the browser tried on HTTP/3 first) is the browser's, so it is in force for the second context and not for the first: a load of its own, judged by its own column.
+#: The name of the second context of a cell judged on the outcome (``Cell.contexts``): a new context of the SAME browser loading the same destinations after the first context, on the road of the cell (the cell of the HTTPS record, after the first
+#: context had its answers of the DoH: the state of the browser that the first answers set, the DoH of the browser tried on HTTP/3 first, is the browser's, so it is in force for the second context and not for the first) or, in a cell whose road and
+#: whose context road are both given by name, on ANOTHER road (``Cell.ref_context_outcome``: retail through that road is read beside it). A load of its own, judged by its own column.
 SECOND_CONTEXT = "second-context"
 #: The check of the cell of the class ``socks-reply-4-after-three-seconds-to-a-service-of-mozilla`` (and of no other cell): of the names the double of the road refused, how many the browser then asks the resolver of its own machine for (``check_direct_after_refusal``).
 #: It reads the records of ours AND those of retail through the same double: retail is the meter, as for ``CONNECT_START_CHECK``.
