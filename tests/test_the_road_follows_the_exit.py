@@ -313,7 +313,7 @@ def test_the_same_new_exit_seen_twice_is_measured_once_and_sent_once(monkeypatch
     h.open()
     assert h.roads() == [_road(with_the_relay(TOKYO_ADDRESSES))], "the same exit seen three times sent %r" % (h.roads(),)
     assert len(h.relay.started) == 1, "the same exit seen three times was measured %d times" % len(h.relay.started)
-    assert h.checks == 3, "the control: the exit was checked at each call, %d times" % h.checks
+    assert h.checks == 4, "the control: the exit was checked at each of the four calls, %d times" % h.checks
 
 
 @pytest.mark.parametrize("cls", CLASSES)
@@ -698,7 +698,7 @@ def test_the_exit_that_comes_back_sends_the_road_of_the_birth_with_no_new_measur
     assert len(world.relay.started) == 1, "the exit that came back was measured again: %r" % (world.relay.started,)
 
 
-def test_the_same_new_exit_seen_twice_is_measured_once_and_sent_once(world):
+def test_the_same_new_exit_of_the_proxy_of_a_context_seen_twice_is_measured_once_and_sent_once(world):
     first, = _born_in_rome_then_the_exit_changes(world, contexts=1)
     mark = world.mark()
     world.page(first)
