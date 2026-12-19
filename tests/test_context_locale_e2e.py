@@ -78,6 +78,8 @@ document.getElementById('read').onclick = function () {
   try {
     const w = window.open();
     window.__popup = snapshot(w);
+    const f = document.createElement('iframe'); document.body.appendChild(f);
+    window.__frame = snapshot(f.contentWindow);
     const url = w.URL.createObjectURL(new w.Blob([SRC], {type: 'text/javascript'}));
     const wk = new w.Worker(url);
     wk.onmessage = (e) => { window.__popupWorker = e.data; };
@@ -473,7 +475,7 @@ def _want_of(locale):
     """What the opener, its popup and the popup's worker all say for ``locale``: the list the core derives, and the locale of ``Intl``."""
     expected = _expected(locale)
     window = {"languages": expected["languages"], "language": expected["language"], "intl": locale, "number": locale}
-    return {"popup": window, "worker": {"languages": expected["languages"], "intl": locale}, "opener": window}
+    return {"popup": window, "frame": window, "worker": {"languages": expected["languages"], "intl": locale}, "opener": window}
 
 
 def _read_a_popup_at_once(firefox_binary, **context_options):
@@ -490,8 +492,8 @@ def _read_a_popup_at_once(firefox_binary, **context_options):
             page.goto(base + "/popup-reader", wait_until="load", timeout=30_000)
             page.click("#read")  # a real click: a window.open with no user activation can be held by the popup blocker
             page.wait_for_function("window.__popupWorker !== undefined || window.__error !== undefined", timeout=30_000)
-            seen = page.evaluate("({popup: window.__popup, worker: window.__popupWorker, opener: window.__opener, "
-                                 "error: window.__error || null})")
+            seen = page.evaluate("({popup: window.__popup, frame: window.__frame, worker: window.__popupWorker, "
+                                 "opener: window.__opener, error: window.__error || null})")
             ctx.close()
     finally:
         srv.shutdown()
@@ -501,12 +503,13 @@ def _read_a_popup_at_once(firefox_binary, **context_options):
 
 def _assert_the_popup_speaks(seen, locale, whose):
     want = _want_of(locale)
-    detail = "popup %r, its worker %r, the opener %r" % (seen["popup"], seen["worker"], seen["opener"])
+    detail = "popup %r, its frame %r, its worker %r, the opener %r" % (seen["popup"], seen["frame"], seen["worker"], seen["opener"])
     assert seen["opener"] == want["opener"], "the opener of %s: %s" % (whose, detail)
     assert seen["popup"] == want["popup"], "the about:blank popup of %s, read at once: %s" % (whose, detail)
+    assert seen["frame"] == want["frame"], "a new about:blank iframe of the opener of %s, read at once: %s" % (whose, detail)
     assert seen["worker"] == want["worker"], "a worker made from the popup of %s: %s" % (whose, detail)
-    assert seen["popup"]["languages"] == seen["opener"]["languages"] == seen["worker"]["languages"], (
-        "the popup, its worker and the opener disagree on the languages: " + detail)
+    assert seen["popup"]["languages"] == seen["frame"]["languages"] == seen["opener"]["languages"] == seen["worker"]["languages"], (
+        "the popup, its frame, its worker and the opener disagree on the languages: " + detail)
 
 
 @pytest.mark.e2e
@@ -516,6 +519,8 @@ def test_a_popup_read_at_once_and_its_worker_speak_the_language_of_the_context_t
     context with ``locale="de-DE"`` opens ``window.open()`` and, before any await, reads the popup's ``navigator.languages``,
     ``navigator.language``, ``Intl.DateTimeFormat`` and ``Intl.NumberFormat``, and starts a dedicated worker with the popup's own ``Worker``
     constructor (a blob made by the popup's ``URL``). The popup, the worker and the opener all answer de-DE and its four entries.
+    A third road is read in the same turn: a new about:blank iframe the opener appends to its own page, read at once with the same four
+    properties and with the same wanted answer as the popup.
 
     Red on an engine that builds the popup's realm from the session: the popup and its worker answer it-IT while the opener answers de-DE.
     """
