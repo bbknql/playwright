@@ -1,5 +1,7 @@
 """E2E: behind a proxy that takes the NAME of a site, a page loads when the browser's own lookup of that name gets no answer, as it does on retail Firefox behind the same proxy.
 
+The class the double models: a class seen on a closed-world gate of a downstream pipeline, every name tunnelled to one page server, the host of the DNS-over-HTTPS provider left without an answer.
+
 The environment. A provider whose endpoint carries names only and is closed to the rest of the protocol (``NameTunnelProxy`` of ``_dualstack_proxies``):
 
 * it takes a CONNECT whose destination is a NAME and tunnels it, whatever the name and the port, to a server of the lab; the lab has no resolver, so a name that only the proxy knows loads there;
@@ -53,7 +55,7 @@ USER, PASSWORD = "a-user-of-the-proxy", "a-password-of-the-proxy"
 #: What a page that loaded has fetched: the page, its script, its image and its style sheet.
 FILES = ["/", "/app.js", "/pixel.png", "/style.css"]
 #: What the page says of itself, read the same way in both browsers: the status of its response, its text, and whether its script ran.
-READ = "({status: performance.getEntriesByType('navigation')[0].responseStatus, text: document.body.innerText, script: window.pageScriptRan === true})"
+READ = "({status: performance.getEntriesByType('navigation')[0].responseStatus, text: document.body.innerText, script: document.documentElement.getAttribute('data-ran') === '1'})"
 #: The guard of a navigation of ours, in milliseconds: a navigation that does not end is a red that says so, never a measure.
 NAVIGATION_GUARD_MS = 60000
 
@@ -110,8 +112,11 @@ def _ours_page(proxy: Dict[str, str], trust_model: Optional[Path], directory: Pa
     session = EndingPlaywright(42, headless=True, proxy=proxy, timezone="America/New_York", locale="en-US", humanize=False, show_cursor=False,
                                binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
     with session as launched:
-        root = launched.browser
-        session._patch_new_context_defaults(root)
+        # a persistent launch (a profile that trusts the lab CA) gives back its default context: the pages are made by the browser that owns it, whose defaults the session patches; a launch with no profile gives back the browser, patched already
+        root = launched
+        if profile is not None:
+            root = launched.browser
+            session._patch_new_context_defaults(root)
         page = root.new_page(ignore_https_errors=True)
         yield (lambda url: page.goto(url, wait_until="load", timeout=NAVIGATION_GUARD_MS)), (lambda expression: page.evaluate("() => (%s)" % expression))
 

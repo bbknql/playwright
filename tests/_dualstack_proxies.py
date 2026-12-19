@@ -1423,7 +1423,7 @@ class PageSite:
         files = {"/": ("text/html; charset=utf-8", ("<!doctype html><meta charset=utf-8><title>a page</title><link rel=stylesheet href=/style.css><script src=/app.js></script>"
                                                    "<body><p>%s</p><img src=/pixel.png alt=pixel width=1 height=1></body>" % marker).encode("utf-8")),
                  "/style.css": ("text/css", b"p { color: #123456 }"),
-                 "/app.js": ("text/javascript", b"window.pageScriptRan = true;"),
+                 "/app.js": ("text/javascript", b"document.documentElement.setAttribute('data-ran', '1');"),
                  "/pixel.png": ("image/png", _PIXEL_PNG)}
 
         class Handler(http.server.BaseHTTPRequestHandler):
