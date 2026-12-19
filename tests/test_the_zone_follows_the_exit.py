@@ -129,6 +129,18 @@ class _Harness:
             pytest.fail("opening a context while the exit was %r raised %s: %s; the session must go on" % (self.answer[0], type(raised).__name__, raised))
 
 
+def _persistent(h):
+    """The context a persistent launch returns, as the launch keeps it (the persistent path of ``__enter__`` has no ``browser.new_context``: the launch makes the context with the
+    defaults and hands it to the session)."""
+    keep = getattr(h.session, "_follow_exit_in_persistent_context", None)
+    if keep is None:
+        pytest.fail("the session has no way to keep the persistent context with the contexts that follow the exit, and to check the exit when a page opens in it")
+    context = (_AsyncContext if h.cls is AsyncInvisiblePlaywright else _Context)(h.session._default_context_kwargs())
+    context._impl_obj._browser = SimpleNamespace(_reserve_page_number=lambda: 0)
+    keep(context)
+    return context
+
+
 def _zone_commands(context):
     return [params for method, params in context.sent if method == "setSessionGeo"]
 
@@ -204,6 +216,24 @@ def test_a_closed_context_is_not_sent_anything(monkeypatch, cls):
     h.exit_is(DERIVATA, TOKYO_EXIT)
     h.open()
     assert closed.sent == [] and len(_zone_commands(live)) == 1, "after a close the closed context was sent %r and the live one %r" % (closed.sent, live.sent)
+
+
+@pytest.mark.parametrize("cls", CLASSES)
+def test_a_page_opened_in_the_persistent_context_checks_the_exit_and_the_context_follows_it(monkeypatch, cls):
+    h = _Harness(monkeypatch, cls)
+    persistent = _persistent(h)
+    h.exit_is(DERIVATA, TOKYO_EXIT)
+    h.session._ultimo_controllo_uscita = 0.0
+    try:
+        if cls is AsyncInvisiblePlaywright:
+            asyncio.run(persistent.new_page())
+        else:
+            persistent.new_page()
+    except Exception as raised:      # noqa: BLE001 - the verdict is the message
+        pytest.fail("opening a page in the persistent context while the exit was 'derivata' raised %s: %s; the session must go on" % (type(raised).__name__, raised))
+    assert _zone_commands(persistent) == [{"timezoneId": TOKYO, "geolocation": POINT_TOKYO}], (
+        "the persistent context was sent %r when the exit changed" % (persistent.sent,))
+    assert h.session._timezone == TOKYO, "the session declares %r after the exit changed" % (h.session._timezone,)
 
 
 @pytest.mark.parametrize("cls", CLASSES)

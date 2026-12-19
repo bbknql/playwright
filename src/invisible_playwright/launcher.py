@@ -362,8 +362,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
                     **self._persistent_context_kwargs(),
                 )
                 self._arm_cursor_engine(self._persistent_context)
-                # It was made with the zone and the position of the session, so it follows them with the other contexts.
-                self._take_session_geo(self._persistent_context, self._persistent_context_kwargs(), {})
+                self._follow_exit_in_persistent_context(self._persistent_context)
                 return self._persistent_context
             self._browser = self._pw.firefox.launch(
                 executable_path=str(executable),
@@ -410,6 +409,19 @@ class InvisiblePlaywright(_session.CommonLaunch):
     #: request THROUGH the proxy, i.e. the user's bandwidth: doing it on
     #: every page of a scraper would be noisier than the problem it guards.
     _INTERVALLO_CONTROLLO_USCITA_S = 120.0
+
+    def _follow_exit_in_persistent_context(self, context: BrowserContext) -> None:
+        """The persistent context follows the exit like the others (wrapper-08): it was made with the zone and the position of the session, so it
+        is kept with the contexts that took them (`_take_session_geo`), and the call that opens a page in it makes the check (`_segui_uscita`),
+        as `context.new_page` of a context of `_patch_new_context_defaults` does. It has no `browser.new_context`, so without this it would never be asked."""
+        self._take_session_geo(context, self._persistent_context_kwargs(), {})
+        original = context.new_page
+
+        def new_page_guarded(**kw: Any) -> Any:
+            self._segui_uscita()
+            return original(**kw)
+
+        context.new_page = new_page_guarded  # type: ignore[assignment]
 
     def _segui_uscita(self) -> None:
         """Make the zone and the position of the session follow its exit, whatever the exit does; never refuses.
