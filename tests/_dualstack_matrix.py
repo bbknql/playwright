@@ -191,7 +191,8 @@ class Reference:
     road: Optional[Road] = None
     prefs: Tuple[Tuple[str, Any], ...] = ()
     executor: str = EXECUTOR_CELLS
-    #: The type of answer the network of the run holds back for the names that have both families (``_dualstack_latency``): None is the network of the lab (nothing is held), ``AAAA`` its twin.
+    #: The type of answer the network of the run holds back for the names that have both families (``_dualstack_latency``): None is the network of the lab (nothing is held), ``AAAA`` its twin. A network that holds nothing, for a run
+    #: with IPv6 and no road, declares the order too: the AAAA answer arrives first (``AAAA_FIRST``, ``aaaa_first``), so the family of the first connection to such a name is declared by the network (``declared_family``), never read from the race of retail.
     held: Optional[str] = None
     #: Retail started on a NEW profile with the command-line flag ``-first-startup`` (``FirstStartup.sys.mjs``: the first window waits for the first Nimbus update). It is part of the id: it is a run of its own, never shared with
     #: the reference of the same network and workload that comes back from a model, and it never comes back (``test_dualstack_matrix_e2e.returns_reference``).
@@ -209,6 +210,11 @@ class Reference:
         if self.first_startup:
             parts.append(FIRST_STARTUP_ID)
         return "/".join(parts)
+
+    @property
+    def aaaa_first(self) -> bool:
+        """The order the network of the run is declared to answer in (``AAAA_FIRST``): the same function as the one of ``Cell.aaaa_first``, written to the lab with ``held`` (``test_dualstack_matrix_e2e.World.set_network``)."""
+        return aaaa_first(self.net, self.held, self.road)
 
 
 def home_twin(r: Road) -> Road:
@@ -294,7 +300,8 @@ class Cell:
     #: (``ENGINE_WITH_STUN6``). A port of the list that the lab's STUN does not answer at (``_dualstack_services.STUN_FIXED_PORTS``) is refused. The cell measures the product, not a list of the catalogue. Set by the module of the class, never decided from
     #: the id of the cell; refused together with ``exit_stun_ports``. False: the launch of ours is given what ``exit_stun_ports``, ``exit_stun`` and the platform say.
     exit_stun_core: bool = False
-    #: The type of answer the network of the cell holds back (``Reference.held``): its references are given the same network. None: nothing is held.
+    #: The type of answer the network of the cell holds back (``Reference.held``): its references are given the same network. None: nothing is held, and a cell with IPv6 and no road is then given the order ``AAAA_FIRST`` (``Cell.aaaa_first``);
+    #: the family ours must read for a name of ``HE_DESTINATIONS`` is the one the condition of its reference declares (``declared_family``), whoever wins the race.
     held: Optional[str] = None
     #: A preconnect cell towards ``https://pre.test`` only: retail run directly in the same network towards ``http://pre.test`` (its twin cell's reference). Where the real request of the retail run of the
     #: families went over QUIC, ``preconnect.reuse`` and ``preconnect.openings`` are read against this one (``check_preconnect_readings``). None in every other cell.
@@ -310,6 +317,11 @@ class Cell:
     #: load them (one that does is a problem of the reference: the proxy of the lab tunnelled an address, so it does not take names only), ours loading one is a difference (``load.<dest> ours=ok expected=not loaded``, red),
     #: and the readings against the home line skip them. stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
     unreachable: Tuple[str, ...] = ()
+
+    @property
+    def aaaa_first(self) -> bool:
+        """The order the network of the cell is declared to answer in (``AAAA_FIRST``): the same function as the one of ``Reference.aaaa_first``, written to the lab with ``held`` (``test_dualstack_matrix_e2e.World.set_network``)."""
+        return aaaa_first(self.net, self.held, self.road)
 
     def __post_init__(self) -> None:
         if self.unreachable and self.ref_outcome is None:
@@ -2503,19 +2515,14 @@ def proxy_exit_address(family: int) -> str:
     return leg.client
 
 
-def _first_family(record: Dict[str, Any], context: str, dest: str) -> Optional[int]:
-    rows = sorted((r for r in record.get("visits") or [] if r.get("context") == context and r.get("dest") == dest), key=lambda r: r.get("n", 0))
-    return rows[0].get("family") if rows and rows[0].get("outcome") == cells.OUTCOME_OK else None
-
-
-def check_zone(ours: Dict[str, Any], retail: Dict[str, Any], net: str, zone_of: Callable[[str], Optional[str]]) -> List[Difference]:
-    """The zone ours declares is the zone the GeoIP of the lab gives the address the lab's server saw of retail on that network (retail arrives over IPv6 where it can: on cli46 that is the IPv6 exit); the
-    language is the first of the languages."""
+def check_zone(ours: Dict[str, Any], reference: Reference, zone_of: Callable[[str], Optional[str]]) -> List[Difference]:
+    """The zone ours declares is the zone the GeoIP of the lab gives the address a server of the lab sees of a browser on the network of ``reference`` over the family its condition declares (``declared_family``: on cli46 the IPv6
+    exit, as the AAAA answer arrives first; the IPv4 exit where the network holds the AAAA back), never the family retail won: a race lost by retail changes no zone. The language is the first of the languages."""
     out: List[Difference] = []
-    family = _first_family(retail, cells.DEFAULT_CONTEXT, "dual")
+    family = declared_family(reference)
     session = ours.get("session") if isinstance(ours.get("session"), dict) else {}
     zone = session.get("timezone")
-    expected = zone_of(address_seen(net, family)) if family in (4, 6) else None
+    expected = zone_of(address_seen(reference.net, family)) if family in (4, 6) else None
     if expected is None or zone in (None, UNMEASURED):
         out.append(_unmeasured("zone.timezone", str(expected)))
     elif zone != expected:
@@ -2565,6 +2572,81 @@ def zone_reader(mmdb: Path) -> Callable[[str], Optional[str]]:
 
 #: The destinations whose name has both families and decides its first connection by Happy Eyeballs: the ones the control column reads (``he.control``).
 HE_DESTINATIONS = ("dual", cells.HINT_DESTINATION)
+
+
+#: The order a network that holds nothing is declared to answer in, for a run that has IPv6 and no road: "the AAAA answer arrives first". The lab's DNS sends the A answer of a name of ``HE_DESTINATIONS`` only after it has sent the AAAA
+#: answer of the same name to the same client (``_dualstack_latency.write_network(..., aaaa_first=True)``), so the family of the first connection to the name is the lab's, never the winner of a race between two answers that the
+#: machine orders (the DNS client of Windows sends the A and the AAAA of one lookup apart by a time of its own, ``_dualstack_latency``).
+AAAA_FIRST = "the AAAA answer arrives first"
+
+
+def aaaa_first(net: str, held: Optional[str], road: Optional[Road]) -> bool:
+    """Whether the network of a run is declared with the condition ``AAAA_FIRST``: nothing is held (``held`` None), the browser resolves the names itself (no ``road``) and its client has IPv6. The one function ``Cell.aaaa_first`` and
+    ``Reference.aaaa_first`` call, and the one ``declared_family`` takes the order from."""
+    return held is None and road is None and 6 in lab.client(net).families
+
+
+def declared_family(reference: Reference) -> Optional[int]:
+    """The family the first connection to a name of ``HE_DESTINATIONS`` is declared to have in the network of ``reference``, from its condition and from nothing the run did: the only family of the client (``lab.client(net).families``);
+    with both, IPv4 where the network holds the AAAA back (``held`` ``AAAA``) and IPv6 where it holds the A back or declares the AAAA first (``AAAA_FIRST``). None for a run through a proxy (the family is the proxy's, not a network's)
+    or for an order that is not declared. A reference that does not read it is a lab error (``family_by_the_condition``); ours is read against it, whatever retail won."""
+    if reference.road is not None:
+        return None
+    families = lab.client(reference.net).families
+    if 6 not in families:
+        return 4 if 4 in families else None
+    if 4 not in families:
+        return 6
+    if reference.held == heorder.HELD_AAAA:
+        return 4
+    return 6 if reference.held == heorder.HELD_A or reference.aaaa_first else None
+
+
+def condition_text(reference: Reference) -> str:
+    """The condition of the network of ``reference`` in words, as the lab error says it."""
+    held = "the lab holds the %s answer back" % reference.held if reference.held is not None else ("nothing is held, %s" % AAAA_FIRST if reference.aaaa_first else "nothing is held")
+    return "network %s with the families %s, %s" % (reference.net, "+".join(str(f) for f in lab.client(reference.net).families), held)
+
+
+def dns_answers_text(dns_log: Sequence[Dict[str, Any]], host: str) -> str:
+    """What the lab's DNS did with the questions of ``host`` in a run, from its records: for each type, when it arrived (``arrived_wall``, from the first question of the name), how long the answer took and how long the lab held it."""
+    records = {kind: next((r for r in dns_log if r.get("name") == host and r.get("type") == kind), None) for kind in heorder.HELD_TYPES}
+    origin = min((float(r["arrived_wall"]) for r in records.values() if r is not None and isinstance(r.get("arrived_wall"), (int, float))), default=None)
+    parts = []
+    for kind, record in records.items():
+        if record is None:
+            parts.append("%s not asked" % kind)
+            continue
+        took = heorder.answered_after(record)
+        at = "at +%.0f ms" % ((float(record["arrived_wall"]) - origin) * 1000.0) if origin is not None and isinstance(record.get("arrived_wall"), (int, float)) else "at an unknown time"
+        held = "" if "held" not in record else ", held %.0f ms" % (float(record["held"]) * 1000.0)
+        parts.append("%s asked %s, %s%s" % (kind, at, "never answered" if took is None else "answered after %.0f ms" % (took * 1000.0), held))
+    return "; ".join(parts)
+
+
+def family_by_the_condition(cell: Cell, family_run: RunData, family_ref: Dict[str, str]) -> Tuple[Dict[str, str], List[str]]:
+    """``(the readings of the reference of the families as the condition of its network declares them, the problems of the reference)``. Ours is read against the family the condition declares for a name of ``HE_DESTINATIONS``
+    (``declared_family`` of ``Cell.ref_family``: ``ok/<declared>/<protocol>``, the protocol the one retail read), never against the family retail won, which is a race of its own when the lab's order is not what its machine does. A reading
+    of retail on another family is a problem of the REFERENCE, ``lab error: retail was outside the conditions of the lab``, with the answers of the lab's DNS for the name, the family it won and the one declared: never a difference of ours.
+    A reading that is not ``ok`` (an error, not measured) and a cell that judges no family of the first visit (``without_the_race``, the cells of the HTTP/3 question) are left as they are."""
+    reference = cell.ref_family
+    declared = declared_family(reference) if reference is not None else None
+    if declared is None:
+        return family_ref, []
+    out = dict(family_ref)
+    problems: List[str] = []
+    for column, value in family_ref.items():
+        bare = column.rpartition("/")[2]
+        dest = bare[len("tcp."):]
+        parts = value.split("/")
+        if not bare.startswith("tcp.") or dest not in HE_DESTINATIONS or parts[0] != "ok" or len(parts) < 2 or parts[1] == str(declared):
+            continue
+        out[column] = "/".join([parts[0], str(declared)] + parts[2:])
+        problem = ("lab error: retail was outside the conditions of the lab: the retail run %s read %s over IPv%s and the lab declared IPv%d for it (%s); the lab's DNS for %s: %s"
+                   % (reference.id, bare, parts[1], declared, condition_text(reference), destination_host(dest), dns_answers_text(family_run.dns_log, destination_host(dest))))
+        if problem not in problems:
+            problems.append(problem)
+    return out, problems
 
 
 def he_hosts(workload: str) -> List[str]:
@@ -2755,7 +2837,11 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
                     asked_ours[column] = asked_retail[column] = "n/a"
             mine.update(asked_ours)
             family_ref.update(asked_retail)
-    differences, broken = compare(mine, family_ref, udp_ref, skip)
+    declared_ref: Dict[str, str] = family_ref
+    if family_run is not None and cell.executor != EXECUTOR_CONTEXT:
+        declared_ref, wrong_network = family_by_the_condition(cell, family_run, family_ref)      # ours is read against the family the condition of the network declares, retail against the condition
+        result.reference_problems += wrong_network
+    differences, broken = compare(mine, declared_ref, udp_ref, skip)
     result.differences += differences
     result.reference_problems += ["the retail reading %s was not measured" % column for column in broken]
     result.readings_ours = dict(mine)
@@ -2790,7 +2876,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             found = [check_doh(ours.doh_log)]
             result.reference_problems += reference_resolution_problems(cell, family_run)
         elif check == "zone" and family_run is not None and cell.ref_family is not None:
-            found = list(check_zone(ours.record, family_run.record, cell.ref_family.net, zone_of))
+            found = list(check_zone(ours.record, cell.ref_family, zone_of))
         elif check == "host-ports" and family_run is not None:
             found = [_same_as_retail("webrtc.ports", host_ports_reading(ours.record.get("webrtc")), host_ports_reading(family_run.record.get("webrtc")))]
         elif check == "order":
@@ -2987,9 +3073,11 @@ def retail_gathering_cannot_start(ref: Reference, system: str) -> bool:
 
 
 def no_gathering_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:
-    """What is wrong with the WebRTC of a retail run whose ICE gathering cannot start (``retail_gathering_cannot_start``): nothing when it was read, its state is ``new`` and it has no candidate.
+    """What is wrong with the WebRTC of a retail run whose ICE gathering cannot start (``retail_gathering_cannot_start``): nothing when it was read, its gathering is ``new``, it has no candidate, its ICE connection or its connection is ``failed`` and
+    the page reported no error of the deadline. A run that waited for the deadline of the gathering is blocked, never a retail that does not start: the failure is a state the page reads at once.
 
-    Retail 159 on Windows, through a SOCKS proxy that resolves the names and with no permission of capture, does not start the ICE gathering: its state stays ``new``, it has no candidate and its ICE connection goes to ``failed`` at once. With the permission of capture it gathers (PeerConnectionImpl.cpp:4592-4603).
+    Retail 159 on Windows, through a SOCKS proxy that resolves the names and with no permission of capture, does not start the ICE gathering: its state stays ``new``, it has no candidate and its ICE connection goes to ``failed`` at once (run 50541882455, the retail
+    runs behind SOCKS5 of part 2 on Windows: ``gathering`` new, no candidate, ``ice_connection`` and ``connection`` failed, no error of the deadline). With the permission of capture it gathers (PeerConnectionImpl.cpp:4592-4603).
     Why, in the code of Mozilla (FIREFOX_159_0_RELEASE): with a proxy that resolves the names the transport connects to an empty address, INADDR_ANY (netwerk/base/nsSocketTransport2.cpp:1004-1017); the SOCKS layer keeps the destination 0.0.0.0 (netwerk/socket/nsSOCKSIOLayer.cpp:226-228) and returns it as the address of the peer (:1359-1370);
     PeerConnectionImpl.cpp:4752-4777 hands it to nICEr as the target of the search for the default address; nICEr connects a UDP socket to that target (dom/media/webrtc/transport/third_party/nICEr/src/ice/ice_ctx.cpp:582-626); Windows refuses a UDP connect to 0.0.0.0
     (WSAEADDRNOTAVAIL, 10049; measured with a socket of a script, not inside the browser), so there is no default address and the gathering stops (ice_ctx.cpp:784-786, ABORT(R_FAILED)). On Linux the connect to 0.0.0.0 succeeds and the gathering of the same run completes.
@@ -3004,7 +3092,11 @@ def no_gathering_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:
     if state != "new" or rtc.get("candidates") != []:
         problems.append("the retail run %s: its ICE gathering is %s with %d candidates, and through a SOCKS proxy that resolves the names retail on Windows does not start it (new, 0 candidates)"
                         % (ref.id, state, len(rtc.get("candidates") or [])))
-    problems += ["the retail run %s: %s" % (ref.id, e) for e in record.get("errors") or [] if e.startswith("webrtc:") and e != cells.not_complete_error("new")]
+    elif "failed" not in (rtc.get("ice_connection"), rtc.get("connection")):
+        problems.append("the retail run %s: its ICE gathering is new with no candidate but neither its ICE connection (%s) nor its connection (%s) is failed: retail on Windows fails them at once, so this run is blocked, not one that does not start"
+                        % (ref.id, rtc.get("ice_connection"), rtc.get("connection")))
+    problems += ["the retail run %s: %s%s" % (ref.id, e, " (blocked: a run that does not start fails at once and never waits for the deadline)" if e.startswith("webrtc: the gathering did not reach") else "")
+                 for e in record.get("errors") or [] if e.startswith("webrtc:")]
     return problems
 
 
