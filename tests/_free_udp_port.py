@@ -6,6 +6,7 @@ way out.
 """
 from __future__ import annotations
 
+import random
 import socket
 
 
@@ -34,16 +35,17 @@ def _bindable(port):
     return True
 
 
-def _ephemeral_port():
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.bind(("0.0.0.0", 0))
-        return sock.getsockname()[1]
-
-
 def _a_free_port(*, room_after=0):
-    """A port from an ephemeral bind that was closed at once, bindable in both families, and the ``room_after`` ports after it too, below the turn of 65535."""
+    """A port drawn at random in 49152..(64999 - ``room_after``), bindable in both families, and the ``room_after`` ports after it too.
+
+    The candidates do not come from the system's ephemeral allocator (a bind on port 0). That allocator is sequential on Windows: 20 binds one after the
+    other give a port one higher each. In a long job its counter stands above 65000, where the ports with room after them below the turn of 65535 are
+    refused, and every attempt was refused (gate-only 50531001205 of the series, six tests "no free port with N free after it in 50 attempts"). A random
+    draw does not depend on where the allocator stands. Windows also reserves ranges of the dynamic port range (excluded port ranges): ``_bindable``
+    refuses a port in one, and the next draw goes on.
+    """
     for _ in range(ATTEMPTS):
-        port = _ephemeral_port()
-        if port + room_after < 65000 and all(_bindable(port + n) for n in range(room_after + 1)):
+        port = random.randrange(49152, 65000 - room_after)
+        if all(_bindable(port + n) for n in range(room_after + 1)):
             return port
     raise AssertionError("no free port with %d free after it in %d attempts" % (room_after, ATTEMPTS))

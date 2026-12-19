@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 
+import _free_udp_port
 import _udp_port_probe
 from _free_udp_port import _a_free_port, _bind, _bindable
 
@@ -234,3 +235,28 @@ def test_access_denied_is_a_port_not_available_as_in_the_engine(monkeypatch):
     fake = _with_a_socket_that_fails_to_bind(monkeypatch, OSError(errno.EACCES, "permission denied"))
     assert _udp_port_probe._udp_port_is_taken(50000) is True
     assert fake.closed == 1
+
+
+def test_the_free_port_is_found_when_the_systems_ephemeral_allocator_stands_above_65000(monkeypatch):
+    """Windows hands out ephemeral ports one after the other: in a long job the next one is above 65000, where no port has room after it."""
+    real = socket.socket
+    state = {"next": 65000}
+
+    class Sequential(real):
+        def bind(self, address):
+            if address[1] != 0:
+                return super().bind(address)
+            while True:
+                port = state["next"]
+                state["next"] += 1
+                try:
+                    return super().bind((address[0], port))
+                except OSError:
+                    if port >= 65535:
+                        raise
+
+    monkeypatch.setattr(_free_udp_port, "socket", types.SimpleNamespace(**{**vars(socket), "socket": Sequential}))
+    for room_after in (0, 1):
+        port = _a_free_port(room_after=room_after)
+        assert 49152 <= port and port + room_after < 65000
+        assert all(_bindable(port + n) for n in range(room_after + 1))
