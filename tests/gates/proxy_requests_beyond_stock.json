@@ -114,6 +114,14 @@
       "feeds": "No reading of a page and no declaration of the browser: a count of launches for the project (firefox_antidetect_patch platform/launch-counter/FEATURE.md:4 and 9-14: the counter is mandatory and fires once per browser process, before any page, as a plain fetch that the proxy of the browser carries).",
       "without": "Nothing changes for a page or for the browser: the count of that launch is lost.",
       "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
+    },
+    {
+      "id": "firefox-background-services-the-control-turns-off",
+      "what": {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$FIREFOX_BACKGROUND_HOSTS"], "ports": [443, 80]},
+      "source": "firefox Mozilla's tree at the tag of the series: modules/libpref/init/all.js, browser/app/profile/firefox.js, toolkit/content/gmp-sources/ and toolkit/modules/AppConstants.sys.mjs (the addresses of the background services: updates, telemetry, remote settings, add-ons, safe browsing, codecs, captive portal detection), read from the binary under test by lab_tokens (tests/_firefox_background_hosts.py)",
+      "why": "The retail Firefox sends its background services (Mozilla's updates, telemetry, remote settings, add-ons, safe browsing, codecs and captive portal detection) through the proxy of the user, by name; the Firefox of Playwright, the control of the fake web, turns them off with its own prefs. They are in addition to the control, not to the retail. Not yet proved by a capture of the retail behind a proxy (the source of that capture is looked for by another strand).",
+      "decided_by": "pm decision of 2026-12-19 (lab-77 B 11): Mozilla's background services that retail sends through a proxy and the control turns off; declared as a class, not beyond retail",
+      "cells": ["fakeweb-p2-socks5-names-only", "fakeweb-p2-http-names-only", "fakeweb-p4-socks5-names-only", "fakeweb-p4-http-names-only"]
     }
   ]
 }
