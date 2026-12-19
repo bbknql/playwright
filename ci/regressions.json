@@ -988,5 +988,16 @@
   "fix": "oss-invisible/playwright@9ed500cf58c9d1d7de95b5a2ef3d66eee9171339",
   "pr": "oss-invisible/playwright#696",
   "added": "2026-12-18"
+ },
+ {
+  "test": "tests/test_ci_verdict.py::test_tests_that_moved_to_another_row_of_the_same_system_marker_and_round_with_the_sum_kept_are_green",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the judge of the required suites could not tell a test that moved to another row from a test that was lost: a row whose minimum went down or that no longer listed a test was red whatever happened to the test, so no rebalance of tests between rows could be green",
+  "fix": "oss-invisible/playwright@d9e568ab8b70731ced20f825733c804118afa0aa",
+  "pr": "oss-invisible/playwright#712",
+  "added": "2026-12-19"
  }
 ]

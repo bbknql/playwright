@@ -21,6 +21,15 @@ pytest wrote and fails on every one of them.
         missing (--binary is mandatory: without it exit 2) or the commit cannot be known; the --seal is unreadable.
         With --main-required (the list of main) the list only grows, on EFFECTIVE rows on both sides (see the fragments, below): a suite of
         main is gone, its minimum went down, its `exact` went from true to false, its os or tests lost an element, or its marker changed is red.
+        A test that left a row is MOVED, not lost, when for every system of the row of main another row of the judged list has that exact string in
+        its `tests`, runs on that system, has the same marker and the same giro, and needs root there if the row of main did. The minimum of a row
+        may go down only when the row is `exact` in main and in the judged list, it lost at least one test, and every test it lost is moved. And
+        for each group (system, marker, giro) the sum of the minimums of the judged rows must not be lower than the sum on main (after the
+        retired tests below): a test may change row, their number may not shrink. And the sum of the BASE minimums (the list without the
+        fragments) of the rows of a move (the rows that lost a moved test and the rows that took it) stays what main has, less the retired
+        files: a move adds no test, a new test comes in a fragment, a deleted one is a retirement. The judge cannot see test functions removed
+        inside a file of a row of a move when the same change raises the BASE minimum of another row of that move by the same number; the
+        reading of the diff holds that.
         Main's fragments are read from the folder `required-suites.d` NEXT TO main's list; main's list without that folder is red ("main's
         fragments are not known"). A fragment of main that is missing or changed in the judged tree is allowed only as a FOLD: every effective row
         identical to main's, consumed.json gaining exactly the `consumes` of the removed fragments, and no fragment that main lacks.
@@ -684,10 +693,82 @@ def _fold_problems(current, main, removed):
     return problems
 
 
+def _needs_root_on(row, system):
+    """True when the row asks for root on `system` (`needs_root` is a bool for every OS of the row, or a list of them)."""
+    value = row.get("needs_root")
+    return value is True or (isinstance(value, list) and system in value)
+
+
+def _moved(old, test, rows):
+    """True when `test`, an element of the row `old` of main that the judged row no longer lists, MOVED: for every system of `old`, another row of
+    the judged list lists that exact string, runs on that system, has the same marker and the same giro (the round that runs it; absent equals
+    absent) and, where `old` needs root on that system, needs it there too. A test that is on no such row was lost."""
+    systems = old.get("os")
+    if not isinstance(systems, list) or not systems:
+        return False
+    for system in systems:
+        if not any(isinstance(r, dict) and r.get("id") != old.get("id") and test in (r.get("tests") or [])
+                   and system in (r.get("os") or []) and r.get("marker") == old.get("marker") and r.get("giro") == old.get("giro")
+                   and (not _needs_root_on(old, system) or _needs_root_on(r, system)) for r in rows):
+            return False
+    return True
+
+
+def _group_sums(rows, allowances=None):
+    """-> {(system, marker, giro): the sum of the effective minimums of the rows that run on that system with that marker in that round}, less
+    `allowances` ({row id: what the retired tests account for}) when given."""
+    sums = {}
+    for r in rows:
+        if not isinstance(r, dict) or not isinstance(r.get("os"), list):
+            continue
+        for system in r["os"]:
+            key = (system, r.get("marker"), r.get("giro"))
+            sums[key] = sums.get(key, 0) + _int(r.get("min_tests")) - (allowances or {}).get(r.get("id"), 0)
+    return sums
+
+
+def _move_base_problems(current, main, moves, file_allowances, removed):
+    """A change that moves tests between rows keeps the sum of the BASE minimums (the list without the fragments) of the rows of the move. The rows of
+    the move are every row of main that lost a moved test and every judged row, other than the one that lost it, that lists one of the moved
+    tests (`moves` = {row id: its moved tests}). The sum here may not be above main's (a move adds no test: a new test comes in a fragment) nor
+    below it by more than the retired FILES account for in those rows (a deleted test is a retirement). The fragments of main that the change
+    folds into the base (`removed`) are part of main's base. Without it, tests deleted from the files of a row of a move would hide behind the
+    effective sum of the group whenever the same change adds as many new tests elsewhere in it."""
+    if not moves:
+        return []
+    ids = set(moves)
+    for sid, tests in moves.items():
+        for r in current.rows:
+            if isinstance(r, dict) and r.get("id") != sid and any(t in (r.get("tests") or []) for t in tests):
+                ids.add(r.get("id"))
+
+    def base_sum(rows):
+        return sum(_int(r.get("min_tests")) for r in rows if isinstance(r, dict) and r.get("id") in ids)
+
+    folded = sum(_int(main.fragments[name]["values"].get(i)) for name in removed for i in ids)
+    before = base_sum(main.base) + folded
+    after = base_sum(current.base)
+    excused = sum(file_allowances.get(i, 0) for i in ids)
+    if before - excused <= after <= before:
+        return []
+    return ["a change that moves tests between rows keeps the sum of their base minimums: %d on main, %d here (rows %s); "
+            "a new test comes in a fragment, a deleted one is a retirement" % (before, after, ", ".join(sorted(str(i) for i in ids)))]
+
+
 def against_main(current, main, retired=(), exists=os.path.exists, collected=None, judged=None):
     """The list only grows, on EFFECTIVE rows (the base + the fragments) on both sides: every suite of main is still here, with no lower minimum, no
     exact turned off, no lost test or OS and the same marker. `current` and `main` are `Required`; main is read leniently (it may be older than the
     current format).
+
+    A test that left a row is MOVED, not lost, when for every system of the row of main another row of the judged list has that exact string in its
+    `tests`, runs on that system, has the same marker and the same giro (the round that runs it), and needs root there if the row of main did
+    (`_moved`). The minimum of a row may go down only when it is `exact` on both sides, it lost something, and everything it lost is moved. Moving
+    must not shrink the number of tests: for each group (system, marker, giro) the sum of the minimums of the judged rows must not be lower than
+    main's, less what the retired tests account for (`_group_sums`). And the sum of the BASE minimums (the list without the fragments) of the rows
+    of a move keeps main's, less the retired files (`_move_base_problems`): a move adds no test, a new test comes in a fragment, a deleted one is
+    a retirement, so a deletion cannot hide behind new tests of the group. What remains: the judge cannot see test functions removed inside a
+    file of a row of a move when the same change raises the BASE minimum of another row of that move by the same number; the reading of the
+    diff holds that.
 
     A fragment of main is never edited. It may leave (be missing here) only in a fold (`_fold_problems`); outside a fold consumed.json is main's,
     except against a main with no folder (`Required.no_folder`), where it is judged by `_consumed_without_a_folder`.
@@ -716,6 +797,7 @@ def against_main(current, main, retired=(), exists=os.path.exists, collected=Non
     by_test, why = _retirement_allowance(current, main, retired, collected, judged)
     problems += why
     by_id = {s.get("id"): s for s in current.rows if isinstance(s, dict)}
+    allowances, file_allowances, moves = {}, {}, {}
     for old in main.rows:
         if not isinstance(old, dict):
             continue
@@ -727,8 +809,17 @@ def against_main(current, main, retired=(), exists=os.path.exists, collected=Non
         lost = [t for t in old.get("tests", []) if t not in new.get("tests", [])]
         excused = [t for t in lost if t in gone]
         lost = [t for t in lost if t not in gone]
+        moved = [t for t in lost if _moved(old, t, current.rows)]
+        lost = [t for t in lost if t not in moved]
         allowed = sum(_int(gone[t].get(sid)) for t in excused) + by_test.get(sid, 0)
-        if _int(new.get("min_tests")) < _int(old.get("min_tests")) - allowed:
+        allowances[sid] = allowed
+        file_allowances[sid] = sum(_int(gone[t].get(sid)) for t in excused)
+        if moved:
+            moves[sid] = moved
+        # the minimum of a row goes down by a move only if the row is exact on both sides and EVERY test it lost (the retired ones apart,
+        # they have their own allowance) went to another row; the sum of the group, judged below, keeps the number of tests
+        moves_alone = bool(moved) and not lost and old.get("exact") is True and new.get("exact") is True
+        if _int(new.get("min_tests")) < _int(old.get("min_tests")) - allowed and not moves_alone:
             problems.append("the minimum of %s went down: %s on main, %s here%s"
                             % (sid, old.get("min_tests"), new.get("min_tests"),
                                " (retired files and tests account for %d of it)" % allowed if allowed else ""))
@@ -741,6 +832,13 @@ def against_main(current, main, retired=(), exists=os.path.exists, collected=Non
             problems.append("the suite %s no longer runs on %s, where main runs it" % (sid, ", ".join(lost_os)))
         if old.get("marker") != new.get("marker"):
             problems.append("the marker of %s changed: %r on main, %r here" % (sid, old.get("marker"), new.get("marker")))
+    problems += _move_base_problems(current, main, moves, file_allowances, removed)
+    before, after = _group_sums(main.rows, allowances), _group_sums(current.rows)
+    for key in sorted(before, key=str):
+        if after.get(key, 0) < before[key]:
+            system, marker, giro = key
+            problems.append("the minimums of the rows of %s (marker %s, giro %s) went down together: %d on main, %d here"
+                            % (system, marker, giro if giro is not None else "none", before[key], after.get(key, 0)))
     return problems
 
 
