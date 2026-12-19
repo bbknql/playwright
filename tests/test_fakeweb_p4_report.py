@@ -598,12 +598,12 @@ def test_every_navigation_back_forward_and_close_of_the_walk_goes_through_its_on
                "goto": {"s1_open_home"}, "reload": set()}      # goto: the first page, from a blank one
     wrong = []
     for method in (n for n in journey.body if isinstance(n, ast.FunctionDef)):
-        passed_to_leave = {id(a) for c in ast.walk(method) if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+        passed_to_leave = {a for c in ast.walk(method) if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
                            and c.func.attr == "leave" for a in c.args}
         for node in ast.walk(method):
             if isinstance(node, ast.Attribute) and node.attr in allowed and method.name not in allowed[node.attr]:
                 wrong.append("%s: %s" % (method.name, node.attr))
-            if (isinstance(node, ast.Attribute) and node.attr == "close" and id(node) not in passed_to_leave
+            if (isinstance(node, ast.Attribute) and node.attr == "close" and node not in passed_to_leave
                     and not (isinstance(node.value, ast.Name) and node.value.id == "os")):      # os.close: a file, not a page
                 wrong.append("%s: close not through leave" % method.name)
     assert wrong == []
