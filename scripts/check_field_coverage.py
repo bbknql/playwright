@@ -23,8 +23,10 @@ sent while a trace says what IS. A field the client never sends is not a hole to
 fill; a field it sends every session and nobody reads is.
 
 ⛔ THE UNIT IS THE OPERATION, and the search walks outwards from it to a
-fixed point: the helpers it calls on `self`, the helpers those call, and the
-class-level tables any of them name. A per-MODULE search was the first version
+fixed point: the helpers it calls on `self`, the helpers those call, the
+module-level functions any of them call by name (also the ones imported with
+`from ._x import f` from a sibling module), and the class-level tables any of
+them name. A per-MODULE search was the first version
 and it was too weak - `enabled` is read by some unrelated operation, so
 `updateSubscription` would have passed clean. One hop was the second version
 and it was too strong - it reported `locale` and `timezoneId` as ignored on an
@@ -44,6 +46,7 @@ import ast
 import json
 import pathlib
 import sys
+from typing import Optional
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SERVER = ROOT / "src" / "invisible_playwright" / "_juggler" / "server.py"
@@ -122,7 +125,64 @@ def _attributes(cls: ast.ClassDef) -> dict:
     return out
 
 
-def reachable(cls: ast.ClassDef, op: str) -> set:
+def _module_functions(tree: ast.AST) -> dict:
+    """Functions defined at the top level of a module, by name."""
+    return {n.name: n for n in tree.body if isinstance(n, _FUNCTIONS)}
+
+
+def _relative_imports(tree: ast.AST) -> dict:
+    """local name -> (sibling module, name there), from `from ._x import f as g`.
+
+    Only the one-dot form is followed: absolute imports and other packages are
+    outside the server and not this check's business.
+    """
+    out = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 1 and node.module:
+            for alias in node.names:
+                out[alias.asname or alias.name] = (node.module, alias.name)
+    return out
+
+
+class _Scope:
+    """One module as `reachable` sees it: its functions and its relative imports."""
+
+    def __init__(self, name: str, tree: ast.AST):
+        self.name = name
+        self.functions = _module_functions(tree)
+        self.imports = _relative_imports(tree)
+
+
+class _Modules:
+    """The sibling modules, parsed on demand and once.
+
+    `sources` maps the module name ("_marshal") to its text. None reads
+    `SERVER.parent / (name + ".py")`; a module that is not there, or does not
+    parse, is ignored without an exception - the check then simply sees less.
+    """
+
+    def __init__(self, sources: Optional[dict] = None):
+        self.sources = sources
+        self.cache: dict = {}
+
+    def get(self, name: str) -> Optional[_Scope]:
+        if name not in self.cache:
+            scope = None
+            try:
+                if self.sources is not None:
+                    text = self.sources.get(name)
+                else:
+                    text = (SERVER.parent / (name + ".py")).read_text(encoding="utf-8")
+                if text is not None:
+                    scope = _Scope(name, ast.parse(text))
+            except (OSError, SyntaxError, ValueError):
+                scope = None
+            self.cache[name] = scope
+        return self.cache[name]
+
+
+def reachable(cls: ast.ClassDef, op: str, tree: Optional[ast.AST] = None,
+              modules: Optional[_Modules] = None) -> set:
     """The names an operation can plausibly read, from its own body outwards.
 
     ⛔ PER OPERATION, NOT PER MODULE, and the first version of this file was
@@ -140,9 +200,18 @@ def reachable(cls: ast.ClassDef, op: str) -> set:
       * `self.CONSTANT` - that helper reads `params.get(name)` with a VARIABLE,
         and the names live in a class-level table. Without this every field
         driven by a table reads as ignored, which is a gate that cries wolf on
-        the very pattern it should be encouraging.
+        the very pattern it should be encouraging;
+      * `f(...)` by name, where `f` is a function at the top level of the
+        server module, or one imported with `from ._x import f` (also
+        `f as g`) from a sibling module, and in turn whatever `f` calls by name
+        in its own module. Without this, `goto` and `launch` reported
+        `timeout` as sent and never read (round 50522743335): `op_goto` calls
+        `self._timeout`, which calls `_caller_timeout`, imported from
+        `_marshal`, which holds the `params.get("timeout")`. Needs `tree`, the
+        parsed server module; without it only `self` is followed.
 
-    Recursion between helpers terminates: a method is expanded once.
+    Recursion between helpers terminates: a method or a function is expanded
+    once. Absolute imports and other packages are not followed.
 
     A tighter analysis would need real data flow. This one is deliberately
     generous: it can miss a field that is read nowhere but happens to appear as
@@ -153,6 +222,8 @@ def reachable(cls: ast.ClassDef, op: str) -> set:
     attributes = _attributes(cls)
     if op not in methods:
         return set()
+    modules = modules if modules is not None else _Modules()
+    home = _Scope("", tree) if tree is not None else None
     # ⛔ TO A FIXED POINT, not one hop. The first version followed `self.x`
     # only from the operation's own body, and reported `locale` and
     # `timezoneId` as ignored on an implementation that reads both: the
@@ -161,21 +232,36 @@ def reachable(cls: ast.ClassDef, op: str) -> set:
     # code and stays quiet about the next real defect, because by then nobody
     # reads its output.
     seen = {op}
-    frontier = [methods[op]]
+    seen_functions = set()
+    # (body, the module it lives in, whether `self` is the class)
+    frontier = [(methods[op], home, True)]
     names = set()
     while frontier:
-        body = frontier.pop()
+        body, scope, in_class = frontier.pop()
         names |= _constants(body)
         for node in ast.walk(body):
-            if not (isinstance(node, ast.Attribute)
+            if (in_class and isinstance(node, ast.Attribute)
                     and isinstance(node.value, ast.Name)
                     and node.value.id == "self"):
-                continue
-            if node.attr in methods and node.attr not in seen:
-                seen.add(node.attr)
-                frontier.append(methods[node.attr])
-            elif node.attr in attributes:
-                names |= _constants(attributes[node.attr])
+                if node.attr in methods and node.attr not in seen:
+                    seen.add(node.attr)
+                    frontier.append((methods[node.attr], home, True))
+                elif node.attr in attributes:
+                    names |= _constants(attributes[node.attr])
+            elif (scope is not None and isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)):
+                called = node.func.id
+                target_scope, target = scope, scope.functions.get(called)
+                if target is None and called in scope.imports:
+                    module, original = scope.imports[called]
+                    target_scope = modules.get(module)
+                    target = (target_scope.functions.get(original)
+                              if target_scope else None)
+                key = (target_scope.name if target_scope else None,
+                       getattr(target, "name", None))
+                if target is not None and key not in seen_functions:
+                    seen_functions.add(key)
+                    frontier.append((target, target_scope, False))
     return names
 
 
@@ -212,8 +298,12 @@ def operations(tree: ast.AST) -> dict:
     return out
 
 
-def audit(trace: list, source: str) -> list:
+def audit(trace: list, source: str, modules: Optional[dict] = None) -> list:
+    """`modules`: sibling module name ("_marshal") -> its source, for the
+    functions the server imports with `from ._x import f`. None reads them from
+    the folder of the server."""
     tree = ast.parse(source)
+    siblings = _Modules(modules)
     routes = operations(tree)
     faults = []
     for method, fields in sorted(sent_fields(trace).items()):
@@ -226,7 +316,7 @@ def audit(trace: list, source: str) -> list:
             continue
         known = set()
         for cls, op in targets:
-            known |= reachable(cls, op)
+            known |= reachable(cls, op, tree, siblings)
         missing = sorted(f for f in fields
                          if f not in known and f not in DELIBERATE)
         if missing:
@@ -234,7 +324,8 @@ def audit(trace: list, source: str) -> list:
     return faults
 
 
-def _cls(op_body: str, methods='{"newContext": "op"}', extra="", asynchronous=False):
+def _cls(op_body: str, methods='{"newContext": "op"}', extra="", asynchronous=False,
+         head=""):
     """A one-class module for the selftest, assembled line by line.
 
     ⛔ Built from a list rather than a literal with escapes in it. This project
@@ -247,8 +338,11 @@ def _cls(op_body: str, methods='{"newContext": "op"}', extra="", asynchronous=Fa
     can pin the blind spot fixed on 2026-08-29: before that, an async
     operation was invisible to `_methods` and every field it read was
     misreported as ignored.
+
+    `head` is module-level text before the class (an import, a function).
     """
     return chr(10).join([
+        head,
         "class D:",
         "    METHODS = %s" % methods,
         extra,
@@ -259,7 +353,7 @@ def _cls(op_body: str, methods='{"newContext": "op"}', extra="", asynchronous=Fa
 
 
 SELFTEST = [
-    # (name, source, trace, how many methods must be reported)
+    # (name, source, trace, how many methods must be reported[, sibling modules])
     ("a field the operation reads is not reported",
      _cls('        return params.get("locale")'),
      [{"dir": "send", "msg": {"method": "newContext",
@@ -340,6 +434,50 @@ SELFTEST = [
           extra='    OPTS = (("timezoneId", "x"),)'),
      [{"dir": "send", "msg": {"method": "newContext",
                               "params": {"timezoneId": "X"}}}], 0),
+    # ⛔ The three cases below are the false alarm of round 50522743335
+    # (goto/launch `timeout`): the operation reaches the read only through a
+    # module function, imported from a sibling module or defined beside the
+    # class. With the old `reachable` the first two report 1 (expected 0).
+    ("a field read through a function IMPORTED from a sibling module counts",
+     _cls("        return self.helper(params)",
+          extra=chr(10).join(['    def helper(self, params):',
+                              '        return reader(params)']),
+          head="from ._other import reader"),
+     [{"dir": "send", "msg": {"method": "newContext",
+                              "params": {"timeout": 1}}}], 0,
+     {"_other": chr(10).join(["def reader(params):",
+                              '    return params.get("timeout")', ""])}),
+    ("a field read through a function of the SAME module counts",
+     _cls("        return self.helper(params)",
+          extra=chr(10).join(['    def helper(self, params):',
+                              '        return reader(params)']),
+          head=chr(10).join(["def reader(params):",
+                             '    return params.get("timeout")'])),
+     [{"dir": "send", "msg": {"method": "newContext",
+                              "params": {"timeout": 1}}}], 0),
+    ("a field read two functions away, through an alias, counts",
+     _cls("        return outer(params)",
+          head="from ._other import first as outer"),
+     [{"dir": "send", "msg": {"method": "newContext",
+                              "params": {"timeout": 1}}}], 0,
+     {"_other": chr(10).join(["from ._third import last",
+                              "def first(params):",
+                              "    return last(params)", ""]),
+      "_third": chr(10).join(["def last(params):",
+                              '    return params.get("timeout")', ""])}),
+    ("an imported function that does NOT read the field is still reported",
+     _cls("        return self.helper(params)",
+          extra=chr(10).join(['    def helper(self, params):',
+                              '        return reader(params)']),
+          head="from ._other import reader"),
+     [{"dir": "send", "msg": {"method": "newContext",
+                              "params": {"timeout": 1}}}], 1,
+     {"_other": chr(10).join(["def reader(params):",
+                              '    return params.get("other")', ""])}),
+    ("an import from a module that is not there is ignored, not an error",
+     _cls("        return reader(params)", head="from ._missing import reader"),
+     [{"dir": "send", "msg": {"method": "newContext",
+                              "params": {"timeout": 1}}}], 1, {}),
     ("a method with no params is not a fault",
      _cls("        return None", methods='{"close": "op"}'),
      [{"dir": "send", "msg": {"method": "close", "params": {}}}], 0),
@@ -348,8 +486,8 @@ SELFTEST = [
 
 def selftest() -> int:
     bad = 0
-    for name, source, trace, expected in SELFTEST:
-        got = len(audit(trace, source))
+    for name, source, trace, expected, *rest in SELFTEST:
+        got = len(audit(trace, source, rest[0] if rest else None))
         ok = got == expected
         bad += 0 if ok else 1
         print("  %-58s %s (%d, expected %d)"

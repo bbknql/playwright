@@ -2,7 +2,7 @@
 
 ``scripts/check_field_coverage.py`` is the judge of ``test_the_server_reads_every_field_the_client_sends_e2e.py``: a checker that stopped reporting is a green
 e2e that proves nothing. Its ``--selftest`` holds its known-bad inputs (an operation that reads nothing, a field the operation does NOT read, an async operation,
-a field read two hops away through a helper or a class table, recursion between helpers that must not hang the walk, a received message that is not an input), and
+a field read two hops away through a helper or a class table, a field read through a module function, also one imported from a sibling module, recursion between helpers that must not hang the walk, a received message that is not an input), and
 this test runs it, as the script is run by hand, and is red when one case is broken.
 
 Known-bad input: the checker with the blind spot of 2026-08-29 restored (an `async def` operation is absent from its map, so every field it reads is reported as
