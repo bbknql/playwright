@@ -562,6 +562,38 @@ def test_the_contexts_of_a_case_are_visited_with_their_own_tab():
     assert len(default.visited) == 1 and len(second.visited) == 2
 
 
+def test_a_context_that_asks_a_webrtc_gathers_on_its_own_tab_and_its_own_destination_and_the_default_context_does_not():
+    home = lab.client("cli46")
+    default = FakeTab(lambda url: {"family": 6, "protocol": "h2"})
+    rtc = {"candidates": [line(home.v4.client, 4000)], "gum": None, "error": None}
+    second = FakeTab(lambda url: {"family": 4, "protocol": "h2"}, rtc, looks=2)
+    asked = {"permission": False, "stun": ["name"], "stun_port": STUN_PORT}
+    case = parsed(destinations=["dual"], contexts=[{"name": "proxied", "road": {"kind": "socks5", "host": "px.test", "port": 7}, "destinations": ["v4only"], "webrtc": asked}])
+    assert case["contexts"][0]["webrtc"] == asked and case["webrtc"] is None
+    record = cells.new_record("ours", "unit")
+    cells.measure_tabs(opened(default, {"px.test": second}), case, record)
+    assert record["webrtc"] is None and set(record["context_webrtc"]) == {"proxied"}
+    assert record["context_webrtc"]["proxied"]["gathering"] == "complete" and [c["address_class"] for c in record["context_webrtc"]["proxied"]["candidates"]] == ["cli46.lan4"]
+    assert second.visited[-1] == "https://v4only.test:%d/family?v=0" % SITE_PORT, "WebRTC runs on a document of a destination the context reached"
+    assert len(default.visited) == 1 and record["errors"] == []
+
+
+def test_a_context_that_asks_a_webrtc_and_reached_nothing_is_unmeasured_and_the_cases_that_ask_wrongly_are_refused():
+    default = FakeTab(lambda url: {"family": 6, "protocol": "h2"})
+    second = FakeTab(lambda url: {"error": "connectionFailure"})
+    asked = {"permission": False, "stun": [], "stun_port": None}
+    road = {"kind": "socks5", "host": "px.test", "port": 7}
+    case = parsed(destinations=[], contexts=[{"name": "proxied", "road": road, "destinations": ["dual"], "webrtc": asked}])
+    record = cells.new_record("ours", "unit")
+    cells.measure_tabs(opened(default, {"px.test": second}), case, record)
+    assert record["context_webrtc"]["proxied"] == cells.webrtc_unmeasured(False)
+    assert any("no destination of the proxied context" in e for e in record["errors"])
+    with pytest.raises(cells.CaseError, match="permission"):
+        parsed(contexts=[{"name": "c", "road": road, "destinations": ["dual"], "webrtc": {"permission": True, "stun": [], "stun_port": None}}])
+    with pytest.raises(cells.CaseError, match="no destination"):
+        parsed(contexts=[{"name": "c", "road": road, "destinations": [], "webrtc": asked}])
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the record and the launch
 
 def test_the_record_has_its_fixed_keys_and_is_json():
