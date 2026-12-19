@@ -1744,5 +1744,27 @@
   "fix": "oss-invisible/playwright@f58e161add552dc8d49e972d878119067a6359e4",
   "pr": "oss-invisible/playwright#705",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_the_launch_of_ours_gives_the_server_the_trust_of_the_lab_and_nothing_else_changes",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "run 50520439567, the leg of ours of the fake web behind the double was launched without trust in the FakeDoh of the lab (a certificate of the CA of the lab): behind a proxy the engine resolves only through DoH, no name resolved and the cell could not tell the product from the lab",
+  "fix": "oss-invisible/playwright@0af86184bf860f5aaf5c374f1a84f05f5da87b20",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_leg_of_the_fake_web_that_cannot_reach_the_site_for_the_cause_of_an_earlier_red_stops_at_once_with_its_name.py::test_the_leg_of_ours_of_p4_stops_at_once_after_the_red_of_the_leg_of_ours_of_p2_behind_the_same_double",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "run 50523740899, P4 behind socks5-names-only walked until the 25-minute deadline of the step after the red of P2 for the same cause, and the cells of the other doubles did not run",
+  "fix": "oss-invisible/playwright@016badeaa28585b10972f1b4465bf020210292f1",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
  }
 ]
