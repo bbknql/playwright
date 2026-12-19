@@ -298,3 +298,24 @@ def test_the_control_closes_the_context_stops_the_client_and_deletes_its_profile
     ok_client = _ControlClient()
     cell._control(lambda: ok_client, double, "socks5", lambda browser: None)
     assert ok_client.context.closed and ok_client.stopped and not pathlib.Path(ok_client.launches[0]["folder"]).exists()
+
+
+def test_the_cell_says_what_its_control_is_what_the_comparison_proves_and_what_it_no_longer_proves():
+    doc = " ".join(cell.__doc__.split())
+    assert "Playwright's own Firefox with the resolver settings of ours" in doc and "``network.trr.mode`` 3" in doc
+    assert "the comparison proves the same outcome of the fake web" in doc and "with the same resolver settings" in doc
+    assert "It does NOT prove the outcome against a stock Firefox with its own default prefs behind the same double" in doc
+    assert "departs, with that text, from the rule of the cells behind a proxy" in doc and "tests/_dualstack_matrix.py``, lines 240-241 and 261" in doc
+    assert ".claude" not in doc and "C:\\" not in doc, "no local path in a public text"
+    rule = " ".join(cell.RULE.split())
+    assert "ends as the control ends behind the same proxy double (Playwright's Firefox with the resolver settings of ours" in rule and "does not prove the outcome against a stock Firefox with its default prefs" in rule
+    text = pathlib.Path(cell.__file__).read_text(encoding="utf-8")
+    assert "does not end as the control (Playwright's Firefox with the resolver settings of ours) behind the same double" in text
+    assert "requests of ours that the control (Playwright's Firefox with the resolver settings of ours), behind the same double, did not send" in text
+    assert "BROKEN CONTROL: the control (Playwright's Firefox with the resolver settings of ours) did not reach the fake web" in text
+    assert "does not end as Playwright's Firefox behind the same double" not in text
+
+
+def test_a_failure_of_the_cell_carries_the_rule_that_names_the_control():
+    text = _failure_of([_record("CONNECT", "name", "t1.test", SITE_PORT, "refused")])
+    assert cell.RULE in text and "resolver settings of ours" in text and "does not prove the outcome against a stock Firefox with its default prefs" in text

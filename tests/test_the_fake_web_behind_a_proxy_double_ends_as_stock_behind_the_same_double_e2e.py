@@ -1,8 +1,15 @@
-"""E2E: the fake web (profiles P2 and P4 of ``tests/fakeweb``) loaded by our browser behind a double of a proxy ends as Playwright's own Firefox ends behind the SAME double.
+"""E2E: the fake web (profiles P2 and P4 of ``tests/fakeweb``) loaded by our browser behind a double of a proxy ends as the control ends behind the SAME double: Playwright's own Firefox with the resolver settings of ours behind a proxy (the DoH provider of the test and ``network.trr.mode`` 3).
 
 ``scripts/run_fakeweb.py`` runs both browsers with no proxy. A user behind a proxy that takes names only (a residential provider: the CONNECT carries the name of the site and an address is refused) or behind a plain SOCKS5
 proxy loads the same pages, and the browser that breaks there (does not start, never idles, loads another page) is a product that does not work where stock does. So the verdict here is the outcome of the fake web, judged as
 the fake web judges it, with both browsers behind a double of the lab and the control of the fake web (Playwright's Firefox, the one ``fakeweb.yml`` installs) behind the same configuration of it.
+
+WHAT THE CONTROL IS, WHAT THE COMPARISON PROVES AND WHAT IT NO LONGER PROVES. The control is no longer a Firefox with its factory prefs: it is Playwright's Firefox with the resolver settings of ours behind a proxy (the DoH provider of the test,
+``network.trr.mode`` 3, ``network.trr.allow-rfc1918``, and the trust in the FakeDoh of the lab given to its default user context: ``_control``), behind the same double. So the comparison proves the same outcome of the fake web, and the same
+requests but the ones declared, with the same resolver settings. It does NOT prove the outcome against a stock Firefox with its own default prefs behind the same double. This cell departs, with that text, from the rule of the cells behind
+a proxy, which is: every cell behind a proxy has the Firefox with its factory settings (its default prefs, plus the prefs of the road only) behind the same proxy, and is judged on the outcome (the public text of that rule is the declaration
+and the check of ``Cell.ref_outcome`` in ``tests/_dualstack_matrix.py``, lines 240-241 and 261, for the cells of the matrix). The departure is needed because ours resolves the names of the sites by DoH (the FakeDoh of the lab) behind a proxy, and the control, run without DoH, sends the same sites in other forms (the record of the double differs for the sites themselves); the cells of the matrix that are judged against a stock Firefox with its own
+prefs behind the same proxy are the ones that keep the rule.
 
 The lab is the one of ``tests/_proxy_lab.py`` (``Lab``), loopback only: the names of the two sites resolve at the proxy double (``Lab.resolve``) and at the FakeDoh of the lab, and nowhere else; the machine's network and
 hosts file are not touched. The two names are top-level names of the lab (``Lab.new_top_level_url``: ``t<hex>.test``, a site of its own each by the public suffix list), so A and O stay two different SITES for Fission, as
@@ -38,7 +45,7 @@ only still refuses the literal before it dials.
 The verdict has three parts:
 
 * the fake web verdict, unchanged (``profile_p2.verdict``: ours idles where stock does, stock is what ``pages.json`` declares; ``profile_p4.judge``: every step the same as stock, ours in the state ``pages.json`` declares);
-* every request ours sent the double that Playwright's Firefox, behind the same configuration, did not send is declared in ``tests/gates/proxy_requests_beyond_stock.json`` (``_proxy_requests_beyond_stock.check_requests_declared``); the
+* every request ours sent the double that the control, behind the same configuration, did not send is declared in ``tests/gates/proxy_requests_beyond_stock.json`` (``_proxy_requests_beyond_stock.check_requests_declared``); the
   double numbers its records and the cell marks the birth of ours between the return of the launch and its first page (``LabProxy.number_records``, ``LabProxy.mark``);
 * the question of the exit of ours went through its double and an echo answered it (``_dualstack_matrix.check_exit_asked``: a CONNECT to port 443 served and a record of the echo service).
 
@@ -90,8 +97,9 @@ DOUBLES = (("socks5-names-only", "socks5", True), ("http-names-only", "http", Tr
 #: of P2 behind ``socks5-names-only`` failed in ``_checked``, then the leg of ours of P4 behind the same double walked every step to the guard of 120 s (``profile_p4.HANG_GUARD_MS``), the step of the job ended at 25 minutes and the
 #: cells of the other doubles never ran. The cause of the red of a leg is the same for the next profile behind the same double, so that leg stops at once with its name, and the end follows the event of the red, never a time.
 _UNREACHED: Dict[Tuple[str, str], str] = {}
-RULE = ("rule: the fake web ends as Playwright's Firefox ends behind the same proxy double, and every request ours sends the double beyond that Firefox is declared in "
-        "tests/gates/proxy_requests_beyond_stock.json with the decision that allows it")
+RULE = ("rule: the fake web ends as the control ends behind the same proxy double (Playwright's Firefox with the resolver settings of ours: the DoH provider of the test and trr.mode 3, not a Firefox with its factory "
+        "prefs; this proves the same outcome with the same resolver settings and does not prove the outcome against a stock Firefox with its default prefs behind the double), and every request ours sends the double "
+        "beyond that control is declared in tests/gates/proxy_requests_beyond_stock.json with the decision that allows it")
 
 
 @pytest.fixture(scope="module")
@@ -327,8 +335,8 @@ def _checked(leg: str, double: str, port: int, outcome: Any, records: List[Dict[
     site's port, every record whose (target, port) is a DoH target (``_doh_servers.DOH_TARGETS``), the TLS handshakes the FakeDoh could not complete during the leg, and what the drive returned (cut). With the ``profile`` the red is written in
     ``_UNREACHED`` for the same leg behind the same double of the next profile."""
     if not _served_the_site(records, port):
-        who = ("BROKEN CONTROL: Playwright's Firefox did not reach the fake web through the double (the double recorded: %s). Where: the control leg of %s, port %d. What: no request of the site was served by the "
-               "double, so the control cannot say what stock does behind it (it may resolve the name itself instead of sending it to a double that takes names only). How to fix: read what the double refused and make the "
+        who = ("BROKEN CONTROL: the control (Playwright's Firefox with the resolver settings of ours) did not reach the fake web through the double (the double recorded: %s). Where: the control leg of %s, port %d. What: no request of the site was served by the "
+               "double, so the control cannot say what Playwright's Firefox does behind it (it may resolve the name itself instead of sending it to a double that takes names only). How to fix: read what the double refused and make the "
                "control send the name through the double with the proxy option and the prefs of the control (``_control_prefs``: the DoH provider of the test and ``network.trr.mode`` 3), and no other pref. " % (_seen(records), double, port)
                if leg == "control" else
                "OURS DID NOT GO THROUGH THE DOUBLE: the double recorded %s and served nothing for the site's port %d. Where: the leg of ours of %s. What: our browser did not load the fake web through the proxy it was given "
@@ -357,12 +365,12 @@ def test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double
     names = _site_names(lab)
     run = _run_p2 if profile == "p2" else _run_p4
     legs, problems = run(lab, names, kind, names_only, firefox_binary, double)
-    assert not problems, ("the fake web %s behind the double %s does not end as Playwright's Firefox behind the same double (%d problem(s)). Where: %s. What: %s. How to fix: the first lines name the step or the page; "
+    assert not problems, ("the fake web %s behind the double %s does not end as the control (Playwright's Firefox with the resolver settings of ours) behind the same double (%d problem(s)). Where: %s. What: %s. How to fix: the first lines name the step or the page; "
                           "read what the double recorded for each leg (the proxy's own record) and correct the part of ours that differs, never the control. %s"
                           % (profile.upper(), double, len(problems), "tests/fakeweb/profile_%s.py judges, tests/_proxy_lab.py starts the double" % profile, "; ".join(problems[:8]), RULE))
-    difference = beyond.check_requests_declared(legs["ours"][1], legs["control"][1], run="ours behind %s" % double, retail_run="Playwright's Firefox behind the same %s" % double,
+    difference = beyond.check_requests_declared(legs["ours"][1], legs["control"][1], run="ours behind %s" % double, retail_run="the control (Playwright's Firefox with the resolver settings of ours) behind the same %s" % double,
                                                 cell_id="fakeweb-%s-%s" % (profile, double), tokens=beyond.lab_tokens(firefox_binary))
-    assert difference is None, ("the double %s recorded requests of ours that Playwright's Firefox, behind the same double, did not send, in the fake web %s. Where: the record of the double of the leg of ours "
+    assert difference is None, ("the double %s recorded requests of ours that the control (Playwright's Firefox with the resolver settings of ours), behind the same double, did not send, in the fake web %s. Where: the record of the double of the leg of ours "
                                 "(tests/_proxy_requests_beyond_stock.py check_requests_declared). What: %s. How to fix: if the request is wanted, declare it with the decision that allows it; if not, "
                                 "remove it from the product. %s" % (double, profile.upper(), difference.signature, RULE))
     unasked = matrix.check_exit_asked(legs["ours"][1], legs["echo_log"])

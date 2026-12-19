@@ -577,6 +577,8 @@ def _fake_web_cells() -> set:
 
 
 def test_every_cell_the_declared_file_names_is_a_cell_of_the_catalogue_of_the_matrix():
+    """A cell the file names is a cell of the catalogue of the matrix or a cell of the fake web behind a double (``_fake_web_cells``). The cells of the fake web are judged against the CONTROL behind the same double (Playwright's Firefox with the
+    resolver settings of ours), NOT against the retail: ``test_the_cells_of_the_fake_web_the_declared_file_names_are_judged_against_the_control_behind_the_same_double`` holds that."""
     catalogue = {c.id for c in matrix.cells_catalogue()} | _fake_web_cells()
     for declared in judge.load_declared():
         unknown = [c for c in declared["cells"] if c not in catalogue]
@@ -584,9 +586,26 @@ def test_every_cell_the_declared_file_names_is_a_cell_of_the_catalogue_of_the_ma
 
 
 def test_the_cells_the_declared_file_names_are_judged_against_retail_through_the_same_proxy():
-    judged = {c.id for c in matrix.cells_catalogue() if c.ref_outcome is not None} | _fake_web_cells()      # a cell of the fake web is judged against the Firefox of Playwright behind the same double
+    judged = {c.id for c in matrix.cells_catalogue() if c.ref_outcome is not None}
     for declared in judge.load_declared():
-        assert set(declared["cells"]) <= judged, "the entry %s names cells that have no retail run through the same proxy: %s" % (declared["id"], sorted(set(declared["cells"]) - judged))
+        in_the_matrix = set(declared["cells"]) - _fake_web_cells()
+        assert in_the_matrix <= judged, "the entry %s names cells that have no retail run through the same proxy: %s" % (declared["id"], sorted(in_the_matrix - judged))
+
+
+def test_the_cells_of_the_fake_web_the_declared_file_names_are_judged_against_the_control_behind_the_same_double():
+    """The cells ``fakeweb-<profile>-<double>`` are produced by the e2e of the fake web behind a double (profiles x ``DOUBLES``), and the e2e judges them against the CONTROL behind the same double (Playwright's Firefox with the resolver settings of
+    ours: the DoH provider of the test and ``network.trr.mode`` 3), not against a retail run: the run it passes as the other side is named so."""
+    import test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e as fake_web
+
+    produced = _fake_web_cells()
+    assert produced and all(cell_id.startswith("fakeweb-") for cell_id in produced)
+    named = {c for declared in judge.load_declared() for c in declared["cells"] if c.startswith("fakeweb-")}
+    assert named, "the file names a cell of the fake web: the entries of the control's requests are proven there"
+    assert named <= produced, "the cells of the fake web the file names are not produced by the e2e: %s" % sorted(named - produced)
+    source = Path(fake_web.__file__).read_text(encoding="utf-8")
+    assert 'cell_id="fakeweb-%s-%s" % (profile, double)' in source, "the e2e names the cell it judges as fakeweb-<profile>-<double>"
+    assert "the control (Playwright's Firefox with the resolver settings of ours) behind the same" in source, "the e2e says the other side of the comparison is the control, not a retail run"
+    assert "retail_run=\"retail" not in source
 
 
 @pytest.mark.parametrize("field,empty", [(field, empty) for field in judge.WHAT_KEYS for empty in ([], None, "")], ids=lambda value: repr(value))
@@ -993,3 +1012,16 @@ def test_a_source_of_mozillas_tree_starts_with_firefox_and_a_space_and_nothing_e
     with pytest.raises(ValueError, match="from-a-firefox-like-name") as raised:
         judge.load_declared(write(tmp_path, [refused]))
     assert "firefox " in str(raised.value), "the message names the prefix"
+
+
+def test_the_line_of_the_fake_web_cell_that_the_judge_cites_is_the_line_of_its_call_to_the_check():
+    """``_proxy_requests_beyond_stock`` says where the cell of the fake web calls ``check_requests_declared``: the line it cites is the line of that call in the e2e."""
+    import re
+
+    import test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e as fake_web
+
+    cited = re.findall(re.escape(Path(fake_web.__file__).name) + r":(\d+)", Path(judge.__file__).read_text(encoding="utf-8"))
+    assert len(cited) == 1, cited
+    lines = Path(fake_web.__file__).read_text(encoding="utf-8").splitlines()
+    calls = [number for number, line in enumerate(lines, 1) if "beyond.check_requests_declared(" in line]
+    assert calls == [int(cited[0])], "the judge cites line %s, the call is at %s" % (cited, calls)
