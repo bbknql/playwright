@@ -964,8 +964,12 @@ def _asked(name: str, kind: str = "A", client: str = lab.PROXY_CLIENT) -> Dict[s
     return {"name": name, "type": kind, "client": client, "family": 4}
 
 
-def _run(proxy_log: List[Dict[str, Any]], trap: Optional[List[Dict[str, Any]]], dns: Optional[List[Dict[str, Any]]] = None) -> m.RunData:
-    return m.RunData(record={}, proxy_log=proxy_log, trap_log=trap, dns_log=dns or [])
+def _run(proxy_log: List[Dict[str, Any]], trap: Optional[List[Dict[str, Any]]], dns: Optional[List[Dict[str, Any]]] = None, unread: Tuple[str, ...] = (), record: Optional[Dict[str, Any]] = None) -> m.RunData:
+    return m.RunData(record=record or {}, proxy_log=proxy_log, trap_log=trap, dns_log=dns or [], unread=unread)
+
+
+#: The client of the browser on Windows in the lab of the cell of the refused service: the home it is built for (``Perimeter.lab_home``), never ``clipx`` (Windows has no trap).
+WINDOWS_CLIENT = "cli4"
 
 
 def _cell_of_the_refused_service() -> m.Cell:
@@ -1030,7 +1034,7 @@ def test_the_questions_read_are_those_of_the_resolver_of_the_machine_of_the_brow
     names = _mozilla_names()
     on_linux = _judged(_run([_refusal(names[0])], [_asked(names[0], client="cli46")], dns=[_asked(names[0])]), _run([_refusal(names[0])], [_asked(names[0])]))
     assert on_linux.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1", "the question of another client, and the lab's DNS where there is a trap, are not the browser's resolver"
-    on_windows = _judged(_run([_refusal(names[0])], None, dns=[]), _run([_refusal(names[0])], None, dns=[_asked(names[0])]))
+    on_windows = _judged(_run([_refusal(names[0])], None, dns=[]), _run([_refusal(names[0])], None, dns=[_asked(names[0], client=WINDOWS_CLIENT)]))
     assert on_windows.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1" and on_windows.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 1"
     other_name = _judged(_run([_refusal(names[0])], [_asked(names[1])]), _run([_refusal(names[0])], [_asked(names[0])]))
     assert other_name.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1", "a name the double did not refuse is not counted"
@@ -1134,3 +1138,189 @@ def test_the_rule_of_the_class_given_by_name_fired_when_the_double_served_the_pa
         by_name.rule_fired(relay, "both", [])
     with pytest.raises(ValueError, match="rule_fired is the rule of the cells"):
         by_name.rule_fired(several.cells()[0], "ours", [])
+
+
+def test_the_client_of_the_browser_on_each_system_is_the_one_whose_questions_are_read():
+    cell = _cell_of_the_refused_service()
+    assert m.machine_client(cell, "linux") == lab.PROXY_CLIENT and m.machine_client(cell, "windows") == WINDOWS_CLIENT == m.perimeter(cell, "windows").lab_home
+
+
+def test_the_questions_of_the_client_of_a_run_are_those_whose_source_is_its_address_and_no_others():
+    own, other_run, other_process = _asked("a.test", client=WINDOWS_CLIENT), _asked("b.test", client="cli46"), _asked("c.test", client="unknown")
+    assert m.records_of_the_client([other_run, own, other_process, own], WINDOWS_CLIENT) == [own, own]
+    assert m.records_of_the_client([other_run, other_process], WINDOWS_CLIENT) == [] and m.records_of_the_client([], WINDOWS_CLIENT) == []
+    assert m.records_of_the_client([own, {"name": "d.test"}], WINDOWS_CLIENT) == [own], "a record with no client is no client's"
+    assert lab.client_of_source(lab.client(WINDOWS_CLIENT).seen[0]) == WINDOWS_CLIENT, "the label of a record is the client of the source address of the question"
+
+
+def test_on_windows_a_question_of_another_client_of_the_lab_dns_is_not_the_browsers():
+    """RED before the filter: the DNS of the lab is the one resolver of the machine and is shared by every run, so a question of another run or process was counted as the browser's."""
+    names = _mozilla_names()
+    mixed = [_asked(names[0], client="cli46"), _asked(names[0], client="unknown")]
+    result = _judged(_run([_refusal(names[0])], None, dns=mixed), _run([_refusal(names[0])], None, dns=mixed + [_asked(names[0], client=WINDOWS_CLIENT)]))
+    assert result.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1" and result.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 1"
+    assert [d.signature for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] == ["direct.after_refusal ours=0 retail=at least 1"]
+
+
+@pytest.mark.parametrize("platform, unread", [("linux", ("trap",)), ("windows", ("dns",))])
+def test_a_log_of_the_resolver_that_could_not_be_read_is_unmeasured_and_never_zero_questions(platform, unread):
+    """RED before: a missing log was an empty list, ``0 of 1``, and ours read as a browser that did not go direct."""
+    names = _mozilla_names()
+    asked_where = {"linux": dict(trap=[_asked(names[0])]), "windows": dict(trap=None, dns=[_asked(names[0], client=WINDOWS_CLIENT)])}[platform]
+    unread_run = _run([_refusal(names[0])], None, unread=unread)
+    good_run = _run([_refusal(names[0])], **asked_where)
+    ours_missing = _judged(unread_run, good_run)
+    found = [d for d in ours_missing.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN]
+    assert ours_missing.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == m.UNMEASURED and len(found) == 1 and found[0].unmeasured and "ours=unmeasured" in found[0].signature
+    retail_missing = _judged(_run([_refusal(names[0])], **asked_where), _run([_refusal(names[0])], None, unread=unread))
+    assert retail_missing.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == m.UNMEASURED and [p for p in retail_missing.reference_problems if m.DIRECT_AFTER_REFUSAL_COLUMN in p and "no reading" in p]
+    assert not [d for d in retail_missing.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN]
+
+
+def test_a_wait_ended_by_its_guard_is_a_blocked_of_its_own_and_never_a_leg_that_did_not_ask():
+    names = _mozilla_names()
+    blocked = {"refusal_wait": {"ended_by": cells.ENDED_BLOCKED, "why": "the resolver of the machine was asked no question within the guard"}}
+    result = _judged(_run([_refusal(names[0])], [], record=blocked), _run([_refusal(names[0])], [_asked(names[0])]))
+    found = [d for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN]
+    assert len(found) == 1 and found[0].unmeasured and "blocked:" in found[0].signature and "ours=0" not in found[0].signature
+    assert cells.is_blocked(result.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN])
+    result = _judged(_run([_refusal(names[0])], [_asked(names[0])]), _run([_refusal(names[0])], [], record=blocked))
+    assert [p for p in result.reference_problems if "blocked:" in p] and not [d for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the wait after the refusal
+
+def _write_record(path: Path, **fields: Any) -> None:
+    import json
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(fields) + "\n")
+
+
+class _Looks(cells.Tab):
+    """A tab whose looks are the steps of the wait: ``at_look`` says what happens in the logs at each one; ``goto`` says that a page was loaded."""
+
+    def __init__(self, events: List[str], at_look: Dict[int, Callable[[], None]], load_problem: Optional[str] = None) -> None:
+        self.events, self.at_look, self.looks, self.load_problem = events, at_look, 0, load_problem
+
+    def pause(self) -> None:
+        self.looks += 1
+        self.events.append("look")
+        if self.looks in self.at_look:
+            self.at_look[self.looks]()
+
+    def goto(self, url: str) -> Optional[str]:
+        self.events.append("goto " + url)
+        return self.load_problem
+
+
+def _wait_case(tmp_path: Path, side: str) -> Dict[str, Any]:
+    """The wait of the case as the matrix builds it for the refused service, parsed as the executor reads it."""
+    cell = _cell_of_the_refused_service()
+    proxy_log, resolver_log = tmp_path / "proxies.jsonl", tmp_path / "resolver.jsonl"
+    resolver = m.MachineResolver(str(resolver_log), WINDOWS_CLIENT)
+    if side == "retail":
+        case = m.build_reference_case(cell.ref_outcome, PORTS, "ca.pem", proxy_logs=[str(proxy_log)], resolver=resolver)
+    else:
+        case = m.build_case(cell, PORTS, "ca.pem", "g.mmdb", proxy_logs=[str(proxy_log)], resolver=resolver)
+    return cells.parse_case(case, side)["wait_for_refusal"]
+
+
+def _refused_record(log: Path, cell: Any, **fields: Any) -> None:
+    import _nimbus_record as nimbus
+    _write_record(log, proxy=cell.road.name, command="CONNECT", target_kind=px.KIND_NAME, target=nimbus.settings_host(), outcome=px.SCRIPTED_REPLY, **fields)
+
+
+PORTS = m.Ports(40001, 443, 40002, 40003, {r.name: (lab.PROXY_LAN4, 41000 + n) for n, r in enumerate(m.all_roads())}, 40004, 40005)
+
+
+def test_the_wait_of_retail_is_bound_to_the_question_for_the_refused_name_in_the_log_of_the_resolver_of_the_machine(tmp_path):
+    """The run used to close when the double had recorded the refusal, before the browser could ask: ``closed`` came with the refusal and the question was not read."""
+    import _nimbus_record as nimbus
+    cell, wait = _cell_of_the_refused_service(), _wait_case(tmp_path, "retail")
+    proxy_log, resolver_log = Path(wait["refused"]["logs"][0]), Path(wait["asked"]["logs"][0])
+    assert wait["asked"]["match"] == {"name": nimbus.settings_host(), "client": WINDOWS_CLIENT} and wait["load"] is None
+    _write_record(resolver_log, name=nimbus.settings_host(), client=WINDOWS_CLIENT)      # a question of a run before this one: it does not count
+    before = (cells.records_waited_for(wait["refused"]), cells.records_waited_for(wait["asked"]))
+    events: List[str] = []
+    tab = _Looks(events, {1: lambda: _refused_record(proxy_log, cell), 2: lambda: _write_record(resolver_log, name="other.test", client=WINDOWS_CLIENT),
+                          3: lambda: _write_record(resolver_log, name=nimbus.settings_host(), client="cli46"), 4: lambda: _write_record(resolver_log, name=nimbus.settings_host().upper() + ".", client=WINDOWS_CLIENT)})
+    assert cells.wait_for_refusal(tab, wait, before) == {"ended_by": cells.ENDED_BY_QUESTION, "why": None} and tab.looks == 4, "the refusal, a question for another name, one of another client and then the question of the browser"
+    assert not [e for e in events if e.startswith("goto")]
+
+
+def test_the_wait_of_ours_is_bound_to_the_end_of_the_load_of_a_page_that_began_after_the_refusal(tmp_path):
+    cell, wait = _cell_of_the_refused_service(), _wait_case(tmp_path, "ours")
+    proxy_log = Path(wait["refused"]["logs"][0])
+    assert wait["asked"] is None and wait["load"].startswith("https://") and "dual.test" in wait["load"]
+    events: List[str] = []
+    tab = _Looks(events, {2: lambda: _refused_record(proxy_log, cell)})
+    assert cells.wait_for_refusal(tab, wait, (0, 0)) == {"ended_by": cells.ENDED_BY_LOAD, "why": None}
+    assert events == ["look", "look", "goto " + wait["load"]], "the page is loaded only once the refusal is answered, and the wait ends with its load"
+
+
+def test_a_wait_whose_guard_ends_it_says_blocked_and_what_it_waited_for_and_never_ends_as_a_question_not_asked(tmp_path):
+    cell = _cell_of_the_refused_service()
+    now = [0.0]
+
+    def clock() -> float:
+        return now[0]
+
+    class Slow(_Looks):
+        def pause(self) -> None:
+            now[0] += cells.SETTLE_DEADLINE_S / 3
+            super().pause()
+
+    retail, ours = _wait_case(tmp_path, "retail"), _wait_case(tmp_path, "ours")
+    nothing = cells.wait_for_refusal(Slow([], {}), retail, (0, 0), clock)
+    assert nothing["ended_by"] == cells.ENDED_BLOCKED and "no refusal" in nothing["why"], "no refusal was answered"
+    _refused_record(Path(retail["refused"]["logs"][0]), cell)
+    now[0] = 0.0
+    silent = cells.wait_for_refusal(Slow([], {}), retail, (0, 0), clock)
+    assert silent["ended_by"] == cells.ENDED_BLOCKED and "no question" in silent["why"], "the refusal was answered and the resolver was never asked"
+    _refused_record(Path(ours["refused"]["logs"][0]), cell)
+    assert cells.wait_for_refusal(_Looks([], {}, load_problem="net::ERR_CONNECTION_REFUSED"), ours, (0, 0), clock) == {"ended_by": cells.ENDED_BY_LOAD, "why": None}, "the error page of a navigation is its end"
+    blocked = cells.wait_for_refusal(_Looks([], {}, load_problem="Timeout 60000ms exceeded."), ours, (0, 0), clock)
+    assert blocked["ended_by"] == cells.ENDED_BLOCKED and "did not finish loading" in blocked["why"]
+
+
+def test_the_run_of_a_side_writes_how_its_wait_ended_in_its_record(monkeypatch, tmp_path):
+    wait = _wait_case(tmp_path, "retail")
+    monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 0.0)
+    events: List[str] = []
+
+    def open_retail(stack: Any, given: Dict[str, Any]) -> cells.Opened:
+        stack.callback(events.append, "closed")
+        return cells.Opened(_Looks(events, {}))
+
+    monkeypatch.setitem(cells.OPENERS, "retail", open_retail)
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, given, record: events.append("read"))
+    record = cells.new_record("retail", "unit")
+    cells.run_side("retail", cells.parse_case({"name": "unit", "destinations": [], "wait_for_refusal": wait}, "retail"), record)
+    assert record["refusal_wait"]["ended_by"] == cells.ENDED_BLOCKED and "no refusal" in record["refusal_wait"]["why"] and events[-2:] == ["read", "closed"], "the run waited, read its guard and closed"
+
+
+def test_the_case_parser_gives_the_wait_after_a_refusal_to_each_side_in_its_own_form_and_refuses_the_other_forms():
+    refused = {"logs": ["p.jsonl"], "match": {"command": "CONNECT"}}
+    asked = {"logs": ["r.jsonl"], "match": {"name": "a.test"}}
+    base = {"name": "unit", "destinations": []}
+    assert cells.parse_case(dict(base, wait_for_refusal={"refused": refused, "asked": asked}), "retail")["wait_for_refusal"] == {"refused": refused, "asked": asked, "load": None}
+    assert cells.parse_case(dict(base, wait_for_refusal={"refused": refused, "load": "https://dual.test/"}), "ours")["wait_for_refusal"] == {"refused": refused, "asked": None, "load": "https://dual.test/"}
+    for side, bad in (("retail", {"refused": refused}), ("retail", {"refused": refused, "asked": asked, "load": "https://dual.test/"}), ("ours", {"refused": refused}), ("ours", {"refused": refused, "load": "https://dual.test/", "asked": asked}),
+                      ("ours", {"refused": refused, "load": ""}), ("retail", {"asked": asked}), ("retail", {"refused": {"logs": [], "match": {"a": "b"}}, "asked": asked}), ("retail", {"refused": refused, "asked": {"logs": ["r"], "match": {}}}),
+                      ("retail", {"refused": refused, "asked": asked, "seconds": 3})):
+        with pytest.raises(cells.CaseError):
+            cells.parse_case(dict(base, wait_for_refusal=bad), side)
+    assert cells.parse_case(base, "ours")["wait_for_refusal"] is None
+
+
+def test_only_the_cell_of_the_refused_service_waits_for_the_question_and_every_other_case_has_no_such_wait(tmp_path):
+    only = _cell_of_the_refused_service()
+    proxy_logs, resolver = [str(tmp_path / "p.jsonl")], m.MachineResolver(str(tmp_path / "r.jsonl"), WINDOWS_CLIENT)
+    for cell in m.cells_catalogue():
+        assert ("wait_for_refusal" in m.build_case(cell, PORTS, "ca.pem", "g.mmdb", proxy_logs=proxy_logs, resolver=resolver)) == (cell.id == only.id), cell.id
+        assert "wait_for_refusal" not in m.build_case(cell, PORTS, "ca.pem", "g.mmdb"), "a case built with no logs waits for nothing"
+    for cell in m.cells_catalogue():
+        for ref in (cell.ref_family, cell.ref_udp, cell.ref_outcome):
+            if ref is not None:
+                assert ("wait_for_refusal" in m.build_reference_case(ref, PORTS, "ca.pem", proxy_logs=proxy_logs, resolver=resolver)) == (ref.id == only.ref_outcome.id), ref.id
+    assert "wait_for_record" not in m.build_reference_case(only.ref_outcome, PORTS, "ca.pem", proxy_logs=proxy_logs, resolver=resolver), "its wait is the one after the refusal, not the record of the double"

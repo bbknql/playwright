@@ -391,6 +391,8 @@ class RunData:
     #: apart). None where the lab has no such resolver (Windows has one resolver, the lab's DNS): a check that reads it then has not measured.
     trap_log: Optional[List[Dict[str, Any]]] = None
     extra: Dict[str, Any] = field(default_factory=dict)
+    #: The logs of the machine's resolver the harness could not read for this run (``"trap"``: the file of the trap is missing on Linux; ``"dns"``: the file of the lab's DNS is missing): a check that needs one says ``unmeasured`` (red), never zero questions.
+    unread: Tuple[str, ...] = ()
     #: The files of the Firefox log the run was observed by (``he_control``): None for a run that was not observed (nothing is judged), an empty list for one that was and left none.
     mozlog: Optional[List[Path]] = None
     #: The DNS path of the browser's machine, as the lab that built it says (``_dualstack_lab.dns_path_of``): ``he.control`` names it in a problem of the browser part. None where the caller did not name it.
@@ -1269,7 +1271,8 @@ def _body(name: str, workload: str, ports: Ports, udp: Optional[Reference]) -> D
     return case
 
 
-def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_log: Optional[str] = None, engine: Optional[int] = None, platform: Optional[str] = None) -> Dict[str, Any]:
+def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_log: Optional[str] = None, engine: Optional[int] = None, platform: Optional[str] = None,
+               proxy_logs: Sequence[str] = (), resolver: Optional["MachineResolver"] = None) -> Dict[str, Any]:
     """The case file of ours for ``cell`` on ``platform`` (``linux`` or ``windows``; the system this process runs on when None, ``system_name``): the workload, the lab's STUN servers (``udp_stun``, where the core measures the UDP of the exit: on Linux in every cell, on Windows in the cells that ask it; in a cell with ``exit_stun_ports``, the lab's STUN over IPv4 at each of those ports on both systems), whether UDP reaches the site (``quic_road`` of its UDP reference) and with it the extra visits (``extra_visits``), the road, the contexts, the prefs (the DoH provider of the lab where a proxy is used), the declaration, the authority of the lab and its GeoIP database."""
     case = _body(cell.id, cell.workload, ports, cell.udp_reference)
     case["quic_road"] = quic_road(cell.udp_reference)
@@ -1299,7 +1302,34 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
         case["read_prefs"] = [H3_IDLE_TIMEOUT_PREF]      # the threshold is the pref of the build under test, read from the browser (``read_ours_prefs``)
     if site_log is not None:
         case["site_log"] = site_log
+    if DIRECT_AFTER_REFUSAL_CHECK in cell.checks and proxy_logs and resolver is not None and cell.ref_outcome is not None:
+        refused = retail_waits_for(cell.ref_outcome)      # the record of the answered refusal: the road is the same for both legs
+        if refused is not None:
+            case["wait_for_refusal"] = {"refused": {"logs": [str(path) for path in proxy_logs], "match": refused}, "load": cells.visit_url(case, case["destinations"][0], REFUSAL_LOAD_VISIT)}
     return case
+
+
+#: The ``?v=`` of the page ours loads once the refusal was answered (``wait_for_refusal``): a number no visit of a workload uses.
+REFUSAL_LOAD_VISIT = 0
+
+
+@dataclass(frozen=True)
+class MachineResolver:
+    """The resolver of the browser's own machine as the lab that runs the case has it: ``log`` (the path of the file of its records: on Linux the trap, on Windows the lab's DNS) and ``client`` (the label of the client the
+    browser's questions come from, ``records_of_the_client``)."""
+    log: str
+    client: str
+
+
+def machine_client(cell: Cell, platform: str) -> str:
+    """The label of the client whose source address is the browser's of ``cell`` on ``platform``: on Linux ``clipx`` (the one client of the trap), on Windows the home the lab of the cell is built for (``Perimeter.lab_home``)."""
+    return lab.PROXY_CLIENT if platform != "windows" else perimeter(cell, "windows").lab_home
+
+
+def records_of_the_client(records: Sequence[Dict[str, Any]], client: str) -> List[Dict[str, Any]]:
+    """The records of a log of the lab's DNS (the one resolver of the machine on Windows, ``dns_log``; the trap on Linux) whose question came from the browser of the run: the ``client`` of a record is the label of the client
+    whose address the question came from (``lab.client_of_source`` of the source address), so the questions of another run's client, of another process of the machine and of an address the plan does not name are not in it."""
+    return [r for r in records if r.get("client") == client]
 
 
 def retail_waits_for(ref: Reference) -> Optional[Dict[str, Any]]:
@@ -1315,7 +1345,7 @@ def retail_waits_for(ref: Reference) -> Optional[Dict[str, Any]]:
     return None if waits is None else dict(waits(), proxy=ref.road.name)
 
 
-def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log: Optional[str] = None, proxy_logs: Sequence[str] = ()) -> Dict[str, Any]:
+def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log: Optional[str] = None, proxy_logs: Sequence[str] = (), resolver: Optional[MachineResolver] = None) -> Dict[str, Any]:
     """The case file of the retail run of ``ref``: whether UDP reaches the site (``quic_road``), no declaration, no contexts, the same prefs ours was given where the cell says so, and the authority of the lab (the executor imports it into the retail profile)."""
     case = _body("retail-" + ref.id, ref.workload, ports, ref)
     case["quic_road"] = quic_road(ref)
@@ -1331,9 +1361,24 @@ def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log:
     if site_log is not None:
         case["site_log"] = site_log
     waits = retail_waits_for(ref) if proxy_logs else None      # the logs of the proxies are those of the lab that runs the case (``World.proxy_logs``): a case built to be read has none
-    if waits is not None:
+    asked = name_asked_after_refusal(ref)
+    if waits is not None and asked is not None:      # a class whose run closes on what the browser does after the refusal: the question to the resolver of its machine, not the record of the double
+        if resolver is not None:
+            case["wait_for_refusal"] = {"refused": {"logs": [str(path) for path in proxy_logs], "match": waits}, "asked": {"logs": [resolver.log], "match": {"name": asked, "client": resolver.client}}}
+    elif waits is not None:
         case["wait_for_record"] = {"logs": [str(path) for path in proxy_logs], "match": waits}
     return case
+
+
+def name_asked_after_refusal(ref: Reference) -> Optional[str]:
+    """The name whose question to the resolver of the machine the retail run ``ref`` waits for after the double answered the refusal of its CONNECT, or None: only a road of a class whose module has ``name_asked_after_refusal()``."""
+    klass = ref.road.klass if ref.road is not None else ""
+    if not klass:
+        return None
+    import _proxy_classes
+    module_name = next((name for name, ids in _proxy_classes.modules().items() if klass in ids), None)
+    asked = getattr(_proxy_classes.load_module(module_name), "name_asked_after_refusal", None) if module_name is not None else None
+    return None if asked is None else asked()
 
 
 def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]], site_port: Optional[int] = None) -> List[Dict[str, Any]]:
@@ -1792,10 +1837,18 @@ def names_refused(proxy_log: Sequence[Dict[str, Any]]) -> List[str]:
     return list(found)
 
 
-def names_asked_of_the_machine(run: "RunData") -> Set[str]:
-    """The names the resolver of the browser's own machine was asked during the run, every type: on Linux the trap (``trap_log``: the one resolver of ``clipx``, whose client label is ``lab.PROXY_CLIENT``), where the lab has no trap (Windows: ``trap_log`` is None) the lab's DNS
-    (``dns_log``: the one resolver of the machine). The log has no time, so a name counts whenever the run asked it; behind a SOCKS5 proxy that resolves names the browser asks its own machine for none of the names it sends to the proxy."""
-    records = [r for r in run.trap_log if r.get("client") == lab.PROXY_CLIENT] if run.trap_log is not None else list(run.dns_log)
+def names_asked_of_the_machine(run: "RunData", client: str) -> Optional[Set[str]]:
+    """The names the resolver of the browser's own machine was asked by the browser of the run, every type, or None when its log could not be read (``RunData.unread``, or a trap that Linux has and the run has no log of): on Linux the trap
+    (``trap_log``: the one resolver of ``clipx``), where the lab has no trap (Windows: ``trap_log`` is None) the lab's DNS (``dns_log``: the one resolver of the machine, shared by every run, so only the questions of the client of the
+    run count, ``records_of_the_client``). The log has no time, so a name counts whenever the run asked it; behind a SOCKS5 proxy that resolves names the browser asks its own machine for none of the names it sends to the proxy."""
+    if run.trap_log is not None:
+        records = records_of_the_client(run.trap_log, lab.PROXY_CLIENT)
+    elif "trap" in run.unread:
+        return None
+    elif "dns" in run.unread:
+        return None
+    else:
+        records = records_of_the_client(run.dns_log, client)
     return {str(r["name"]).strip().rstrip(".").lower() for r in records if r.get("name")}
 
 
@@ -1803,17 +1856,34 @@ def check_direct_after_refusal(cell: "Cell", ours: "RunData", outcome_run: "RunD
     """``direct.after_refusal`` (``DIRECT_AFTER_REFUSAL_CHECK``): of the names the double of the road refused (``names_refused``, per leg), how many the browser then asked the resolver of its own machine for, which is what a browser does that goes direct when the proxy refuses
     (retail 159: ``network.proxy.failover_direct``, netwerk/protocol/http/nsHttpChannel.cpp:9777-9788 and 4047-4081). Both counts are readings (``<asked> of <refused>``, in the readings of ours and of retail). Retail is the meter:
 
+    * a leg whose wait was ended by its guard (``record["refusal_wait"]`` says ``blocked``) reads ``blocked: ...``: red, never a comparison (ours: a difference that cannot be declared; retail: a problem of the reference);
+    * a leg whose log of the resolver could not be read reads ``unmeasured``: red as well, never zero questions;
     * retail asked at least one and ours none: a difference ``direct.after_refusal ours=0 retail=at least 1``;
     * retail asked none: a problem of the reference (the refusal was answered and retail did not go direct, so the cell measures nothing);
     * a leg whose double answered no refusal reads nothing here (``verify_class_rule_fired`` says it: a lab error).
-    The records of the double of the road of the cell are those with ``proxy`` equal to ``cell.road.name``."""
+    The records of the double of the road of the cell are those with ``proxy`` equal to ``cell.road.name``; the questions of the browser are those of its client on each system (``machine_client``)."""
     count: Dict[str, Tuple[int, int]] = {}
+    unread: Dict[str, str] = {}
     for leg, run in (("ours", ours), ("retail", outcome_run)):
+        column = (result.readings_ours if leg == "ours" else result.readings_retail)
+        waited = (run.record.get("refusal_wait") or {}) if isinstance(run.record, dict) else {}
+        if waited.get("ended_by") == cells.ENDED_BLOCKED:
+            column[DIRECT_AFTER_REFUSAL_COLUMN] = "%s %s" % (cells.BLOCKED, waited.get("why"))
+            unread[leg] = column[DIRECT_AFTER_REFUSAL_COLUMN]
+            continue
         refused = names_refused([r for r in run.proxy_log if r.get("proxy") == cell.road.name])
-        asked = names_asked_of_the_machine(run)
+        asked = names_asked_of_the_machine(run, machine_client(cell, "windows"))      # the client of the questions where the machine's resolver is the lab's DNS; the trap has one client
+        if asked is None:
+            column[DIRECT_AFTER_REFUSAL_COLUMN] = UNMEASURED
+            unread[leg] = UNMEASURED
+            continue
         count[leg] = (len([name for name in refused if name in asked]), len(refused))
-        (result.readings_ours if leg == "ours" else result.readings_retail)[DIRECT_AFTER_REFUSAL_COLUMN] = "%d of %d" % count[leg]
-    if not count["ours"][1] or not count["retail"][1]:
+        column[DIRECT_AFTER_REFUSAL_COLUMN] = "%d of %d" % count[leg]
+    if "retail" in unread:
+        result.reference_problems.append("the retail run %s through the same proxy has no reading of %s (%s): the questions to the resolver of its machine were not read or its wait was ended by its guard, so the cell measures nothing" % (cell.ref_outcome.id, DIRECT_AFTER_REFUSAL_COLUMN, unread["retail"]))
+    if "ours" in unread:
+        result.differences.append(Difference(DIRECT_AFTER_REFUSAL_COLUMN, "%s ours=%s expected=at least 1 when retail goes direct" % (DIRECT_AFTER_REFUSAL_COLUMN, unread["ours"]), unmeasured=True))
+    if unread or not count["ours"][1] or not count["retail"][1]:
         return
     if count["retail"][0] == 0:
         result.reference_problems.append("the retail run %s through the same proxy asked the resolver of its machine for none of the %d names the double refused (%s is %s): retail did not go direct, so the cell measures nothing"

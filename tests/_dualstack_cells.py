@@ -238,8 +238,9 @@ def lab_retail_prefs(dpr: float) -> Dict[str, Any]:
 #: The environment variables of the core's process that a case puts in (names from the core, ``REQUESTS_CA_BUNDLE`` is the one of ``requests``).
 CA_BUNDLE_VARIABLE = "REQUESTS_CA_BUNDLE"
 
-CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model", "first_startup", "model_reads", "mark_channel", "read_prefs", "wait_for_record")
+CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model", "first_startup", "model_reads", "mark_channel", "read_prefs", "wait_for_record", "wait_for_refusal")
 WAIT_FOR_RECORD_KEYS = ("logs", "match")
+WAIT_FOR_REFUSAL_KEYS = ("refused", "asked", "load")
 WEBRTC_KEYS = ("permission", "stun", "stun_port")
 CONTEXT_KEYS = ("name", "road", "destinations")
 ROAD_KEYS = ("kind", "host", "port", "user", "password")
@@ -343,6 +344,33 @@ def parse_wait_for_record(raw: Any, side: str) -> Dict[str, Any]:
     return {"logs": list(logs), "match": dict(match)}
 
 
+def _parse_logs_and_match(where: str, raw: Any) -> Dict[str, Any]:
+    wait = _keys(where, raw, WAIT_FOR_RECORD_KEYS)
+    logs, match = wait.get("logs"), wait.get("match")
+    if not isinstance(logs, list) or not logs or not all(isinstance(path, str) and path for path in logs):
+        raise _refuse(where + ".logs", "is %r" % (logs,), "write the list of the paths of the logs to read")
+    if not isinstance(match, dict) or not match or not all(isinstance(k, str) and isinstance(v, (str, int)) for k, v in match.items()):
+        raise _refuse(where + ".match", "is %r" % (match,), "write an object of fields and the text or number each must have")
+    return {"logs": list(logs), "match": dict(match)}
+
+
+def parse_wait_for_refusal(raw: Any, side: str) -> Dict[str, Any]:
+    """``wait_for_refusal``: how the run of a cell that reads what the browser does after a proxy refused it closes (``wait_for_refusal``). ``refused`` is the record of the double's log that says the refusal was ANSWERED; then
+    retail (``asked``: ``logs`` and ``match`` of the record of the resolver of the machine that holds the question for the refused name) waits for that question, and ours (``load``: the address of a page) loads that page and waits for
+    its end. Retail has ``asked`` and no ``load``, ours has ``load`` and no ``asked``."""
+    wait = _keys("wait_for_refusal", raw, WAIT_FOR_REFUSAL_KEYS)
+    out: Dict[str, Any] = {"refused": _parse_logs_and_match("wait_for_refusal.refused", wait.get("refused")), "asked": None, "load": None}
+    if side == "retail":
+        if wait.get("load") is not None or wait.get("asked") is None:
+            raise _refuse("wait_for_refusal", "is %r" % (wait,), "retail waits for the question to the resolver (``asked``) and loads nothing")
+        out["asked"] = _parse_logs_and_match("wait_for_refusal.asked", wait["asked"])
+    else:
+        if wait.get("asked") is not None or not isinstance(wait.get("load"), str) or not wait.get("load"):
+            raise _refuse("wait_for_refusal", "is %r" % (wait,), "ours waits for the end of the load of a page (``load``) and has no question to wait for")
+        out["load"] = wait["load"]
+    return out
+
+
 def parse_case(raw: Any, side: str) -> Dict[str, Any]:
     """The case with its defaults, or a ``CaseError``. ``side`` is one of ``SIDES``: ``declaration`` and ``contexts`` are of ours only."""
     if side not in SIDES:
@@ -355,7 +383,7 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
     out: Dict[str, Any] = {"name": name, "road": parse_road("road", case.get("road", {"kind": ROAD_DIRECT})), "destinations": destinations,
                            "h3_visits": 0, "quic_road": False, "webrtc": None, "session": bool(case.get("session", False)), "prefs": {}, "declaration": None, "contexts": [],
                            "ca_bundle": None, "geoip_mmdb": None, "seed": DEFAULT_SEED, "site_log": None, "udp_stun": [], "profile_model": None, "first_startup": False, "model_reads": False,
-                           "mark_channel": False, "read_prefs": [], "wait_for_record": None}
+                           "mark_channel": False, "read_prefs": [], "wait_for_record": None, "wait_for_refusal": None}
     out["contexts"] = parse_contexts(case.get("contexts", []), side)
     used = set(destinations).union(*[set(c["destinations"]) for c in out["contexts"]])
     if used & set(SITE_DESTINATIONS):
@@ -433,6 +461,8 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
         out["read_prefs"] = list(names)
     if case.get("wait_for_record") is not None:
         out["wait_for_record"] = parse_wait_for_record(case["wait_for_record"], side)
+    if case.get("wait_for_refusal") is not None:
+        out["wait_for_refusal"] = parse_wait_for_refusal(case["wait_for_refusal"], side)
     if side == "retail" and out["declaration"] is not None:
         raise _refuse("declaration", "is for ours only (retail has no declaration)", "leave it out of the retail case")
     if side == "retail" and out["udp_stun"]:
@@ -1222,6 +1252,29 @@ def wait_for_record(tab: Tab, wait: Dict[str, Any], before: int, clock: Callable
     return wait_until(lambda: records_waited_for(wait) > before, SETTLE_DEADLINE_S, tab.pause, clock)
 
 
+#: How a wait after a refusal ended (``wait_for_refusal``): by the question to the resolver of the machine (retail), by the end of the load of the page (ours), or by its guard (``BLOCKED``: nothing ended it).
+ENDED_BY_QUESTION, ENDED_BY_LOAD, ENDED_BLOCKED = "question", "load", "blocked"
+
+
+def wait_for_refusal(tab: Tab, wait: Dict[str, Any], before: Tuple[int, int], clock: Callable[[], float] = time.monotonic) -> Dict[str, Any]:
+    """The wait of a run after the double answered a refusal, ended by an EVENT and never by a time: the answered refusal is in the log of the double (``wait["refused"]``), and then
+    * retail: the question for the refused name is in the log of the resolver of the machine (``wait["asked"]``): retail goes direct after the refusal, and the question is what it does next;
+    * ours: the load of the page ``wait["load"]``, started after the refusal was answered, has ended (the ``load`` event, or the error page of the navigation). The page goes through the same proxy and the browser handles the reply
+      of the refusal before it connects for the page, and the lookup of a failover to direct starts in that handling, so it is asked before a load that began after the reply. That is an order the browser keeps, not one the
+      lab builds: a question that came later than the end of the load would read as "not asked" (the limit of this reading, said in the cell). ``before`` is how many records each log held before the browser started (the logs are shared by every run).
+    ``SETTLE_DEADLINE_S`` is the guard that only ends a hang: the answer then says ``blocked`` and why, and the check turns it into a red ``blocked:`` of its own, never into a reading of the question."""
+    if not wait_until(lambda: records_waited_for(wait["refused"]) > before[0], SETTLE_DEADLINE_S, tab.pause, clock):
+        return {"ended_by": ENDED_BLOCKED, "why": "the double answered no refusal that matches %s within the guard of %d s" % (wait["refused"]["match"], SETTLE_DEADLINE_S)}
+    if wait["asked"] is not None:
+        if wait_until(lambda: records_waited_for(wait["asked"]) > before[1], SETTLE_DEADLINE_S, tab.pause, clock):
+            return {"ended_by": ENDED_BY_QUESTION, "why": None}
+        return {"ended_by": ENDED_BLOCKED, "why": "the resolver of the machine was asked no question that matches %s within the guard of %d s after the refusal" % (wait["asked"]["match"], SETTLE_DEADLINE_S)}
+    problem = tab.goto(wait["load"])
+    if problem is not None and "timeout" in problem.lower():
+        return {"ended_by": ENDED_BLOCKED, "why": "the page after the refusal did not finish loading within the guard of the navigation: %s" % redact(problem)}
+    return {"ended_by": ENDED_BY_LOAD, "why": None}
+
+
 def quic_target(case: Dict[str, Any], dest: str) -> Tuple[Optional[str], int]:
     """``(the name the QUIC handshake of ``dest`` carries, the port of the site)``: the name is None for a literal (no server name is sent for an address)."""
     if dest == HINT_DESTINATION:
@@ -1884,6 +1937,8 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
             phases.phase("launching")
             waiting = case["wait_for_record"]
             before = records_waited_for(waiting) if waiting else 0      # counted before the browser starts: only a record that arrives after counts
+            refusing = case["wait_for_refusal"]
+            refusal_before = (records_waited_for(refusing["refused"]), records_waited_for(refusing["asked"]) if refusing["asked"] is not None else 0) if refusing else (0, 0)
             started = WALL()
             try:
                 opened = OPENERS[side](stack, case)
@@ -1901,6 +1956,10 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
             if waiting:      # the request the double's rule acts on may come from the browser's own background after the page was read: the browser stays open until the double has recorded it (an event; the guard only ends a hang)
                 phases.phase("waiting")
                 wait_for_record(opened.default, waiting, before)
+            refusal = case["wait_for_refusal"]
+            if refusal:      # the browser stays open until the refusal was answered and what it does next is an event of a log or the end of a load (``wait_for_refusal``); the guard only ends a hang
+                phases.phase("waiting")
+                record["refusal_wait"] = wait_for_refusal(opened.default, refusal, refusal_before)
         finally:
             phases.phase("closing")
 

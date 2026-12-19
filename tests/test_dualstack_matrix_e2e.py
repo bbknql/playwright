@@ -522,10 +522,23 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     slices = matrix.slices_of(world.since(marks, world.services_log), [world.since(marks, path) for path in world.proxy_logs], names)
     data = matrix.RunData(record=record, declared=value, dns_log=world.since(marks, world.dns_log) if world.dns_log is not None else [],
                           trap_log=world.since(marks, world.trap_log) if world.trap_log is not None else None, extra=dict(record.get("extra") or {}), mozlog=carried,
-                          dns_path=lab.dns_path_of(world.description), **slices)
+                          dns_path=lab.dns_path_of(world.description), unread=unread_logs(world), **slices)
     if why or not wrote or process.returncode or not (record.get("launch") or {}).get("ok") or record.get("errors") or executor == matrix.EXECUTOR_PRECONNECT:
         _keep_servers(servers_file, data)      # a run that failed or was cut, and every run of the preconnect executor (the site's accepts and its ?v= requests, the proxy's slice, read after the run): the slices of the servers' records are kept with its record, in the folder the workflows upload
     return data
+
+
+def machine_resolver(world: World) -> Optional[matrix.MachineResolver]:
+    """The resolver of the machine of the browser in this lab and the client its questions come from: on Linux the trap (the client ``clipx``), on Windows the lab's DNS (the home the lab was built for); None where the lab has neither."""
+    if world.trap_log is not None:
+        return matrix.MachineResolver(str(world.trap_log), lab.PROXY_CLIENT)
+    return matrix.MachineResolver(str(world.dns_log), world.home) if world.dns_log is not None else None
+
+
+def unread_logs(world: World) -> Tuple[str, ...]:
+    """The logs of the machine's resolver this lab should have and has no file of (the trap on Linux, the lab's DNS on Windows): what a check that reads them cannot count as no questions (``RunData.unread``)."""
+    needed = ([("trap", world.trap_log)] if world.platform == LINUX else []) + [("dns", world.dns_log)]
+    return tuple(name for name, path in needed if path is None or not Path(path).is_file())
 
 
 def run_log(world: World, run_id: str, observed: bool) -> Optional[List[Path]]:
@@ -804,7 +817,7 @@ def _run_group(world: World, group: matrix.HomeGroup, measured: Measured) -> Non
     for ref in wanted:
         executor = ref.executor
         roads = [ref.road] if ref.road is not None else []
-        case = matrix.build_reference_case(ref, world.ports, str(world.ca_bundle), str(world.services_log), [str(path) for path in world.proxy_logs])
+        case = matrix.build_reference_case(ref, world.ports, str(world.ca_bundle), str(world.services_log), [str(path) for path in world.proxy_logs], machine_resolver(world))
         if returns_reference(ref):
             if models["retail"].problem:
                 measured.references[ref.id] = _not_launched(world, _run_name("retail-" + ref.id), "retail", models["retail"].problem)
@@ -814,7 +827,7 @@ def _run_group(world: World, group: matrix.HomeGroup, measured: Measured) -> Non
                                               observed=matrix.observed_by_the_control(executor, ref.road, ref.workload), held=ref.held)
     for cell in group.cells:
         roads = ([cell.road] if cell.road is not None else []) + [c.road for c in cell.contexts]
-        case = matrix.build_case(cell, world.ports, str(world.ca_bundle), str(world.geoip), str(world.services_log), platform=world.platform)
+        case = matrix.build_case(cell, world.ports, str(world.ca_bundle), str(world.geoip), str(world.services_log), platform=world.platform, proxy_logs=[str(path) for path in world.proxy_logs], resolver=machine_resolver(world))
         if returns_cell(cell):
             if models["ours"].problem:
                 measured.ours[cell.id] = _not_launched(world, _run_name("ours-" + cell.id), cell.side, models["ours"].problem)
