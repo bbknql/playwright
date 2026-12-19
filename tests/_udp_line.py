@@ -11,6 +11,7 @@ Nothing here opens a browser; the unit test ``test_the_udp_line_helpers.py`` hol
 """
 from __future__ import annotations
 
+import copy
 import ipaddress
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -82,6 +83,9 @@ def egress_by_proxy(*gateways: Any, direct: Optional[str] = None) -> Callable[..
 #: ``Browser.setBrowserProxy`` / ``Browser.setContextProxy`` it built, in order. The core keeps no verdict in memory, so
 #: this is where a test reads what was declared: at the two places that build the commands (see :func:`record_declared`).
 DECLARED: Dict[Tuple[str, int], List[str]] = {}
+#: The whole ``road`` (``{"forms": {...}, "exit": {...}}``) of the same commands, by the same key and in the same order: what the core told the engine of the
+#: forms in which a proxy takes a destination (name, address, port 80) beside the road of its UDP.
+DECLARED_ROADS: Dict[Tuple[str, int], List[dict]] = {}
 
 
 def _spied(real: Callable[..., Any], params_of: Callable[[Any], Any]) -> Callable[..., Any]:
@@ -91,6 +95,7 @@ def _spied(real: Callable[..., Any], params_of: Callable[[Any], Any]) -> Callabl
         params = params_of(result)
         if "road" in params and "host" in params:
             DECLARED.setdefault((params["host"], params["port"]), []).append(params["road"]["exit"]["udp"])
+            DECLARED_ROADS.setdefault((params["host"], params["port"]), []).append(copy.deepcopy(params["road"]))
         return result
 
     spy._records_the_declared_road = True       # a module that imported the spy while it was installed keeps it, and it keeps recording
@@ -107,6 +112,7 @@ def record_declared(monkeypatch: Any) -> None:
     import sys
 
     DECLARED.clear()
+    DECLARED_ROADS.clear()
     try:
         from invisible_core import _udp_exit
     except Exception:  # noqa: BLE001 - the package is absent: the tests that need it say so
@@ -132,6 +138,15 @@ def declared_udp(proxy: Dict[str, Any]) -> str:
     if not declared:
         raise AssertionError("the core declared nothing for %r" % proxy.get("server"))
     return declared[-1]
+
+
+def declared_road_or_absent(proxy: Dict[str, Any]) -> Optional[dict]:
+    """The whole ``road`` the core told the engine for ``proxy``, the last one of this test, or None when nothing was declared for it."""
+    from invisible_core import parse_proxy
+
+    endpoint = parse_proxy(proxy)
+    declared = DECLARED_ROADS.get((endpoint.host, endpoint.port))
+    return declared[-1] if declared else None
 
 
 def declared_udp_or_absent(proxy: Dict[str, Any]) -> Optional[str]:
