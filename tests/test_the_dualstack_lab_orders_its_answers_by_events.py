@@ -3,7 +3,8 @@
 * The control reads the preference of each attempt (``CreateHappyEyeballs ipPref=N``, ``third_party/rust/happy-eyeballs/src/lib.rs`` ``IpPreference``) and, on the network that holds nothing, judges the answer of the family the
   attempt prefers: it reached Happy Eyeballs before the other one or before the timer the attempt had set ran out, else the run is a lab error. The two real attempts below are the cases the rule comes from.
 * The held answer of the lab is released when the site has accepted a connection of the same client over the other family, never after a time; a time is only the guard, and a guard that ran out is a lab blocked.
-* The A answer of a name of a network that says ``aaaa_first`` is sent after the AAAA answer of the name.
+* The A answer of a name of a network that says ``aaaa_first`` is sent after an AAAA answer of the name was sent to the same client in the same run: the first lookup of a run is ordered, a later one finds the AAAA already
+  sent and does not wait. A and AAAA are not paired one for one: on Linux glibc sends both of a lookup together from one socket and returns only when it holds both, and the lookup of Firefox that asks the A alone comes from another.
 """
 from __future__ import annotations
 
@@ -238,13 +239,48 @@ def test_the_aaaa_asked_first_leaves_the_a_nothing_to_wait_for(tmp_path):
     assert next(r for r in rows if r["type"] == "A").get("order") == "after-aaaa"
 
 
-def test_the_next_lookup_waits_for_its_own_aaaa_and_not_for_the_one_of_the_last(tmp_path):
+def test_a_later_lookup_of_the_run_finds_the_aaaa_already_sent_and_its_a_does_not_wait(tmp_path):
+    """The first lookup of a run is ordered (its A waits for its AAAA); the lookups that follow in the same run, of both types or of the A alone, find the AAAA sent and go out at once, never at the guard."""
     with Running(tmp_path) as lab:
         raw_profile(lab.profile, None, [BOTH], 30.0, True)
-        for _ in range(3):
-            assert lab.ask_together(BOTH, ("A", "AAAA")) == ["AAAA", "A"]
+        assert lab.ask_together(BOTH, ("A", "AAAA")) == ["AAAA", "A"]
+        assert sorted(lab.ask_together(BOTH, ("A", "AAAA"))) == ["A", "AAAA"], "the second lookup of the run: both answers came, the A with no wait"
+        assert lab.ask_together(BOTH, ("A",)) == ["A"], "the A alone of a later lookup waited for an AAAA that no one asks"
         rows = lab.log()
-    assert [r.get("order_guard_expired") for r in rows if r["type"] == "A"] == [False, False, False]
+    a_rows = [r for r in rows if r["type"] == "A"]
+    assert len(a_rows) == 3, rows
+    assert [(r.get("order"), r.get("order_guard_expired")) for r in a_rows] == [("after-aaaa", False)] * 3, "no A of the run went out at its guard"
+
+
+def test_the_a_of_the_pair_glibc_sends_from_one_socket_and_the_a_asked_alone_from_another_both_go_after_the_aaaa_of_the_pair(tmp_path):
+    """On Linux glibc sends the A and the AAAA of a lookup together from ONE socket (two identifiers) and returns only when it holds both, while the lookup of Firefox that asks the A alone comes from another socket: two A
+    questions and one AAAA question of the name. Each A goes out after the AAAA, none at the guard (30 s), so that glibc is given its AAAA and Happy Eyeballs receives it."""
+    with Running(tmp_path) as lab:
+        raw_profile(lab.profile, None, [BOTH], 30.0, True)
+        alone, pair = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            for sock in (alone, pair):
+                sock.settimeout(DEADLINE)
+            alone.sendto(query(BOTH, "A", 11), ("127.0.0.1", lab.port))
+            pair.sendto(query(BOTH, "A", 21), ("127.0.0.1", lab.port))
+            pair.sendto(query(BOTH, "AAAA", 22), ("127.0.0.1", lab.port))
+            got = {"alone": [], "pair": []}
+            for label, sock, count in (("pair", pair, 2), ("alone", alone, 1)):
+                for _ in range(count):
+                    try:
+                        packet, _source = sock.recvfrom(4096)
+                    except socket.timeout:
+                        pytest.fail("the lookup of the %s got %s of its %d answers within the deadline: an A waited for an AAAA that was already sent (the guard is 30 s)" % (label, got[label], count))
+                    got[label].append(struct.unpack(">H", packet[:2])[0])
+        finally:
+            alone.close()
+            pair.close()
+        rows = lab.log()
+    assert got["pair"][0] == 22 and sorted(got["pair"]) == [21, 22] and got["alone"] == [11], got
+    kinds = [r["type"] for r in rows]
+    assert kinds == ["AAAA", "A", "A"], "the AAAA answer was sent before both A answers (the log is in the order the answers were sent): %s" % kinds
+    a_rows = [r for r in rows if r["type"] == "A"]
+    assert len(a_rows) == 2 and all(r.get("order") == "after-aaaa" and r.get("order_guard_expired") is False for r in a_rows), a_rows
 
 
 def test_a_name_the_profile_does_not_list_is_answered_in_the_order_it_was_asked_on_a_network_that_sends_the_aaaa_first(tmp_path):
@@ -264,7 +300,7 @@ def test_an_a_with_no_aaaa_to_follow_goes_when_its_guard_runs_out_and_the_record
     assert rows[0].get("order") == "after-aaaa" and rows[0].get("order_guard_expired") is True, rows
 
 
-def test_the_guard_that_let_an_a_go_does_not_leave_the_next_lookup_a_number_behind(tmp_path):
+def test_the_a_that_the_guard_let_go_does_not_release_the_a_of_the_next_run_before_its_aaaa(tmp_path):
     with Running(tmp_path) as lab:
         raw_profile(lab.profile, None, [BOTH], 0.05, True)
         assert lab.ask_together(BOTH, ("A",)) == ["A"]      # by the guard: no AAAA came
@@ -283,7 +319,7 @@ def test_the_aaaa_answers_of_a_run_that_was_left_behind_do_not_release_the_a_of_
         lab.log()
         raw_profile(lab.profile, None, [BOTH], 30.25, True)      # the profile of the next run
         hold = lab.server._hold_of(dns.parse(query(BOTH, "A", 9)), "127.0.0.1", None)
-        assert hold is not None and hold.kind == latency.AFTER_AAAA and not hold.ready(), "the A of the next run goes out before its own AAAA: the two AAAA of the run before were counted for it"
+        assert hold is not None and hold.kind == latency.AFTER_AAAA and not hold.ready(), "the A of the next run goes out before its own AAAA: an AAAA of the run before released it"
 
 
 def test_the_a_asked_first_in_a_run_after_one_with_more_aaaa_than_a_is_answered_after_its_aaaa(tmp_path):
@@ -398,7 +434,7 @@ def test_the_doh_of_the_lab_counts_the_aaaa_answers_of_the_run_that_asks_and_not
         raw_profile(lab.profile, None, [BOTH], 30.25, True)      # the profile of the next run
         asked = lab.services.doh._answer("4", "POST", doh.DOH_PATH, "application/dns-message", doh.encode_query(BOTH, doh.QTYPE_A, 3))
         due = 100.0 + asked.delay
-        assert not (due <= 100.0), "the A of the next run goes out before its own AAAA: the two AAAA of the run before were counted for it"
+        assert not (due <= 100.0), "the A of the next run goes out before its own AAAA: an AAAA of the run before released it"
         lab.services.doh._answer("4", "POST", doh.DOH_PATH, "application/dns-message", doh.encode_query(BOTH, doh.QTYPE_AAAA, 4))
         assert due <= 100.0, "the AAAA of its own run releases it"
     finally:

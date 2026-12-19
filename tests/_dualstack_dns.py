@@ -12,7 +12,10 @@ The record (``--log``, one JSON object per line) holds the name, the type (as it
 source counts as 4), the label of the client of the plan whose own address it is (``unknown`` for any other, including a source the plan does not name), the namespace given at
 start-up (``--ns``), the source port of the question (``port``, UDP or TCP) and the identifier of the DNS message (``id``: two questions of one socket are told from two of two sockets by them), and when the packet was read and when its answer was sent (``arrived_mono``, ``arrived_wall``, ``sent_mono``, ``sent_wall``: ``time.monotonic()`` and ``time.time()``).
 A network of the lab may hold an answer until an EVENT (``_dualstack_latency``): the answer of the held type of a listed name is sent when the site has accepted a connection of the same client over the other family, and with ``aaaa_first``
-the A of a listed name is sent after the AAAA of the name was sent to the same client. The record of such an answer says what released it: ``released_on`` (``accept``, ``guard`` or ``stop``) for a held answer, ``order`` (``after-aaaa``) and
+the A of a listed name is sent after an AAAA of the name was sent to the same client in the same run (the generation of the profile). The first lookup of a run is thereby ordered: its A waits for its AAAA. A later lookup of the
+same run finds the AAAA already sent and its A does not wait. The A is never matched one for one with an AAAA, because one lookup does not always ask one A and one AAAA: on Linux glibc sends the A and the AAAA of a lookup in
+parallel from ONE socket (the same source port, two identifiers) and returns only when it holds both answers, while the lookup of Firefox that asks the A alone comes from another socket; a count of tickets would make the second A
+wait for an AAAA that no one sends, and glibc would keep the AAAA it was given. The record of such an answer says what released it: ``released_on`` (``accept``, ``guard`` or ``stop``) for a held answer, ``order`` (``after-aaaa``) and
 ``order_guard_expired`` for the A that waits for the AAAA. A time is only the guard that lets a hold nothing releases go (``RELEASE_GUARD_SECONDS``), and the record says it ran out.
 The answer path has no disk and no shared lock: the packet is read, the answer built and sent, and only then the record goes to a queue that a thread of its own writes to the log, so that
 the answer to a query never waits for the write of the record of another. The server prints ``READY`` alone on a line once every socket is bound and listening; it then reads its standard
@@ -164,11 +167,11 @@ class _Exchange:
 
 
 class _Hold:
-    """An answer the network holds until an event: what it waits for (``kind``: ``ACCEPT`` or ``AFTER_AAAA``), the guard in seconds that lets it go when nothing releases it, ``ready`` (whether the event came) and, for the A that
-    waits for an AAAA, ``realign`` (what to do when the guard let it go without one)."""
+    """An answer the network holds until an event: what it waits for (``kind``: ``ACCEPT`` or ``AFTER_AAAA``), the guard in seconds that lets it go when nothing releases it, and ``ready`` (whether the event came: for the A
+    that waits for an AAAA, whether an AAAA of its name was sent to its client in its run)."""
 
-    def __init__(self, kind: str, guard: float, ready: Callable[[], bool], realign: Optional[Callable[[], None]] = None) -> None:
-        self.kind, self.guard, self.ready, self.realign = kind, guard, ready, realign
+    def __init__(self, kind: str, guard: float, ready: Callable[[], bool]) -> None:
+        self.kind, self.guard, self.ready = kind, guard, ready
 
 
 #: What the writer thread takes off its queue besides records: the end of the queue, and a marker (an ``Event``) that ``flush`` waits on.
@@ -197,11 +200,10 @@ class ZoneServer:
         self._lock = threading.Lock()
         self._closing = threading.Event()
         self._local = threading.local()
-        #: The A answers of the names that send the AAAA first, by (generation of the profile, client, name): how many A questions were asked (each takes the number of the AAAA answer it waits for) and how many AAAA answers were sent.
-        #: The server lives for many runs and the profile is written before each of them (``_dualstack_latency.Profile.generation``), so the counts of a run that was left behind never count for the next one.
+        #: The (generation of the profile, client, name) of the names that send the AAAA first whose AAAA answer was sent: the A of such a name is ready once its key is here. The server lives for many runs and the profile
+        #: is written before each of them (``_dualstack_latency.Profile.generation``), so an AAAA of a run that was left behind never releases the A of the next one.
         self._order_lock = threading.Lock()
-        self._asked_a: Dict[Tuple[Any, str, str], int] = {}
-        self._aaaa_sent: Dict[Tuple[Any, str, str], int] = {}
+        self._aaaa_sent: Set[Tuple[Any, str, str]] = set()
         #: The records of the answers sent, in order, and the thread that passes them to ``log``; no thread and no queue work when ``log`` is None.
         self._records: "queue.Queue[Union[Dict[str, object], threading.Event, object]]" = queue.Queue()
         self._writer: Optional[threading.Thread] = None
@@ -360,8 +362,6 @@ class ZoneServer:
             else:
                 record["order"] = "after-aaaa" if reason != RELEASED_BY_STOP else "stopped"
                 record["order_guard_expired"] = reason == RELEASED_BY_GUARD
-        if reason == RELEASED_BY_GUARD and hold.realign is not None:
-            hold.realign()
 
     def _send(self, exchange: _Exchange, response: bytes, send: Callable[[bytes], None]) -> None:
         try:
@@ -420,8 +420,10 @@ class ZoneServer:
 
     def _hold_of(self, query: "Query", source: str, exchange: Optional[_Exchange]) -> Optional[_Hold]:
         """What the network of the lab makes this question's answer wait for (None: it is sent at once). The held type waits for the next connection the site accepts from the same client over the other family: the count of those
-        is read NOW, when the question arrives, and the answer goes when it has grown. The A of a name that sends the AAAA first takes the number of the AAAA answer it follows (the k-th A of a client and name follows the k-th AAAA, counted in the network of ONE run: the generation of the profile is part of the key),
-        and the AAAA of such a name counts itself when it has been sent. The client is the one of the plan whose address the question came from (``lab.client_of_source``), as the site's accept reads it."""
+        is read NOW, when the question arrives, and the answer goes when it has grown. The A of a name that sends the AAAA first is ready as soon as AT LEAST ONE AAAA of the name was sent to the same client in the network of ONE run
+        (the generation of the profile is part of the key), and the AAAA of such a name marks itself when it has been sent. No ticket is given and no count kept: glibc sends the A and the AAAA of one lookup in parallel from one
+        socket and returns when it has both, while the A alone of Firefox comes from another socket, so the A questions of a run are more than its AAAA questions and a k-th A cannot wait for a k-th AAAA. The first lookup of a run is
+        ordered; a later one finds the AAAA already sent. The client is the one of the plan whose address the question came from (``lab.client_of_source``), as the site's accept reads it."""
         assert self.latency is not None
         client = lab.client_of_source(source)
         generation = self.latency.generation()
@@ -437,15 +439,12 @@ class ZoneServer:
             mark = accepts.count(client, family)
             return _Hold(kind, guard, lambda: accepts.count(client, family) > mark)
         key = (generation, client, query.name)
-        with self._order_lock:
-            ticket = self._asked_a.get(key, 0)
-            self._asked_a[key] = ticket + 1
-        return _Hold(kind, guard, lambda: self._aaaa_sent.get(key, 0) > ticket, lambda: self._note_aaaa_sent(key, at_least=ticket + 1))
+        return _Hold(kind, guard, lambda: key in self._aaaa_sent)
 
-    def _note_aaaa_sent(self, key: Tuple[Any, str, str], at_least: int = 0) -> None:
-        """An AAAA answer of ``key`` was sent: one more A of it may go. ``at_least`` is how far an A that the guard let go without its AAAA moves the count, so that the A questions that follow are not left a number behind."""
+    def _note_aaaa_sent(self, key: Tuple[Any, str, str]) -> None:
+        """An AAAA answer of ``key`` was sent: every A of it, asked before or after, may go."""
         with self._order_lock:
-            self._aaaa_sent[key] = max(self._aaaa_sent.get(key, 0) + (0 if at_least else 1), at_least)
+            self._aaaa_sent.add(key)
 
     def _udp_loop(self, sock: socket.socket) -> None:
         while not self._closing.is_set():

@@ -1065,7 +1065,8 @@ class LabDoh(FakeDoh):
     the family of the client as ``via``.
 
     The network of the lab (``_dualstack_latency``) orders its answers as it orders those of the lab's DNS: the held type waits for the next connection the site accepts over the other family (of any client: the DoH does not
-    know whose question it answers), the A of a name that sends the AAAA first waits for the AAAA of the name to have been answered; the guard (the ``seconds`` of the profile) lets a hold nothing releases go."""
+    know whose question it answers), the A of a name that sends the AAAA first is ready as soon as at least one AAAA of the name was answered in the same run (no ticket and no count: the A questions of a run may be more than its AAAA questions, as they are at the
+    lab's DNS, where glibc sends the A and the AAAA of a lookup together and the A alone of Firefox comes from another socket); the guard (the ``seconds`` of the profile) lets a hold nothing releases go."""
 
     def __init__(self, zone: Dict[str, Dict[str, List[str]]], record: Callable[[Dict[str, Any]], None], latency: Optional[Profile] = None) -> None:
         super().__init__()
@@ -1074,9 +1075,8 @@ class LabDoh(FakeDoh):
         self.lab_latency = latency
         self._h1_thread = threading.local()
         self._order_lock = threading.Lock()
-        #: The counts of the order of a network that sends the AAAA first, by (generation of the profile, name): the service lives for many runs, and the AAAA answers of a run that was left behind never count for the next one.
-        self._asked_a: Dict[Tuple[Any, str], int] = {}
-        self._answered_aaaa: Dict[Tuple[Any, str], int] = {}
+        #: The (generation of the profile, name) of the names that send the AAAA first whose AAAA was answered: the A of such a name is ready once its key is here. The service lives for many runs, and the AAAA answers of a run that was left behind never release the A of the next one.
+        self._answered_aaaa: Set[Tuple[Any, str]] = set()
 
     def _serve_h1(self, tls: ssl.SSLSocket, via: str) -> None:
         """A connection of h1 answers one request at a time: an answer that waits for its event waits in ``_answer``, in the thread of the connection, where a sleep of the loop of ``FakeDoh`` would have been."""
@@ -1096,10 +1096,7 @@ class LabDoh(FakeDoh):
             return lambda: accepts.count(None, family) > mark
         if release == AFTER_AAAA:
             key = (self.lab_latency.generation(), query.name)
-            with self._order_lock:
-                ticket = self._asked_a.get(key, 0)
-                self._asked_a[key] = ticket + 1
-            return lambda: self._answered_aaaa.get(key, 0) > ticket
+            return lambda: key in self._answered_aaaa
         return None
 
     def _wait_released(self, released: Callable[[], bool], guard: float) -> None:
@@ -1132,7 +1129,7 @@ class LabDoh(FakeDoh):
         if query.type_name == "AAAA" and self.lab_latency is not None and self.lab_latency.aaaa_first(query.name):
             key = (self.lab_latency.generation(), query.name)
             with self._order_lock:
-                self._answered_aaaa[key] = self._answered_aaaa.get(key, 0) + 1      # the AAAA reply goes out as soon as this returns, in the loop that asked: the A that follows it is released after it
+                self._answered_aaaa.add(key)      # the AAAA reply goes out as soon as this returns, in the loop that asked: the A that follows it is released after it
         return reply._replace(body=dns.answer(query, self.lab_zone), delay=delay)
 
     def close(self) -> None:

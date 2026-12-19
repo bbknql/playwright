@@ -9,7 +9,9 @@ DoH, ``_dualstack_services.LabDoh``, and by the resolver of the fake proxies, wh
 * ``held`` (``A`` or ``AAAA``): the answer of that type of a name is sent to a client when the site of the lab has ACCEPTED a connection of the same client over the OTHER family (``ACCEPT``): the AAAA waits for the IPv4 connection
   of the client, the A for its IPv6 connection. The browser's own wait for the preferred family is over by then, whatever the load of the machine, so the held answer reaches Happy Eyeballs after the other one and after its timer
   without the lab ever giving a time. The question is answered at once for the other type.
-* ``aaaa_first`` (nothing is held): the A answer of a name is sent to a client only after the AAAA answer of the same name has been sent to the same client (``AFTER_AAAA``), so the AAAA is the first answer on the wire.
+* ``aaaa_first`` (nothing is held): the A answer of a name is sent to a client only after an AAAA answer of the same name has been sent to the same client in the same run (``AFTER_AAAA``), so the AAAA is the first answer on the wire
+  of the first lookup of the run. A later lookup of the run finds the AAAA already sent and its A does not wait: the A and the AAAA are not paired one for one, because on Linux glibc sends both of a lookup together from one socket
+  and returns when it has both, while the lookup of Firefox that asks the A alone comes from another socket.
 
 A time is only the guard against a hold that nothing releases (``RELEASE_GUARD_SECONDS``, the ``seconds`` of the profile): when it runs out the answer is sent all the same, the record of the lab says so (``released_on`` ``guard``,
 ``order_guard_expired``), and the control reads a guard that ran out as a lab BLOCKED (``_dualstack_heorder.control``), never as a result of the comparison.
@@ -36,7 +38,7 @@ PROFILE_FILE = "latency.json"
 #: The guard against a hold that nothing releases, in seconds: the answer goes out when it runs out, and the record says so. It decides no result: it is far above what the event takes (the connection of a browser to a site of the lab
 #: after the answer it waits for), so a run in which it runs out is a lab that was blocked, and is named so.
 RELEASE_GUARD_SECONDS = 10.0
-#: What releases the answer of a held type (a connection of the site accepted over the other family), and what the A answer of an ``aaaa_first`` name waits for (the AAAA answer of the name sent to the same client).
+#: What releases the answer of a held type (a connection of the site accepted over the other family), and what the A answer of an ``aaaa_first`` name waits for (an AAAA answer of the name sent to the same client in the same run).
 ACCEPT, AFTER_AAAA = "accept", "after-aaaa"
 #: What the record of a held answer says released it: the event, the guard that ran out, or the server that was stopped.
 RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP = "accept", "guard", "stop"
@@ -49,7 +51,7 @@ RELEASING_FAMILY = {HELD_AAAA: 4, HELD_A: 6}
 
 def write_profile(path: Path, held: Optional[str], names: Sequence[str], seconds: float, aaaa_first: bool = False) -> None:
     """The network of the next runs: the answers of ``held`` (``A`` or ``AAAA``) of ``names`` are held until the connection of the other family is accepted, and at most ``seconds`` (the guard); ``aaaa_first`` (with ``held``
-    None) sends the A of ``names`` after their AAAA, at most ``seconds`` after the question. ``held`` None with no ``aaaa_first`` is the network that holds nothing (no name, no second: a server that reads it answers all at once and
+    None) sends the A of ``names`` after an AAAA of the name (at most ``seconds`` after the question). ``held`` None with no ``aaaa_first`` is the network that holds nothing (no name, no second: a server that reads it answers all at once and
     its records say ``held`` 0). The file is replaced as a whole, so a server never reads half of it."""
     if aaaa_first and held is not None:
         raise ValueError("a network that sends the AAAA first holds no type, not %r" % (held,))
@@ -66,7 +68,7 @@ def write_profile(path: Path, held: Optional[str], names: Sequence[str], seconds
 
 def write_network(path: Path, held: Optional[str], names: Sequence[str], aaaa_first: bool = False) -> None:
     """The network of a cell (``Cell.held``): nothing is held (``held`` None), or the answers of ``held`` of ``names`` wait for the connection of the other family; with ``aaaa_first`` (``held`` None only, else ValueError) the A of
-    ``names`` is sent after their AAAA. The seconds written are the guard (``RELEASE_GUARD_SECONDS``)."""
+    ``names`` is sent after an AAAA of the name. The seconds written are the guard (``RELEASE_GUARD_SECONDS``)."""
     if aaaa_first and held is not None:
         raise ValueError("a network that sends the AAAA first holds no type, not %r" % (held,))
     on = held is not None or aaaa_first
@@ -141,7 +143,7 @@ class Profile:
         return name.lower().rstrip(".") in self._read().get("names", ())
 
     def aaaa_first(self, name: str) -> bool:
-        """Whether the network sends the A answer of ``name`` only after its AAAA answer."""
+        """Whether the network sends the A answer of ``name`` only after an AAAA answer of the name was sent in the run."""
         return bool(self._read().get("aaaa_first")) and self._listed(name)
 
     def release_of(self, name: str, qtype: str) -> Optional[str]:
