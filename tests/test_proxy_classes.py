@@ -1464,13 +1464,18 @@ def test_the_columns_of_the_proxy_of_a_second_context_carry_the_suffix_of_the_co
     assert ours == {"name.address.ctx:second-context": "2", "name.addresses.ctx:second-context": "1"} and retail == {"name.address.ctx:second-context": "0", "name.addresses.ctx:second-context": "1"}
 
 
+def _gateway_asked(kinds: Tuple[str, ...] = ("A", "AAAA"), client: str = lab.PROXY_CLIENT, field: bool = True) -> List[Dict[str, Any]]:
+    """The questions of a browser for the name of the gateway as the trap of Linux records them (``lab.TRAP_GATEWAY_FIELD``), one for each of ``kinds``; ``field`` False and another ``client`` give the records of the lab's DNS of Windows (no mark)."""
+    return [dict(_asked(services.GATEWAY_HOST, kind, client), **({lab.TRAP_GATEWAY_FIELD: True} if field else {})) for kind in kinds]
+
+
 def test_every_cell_of_the_class_given_by_name_reads_the_addresses_of_the_name_and_no_other_cell_of_the_matrix_does():
     assert m.NAME_ADDRESS_CHECK in m.OUTCOME_CHECKS
     assert [c.id for c in m.cells_catalogue() if m.NAME_ADDRESS_CHECK in c.checks] == [c.id for c in by_name.cells()]
     by_id = {c.id: c for c in by_name.cells()}
     for cell in by_id.values():
-        ours = _run([_row(0, proxy=cell.road.name)], None)
-        retail = _run([_row(0, proxy=cell.road.name)], None)
+        ours = _run([_row(0, proxy=cell.road.name)], _gateway_asked())
+        retail = _run([_row(0, proxy=cell.road.name)], _gateway_asked())
         result = m.CellResult(cell.id, [])
         m.verify_outcome_checks(cell, ours, retail, None, result)
         assert [d for d in result.differences if d.column.startswith("name.")] == [] and result.readings_ours["name.address"] == result.readings_retail["name.address"] == "0", cell.id
@@ -1480,7 +1485,7 @@ def test_every_cell_of_the_class_given_by_name_reads_the_addresses_of_the_name_a
         assert [d.signature for d in result.differences if d.column.startswith("name.")] == ["name.address ours=1,4 retail=0", "name.addresses ours=2 retail=1"], cell.id
     other = m.cell_by_id("gateway-several-addresses")
     result = m.CellResult(other.id, [])
-    m.verify_outcome_checks(other, _run([_row(1, proxy=other.road.name)], None), _run([_row(0, proxy=other.road.name)], None), None, result)
+    m.verify_outcome_checks(other, _run([_row(1, proxy=other.road.name)], _gateway_asked()), _run([_row(0, proxy=other.road.name)], _gateway_asked()), None, result)
     assert not [k for k in list(result.readings_ours) + list(result.readings_retail) if k.startswith("name.")] and not [d for d in result.differences if d.column.startswith("name.")]
 
 
@@ -1683,3 +1688,88 @@ def test_no_other_cell_of_the_catalogue_carries_the_check_of_the_form_of_the_con
     result = m.CellResult(other.id, [])
     m.verify_outcome_checks(other, _run(list(OURS_FORM), []), _run(list(RETAIL_FORM), []), by_name_ports(), result)
     assert m.CONNECT_FORM_COLUMN not in result.readings_ours and m.CONNECT_FORM_COLUMN not in result.readings_retail and not [d for d in result.differences if d.column == m.CONNECT_FORM_COLUMN]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the questions of each browser for the name of the gateway (the cells of the proxy given by name)
+
+def _windows_asked(cell: m.Cell, kinds: Tuple[str, ...] = ("A", "AAAA"), times: int = 1) -> List[Dict[str, Any]]:
+    return [row for _ in range(times) for row in _gateway_asked(kinds, m.machine_client(cell, "windows"), field=False)]
+
+
+def test_the_questions_for_the_name_of_the_gateway_are_read_from_the_trap_on_linux_and_from_the_dns_of_the_lab_cut_by_client_on_windows():
+    cell = m.cell_by_id(by_name.CELL_HTTP)
+    client = m.machine_client(cell, "windows")
+    assert client != lab.PROXY_CLIENT
+    trap = _gateway_asked(("A", "AAAA")) + [dict(_asked("connectivity.test"), **{lab.TRAP_CONNECTIVITY_FIELD: True}), _asked("leak.test"), dict(_asked(services.GATEWAY_HOST), **{lab.TRAP_GATEWAY_FIELD: True}, client="another")]
+    assert [(r["type"], r["client"]) for r in m.gateway_questions(_run([], trap), client)] == [("A", lab.PROXY_CLIENT), ("AAAA", lab.PROXY_CLIENT)], "Linux: the questions marked as the gateway's, of the one client of the trap"
+    dns = _windows_asked(cell) + [_asked(services.GATEWAY_HOST.upper() + ".", "HTTPS", client), _asked(services.GATEWAY_HOST, "A", "another"), _asked("other.test", "A", client), _asked(services.GATEWAY_HOST, "A", lab.PROXY_CLIENT)]
+    assert [r["type"] for r in m.gateway_questions(_run([], None, dns), client)] == ["A", "AAAA", "HTTPS"], "Windows: the questions of the client of the machine whose name is the gateway's, however it is written, and no other client's or name"
+    assert m.gateway_questions(_run([], None, []), client) == [] and m.gateway_questions(_run([], [], None), client) == [], "a log that was read and holds none is an empty list, not an unread one"
+    assert m.gateway_questions(_run([], None, dns, unread=("dns",)), client) is None and m.gateway_questions(_run([], None, None, unread=("trap",)), client) is None, "a log that could not be read is None"
+
+
+def test_the_questions_are_counted_by_type_in_alphabetical_order_and_none_is_not_measured():
+    assert m.questions_reading(_gateway_asked(("HTTPS", "A", "AAAA", "A"))) == "A:2,AAAA:1,HTTPS:1"
+    assert m.questions_reading([]) == m.UNMEASURED and m.questions_reading([{"name": "x"}]) == "?:1"
+
+
+def test_the_same_questions_for_the_name_in_both_legs_are_no_difference_and_other_ones_are_a_difference_of_the_product_with_both_readings():
+    found, problems, ours, retail = m.check_name_questions(_gateway_asked(("A", "AAAA")), _gateway_asked(("AAAA", "A")))
+    assert found == [] and problems == [] and ours == retail == {"name.questions": "A:1,AAAA:1"}
+    found, problems, ours, retail = m.check_name_questions(_gateway_asked(("A", "AAAA", "A")), _gateway_asked(("A", "AAAA")))
+    assert [(d.column, d.signature, d.unmeasured) for d in found] == [("name.questions", "name.questions ours=A:2,AAAA:1 retail=A:1,AAAA:1", False)] and problems == []
+    found, problems, _ours, _retail = m.check_name_questions(_gateway_asked(("A", "AAAA")), _gateway_asked(("A", "AAAA", "HTTPS")), ".ctx:second-context")
+    assert [d.signature for d in found] == ["name.questions.ctx:second-context ours=A:1,AAAA:1 retail=A:1,AAAA:1,HTTPS:1"] and problems == []
+    found, _problems, _ours, _retail = m.check_name_questions(_gateway_asked(("A",)), _gateway_asked(("AAAA",)))
+    assert [d.signature for d in found] == ["name.questions ours=A:1 retail=AAAA:1"], "the same number of questions of another type"
+
+
+def test_a_leg_with_no_question_for_the_name_is_not_measured_and_red_ours_as_unmeasured_and_retail_as_a_problem_of_the_reference():
+    for nothing in (None, []):
+        found, problems, ours, retail = m.check_name_questions(nothing, _gateway_asked(("A",)))
+        assert [(d.column, d.unmeasured) for d in found] == [("name.questions", True)] and "ours=unmeasured" in found[0].signature and problems == []
+        assert ours == {"name.questions": m.UNMEASURED} and retail == {"name.questions": "A:1"}
+        found, problems, ours, retail = m.check_name_questions(_gateway_asked(("A",)), nothing)
+        assert found == [] and len(problems) == 1 and "no question for the name %s" % services.GATEWAY_HOST in problems[0] and retail == {"name.questions": m.UNMEASURED}
+    found, problems, _ours, _retail = m.check_name_questions(None, None)
+    assert len(found) == 1 and found[0].unmeasured and len(problems) == 1
+
+
+@pytest.mark.parametrize("system", ["linux", "windows"])
+def test_every_cell_given_by_name_reads_the_questions_for_the_name_of_each_browser_on_each_system(system):
+    for cell in by_name.cells():
+        if m.other_road_context(cell) is not None:
+            continue      # read in ``judge_outcome``, against the two retail runs: the verdict file has its test
+        def made(kinds: Tuple[str, ...], times: int = 1) -> m.RunData:
+            if system == "linux":
+                return _run([_row(0, proxy=cell.road.name)], [row for _ in range(times) for row in _gateway_asked(kinds)])
+            return _run([_row(0, proxy=cell.road.name)], None, _windows_asked(cell, kinds, times))
+        result = m.CellResult(cell.id, [])
+        m.verify_outcome_checks(cell, made(("A", "AAAA")), made(("AAAA", "A")), None, result)
+        assert [d for d in result.differences if d.column == "name.questions"] == [] and result.readings_ours["name.questions"] == result.readings_retail["name.questions"] == "A:1,AAAA:1", (system, cell.id)
+        result = m.CellResult(cell.id, [])
+        m.verify_outcome_checks(cell, made(("A", "AAAA"), 2), made(("A", "AAAA")), None, result)
+        assert [d.signature for d in result.differences if d.column == "name.questions"] == ["name.questions ours=A:2,AAAA:2 retail=A:1,AAAA:1"], (system, cell.id)
+        result = m.CellResult(cell.id, [])
+        m.verify_outcome_checks(cell, _run([_row(0, proxy=cell.road.name)], [] if system == "linux" else None, [] if system == "windows" else None), made(("A", "AAAA")), None, result)
+        assert [(d.column, d.unmeasured) for d in result.differences if d.column == "name.questions"] == [("name.questions", True)] and result.readings_ours["name.questions"] == m.UNMEASURED, (system, cell.id)
+        assert not result.reference_problems, (system, cell.id)
+
+
+def test_a_run_whose_log_of_the_resolver_could_not_be_read_is_not_measured_for_ours_and_a_problem_of_the_reference_for_retail():
+    cell = m.cell_by_id(by_name.CELL_HTTP)
+    good = _run([_row(0, proxy=cell.road.name)], None, _windows_asked(cell))
+    blind = _run([_row(0, proxy=cell.road.name)], None, _windows_asked(cell), unread=("dns",))
+    result = m.CellResult(cell.id, [])
+    m.verify_outcome_checks(cell, blind, good, None, result)
+    assert [(d.column, d.unmeasured) for d in result.differences if d.column == "name.questions"] == [("name.questions", True)] and not result.reference_problems
+    result = m.CellResult(cell.id, [])
+    m.verify_outcome_checks(cell, good, blind, None, result)
+    assert not [d for d in result.differences if d.column == "name.questions"] and len(result.reference_problems) == 1 and "no question for the name" in result.reference_problems[0]
+
+
+def test_the_questions_for_the_name_are_read_by_the_cells_of_the_name_check_and_by_no_other_cell():
+    other = m.cell_by_id("gateway-several-addresses")
+    result = m.CellResult(other.id, [])
+    m.verify_outcome_checks(other, _run([_row(1, proxy=other.road.name)], _gateway_asked(("A",))), _run([_row(0, proxy=other.road.name)], _gateway_asked(("AAAA",))), None, result)
+    assert "name.questions" not in result.readings_ours and "name.questions" not in result.readings_retail and not [d for d in result.differences if d.column.startswith("name.")]
