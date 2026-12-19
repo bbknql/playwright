@@ -209,9 +209,12 @@ For what a page then sees, and how to check it, see
 ## Plain http:// pages behind an HTTP or an HTTPS proxy
 
 Behind an HTTP or an HTTPS proxy every request goes through a tunnel, an `http://` page
-too: the browser resolves the name itself and the proxy receives `CONNECT host:80`
-before the request is sent inside the tunnel. It does not send the request to the proxy
-in absolute form (`GET http://host/path`).
+too: the browser resolves the name itself, and the proxy receives a `CONNECT` to port 80
+before the request is sent inside the tunnel. What that `CONNECT` names depends on the
+exit: the address the browser resolved where the proxy accepts addresses, the name of the
+site (`CONNECT host:80`) where the proxy accepts only names or its exit has not been
+measured. It does not send the request to the proxy in absolute form
+(`GET http://host/path`).
 
 That matters when the proxy limits the ports a tunnel may reach. Many proxies accept
 `CONNECT` to port 443 only and answer anything else with `403 Forbidden`. A page at
