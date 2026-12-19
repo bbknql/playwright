@@ -79,8 +79,10 @@ def test_the_branch_round_asks_for_the_core_of_its_branch_and_main_does_not():
 def test_the_other_callers_and_the_release_keep_the_index_as_the_only_source():
     for name in ("fakeweb.yml", "firefox-launch-matrix.yml"):
         call = _job(_text(name), "core-on-index")
-        assert "uses: ./.github/workflows/core-on-index.yml" in call and "with:" not in call, (
-            "%s calls core-on-index.yml with arguments: it must not pass `from-branch` (its jobs install no wheel, so they stay red on a pin the index lacks)" % name)
+        arguments = re.findall(r"^      ([A-Za-z0-9_-]+):", call.split("    with:", 1)[1], re.M) if "    with:" in call else []
+        assert "uses: ./.github/workflows/core-on-index.yml" in call and "from-branch" not in call and arguments in ([], ["ref"]), (
+            "%s calls core-on-index.yml with arguments other than `ref` (the commit that names the pin, for a run that follows another): it must not pass `from-branch` "
+            "(its jobs install no wheel, so they stay red on a pin the index lacks)" % name)
         assert USE_ACTION not in _text(name), "%s installs no wheel of a core branch" % name
     release = _text("publish.yml")
     assert "core-on-index" not in release and "from-branch" not in release and "core-from-branch" not in release and "uses: ./.github/workflows/tests.yml" not in release, (
