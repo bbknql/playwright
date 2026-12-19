@@ -141,55 +141,8 @@ EXCLUDED = {
     "tests/test_a_windows_host_below_the_declared_builds_is_refused_e2e.py":
         (_BOTH, "wrapper.e2e.host_floor: needs a Windows host below build 26100 (windows-2022), so it has its own row; Linux has no Windows build"),
 }
-#: The tests that ask for the resolver trap, on Linux only: the trap is a counting resolver that /etc/resolv.conf is pointed at, which only root can do, so as the runner user
-#: of a part it is missing and the assertions on the machine's resolver are skipped in silence. e2e.yml runs them in the root step of part 1 (TRAP_NODES, with
-#: INVPW_REQUIRE_TRAP=1, so a trap that cannot run is red); the candidate runs them as root in the rows wrapper.e2e.doh and wrapper.e2e.realness. Windows has no trap
-#: (tests/_leaks.py: ResolverTrap.available), so its rows keep every one of these tests. tests/test_the_resolver_trap_e2e_run_in_the_root_step_and_nowhere_else.py derives this list from the
-#: files (the test functions that take the `trap` fixture or use ResolverTrap or _trap_policy, through the fixtures and helpers of their own file) and holds it equal to the step.
-_TRAP_REASON = ("the resolver trap needs root: the root step of part 1 of e2e.yml runs it (TRAP_NODES, INVPW_REQUIRE_TRAP=1), and the candidate runs it as root in "
-                "wrapper.e2e.doh and wrapper.e2e.realness; as the runner user of a part the trap is missing in silence. Windows has no trap, so its rows keep it")
-EXCLUDED.update({
-    "tests/test_context_proxy_only_resolves_by_doh_e2e.py::test_a_context_that_is_the_only_proxy_resolves_its_names_by_doh_through_it":
-        (("linux",), _TRAP_REASON),
-    "tests/test_doh_through_the_proxy_e2e.py::test_a_dead_proxy_does_not_fall_back":
-        (("linux",), _TRAP_REASON),
-    "tests/test_doh_through_the_proxy_e2e.py::test_a_session_without_a_proxy_resolves_with_the_system_resolver":
-        (("linux",), _TRAP_REASON),
-    "tests/test_doh_through_the_proxy_e2e.py::test_an_authenticated_http_proxy_resolves":
-        (("linux",), _TRAP_REASON),
-    "tests/test_doh_through_the_proxy_e2e.py::test_an_ice_server_name_resolves_the_same_way":
-        (("linux",), _TRAP_REASON),
-    "tests/test_doh_through_the_proxy_e2e.py::test_names_resolve_through_doh_by_the_proxy":
-        (("linux",), _TRAP_REASON),
-    "tests/test_doh_through_the_proxy_e2e.py::test_no_helper_process_starts":
-        (("linux",), _TRAP_REASON),
-    "tests/test_doh_through_the_proxy_e2e.py::test_nothing_leaves_the_host_between_launch_and_the_first_command":
-        (("linux",), _TRAP_REASON),
-    "tests/test_doh_through_the_proxy_e2e.py::test_the_default_context_of_a_persistent_launch_resolves_by_the_launch_proxy":
-        (("linux",), _TRAP_REASON),
-    "tests/test_doh_through_the_proxy_e2e.py::test_two_contexts_two_doh_exits":
-        (("linux",), _TRAP_REASON),
-    "tests/test_ice_names_by_the_context_proxy_e2e.py::test_the_ice_name_of_a_context_goes_by_the_proxy_of_that_context":
-        (("linux",), _TRAP_REASON),
-    "tests/test_realness_behind_a_declared_exit_e2e.py::test_a_coherent_gather_shows_nothing_of_this_machine":
-        (("linux",), _TRAP_REASON),
-    "tests/test_realness_behind_a_declared_exit_e2e.py::test_a_site_sees_the_declared_exit_and_nothing_reaches_it_past_the_gateway":
-        (("linux",), _TRAP_REASON),
-    "tests/test_realness_behind_a_declared_exit_e2e.py::test_the_default_context_reaches_its_names_by_the_gateway_and_not_the_system_resolver":
-        (("linux",), _TRAP_REASON),
-    "tests/test_realness_behind_a_declared_exit_e2e.py::test_the_language_of_the_page_its_worker_and_the_header_agree_and_fit_the_country":
-        (("linux",), _TRAP_REASON),
-    "tests/test_realness_behind_a_declared_exit_e2e.py::test_the_names_of_the_pages_reach_the_gateway_and_not_the_system_resolver":
-        (("linux",), _TRAP_REASON),
-    "tests/test_realness_behind_a_declared_exit_e2e.py::test_the_timezone_of_the_page_its_offsets_and_its_worker_are_the_exits":
-        (("linux",), _TRAP_REASON),
-    "tests/test_realness_behind_a_declared_exit_e2e.py::test_the_whole_browser_trusts_the_certificate_of_the_lab_doh":
-        (("linux",), _TRAP_REASON),
-    "tests/test_resolver_race_e2e.py::test_the_first_navigation_of_a_fresh_context_never_asks_the_system_resolver":
-        (("linux",), _TRAP_REASON),
-})
 #: Changed by hand, together with the list above: an exclusion is a test the candidate does not run, and it may not be added in silence.
-EXCLUDED_COUNT = 63
+EXCLUDED_COUNT = 44
 
 
 @functools.lru_cache(maxsize=None)

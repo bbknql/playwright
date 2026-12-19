@@ -285,11 +285,12 @@ jobs:
           ROOT_FILES: tests/test_a_proxy_that_cannot_carry_udp_leaks_nothing_direct_e2e.py
           ROOT_NODES: tests/test_the_whole_udp_chain_by_name_e2e.py::test_a_turn_srflx_by_name_arrives_through_the_relay_before_the_tick
           ROOT_TESTS: "7"
-          # The tests that ask for the resolver trap (the `trap` fixture, ResolverTrap, _trap_policy), by node id: a counting resolver that /etc/resolv.conf is pointed at,
-          # which only root can do. In the rows of the parts, run as the runner user, the trap is missing and the assertions on the machine's resolver are skipped in silence;
-          # here INVPW_REQUIRE_TRAP=1 makes a trap that cannot run a failure. A second run of this step, with a junit of its own and an exact count (TRAP_TESTS: the
-          # parameters of each node included). Windows has no trap (tests/_leaks.py) and its rows keep these tests.
-          # tests/test_the_resolver_trap_e2e_run_in_the_root_step_and_nowhere_else.py derives the list from the files and holds it equal to this one and out of the rows.
+          # The tests of this suite's rows that ask for the resolver trap (the `trap` fixture, ResolverTrap, _trap_policy), by node id, run AGAIN here as root. The trap is a counting
+          # resolver that /etc/resolv.conf is pointed at, which only root can do: in the rows of the parts, run as the runner user, it is missing and the assertions on the machine's
+          # resolver are skipped in silence. The rows keep these tests (a test cannot leave a row of main); here INVPW_REQUIRE_TRAP=1 makes a trap that cannot run a failure.
+          # A second run of this step with a junit of its own and an exact count (TRAP_TESTS, the parameters of each node included). The sandbox node also stays in the sandbox step
+          # below, which cannot make a trap. Windows has no trap (tests/_leaks.py) and runs these tests once, in its rows.
+          # tests/test_the_e2e_that_ask_for_the_resolver_trap_are_run_again_as_root.py derives the list from the files and holds every step that has a TRAP_NODES to it.
           TRAP_NODES: >-
             tests/test_context_proxy_only_resolves_by_doh_e2e.py::test_a_context_that_is_the_only_proxy_resolves_its_names_by_doh_through_it
             tests/test_doh_through_the_proxy_e2e.py::test_a_dead_proxy_does_not_fall_back
@@ -301,6 +302,7 @@ jobs:
             tests/test_doh_through_the_proxy_e2e.py::test_nothing_leaves_the_host_between_launch_and_the_first_command
             tests/test_doh_through_the_proxy_e2e.py::test_the_default_context_of_a_persistent_launch_resolves_by_the_launch_proxy
             tests/test_doh_through_the_proxy_e2e.py::test_two_contexts_two_doh_exits
+            tests/test_ice_names_by_the_context_proxy_e2e.py::test_a_gateway_without_udp_resolves_the_ice_name_then_ends_in_701
             tests/test_ice_names_by_the_context_proxy_e2e.py::test_the_ice_name_of_a_context_goes_by_the_proxy_of_that_context
             tests/test_realness_behind_a_declared_exit_e2e.py::test_a_coherent_gather_shows_nothing_of_this_machine
             tests/test_realness_behind_a_declared_exit_e2e.py::test_a_site_sees_the_declared_exit_and_nothing_reaches_it_past_the_gateway
@@ -310,7 +312,7 @@ jobs:
             tests/test_realness_behind_a_declared_exit_e2e.py::test_the_timezone_of_the_page_its_offsets_and_its_worker_are_the_exits
             tests/test_realness_behind_a_declared_exit_e2e.py::test_the_whole_browser_trusts_the_certificate_of_the_lab_doh
             tests/test_resolver_race_e2e.py::test_the_first_navigation_of_a_fresh_context_never_asks_the_system_resolver
-          TRAP_TESTS: "57"
+          TRAP_TESTS: "59"
         run: |
           sudo rm -rf /opt/ff
           sudo cp -a "$(dirname "$FF")" /opt/ff
@@ -362,6 +364,41 @@ jobs:
           print("sandbox e2e:", counts)
           if counts["tests"] != int(os.environ["SANDBOX_TESTS"]) or counts["failures"] or counts["errors"] or counts["skipped"]:
               sys.exit("the sandbox e2e must be exactly %s tests, all passed: %s" % (os.environ["SANDBOX_TESTS"], counts))
+          PY
+      # THE TESTS OF THE CONTEXT ROWS THAT ASK FOR THE RESOLVER TRAP, again as root, in part 3 (the part that runs most of them as the runner user, where the trap is missing in
+      # silence): the same recipe as the root step of part 1, with a junit and an exact count of their own. The rows of the parts keep these tests; this step runs them once more
+      # where the trap can run and is required (INVPW_REQUIRE_TRAP=1). After the run of the runner user, like the root step.
+      - name: The e2e of the context rows that ask for the resolver trap, as root, with the trap required
+        if: matrix.part == 3 && (success() || failure())
+        env:
+          PYTHONUNBUFFERED: "1"
+          TRAP_NODES: >-
+            tests/test_a_turn_name_over_tcp_goes_through_the_proxy_of_the_context_e2e.py::test_a_turn_server_named_over_tcp_is_resolved_by_the_doh_through_the_proxy_of_the_context
+            tests/test_nothing_leaves_but_the_proxy_e2e.py::test_a_kind_of_page_work_leaves_only_through_the_proxy_of_its_context
+            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_a_beacon_sent_as_a_context_closes_resolves_through_its_proxy
+            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_a_peerconnection_of_a_torn_down_window_leaves_only_through_the_proxy
+            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_a_probe_of_a_context_leaves_only_through_its_proxy
+            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_the_native_sink_hears_a_native_lookup
+            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_the_ocsp_request_of_a_trusted_page_leaves_only_through_the_proxy
+            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_the_same_peerconnection_of_an_attached_iframe_leaves_only_through_the_proxy
+            tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_two_contexts_each_resolve_their_turn_name_through_their_own_proxy
+          TRAP_TESTS: "49"
+        run: |
+          sudo rm -rf /opt/ff
+          sudo cp -a "$(dirname "$FF")" /opt/ff
+          sudo chown -R root:root /opt/ff
+          sudo chmod -R go+rX /opt/ff
+          ROOT_FF="/opt/ff/$(basename "$FF")"
+          TRAP_JUNIT="${RUNNER_TEMP}/root-trap-context-e2e.xml"
+          sudo -H -E env -u PYTEST_ADDOPTS -u XDG_RUNTIME_DIR INVPW_REQUIRE_TRAP=1 "PATH=$PATH" INVPW_BINARY_PATH="$ROOT_FF" STEALTHFOX_E2E_BINARY="$ROOT_FF"             python -m pytest $TRAP_NODES -m e2e -o addopts='' -o junit_family=xunit2 -q -p no:cacheprovider -p no:rerunfailures -rs --junitxml="$TRAP_JUNIT" || true
+          python - <<'PY'
+          import os, sys, xml.etree.ElementTree as ET
+          root = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "root-trap-context-e2e.xml")).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print("resolver-trap e2e of the context rows:", counts)
+          if counts["tests"] != int(os.environ["TRAP_TESTS"]) or counts["failures"] or counts["errors"] or counts["skipped"]:
+              sys.exit("the resolver-trap e2e of the context rows must be exactly %s tests, all passed: %s" % (os.environ["TRAP_TESTS"], counts))
           PY
       - name: What the root step left behind (diagnostic, decides nothing)
         if: always() && matrix.part == 1
@@ -428,6 +465,7 @@ jobs:
             ${{ runner.temp }}/e2e-junit-*.xml
             ${{ runner.temp }}/root-e2e.xml
             ${{ runner.temp }}/root-trap-e2e.xml
+            ${{ runner.temp }}/root-trap-context-e2e.xml
             ${{ runner.temp }}/sandbox-e2e.xml
           if-no-files-found: warn
           retention-days: 14
