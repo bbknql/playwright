@@ -5,19 +5,26 @@ proxy and the retail browser does not (the exit probes of the core, the DoH tunn
 (a provider that takes names only refuses an address: the case of 18/12), and no page can read it, so the two sides of the proxy's record are compared and the difference is a list a person decided.
 
 THE REQUEST. One record of the proxy, reduced to what a proxy sees of it: ``command`` (``CONNECT``, a method such as ``GET``, ``UDP_ASSOCIATE``, ``UDP``, ``AUTH``...), ``form`` (``connect``, ``absolute``, ``h2``; None for a SOCKS request),
-``target_kind`` (``name``, ``lit4``, ``lit6``), ``target`` and ``port``. What the proxy writes in ``target`` (``_dualstack_proxies.Proxy._record_dial``, ``_literal_refused``, ``_udp_record``): the name as the client sent it, and an IP literal
+``target_kind`` (``name``, ``lit4``, ``lit6``), ``target``, ``port`` and ``auth``. What the proxy writes in ``target`` (``_dualstack_proxies.Proxy._record_dial``, ``_literal_refused``, ``_udp_record``): the name as the client sent it, and an IP literal
 ONLY when it is inside what the proxy may reach (loopback, the documentation ranges and the addresses the lab holds: ``LAB_NETWORKS``, ``_dualstack_matrix.allowed_networks``, which holds the echo literals and the STUN literals of the core). The
 request of a literal the lab does not hold has ``target`` None (outcome ``refused_outside_lab``), and no entry that lists ``targets`` covers it: it is undeclared and the message says ``outside the lab``. A ``UDP_ASSOCIATE`` has no target, and the
 proxy writes its ``port`` only for an association it accepted (``Proxy._socks5_associate``), so the entries of an association say no ``ports``. The outcome is not part of the request (a request the proxy refused was sent all the same), and two
 records are the same request whatever the family used towards the site, the ATYP and how often it was sent (multiplicity is ignored). A record that is not a request is left out: the datagrams that come back (``direction`` ``in``), the end
 of an association (outcome ``closed``) and the ``MARK`` records (THE BIRTH).
 
+``auth`` is how the request reached the proxy that asks for credentials, derived per run from its records (``requests_of``). For an HTTP or HTTPS request (a record with a ``form``) through a proxy that answered at least one ``auth_failed`` in the run (the proxy
+asks for credentials): ``challenged`` when that request (the key without ``auth``) has an ``auth_failed`` record in the run, the client sent it without credentials, got the 407 and sent it again; ``preemptive`` when it has records and none is ``auth_failed``, the
+client sent the credentials from its first contact. ``auth`` is None when the proxy asked no credentials in the run, and for a SOCKS request (no ``form``). ``auth`` is part of the key (``key_of``): ours and retail are compared per request AND per ``auth``, and
+retail's own cache of credentials makes its later requests preemptive too, which is the same key on both sides. The ``auth_failed`` records are not requests of their own: they fold into the ``auth`` of their key (an HTTP/2 one, which the proxy writes with its
+``authority`` only, takes its kind, target and port from it), and the limit of the birth does not count them (a client that is challenged repeats the request with its credentials).
+
 THE DECLARED FILE (``load_declared``). ``rule`` (a sentence) and ``entries``: ``id`` (kebab-case, unique), ``what`` (the records it matches), ``source`` (where the product sends it: a line of the core at its branch, ``core src/...``, of the wrapper at its main, ``invisible_playwright src/...``, or of the series at
 its main, ``firefox_antidetect_patch ...``, and nothing else), ``why`` (one sentence), ``decided_by`` (required, never null or empty: the reference of the decision that allows the request, written where the decision is; a request nobody has decided is
 not declared, it is stopped) and ``cells`` (the ids of the matrix cells that prove the product still loads where retail loads when a proxy refuses, holds or drops the request; each is a cell of the catalogue). THE MATCH IS GLOBAL: an entry declares its
 request in every cell judged on the outcome, not only in the cells it names. Optional: ``at_most_at_birth`` (a whole number of at least 1: how many times one request that the entry matches may reach the proxy during the MEASUREMENT OF THE BIRTH of ours, whether or not retail sent it; see THE BIRTH),
 and ``feeds`` and ``without`` (one sentence each: the reading of a page or the declaration of the browser the request feeds, and what the product does when the request is not sent or the proxy refuses it).
-``what`` has ``command``, ``form``, ``target_kind``, ``targets`` and ``ports``, each a value or a list of values; a field that is absent or empty matches anything, a list matches any of its items, and a ``form`` list may hold null (a SOCKS request).
+``what`` has ``command``, ``form``, ``target_kind``, ``targets``, ``ports`` and ``auth``, each a value or a list of values; a field that is absent or empty matches anything, a list matches any of its items, a ``form`` list may hold null (a SOCKS request) and an ``auth`` list
+may hold null (the proxy asked no credentials, or SOCKS) next to ``preemptive`` and ``challenged``. An entry that does not say ``auth`` covers any ``auth``.
 
 THE TOKENS (``lab_tokens``). Every value a declared target stands for is a formula from its source, never a copy: a target or a port that starts with a dollar sign is a name that ``lab_tokens`` resolves at run time, a value or a list of values. The echoes
 of the core (``$ECHO_NAMES_V4``, ``$ECHO_NAMES_V6``, ``$ECHO_LITERALS_V4``, ``$ECHO_LITERALS_V6``: ``_geo._NAME_ECHOES`` and ``_LITERAL_ECHOES`` by their question, through ``_dualstack_services.echo_hosts``), the STUN servers of the core
@@ -70,7 +77,11 @@ MARK_COMMAND = "MARK"
 BIRTH_MARK = "birth"
 #: The input the launch of ours in the cells reads (``_dualstack_cells``) and the matrix e2e requires: the binary under test.
 BINARY_VARIABLE = "INVPW_BINARY_PATH"
-WHAT_KEYS = ("command", "form", "target_kind", "targets", "ports")
+WHAT_KEYS = ("command", "form", "target_kind", "targets", "ports", "auth")
+#: The outcome a proxy double writes for an attempt without valid credentials, and the two ways a request reaches a proxy that asks for them (``Request["auth"]``: None otherwise).
+AUTH_FAILED = "auth_failed"
+PREEMPTIVE, CHALLENGED = "preemptive", "challenged"
+AUTH_VALUES = (PREEMPTIVE, CHALLENGED)
 TARGET_KINDS = ("name", "lit4", "lit6")
 KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 #: The tokens ``lab_tokens`` defines (a target or a port of the declared file that starts with a dollar sign is one of these or of ``LAB_PICKED_PORTS``). ``$COUNTER_HOST`` needs the binary under test.
@@ -145,6 +156,9 @@ def _validate(name: str, entry: Any) -> None:
     bad_kind = [k for k in _as_list(what.get("target_kind")) if k not in TARGET_KINDS]
     if bad_kind:
         raise ValueError("entry %s: 'target_kind' has %s, which is none of %s" % (name, bad_kind, list(TARGET_KINDS)))
+    bad_auth = [a for a in _as_list(what.get("auth")) if a is not None and a not in AUTH_VALUES]
+    if bad_auth:
+        raise ValueError("entry %s: 'auth' has %s, which is none of %s or null" % (name, bad_auth, list(AUTH_VALUES)))
     bad_port = [p for p in _as_list(what.get("ports")) if not (isinstance(p, int) and not isinstance(p, bool)) and not (isinstance(p, str) and p.startswith("$"))]
     if bad_port:
         raise ValueError("entry %s: 'ports' has %s: a port is a number or a name of the lab that starts with a dollar sign" % (name, bad_port))
@@ -219,26 +233,67 @@ def _word(command: Any) -> str:
     return str(command).strip().upper().replace(" ", "_")
 
 
+def _authority(value: Any) -> Optional[Tuple[str, Optional[str], int]]:
+    """``(target_kind, target, port)`` of an authority text ``host:port`` (an HTTP/2 ``auth_failed`` record has only this); None when it is not one."""
+    if not isinstance(value, str):
+        return None
+    host, separator, port = value.strip().rpartition(":")
+    if not separator or not port.isdigit() or not host:
+        return None
+    host = host.strip("[]").split("%", 1)[0]
+    try:
+        kind = "lit4" if ipaddress.ip_address(host).version == 4 else "lit6"
+    except ValueError:
+        kind = "name"
+    return kind, _host(host), int(port)
+
+
+def _failed(record: Mapping[str, Any]) -> bool:
+    """Whether a record is an attempt the proxy answered with its demand for credentials (outcome ``auth_failed``)."""
+    return record.get("outcome") == AUTH_FAILED
+
+
 def request_of(record: Mapping[str, Any]) -> Optional[Request]:
-    """The request a record of the proxy is, or None for a record that is not one (a datagram that came back, the end of an association, a ``MARK`` record)."""
+    """The request a record of the proxy is, or None for a record that is not one (a datagram that came back, the end of an association, a ``MARK`` record). ``auth`` is None here: it comes from the whole run (``requests_of``)."""
     if record.get("direction") == "in" or record.get("outcome") == "closed" or _word(record.get("command")) == MARK_COMMAND:
         return None
     port = record.get("port")
-    return {"command": _word(record.get("command")), "form": record.get("form"), "target_kind": record.get("target_kind"), "target": _host(record.get("target")),
-            "port": int(port) if isinstance(port, int) and not isinstance(port, bool) else None}
+    request = {"command": _word(record.get("command")), "form": record.get("form"), "target_kind": record.get("target_kind"), "target": _host(record.get("target")),
+               "port": int(port) if isinstance(port, int) and not isinstance(port, bool) else None, "auth": None}
+    named = _authority(record.get("authority")) if _failed(record) and request["target_kind"] is None and request["port"] is None else None
+    if named is not None:
+        request["target_kind"], request["target"], request["port"] = named
+    return request
 
 
-def key_of(request: Request) -> Tuple[Any, ...]:
-    """What makes two requests the same one: command, form, kind of target, target and port."""
+def base_key_of(request: Request) -> Tuple[Any, ...]:
+    """What makes two requests the same one without ``auth``: command, form, kind of target, target and port."""
     return (request["command"], request["form"], request["target_kind"], request["target"], request["port"])
 
 
+def key_of(request: Request) -> Tuple[Any, ...]:
+    """What makes two requests the same one: command, form, kind of target, target, port and ``auth``."""
+    return base_key_of(request) + (request.get("auth"),)
+
+
+def annotated(records: Iterable[Mapping[str, Any]]) -> List[Tuple[Mapping[str, Any], Optional[Request]]]:
+    """Each record with its request (None for a record that is not one) and its ``auth``, derived from the whole of ``records``, the record of one run (see THE REQUEST): for a request with a ``form`` through a proxy (the ``proxy`` of the record) that has an
+    ``auth_failed`` record in the run, ``challenged`` when that proxy answered ``auth_failed`` to that request, else ``preemptive``; None otherwise."""
+    records = list(records)
+    pairs = [(record, request_of(record)) for record in records]
+    asking = {record.get("proxy") for record in records if _failed(record)}
+    challenged = {(record.get("proxy"), base_key_of(request)) for record, request in pairs if request is not None and _failed(record)}
+    for record, request in pairs:
+        if request is not None and request["form"] is not None and record.get("proxy") in asking:
+            request["auth"] = CHALLENGED if (record.get("proxy"), base_key_of(request)) in challenged else PREEMPTIVE
+    return pairs
+
+
 def requests_of(records: Iterable[Mapping[str, Any]]) -> List[Request]:
-    """The distinct requests of ``records``, in the order they were first sent (multiplicity ignored)."""
+    """The distinct requests of ``records``, in the order they were first sent (multiplicity ignored, and the ``auth_failed`` records folded into the ``auth`` of their request)."""
     out: List[Request] = []
     seen = set()
-    for record in records:
-        request = request_of(record)
+    for _record, request in annotated(records):
         if request is not None and key_of(request) not in seen:
             seen.add(key_of(request))
             out.append(request)
@@ -289,6 +344,8 @@ def matches(what: Mapping[str, Any], request: Request, tokens: Mapping[str, Any]
         return False
     kinds = _as_list(what.get("target_kind"))
     if kinds and request["target_kind"] not in kinds:
+        return False
+    if "auth" in what and _as_list(what["auth"]) and request.get("auth") not in _as_list(what["auth"]):
         return False
     targets = _as_list(what.get("targets"))
     if targets and request["target"] not in _declared_targets(targets, tokens):
@@ -370,9 +427,10 @@ def repeated(records: Iterable[Mapping[str, Any]], entries: Sequence[Mapping[str
         return []
     counts: Dict[Tuple[Any, ...], int] = {}
     first: Dict[Tuple[Any, ...], Request] = {}
-    for record in at_birth(records):
-        request = request_of(record)
-        if request is not None:
+    records = list(records)
+    born = {id(record) for record in at_birth(records)}
+    for record, request in annotated(records):
+        if request is not None and id(record) in born and not _failed(record):
             key = key_of(request)
             counts[key] = counts.get(key, 0) + 1
             first.setdefault(key, request)
@@ -387,9 +445,10 @@ def repeated(records: Iterable[Mapping[str, Any]], entries: Sequence[Mapping[str
 
 
 def describe(request: Request) -> str:
-    """The request as the message says it: ``CONNECT (form connect, kind name, target api.example, port 443)``."""
+    """The request as the message says it: ``CONNECT (form connect, kind name, target api.example, port 443)``, with ``, auth preemptive`` or ``, auth challenged`` at its end when the request has an ``auth``."""
     target = request["target"] if request["target"] is not None else "outside the lab"
-    return "%s (form %s, kind %s, target %s, port %s)" % (request["command"], request["form"] or "none", request["target_kind"] or "none", target, request["port"] if request["port"] is not None else "none")
+    auth = ", auth %s" % request["auth"] if request.get("auth") else ""
+    return "%s (form %s, kind %s, target %s, port %s%s)" % (request["command"], request["form"] or "none", request["target_kind"] or "none", target, request["port"] if request["port"] is not None else "none", auth)
 
 
 def problems(ours_records: Iterable[Mapping[str, Any]], retail_records: Iterable[Mapping[str, Any]], entries: Optional[Sequence[Mapping[str, Any]]] = None, run: str = "ours",

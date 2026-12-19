@@ -14,6 +14,10 @@ What is held:
   destination, the count and the rule; sent once there and once after the mark it passes (the checks of the exit that come later are declared and not limited); two requests to a destination that no entry limits pass; a ``MARK`` record is not a request (not
   beyond stock, not counted); a limited entry with no ``MARK birth`` record, or a request record with no whole ``seq``, is red and says that the double of ``tests/_dualstack_proxies.py`` must write them (no fallback on the order of the lines, and not a
   pass); entries that do not limit need no ``seq`` and no mark;
+* THE AUTH (``auth`` of a request): through a proxy that answered ``auth_failed`` at least once in the run, an HTTP or HTTPS request that has an ``auth_failed`` record is ``challenged`` and one that has none is ``preemptive``; no ``auth_failed`` in the run, or a SOCKS
+  request, gives None; the ``auth_failed`` records are not requests of their own (they fold into their key, an HTTP/2 one by its authority) and the limit of the birth does not count them; an entry that names ``auth`` covers only those and the file refuses a value that is none
+  of ``preemptive``, ``challenged`` and null; with the real file the DoH tunnel preemptive is declared, and it is the only entry that names ``preemptive``, a page CONNECT that ours sent preemptive where retail sent it challenged is beyond stock and undeclared, and one that both sent
+  preemptive (retail's cache of credentials) passes;
 * THE ROW (``verify_requests_declared``): it appends one difference for a request that is undeclared and none for one that is declared, reads the tokens with the binary of ``INVPW_BINARY_PATH`` (given here by monkeypatch, with ``lab_tokens`` replaced: no binary is read) and raises naming the variable when it is absent;
 * THE FILE (``tests/gates/proxy_requests_beyond_stock.json``): it loads; every entry has a ``decided_by`` that is a sentence (never null: the file has no undecided entry), a reason, a source and cells; an entry with no key ``decided_by``, with it null, empty or blank, with
   no cells, with a field the check does not read, with a token that ``lab_tokens`` does not define or with a source that is neither the core nor the series is refused naming the entry; every cell it names is a cell of the catalogue of the matrix; every entry covers a
@@ -747,3 +751,110 @@ def test_the_exit_probes_name_where_the_wrapper_repeats_them_and_the_twins_are_a
     twins = by_id["exit-probe-port-80-twins"]
     assert "at birth only" in twins["source"] and "never at the check of the exit" in twins["why"] and "launcher.py" not in twins["source"]
 
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the auth of a request
+
+def http(target: str = "the-page.test", outcome: str = "ok", **extra: Any) -> Dict[str, Any]:
+    """A CONNECT of the form ``connect`` to ``target`` through a proxy of HTTP (``outcome`` ``auth_failed``: the proxy asked for credentials)."""
+    return record("CONNECT", "name", target, 443, **dict({"outcome": outcome, "form": "connect", "type": "http"}, **extra))
+
+
+def denied(target: str = "the-page.test", **extra: Any) -> Dict[str, Any]:
+    return http(target, "auth_failed", **extra)
+
+
+def auths(records: List[Dict[str, Any]]) -> Dict[str, Optional[str]]:
+    return {r["target"]: r["auth"] for r in judge.requests_of(records)}
+
+
+def test_a_request_the_proxy_answered_with_auth_failed_is_challenged_and_one_it_did_not_is_preemptive():
+    assert auths([denied("a.test"), http("a.test"), http("b.test"), http("b.test")]) == {"a.test": "challenged", "b.test": "preemptive"}
+    assert judge.key_of(judge.requests_of([denied("a.test")])[0])[-1] == "challenged", "auth is part of the key"
+    assert judge.key_of(judge.requests_of([denied("a.test"), http("b.test")])[1])[-1] == "preemptive"
+
+
+def test_a_run_where_the_proxy_asked_no_credentials_gives_no_auth():
+    assert auths([http("a.test"), http("a.test"), http("b.test", form="h2")]) == {"a.test": None, "b.test": None}
+    assert judge.key_of(judge.requests_of([http("a.test")])[0])[-1] is None
+
+
+def test_a_socks_request_has_no_auth_whatever_the_run():
+    socks = [record("CONNECT", "name", "s.test", 443), record("UDP_ASSOCIATE", "lit4", None, 0), record("AUTH", None, None, None, outcome="auth_failed")]
+    found = judge.requests_of([denied("a.test"), http("b.test")] + socks)
+    assert {r["command"]: r["auth"] for r in found if r["form"] is None} == {"CONNECT": None, "UDP_ASSOCIATE": None, "AUTH": None}
+    assert {r["target"]: r["auth"] for r in found if r["form"] is not None} == {"a.test": "challenged", "b.test": "preemptive"}
+
+
+def test_a_proxy_that_asked_no_credentials_gives_no_auth_when_another_proxy_of_the_run_did():
+    other = http("b.test", proxy="another")
+    assert auths([denied("a.test"), http("a.test"), other]) == {"a.test": "challenged", "b.test": None}
+
+
+def test_the_auth_failed_records_are_not_requests_of_their_own_they_fold_into_the_auth_of_their_key():
+    assert len(judge.requests_of([denied(), http(), http(), denied()])) == 1
+    assert auths([denied("only-asked.test")]) == {"only-asked.test": "challenged"}, "a request the client never sent again is still a request"
+    asked = dict(record("CONNECT", None, None, None, outcome="auth_failed", form="h2", authority="h2.test:443", status=407))
+    served = record("CONNECT", "name", "h2.test", 443, form="h2")
+    found = judge.requests_of([asked, served])
+    assert len(found) == 1 and found[0]["target"] == "h2.test" and found[0]["port"] == 443 and found[0]["auth"] == "challenged", found
+
+
+def test_the_auth_failed_attempts_are_not_counted_against_the_limit_of_the_birth():
+    declared = [entry("a-probe", what=PROBE, at_most=1)]
+    assert check(run([probe(outcome="auth_failed"), probe()]), [], declared) is None, "a client that is challenged sends the request again with its credentials"
+    found = check(run([probe(outcome="auth_failed"), probe(), probe()]), [], declared)
+    assert found is not None and "2 times" in found.signature
+
+
+def test_an_entry_that_names_auth_covers_only_the_auth_it_names():
+    what = {"command": ["CONNECT"], "targets": ["undeclared.example"], "ports": [443]}
+    retail = [denied("the-page.test"), http("the-page.test")]
+    sent_first = [denied("the-page.test"), http("the-page.test"), http("undeclared.example")]
+    sent_again = [denied("the-page.test"), http("the-page.test"), denied("undeclared.example"), http("undeclared.example")]
+    for named, covers_preemptive, covers_challenged in ((["preemptive"], True, False), ("challenged", False, True), (["preemptive", "challenged", None], True, True), (None, True, True)):
+        declared = [entry(what=dict(what, auth=named))]
+        assert (check(sent_first, retail, declared) is None) is covers_preemptive, named
+        assert (check(sent_again, retail, declared) is None) is covers_challenged, named
+    assert check(sent_first, retail, [entry(what=dict(what))]) is None, "an entry that does not name auth covers any"
+    assert check([record(form=None)], [], [entry(what=dict(what, auth=["preemptive", None]))]) is None, "a null in the list covers a request with no auth"
+
+
+@pytest.mark.parametrize("bad", ["secret", ["preemptive", "nobody"], 3])
+def test_an_entry_whose_auth_is_not_preemptive_challenged_or_null_is_refused_naming_the_entry(tmp_path, bad):
+    with pytest.raises(ValueError, match="bad-auth") as refused:
+        judge.load_declared(write(tmp_path, [entry("bad-auth", what={"command": ["CONNECT"], "auth": bad})]))
+    assert "auth" in str(refused.value) and "preemptive" in str(refused.value)
+
+
+def test_an_entry_whose_auth_is_a_value_or_a_list_of_preemptive_challenged_and_null_is_accepted(tmp_path):
+    for index, good in enumerate(("preemptive", "challenged", None, ["preemptive", "challenged", None])):
+        assert [e["id"] for e in judge.load_declared(write(tmp_path, [entry("good-auth-%d" % index, what={"command": ["CONNECT"], "auth": good})]))] == ["good-auth-%d" % index]
+
+
+def test_the_doh_tunnel_sent_preemptive_is_declared_with_the_real_file():
+    doh = http(TOKENS["$DOH_HOST"])
+    page = [denied("the-page.test"), http("the-page.test")]
+    assert check_file(page + [doh], page) is None
+    assert check_file(page + [doh, doh], page) is None
+
+
+def test_only_the_doh_tunnel_names_preemptive_in_the_real_file():
+    named = [e["id"] for e in judge.load_declared() if "preemptive" in judge._as_list(e["what"].get("auth"))]
+    assert named == ["engine-doh-tunnel"], named
+    by_id = {e["id"]: e for e in judge.load_declared()}
+    assert "TRRServiceChannel.cpp:464-471" in by_id["engine-doh-tunnel"]["why"] and "SessionRoute.js:127-135 and 179" in by_id["engine-doh-tunnel"]["source"]
+
+
+def test_a_page_connect_ours_sent_preemptive_where_retail_sent_it_challenged_fails_with_the_real_file():
+    other = [denied("the-other-page.test"), http("the-other-page.test")]
+    ours = other + [http("the-page.test")]
+    retail = other + [denied("the-page.test"), http("the-page.test")]
+    found = check_file(ours, retail)
+    assert found is not None and not found.unmeasured and "ours=1 undeclared" in found.signature
+    assert "the-page.test" in found.signature and "auth preemptive" in found.signature and "the-other-page.test" not in found.signature, found.signature
+
+
+def test_a_page_connect_both_runs_sent_preemptive_passes_with_the_real_file():
+    """The auth cache of retail makes its later requests preemptive too: the same key on both sides."""
+    other = [denied("the-other-page.test"), http("the-other-page.test")]
+    assert check_file(other + [http("the-page.test")], other + [http("the-page.test")]) is None
