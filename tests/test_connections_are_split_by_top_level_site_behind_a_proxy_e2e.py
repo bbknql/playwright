@@ -26,6 +26,14 @@ The arms, one lab, loopback only (the lab proxies refuse every address outside i
 The ``connect`` a page reads is the same for every kind of proxy and for retail: the second fetch of a round opens a connection of its own, and the connect phase that Resource Timing reports contains the TLS handshake of the site
 (it ends when the handshake ends), so the h2 site holding the handshake ``CONNECT_HOLD_MS`` makes it read ``connect >= CONNECT_HOLD_MS - 1``. Behind an HTTP, an HTTPS and a SOCKS5 proxy the test asks for what retail connected directly reads.
 
+The measured source. The gate-only run 50523986181 of the series (engine 77, build 50517909622), job ``wrapper.e2e.doh``, read with the version of this test that still expected ``connect < CONNECT_HOLD_MS - 1`` behind an HTTP and an HTTPS
+proxy (its red is what closed that difference); the ``connect`` of every fetch, in ms, as the log of each job prints it:
+* Linux, job 155895904366: retail 202 to 204 in every fetch of the 3 rounds (the second fetch 202, 202, 204); ours behind the HTTP proxy 203 to 208 (the second fetch 204, 203, 204), behind the HTTPS proxy 206 to 210 (the second fetch 207, 206, 206);
+  in all 6 rounds of ours the second fetch is on a connection of its own.
+* Windows, job 155895904302: retail 204 to 207 (the second fetch 206, 205, 204); ours behind the HTTP proxy, second fetch 207, 206, 209 (the first fetch 0, 1 and 211 in the three rounds); behind the HTTPS proxy, second fetch 214, 208 and, in the
+  third round, 8 (on its own connection, dns 14), the first fetch 220, 207, 213.
+The SOCKS5 arm printed nothing in either job (its rounds did not fail). Apart from that one reading of 8 ms, the second fetch of ours behind an HTTP and an HTTPS proxy reads what retail reads plus a few ms of the proxy, at 199 ms or more in both systems: the verdict below asks that of every round.
+
 The control. In every retail round the two fetches must have come on two DIFFERENT connections at the site, and the second must read ``connect >= CONNECT_HOLD_MS - 1``; a retail round in which the lab saw
 something else (a fetch failed, or the site did not record exactly one stream per path) is also a broken control: ``BrokenControl``, with every retail round in the message, and nothing is said about ours.
 
