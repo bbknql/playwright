@@ -788,8 +788,8 @@ jobs:
     runs-on: ubuntu-24.04
     # the network oracle's own guard (2197 s, two engine runs: the measured runs 45121964904 and 45153612447 plus 25%) and the job's own steps, with room for a slow runner. After the oracle, the fetch of
     # the retail build (about 3 minutes) and the test of the channel's HTTPS question (about 5 expected, 15 at the most, its own guard): the measured oracle takes 20-22 minutes, so the job takes
-    # about 8 + 22 + 3 + 5 + 6 = 44 minutes (the 6 are the test of the CONNECTs to a proxy that asks for credentials, after the channel's); the limits of the steps add up to 45 and the job's to 50. The guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
-    timeout-minutes: 50
+    # about 8 + 22 + 3 + 5 + 6 + 8 = 52 minutes (the first 6 are the test of the CONNECTs to a proxy that asks for credentials, after the channel's, and the 8 are the test of the DoH questions of a visit, after that one); the limits of the steps add up to 55 (10 + 20 + 15 + 10) and the job's to 60. The guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: { fetch-depth: 1 }
@@ -901,6 +901,24 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      # The source of the entry of the DoH questions of a visit behind a proxy (the row wrapper.e2e.doh, one file, two cases: an HTTP proxy and a SOCKS5 proxy): in a visit of four new sites each with a fetch of a new third-party name, for every host and
+      # every type (HTTPS, A, AAAA) ours asks the DoH of the lab as many questions as retail Firefox 159 connected directly (one of each), counted from the FakeDoh once the browser ended and the FakeDoh has no connection in service, and where retail
+      # with its default prefs behind the same proxy loads, ours loads. The retail build is the one fetched above. About 8 minutes expected (a trust model, one retail run for the module, then ours and retail behind each proxy), 10 at the most (the limit of the step).
+      - name: Run the DoH questions of a visit, retail connected directly and ours behind a proxy
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" env -u PYTEST_ADDOPTS INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/doh-questions-e2e.xml"
+          python - "$RUNNER_TEMP/doh-questions-e2e.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print(counts)
+          sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          PY
       - name: The leg ran with the pinned GeoIP database
         if: always()
         shell: bash
@@ -917,6 +935,7 @@ jobs:
             ${{ runner.temp }}/network-e2e.xml
             ${{ runner.temp }}/channel-https-e2e.xml
             ${{ runner.temp }}/proxy-credentials-e2e.xml
+            ${{ runner.temp }}/doh-questions-e2e.xml
           if-no-files-found: ignore
           retention-days: 14
 
@@ -927,8 +946,8 @@ jobs:
     runs-on: windows-latest
     # the network oracle's own guard (2197 s, two engine runs: the measured runs 45121964904 and 45153612447 plus 25%) and the job's own steps, with room for a slow runner. After the oracle, the fetch of
     # the retail build (about 3 minutes) and the test of the channel's HTTPS question (about 5 expected, 15 at the most, its own guard): the measured oracle takes 20-22 minutes, so the job takes
-    # about 8 + 22 + 3 + 5 + 6 = 44 minutes (the 6 are the test of the CONNECTs to a proxy that asks for credentials, after the channel's); the limits of the steps add up to 45 and the job's to 50. The guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
-    timeout-minutes: 50
+    # about 8 + 22 + 3 + 5 + 6 + 8 = 52 minutes (the first 6 are the test of the CONNECTs to a proxy that asks for credentials, after the channel's, and the 8 are the test of the DoH questions of a visit, after that one); the limits of the steps add up to 55 (10 + 20 + 15 + 10) and the job's to 60. The guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
+    timeout-minutes: 60
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
       TEMP: 'D:\a\_temp'
@@ -1052,6 +1071,24 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      # The source of the entry of the DoH questions of a visit behind a proxy (the row wrapper.e2e.doh, one file, two cases: an HTTP proxy and a SOCKS5 proxy): in a visit of four new sites each with a fetch of a new third-party name, for every host and
+      # every type (HTTPS, A, AAAA) ours asks the DoH of the lab as many questions as retail Firefox 159 connected directly (one of each), counted from the FakeDoh once the browser ended and the FakeDoh has no connection in service, and where retail
+      # with its default prefs behind the same proxy loads, ours loads. The retail build is the one fetched above. About 8 minutes expected (a trust model, one retail run for the module, then ours and retail behind each proxy), 10 at the most (the limit of the step).
+      - name: Run the DoH questions of a visit, retail connected directly and ours behind a proxy
+        if: success() || failure()
+        timeout-minutes: 10
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/doh-questions-e2e.xml"
+          python - "$RUNNER_TEMP/doh-questions-e2e.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print(counts)
+          sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          PY
       - name: The leg ran with the pinned GeoIP database
         if: always()
         run: |
@@ -1077,6 +1114,7 @@ jobs:
             ${{ runner.temp }}/network-e2e.xml
             ${{ runner.temp }}/channel-https-e2e.xml
             ${{ runner.temp }}/proxy-credentials-e2e.xml
+            ${{ runner.temp }}/doh-questions-e2e.xml
           if-no-files-found: ignore
           retention-days: 14
 
