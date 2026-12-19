@@ -1667,5 +1667,16 @@
   "fix": "oss-invisible/playwright@133fb280f00153db415fcbbc8bef7f118ab1db9f",
   "pr": "oss-invisible/playwright#700",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_core_of_a_crash_is_read_by_gdb_after_a_failed_test.py::test_a_core_named_with_a_character_the_upload_refuses_is_read_under_a_name_it_accepts_with_its_own_name_inside",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "tests/_crash_cores.py wrote gdb's text of a core under the core's own name, which the kernel takes from the thread that fell: in run 50440682521 (gate, wrapper.e2e.ab_host_crash-linux-x86_64) the suite was green and the upload of the evidence failed on core.sqldb:d~lite #1.4029.1797655899.gdb.txt (a colon, refused in an artifact's path)",
+  "fix": "oss-invisible/playwright@44122bf9f05869fff3b0b571bcfe212d5c821d29",
+  "pr": "oss-invisible/playwright#700",
+  "added": "2026-12-19"
  }
 ]
