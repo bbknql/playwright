@@ -1799,5 +1799,60 @@
   "fix": "oss-invisible/playwright@c3681d1f66dea6c8c3b74487eef501709a74558b",
   "pr": "oss-invisible/playwright#698",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_real_request_opens_at_most_one_connection_of_its_own_beyond_the_preconnect_whichever_way_retail_raced",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the preconnect cells read preconnect.reuse and preconnect.openings of ours as equal to the count of the retail reference, but retail itself is not deterministic there: when its real request starts, the speculative connection is sometimes not yet idle on the client and Firefox opens a second one, so the connections of pre.test up to the real request were 1 in 13 of 14 observations on Linux and 2 in 1, and on Windows 2 in 2 of 4 (the connections accepted before the fence, what the preconnect does, were 1 in all 18); the comparison by equality was red at times (run 50515824618, job 155870275355: preconnect.reuse ours=1 retail=2); the two readings are now green at n or n+1, n being the connections the reference accepted before the fence, and red outside the window",
+  "fix": "oss-invisible/playwright@831728c24f04a100f1ee98a6f585d0ac7cad574b",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_reference_whose_real_request_counts_outside_the_window_or_not_at_all_is_a_problem_of_the_reference_not_a_difference",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the preconnect cells read preconnect.reuse and preconnect.openings of ours as equal to the count of the retail reference, but retail itself is not deterministic there: when its real request starts, the speculative connection is sometimes not yet idle on the client and Firefox opens a second one, so the connections of pre.test up to the real request were 1 in 13 of 14 observations on Linux and 2 in 1, and on Windows 2 in 2 of 4 (the connections accepted before the fence, what the preconnect does, were 1 in all 18); the comparison by equality was red at times (run 50515824618, job 155870275355: preconnect.reuse ours=1 retail=2); the two readings are now green at n or n+1, n being the connections the reference accepted before the fence, and red outside the window; a reference whose real request counts outside that window, or does not measure it, is a problem of the reference and not a difference",
+  "fix": "oss-invisible/playwright@831728c24f04a100f1ee98a6f585d0ac7cad574b",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_window_of_the_race_is_read_against_the_plain_reference_where_retail_went_over_quic_too",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the preconnect cells read preconnect.reuse and preconnect.openings of ours as equal to the count of the retail reference, but retail itself is not deterministic there: when its real request starts, the speculative connection is sometimes not yet idle on the client and Firefox opens a second one, so the connections of pre.test up to the real request were 1 in 13 of 14 observations on Linux and 2 in 1, and on Windows 2 in 2 of 4 (the connections accepted before the fence, what the preconnect does, were 1 in all 18); the comparison by equality was red at times (run 50515824618, job 155870275355: preconnect.reuse ours=1 retail=2); the two readings are now green at n or n+1, n being the connections the reference accepted before the fence, and red outside the window; the same window where the real request of retail went over QUIC and the readings are read against the retail run of the plain preconnect",
+  "fix": "oss-invisible/playwright@831728c24f04a100f1ee98a6f585d0ac7cad574b",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_prefs_launch_of_ours_opens_a_page_before_its_session.py::test_the_prefs_launch_gets_the_answer_of_its_session_because_its_page_is_open",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the prefs command of the launch of ours asked for NewSession with no page open, and the wrapper starts the browser with -silent, so the session was never answered and the launch ran out at 180 s (run 50515425185, job pair 1); the page is now opened before the session is asked for",
+  "fix": "oss-invisible/playwright@b35b5296d852327c489a3c38d8be948bd68f4518",
+  "pr": "oss-invisible/playwright#703",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_prefs_launch_of_ours_opens_a_page_before_its_session.py::test_the_same_fake_engine_does_not_answer_when_the_page_is_left_out_the_old_order",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the prefs command of the launch of ours asked for NewSession with no page open, and the wrapper starts the browser with -silent, so the session was never answered and the launch ran out at 180 s (run 50515425185, job pair 1); the page is now opened before the session is asked for",
+  "fix": "oss-invisible/playwright@b35b5296d852327c489a3c38d8be948bd68f4518",
+  "pr": "oss-invisible/playwright#703",
+  "added": "2026-12-19"
  }
 ]

@@ -118,7 +118,7 @@ def test_every_cell_has_an_id_of_its_own_and_what_it_is_compared_with():
 
 def test_every_cell_of_the_proxy_that_takes_names_only_has_retail_through_its_own_road_for_its_outcome():
     """A cell behind a proxy has retail behind THE SAME proxy, judged on the outcome (``Cell.ref_outcome``); its readings keep the reference of the user at home (``ref_family``, tested above for every cell)."""
-    cells_of_the_group = [c for c in m.cells_catalogue() if c.group == m.NAMES_ONLY_GROUP]
+    cells_of_the_group = [c for c in m.cells_catalogue() if c.road is not None and c.road.names_only]
     assert cells_of_the_group, "the group has cells"
     for cell in cells_of_the_group:
         assert cell.ref_outcome is not None and cell.ref_outcome.road == cell.road and cell.ref_outcome.road is not None, "%s: retail goes through the proxy of the cell" % cell.id
@@ -1862,11 +1862,11 @@ def test_each_reading_of_the_preconnect_is_the_same_as_retail_or_a_difference_th
         assert agree == [], (cell_id, agree)
         # no connection ahead of the fence, one made by the real request: the browser did not make the speculative connection
         assert judged(cell_id, ours_preconnect(cell_id, ahead=0, late=1), retail_preconnect(plain)) == ([] if plain else ["preconnect.pre ours=none retail=handshake"]) + ["preconnect.accepts ours=0 retail=1"], cell_id
-        # one more connection than retail's: the real request did not use the one of the preconnect, and the proxy opened one more toward pre.test
-        assert judged(cell_id, ours_preconnect(cell_id, ahead=1, late=1), retail_preconnect(plain)) == ["preconnect.reuse ours=2 retail=1", "preconnect.openings ours=2 expected=1"], cell_id
-        # a connection that the proxy opened and the site never accepted, or the other way: one CONNECT more or less than retail's connections
-        assert judged(cell_id, ours_preconnect(cell_id, openings=2), retail_preconnect(plain)) == ["preconnect.openings ours=2 expected=1"], cell_id
-        assert judged(cell_id, ours_preconnect(cell_id, openings=0), retail_preconnect(plain)) == ["preconnect.openings ours=0 expected=1"], cell_id
+        # two more connections than the preconnect made: the real request opened more than the one the race of the client allows, and the proxy opened them toward pre.test
+        assert judged(cell_id, ours_preconnect(cell_id, ahead=1, late=2), retail_preconnect(plain)) == ["preconnect.reuse ours=3 retail=1..2", "preconnect.openings ours=3 expected=1..2"], cell_id
+        # a connection that the proxy opened and the site never accepted, or the other way: more than one CONNECT beyond the preconnect's, or none
+        assert judged(cell_id, ours_preconnect(cell_id, openings=3), retail_preconnect(plain)) == ["preconnect.openings ours=3 expected=1..2"], cell_id
+        assert judged(cell_id, ours_preconnect(cell_id, openings=0), retail_preconnect(plain)) == ["preconnect.openings ours=0 expected=1..2"], cell_id
         # the questions asked about pre.test are not retail's: the addresses, and the HTTPS record
         resolves = m.cell_by_id(cell_id).road.kind in (proxies.SOCKS4, proxies.SOCKS5)      # the browser resolves the names: the expectation is the types of the resolution, not retail's
         assert judged(cell_id, ours_preconnect(cell_id, dns=("A", "HTTPS")), retail_preconnect(plain)) == ["preconnect.dns ours=A %s=A+AAAA" % ("expected" if resolves else "retail")], cell_id
@@ -1876,6 +1876,46 @@ def test_each_reading_of_the_preconnect_is_the_same_as_retail_or_a_difference_th
         # a connection that came from the machine of the browser, not from the exit of the proxy
         assert judged(cell_id, ours_preconnect(cell_id, source=lab.client("clipx").seen[0]), retail_preconnect(plain)) == ["preconnect.peer ours=host expected=exit"], cell_id
         assert judged(cell_id, ours_preconnect(cell_id, source=lab.client("clipx").seen[0]), retail_preconnect(plain), skip=(m.PEER,)) == [], "a system that cannot read the peer does not judge it"
+
+
+def judged_result(cell_id: str, ours: m.RunData, retail: m.RunData) -> m.CellResult:
+    """The cell judged with every reference of its part (``references_of_the_part``): the differences and the problems of the references."""
+    cell = m.cell_by_id(cell_id)
+    return m.judge_cell(cell, ours, references_of_the_part(cell, retail), fake_ports(), lambda a: None)
+
+
+def test_the_real_request_opens_at_most_one_connection_of_its_own_beyond_the_preconnect_whichever_way_retail_raced():
+    """Retail itself is not deterministic: its real request (``?v=98``) counts one or two connections of ``pre.test`` up to it, because when it starts the speculative connection is sometimes not yet idle on the client
+    and Firefox opens a second one. Measured in 10 runs of the lab, retail ``cli4/preconnect-plain`` over TCP: 1 connection in 13 of 14 observations on Linux and 2 in 1, on Windows 1 in 2 and 2 in 2 (2 in runs 50515824618
+    on Linux, 50517319458 and 50516796991 on Windows; 1 in runs 50511049325 and 50517882857 on Windows), while the connections accepted before the fence, what the preconnect does, were 1 in all 18. The red run
+    50515824618 (job 155870275355, Linux part 3) read ``preconnect.reuse ours=1 retail=2`` and ``preconnect.openings ours=1 expected=2`` against such a reference, and the green run had 1. Red on the old code, which
+    compared with the number the reference counted (``_same_as_retail``): a reference with 2 and ours with 1 was ``preconnect.reuse ours=1 retail=2``. The reading is the window ``n..n+1``, ``n`` the connections the
+    reference accepted before the fence."""
+    for cell_id in PRECONNECT_CELLS:
+        plain = cell_id.endswith("-plain")
+        raced = retail_preconnect(plain, ahead=1, late=1)      # the reference whose real request opened a second connection
+        for reference in (raced, retail_preconnect(plain)):
+            for ours in (ours_preconnect(cell_id), ours_preconnect(cell_id, ahead=1, late=1)):
+                result = judged_result(cell_id, ours, reference)
+                assert [d.signature for d in result.differences] == [] and result.reference_problems == [], (cell_id, [d.signature for d in result.differences], result.reference_problems)
+        assert judged(cell_id, ours_preconnect(cell_id, ahead=1, late=2), raced) == ["preconnect.reuse ours=3 retail=1..2", "preconnect.openings ours=3 expected=1..2"], cell_id
+        assert judged(cell_id, ours_preconnect(cell_id, ahead=1, late=2), retail_preconnect(plain)) == ["preconnect.reuse ours=3 retail=1..2", "preconnect.openings ours=3 expected=1..2"], cell_id
+        assert judged(cell_id, ours_preconnect(cell_id, openings=0), raced) == ["preconnect.openings ours=0 expected=1..2"], cell_id
+        assert judged(cell_id, ours_preconnect(cell_id, openings=3), raced) == ["preconnect.openings ours=3 expected=1..2"], cell_id
+
+
+def test_a_reference_whose_real_request_counts_outside_the_window_or_not_at_all_is_a_problem_of_the_reference_not_a_difference():
+    for cell_id in PRECONNECT_CELLS:
+        plain = cell_id.endswith("-plain")
+        cell = m.cell_by_id(cell_id)
+        named = cell.ref_family.id
+        three = judged_result(cell_id, ours_preconnect(cell_id), retail_preconnect(plain, ahead=1, late=2))
+        assert len(three.reference_problems) == 1 and three.reference_problems[0].startswith("the retail run %s made 1 connections of pre.test before the fence" % named), (cell_id, three.reference_problems)
+        assert "counted 3 up to it: outside 1..2" in three.reference_problems[0]
+        assert "preconnect.reuse ours=1 retail=1..2" not in [d.signature for d in three.differences]
+        unmeasured = judged_result(cell_id, ours_preconnect(cell_id), retail_preconnect(plain, real=False))
+        assert "the retail reading preconnect.reuse was not measured (the retail run %s)" % named in unmeasured.reference_problems, (cell_id, unmeasured.reference_problems)
+        assert [d.signature for d in unmeasured.differences if d.column in ("preconnect.reuse", "preconnect.openings")] == ["preconnect.reuse ours=1 retail=unmeasured", "preconnect.openings ours=1 expected=unmeasured"], cell_id
 
 
 def real_questions(port: int, asked_for: Sequence[str] = ("_%d._https.pre.test",), addresses: Sequence[str] = ("A", "AAAA")) -> List[Dict[str, Any]]:
@@ -2010,12 +2050,12 @@ def test_a_retail_whose_real_request_went_over_quic_is_read_against_the_plain_re
 
 
 def test_two_openings_of_ours_against_a_plain_reference_that_made_one_are_red():
-    """The other side: ours made a second connection and the proxy opened it, where retail's plain preconnect reuses its one. Against retail over QUIC (two) it would agree."""
+    """The other side: ours made two connections beyond the preconnect's and the proxy opened them, where retail's plain preconnect made one (the window is 1..2). Against retail over QUIC (two) it would agree as well."""
     for cell_id in HTTPS_PRECONNECT_CELLS:
         cell = m.cell_by_id(cell_id)
         why = " (read against the retail run %s: the real request of the retail run %s went over QUIC)" % (plain_reference_of(cell).id, cell.ref_family.id)
-        result = judged_with_plain(cell_id, ours_preconnect(cell_id, ahead=1, late=1), over_quic(retail_preconnect(ahead=1, late=1)), retail_preconnect(plain=True))
-        assert [d.signature for d in result.differences] == ["preconnect.reuse ours=2 retail=1" + why, "preconnect.openings ours=2 expected=1" + why], cell_id
+        result = judged_with_plain(cell_id, ours_preconnect(cell_id, ahead=1, late=2), over_quic(retail_preconnect(ahead=1, late=1)), retail_preconnect(plain=True))
+        assert [d.signature for d in result.differences] == ["preconnect.reuse ours=3 retail=1..2" + why, "preconnect.openings ours=3 expected=1..2" + why], cell_id
         assert not any(d.unmeasured for d in result.differences)
 
 
@@ -2039,9 +2079,29 @@ def test_a_retail_whose_real_request_went_over_tcp_is_read_against_itself_as_bef
         assert m.real_request_transport(retail.site_log) == "tcp"
         for plain in (retail_preconnect(plain=True), None):
             two = judged_with_plain(cell_id, ours_preconnect(cell_id), retail, plain)
-            assert [d.signature for d in two.differences] == ["preconnect.reuse ours=1 retail=2", "preconnect.openings ours=1 expected=2"], (cell_id, plain)
+            assert [d.signature for d in two.differences] == [], (cell_id, plain, "retail's real request raced and opened a second connection (2 against 1 before the fence): ours that reused the one is inside the window 1..2")
             same = judged_with_plain(cell_id, ours_preconnect(cell_id, ahead=1, late=1), retail, plain)
             assert [d.signature for d in same.differences] == [], (cell_id, plain)
+
+
+def test_the_window_of_the_race_is_read_against_the_plain_reference_where_retail_went_over_quic_too():
+    """The same window (``n..n+1``, ``n`` the connections the plain reference accepted before the fence) where retail's real request went over QUIC: the plain reference that raced (2 connections up to the
+    real request, as in the runs of the part 3 of 50515824618) lets ours with 1 or 2, red on the old code that read ``preconnect.reuse ours=1 retail=2``; ours with 3 is red; a plain reference with 3 or with no
+    real request is a problem of the reference."""
+    for cell_id in HTTPS_PRECONNECT_CELLS:
+        cell = m.cell_by_id(cell_id)
+        why = " (read against the retail run %s: the real request of the retail run %s went over QUIC)" % (plain_reference_of(cell).id, cell.ref_family.id)
+        quic = over_quic(retail_preconnect(ahead=1, late=1))
+        for plain_run in (retail_preconnect(plain=True, ahead=1, late=1), retail_preconnect(plain=True)):
+            for ours in (ours_preconnect(cell_id), ours_preconnect(cell_id, ahead=1, late=1)):
+                result = judged_with_plain(cell_id, ours, quic, plain_run)
+                assert [d.signature for d in result.differences] == [] and result.reference_problems == [], (cell_id, [d.signature for d in result.differences], result.reference_problems)
+            red = judged_with_plain(cell_id, ours_preconnect(cell_id, ahead=1, late=2), quic, plain_run)
+            assert [d.signature for d in red.differences] == ["preconnect.reuse ours=3 retail=1..2" + why, "preconnect.openings ours=3 expected=1..2" + why], cell_id
+        three = judged_with_plain(cell_id, ours_preconnect(cell_id), quic, retail_preconnect(plain=True, ahead=1, late=2))
+        assert [p for p in three.reference_problems if "outside 1..2" in p] and three.reference_problems[0].startswith("the retail run %s made 1 connections" % plain_reference_of(cell).id), (cell_id, three.reference_problems)
+        none = judged_with_plain(cell_id, ours_preconnect(cell_id), quic, retail_preconnect(plain=True, real=False))
+        assert "the retail reading preconnect.reuse was not measured (the retail run %s)" % plain_reference_of(cell).id in none.reference_problems, (cell_id, none.reference_problems)
 
 
 @pytest.mark.parametrize("plain", [False, True], ids=["https", "http"])
@@ -2907,8 +2967,9 @@ LOOKUP_CLOSES = "75: the lookup of the engine is not limited to IPv4 when the ex
 
 
 def socks_cells_of_an_exit_with_only_ipv4(check: str) -> List[str]:
-    """The cells whose browser resolves the names (a SOCKS road) and whose exit has no IPv6: the policy ``v4`` (the core declares ``v6=0``) or a road that carries no IPv6 (SOCKS4)."""
-    return sorted(c.id for c in m.cells_catalogue() if check in c.checks and c.road is not None and c.road.kind in (proxies.SOCKS4, proxies.SOCKS5) and (c.road.policy == "v4" or not c.road.carries_v6))
+    """The cells whose browser resolves the names (a SOCKS road that does not take names only) and whose exit has no IPv6: the policy ``v4`` (the core declares ``v6=0``) or a road that carries no IPv6 (SOCKS4)."""
+    # on a road that takes names only (``names_only``) the proxy resolves and the browser asks no type: ``check_preconnect_readings`` (``_dualstack_matrix.py:1960``, ``and not cell.road.names_only``) reads the types against ``RESOLVED_TYPES`` only for the other SOCKS roads
+    return sorted(c.id for c in m.cells_catalogue() if check in c.checks and c.road is not None and c.road.kind in (proxies.SOCKS4, proxies.SOCKS5) and not c.road.names_only and (c.road.policy == "v4" or not c.road.carries_v6))
 
 
 def test_a_socks_cell_expects_a_and_aaaa_of_each_name_whatever_the_exit_declares():
@@ -3753,6 +3814,144 @@ def test_the_ip_literal_a_road_that_takes_names_only_cannot_reach_is_declared_by
 def test_no_entry_of_the_file_of_known_differences_names_the_cells_of_the_proxy_that_takes_names_only():
     """The outcome of these cells is the whole of what they say: a difference of ours there is red, never declared."""
     assert not [e for e in m.read_known()["differences"] if e["cell"] in NAMES_ONLY_CELLS]
+
+
+PRECONNECT_NAMES_CELL = "preconnect-socks5"
+
+
+def through_the_proxy_without_a_preconnect(**log: Any) -> m.RunData:
+    """Retail through the SOCKS5 proxy that takes the name: it makes no preconnect (no connection of ``pre.test`` before the fence), the real request opens its own connection and reaches the site."""
+    return retail_preconnect(True, ahead=0, late=1, **log)
+
+
+def result_of_the_names_cell(ours: m.RunData, home: m.RunData, through_the_proxy: Optional[m.RunData] = None, skip: Sequence[str] = ()) -> m.CellResult:
+    """The cell of the preconnect on the road that sends the name, judged with the runs its part makes: retail run directly in the home of the exit (``ref_family``, the one its readings are read against) and retail
+    through the same proxy (``ref_outcome``, the outcome only), which does not preconnect there unless the test gives its run."""
+    cell = m.cell_by_id(PRECONNECT_NAMES_CELL)
+    refs = {cell.ref_outcome.id: through_the_proxy_without_a_preconnect() if through_the_proxy is None else through_the_proxy, cell.ref_family.id: home}
+    return m.judge_cell(cell, ours, refs, fake_ports(), lambda a: None, skip)
+
+
+def judged_at_home(ours: m.RunData, home: m.RunData, through_the_proxy: Optional[m.RunData] = None, skip: Sequence[str] = ()) -> List[str]:
+    return [d.signature for d in result_of_the_names_cell(ours, home, through_the_proxy, skip).differences]
+
+
+def test_the_preconnect_cell_of_the_road_that_sends_the_name_is_read_at_home_and_judged_on_the_outcome_through_the_same_proxy():
+    """The page of the cell names ``http://pre.test``; the road is the SOCKS5 proxy that takes names only (the proxy receives the name of the site, never an address); retail runs through that same proxy (``ref_outcome``,
+    the outcome only) and directly in the home of the exit (``ref_family``, every reading of the preconnect)."""
+    cell = m.cell_by_id(PRECONNECT_NAMES_CELL)
+    home = m.road_references(cell.road)[0].net
+    assert cell.group == m.PRECONNECT_NAMES_GROUP and cell.road == m.NAMES_ONLY_SOCKS5_ROAD and cell.road.names_only
+    assert cell.executor == m.EXECUTOR_PRECONNECT and cell.checks == ("preconnect",) and cell.ref_plain is None
+    assert cell.ref_outcome == m.Reference("clipx", "preconnect-plain", road=m.NAMES_ONLY_SOCKS5_ROAD, executor=m.EXECUTOR_PRECONNECT), "retail goes through the proxy the cell is about, with the preconnect executor"
+    assert cell.ref_family == m.preconnect_reference(home, "preconnect-plain") and cell.ref_family.road is None
+    assert m.plain_scheme(cell.workload) and cell.windows_home == m.WINDOWS_IPV4_ONLY_HOME == home
+    assert PRECONNECT_NAMES_CELL not in PRECONNECT_CELLS, "the cells of the group preconnect read the browser's own lookups against a constant, and retail run directly"
+    for system in ("linux", "windows"):
+        assert cell.ref_outcome in m.needed_references(cell, m.perimeter(cell, system)), "the retail run through the proxy is needed on every system"
+    with pytest.raises(ValueError, match="OUTCOME_CHECKS"):
+        m.Cell("x", "preconnect-names-only", "clipx", road=cell.road, workload=cell.workload, ref_family=cell.ref_family, ref_outcome=cell.ref_outcome, checks=("preconnect",))
+    not_made = m.judge_cell(cell, ours_preconnect(cell.id), {cell.ref_family.id: retail_preconnect(True)}, fake_ports(), lambda a: None)
+    assert not_made.differences == [] and not_made.reference_problems == ["the retail run %s was not made" % cell.ref_outcome.id], "a retail run through the proxy that was not made is not an agreement"
+
+
+def test_the_connection_the_page_prepares_on_the_road_that_sends_the_name_arrives_before_the_first_request_as_for_the_user_at_home():
+    """The user at home opens the connection of the preconnect at once, so the site has accepted it when the fence request arrives and the real request reuses it. A connection held back until the real request (no
+    accept before the fence) is the difference; so is a real request that opened another connection, or a connection that did not come through the proxy."""
+    cell_id = PRECONNECT_NAMES_CELL
+    home = retail_preconnect(True)
+    assert judged_at_home(ours_preconnect(cell_id), home) == []
+    assert judged_at_home(ours_preconnect(cell_id, ahead=0, late=1), home) == ["preconnect.accepts ours=0 retail=1"]
+    assert judged_at_home(ours_preconnect(cell_id, ahead=1, late=2), home) == ["preconnect.reuse ours=3 retail=1..2", "preconnect.openings ours=3 expected=1..2"]
+    assert judged_at_home(ours_preconnect(cell_id, source=lab.client("clipx").seen[0]), home) == ["preconnect.peer ours=host expected=exit"]
+    assert "preconnect.accepts ours=unmeasured expected=1" in judged_at_home(ours_preconnect(cell_id, fence=False), home), "a record without the fence is not an agreement"
+    assert judged_at_home(ours_preconnect(cell_id), retail_preconnect(True, ahead=0, late=1)) == ["preconnect.accepts ours=1 retail=0"], "the reading is the home's, not a constant: it is read against what the user at home did"
+
+
+def test_retail_through_the_proxy_that_takes_the_name_never_preconnects_and_it_is_no_reading_of_the_preconnect_of_ours():
+    """Retail through a SOCKS5 proxy that receives the name makes no connection ahead of the fence (it gives the connection the address 0.0.0.0 and no speculative connection), while the user at home makes one: ours with no
+    connection ahead is the difference from the home (``preconnect.accepts ours=0 retail=1``), ours with one is none; the run through the proxy at 0 is no broken control, it reads nothing of the preconnect."""
+    cell = m.cell_by_id(PRECONNECT_NAMES_CELL)
+    home, through = retail_preconnect(True, ahead=1), through_the_proxy_without_a_preconnect()
+    assert m.accepts_before(through.site_log, True, m.FENCE_VISIT) == [] and len(m.accepts_before(home.site_log, True, m.FENCE_VISIT)) == 1
+    assert judged_at_home(ours_preconnect(cell.id, ahead=0, late=1), home, through) == ["preconnect.accepts ours=0 retail=1"]
+    assert judged_at_home(ours_preconnect(cell.id, ahead=1), home, through) == []
+    green = result_of_the_names_cell(ours_preconnect(cell.id, ahead=1), home, through)
+    assert green.differences == [] and green.reference_problems == [], "the run through the proxy that does not preconnect is no problem of the reference"
+    red = result_of_the_names_cell(ours_preconnect(cell.id, ahead=0, late=1), home, through)
+    assert red.reference_problems == [], "the difference is ours, not a control broken by retail through the proxy"
+
+
+def test_the_outcome_of_the_preconnect_cell_is_that_the_real_request_of_the_page_reached_the_site_in_retail_through_the_proxy_and_in_ours():
+    """No destination to read: the page is loaded when its real request (the last visit) is in the record of the site. Retail through the proxy without it is a problem of the reference (the proxy of the lab refuses what
+    retail sends, the cell proves nothing); ours without it is the difference ``load.pre``."""
+    cell = m.cell_by_id(PRECONNECT_NAMES_CELL)
+    home = retail_preconnect(True)
+    assert m.reads_of(cell.workload) == [], "the outcome of this cell is not a destination"
+    loaded = result_of_the_names_cell(ours_preconnect(cell.id), home)
+    assert loaded.differences == [] and loaded.reference_problems == []
+    refused = result_of_the_names_cell(ours_preconnect(cell.id), home, through_the_proxy_without_a_preconnect(real=False))
+    assert refused.differences == [] and len(refused.reference_problems) == 1, refused.reference_problems
+    assert refused.reference_problems[0].startswith("the retail run %s through the same proxy did not send the real request of the page to the site" % cell.ref_outcome.id)
+    assert "the cell proves nothing" in refused.reference_problems[0]
+    not_loaded = result_of_the_names_cell(ours_preconnect(cell.id, real=False), home)
+    assert [d.signature for d in not_loaded.differences] == ["load.pre ours=not loaded retail=ok"] and not_loaded.reference_problems == [], "the outcome is the verdict: no reading of ours is compared when the page was not loaded"
+    both = result_of_the_names_cell(ours_preconnect(cell.id, real=False), home, through_the_proxy_without_a_preconnect(real=False))
+    assert both.differences == [] and len(both.reference_problems) == 1, "a proxy of the lab that refuses what retail sends proves nothing: a problem of the reference, not a difference of ours"
+
+
+def test_the_control_of_the_references_asks_the_preconnect_of_the_home_and_not_of_the_run_that_is_only_the_outcome_of_a_cell():
+    """``control_problems`` asks every preconnect reference for its preconnect (a connection of ``pre.test`` before the fence, a question of the lab's DNS about it) but the one that stands for the outcome of a cell and for no
+    reading (``outcome_only_references``, derived from the catalogue): retail through a proxy that takes the name makes no preconnect. The fence and the real request in its record are still asked of it."""
+    cell = m.cell_by_id(PRECONNECT_NAMES_CELL)
+    outcome_only, home = cell.ref_outcome, cell.ref_family
+    assert outcome_only in m.outcome_only_references() and home not in m.outcome_only_references()
+    catalogue = m.cells_catalogue()
+    assert not {r for c in catalogue for r in (c.ref_family, c.ref_udp, c.ref_plain) if r is not None} & m.outcome_only_references(), "a reference read by any cell is never outcome only"
+    trusted = record([visit("dual")])
+    trusted["tls"] = cells.TLS_RETAIL_CA
+
+    def control(ref: m.Reference, **log: Any) -> List[str]:
+        return m.control_problems({ref.id: m.RunData(trusted, site_log=pre_site_log(True, HOME_SOURCE, **log), dns_log=pre_dns("A"))}, [ref])
+
+    assert control(home) == [] and control(outcome_only, ahead=0, late=1) == []
+    assert any("no connection to pre.test before the fence" in p for p in control(home, ahead=0, late=1)), "the home must preconnect: the readings of ours are read against it"
+    assert not any("no connection to pre.test" in p for p in control(outcome_only, ahead=0, late=1))
+    assert not any("no question about pre.test" in p for p in m.control_problems({outcome_only.id: m.RunData(trusted, site_log=pre_site_log(True, HOME_SOURCE, ahead=0, late=1), dns_log=[])}, [outcome_only]))
+    assert any("fence request" in p for p in control(outcome_only, fence=False)), "the fence is still asked of the outcome"
+    assert any("real request is not in the record" in p for p in control(outcome_only, ahead=0, late=1, real=False)), "the real request is the outcome: still asked"
+
+
+def test_on_the_road_that_sends_the_name_the_lookups_of_pre_test_are_read_against_the_user_at_home_and_not_against_a_constant():
+    """What the lab's resolver is asked of ``pre.test`` (the address types, ``preconnect.dns``, and the HTTPS record, ``https_rr.pre``) is read against what the user at home asked with the resolver of the system: the proxy
+    of this road resolves the name, so the expectation of the SOCKS5 cells of the group ``preconnect`` (the types the browser resolves itself, ``RESOLVED_TYPES``) is not a reading of it."""
+    names, other = PRECONNECT_NAMES_CELL, "preconnect-socks5-proxy-plain"
+    retail = retail_preconnect(True)
+    assert judged_at_home(ours_preconnect(names), retail) == []
+    assert judged_at_home(ours_preconnect(names, dns=("A", "AAAA")), retail) == ["https_rr.pre ours=no retail=yes"]
+    assert judged_at_home(ours_preconnect(names), retail_preconnect(True, dns=("A", "AAAA"))) == ["https_rr.pre ours=yes retail=no"]
+    assert judged_at_home(ours_preconnect(names, dns=("A", "HTTPS")), retail) == ["preconnect.dns ours=A retail=A+AAAA"]
+    assert judged_at_home(ours_preconnect(names, dns=("A",)), retail_preconnect(True, dns=("A",))) == [], "the home asked A only: ours asking A only is the agreement, whatever RESOLVED_TYPES says"
+    assert judged_at_home(ours_preconnect(names, dns=()), retail) == ["preconnect.dns ours=unmeasured expected=A+AAAA", "https_rr.pre ours=unmeasured expected=yes"], "no question in the log is not an agreement"
+    assert judged(other, ours_preconnect(other, dns=("A",)), retail) == ["preconnect.dns ours=A expected=A+AAAA", "https_rr.pre ours=no retail=yes"], "the SOCKS5 cell of the group preconnect keeps its constant"
+
+
+def test_the_https_question_of_the_preconnect_through_the_proxy_that_takes_the_name_is_read_against_the_home_and_declares_nothing():
+    """The reference of the readings of this cell is the user at home, direct: its DNS asks the HTTPS record of ``_<port>._https.pre.test`` on Linux and on Windows alike (runs 50511049325 and 50517319458, ``retail-cli4/preconnect-plain``).
+    Ours that asks it agrees with the home, so the file declares no ``https_rr.pre`` entry for the cell, and ours that does not ask it is the red difference ``ours=no retail=yes`` on both systems."""
+    cell_id = PRECONNECT_NAMES_CELL
+    known = m.read_known()["differences"]
+    assert not [e for e in known if e["cell"] == cell_id and e["signature"].startswith("https_rr.pre")], "nothing is declared for the HTTPS question of the preconnect of this cell: the home asks it"
+    assert cell_id in m.judged_ids() and m.known_problems(m.read_known(), m.judged_ids(), None, "absent") == []
+    agree = result_of_the_names_cell(ours_preconnect(cell_id), retail_preconnect(True))
+    assert agree.differences == [] and agree.reference_problems == [], "ours asks the HTTPS record and so does the home: no difference"
+    silent = result_of_the_names_cell(ours_preconnect(cell_id, dns=("A", "AAAA")), retail_preconnect(True))
+    assert [d.signature for d in silent.differences] == ["https_rr.pre ours=no retail=yes"]
+    for system in ("linux", "windows"):
+        verdict = m.judge([agree], known, {}, [cell_id], engine=77, system=system)
+        assert verdict.red == [], (system, verdict.red)
+        verdict = m.judge([silent], known, {}, [cell_id], engine=77, system=system)
+        assert len(verdict.red) == 1 and "https_rr.pre ours=no retail=yes" in verdict.red[0] and "[differs]" in verdict.red[0], (system, verdict.red)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the HTTPS record behind a proxy that takes names only and carries no UDP
