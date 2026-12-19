@@ -217,7 +217,7 @@ def test_a_step_that_runs_the_trap_nodes_without_a_timeout_under_its_job_is_refu
 SUM_JOB = '''
 jobs:
   one:
-    timeout-minutes: 45
+    timeout-minutes: 40
     strategy:
       matrix:
         part: [1, 2]
@@ -225,7 +225,7 @@ jobs:
       - name: other
         run: echo hi
       - name: The run of the part
-        timeout-minutes: 30
+        timeout-minutes: 25
         run: echo run
       - name: Only in part 1
         if: matrix.part == 1 && (success() || failure())
@@ -240,15 +240,16 @@ jobs:
 
 def test_the_limits_of_the_steps_of_a_part_add_up_to_no_more_than_the_limit_of_the_job():
     """The structure: a step with no part counts in every part, a step held to a part counts in that part only, and the steps without a limit weigh MARGIN_MINUTES in all.
-    The values of the real jobs (part 1: 2 + 30 + 8 + 3, part 3: 2 + 30 + 12, in a job of 45) are the green case; the values before run 50515832747 (30 + 25 in a job of 40) are the red one."""
+    The values of the real jobs (part 1: 2 + 25 + 8 + 3, part 3: 2 + 25 + 12, in a job of 40) are the green case; the values before the measure of run 50515832747 (30 + 25 in 40) are the red one."""
     assert sum_problems((WORKFLOWS / "e2e.yml").read_text(encoding="utf-8"), "e2e.yml") == []
-    assert sum_problems(SUM_JOB) == []                                                      # 2 + 30 + 8 = 40 and 2 + 30 + 12 = 44, in 45
-    assert sum_problems(SUM_JOB.replace("timeout-minutes: 45", "timeout-minutes: 40")) == [    # part 2: 44 > 40
-        "workflow.yml: job one (part 2): the limits of its steps add up to 42 minutes, and with 2 for the steps that have none that is over the job's 40"]
-    old = SUM_JOB.replace("timeout-minutes: 45", "timeout-minutes: 40").replace("timeout-minutes: 8", "timeout-minutes: 25")      # the root step of part 1 before the measure: 30 + 25 in 40
+    assert sum_problems(SUM_JOB) == []                                                      # 2 + 25 + 8 = 35 and 2 + 25 + 12 = 39, in 40
+    assert sum_problems(SUM_JOB.replace("timeout-minutes: 40", "timeout-minutes: 38")) == [    # part 2: 39 > 38
+        "workflow.yml: job one (part 2): the limits of its steps add up to 37 minutes, and with 2 for the steps that have none that is over the job's 38"]
+    old = SUM_JOB.replace("timeout-minutes: 25", "timeout-minutes: 30").replace("timeout-minutes: 8", "timeout-minutes: 25")      # the root step of part 1 before the measure: 30 + 25 in 40
     assert any("job one (part 1)" in line and "add up to 55" in line for line in sum_problems(old)), sum_problems(old)
-    assert sum_problems(SUM_JOB.replace("timeout-minutes: 12", "timeout-minutes: 14")) != []   # 2 + 30 + 14 = 46 > 45
-    assert sum_problems(SUM_JOB.replace("    timeout-minutes: 45\n", "")) == []     # a job with no limit is the other rule's
+    assert sum_problems(SUM_JOB.replace("timeout-minutes: 12", "timeout-minutes: 14")) == [   # 2 + 25 + 14 = 41 > 40
+        "workflow.yml: job one (part 2): the limits of its steps add up to 39 minutes, and with 2 for the steps that have none that is over the job's 40"]
+    assert sum_problems(SUM_JOB.replace("    timeout-minutes: 40\n", "")) == []     # a job with no limit is the other rule's
 
 
 def test_the_workflows_have_steps_that_run_the_e2e_to_check():

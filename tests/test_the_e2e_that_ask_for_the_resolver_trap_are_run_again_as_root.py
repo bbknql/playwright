@@ -16,6 +16,9 @@ but exactly that many tests, all passed. This test holds them together, reading 
 * the list is DERIVED, not written by hand: the test functions of the files of EVERY e2e row of Linux (each row with marker e2e and os linux, read by `ci_verdict.effective_rows`)
   that take a `trap` parameter, or use ``ResolverTrap`` or ``_trap_policy``, or take a fixture or call a helper that does, found by the AST in their own file, in the file they
   import it from (a module of tests/) or in tests/conftest.py (the realness tests take the module fixture `observed`, which starts the trap);
+* LIMIT of the search: the imports inside the body of a function (or of a class, or in a `try` or `if` of the module) stay mute, because only the statements of the top level of a
+  module are read (`Modules.info`): the module such an import names is not followed and an alias of a trap name made there is not known (the names `ResolverTrap` and `_trap_policy`
+  are still seen as they are written). They are not red either;
 * a file that names the trap in a form the search does not know how to classify is RED with its name, never ignored: a method of a class, an async function, the fixture asked by
   its name (`usefixtures("trap")`, `getfixturevalue("trap")`, a `getfixturevalue` with a name that is not a literal), an autouse fixture that asks (in the file or in
   tests/conftest.py), a star import of something that asks. A new form is a line of the search, with its known-bad input here;
@@ -135,6 +138,13 @@ class Modules:
         return Path(path).name if self.sources is not None else "/".join(Path(path).parts[-2:])
 
     def info(self, path):
+        """The functions and the imports of the module at `path`, read from the statements of its top level (`tree.body`) only.
+
+        LIMIT: an import that is not a top-level statement of the module is not read: one in the body of a function (or of a class), or in a `try` or `if` of the module. The module
+        it names is not followed (the closure does not reach it, a fixture or helper reached only through it is not classified as asking, and nothing is red for it), and an alias of
+        a trap name made there (`from _leaks import ResolverTrap as T`) is not known; the trap named without an alias (`ResolverTrap`, `_trap_policy`) is still seen by its name,
+        wherever it is imported. The same holds for the functions: only the `def` of the top level are `funcs`.
+        """
         path = str(path) if self.sources is not None else Path(path).as_posix()
         if path in self.cache:
             return self.cache[path]
@@ -526,8 +536,7 @@ def test_the_derivation_finds_a_trap_taken_used_or_reached_and_leaves_the_rest()
 
 
 # The fake sources with a decorator, here and in _FORMS, _FORMS_BASE and the conftest below, are written as the lines they are (textwrap.dedent), each decorator at the
-# start of its line. Written on one line, the newline escape just before a decorator makes a letter, an at sign and a dotted name: the search for e-mail addresses of the
-# pre-push check of internal information reads it as an address and refuses the push. That is a false positive of the check, not an address; the test is the same.
+# start of its line, so that each reads as the file it stands for.
 def test_a_fixture_or_a_helper_imported_from_another_module_or_from_conftest_is_followed():
     sources = {
         "base.py": textwrap.dedent("""\
