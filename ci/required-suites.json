@@ -768,6 +768,7 @@
    "tests/test_the_remote_server_memory_probe_and_trim.py",
    "tests/test_the_remote_server_serves_the_protocol.py",
    "tests/test_the_resolver_trap_counts_its_own_users.py",
+   "tests/test_the_resolver_trap_e2e_run_in_the_root_step_and_nowhere_else.py",
    "tests/test_the_resolver_trap_is_required_by_the_gate.py",
    "tests/test_the_retail_browser_that_comes_back_is_a_copy_of_a_model_profile.py",
    "tests/test_the_retail_password_mask_width_is_extracted_from_the_capture_not_typed.py",
@@ -1166,6 +1167,7 @@
    "tests/test_the_remote_server_memory_probe_and_trim.py",
    "tests/test_the_remote_server_serves_the_protocol.py",
    "tests/test_the_resolver_trap_counts_its_own_users.py",
+   "tests/test_the_resolver_trap_e2e_run_in_the_root_step_and_nowhere_else.py",
    "tests/test_the_resolver_trap_is_required_by_the_gate.py",
    "tests/test_the_retail_browser_that_comes_back_is_a_copy_of_a_model_profile.py",
    "tests/test_the_retail_password_mask_width_is_extracted_from_the_capture_not_typed.py",
@@ -1261,7 +1263,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 447,
+  "min_tests": 401,
   "exact": true,
   "tests": [
    "tests/test_a_closed_browser_leaves_the_others_alone_e2e.py",
@@ -1302,7 +1304,6 @@
    "tests/test_goto_networkidle_after_spa_e2e.py",
    "tests/test_goto_script_redirect_e2e.py",
    "tests/test_hidden_display_linux.py",
-   "tests/test_ice_names_by_the_context_proxy_e2e.py::test_the_ice_name_of_a_context_goes_by_the_proxy_of_that_context",
    "tests/test_ignore_https_errors_e2e.py",
    "tests/test_injected_node_surface.py",
    "tests/test_juggler_connection.py",
@@ -1318,8 +1319,7 @@
    "tests/test_pointer_position.py",
    "tests/test_popups_reach_the_client_e2e.py",
    "tests/test_preload_newtab_turns_the_privileged_about_process_off_e2e.py",
-   "tests/test_realness_behind_a_declared_exit_e2e.py",
-   "tests/test_resolver_race_e2e.py",
+   "tests/test_realness_behind_a_declared_exit_e2e.py::test_the_exits_are_distinct_places",
    "tests/test_route_header_order_e2e.py",
    "tests/test_same_document_goto_e2e.py",
    "tests/test_screencast.py",
@@ -1358,7 +1358,7 @@
   "marker": "e2e",
   "needs_root": false,
   "windows_twin": "wrapper.e2e.suite.windows.1",
-  "note": "Part 1 of the whole e2e suite of the wrapper (every test that opens the browser: what e2e.yml runs on the published engine), on the engine under test, as two passes through scripts/ci_suite_run.py (4 browsers at once, then the wall_clock tests alone; no rerun). The files of the 2 rows of linux are the files of tests/ that tests/test_the_e2e_suite_is_accounted_for.py holds one by one: a file whole when every test of it is here, else its tests by name. Partition from the junits of runs 44942540063 and 44985244053, test time balanced (about 564 s of estimated wall time, 4 browsers). A new file is added by hand to a row of each system and the minimum of the row goes up by hand. Left out of every row, with the reason in the accounting test: the files and tests of wrapper.e2e.udp.exit and wrapper.e2e.udp.sandbox (root and user namespaces, their own rows), the files of the round after the publication (tests/_post_publication.py), and the tests that skip on linux (a skip is red in the verdict).",
+  "note": "Part 1 of the whole e2e suite of the wrapper (every test that opens the browser: what e2e.yml runs on the published engine), on the engine under test, as two passes through scripts/ci_suite_run.py (4 browsers at once, then the wall_clock tests alone; no rerun). The files of the 2 rows of linux are the files of tests/ that tests/test_the_e2e_suite_is_accounted_for.py holds one by one: a file whole when every test of it is here, else its tests by name. Partition from the junits of runs 44942540063 and 44985244053, test time balanced (about 564 s of estimated wall time, 4 browsers). A new file is added by hand to a row of each system and the minimum of the row goes up by hand. Left out of every row, with the reason in the accounting test: the files and tests of wrapper.e2e.udp.exit and wrapper.e2e.udp.sandbox (root and user namespaces, their own rows), the files of the round after the publication (tests/_post_publication.py), the tests that ask for the resolver trap (e2e.yml runs them in its root step, where the trap exists: as the runner user it is missing and nothing says so), and the tests that skip on linux (a skip is red in the verdict).",
   "run": "suite_run"
  },
  {
@@ -1367,7 +1367,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 463,
+  "min_tests": 452,
   "exact": true,
   "tests": [
    "tests/test_a_click_under_the_login_autocomplete_list_reaches_the_page_e2e.py",
@@ -1396,8 +1396,6 @@
    "tests/test_canvas_reads_as_drawn.py",
    "tests/test_canvas_render_stealth.py",
    "tests/test_context_locale_e2e.py",
-   "tests/test_context_proxy_only_resolves_by_doh_e2e.py",
-   "tests/test_doh_through_the_proxy_e2e.py",
    "tests/test_doh_under_stress_e2e.py",
    "tests/test_download_is_intercepted_e2e.py",
    "tests/test_drag_motion.py",
@@ -1465,7 +1463,7 @@
   "marker": "e2e",
   "needs_root": false,
   "windows_twin": "wrapper.e2e.suite.windows.2",
-  "note": "Part 2 of the whole e2e suite of the wrapper (every test that opens the browser: what e2e.yml runs on the published engine), on the engine under test, as two passes through scripts/ci_suite_run.py (4 browsers at once, then the wall_clock tests alone; no rerun). The files of the 2 rows of linux are the files of tests/ that tests/test_the_e2e_suite_is_accounted_for.py holds one by one: a file whole when every test of it is here, else its tests by name. Partition from the junits of runs 44942540063 and 44985244053, test time balanced (about 564 s of estimated wall time, 4 browsers). A new file is added by hand to a row of each system and the minimum of the row goes up by hand. Left out of every row, with the reason in the accounting test: the files and tests of wrapper.e2e.udp.exit and wrapper.e2e.udp.sandbox (root and user namespaces, their own rows), the files of the round after the publication (tests/_post_publication.py), and the tests that skip on linux (a skip is red in the verdict).",
+  "note": "Part 2 of the whole e2e suite of the wrapper (every test that opens the browser: what e2e.yml runs on the published engine), on the engine under test, as two passes through scripts/ci_suite_run.py (4 browsers at once, then the wall_clock tests alone; no rerun). The files of the 2 rows of linux are the files of tests/ that tests/test_the_e2e_suite_is_accounted_for.py holds one by one: a file whole when every test of it is here, else its tests by name. Partition from the junits of runs 44942540063 and 44985244053, test time balanced (about 564 s of estimated wall time, 4 browsers). A new file is added by hand to a row of each system and the minimum of the row goes up by hand. Left out of every row, with the reason in the accounting test: the files and tests of wrapper.e2e.udp.exit and wrapper.e2e.udp.sandbox (root and user namespaces, their own rows), the files of the round after the publication (tests/_post_publication.py), the tests that ask for the resolver trap (e2e.yml runs them in its root step, where the trap exists: as the runner user it is missing and nothing says so), and the tests that skip on linux (a skip is red in the verdict).",
   "run": "suite_run"
  },
  {

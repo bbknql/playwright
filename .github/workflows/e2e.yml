@@ -276,6 +276,8 @@ jobs:
       # green). Whatever root leaves behind (files under the runner's home or /tmp, /etc/resolv.conf, an address on lo) cannot reach a launch of the
       # runner user any more; the step after this one prints what it left, and decides nothing.
       # tests/test_the_root_e2e_run_in_the_root_step_and_nowhere_else.py holds this step to the suite's list, the rows of the parts without it, the part and the order.
+      # The same step runs, after those, the tests that ask for the resolver trap (TRAP_NODES, a junit and an exact count of their own): a trap is a resolver that
+      # /etc/resolv.conf is pointed at, which needs root, so as the runner user of a part it was missing and nothing said so.
       - name: The root e2e (wrapper.e2e.udp.exit), as root, as the gate runs them
         if: matrix.part == 1 && (success() || failure())
         env:
@@ -283,6 +285,32 @@ jobs:
           ROOT_FILES: tests/test_a_proxy_that_cannot_carry_udp_leaks_nothing_direct_e2e.py
           ROOT_NODES: tests/test_the_whole_udp_chain_by_name_e2e.py::test_a_turn_srflx_by_name_arrives_through_the_relay_before_the_tick
           ROOT_TESTS: "7"
+          # The tests that ask for the resolver trap (the `trap` fixture, ResolverTrap, _trap_policy), by node id: a counting resolver that /etc/resolv.conf is pointed at,
+          # which only root can do. In the rows of the parts, run as the runner user, the trap is missing and the assertions on the machine's resolver are skipped in silence;
+          # here INVPW_REQUIRE_TRAP=1 makes a trap that cannot run a failure. A second run of this step, with a junit of its own and an exact count (TRAP_TESTS: the
+          # parameters of each node included). Windows has no trap (tests/_leaks.py) and its rows keep these tests.
+          # tests/test_the_resolver_trap_e2e_run_in_the_root_step_and_nowhere_else.py derives the list from the files and holds it equal to this one and out of the rows.
+          TRAP_NODES: >-
+            tests/test_context_proxy_only_resolves_by_doh_e2e.py::test_a_context_that_is_the_only_proxy_resolves_its_names_by_doh_through_it
+            tests/test_doh_through_the_proxy_e2e.py::test_a_dead_proxy_does_not_fall_back
+            tests/test_doh_through_the_proxy_e2e.py::test_a_session_without_a_proxy_resolves_with_the_system_resolver
+            tests/test_doh_through_the_proxy_e2e.py::test_an_authenticated_http_proxy_resolves
+            tests/test_doh_through_the_proxy_e2e.py::test_an_ice_server_name_resolves_the_same_way
+            tests/test_doh_through_the_proxy_e2e.py::test_names_resolve_through_doh_by_the_proxy
+            tests/test_doh_through_the_proxy_e2e.py::test_no_helper_process_starts
+            tests/test_doh_through_the_proxy_e2e.py::test_nothing_leaves_the_host_between_launch_and_the_first_command
+            tests/test_doh_through_the_proxy_e2e.py::test_the_default_context_of_a_persistent_launch_resolves_by_the_launch_proxy
+            tests/test_doh_through_the_proxy_e2e.py::test_two_contexts_two_doh_exits
+            tests/test_ice_names_by_the_context_proxy_e2e.py::test_the_ice_name_of_a_context_goes_by_the_proxy_of_that_context
+            tests/test_realness_behind_a_declared_exit_e2e.py::test_a_coherent_gather_shows_nothing_of_this_machine
+            tests/test_realness_behind_a_declared_exit_e2e.py::test_a_site_sees_the_declared_exit_and_nothing_reaches_it_past_the_gateway
+            tests/test_realness_behind_a_declared_exit_e2e.py::test_the_default_context_reaches_its_names_by_the_gateway_and_not_the_system_resolver
+            tests/test_realness_behind_a_declared_exit_e2e.py::test_the_language_of_the_page_its_worker_and_the_header_agree_and_fit_the_country
+            tests/test_realness_behind_a_declared_exit_e2e.py::test_the_names_of_the_pages_reach_the_gateway_and_not_the_system_resolver
+            tests/test_realness_behind_a_declared_exit_e2e.py::test_the_timezone_of_the_page_its_offsets_and_its_worker_are_the_exits
+            tests/test_realness_behind_a_declared_exit_e2e.py::test_the_whole_browser_trusts_the_certificate_of_the_lab_doh
+            tests/test_resolver_race_e2e.py::test_the_first_navigation_of_a_fresh_context_never_asks_the_system_resolver
+          TRAP_TESTS: "57"
         run: |
           sudo rm -rf /opt/ff
           sudo cp -a "$(dirname "$FF")" /opt/ff
@@ -291,14 +319,21 @@ jobs:
           ROOT_FF="/opt/ff/$(basename "$FF")"
           JUNIT="${RUNNER_TEMP}/root-e2e.xml"
           sudo -H -E env -u PYTEST_ADDOPTS -u XDG_RUNTIME_DIR INVPW_REQUIRE_TRAP=1 "PATH=$PATH" INVPW_BINARY_PATH="$ROOT_FF" STEALTHFOX_E2E_BINARY="$ROOT_FF"             python -m pytest $ROOT_FILES $ROOT_NODES -m e2e -o addopts='' -o junit_family=xunit2 -q -p no:cacheprovider -p no:rerunfailures -rs --junitxml="$JUNIT" || true
+          # The tests that ask for the resolver trap, as root too, in a run and a junit of their own: both runs end before the count is read, so a red of one does not hide the other.
+          TRAP_JUNIT="${RUNNER_TEMP}/root-trap-e2e.xml"
+          sudo -H -E env -u PYTEST_ADDOPTS -u XDG_RUNTIME_DIR INVPW_REQUIRE_TRAP=1 "PATH=$PATH" INVPW_BINARY_PATH="$ROOT_FF" STEALTHFOX_E2E_BINARY="$ROOT_FF"             python -m pytest $TRAP_NODES -m e2e -o addopts='' -o junit_family=xunit2 -q -p no:cacheprovider -p no:rerunfailures -rs --junitxml="$TRAP_JUNIT" || true
           python - <<'PY'
           import os, sys, xml.etree.ElementTree as ET
-          root = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "root-e2e.xml")).getroot()
-          suite = root if root.tag == "testsuite" else root.find("testsuite")
-          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
-          print("root e2e:", counts)
-          if counts["tests"] != int(os.environ["ROOT_TESTS"]) or counts["failures"] or counts["errors"] or counts["skipped"]:
-              sys.exit("the root e2e must be exactly %s tests, all passed: %s" % (os.environ["ROOT_TESTS"], counts))
+          bad = []
+          for label, junit, wanted in (("root e2e", "root-e2e.xml", "ROOT_TESTS"), ("resolver-trap e2e", "root-trap-e2e.xml", "TRAP_TESTS")):
+              root = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], junit)).getroot()
+              suite = root if root.tag == "testsuite" else root.find("testsuite")
+              counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+              print("%s:" % label, counts)
+              if counts["tests"] != int(os.environ[wanted]) or counts["failures"] or counts["errors"] or counts["skipped"]:
+                  bad.append("the %s must be exactly %s tests, all passed: %s" % (label, os.environ[wanted], counts))
+          if bad:
+              sys.exit("; ".join(bad))
           PY
       # THE SANDBOX E2E (wrapper.e2e.udp.sandbox), as the gate runs it: the browser WITH its sandbox, run by the runner user. On this runner AppArmor
       # refuses user namespaces to a normal user (kernel.apparmor_restrict_unprivileged_userns=1), so the browser of every other step starts WITHOUT the sandbox
@@ -392,6 +427,7 @@ jobs:
           path: |
             ${{ runner.temp }}/e2e-junit-*.xml
             ${{ runner.temp }}/root-e2e.xml
+            ${{ runner.temp }}/root-trap-e2e.xml
             ${{ runner.temp }}/sandbox-e2e.xml
           if-no-files-found: warn
           retention-days: 14
