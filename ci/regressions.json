@@ -2008,5 +2008,16 @@
   "fix": "oss-invisible/playwright@d9e568ab8b70731ced20f825733c804118afa0aa",
   "pr": "oss-invisible/playwright#712",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_a_of_the_pair_glibc_sends_from_one_socket_and_the_a_asked_alone_from_another_both_go_after_the_aaaa_of_the_pair",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Linux glibc sends the A and the AAAA of a lookup together from one socket and returns only when it holds both, while the lookup of Firefox that asks the A alone comes from another socket; the AAAA-first order of the lab's DNS counted tickets (the k-th A waited for the k-th AAAA), so the second A waited for an AAAA that no one sent and went at its guard (10 s), glibc kept the AAAA and Happy Eyeballs never received it (run 50551918143, every Linux part); the A is now ready once one AAAA of its name was sent to its client in its run",
+  "fix": "oss-invisible/playwright@57e734aa2d466f205c38ceaac83d481d82c13e13",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
