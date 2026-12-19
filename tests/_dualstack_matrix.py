@@ -397,6 +397,9 @@ class RunData:
     mozlog: Optional[List[Path]] = None
     #: The DNS path of the browser's machine, as the lab that built it says (``_dualstack_lab.dns_path_of``): ``he.control`` names it in a problem of the browser part. None where the caller did not name it.
     dns_path: Optional[str] = None
+    #: What the laboratory found out about the double of the class of the cell BEFORE the leg of ours (``test_dualstack_matrix_e2e.probe_relay``, ``relay_probe_module``): ``{"client": the answer of the probe, "records": the records the double wrote for it}``, None for a cell
+    #: that has no such probe. The records are written before the marks of the logs of the run (``execute``), so they are in none of the slices above; ``verify_class_rule_fired`` hands this to the module of the class (``probe_problems``).
+    relay_probe: Optional[Dict[str, Any]] = None
 
 
 #: The services of the lab whose records are the record of the sites of a run (``RunData.site_log``).
@@ -428,6 +431,8 @@ class CellResult:
     reference_problems: List[str] = field(default_factory=list)
     readings_ours: Dict[str, str] = field(default_factory=dict)
     readings_retail: Dict[str, str] = field(default_factory=dict)
+    #: Where to look when the cell is red and has a UDP relay (``udp_where``): what the core measured of the UDP of its exit in the run of ours and what the double carried and dropped, by port, in that leg. Empty for a cell with no relay. Said in the red line of ``judge``.
+    udp_where: str = ""
 
 
 @dataclass(frozen=True)
@@ -1304,11 +1309,9 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     if cell.declaration is not None:
         case["declaration"] = cell.declaration
     number = engine_number() if engine is None else engine
-    # TODO(75): every cell on Windows too. What kept it out: in run 48991925386 the leg windows.2 was cancelled at 15 minutes with the main thread in ``execute``, waiting for a run; which run it was is not
-    # known, because nothing recorded it. The wait did not come back in run 49061443448 (windows.2 ended in 3 min 33 s). A run that hangs now names itself: ``CASE_DEADLINE_S`` (600 s) cuts it, its record
-    # names it and the last phase it wrote, and its record, its phase file and the servers' records are kept in the report folder as they are born. Until then the Windows cells keep the STUN they had: only
-    # the cells that ask it (``exit_stun``), and only from the engine that takes it. No cell that runs on Windows asks it today (e1-permission is Linux only, e1e-permission-no-udp is off Windows with its
-    # reference).
+    # TODO(75): every cell on Windows too. On Windows ours is given the lab's STUN only in the cells that set it: the cells of a class that run there (``exit_stun_ports``: udp-every-port-socks5 and udp-every-port-socks5-names-only; ``exit_stun_core``: udp-443-socks5 and
+    # udp-443-socks5-webrtc), and the cells that set ``exit_stun`` from the engine that takes it (none runs on Windows: e1-permission is Linux only and e1e-permission-no-udp is off Windows with its reference). A run that hangs names itself: ``CASE_DEADLINE_S`` (600 s) cuts it, its record
+    # names it and the last phase it wrote, and its record, its phase file and the servers' records are kept in the report folder.
     if cell.exit_stun_ports and cell.exit_stun_core:
         raise ValueError("cell %s sets exit_stun_ports and exit_stun_core: the lab's STUN is asked at the ports of one list, not two" % cell.id)
     if cell.exit_stun_core:
@@ -2647,10 +2650,37 @@ def names_control_problems(runs: Dict[str, RunData], known: Iterable[str], diagn
     return found
 
 
+def udp_where(cell: Cell, ours: RunData) -> str:
+    """Where to look when a cell with a UDP relay is red, as one text; empty for a cell whose road has no relay (not a SOCKS5 road, or ``udp`` none). Nothing is read from the network: it is the record of the run of ours and the log of the double of that leg, both already read.
+    What the core measured of the UDP of its exit (``exit_udp`` of the record, ``_dualstack_cells.exit_udp_record``: the verdict, the probe, the road the engine is told, ``servers_asked``, the servers the launch asked) and how many datagrams the double carried (``forwarded``), dropped by its
+    class (``dropped_class``) and did anything else with (any other outcome), by destination port, in the records of that leg (``UDP``, ``out``)."""
+    road = cell.road
+    if road is None or road.kind != proxies.SOCKS5 or road.udp == proxies.UDP_NONE:
+        return ""
+    exit_udp = (ours.record or {}).get("exit_udp")
+
+    def shown(value: Any) -> str:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+    if exit_udp is None:
+        measured = "exit.udp: none (the launch measured no exit)"
+    elif "error" in exit_udp:
+        measured = "exit.udp: not read (%s)" % shown(exit_udp["error"])
+    else:
+        measured = "exit.udp: verdict=%s probe=%s road=%s servers_asked=%s" % (shown(exit_udp.get("verdict")), shown(exit_udp.get("probe")), shown(exit_udp.get("road")), shown(exit_udp.get("servers_asked")))
+    by_port: Dict[Any, List[int]] = {}
+    for record in ours.proxy_log:
+        if record.get("proxy") == road.name and record.get("command") == "UDP" and record.get("direction") == "out":
+            counts = by_port.setdefault(record.get("port"), [0, 0, 0])
+            counts[0 if record.get("outcome") == proxies.FORWARDED else 1 if record.get("outcome") == proxies.DROPPED_CLASS else 2] += 1
+    carried = ", ".join("%s: %d carried, %d dropped by the class, %d otherwise" % (port, *by_port[port]) for port in sorted(by_port, key=lambda p: (p is None, p))) or "none"
+    return "%s; datagrams of the double in the leg of ours, by destination port: %s" % (measured, carried)
+
+
 def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports: Ports, zone_of: Callable[[str], Optional[str]], skip: Sequence[str] = (),
                echo_names: Optional[Sequence[str]] = None) -> CellResult:
     """The differences of ``cell`` against its references (``references`` maps a ``Reference.id`` to its run), and what is wrong with the references themselves."""
-    result = CellResult(cell.id, [])
+    result = CellResult(cell.id, [], udp_where=udp_where(cell, ours))
     skip = tuple(skip)
     for ref in cell.references:
         if ref in (cell.ref_family, cell.ref_plain, cell.ref_outcome) or UDP not in skip:      # a system that cannot read the UDP slot does not need its reference
@@ -2866,6 +2896,25 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
                     result.readings_retail[connect_start_column(prefix, dest)] = cells.UNMEASURED if meter is None else "%.0f ms" % meter
 
 
+def class_module(cell: Cell) -> Optional[Tuple[str, Any]]:
+    """``(the name of the module, the module)`` of the class of the road of ``cell`` when the registry (``_proxy_classes.modules()``) holds one and it is written; None for a cell with no class and for a class of a module outside the registry."""
+    klass = cell.road.klass if cell.road is not None else ""
+    if not klass:
+        return None
+    import _proxy_classes      # the registry imports this module only inside its functions: no cycle
+    module_name = next((name for name, ids in _proxy_classes.modules().items() if klass in ids), None)
+    return None if module_name is None else (module_name, _proxy_classes.load_module(module_name))
+
+
+def relay_probe_module(cell: Cell) -> Optional[Any]:
+    """The module of the class of ``cell`` when the laboratory probes the double of that class before the leg of ours of this cell (the module lists the cell in ``PROBED_CELLS`` and has ``probe_argv`` and ``probe_problems``: see the contract in
+    ``_proxy_classes``), else None. ``test_dualstack_matrix_e2e.execute`` makes the probe for such a cell and ``verify_class_rule_fired`` judges it."""
+    found = class_module(cell)
+    if found is None or cell.id not in getattr(found[1], "PROBED_CELLS", ()):
+        return None
+    return found[1]
+
+
 def verify_class_rule_fired(cell: Cell, ours: RunData, outcome_run: RunData, ports: Ports, result: CellResult) -> None:
     """The third row of ``OUTCOME_VERIFICATIONS``: the rule of the double of the class of the cell fired, in each leg that was due. A cell that is green against retail through a double whose rule never fired has proved nothing, and
     that is an error of the laboratory (``result.reference_problems``, text ``lab error: ...``), never a finding about ours.
@@ -2877,23 +2926,24 @@ def verify_class_rule_fired(cell: Cell, ours: RunData, outcome_run: RunData, por
 
     * a leg that is due and whose ``rule_fired`` gives a text is a lab error with that text;
     * a leg declared without the request whose ``rule_fired`` says the rule fired is a lab error too: the declaration is false and the leg is due;
-    * a module that is registered and written and has no ``rule_fired`` is a lab error that names it.
+    * a module that is registered and written and has no ``rule_fired`` is a lab error that names it;
+    * a cell that its module lists in ``PROBED_CELLS`` is given the probe of the laboratory made before the leg of ours (``RunData.relay_probe``): each thing ``probe_problems`` of the module says is wrong with the double, and a probe that was not made, is a lab error too.
 
     HOW THE LOG TELLS THE ROADS APART. Every record the proxies write has ``proxy``, the name of its road (``Road.name``, the name of ``ProxyConfig``: ``_dualstack_proxies.Proxy._record``), and the slice of a run (``RunData.proxy_log``,
     ``slices_of``, cut by ``test_dualstack_matrix_e2e.execute`` from the marks taken at the launch of the run) holds the records of the roads of that run: the road of the cell and those of its ``contexts``. The records
     ``rule_fired`` is given are those with ``proxy`` equal to ``cell.road.name``, in the order they were written."""
     klass = cell.road.klass if cell.road is not None else ""
-    if not klass:
+    found = class_module(cell)
+    if found is None:
         return
-    import _proxy_classes      # the registry imports this module only inside its functions: no cycle
-    module_name = next((name for name, ids in _proxy_classes.modules().items() if klass in ids), None)
-    if module_name is None:
-        return
-    module = _proxy_classes.load_module(module_name)
+    module_name, module = found
     rule_fired = getattr(module, "rule_fired", None)
     if not callable(rule_fired):
         result.reference_problems.append("lab error: the module %s of the class %s has no rule_fired(cell, leg, records), so nothing proves that the rule of the double fired in the cell %s" % (module_name, klass, cell.id))
         return
+    if relay_probe_module(cell) is not None:
+        for problem in module.probe_problems(ours.relay_probe):
+            result.reference_problems.append("lab error: the probe of the laboratory of the double of the class %s, made before the leg of ours of the cell %s, says: %s" % (klass, cell.id, problem))
     without_the_request = dict(getattr(module, "LEGS_WITHOUT_THE_REQUEST", {}).get(cell.id, {}))
     for leg, run in (("ours", ours), ("retail", outcome_run)):
         records = [r for r in run.proxy_log if r.get("proxy") == cell.road.name]
@@ -3227,9 +3277,9 @@ def judge(results: Sequence[CellResult], known: Sequence[Dict[str, Any]], perime
             verdict.rows.append({"cell": result.cell, "column": difference.column, "signature": difference.signature, "status": status})
             if entry is not None and is_time_column(difference.column):
                 verdict.red.append("cell %s: the entry %r declares the time of a page, and that cannot be declared (%s). Where: %s. How: delete the entry and correct the product" % (result.cell, difference.signature, status, KNOWN_RELATIVE))
-            verdict.red.append("cell %s: %s [%s]. Where: the browser of the cell (tests/_dualstack_matrix.py, cell %s). How: correct the product so that it reads what retail reads; only a difference "
+            verdict.red.append("cell %s: %s [%s]. Where: the browser of the cell (tests/_dualstack_matrix.py, cell %s)%s. How: correct the product so that it reads what retail reads; only a difference "
                                "the product cannot close yet is declared, in %s with its why and the line of the list of 74 that closes it (the file may only shorten against main)"
-                               % (result.cell, difference.signature, status, result.cell, KNOWN_RELATIVE))
+                               % (result.cell, difference.signature, status, result.cell, "; the UDP of the cell, in the run of ours: " + result.udp_where if result.udp_where else "", KNOWN_RELATIVE))
     for entry in known:
         cell_id = entry["cell"]
         column = str(entry["signature"]).split(" ", 1)[0]

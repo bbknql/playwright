@@ -1458,6 +1458,41 @@ def test_a_difference_nobody_declares_is_red_and_says_where_what_and_how_to_corr
         assert word in verdict.red[0]
 
 
+def _udp_record(port: int, outcome: str, road: str, direction: str = "out") -> Dict[str, Any]:
+    return {"proxy": road, "command": "UDP", "outcome": outcome, "direction": direction, "port": port, "target_kind": "lit4", "family": 4}
+
+
+def test_a_red_column_of_a_cell_with_a_udp_relay_says_where_to_look_what_the_core_measured_of_the_exit_and_what_the_double_carried_and_dropped_by_port():
+    """The signature of a column says what differs; for a cell whose road has a UDP relay the red line adds ``exit.udp`` of the run of ours (verdict, probe, road, ``servers_asked``) and the datagrams of the double in that leg, by destination port. Nothing is read from the network:
+    the text is built from the record of ours and the slice of the log it already holds."""
+    cell = next(c for c in m.cells_catalogue() if c.id == "udp-443-socks5")
+    name = cell.road.name
+    exit_udp = {"verdict": "unmeasured", "probe": {"outcome": "no_answer", "v4": None, "v6": None}, "exit": {"v4": "residential", "v6": None}, "road": {"v4": True, "v6": False, "udp": "none"}, "servers_asked": ["lab-stun/4/3478", "lab-stun/6/3478"]}
+    log = [_udp_record(3478, proxies.DROPPED_CLASS, name), _udp_record(3478, proxies.DROPPED_CLASS, name), _udp_record(443, proxies.FORWARDED, name), _udp_record(443, proxies.DELIVERED, name, "in"),
+           _udp_record(3478, proxies.FORWARDED, "another-road"), {"proxy": name, "command": "CONNECT", "port": 443, "outcome": "ok"}]
+    ours = run({**record(launch_ok=False), "exit_udp": exit_udp}, proxy_log=log)
+    judged = m.judge_cell(cell, ours, {}, fake_ports(), lambda name: None)
+    assert [d.column for d in judged.differences] == ["launch"], "the browser of the cell did not launch: the difference that is red"
+    verdict = m.judge([judged], [], {}, [cell.id])
+    red = [line for line in verdict.red if "launch" in line and "[differs]" in line]
+    assert len(red) == 1, verdict.red
+    text = red[0]
+    for fragment in ('exit.udp: verdict="unmeasured"', 'probe={"outcome":"no_answer","v4":null,"v6":null}', 'road={"udp":"none","v4":true,"v6":false}', 'servers_asked=["lab-stun/4/3478","lab-stun/6/3478"]',
+                     "443: 1 carried, 0 dropped by the class, 0 otherwise", "3478: 0 carried, 2 dropped by the class, 0 otherwise"):
+        assert fragment in text, (fragment, text)
+    assert "another-road" not in text and "CONNECT" not in text and text.index("the UDP of the cell, in the run of ours") < text.index("How:"), "only the datagrams of this road, and the text is part of Where"
+    without_exit = m.udp_where(cell, run({**record(), "exit_udp": None}))
+    assert "exit.udp: none (the launch measured no exit)" in without_exit and without_exit.endswith("by destination port: none")
+    assert "exit.udp: not read" in m.udp_where(cell, run({**record(), "exit_udp": {"error": {"class": "ValueError"}}}))
+
+
+def test_a_red_column_of_a_cell_without_a_udp_relay_has_no_text_about_the_udp():
+    cell = next(c for c in m.cells_catalogue() if c.road is not None and c.road.kind != proxies.SOCKS5)
+    assert m.udp_where(cell, run({**record(), "exit_udp": {"verdict": "no"}})) == "" and m.udp_where(next(c for c in m.cells_catalogue() if c.road is None), run(record())) == ""
+    verdict = m.judge([result(cell.id, SIG)], [], {}, [cell.id])
+    assert len(verdict.red) == 1 and "the UDP of the cell" not in verdict.red[0] and "Where: the browser of the cell (tests/_dualstack_matrix.py, cell %s). How:" % cell.id in verdict.red[0]
+
+
 def test_a_declared_difference_is_not_red_and_carries_its_reason():
     verdict = m.judge([result("proxy-http-v4first", SIG)], [entry()], {}, ["proxy-http-v4first"])
     assert verdict.red == [] and verdict.rows == [{"cell": "proxy-http-v4first", "column": "tcp.dual", "signature": SIG, "status": "declared", "why": "a reason", "closes": "74: a line"}]

@@ -1832,8 +1832,8 @@ def exit_udp_record(exit: Any, udp_stun: Optional[Sequence[str]], proxy: Optiona
     """What the core reports of the UDP of the exit of a launch, as the record of the run holds it (``record["exit_udp"]``; reported, never judged): None for no exit (a session that measured none), else
     ``verdict`` (``Exit.udp_verdict``: ``coherent``, ``no``, ``unmeasured`` or None for a road with no relay), ``probe`` (None, or ``{"outcome", "v4", "v6"}`` of ``Exit.udp``, the exchange through the relay), ``exit`` (``{"v4", "v6"}``,
     what the core measured for the exit), ``road`` (the ``exit`` field of ``Exit.to_road`` on the road of ``proxy``, built as the launch builds it, ``road_of(parse_proxy(proxy))``: the families and the ``udp``, ``whole`` or ``none``, that
-    the engine is told) and ``servers`` (the STUN servers the core measured with, ``stun_servers(udp_stun or None)``, the list of the launch or ``DEFAULT_STUN_SERVERS`` of the core installed when the launch names none, each as
-    ``<who>/<family>/<port>``: ``lab-stun`` for the lab's STUN, else the class of its address, the family 4 or 6, the port as the core asked it). No address is written, in the record or in an error: the addresses of the exit and of the probe
+    the engine is told) and ``servers_asked`` (the STUN servers the launch ASKED, not the ones the session used: rebuilt from the launch, ``stun_servers(udp_stun or None)``, the list of the launch or ``DEFAULT_STUN_SERVERS`` of the core installed when the launch names none, each as
+    ``<who>/<family>/<port>``: ``lab-stun`` for the lab's STUN, else the class of its address, the family 4 or 6, the port as the core asked it; the session does not keep the list it measured with). No address is written, in the record or in an error: the addresses of the exit and of the probe
     are written as their class (``address_class``; None stays None), as a WebRTC candidate is."""
     if exit is None:
         return None
@@ -1849,7 +1849,7 @@ def exit_udp_record(exit: Any, udp_stun: Optional[Sequence[str]], proxy: Optiona
 
     probe = None if exit.udp is None else {"outcome": exit.udp.outcome, "v4": classed(exit.udp.v4), "v6": classed(exit.udp.v6)}
     return {"verdict": exit.udp_verdict, "probe": probe, "exit": {"v4": classed(exit.v4), "v6": classed(exit.v6)}, "road": exit.to_road(road_of(parse_proxy(proxy)))["exit"],
-            "servers": [server_text(host, port) for host, port in stun_servers(udp_stun or None)]}
+            "servers_asked": [server_text(host, port) for host, port in stun_servers(udp_stun or None)]}
 
 
 def open_ours(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:

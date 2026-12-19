@@ -40,6 +40,10 @@ class's own entry here (with its ``sometimes``, the one place that text lives: t
   read (the CONNECT of ``_proxy_class_522_late``). The matrix adds the name of the road (``_dualstack_matrix.retail_waits_for``), puts it in the case of the retail run (``wait_for_record``) and the executor keeps the browser open until a record of the logs of the doubles has those fields,
   whatever its outcome: an event of the log, never a time; the guard is the one the lab already has for an event it waits for in a record (``_dualstack_cells.SETTLE_DEADLINE_S``), and a record that did not come is a rule that did not fire (``rule_fired``), a lab error. A module without it waits for
   nothing: the run of its retail closes when its page was read, as before. ``check_rule_contract`` checks that it takes nothing and answers a non-empty object of texts.
+* ``PROBED_CELLS: Tuple[str, ...]``, ``probe_argv(proxy_host, proxy_port, stun_host, guard_s) -> list of str`` and ``probe_problems(probe) -> list of str`` (optional, all three together): the ids of the cells of the module whose double the laboratory probes BEFORE the leg of ours, for a rule the run itself does not
+  prove (a relay that carries one port: neither leg sends the datagram that shows it). ``probe_argv`` is the command of the client of the probe, run in the namespace of the home of the cell (it prints one line of JSON), and ``probe_problems`` says, from ``{"client": that line, "records": the records the double
+  wrote for the probe}`` (None for a probe that was not made), what is wrong with the double: a text each, and each is a lab error (``_dualstack_matrix.verify_class_rule_fired``), never a finding about ours. ``test_dualstack_matrix_e2e.execute`` makes the probe before the marks of the logs of the run are taken, so
+  its records are in no slice of the run and not in ``rule_fired`` (``check_rule_contract`` checks the three names).
 
 The process of the doubles imports the module to get ``PROXY``, and that process loads the lab's modules as little as it can: the module imports ``_dualstack_proxies`` at the top and ``_dualstack_matrix`` (and
 ``_proxy_classes.class_cell``) INSIDE ``cells()`` only.
@@ -348,6 +352,10 @@ def check_rule_contract(name: str, module: Any, found: List["Cell"], ids: Tuple[
         fields = waits()
         if not (isinstance(fields, dict) and fields and all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in fields.items())):
             raise ValueError("retail_waits_for of %s answers %r: it must be a non-empty object of field names and texts" % (name, fields))
+    probed = getattr(module, "PROBED_CELLS", None)
+    if probed is not None or hasattr(module, "probe_argv") or hasattr(module, "probe_problems"):
+        if not (isinstance(probed, tuple) and probed and all(cell_id in cell_ids for cell_id in probed) and callable(getattr(module, "probe_argv", None)) and callable(getattr(module, "probe_problems", None))):
+            raise ValueError("%s has PROBED_CELLS, probe_argv and probe_problems together, or none of them: PROBED_CELLS is a non-empty tuple of cells of the module and the two others are callable (%r)" % (name, probed))
     for klass in ids:
         if not any(cell.road is not None and cell.road.klass == klass and "ours" not in without.get(cell.id, {}) for cell in found):
             raise ValueError("every cell of the class %s of %s declares ours without the request: the class is proven nowhere the product sends the request" % (klass, name))

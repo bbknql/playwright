@@ -581,7 +581,8 @@ def test_the_exit_udp_of_a_silent_probe_is_unmeasured_and_the_road_the_engine_is
     found = cells.exit_udp_record(exit, [], {"server": "socks5://px.test:1080"})
     assert found["verdict"] == "unmeasured" and found["probe"] == {"outcome": "silent", "v4": None, "v6": None}
     assert found["exit"] == {"v4": cells.address_class(exit.v4), "v6": None} and found["road"] == {"v4": True, "v6": False, "udp": "none"}
-    assert found["servers"] == ["%s/%d/%d" % (cells.address_class(host), 6 if ":" in host else 4, port) for host, port in stun_servers(None)] and found["servers"], "the list of the core, each as who/family/port"
+    assert found["servers_asked"] == ["%s/%d/%d" % (cells.address_class(host), 6 if ":" in host else 4, port) for host, port in stun_servers(None)] and found["servers_asked"], "the list of the core, each as who/family/port"
+    assert "servers" not in found, "the key says what it holds: the servers the launch asked, not the ones the session used"
     json.dumps(found)
     assert exit.v4 not in json.dumps(found), "no address is written"
 
@@ -596,7 +597,7 @@ def test_the_exit_udp_of_a_coherent_mapped_probe_is_coherent_and_the_road_carrie
     found = cells.exit_udp_record(exit, asked, {"server": "socks5://px.test:1080", "username": "u", "password": "p"})
     assert found["verdict"] == "coherent" and found["probe"] == {"outcome": "mapped", "v4": cells.address_class(v4), "v6": cells.address_class(v6)}
     assert found["exit"] == {"v4": cells.address_class(v4), "v6": cells.address_class(v6)} and found["road"] == {"v4": True, "v6": True, "udp": "whole"}
-    assert found["servers"] == ["lab-stun/4/3478", "lab-stun/6/19302", "%s/6/443" % cells.address_class(elsewhere)], "the list the core measured with, the ports included, the lab's STUN by its name"
+    assert found["servers_asked"] == ["lab-stun/4/3478", "lab-stun/6/19302", "%s/6/443" % cells.address_class(elsewhere)], "the list the core measured with, the ports included, the lab's STUN by its name"
     assert not any(address in json.dumps(found) for address in (v4, v6, elsewhere)), "no address is written"
     assert cells.exit_udp_record(exit, asked[:1], {"server": "http://px.test:8080"})["road"]["udp"] == "none", "a road without a UDP relay carries none whatever the verdict"
     assert cells.exit_udp_record(exit, None, None)["road"]["udp"] == "whole", "the direct line is whole"
@@ -618,7 +619,7 @@ def test_the_servers_of_the_exit_udp_are_the_defaults_of_the_core_installed_when
     expected = ["%s/%d/%d" % (cells.address_class(host), 6 if ":" in host else 4, port) for host, port in (_udp_exit._server(entry) for entry in _udp_exit.DEFAULT_STUN_SERVERS)]
     assert expected, "the core has a default list"
     for named in (None, []):
-        assert cells.exit_udp_record(exit, named, {"server": "socks5://px.test:1080"})["servers"] == expected
+        assert cells.exit_udp_record(exit, named, {"server": "socks5://px.test:1080"})["servers_asked"] == expected
 
 
 def test_the_exit_udp_of_the_session_of_ours_is_in_its_record_and_the_other_sides_have_none(monkeypatch, tmp_path):
@@ -647,7 +648,7 @@ def test_the_exit_udp_of_the_session_of_ours_is_in_its_record_and_the_other_side
     case = parsed(road={"kind": "socks5", "host": "px.test", "port": 7}, udp_stun=asked)
     record = cells.new_record("ours", "unit")
     cells.run_side("ours", case, record)
-    assert record["launch"]["ok"] is True and record["exit_udp"]["verdict"] == "unmeasured" and record["exit_udp"]["servers"] == ["lab-stun/4/3478"]
+    assert record["launch"]["ok"] is True and record["exit_udp"]["verdict"] == "unmeasured" and record["exit_udp"]["servers_asked"] == ["lab-stun/4/3478"]
     assert record["exit_udp"]["road"] == {"v4": True, "v6": False, "udp": "none"}
     monkeypatch.setitem(cells.OPENERS, "ours-remote", lambda stack, case: cells.Opened(object()))
     remote = cells.new_record("ours-remote", "unit")

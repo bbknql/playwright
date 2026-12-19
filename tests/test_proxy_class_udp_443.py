@@ -7,26 +7,36 @@
   relay carries. ``udp-443-socks5-webrtc``: the workload ``permission`` (WebRTC, no HTTP/3 visit), the same road; the core measures the UDP at 3478, which the relay drops, and the cell reads the candidates against the home line. Both launch ours with the STUN
   list of the core in production carried to the lab (``Cell.exit_stun_core``): the list is read from the core installed, never copied here.
 * The rule: ``rule_fired`` of both cells is None when the log holds a datagram dropped toward a port other than 443, and says there is none otherwise; it asks for no datagram carried toward 443 (the one of ours toward 443 is the QUIC of the page, the reading
-  the cell judges; that the double carries 443 is the test of ``udp_forwards``). The contract of ``_proxy_classes`` holds for the module.
+  the cell judges). The contract of ``_proxy_classes`` holds for the module.
+* The probe of the laboratory: in the run, before the leg of ours, the laboratory proves that the double carries 443 and drops 3478 (``probe_through``, ``probe_problems``): a double that carries 443 and drops the other port passes; one that does not carry 443 and one that carries 3478 too
+  are each a lab error that says so; a probe that was not made, or whose ASSOCIATE was refused, is one too. ``execute`` makes the probe before the marks of the run, so its records are in no slice of the run and not in ``rule_fired`` of ours (a real double, a real client in its own process and a
+  responder on the loopback; the port the relay carries is the responder's, as in the test of the wire). ``verify_class_rule_fired`` asks the module for it and the call of ``execute`` for each cell of the module passes it.
 
-No test waits for a time, reads a clock or asserts a number of seconds: a test that has to know the proxy did something is told by an event, with a dead-man bound that is never a pace. Loopback only, no port of the lab's plan is bound.
+No test waits for a time, reads a clock or asserts a number of seconds: a test that has to know the proxy did something is told by an event, with a dead-man bound that is never a pace (the probe of a double that answers nothing is given a guard of 0: it looks once). Loopback only, no port of the lab's plan is bound.
 """
 from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
+import json
 import socket
 import struct
+import sys
 import threading
-from typing import Any, Dict
+import types
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Tuple
 
 import pytest
 
+import _dualstack_lab as lab
 import _dualstack_matrix as m
 import _dualstack_proxies as px
 import _dualstack_services as services
 import _proxy_class_udp_443 as only
 import _proxy_classes as pc
+import test_dualstack_matrix_e2e as e2e
 from test_proxy_class_udp_associate import DEAD_MAN, LOOP4, associate, records_of, running
 
 pytestmark = pytest.mark.unit
@@ -282,3 +292,190 @@ def test_the_rule_of_the_webrtc_cell_says_what_is_missing_when_no_datagram_was_d
         assert said is not None and "no datagram dropped toward a port other than 443" in said and "no datagram carried" not in said and "ours" in said, records
     carried = only.rule_fired(cell, "retail", [udp_record(443)])
     assert carried is not None and "it carried toward 443, it dropped toward none" in carried and "retail" in carried
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the probe of the laboratory
+
+class Responder:
+    """A STUN server of the test on the loopback: it answers every Binding request with a Binding success response (the type, no attribute, the transaction of the request), at the port the system gave it. It ends on a datagram of its own owner, not on a time."""
+
+    def __init__(self) -> None:
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind((LOOP4, 0))
+        self.port = self.socket.getsockname()[1]
+        self.thread = threading.Thread(target=self.serve, name="responder-%d" % self.port, daemon=True)
+
+    def serve(self) -> None:
+        while True:
+            data, peer = self.socket.recvfrom(65535)
+            if data == b"stop":
+                return
+            if len(data) >= 20 and data[:2] == b"\x00\x01":
+                self.socket.sendto(b"\x01\x01\x00\x00" + data[4:20], peer)
+
+    def close(self) -> None:
+        sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        with contextlib.closing(sender):
+            sender.sendto(b"stop", (LOOP4, self.port))
+        self.thread.join(DEAD_MAN)
+        self.socket.close()
+        assert not self.thread.is_alive(), "the responder did not end"
+
+
+@contextlib.contextmanager
+def responders(count: int) -> Iterator[List[Responder]]:
+    found = [Responder() for _ in range(count)]
+    for each in found:
+        each.thread.start()
+    try:
+        yield found
+    finally:
+        for each in found:
+            each.close()
+
+
+class CarriesEverything(px.Proxy):
+    """The plain proxy: its relay carries every port (the default of ``udp_forwards``)."""
+
+
+class CarriesNothing(px.Proxy):
+    """A relay that drops every datagram, port 443 too."""
+
+    def udp_forwards(self, host: str, port: int, family: Any) -> bool:
+        return False
+
+
+@contextlib.contextmanager
+def serving(cls: type, name: str = "unit-udp-443-probe", log: Any = None, udp: str = px.UDP_BOTH) -> Iterator[Tuple[Any, List[Dict[str, Any]], threading.Semaphore]]:
+    """A started SOCKS5 proxy of ``cls`` named ``name`` on the loopback; the records it wrote (and ``log`` called with each, when given) and a semaphore released once for each UDP record it wrote, so a test is told by an event that a datagram was handled."""
+    records: List[Dict[str, Any]] = []
+    handled = threading.Semaphore(0)
+
+    def write(record: Dict[str, Any]) -> None:
+        records.append(record)
+        if log is not None:
+            log(record)
+        if record.get("command") == "UDP":
+            handled.release()
+
+    config = px.ProxyConfig(name=name, kind=px.SOCKS5, host=LOOP4, port=0, policy=px.V4, udp=udp, klass=only.KLASS if cls is only.PROXY else "")
+    proxy = cls(config, lambda host: [(4, LOOP4)], write)
+    proxy.start()
+    try:
+        yield proxy, records, handled
+    finally:
+        survivors = proxy.stop()
+    assert survivors == [], "threads of the proxy outlived its close: %s" % survivors
+
+
+def the_probe(proxy: Any, carried: int, dropped: int, records: List[Dict[str, Any]], guard_s: float = DEAD_MAN) -> Dict[str, Any]:
+    """What ``execute`` hands the module: the answer of the client of the probe and the records the double wrote for it."""
+    return {"client": only.probe_through(LOOP4, proxy.port, LOOP4, guard_s, carried, dropped), "records": list(records)}
+
+
+def test_the_probe_of_the_laboratory_passes_a_double_that_carries_443_and_drops_the_other_port(monkeypatch):
+    """The double of the class, made to carry the port of a responder of the test (the lab's 443 is not bound here) and to drop 3478: the Binding to the carried port is answered and recorded as carried, the one to 3478 is recorded as dropped by the class and
+    nothing is sent. The answer is the event the probe waits for: the datagram to drop is sent first, so the answer says its record is written."""
+    with responders(1) as [stun], serving(only.PROXY) as (proxy, records, _handled):
+        monkeypatch.setattr(only, "RELAYED_PORT", stun.port)
+        probe = the_probe(proxy, stun.port, only.PROBE_DROPPED_PORT, records)
+    assert probe["client"] == {"associated": True, "reply": 0, "answered": True, "carried_port": stun.port, "dropped_port": only.PROBE_DROPPED_PORT, "error": None}, probe["client"]
+    assert only.probe_problems(probe) == []
+    out = [(r["outcome"], r["port"]) for r in probe["records"] if r.get("command") == "UDP" and r.get("direction") == "out"]
+    assert out == [(px.DROPPED_CLASS, only.PROBE_DROPPED_PORT), (px.FORWARDED, stun.port)]
+
+
+def test_the_probe_of_the_laboratory_is_a_lab_error_for_a_double_that_does_not_carry_port_443():
+    """A relay that drops port 443 too: the Binding to the carried port is in the log as dropped, not carried, and nothing answers. The probe looks once (guard 0: no wait for a time) and the two records are the events that say the double handled both."""
+    with responders(1) as [stun], serving(CarriesNothing) as (proxy, records, handled):
+        probe = the_probe(proxy, stun.port, only.PROBE_DROPPED_PORT, records, guard_s=0.0)
+        for _ in range(2):
+            assert handled.acquire(timeout=DEAD_MAN), "the double did not handle the datagram"
+        probe["records"] = list(records)
+    problems = only.probe_problems(probe)
+    assert len(problems) == 2 and "is not in the log of the double as carried" in problems[0] and "does not carry port %d" % stun.port in problems[0] and "no answer" in problems[1], problems
+
+
+def test_the_probe_of_the_laboratory_is_a_lab_error_for_a_double_that_carries_port_3478_too():
+    """The plain relay carries every port: the datagram of the probe to the port that must be dropped is in the log as carried (a responder of the test stands for 3478 there), and the text says the double carries a port it must drop."""
+    with responders(2) as [stun, other], serving(CarriesEverything) as (proxy, records, handled):
+        probe = the_probe(proxy, stun.port, other.port, records)
+        assert handled.acquire(timeout=DEAD_MAN) and handled.acquire(timeout=DEAD_MAN), "the double did not handle both datagrams"
+        probe["records"] = list(records)
+    problems = only.probe_problems(probe)
+    assert len(problems) == 1 and "to port %d was carried by the double" % other.port in problems[0] and "carries a port it must drop" in problems[0], problems
+
+
+def test_a_probe_that_was_not_made_and_an_associate_that_is_refused_are_lab_errors():
+    assert "was not made" in only.probe_problems(None)[0]
+    with serving(CarriesEverything, udp=px.UDP_NONE) as (proxy, records, _handled):
+        probe = the_probe(proxy, only.RELAYED_PORT, only.PROBE_DROPPED_PORT, records, guard_s=0.0)
+    assert probe["client"]["associated"] is False and probe["client"]["reply"] == 7 and "was answered" in probe["client"]["error"]
+    problems = only.probe_problems(probe)
+    assert len(problems) == 1 and "could not open an association through the double" in problems[0], problems
+
+
+def test_the_module_lists_the_cells_the_laboratory_probes_and_the_contract_refuses_a_module_that_has_only_part_of_the_probe():
+    assert only.PROBED_CELLS == (only.CELL_ID, only.WEBRTC_CELL_ID) and all(m.relay_probe_module(cell) is sys.modules[only.__name__] for cell in only.cells())
+    assert m.relay_probe_module(next(c for c in m.cells_catalogue() if c.road is None or c.road.klass != only.KLASS)) is None
+    found = only.cells()
+    for names in ({"PROBED_CELLS": (only.CELL_ID,)}, {"probe_argv": only.probe_argv, "probe_problems": only.probe_problems}, {"PROBED_CELLS": ("another-cell",), "probe_argv": only.probe_argv, "probe_problems": only.probe_problems}):
+        partial = types.SimpleNamespace(rule_fired=only.rule_fired, **names)
+        with pytest.raises(ValueError) as refused:
+            pc.check_rule_contract("partial", partial, found, (only.KLASS,))
+        assert "PROBED_CELLS" in str(refused.value)
+
+
+def test_the_verification_of_the_class_asks_the_probe_of_the_laboratory_and_a_probe_that_is_missing_or_wrong_is_a_lab_error_not_a_difference():
+    cell = the_cell()
+    log = [dict(udp_record(3478, px.DROPPED_CLASS), proxy=cell.road.name)]
+    good = {"client": {"associated": True, "answered": True, "carried_port": 443, "dropped_port": 3478, "error": None}, "records": [dict(udp_record(3478, px.DROPPED_CLASS), proxy=cell.road.name), dict(udp_record(443), proxy=cell.road.name)]}
+    for probe, expected in ((good, 0), (None, 1), ({**good, "records": good["records"][:1]}, 1)):
+        result = m.CellResult(cell.id, [])
+        m.verify_class_rule_fired(cell, m.RunData({}, proxy_log=log, relay_probe=probe), m.RunData({}), None, result)
+        said = [problem for problem in result.reference_problems if "probe of the laboratory" in problem]
+        assert len(said) == expected and len(result.reference_problems) == expected and result.differences == [], result.reference_problems
+        assert all(problem.startswith("lab error: ") and only.KLASS in problem and cell.id in problem for problem in said)
+    source = Path(e2e.__file__).read_text(encoding="utf-8")
+    assert "probe_relay_of=(probed, cell.road) if (probed := matrix.relay_probe_module(cell)) is not None else None" in source, "the call that runs a cell of ours passes the probe of its class"
+
+
+def _world(tmp_path: Path, road: Any, proxy_port: int, log: Path) -> "e2e.World":
+    services_log = tmp_path / "services.jsonl"
+    services_log.write_text("", encoding="utf-8")
+    ports = m.Ports(site=1, hint=2, stun=3, echo=4, proxies={road.name: (LOOP4, proxy_port)})
+    return e2e.World(platform="linux", work=tmp_path / "work", ports=ports, ca_bundle=tmp_path / "ca.pem", geoip=tmp_path / "geoip.mmdb", prefix=lambda net: [], services_log=services_log, proxy_logs=[log], trap_log=None, description={})
+
+
+#: The record of the executor of ours in these tests: a launch that went well and nothing else.
+OURS_RECORD = {"side": "ours", "name": "ours-udp-443", "launch": {"ok": True}, "errors": []}
+
+
+def the_launch_of_ours(monkeypatch: pytest.MonkeyPatch, code: str) -> None:
+    """The executor of ours is a child that runs ``code`` (it knows the record to write, ``sys.argv[1]``)."""
+    monkeypatch.setattr(e2e, "_command", lambda executor, side, case, out, world: [sys.executable, "-c", code, str(out)])
+
+
+@pytest.mark.parametrize("the_core_measures", [False, True])
+def test_the_records_of_the_probe_are_written_before_the_marks_of_the_run_so_they_are_in_no_reading_and_not_in_the_rule_of_ours(the_core_measures, tmp_path, monkeypatch):
+    """``execute`` with a real double on the loopback, the real client of the probe in a process of its own and a responder. The launch of ours is a child that does nothing (False) or, as the core does, sends its own datagram toward 3478 and one toward the carried port (True).
+    In both the log of the double holds the records of the probe, and ``data.proxy_log`` (the slice of the run, ``rule_fired`` of ours) holds none of them: with no datagram of ours the rule says none was dropped (the drop of the probe does not stand for it), and with the datagrams of ours it
+    holds exactly those and the rule fires. The probe itself is in ``data.relay_probe`` and passes."""
+    cell = the_cell()
+    log = tmp_path / "proxies.jsonl"
+    with responders(1) as [stun], serving(only.PROXY, cell.road.name, lab.JsonLog(log)) as (proxy, _records, _handled):
+        monkeypatch.setattr(only, "RELAYED_PORT", stun.port)
+        monkeypatch.setattr(services, "STUN4", LOOP4)
+        monkeypatch.setattr(only, "probe_argv", functools.partial(only.probe_argv, carried_port=stun.port, dropped_port=only.PROBE_DROPPED_PORT))
+        measure = ("sys.path.insert(0, %r); import _proxy_class_udp_443 as o; o.probe_through(%r, %d, %r, 60.0, %d, 3478); " % (str(Path(__file__).resolve().parent), LOOP4, proxy.port, LOOP4, stun.port)) if the_core_measures else ""
+        the_launch_of_ours(monkeypatch, "import json, sys; %sopen(sys.argv[1], 'w').write(json.dumps(%r))" % (measure, OURS_RECORD))
+        world = _world(tmp_path, cell.road, proxy.port, log)
+        data = e2e.execute(world, "ours-udp-443", m.EXECUTOR_CELLS, "ours", {"name": "ours-udp-443"}, "cli46", [cell.road], watch=False, probe_relay_of=(only, cell.road))
+    assert data.record["launch"]["ok"] is True and only.probe_problems(data.relay_probe) == [], data.relay_probe
+    written = [(r["outcome"], r["port"]) for r in lab.read_jsonl(log) if r.get("command") == "UDP" and r.get("direction") == "out"]
+    expected_probe = [(px.DROPPED_CLASS, 3478), (px.FORWARDED, stun.port)]
+    assert written == expected_probe * (2 if the_core_measures else 1), "the log of the double holds the datagrams of the probe, and those of the launch of ours when it measures"
+    slice_of_the_run = [(r["outcome"], r["port"]) for r in data.proxy_log if r.get("command") == "UDP" and r.get("direction") == "out"]
+    assert slice_of_the_run == (expected_probe if the_core_measures else []), "the slice of the run holds the datagrams of the launch of ours and none of the probe"
+    said = only.rule_fired(cell, "ours", [r for r in data.proxy_log if r.get("proxy") == cell.road.name])
+    assert (said is None) is the_core_measures, said
