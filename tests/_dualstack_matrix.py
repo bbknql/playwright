@@ -254,7 +254,7 @@ SECOND_CONTEXT = "second-context"
 #: It reads the records of ours AND those of retail through the same double: retail is the meter, as for ``CONNECT_START_CHECK``.
 DIRECT_AFTER_REFUSAL_CHECK = "direct-after-refusal"
 #: The check of the cells that give the proxy to the browser by the NAME of its gateway (``Road.by_name``): at which of the addresses of that name each browser connected, ours and retail through the same double (``check_name_address``). Like
-#: ``DIRECT_AFTER_REFUSAL_CHECK`` it reads the records of the double in both legs, and retail is the meter.
+#: ``DIRECT_AFTER_REFUSAL_CHECK`` it reads the records of the double in both legs, and retail is the meter. The same check reads, beside the addresses, the questions each browser put to the resolver of its own machine for that name (``NAME_QUESTIONS_COLUMN``, ``check_name_questions``).
 NAME_ADDRESS_CHECK = "name-address"
 #: The columns of that check: the addresses of the name the double accepted a connection at, as indices in ``lab.GATEWAY_ADDRESSES`` (``0,3``), and how many distinct ones there are. The columns of the proxy of a second context on another road have the
 #: suffix ``.ctx:<name>``.
@@ -1984,6 +1984,67 @@ def record_name_address(result: "CellResult", ours_log: Sequence[Dict[str, Any]]
     result.readings_retail.update(shown_retail)
 
 
+#: The column of the questions of each browser for the name of the gateway (``services.GATEWAY_HOST``), read by the cells that carry ``NAME_ADDRESS_CHECK`` beside the addresses: how many, and of which type (``A:1,AAAA:1``).
+NAME_QUESTIONS_COLUMN = "name.questions"
+
+
+def gateway_questions(run: "RunData", client: str) -> Optional[List[Dict[str, Any]]]:
+    """The questions of the browser of ``run`` for the name of the gateway (``services.GATEWAY_HOST``) that the resolver of its own machine received, or None when the log of that resolver could not be read (``RunData.unread``).
+
+    WHICH CLIENT READS EACH SIDE. The lab tells the clients apart by the source address of a question (``lab.client_of_source``), not the processes of one machine, and each run is a slice of the log cut when it started and ended, so both sides are read the same way and on each
+    system: on Linux the trap (``RunData.trap_log``, one client, ``lab.PROXY_CLIENT``) whose record of that name is marked ``lab.TRAP_GATEWAY_FIELD`` (``lab.trap_gateway_queries``); on Windows, where the lab has no trap and the one resolver of the machine is the lab's DNS (``RunData.dns_log``), the
+    records of ``client`` (``machine_client``: the home of the lab) whose name is the gateway's. The questions of ours are those of its machine, the browser's and the core's before it (both ask from the one address of the machine, so the label cannot tell them apart and does not need to: a
+    question of the core is a question the retail browser does not ask, and is part of what is measured); the questions of retail are the browser's alone. An empty list is a log that was read and holds no such question."""
+    if run.trap_log is not None:
+        return lab.trap_gateway_queries(records_of_the_client(run.trap_log, lab.PROXY_CLIENT))
+    if "trap" in run.unread or "dns" in run.unread:
+        return None
+    gateway = services.GATEWAY_HOST.lower()
+    return [r for r in records_of_the_client(run.dns_log, client) if str(r.get("name") or "").strip().rstrip(".").lower() == gateway]
+
+
+def questions_reading(questions: Sequence[Dict[str, Any]]) -> str:
+    """How many questions of each type: ``A:1,AAAA:1`` (the types in alphabetical order), or ``unmeasured`` for none."""
+    counts: Dict[str, int] = {}
+    for r in questions:
+        kind = str(r.get("type") or "?")
+        counts[kind] = counts.get(kind, 0) + 1
+    return ",".join("%s:%d" % (kind, counts[kind]) for kind in sorted(counts)) if counts else UNMEASURED
+
+
+def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], retail_questions: Optional[Sequence[Dict[str, Any]]], suffix: str = "") -> Tuple[List[Difference], List[str], Dict[str, str], Dict[str, str]]:
+    """``(the differences, what is wrong with the reference, the readings of ours, the readings of retail)`` of the questions of each browser for the name of the gateway (``gateway_questions`` of each leg: ``None`` is a log that could not be read) in the column ``name.questions``
+    (``questions_reading``). Retail through the same double is the meter, as for ``check_name_address``:
+
+    * the same questions of the same types in both legs: nothing;
+    * different ones: a difference of the product, ``name.questions ours=<reading> retail=<reading>``;
+    * no question of ours (a log that was not read, or one that holds none for the name: a browser given the name asks it): not measured, ``unmeasured``, red; no question of retail: a problem of the reference, the cell measures nothing of the questions."""
+    column = NAME_QUESTIONS_COLUMN + suffix
+    mine, theirs = list(ours_questions or ()), list(retail_questions or ())
+    ours_readings, retail_readings = {column: questions_reading(mine)}, {column: questions_reading(theirs)}
+    differences: List[Difference] = []
+    problems: List[str] = []
+    if not theirs:
+        problems.append("the retail run has no question for the name %s in the log of the resolver of its machine (%s is %s): the cell measures nothing of the questions of the name" % (services.GATEWAY_HOST, column, UNMEASURED))
+    if not mine:
+        differences.append(_unmeasured(column, "a question of ours for the name %s in the log of the resolver of its machine" % services.GATEWAY_HOST))
+    if mine and theirs and ours_readings[column] != retail_readings[column]:
+        differences.append(Difference(column, "%s ours=%s retail=%s" % (column, ours_readings[column], retail_readings[column])))
+    return differences, problems, ours_readings, retail_readings
+
+
+def record_name_questions(result: "CellResult", ours_runs: Sequence["RunData"], retail_runs: Sequence["RunData"], client: str, suffix: str = "") -> None:
+    """``check_name_questions`` for the runs of each leg (one run, or the two retail runs of a cell whose second context is on another road: each launches its own browser, and ours asks for both roads in the one), its differences, problems and readings put in ``result``. A run whose log
+    could not be read makes its whole leg unread."""
+    legs = [[gateway_questions(run, client) for run in runs] for runs in (ours_runs, retail_runs)]
+    ours_questions, retail_questions = [None if any(part is None for part in leg) else [r for part in leg for r in part or ()] for leg in legs]
+    found, broken, shown_ours, shown_retail = check_name_questions(ours_questions, retail_questions, suffix)
+    result.differences += found
+    result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
+    result.readings_ours.update(shown_ours)
+    result.readings_retail.update(shown_retail)
+
+
 CONNECT_FORM_COLUMN = "connect.form"
 NAME_FORM, ADDRESS_FORM, NO_CONNECT = "name", "address", "none"
 
@@ -2933,7 +2994,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     result.readings_ours = dict(mine)
     result.readings_retail = {**{k: v for k, v in udp_ref.items() if slot_of(k.split("/")[-1]) == UDP}, **{k: v for k, v in family_ref.items() if slot_of(k.split("/")[-1]) in (FAMILY, RESOLVER)}}
     for side, shown in (("ours", result.readings_ours), ("retail", result.readings_retail)):      # the time of the page, shown with the readings (``check_connect_start`` judged it)
-        shown.update({column: value for column, value in outcome[side].items() if column.startswith((CONNECT_START_COLUMN, NAME_ADDRESS_COLUMN))})
+        shown.update({column: value for column, value in outcome[side].items() if column.startswith((CONNECT_START_COLUMN, NAME_ADDRESS_COLUMN, NAME_QUESTIONS_COLUMN))})
     problems, he_ours, he_retail = he_control(cell, ours, family_run)      # the network each browser was given (the control of ``tcp.<dest>``), shown and never compared
     result.reference_problems += problems
     result.readings_ours.update(he_ours)
@@ -3034,6 +3095,8 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
     if context_run is not None and other_road_context(cell) is not None:
         verify_context_road(cell, ours, context_run, ports, result)
         verify_context_rule_fired(cell, ours, context_run, ports, result)
+        if NAME_ADDRESS_CHECK in cell.checks:      # the browser of ours asks for the name of the launch and the name of the context in one log; retail asked each in its own run, so the two runs are summed
+            record_name_questions(result, [ours], [outcome_run, context_run], machine_client(cell, "windows"))
     return result
 
 
@@ -3179,6 +3242,8 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
             result.differences += check_absolute_form(ours, outcome_run, ports)
         elif check == NAME_ADDRESS_CHECK:
             record_name_address(result, ours.proxy_log, outcome_run.proxy_log, cell.road.name)
+            if other_road_context(cell) is None:      # a cell with a second context on another road reads the questions of the name in ``judge_outcome``: ours asks for both roads in one browser, retail in two
+                record_name_questions(result, [ours], [outcome_run], machine_client(cell, "windows"))
         elif check == CONNECT_FORM_CHECK:
             check_connect_form(cell, ours, outcome_run, ports, result)
         elif check == CONNECT_START_CHECK:

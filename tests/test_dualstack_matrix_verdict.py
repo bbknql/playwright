@@ -4376,6 +4376,12 @@ def proxy_row(road: m.Road, target: str, port: int, outcome: str = "ok", dialled
     return {"proxy": road.name, "type": road.kind, "command": "CONNECT", "target_kind": "name", "target": target, "port": port, "outcome": outcome, "dialled": lab.GATEWAY_ADDRESSES[dialled]}
 
 
+def gateway_asked(cell: m.Cell, rec: Dict[str, Any], times: int = 1, types: Sequence[str] = ("A", "AAAA")) -> List[Dict[str, Any]]:
+    """The questions of a browser given its proxy by name: the destinations of its record (``lab_rows``) and, ``times`` times for each of ``types``, the name of the gateway, from the client of the machine of the cell on Windows (the lab's DNS has no trap there)."""
+    client = m.machine_client(cell, "windows")
+    return lab_rows(rec) + [{"name": services.GATEWAY_HOST, "type": kind, "client": client} for _ in range(times) for kind in types]
+
+
 def context_ours(cell: m.Cell, second: Optional[Dict[str, Any]] = None, launch_rows: Optional[List[Dict[str, Any]]] = None, context_rows: Optional[List[Dict[str, Any]]] = None) -> m.RunData:
     """Ours in the cell of the proxy given by name: the page loaded in the default context through the proxy of the launch and in the second context through the proxy of the context, each proxy asked its exit (a CONNECT to port 443) and
     served the CONNECT to the name of the page, unless the test gives the rows."""
@@ -4383,18 +4389,21 @@ def context_ours(cell: m.Cell, second: Optional[Dict[str, Any]] = None, launch_r
     visits = [visit("dual", 4, "h2"), second or visit("dual", 4, "h2", context=m.SECOND_CONTEXT)]
     rows = [proxy_row(launch, "echo.test", services.HTTPS_PORT), proxy_row(launch, PAGE_NAME, SITE_PORT)] if launch_rows is None else launch_rows
     rows += [proxy_row(context, "echo.test", services.HTTPS_PORT), proxy_row(context, PAGE_NAME, SITE_PORT)] if context_rows is None else context_rows
-    return run(record(visits), proxy_log=rows, echo_log=[{"service": "echo", "family": 4}])
+    rec = record(visits)
+    return run(rec, proxy_log=rows, echo_log=[{"service": "echo", "family": 4}], dns_log=gateway_asked(cell, rec, times=2))      # one browser asks the name for the road of the launch and for the road of the context
 
 
 def through_the_launch(cell: m.Cell) -> m.RunData:
     """Retail through the road of the cell: the page loaded, and the double of that road served its CONNECT."""
-    return run(record([visit("dual", 4, "h2")]), proxy_log=[proxy_row(cell.road, PAGE_NAME, SITE_PORT)])
+    rec = record([visit("dual", 4, "h2")])
+    return run(rec, proxy_log=[proxy_row(cell.road, PAGE_NAME, SITE_PORT)], dns_log=gateway_asked(cell, rec))
 
 
 def through_the_context(cell: m.Cell, outcome: str = "ok", rows: Optional[List[Dict[str, Any]]] = None) -> m.RunData:
     """Retail through the road of the second context (``Cell.ref_context_outcome``): its page loaded (or ended as ``outcome``), and the double of that road served its CONNECT unless the test gives the rows."""
     context = cell.contexts[0].road
-    return run(record([visit("dual", 4, "h2", outcome=outcome)]), proxy_log=[proxy_row(context, PAGE_NAME, SITE_PORT)] if rows is None else rows)
+    rec = record([visit("dual", 4, "h2", outcome=outcome)])
+    return run(rec, proxy_log=[proxy_row(context, PAGE_NAME, SITE_PORT)] if rows is None else rows, dns_log=gateway_asked(cell, rec))
 
 
 def judged_context(cell: m.Cell, ours: m.RunData, context_run: Optional[m.RunData]) -> m.CellResult:
@@ -4514,13 +4523,48 @@ def test_judge_cell_shows_the_addresses_of_the_name_of_both_legs_when_the_outcom
     assert green.readings_ours["name.address"] == green.readings_retail["name.address"] == "0"
 
 
+def test_the_questions_for_the_name_in_the_cell_of_the_second_context_are_read_for_the_whole_run_of_ours_against_the_two_retail_runs_summed():
+    cell = by_name_context_cell()
+    green = judged_context(cell, context_ours(cell), through_the_context(cell))
+    assert green.differences == [] and green.reference_problems == []
+    assert green.readings_ours["name.questions"] == green.readings_retail["name.questions"] == "A:2,AAAA:2", "one question of each type for the road of the launch and one for the road of the context, in retail's two runs and in ours' one"
+    more = context_ours(cell)
+    more.dns_log = gateway_asked(cell, more.record, times=3)
+    result = judged_context(cell, more, through_the_context(cell))
+    assert [d.signature for d in result.differences] == ["name.questions ours=A:3,AAAA:3 retail=A:2,AAAA:2"] and result.reference_problems == []
+    other_type = context_ours(cell)
+    other_type.dns_log = gateway_asked(cell, other_type.record, times=2, types=("A", "HTTPS"))
+    assert [d.signature for d in judged_context(cell, other_type, through_the_context(cell)).differences] == ["name.questions ours=A:2,HTTPS:2 retail=A:2,AAAA:2"]
+    blind = context_ours(cell)
+    blind.dns_log = lab_rows(blind.record)
+    result = judged_context(cell, blind, through_the_context(cell))
+    assert [(d.column, d.unmeasured) for d in result.differences] == [("name.questions", True)] and result.readings_ours["name.questions"] == m.UNMEASURED and result.reference_problems == []
+    silent = through_the_context(cell)
+    silent.dns_log = lab_rows(silent.record)
+    result = judged_context(cell, context_ours(cell), silent)
+    assert [d.signature for d in result.differences] == ["name.questions ours=A:2,AAAA:2 retail=A:1,AAAA:1"] and result.reference_problems == [], "the questions of the context run are summed with the launch run's: one that asked nothing is part of what ours is compared with"
+    unread = through_the_launch(cell)
+    unread.unread = ("dns",)
+    result = m.judge_outcome(cell, context_ours(cell), unread, fake_ports(), m.CellResult(cell.id, []), through_the_context(cell))
+    assert result.differences == [] and any("no question for the name" in p for p in result.reference_problems)
+
+
+def test_the_cell_of_the_second_context_does_not_read_the_questions_of_the_name_where_it_has_only_one_run_of_retail():
+    cell = by_name_context_cell()
+    result = m.CellResult(cell.id, [])
+    m.verify_outcome_checks(cell, context_ours(cell), through_the_launch(cell), fake_ports(), result)
+    assert "name.questions" not in result.readings_ours and not [d for d in result.differences if d.column == "name.questions"]
+
+
 def dead_first_ours(cell: m.Cell, dialled: Sequence[int]) -> m.RunData:
     rows = [proxy_row(cell.road, "echo.test", services.HTTPS_PORT, dialled=dialled[0])] + [proxy_row(cell.road, PAGE_NAME, SITE_PORT, dialled=index) for index in dialled]
-    return run(record([visit("dual", 4, "h2")]), proxy_log=rows, echo_log=[{"service": "echo", "family": 4}])
+    rec = record([visit("dual", 4, "h2")])
+    return run(rec, proxy_log=rows, echo_log=[{"service": "echo", "family": 4}], dns_log=gateway_asked(cell, rec))
 
 
 def dead_first_retail(cell: m.Cell, dialled: Sequence[int]) -> m.RunData:
-    return run(record([visit("dual", 4, "h2")]), proxy_log=[proxy_row(cell.road, PAGE_NAME, SITE_PORT, dialled=index) for index in dialled])
+    rec = record([visit("dual", 4, "h2")])
+    return run(rec, proxy_log=[proxy_row(cell.road, PAGE_NAME, SITE_PORT, dialled=index) for index in dialled], dns_log=gateway_asked(cell, rec))
 
 
 def test_the_cell_with_a_dead_first_address_is_green_when_both_browsers_went_on_to_the_same_address_and_red_when_ours_went_to_another_or_to_more():
