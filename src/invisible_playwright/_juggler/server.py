@@ -49,6 +49,7 @@ from invisible_core.juggler.actions import Actions
 from invisible_core.juggler.deadline import Deadline
 from . import _bindings, dialogs, perimeter
 from ._reaped import SessionRemoval
+from .exit_follow import ExitFollow
 from ._threads import ThreadStarterLease
 from .pointer import Pointer
 from .dispatcher import (Dispatcher, ExpectNotMet, ProtocolException,
@@ -5421,6 +5422,7 @@ class BrowserContextDispatcher(Dispatcher):
         "clearPermissions": "op_clear_permissions",
         "setGeolocation": "op_set_geolocation",
         "setSessionGeo": "op_set_session_geo",
+        "setSessionRoad": "op_set_session_road",
         "setOffline": "op_set_offline",
         "setExtraHTTPHeaders": "op_set_extra_headers",
         "storageState": "op_storage_state",
@@ -5538,6 +5540,9 @@ class BrowserContextDispatcher(Dispatcher):
             self.browser.contexts.remove(self)
         except ValueError:
             pass
+        follow = getattr(self.browser, "exit_follow", None)
+        if follow is not None:
+            follow.forget(self.context_id)
         forget = getattr(self.browser, "_forget_downloads_of", None)
         if forget is not None:
             forget(self.context_id)
@@ -5686,6 +5691,12 @@ class BrowserContextDispatcher(Dispatcher):
     def op_noop(self, params: Dict) -> Any:
         return None
 
+    def answers_later(self, method: str, params: Dict) -> bool:
+        """A page of a context behind a proxy of its own whose exit is due to be measured again (`exit_follow.py`) waits for that measurement, up to
+        20 s every 120 s per endpoint, so it is answered from a thread of its own (`Deferred`), never by the transport worker that took it."""
+        follow = getattr(self.browser, "exit_follow", None)
+        return method == "newPage" and follow is not None and follow.is_due(self.context_id)
+
     def op_new_page(self, params: Dict) -> Any:
         """Ask the engine for a page, then wait for its adoption.
 
@@ -5709,6 +5720,9 @@ class BrowserContextDispatcher(Dispatcher):
                 "(pageNumber), reserved by the client at the call; got %r"
                 % (number,))
         browser = self.browser
+        follow = getattr(browser, "exit_follow", None)
+        if follow is not None:
+            follow.check_context(self.context_id)       # the exit of this context's proxy, measured again when due, BEFORE the page is asked for
         # ⛔ NO BOUND OF ITS OWN on the engine's reply (issue #321). Playwright's
         # newPage carries no timeout, so the only bound that means anything is
         # the caller's: a navigation that opens the page, an MCP tool call. A
@@ -5798,6 +5812,12 @@ class BrowserContextDispatcher(Dispatcher):
             self._browser_send("Browser.setGeolocationOverride", {"geolocation": params["geolocation"]})
         return None
 
+    def op_set_session_road(self, params: Dict) -> Any:
+        """The road of the SESSION moved (its exit changed with the same families, `_session.road_to_follow`): the browser's own command, reached through this
+        context. A launch with a profile of its own (`launch_persistent_context`) has no browser object on the client, only this context, and its channel is
+        the one that reaches the server; there is one browser behind it, so the command is the browser's (`BrowserDispatcher.op_set_session_road`)."""
+        return self.browser.op_set_session_road(params)
+
     def op_set_offline(self, params: Dict) -> Any:
         """Juggler's `Browser.setOnlineOverride`, the command
         `new_context(offline=True)` already sends; None clears it.
@@ -5874,7 +5894,25 @@ NO_OVERRIDE_OPTIONS = ("colorScheme", "reducedMotion", "forcedColors")
 class BrowserDispatcher(Dispatcher):
     TYPE = "Browser"
     METHODS = {"newContext": "op_new_context", "close": "op_close",
-               "newPage": "op_new_page"}
+               "newPage": "op_new_page", "setSessionRoad": "op_set_session_road"}
+
+    #: The proxy the session was LAUNCHED with, as the launch was given it (`BrowserTypeDispatcher.op_launch` sets it): the road of the session follows its exit
+    #: with this proxy (`op_set_session_road`), and the client never sends a proxy, credentials included, for it. None for a launch with no proxy.
+    launch_proxy: Optional[Dict] = None
+
+    def op_set_session_road(self, params: Dict) -> Any:
+        """The road of the SESSION moved (its exit changed with the same families, `_session.road_to_follow`): `{"exit": <the wire form of an Exit>}`. A name of this
+        package alone (no Playwright client has it), sent by the client the way it sends `setSessionGeo`. It is the very first command of the session
+        (`launch_proxy_command` of the core: `Browser.setBrowserProxy` with the proxy of the launch and the road of the exit) sent again with the new exit, which is
+        what `Browser.setBrowserProxy` repeated means to the engine. The road of a context given a proxy of its own is another command (`Browser.setContextProxy`, `exit_follow.py`).
+
+        The exit is the client's measurement, whole, and nothing is measured here. A command the engine refuses raises to the client, which keeps the road it had."""
+        try:
+            command, body = launch_proxy_command(self.launch_proxy, exit=Exit.from_wire(params["exit"]))
+        except (KeyError, ValueError) as exc:
+            raise ProtocolException("setSessionRoad cannot be applied: %s" % exc)
+        self.conn.send(command, body)
+        return None
 
     def answers_later(self, method: str, params: Dict) -> bool:
         """A context given a proxy of its own waits for the exit of that endpoint, whatever the kind of the proxy (the core measures the
@@ -5888,6 +5926,9 @@ class BrowserDispatcher(Dispatcher):
             return ExitCache.key(params.get("proxy")) is not None
         except ValueError:
             return False              # a proxy that cannot be read is refused at once, by the command itself
+
+    #: The clock of the exit check (`exit_follow.py`): seconds, monotonic. A name of the browser so that a test moves it.
+    exit_clock = staticmethod(time.monotonic)
 
     #: How long the engine's reader waits for the gate of the events before it delivers the event anyway (see `events_gate`).
     GATE_WAIT_S = 5.0
@@ -5967,6 +6008,8 @@ class BrowserDispatcher(Dispatcher):
         #: it, and every fact the context shows a page (IPv6, zone, language, position, UDP road) comes from that one exit.
         #: ONE per browser, never shared with another one, and it dies with it.
         self.exit_cache = ExitCache()
+        #: The exits the contexts given a proxy of their own are behind, followed while the session is open (`exit_follow.py`); dies with the browser.
+        self.exit_follow = ExitFollow(self)
         #: Chosen for this browser: the prefix of the native names of its exposed functions (see `_bindings`), and the
         #: directory of its engine (set by `launch`), which says whether the engine has what they need.
         self.binding_token = secrets.token_hex(6)
@@ -6742,6 +6785,9 @@ class BrowserDispatcher(Dispatcher):
             except (ValueError, GeoTimezoneError) as exc:
                 raise ProtocolException(
                     "new_context(proxy=...) cannot be applied: %s" % exc)
+            # the exit of that proxy is followed from now on (exit_follow.py): its zone, language and position, and its ROAD, which for a context born after the exit
+            # changed is the road of the exit the endpoint is at now, not the one the cache kept; the command stays the last about the context.
+            options, own_proxy = self.exit_follow.born(context_id, params, options, own_proxy)
         # `service_workers="block"` is the ENGINE's switch for this context
         # (`Browser.setServiceWorkersBlocked`, firefox-37). Playwright's own
         # server honours it with an init script that replaces
@@ -6801,17 +6847,6 @@ class BrowserDispatcher(Dispatcher):
         # ONCE, as context options, and never again - so a place that forgets
         # one is a feature that silently does not exist rather than one that
         # fails.
-        # A context may carry its OWN proxy, and Playwright documents it as
-        # overriding the browser-level one. Same refusal as the launch path:
-        # a context whose proxy cannot be expressed must not come back usable.
-        if own_proxy is not None:
-            # ⛔ MEASURED BEFORE IT IS SENT (above, by the core). The exit of the proxy travels in this very command, as its `road`
-            # (`Exit.to_road`: the forms the proxy accepts, the families of the exit and where the UDP goes, `whole` or `none`), without
-            # which the engine refuses the command. The STUN servers are the SESSION's, the launch's own list. This is the ONE place a
-            # context's proxy is applied, for the sync and async clients and for a remote one alike. A `udp`, `v6`, `v4` or `road` key in
-            # what the caller wrote is not read.
-            self._context_send("Browser.setContextProxy",
-                           dict(own_proxy, browserContextId=context_id))
         headers = params.get("extraHTTPHeaders")
         if headers:
             self._context_send("Browser.setExtraHTTPHeaders",
@@ -6897,6 +6932,22 @@ class BrowserDispatcher(Dispatcher):
                 "behavior": ("cancel" if params.get("acceptDownloads") == "deny"
                              else "saveToDisk"),
                 "downloadsDir": self._downloads_dir(context_id)}})
+        # A context may carry its OWN proxy, and Playwright documents it as
+        # overriding the browser-level one. Same refusal as the launch path:
+        # a context whose proxy cannot be expressed must not come back usable.
+        #
+        # ⛔ LAST, AFTER EVERY OTHER COMMAND ABOUT THE CONTEXT, as Playwright's own FFBrowserContext.initialize sends it. The engine opens
+        # the context's DoH connection (the warm one) when it receives `Browser.setContextProxy`, so the context must already be complete
+        # by then: the certificate errors, offline, the credentials, the zone and the rest are in place before it opens, and not after.
+        # Only the MEASUREMENT of the exit stays first (above): it decides the zone, the language and the position that are sent before.
+        if own_proxy is not None:
+            # ⛔ MEASURED BEFORE IT IS SENT (above, by the core). The exit of the proxy travels in this very command, as its `road`
+            # (`Exit.to_road`: the forms the proxy accepts, the families of the exit and where the UDP goes, `whole` or `none`), without
+            # which the engine refuses the command. The STUN servers are the SESSION's, the launch's own list. This is the ONE place a
+            # context's proxy is applied, for the sync and async clients and for a remote one alike. A `udp`, `v6`, `v4` or `road` key in
+            # what the caller wrote is not read.
+            self._context_send("Browser.setContextProxy",
+                           dict(own_proxy, browserContextId=context_id))
 
     def _downloads_dir(self, context_id: Optional[str]) -> str:
         """The directory this context's downloads land in, under one root that
@@ -7252,6 +7303,8 @@ class BrowserTypeDispatcher(Dispatcher):
         except BaseException:
             conn.close()
             raise
+        # The proxy of the launch stays with the browser: the road of the session follows its exit with it (`BrowserDispatcher.op_set_session_road`).
+        browser.launch_proxy = params.get("proxy")
         # The exit the launch's geo step measured for the session's proxy is the browser's first one, as the core's `launch` keeps it
         # (`launch(exit=)`): a context given the same endpoint does not measure it again and shows the same exit.
         if params.get("proxy") and launch_exit is not None:

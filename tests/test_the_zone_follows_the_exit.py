@@ -105,6 +105,9 @@ class _Harness:
         self.answer = (REGGE, None)
         self.decided_for = []
         monkeypatch.setattr(_session, "egress_ancora_valido", lambda proxy, atteso, **kw: self.answer)
+        # The road follows the exit too (tests/test_the_road_follows_the_exit.py): a changed exit measures the UDP of the new exit through the proxy, on the network. This file is
+        # about the zone and the position, and nothing here has a relay: the exchange is the one of a proxy with none (the core answers None), as a hermetic test has it.
+        monkeypatch.setattr("invisible_core._udp_exit.start_measurement", lambda proxy, udp_stun_servers=None: None)
         monkeypatch.setattr("invisible_core._geo.session_geo_of", self._session_geo_of, raising=False)
         self.browser = _AsyncBrowser(_AsyncContext) if cls is AsyncInvisiblePlaywright else _Browser(_Context)
         self.session._patch_new_context_defaults(self.browser)

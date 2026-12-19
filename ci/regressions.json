@@ -1876,5 +1876,38 @@
   "fix": "oss-invisible/playwright@58ec976fe0099e01d3985da5d0e43ffdbe1b7a88",
   "pr": "oss-invisible/playwright#708",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_context_with_a_proxy_of_its_own_follows_the_exit_of_that_proxy.py::test_the_proxy_of_a_context_is_the_last_command_about_it_before_its_first_page",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a new context's own proxy (Browser.setContextProxy) was sent FIRST, before every other option of the context (setIgnoreHTTPSErrors, setOnlineOverride, the credentials, the headers and the rest), while Playwright's FFBrowserContext.initialize sends it last; the engine opens the context's DoH connection (the warm one) when it receives Browser.setContextProxy, so that connection was opened by a context whose options were not in place yet: in the lab the warm reached the DoH server before the context's certificate exception and the server saw the handshake refused with bad_certificate (final 1, run 50524884022, job 155917421919: one refused handshake on each gateway of its own, gw-1/2/4/6)",
+  "fix": "oss-invisible/playwright@af58a3a650b88eebe5eeca0cb4b41121447e3546",
+  "pr": "oss-invisible/playwright#709",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_consecutive_port_tests_run_serially.py::test_the_free_port_is_found_when_the_systems_ephemeral_allocator_stands_above_65000",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the free UDP port of the probe tests was taken from the system's ephemeral allocator (a bind on port 0) and refused above 65000; the allocator of Windows is sequential, so in a long job its counter stood above 65000, every one of the 50 attempts was refused and the tests failed; the candidates are now random ports in 49152..(64999 - room_after) checked with _bindable, and the test emulates the sequential allocator starting at 65000 (red on the old code: gate-only 50531001205 of the series, wrapper.unit.all.windows, six tests of this file \"no free port ... in 50 attempts\")",
+  "fix": "oss-invisible/playwright@19061fc273c3d6251d79363d96facf042b9e629a",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_zone_follows_the_exit.py::test_an_exit_that_changed_moves_the_zone_and_the_position_of_the_session_and_of_the_contexts_that_took_them",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "when the exit of a session behind a proxy changed while the session was open (a sticky session that expires), the call that opened a context or a page raised ProxyEgressDrifted and the session ended, where a stock browser behind the same proxy keeps loading; the exit check now makes the session declare the zone and the position the core decides for the new exit (session_geo_of, the function that decided the launch's), every live context that took them from the session is told by setSessionGeo, and the language stays the launch's (red on the parent of 2e756afc: opening a context after the exit changed raised ProxyEgressDrifted)",
+  "fix": "oss-invisible/playwright@2e756afcb65f14b1d53f03beee50d328e4395d31",
+  "pr": "oss-invisible/playwright#711",
+  "added": "2026-12-19"
  }
 ]

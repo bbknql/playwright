@@ -1016,13 +1016,90 @@ def test_the_h3_of_the_udp_reference_is_n_a_only_where_the_families_reference_di
     assert udp["h3.lit4"] == "no-h3", "the readings of the run are not changed"
 
 
+def context_webrtc_of(family: str) -> Dict[str, Any]:
+    """The candidates a page reads in a context whose exit has ``family`` (``v4``: the host of the home and the server-reflexive of its exit; ``dual``: both families), as the plan names them."""
+    home, router = ("cli4", "rt4") if family == "v4" else ("cli46", "rt46")
+    found = [candidate("host", 4, home + ".lan4"), candidate("srflx", 4, router + ".wan4")]
+    matches = [{"family": 4, "protocol": "udp", "matches_host": False}]
+    if family == "dual":
+        found += [candidate("host", 6, home + ".lan6"), candidate("srflx", 6, router + ".wan6")]
+        matches.append({"family": 6, "protocol": "udp", "matches_host": True})
+    return webrtc(found, matches, consecutive=True)
+
+
+def retail_webrtc_references() -> Dict[str, m.RunData]:
+    """The retail runs a context that gathers is read against (``road_references`` of the road of the context, ``standard``): the home with both families and the home with IPv4 only."""
+    return {"cli46/standard": run(record([visit("dual", 6)], context_webrtc_of("dual"))), "cli4/standard": run(record([visit("dual", 4)], context_webrtc_of("v4"))),
+            "cli46/dual-only": run(record([visit("dual", 6)]))}
+
+
 def test_the_context_b_stays_on_ipv4_while_retail_reads_ipv6():
-    cell = m.cell_by_id("context-b")
-    ours = record([visit("dual", 4, context="dual")])
-    result = m.judge_cell(cell, run(ours, declared(0)), {"cli46/dual-only": run(record([visit("dual", 6)]))}, fake_ports(), lambda a: None)
-    assert [d.signature for d in result.differences] == ["ctx:dual/tcp.dual ours=ok/4/h2 retail=ok/6/h2"]
-    fixed = m.judge_cell(cell, run(record([visit("dual", 6, context="dual")]), declared(0)), {"cli46/dual-only": run(record([visit("dual", 6)]))}, fake_ports(), lambda a: None)
-    assert fixed.differences == []
+    cell = m.cell_by_id("context-e")
+    refs = retail_webrtc_references()
+    ours = record([visit("dual", 4, context="dual"), visit("dual", 4, context="v4")])
+    ours["context_webrtc"] = {"dual": context_webrtc_of("v4"), "v4": context_webrtc_of("v4")}
+    result = m.judge_cell(cell, run(ours, declared(0)), refs, fake_ports(), lambda a: None)
+    assert [d.column for d in result.differences] == ["ctx:dual/tcp.dual", "ctx:dual/webrtc.host", "ctx:dual/webrtc.reflexive", "ctx:dual/webrtc.relation.host", "ctx:dual/webrtc.relation.srflx"], result.differences
+    assert result.differences[0].signature == "ctx:dual/tcp.dual ours=ok/4/h2 retail=ok/6/h2" and "host/udp/6/public" in result.differences[1].signature
+    fixed = record([visit("dual", 6, context="dual"), visit("dual", 4, context="v4")])
+    fixed["context_webrtc"] = {"dual": context_webrtc_of("dual"), "v4": context_webrtc_of("v4")}
+    assert m.judge_cell(cell, run(fixed, declared(0)), refs, fake_ports(), lambda a: None).differences == []
+    only_dual = m.cell_by_id("context-b")
+    assert [c.name for c in only_dual.contexts] == ["dual"] and m.perimeter(only_dual, "windows").runs and m.perimeter(only_dual, "windows") == m.Perimeter()
+    one = record([visit("dual", 4, context="dual")])
+    one["context_webrtc"] = {"dual": context_webrtc_of("v4")}
+    columns = [d.column for d in m.judge_cell(only_dual, run(one, declared(0)), refs, fake_ports(), lambda a: None).differences]
+    assert columns == ["ctx:dual/tcp.dual", "ctx:dual/webrtc.host", "ctx:dual/webrtc.reflexive", "ctx:dual/webrtc.relation.host", "ctx:dual/webrtc.relation.srflx"], columns
+    green = record([visit("dual", 6, context="dual")])
+    green["context_webrtc"] = {"dual": context_webrtc_of("dual")}
+    assert m.judge_cell(only_dual, run(green, declared(0)), refs, fake_ports(), lambda a: None).differences == []
+    # an engine whose context has the connection on its own road (IPv6) and gathers over IPv4 only: the differences are the WebRTC columns of the context, never its ``tcp.dual``
+    no_v6_gathering = ["ctx:dual/webrtc.host", "ctx:dual/webrtc.reflexive", "ctx:dual/webrtc.relation.host", "ctx:dual/webrtc.relation.srflx"]
+    only_v4 = record([visit("dual", 6, context="dual")])
+    only_v4["context_webrtc"] = {"dual": context_webrtc_of("v4")}
+    assert [d.column for d in m.judge_cell(only_dual, run(only_v4, declared(0)), refs, fake_ports(), lambda a: None).differences] == no_v6_gathering
+    both = record([visit("dual", 6, context="dual"), visit("dual", 4, context="v4")])
+    both["context_webrtc"] = {"dual": context_webrtc_of("v4"), "v4": context_webrtc_of("v4")}
+    assert [d.column for d in m.judge_cell(cell, run(both, declared(0)), refs, fake_ports(), lambda a: None).differences] == no_v6_gathering
+
+
+def test_the_context_d_reads_the_two_contexts_of_a_launch_with_both_families_against_their_own_road():
+    cell = m.cell_by_id("context-d")
+    assert cell.road == m.CONTEXT_ROAD_DUAL and cell.expect_v6 is True and [(c.name, c.road, c.webrtc, c.tcp_of_its_road) for c in cell.contexts] == [("v4", m.CONTEXT_ROAD_V4, True, True), ("dual", m.CONTEXT_ROAD_DUAL, True, False)]
+    refs = retail_webrtc_references()
+    ours = record([visit("dual", 4, context="v4"), visit("dual", 6, context="dual")])
+    ours["context_webrtc"] = {"v4": context_webrtc_of("v4"), "dual": context_webrtc_of("dual")}
+    assert m.judge_cell(cell, run(ours, declared(1)), refs, fake_ports(), lambda a: None).differences == []
+    on_ipv4 = record([visit("dual", 4, context="v4"), visit("dual", 6, context="dual")])
+    on_ipv4["context_webrtc"] = ours["context_webrtc"]
+    assert m.judge_cell(cell, run(on_ipv4, declared(1)), refs, fake_ports(), lambda a: None).differences == [], "a v4 context that connects over IPv4: its connection is read against retail at the home with IPv4 only"
+    on_ipv6 = record([visit("dual", 6, context="v4"), visit("dual", 6, context="dual")])
+    on_ipv6["context_webrtc"] = ours["context_webrtc"]
+    found = m.judge_cell(cell, run(on_ipv6, declared(1)), refs, fake_ports(), lambda a: None).differences
+    assert [d.signature for d in found] == ["ctx:v4/tcp.dual ours=ok/6/h2 retail=ok/4/h2"], found
+    ours["context_webrtc"]["v4"] = context_webrtc_of("dual")      # a v4 context that shows the IPv6 host of the launch: the exit of its road has none
+    columns = [d.column for d in m.judge_cell(cell, run(ours, declared(1)), refs, fake_ports(), lambda a: None).differences]
+    assert columns and all(c.startswith("ctx:v4/webrtc.") for c in columns), columns
+
+
+def test_a_context_that_gathers_and_has_no_webrtc_in_the_record_is_unmeasured_never_equal_to_retail():
+    cell = m.cell_by_id("context-e")
+    ours = record([visit("dual", 6, context="dual"), visit("dual", 4, context="v4")])
+    found = m.judge_cell(cell, run(ours, declared(0)), retail_webrtc_references(), fake_ports(), lambda a: None).differences
+    assert {d.column for d in found if d.unmeasured} == {"ctx:%s/webrtc.%s" % (c, w) for c in ("dual", "v4") for w in ("host", "reflexive", "relation.host", "relation.srflx")}
+
+
+def test_the_references_of_a_context_that_gathers_are_the_home_line_of_its_road_and_windows_cannot_make_the_one_of_ipv4_only():
+    for cell_id in ("context-e", "context-d"):
+        cell = m.cell_by_id(cell_id)
+        assert set(cell.context_references) == {m.Reference("cli46", "standard"), m.Reference("cli4", "standard")} and set(cell.context_references) <= set(cell.references)
+        assert m.perimeter(cell, "linux") == m.Perimeter()
+        windows = m.perimeter(cell, "windows")
+        assert not windows.runs and tuple(k for k, _w, _c in windows.why_os) == ("home with NAT44",)
+    case = m.build_case(m.cell_by_id("context-e"), fake_ports(), "ca.pem", "geoip.mmdb", platform="linux")
+    standard = m.WORKLOADS["standard"]["webrtc"]
+    assert [(c["name"], c.get("webrtc")) for c in case["contexts"]] == [(n, {"permission": False, "stun": standard["stun"], "stun_port": STUN_PORT}) for n in ("dual", "v4")]
+    assert [c["name"] for c in cells.parse_case(case, "ours")["contexts"]] == ["dual", "v4"]
 
 
 def test_the_context_a_loads_the_site_over_ipv4_with_the_order_of_the_families_of_a_direct_ipv4_user_and_no_leak():
@@ -1419,8 +1496,8 @@ def test_a_declared_difference_that_is_no_longer_seen_is_red():
 
 @pytest.mark.parametrize("platform", ["linux", "windows"])
 @pytest.mark.parametrize("cell", m.cells_catalogue(), ids=IDS)
-def test_ours_gets_the_lab_stun_in_every_cell_on_linux_and_in_the_e1_cells_on_windows_over_ipv6_too_only_from_the_engine_that_takes_it(cell, platform):
-    e1 = cell.id in ("e1-permission", "e1e-permission-no-udp")
+def test_ours_gets_the_lab_stun_in_every_cell_on_linux_and_in_the_e1_and_context_webrtc_cells_on_windows_over_ipv6_too_only_from_the_engine_that_takes_it(cell, platform):
+    e1 = cell.id in ("e1-permission", "e1e-permission-no-udp", "context-b", "context-d", "context-e")
     assert cell.exit_stun is e1
     asked = platform == "linux" or e1
     wanted = ["%s:%d" % (cells.services.STUN4, STUN_PORT), "[%s]:%d" % (cells.services.STUN6, STUN_PORT)]

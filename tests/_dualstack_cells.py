@@ -20,10 +20,10 @@ THE CASE (a JSON object; ``parse_case`` is the one place that reads it and refus
 * ``udp_stun`` (ours only): the ``udp_stun_servers`` of the launch of ours, ``"ip:port"`` for IPv4 and ``"[ip]:port"`` for IPv6 (``exit_stun_servers``; the lab's STUN: in every cell of ours on Linux, in the e1 cells on Windows), where the core writes the STUN servers the engine observes the exit from; the retail browser is given nothing;
 * ``webrtc``: null or ``{"permission": bool, "stun": ["name", "lit4", "lit6"], "stun_port": N}``; ``session``: read the zone and the language; ``prefs``: prefs set in BOTH browsers (the retail's profile,
   the ``extra_prefs`` of ours) and recorded in the output; ``declaration``: a value of ``STEALTHFOX_WEBRTC_NETWORK`` for the launch of ours; ``contexts``: more contexts of ours, each with a road of
-  its own and its destinations; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process); ``first_startup`` (retail only, never with a ``profile_model``): the run is retail on a NEW profile started with the command-line flag ``-first-startup`` (see below).; ``model_reads``: the reads of what the rollouts of Nimbus change for a page, made once on the document of the first visit of the first destination (``measure_model``; the output has the key ``model`` only for a case that asked).
+  its own, its destinations and, when it asks one, a ``webrtc`` gathering on the page of its own road; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process); ``first_startup`` (retail only, never with a ``profile_model``): the run is retail on a NEW profile started with the command-line flag ``-first-startup`` (see below).; ``model_reads``: the reads of what the rollouts of Nimbus change for a page, made once on the document of the first visit of the first destination (``measure_model``; the output has the key ``model`` only for a case that asked).
 
 THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok`` and, when it failed, the class and message of the error: no visit is made), ``visits`` (context, destination,
-n, outcome ``ok`` | ``error:<code of the error page>`` | ``unmeasured``, family, protocol, next hop), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for). A candidate of
+n, outcome ``ok`` | ``error:<code of the error page>`` | ``unmeasured``, family, protocol, next hop), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for); ``context_webrtc`` (``{context name: the webrtc of that context}``) only when a context asked for a gathering (its ``webrtc``). A candidate of
 WebRTC is written as type, protocol, family, port, related port and the CLASS of its address: ``mdns`` (a ``.local`` name), ``<client>.lan4`` / ``<client>.lan6`` and ``<router>.wan4`` / ``<router>.wan6`` (the
 addresses of the plan of ``_dualstack_lab``), ``private`` (any other private address), ``other``. The address itself is never written, in the record or in an error (``redact``).
 
@@ -234,7 +234,7 @@ CA_BUNDLE_VARIABLE = "REQUESTS_CA_BUNDLE"
 
 CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model", "first_startup", "model_reads", "read_prefs")
 WEBRTC_KEYS = ("permission", "stun", "stun_port")
-CONTEXT_KEYS = ("name", "road", "destinations")
+CONTEXT_KEYS = ("name", "road", "destinations", "webrtc")
 ROAD_KEYS = ("kind", "host", "port", "user", "password")
 
 
@@ -304,6 +304,18 @@ def parse_destinations(where: str, raw: Any, allowed: Sequence[str] = DESTINATIO
     return list(raw)
 
 
+def parse_webrtc(where: str, raw: Any) -> Dict[str, Any]:
+    """The WebRTC measurement a case (or a context) asks: the kinds of STUN server to gather from, their port and whether the page has the permission of the media devices."""
+    wanted = _keys(where, raw, WEBRTC_KEYS)
+    stun = wanted.get("stun", [])
+    if not isinstance(stun, list) or any(kind not in STUN_KINDS for kind in stun) or len(set(stun)) != len(stun):
+        raise _refuse(where + ".stun", "is %r" % (stun,), "use each of %s at most once" % list(STUN_KINDS))
+    permission = wanted.get("permission", False)
+    if not isinstance(permission, bool):
+        raise _refuse(where + ".permission", "is %r" % (permission,), "write true or false")
+    return {"permission": permission, "stun": list(stun), "stun_port": _number(where + ".stun_port", wanted.get("stun_port")) if stun else None}
+
+
 def parse_contexts(raw: Any, side: str) -> List[Dict[str, Any]]:
     if not isinstance(raw, list):
         raise _refuse("contexts", "is not a list", "write a list of objects")
@@ -318,7 +330,15 @@ def parse_contexts(raw: Any, side: str) -> List[Dict[str, Any]]:
         if not isinstance(label, str) or not label or label in names:
             raise _refuse(where + ".name", "is %r (empty, or already used, or 'default')" % (label,), "give each context a name of its own")
         names.add(label)
-        out.append({"name": label, "road": parse_road(where + ".road", context.get("road")), "destinations": parse_destinations(where + ".destinations", context.get("destinations", []))})
+        destinations = parse_destinations(where + ".destinations", context.get("destinations", []))
+        wanted = None
+        if context.get("webrtc") is not None:
+            wanted = parse_webrtc(where + ".webrtc", context["webrtc"])
+            if wanted["permission"]:
+                raise _refuse(where + ".webrtc.permission", "is true (the media prefs are those of the whole browser, set by the case's own webrtc)", "ask the permission in the webrtc of the case, or leave it out")
+            if not destinations:
+                raise _refuse(where + ".webrtc", "asks a gathering and the context visits no destination (the page runs on the document of its first destination that loaded)", "name a destination of the context")
+        out.append({"name": label, "road": parse_road(where + ".road", context.get("road")), "destinations": destinations, **({"webrtc": wanted} if wanted is not None else {})})
     return out
 
 
@@ -350,14 +370,7 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
             raise _refuse("quic_road", "is %r" % (case["quic_road"],), "write true or false")
         out["quic_road"] = case["quic_road"]
     if case.get("webrtc") is not None:
-        wanted = _keys("webrtc", case["webrtc"], WEBRTC_KEYS)
-        stun = wanted.get("stun", [])
-        if not isinstance(stun, list) or any(kind not in STUN_KINDS for kind in stun) or len(set(stun)) != len(stun):
-            raise _refuse("webrtc.stun", "is %r" % (stun,), "use each of %s at most once" % list(STUN_KINDS))
-        permission = wanted.get("permission", False)
-        if not isinstance(permission, bool):
-            raise _refuse("webrtc.permission", "is %r" % (permission,), "write true or false")
-        out["webrtc"] = {"permission": permission, "stun": list(stun), "stun_port": _number("webrtc.stun_port", wanted.get("stun_port")) if stun else None}
+        out["webrtc"] = parse_webrtc("webrtc", case["webrtc"])
     udp_stun = case.get("udp_stun", [])
     if not isinstance(udp_stun, list) or not all(isinstance(server, str) and server for server in udp_stun):
         raise _refuse("udp_stun", "is %r" % (udp_stun,), "write a list of \"ip:port\" or \"[ip]:port\" strings")
@@ -1400,14 +1413,19 @@ def not_complete_error(gathering: str) -> str:
     return "webrtc: the gathering did not reach 'complete' before the deadline (last state: %s)" % gathering
 
 
-def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any]) -> None:
-    """WebRTC on the document of the first destination the default context reached (the visit 0 of it)."""
+def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], context: str = DEFAULT_CONTEXT, wanted: Optional[Dict[str, Any]] = None) -> None:
+    """WebRTC on the document of the first destination ``context`` reached (the visit 0 of it), the default context unless a context of ours asks it (``wanted``: the ``webrtc`` of that context, and the result is
+    ``record["context_webrtc"][name]``, a key the record has only when a context asked; the result of the default context is ``record["webrtc"]``)."""
     phases.phase("webrtc")
-    wanted = case["webrtc"]
-    result = record["webrtc"] = webrtc_unmeasured(wanted["permission"])
-    reached = [row["dest"] for row in record["visits"] if row["context"] == DEFAULT_CONTEXT and row["outcome"] == OUTCOME_OK]
+    wanted = case["webrtc"] if wanted is None else wanted
+    result = webrtc_unmeasured(wanted["permission"])
+    if context == DEFAULT_CONTEXT:
+        record["webrtc"] = result
+    else:
+        record.setdefault("context_webrtc", {})[context] = result
+    reached = [row["dest"] for row in record["visits"] if row["context"] == context and row["outcome"] == OUTCOME_OK]
     if not reached:
-        record["errors"].append("webrtc: no destination of the default context was reached, so no secure document to run on")
+        record["errors"].append("webrtc: no destination of the %s context was reached, so no secure document to run on" % context)
         return
     problem = tab.goto(visit_url(case, reached[0], WEBRTC_VISIT))
     if problem is not None:
@@ -1616,6 +1634,8 @@ def measure_tabs(opened: "Opened", case: Dict[str, Any], record: Dict[str, Any])
         tab = opened.new_tab(context["road"])
         for dest in context["destinations"]:
             visit_destination(tab, case, record, context["name"], dest)
+        if context.get("webrtc") is not None:
+            measure_webrtc(tab, case, record, context["name"], context["webrtc"])
     if case["webrtc"] is not None:
         measure_webrtc(opened.default, case, record)
 
