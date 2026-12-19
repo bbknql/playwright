@@ -26,8 +26,9 @@ KLASS = "socks-reply-4-after-three-seconds-to-connect-by-name"
 
 #: The SOCKS5 reply of the class: 4, host unreachable.      # classes/<id>.json, double.parameters.reply (response.refuses.reply)
 REPLY_CODE = 4
-#: How long the proxy waits before it answers 4.            # classes/<id>.json, double.parameters.after_ms.median (response.refuses.after_ms.median)
-REPLY_AFTER_MS = 3029
+#: How long the proxy waits before it answers 4.            # classes/<id>.json, response.refuses.after_ms.median (3029.5; also double.parameters.after_ms.median): a whole number of milliseconds, and a median that ends in .5 is
+#: rounded UP (the same rule in every module), so 3030.
+REPLY_AFTER_MS = 3030
 
 #: The questions of the core by name whose first name fails: the families of its exit (``invisible_core._geo._NAME_ECHOES`` has the keys ``v4`` and ``v6``).
 CORE_START_QUESTIONS = ("v4", "v6")
@@ -73,6 +74,28 @@ class Reply4Late(proxies.Proxy):
 
 
 PROXY = Reply4Late
+
+#: The legs that, by the way the road is built, never send the request the rule acts on (a CONNECT BY NAME to a name of ``fails_by_name``): ``{cell id: {leg: why}}``. On the road that takes addresses ours resolves by the DoH
+#: of the core and the SOCKS5 CONNECT carries the address, so no name of ``fails_by_name`` reaches the double (the rule is ``family is None``, ``Reply4Late.decide_connect``); on the road that takes names only the proxy
+#: refuses the address (``_dualstack_proxies.Proxy._literal_refused``) and ours sends names, so that cell has both legs due.
+LEGS_WITHOUT_THE_REQUEST = {
+    "socks5-reply4-late-by-name": {"ours": "ours, behind a SOCKS5 proxy that takes addresses, is given the address by the DoH of the core and the CONNECT names the address (_dualstack_matrix.py:1654-1657 resolver_log and :1587-1596 check_atyp: the ATYP "
+                                           "of the first destination is an address), and the rule of this double answers a name only (_proxy_class_reply4_late.py:71, family is None)"},
+}
+
+
+def rule_fired(cell: "object", leg: str, records: List[dict]) -> Optional[str]:
+    """``None`` when the rule of the class fired in this leg of the cell (``leg`` ``ours`` or ``retail``; ``records`` are the records of the double of the road of the cell in that leg, as ``Proxy._record`` wrote them):
+    a CONNECT was answered ``REPLY_CODE`` after ``REPLY_AFTER_MS`` (``scripted_reply`` with that ``code`` and ``delay_ms``), or the client went away during the wait of a name that fails (``client_gone`` for a name of
+    ``fails_by_name``: the core's questions have a timeout of about three seconds). Otherwise the text of what is missing. A leg of ``LEGS_WITHOUT_THE_REQUEST`` is not due."""
+    connects = [r for r in records if r.get("command") == "CONNECT"]
+    for r in connects:
+        if r.get("outcome") == proxies.SCRIPTED_REPLY and r.get("code") == REPLY_CODE and r.get("delay_ms") == REPLY_AFTER_MS:
+            return None
+        if r.get("outcome") == proxies.CLIENT_GONE and r.get("target_kind") == proxies.KIND_NAME and fails_by_name(str(r.get("target") or "")):
+            return None
+    return ("the %s leg of the cell %s sent %d CONNECTs to the double of %s and none was answered %d after %d ms (scripted_reply) or left by the client during that wait (client_gone, to a name of the double)"
+            % (leg, cell.id, len(connects), KLASS, REPLY_CODE, REPLY_AFTER_MS))
 
 
 def cells() -> List["object"]:
