@@ -129,7 +129,7 @@ def _firefox_log(monkeypatch, request, tmp_path: Path) -> Iterator[None]:
     directory = Path(os.environ.get("DOH_WARM_REPORT_DIR") or tmp_path) / re.sub(r"[^A-Za-z0-9_.-]+", "_", request.node.name)
     directory.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("MOZ_LOG", MOZ_LOG)
-    monkeypatch.setenv("MOZ_LOG_FILE", str(directory / "firefox.log"))
+    monkeypatch.setenv("MOZ_LOG_FILE", str(directory / "firefox-%PID.log"))
     try:
         yield
     finally:
