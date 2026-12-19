@@ -128,7 +128,7 @@ def _normal(host: str) -> str:
 
 
 def _host_of(authority: str) -> str:
-    """The host of a ``Host`` header (``name``, ``name:port``, ``1.2.3.4``, ``[v6]``, ``[v6]:port``): lower case, no brackets, no port."""
+    """The host of a ``Host`` header (``name``, ``name:port``, ``198.51.100.3``, ``[v6]``, ``[v6]:port``): lower case, no brackets, no port."""
     if authority.startswith("["):
         return _normal(authority[1:].partition("]")[0])
     return _normal(authority.partition(":")[0] if authority.count(":") == 1 else authority)

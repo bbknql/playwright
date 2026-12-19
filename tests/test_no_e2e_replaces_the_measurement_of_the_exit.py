@@ -370,7 +370,7 @@ def test_a_scan_that_read_no_e2e_file_is_red_whatever_it_found(tmp_path):
 def test_the_count_of_e2e_files_is_the_one_the_scan_makes(tmp_path):
     """The scan counts the e2e files itself (the marker as ``pytestmark`` or as a decorator); a unit file, a conftest and a helper are not counted."""
     marked = "import pytest\npytestmark = pytest.mark.e2e\ndef test_a():\n    pass\n"
-    decorated = "import pytest\n@pytest.mark.e2e\ndef test_a():\n    pass\n"
+    decorated = "\n".join(["import pytest", "@pytest.mark.e2e", "def test_a():", "    pass", ""])
     (tmp_path / "test_one_e2e.py").write_text(marked, encoding="utf-8")
     (tmp_path / "test_two_e2e.py").write_text(decorated, encoding="utf-8")
     (tmp_path / "test_unit.py").write_text("import pytest\npytestmark = pytest.mark.unit\n", encoding="utf-8")
