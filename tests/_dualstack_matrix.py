@@ -216,8 +216,8 @@ def home_twin(r: Road) -> Road:
     return replace(r, where=WHERE_CTX)
 
 
-def retail_through(workload: str, r: Road) -> Reference:
-    """The retail run through the proxy ``r``: where it runs and which double it goes through.
+def retail_through(workload: str, r: Road, executor: str = EXECUTOR_CELLS) -> Reference:
+    """The retail run through the proxy ``r``: where it runs and which double it goes through. ``executor`` is the one of the cell it is the reference of (a cell of the plain page is made by ``EXECUTOR_PLAIN``, and so is its retail run).
 
     THE RULE: a retail reference behind SOCKS4 runs in a network whose DNS answers the zone of the lab (the home line, ``cli46``, through the twin of the road with the SAME exit policy: ``home_twin``); ours stays
     in ``clipx``, whose resolver is the trap that records and refuses every question. The retail run behind SOCKS5, HTTP or HTTPS stays in ``clipx`` through the road itself: those browsers send the NAME to the proxy
@@ -226,8 +226,8 @@ def retail_through(workload: str, r: Road) -> Reference:
     netwerk/base/nsProtocolProxyService.cpp:2135-2139), so a real user behind a SOCKS4 proxy has a local DNS that answers. In ``clipx`` retail got dnsNotFound for every name (run 50518071631, part 1, Linux,
     ``retail-clipx_socks4-v4first_standard``: dual, v6only and v4only ``error:dnsNotFound``), a reference that is no user."""
     if r.kind == proxies.SOCKS4:
-        return Reference(lab.DUAL_STACK, workload, road=home_twin(r))
-    return Reference(lab.PROXY_CLIENT, workload, road=r)
+        return Reference(lab.DUAL_STACK, workload, road=home_twin(r), executor=executor)
+    return Reference(lab.PROXY_CLIENT, workload, road=r, executor=executor)
 
 
 @dataclass(frozen=True)
@@ -254,11 +254,13 @@ H3_IDLE_TIMEOUT_PREF = "network.http.http3.idle_timeout"
 #: The unit of that pref: SECONDS. modules/libpref/init/StaticPrefList.yaml:17023-17026 (``value: 30``) and netwerk/protocol/http/Http3Session.cpp:162 hand it to ``NeqoHttp3Conn::Init``, which makes ``Duration::from_secs(idle_timeout.into())``
 #: (netwerk/socket/neqo_glue/src/lib.rs:517); Navigation Timing reads milliseconds.
 H3_IDLE_TIMEOUT_MS_PER_UNIT = 1000
+#: The check of the request a browser sends an HTTP proxy that refuses a CONNECT to the port of the page, read in the proxy's record of ours and of retail through the same road (``check_absolute_form``).
+ABSOLUTE_FORM_CHECK = "absolute-form"
 #: The checks a cell judged on the outcome (``Cell.ref_outcome``) may carry: each reads the records of ours only (its launch, the declaration, the log of the proxy, the echo, the DoH, the trap, the HTTPS record behind
-#: a proxy that takes names only), never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the records of ours; ``DIRECT_AFTER_REFUSAL_CHECK`` reads the records of the double and of the resolver of both legs).
+#: a proxy that takes names only), never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the records of ours; ``DIRECT_AFTER_REFUSAL_CHECK`` and ``ABSOLUTE_FORM_CHECK`` read the records of the double of both legs, retail's the meter).
 #: ``exit-asked`` is read with the outcome (``verify_outcome_checks``); the others are read by ``judge_cell`` once the outcome is green, as in every other cell. ``doh`` is the one whose dispatcher also runs, on Windows, the control
 #: of the home line a cell keeps (``reference_resolution_problems``): that control reads ``ref_family``, which says only that the reference is broken and decides nothing about ours.
-OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK)
+OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK, ABSOLUTE_FORM_CHECK)
 
 
 @dataclass(frozen=True)
@@ -662,7 +664,7 @@ def _extra_cells() -> List[Cell]:
         Cell("e2-plain-http", "e2", "clipx", road=PLAIN_ROAD, workload="plain", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "plain", executor=EXECUTOR_PLAIN),
              executor=EXECUTOR_PLAIN),
         Cell("e2-plain-http-connect-refused", "e2", "clipx", road=SSL_PORTS_ROAD, workload="plain", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "plain", executor=EXECUTOR_PLAIN),
-             checks=("absolute-form",), executor=EXECUTOR_PLAIN),
+             ref_outcome=retail_through("plain", SSL_PORTS_ROAD, EXECUTOR_PLAIN), checks=(ABSOLUTE_FORM_CHECK,), executor=EXECUTOR_PLAIN),
         Cell("e2-https-connect-allowed", "e2", "clipx", road=SSL_PORTS_ROAD, workload="dual-only", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "dual-only"), checks=("connect-allowed",)),
         Cell("proxy-socks5-strict-v4", "strict", "clipx", road=STRICT_ROAD, ref_family=road_references(STRICT_ROAD)[0], prefs=_ours_proxy_prefs(), expect_v6=False,
              checks=("declaration", "atyp", "doh")),
@@ -1933,7 +1935,7 @@ def time_columns() -> frozenset:
 
 def is_time_column(column: str) -> bool:
     """Whether ``column`` is a column of the time of a page, one of ``time_columns`` (``connect.<dest>``, ``connect.ctx:<name>/<dest>`` of a cell with ``CONNECT_START_CHECK``). Not the other columns that begin with ``connect.``
-    (``connect.name``, ``connect.target``, ``connect.absolute``, ``connect.tunnel``, ``connect.allowed``): those are the CONNECT of the proxy, and a difference there can be declared."""
+    (``connect.name``, ``connect.target``, ``connect.form``, ``connect.allowed``): those are the CONNECT of the proxy, and a difference there can be declared."""
     return column in time_columns()
 
 
@@ -2512,7 +2514,7 @@ def check_connect_target(proxy_log: Sequence[Dict[str, Any]], site_port: int) ->
     return Difference(CONNECT_COLUMN, "%s ours=%s expected=%s" % (CONNECT_COLUMN, reading, TARGET_LITERAL))
 
 
-CONNECT_ABSOLUTE_COLUMN, CONNECT_TUNNEL_COLUMN, CONNECT_ALLOWED_COLUMN = "connect.absolute", "connect.tunnel", "connect.allowed"
+CONNECT_FORM_COLUMN, CONNECT_ALLOWED_COLUMN = "connect.form", "connect.allowed"
 #: What the page of an http:// address that went through a CONNECT the proxy refused with 403 shows: the error page ``proxyConnectFailure`` (``NS_ERROR_PROXY_FORBIDDEN``, netwerk/protocol/http/nsHttp.cpp:866-872 maps the
 #: status 403 to it; 405 is ``NS_ERROR_PROXY_METHOD_NOT_ALLOWED``, 404, 400 and 500 are ``NS_ERROR_UNKNOWN_HOST``), or the name of the error when the navigation has no page.
 PROXY_FORBIDDEN_OUTCOMES = ("error:proxyConnectFailure", "error:NS_ERROR_PROXY_FORBIDDEN")
@@ -2528,18 +2530,24 @@ def refused_connect_outcomes() -> Tuple[Tuple[str, ...], str]:
     return (PROXY_FORBIDDEN_OUTCOMES, "proxy-forbidden") if proxies.REFUSAL_BODY else (EMPTY_RESPONSE_OUTCOMES, "empty-response")
 
 
-def check_absolute_form(ours: RunData, ports: Ports) -> List[Difference]:
-    """The http:// page behind an HTTP proxy that serves a CONNECT to 443 and to the port of the https site only (``Road.ssl_ports_only``), as retail does it: the browser sent the request to the proxy in absolute form (``GET http://host/path``, which needs no
-    tunnel) to the port of the page (the plain echo's, ``ports.echo``) and the proxy served it (``connect.absolute``), and it sent no CONNECT to that port (``connect.tunnel``: the road refuses it, so a CONNECT would fail the page). The twin CONNECT to port 80
-    that the core sends at its measurement of the exit is the core's and goes to port 80, not to ``ports.echo``, so it is not read here. A reading the record does not hold is not measured, never an agreement."""
-    log = ours.proxy_log
-    if not log:
-        return [_unmeasured(CONNECT_ABSOLUTE_COLUMN, "absolute")]
-    absolute = any(r.get("form") == "absolute" and r.get("port") == ports.echo and r.get("outcome") == proxies.OK for r in log)
-    tunnel = any(r.get("command") == "CONNECT" and r.get("port") == ports.echo for r in log)
-    out: List[Optional[Difference]] = [None if absolute else Difference(CONNECT_ABSOLUTE_COLUMN, "%s ours=none expected=absolute" % CONNECT_ABSOLUTE_COLUMN)]
-    out.append(Difference(CONNECT_TUNNEL_COLUMN, "%s ours=connect expected=none" % CONNECT_TUNNEL_COLUMN) if tunnel else None)
-    return [d for d in out if d is not None]
+def request_form_reading(proxy_log: Sequence[Dict[str, Any]], port: int) -> str:
+    """What the proxy's record holds of the requests that came to it for ``port``, the port of the page: the form of each (``absolute``: ``GET http://host/path``, which needs no tunnel; ``connect``: the tunnel), with its outcome after a ``/`` when it is
+    not ``ok`` (``connect/connect_port_not_allowed``), the distinct ones sorted and joined with ``+``. ``UNMEASURED`` where the record holds no row for that port: a record that is empty, or that has not the request, never an agreement."""
+    seen = sorted({"%s%s" % (r.get("form"), "" if r.get("outcome") == proxies.OK else "/%s" % r.get("outcome")) for r in proxy_log if r.get("port") == port and isinstance(r.get("form"), str)})
+    return "+".join(seen) if seen else UNMEASURED
+
+
+def check_absolute_form(ours: RunData, retail: Optional[RunData], ports: Ports) -> List[Difference]:
+    """The http:// page behind an HTTP proxy that serves a CONNECT to 443 and to the port of the https site only (``Road.ssl_ports_only``): the form of the request that came to the proxy for the port of the page (the plain echo's, ``ports.echo``)
+    is the one of retail through the same road (``Cell.ref_outcome``, ``request_form_reading`` of each record). Retail sends an http:// request to an HTTP proxy in absolute form, which needs no tunnel and which the proxy serves; a tunnel of ours is
+    refused by the road and shows as ``connect/connect_port_not_allowed`` against retail's ``absolute``. Two forms that differ are a difference with both; a form that one record does not hold is not measured (red), never an agreement. The twin CONNECT to
+    port 80 that the core sends at its measurement of the exit is the core's and goes to port 80, not to ``ports.echo``, so it is not read here."""
+    mine = request_form_reading(ours.proxy_log, ports.echo)
+    theirs = request_form_reading(retail.proxy_log if retail is not None else [], ports.echo)
+    signature = "%s ours=%s retail=%s" % (CONNECT_FORM_COLUMN, mine, theirs)
+    if UNMEASURED in (mine, theirs):
+        return [Difference(CONNECT_FORM_COLUMN, signature, unmeasured=True)]
+    return [] if mine == theirs else [Difference(CONNECT_FORM_COLUMN, signature)]
 
 
 def check_connect_allowed(proxy_log: Sequence[Dict[str, Any]], site_port: int) -> Optional[Difference]:
@@ -2835,8 +2843,6 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             result.reference_problems += reference_resolution_problems(cell, family_run)
         elif check == "connect-target":
             found = [check_connect_target(ours.proxy_log, ports.site)]
-        elif check == "absolute-form":
-            found = check_absolute_form(ours, ports)
         elif check == "connect-allowed":
             found = [check_connect_allowed(ours.proxy_log, ports.site)]
         elif check == "exit-asked":
@@ -2931,6 +2937,8 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
             result.differences += check_direct_udp(ours.site_log, cell.net, ours.record.get("udp_probe"))
         elif check == DIRECT_AFTER_REFUSAL_CHECK:
             check_direct_after_refusal(cell, ours, outcome_run, result)
+        elif check == ABSOLUTE_FORM_CHECK:
+            result.differences += check_absolute_form(ours, outcome_run, ports)
         elif check == CONNECT_START_CHECK:
             for context, prefix, dest in connect_start_pages(cell, reads_of(cell.workload)):
                 late, broken = check_connect_start(ours.record, outcome_run.record, context, dest, prefix)
