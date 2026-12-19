@@ -18,10 +18,6 @@ What is not a key and is left alone: an `id(x)` written as a value, to name an o
 Every finding is named with its file, its line and the correction. The scan is proved on small synthetic sources of its own: the forbidden forms are found at their line,
 with names that have nothing to do with a request, and the correct forms are not.
 
-One use is named below and not corrected: the walk of `deep` in test_a_request_and_a_response_are_light.py counts the bytes of a graph of dicts, lists and strings, and keeps what it
-has counted in a set; a dict is not hashable and two equal strings are one object to a set of objects, so the walk needs the identity of live objects. Every object it keeps is
-held by the graph it is walking, which no one frees meanwhile. The list is `ALLOWED`; a text on it that is no longer found is red here.
-
 Known-bad input: `self.open[id(request)] = request.url`, `flights.pop(id(page), None)`, `id(conn) in piped`, `seen.add(id(node))`. The green case is `self.open[request] = request.url`.
 """
 from __future__ import annotations
@@ -41,13 +37,6 @@ FIX = "key it by the object itself (`table[x]`, `table.pop(x, None)`, `x in tabl
 
 #: The methods whose first argument is a key.
 KEY_METHODS = frozenset({"pop", "get", "setdefault", "add", "discard", "remove", "__contains__"})
-
-#: The uses of `id(x)` as a key that stay, by file: the exact source text of the finding. This list only shrinks.
-ALLOWED_REASON = "the graph walk of `deep` needs the identity of live objects (dicts are not hashable, equal strings are one object to a set)"
-ALLOWED: Dict[str, List[str]] = {
-    "test_a_request_and_a_response_are_light.py": ["id(obj) in seen", "seen.add(id(obj))"],
-}
-
 
 class Finding(NamedTuple):
     line: int
@@ -118,17 +107,8 @@ def test_no_file_of_the_tests_keys_a_table_by_the_id_of_an_object():
         "the scan does not read the files it should read: %d files" % len(files)
     problems: List[str] = []
     for path in files:
-        owed = list(ALLOWED.get(path.name, []))
         for finding in scan(path.read_text(encoding="utf-8")):
-            if finding.text in owed:
-                owed.remove(finding.text)
-                continue
             problems.append(line_of(path, finding))
-        for text in owed:
-            problems.append("%s: the exception `%s` is no longer found (%s): remove it from the list" % (path.name, text, ALLOWED_REASON))
-    for name in ALLOWED:
-        if not (TESTS / name).exists():
-            problems.append("%s: the exception names a file that does not exist: remove it from the list" % name)
     assert not problems, "\n".join(problems) + "\n" + THE_RULE
 
 
