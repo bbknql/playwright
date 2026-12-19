@@ -517,3 +517,39 @@ def test_a_killed_gateway_refuses_and_drops_its_open_tunnels(doh):
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", port), timeout=2)
     assert gw.killed and doh.vias_of("other.test") == set()
+
+
+# ------------------------------------------------------------------ the events a test waits on: a query, a connection that ends, a held name
+def test_a_query_takes_a_lab_event_when_it_arrives_and_the_wait_for_it_returns_on_its_arrival(doh_h1_only):
+    before = ds.lab_event()
+    _ask_h1(doh_h1_only, "page-a.test", QTYPE_A)
+    after = ds.lab_event()
+    assert [(name, qtype, via) for _e, name, qtype, via in doh_h1_only.query_events] == [("page-a.test", QTYPE_A, "direct")]
+    assert before < doh_h1_only.query_events[0][0] < after, "the event of a query is taken between the two moments the test took"
+    assert doh_h1_only.wait_for_queries("direct", "page-a.test", 1, 30) is True
+    assert doh_h1_only.wait_for_queries("direct", "page-a.test", 2, 0.05) is False, "one query does not make two"
+    assert doh_h1_only.wait_for_queries("gw-other", "page-a.test", 1, 0.05) is False, "a query of another road is not counted"
+
+
+def test_an_open_connection_is_listed_and_the_wait_for_its_end_returns_when_it_ends(doh_h1_only):
+    tls = _tls(("127.0.0.1", doh_h1_only.port), alpn=["http/1.1"])
+    try:
+        assert _h1_request(tls, "POST", DOH_PATH, encode_query("page-a.test"), "application/dns-message")[0] == 200
+        assert doh_h1_only.open_connections("direct") == ["direct"]
+        assert doh_h1_only.wait_until_closed("direct", 0.05) is False, "a connection is open"
+    finally:
+        tls.close()
+    assert doh_h1_only.wait_until_closed("direct", 30) is True
+    assert doh_h1_only.open_connections("direct") == []
+    assert [via for _e, via in doh_h1_only.closed_connections] == ["direct"]
+    assert doh_h1_only.wait_until_closed("gw-other", 0.05) is True, "a road with no connection is closed from the start"
+
+
+def test_a_held_name_and_every_name_under_it_is_held_for_the_whole_day_and_no_other_name_is(doh):
+    doh.held_names.add("held.test")
+    assert doh._delay_of("held.test") == ds.HELD_FOR == 24 * 3600
+    assert doh._delay_of("n1.held.test", QTYPE_A) == ds.HELD_FOR
+    assert doh._delay_of("_8080._https.n1.held.test", QTYPE_HTTPS) == ds.HELD_FOR
+    assert doh._delay_of("page-a.test") == 0.0
+    assert doh._delay_of("notheld.test") == 0.0, "a name that only ends with the label's text is not under it"
+    assert FakeDoh(NAMES, held_names={"Held.Test."}).held_names == {"held.test"}
