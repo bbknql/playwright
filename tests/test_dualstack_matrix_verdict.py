@@ -3198,6 +3198,7 @@ def _measuring_test_exists(node: str) -> bool:
 #: ``v6first`` (``http-522-late-*``) have an exit with both families, and the SOCKS5 roads with ``udp`` ``both`` (``unanswered-socks5``, ``no-v6-exit-socks5*``) have no reference of the UDP.
 CLASS_CELLS_OF_AN_EXIT_WITH_ONE_FAMILY_AND_NO_UDP_RELAY = [
     "socks5-reply4-late-by-name", "socks5-reply4-late-by-name-names-only",      # SOCKS5, udp none, v4
+    "socks5-refused-service-of-mozilla",      # SOCKS5, udp none, v4
     "connect-5s-doh", "connect-5s-page-name",      # HTTP, v4
     "no-v6-exit-http", "no-v6-exit-http-v6-destinations",      # HTTP, v4 (the SOCKS5 ones have udp both: no reference of the UDP)
     "exit-rotates-http", "exit-rotates-https", "exit-rotates-socks5", "exit-changes-in-session-http", "exit-changes-in-session-socks5",      # HTTP, HTTPS and SOCKS5 with udp none, v4
@@ -3709,7 +3710,7 @@ def test_a_cell_judged_on_the_outcome_refuses_what_is_not_the_outcome_of_retail_
     ref = m.Reference("clipx", "dual-only", road=road)
     home = m.Reference("cli4", "dual-only")
     good = dict(road=road, workload="dual-only", ref_family=home, ref_outcome=ref, checks=("exit-asked",))
-    assert m.Cell("x", "g", "clipx", **good).references == (home, ref) and m.OUTCOME_CHECKS == ("exit-asked", "declaration", "atyp", "doh", "doh-home", "connect-name", "direct-udp", "connect-start")
+    assert m.Cell("x", "g", "clipx", **good).references == (home, ref) and m.OUTCOME_CHECKS == ("exit-asked", "declaration", "atyp", "doh", "doh-home", "connect-name", "direct-udp", "connect-start", "direct-after-refusal")
     assert m.Cell("x", "g", "clipx", **dict(good, ref_udp=m.Reference("cli46u", "dual-only"))).references == (home, m.Reference("cli46u", "dual-only"), ref)
     assert m.Cell("x", "g", "clipx", **dict(good, workload="dual-lit4", unreachable=("lit4",))).unreachable == ("lit4",)
     refused = {"no road": dict(good, road=None), "does not go through the road of the cell": dict(good, ref_outcome=m.Reference("clipx", "dual-only", road=other)),

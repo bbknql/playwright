@@ -45,7 +45,7 @@ LOOP4 = "127.0.0.1"
 #: A socket or a wait that has not finished in this many seconds is stuck, not slow: a bound for a failure, never a pace.
 DEAD_MAN = 20.0
 
-#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``; 29 files, ``classes/*.json`` on main of the study repository, which is the source), as the registry must have them: no more, no fewer.
+#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``; 29 files, ``classes/*.json`` on main of the study repository, which is the source) and the one class of the lab that has its measure in a note of the study repository (``notes/proxy-failover-direct.md``) and no file of the catalogue yet, as the registry must have them: no more, no fewer.
 EXPECTED_IDS = (
     "accepts-connect-after-about-five-seconds", "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-family-varies",
     "dual-stack-name-resolves-to-ipv4", "dual-stack-name-resolves-to-ipv6", "exit-changes-every-connection-without-session", "exit-changes-inside-session", "exit-without-ipv6-family",
@@ -54,6 +54,7 @@ EXPECTED_IDS = (
     "refuses-connect-to-address-accepts-name", "refuses-udp-associate", "resolves-names-at-resolver-in-another-country", "response-chunked-to-content-length", "response-headers-reordered",
     "rewrites-request-headers-absolute-form", "socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-unanswered-within-three-seconds", "udp-carries-every-port", "udp-only-to-port-443",
     "udp-returns-unexpected-datagram",
+    "socks-reply-4-after-three-seconds-to-a-service-of-mozilla",
 )
 #: The classes ON THE PATH of the release: the 17 that the catalogue (``classes/<id>.json`` on main of the study repository, ``seen[].provider`` and ``seen[].ingress``) has seen on P2 or on P5 over SOCKS5, and three defects that the release corrects.
 PATH_IDS = (
@@ -74,7 +75,7 @@ def cell_ids_without_classes() -> set:
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the registry
 
 def test_the_registry_has_the_ids_of_the_catalogue_and_no_other():
-    assert len(EXPECTED_IDS) == 29 and len(set(EXPECTED_IDS)) == 29
+    assert len(EXPECTED_IDS) == 30 and len(set(EXPECTED_IDS)) == 30
     assert sorted(pc.CLASSES) == sorted(EXPECTED_IDS), "an id in the registry that the catalogue has not, or one of the catalogue the registry has not"
     assert all(entry.id == klass for klass, entry in pc.CLASSES.items())
 
@@ -297,7 +298,7 @@ def test_a_pending_class_is_no_cell_of_the_matrix_and_no_error_while_the_class_w
 
 
 #: The classes that were seen to answer differently from one time to the next on the real proxy: each says how a fixed rule of its double (by name or by order number, never random) stands for that.
-SOMETIMES_IDS = ("socks-reply-4-after-three-seconds-to-connect-by-name", "http-522-after-three-seconds-to-connect-by-name", "accepts-connect-after-about-five-seconds",
+SOMETIMES_IDS = ("socks-reply-4-after-three-seconds-to-a-service-of-mozilla", "socks-reply-4-after-three-seconds-to-connect-by-name", "http-522-after-three-seconds-to-connect-by-name", "accepts-connect-after-about-five-seconds",
                  "socks-reply-unanswered-within-three-seconds", "exit-changes-inside-session", "fails-sometimes-inside-session", "ipv6-literal-fails-name-works",
                  "http-525-after-about-ten-seconds", "http-454-to-ipv6-literal")
 
@@ -889,3 +890,144 @@ def test_the_cell_of_the_gateway_with_several_addresses_goes_through_a_road_give
     assert (road.kind, road.policy, road.udp, road.names_only, road.by_name, road.klass, road.where) == ("socks5", "v4", "none", True, True, several.KLASS, m.WHERE_PX)
     assert road.name == "socks5-none-v4-names-only-by-name-" + several.KLASS and found[0].ref_outcome == m.Reference("clipx", "dual-only", road=road)
     assert pc.proxy_class(several.KLASS) is several.PROXY
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the class of the refused CONNECT to a service of Mozilla
+
+REFUSES = "socks-reply-4-after-three-seconds-to-a-service-of-mozilla"
+REFUSES_CELL = "socks5-refused-service-of-mozilla"
+
+
+def _mozilla_names() -> Tuple[str, ...]:
+    import _dualstack_mozilla as mozilla
+    return mozilla.hosts()
+
+
+def test_the_class_of_the_refused_service_is_registered_with_its_module_and_its_cell_and_is_named_in_the_matrix():
+    entry = pc.CLASSES[REFUSES]
+    assert entry.module == "_proxy_class_refuses_service" and not entry.pending and not entry.reason and entry.sometimes.strip()
+    assert "notes/proxy-failover-direct.md" in entry.sometimes and "nsHttpChannel.cpp" in entry.sometimes, "the entry carries the measure and the lines of Mozilla it stands on"
+    assert "_proxy_class_refuses_service" in m.CELL_MODULES and "_proxy_class_refuses_service" in pc.modules()
+    assert [c.id for c in pc.load_module("_proxy_class_refuses_service").cells()] == [REFUSES_CELL]
+
+
+def test_the_double_of_the_refused_service_refuses_every_connect_by_name_to_the_two_hosts_of_mozilla_at_443_with_reply_4_and_serves_the_rest():
+    import _proxy_class_refuses_service as refuses
+    names = _mozilla_names()
+    assert len(names) == 2 and refuses.REPLY_CODE == 4 and refuses.REPLY_AFTER_MS == 3000 and refuses.PORT == 443
+    sequence = ([(name, 443, None) for name in names] * 2 + [(names[0].upper() + ".", 443, None)]
+                + [(names[0], 80, None), (names[1], 8443, None), ("dual.test", 443, None), (LOOP4, 443, 4), ("::1", 443, 6)])
+    with running(pc.proxy_class(REFUSES), px.SOCKS5, klass=REFUSES) as (proxy, _records):
+        found = decisions(proxy, sequence)
+    refused = px.reply_after(4, 3000)
+    assert found == [refused] * 5 + [px.SERVE_NOW] * 5, "every CONNECT by name to a host of Mozilla at 443 is refused, whatever its order, case or final dot; the same name at another port, any other name and a literal are served"
+
+
+def test_the_double_of_the_refused_service_is_a_socks5_proxy_and_an_http_proxy_of_its_class_serves_every_connect():
+    names = _mozilla_names()
+    with running(pc.proxy_class(REFUSES), px.HTTP, klass=REFUSES) as (proxy, _records):
+        assert decisions(proxy, [(name, 443, None) for name in names]) == [px.SERVE_NOW] * 2, "the class is measured over SOCKS5 only: an HTTP road is not refused"
+
+
+def test_the_rule_of_the_refused_service_fired_when_the_double_answered_reply_4_to_a_host_of_mozilla_and_says_what_was_missing_otherwise():
+    import _proxy_class_refuses_service as refuses
+    name = _mozilla_names()[0]
+    cell = types.SimpleNamespace(id=REFUSES_CELL)
+
+    def record(outcome: str = px.SCRIPTED_REPLY, **fields: Any) -> Dict[str, Any]:
+        return {"command": "CONNECT", "target_kind": "name", "target": name, "port": 443, "outcome": outcome, "code": 4, "delay_ms": 3000, **fields}
+
+    for leg in pc.LEGS:
+        assert refuses.rule_fired(cell, leg, [record()]) is None
+    for records, why in (([], "no record"), ([record(px.OK, code=None, delay_ms=None)], "served"), ([record(px.CLIENT_GONE, code=None, delay_ms=None)], "the client left during the wait: nothing was answered"),
+                         ([record(target="dual.test")], "another name"), ([record(port=80)], "another port"), ([record(code=5)], "another code")):
+        text = refuses.rule_fired(cell, "ours", records)
+        assert text and REFUSES_CELL in text and "ours" in text, why
+
+
+def test_the_retail_run_of_the_refused_service_closes_after_the_double_answered_the_refusal_to_the_server_of_remote_settings():
+    import _proxy_class_refuses_service as refuses
+    import _nimbus_record as nimbus
+    assert refuses.retail_waits_for() == {"command": "CONNECT", "target_kind": px.KIND_NAME, "target": nimbus.settings_host(), "outcome": px.SCRIPTED_REPLY}
+    ref = m.retail_through("dual-only", pc.load_module("_proxy_class_refuses_service").cells()[0].road)
+    assert m.retail_waits_for(ref) == dict(refuses.retail_waits_for(), proxy=ref.road.name)
+
+
+def _refusal(name: str, outcome: str = px.SCRIPTED_REPLY, proxy: str = "road") -> Dict[str, Any]:
+    return {"proxy": proxy, "command": "CONNECT", "target_kind": "name", "target": name, "port": 443, "outcome": outcome, "code": 4 if outcome == px.SCRIPTED_REPLY else None}
+
+
+def _asked(name: str, kind: str = "A", client: str = lab.PROXY_CLIENT) -> Dict[str, Any]:
+    return {"name": name, "type": kind, "client": client, "family": 4}
+
+
+def _run(proxy_log: List[Dict[str, Any]], trap: Optional[List[Dict[str, Any]]], dns: Optional[List[Dict[str, Any]]] = None) -> m.RunData:
+    return m.RunData(record={}, proxy_log=proxy_log, trap_log=trap, dns_log=dns or [])
+
+
+def _cell_of_the_refused_service() -> m.Cell:
+    return pc.load_module("_proxy_class_refuses_service").cells()[0]
+
+
+def _judged(ours: m.RunData, retail: m.RunData) -> m.CellResult:
+    cell = _cell_of_the_refused_service()
+    ours.proxy_log, retail.proxy_log = [dict(r, proxy=cell.road.name) for r in ours.proxy_log], [dict(r, proxy=cell.road.name) for r in retail.proxy_log]
+    result = m.CellResult(cell.id, [])
+    m.verify_outcome_checks(cell, ours, retail, None, result)
+    return result
+
+
+def test_the_cell_of_the_refused_service_reads_direct_after_refusal_and_no_other_cell_of_the_matrix_does():
+    cell = _cell_of_the_refused_service()
+    assert m.DIRECT_AFTER_REFUSAL_CHECK in cell.checks and m.DIRECT_AFTER_REFUSAL_CHECK in m.OUTCOME_CHECKS
+    assert [c.id for c in m.cells_catalogue() if m.DIRECT_AFTER_REFUSAL_CHECK in c.checks] == [cell.id]
+    other = m.cell_by_id("socks5-reply4-late-by-name")
+    names = _mozilla_names()
+    ours, retail = _run([_refusal(names[0])], [], []), _run([_refusal(names[0])], [_asked(names[0])])
+    result = m.CellResult(other.id, [])
+    m.verify_outcome_checks(other, ours, retail, None, result)
+    assert m.DIRECT_AFTER_REFUSAL_COLUMN not in result.readings_ours and m.DIRECT_AFTER_REFUSAL_COLUMN not in result.readings_retail
+    assert not [d for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] and not result.reference_problems
+
+
+def test_a_browser_that_asks_the_resolver_of_its_machine_for_none_of_the_names_the_double_refused_where_retail_asks_is_a_difference():
+    names = _mozilla_names()
+    ours = _run([_refusal(names[0]), _refusal(names[1])], [_asked("api.example.test")])
+    retail = _run([_refusal(names[0]), _refusal(names[1])], [_asked(names[0]), _asked(names[0], "AAAA")])
+    result = _judged(ours, retail)
+    assert result.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 2" and result.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 2", "the names asked once, whatever the types and how many times"
+    assert [(d.column, d.signature, d.unmeasured) for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] == [(m.DIRECT_AFTER_REFUSAL_COLUMN, "direct.after_refusal ours=0 retail=at least 1", False)]
+    assert not result.reference_problems
+
+
+def test_a_browser_that_asks_for_a_refused_name_as_retail_does_agrees_whatever_the_count():
+    names = _mozilla_names()
+    result = _judged(_run([_refusal(names[0])], [_asked(names[0].upper() + ".")]), _run([_refusal(names[0]), _refusal(names[1])], [_asked(names[0]), _asked(names[1])]))
+    assert result.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 1" and result.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "2 of 2"
+    assert not [d for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] and not result.reference_problems
+
+
+def test_a_retail_run_that_asked_none_of_the_refused_names_is_a_problem_of_the_reference_and_never_a_finding_about_ours():
+    names = _mozilla_names()
+    result = _judged(_run([_refusal(names[0])], []), _run([_refusal(names[0])], [_asked("api.example.test")]))
+    assert [p for p in result.reference_problems if m.DIRECT_AFTER_REFUSAL_COLUMN in p] and not [d for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN]
+
+
+@pytest.mark.parametrize("leg", ["ours", "retail"])
+def test_a_leg_whose_refusal_was_never_answered_is_left_to_the_rule_of_the_class_and_reads_nothing_here(leg):
+    names = _mozilla_names()
+    runs = {"ours": _run([_refusal(names[0])], []), "retail": _run([_refusal(names[0])], [_asked(names[0])])}
+    runs[leg] = _run([_refusal(names[0], px.CLIENT_GONE)], [_asked(names[0])])
+    result = _judged(runs["ours"], runs["retail"])
+    assert not [d for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] and not [p for p in result.reference_problems if m.DIRECT_AFTER_REFUSAL_COLUMN in p], "a refusal that was not answered says nothing of what the browser does after it"
+
+
+def test_the_questions_read_are_those_of_the_resolver_of_the_machine_of_the_browser():
+    """On Linux the browser's resolver is the trap (``trap_log``, one client: ``clipx``); where the lab has no trap (Windows) it is the lab's DNS (``dns_log``). A name asked by another client, or a name nobody refused, does not count."""
+    names = _mozilla_names()
+    on_linux = _judged(_run([_refusal(names[0])], [_asked(names[0], client="cli46")], dns=[_asked(names[0])]), _run([_refusal(names[0])], [_asked(names[0])]))
+    assert on_linux.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1", "the question of another client, and the lab's DNS where there is a trap, are not the browser's resolver"
+    on_windows = _judged(_run([_refusal(names[0])], None, dns=[]), _run([_refusal(names[0])], None, dns=[_asked(names[0])]))
+    assert on_windows.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1" and on_windows.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 1"
+    other_name = _judged(_run([_refusal(names[0])], [_asked(names[1])]), _run([_refusal(names[0])], [_asked(names[0])]))
+    assert other_name.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1", "a name the double did not refuse is not counted"

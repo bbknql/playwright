@@ -50,7 +50,7 @@ import urllib.parse
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Collection, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Collection, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from unittest import mock
 
 import _dualstack_cells as cells
@@ -244,6 +244,9 @@ CONNECT_NAME_CHECK, DIRECT_UDP_CHECK = "connect-name", "direct-udp"
 #: The name of the second context of the cell of the HTTPS record (``Cell.contexts`` of a cell judged on the outcome): a new context of the SAME browser, on the same road, loading the same destinations after the first context had its
 #: answers of the DoH. The state of the browser that the first answers set (the DoH of the browser tried on HTTP/3 first) is the browser's, so it is in force for the second context and not for the first: a load of its own, judged by its own column.
 SECOND_CONTEXT = "second-context"
+#: The check of the cell of the class ``socks-reply-4-after-three-seconds-to-a-service-of-mozilla`` (and of no other cell): of the names the double of the road refused, how many the browser then asks the resolver of its own machine for (``check_direct_after_refusal``).
+#: It reads the records of ours AND those of retail through the same double: retail is the meter, as for ``CONNECT_START_CHECK``.
+DIRECT_AFTER_REFUSAL_CHECK = "direct-after-refusal"
 #: The time check of the same cell: the page loaded as soon as the proxy answered, and did not wait for the idle timeout of HTTP/3 (``check_connect_start``). Its threshold is a pref of the BUILD under test (``H3_IDLE_TIMEOUT_PREF``, read
 #: from the browser, never a number written here); retail through the same proxy, in the same job, is the meter of the load (``Cell.ref_outcome``).
 CONNECT_START_CHECK = "connect-start"
@@ -252,10 +255,10 @@ H3_IDLE_TIMEOUT_PREF = "network.http.http3.idle_timeout"
 #: (netwerk/socket/neqo_glue/src/lib.rs:517); Navigation Timing reads milliseconds.
 H3_IDLE_TIMEOUT_MS_PER_UNIT = 1000
 #: The checks a cell judged on the outcome (``Cell.ref_outcome``) may carry: each reads the records of ours only (its launch, the declaration, the log of the proxy, the echo, the DoH, the trap, the HTTPS record behind
-#: a proxy that takes names only), never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the records of ours).
+#: a proxy that takes names only), never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the records of ours; ``DIRECT_AFTER_REFUSAL_CHECK`` reads the records of the double and of the resolver of both legs).
 #: ``exit-asked`` is read with the outcome (``verify_outcome_checks``); the others are read by ``judge_cell`` once the outcome is green, as in every other cell. ``doh`` is the one whose dispatcher also runs, on Windows, the control
 #: of the home line a cell keeps (``reference_resolution_problems``): that control reads ``ref_family``, which says only that the reference is broken and decides nothing about ours.
-OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK)
+OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK)
 
 
 @dataclass(frozen=True)
@@ -794,6 +797,7 @@ CELL_MODULES: Tuple[str, ...] = (
     "_proxy_class_http525",
     "_proxy_class_reply4_late",
     "_proxy_class_unanswered",
+    "_proxy_class_refuses_service",
     "_proxy_class_port_80",
     "_proxy_class_udp_every_port",
 )
@@ -1772,6 +1776,49 @@ def check_direct_udp(site_log: Sequence[Dict[str, Any]], home: str, probe: Optio
     if leaked:
         found.append(Difference(DIRECT_UDP_COLUMN + ".site", "%s.site ours=%d expected=0" % (DIRECT_UDP_COLUMN, len(leaked))))
     return found
+
+
+DIRECT_AFTER_REFUSAL_COLUMN = "direct.after_refusal"
+
+
+def names_refused(proxy_log: Sequence[Dict[str, Any]]) -> List[str]:
+    """The names, in the order the double first refused them, of the CONNECTs by name that the double of the road ANSWERED with a code of its own (``scripted_reply``): a CONNECT whose client left during the wait (``client_gone``) was never refused, so what the browser did after it is not
+    known. Lower case, no final dot."""
+    found: Dict[str, None] = {}
+    for r in proxy_log:
+        if r.get("command") == "CONNECT" and r.get("outcome") == proxies.SCRIPTED_REPLY and r.get("target_kind") == proxies.KIND_NAME and r.get("target"):
+            found.setdefault(str(r["target"]).strip().rstrip(".").lower(), None)
+    return list(found)
+
+
+def names_asked_of_the_machine(run: "RunData") -> Set[str]:
+    """The names the resolver of the browser's own machine was asked during the run, every type: on Linux the trap (``trap_log``: the one resolver of ``clipx``, whose client label is ``lab.PROXY_CLIENT``), where the lab has no trap (Windows: ``trap_log`` is None) the lab's DNS
+    (``dns_log``: the one resolver of the machine). The log has no time, so a name counts whenever the run asked it; behind a SOCKS5 proxy that resolves names the browser asks its own machine for none of the names it sends to the proxy."""
+    records = [r for r in run.trap_log if r.get("client") == lab.PROXY_CLIENT] if run.trap_log is not None else list(run.dns_log)
+    return {str(r["name"]).strip().rstrip(".").lower() for r in records if r.get("name")}
+
+
+def check_direct_after_refusal(cell: "Cell", ours: "RunData", outcome_run: "RunData", result: "CellResult") -> None:
+    """``direct.after_refusal`` (``DIRECT_AFTER_REFUSAL_CHECK``): of the names the double of the road refused (``names_refused``, per leg), how many the browser then asked the resolver of its own machine for, which is what a browser does that goes direct when the proxy refuses
+    (retail 159: ``network.proxy.failover_direct``, netwerk/protocol/http/nsHttpChannel.cpp:9777-9788 and 4047-4081). Both counts are readings (``<asked> of <refused>``, in the readings of ours and of retail). Retail is the meter:
+
+    * retail asked at least one and ours none: a difference ``direct.after_refusal ours=0 retail=at least 1``;
+    * retail asked none: a problem of the reference (the refusal was answered and retail did not go direct, so the cell measures nothing);
+    * a leg whose double answered no refusal reads nothing here (``verify_class_rule_fired`` says it: a lab error).
+    The records of the double of the road of the cell are those with ``proxy`` equal to ``cell.road.name``."""
+    count: Dict[str, Tuple[int, int]] = {}
+    for leg, run in (("ours", ours), ("retail", outcome_run)):
+        refused = names_refused([r for r in run.proxy_log if r.get("proxy") == cell.road.name])
+        asked = names_asked_of_the_machine(run)
+        count[leg] = (len([name for name in refused if name in asked]), len(refused))
+        (result.readings_ours if leg == "ours" else result.readings_retail)[DIRECT_AFTER_REFUSAL_COLUMN] = "%d of %d" % count[leg]
+    if not count["ours"][1] or not count["retail"][1]:
+        return
+    if count["retail"][0] == 0:
+        result.reference_problems.append("the retail run %s through the same proxy asked the resolver of its machine for none of the %d names the double refused (%s is %s): retail did not go direct, so the cell measures nothing"
+                                         % (cell.ref_outcome.id, count["retail"][1], DIRECT_AFTER_REFUSAL_COLUMN, result.readings_retail[DIRECT_AFTER_REFUSAL_COLUMN]))
+    elif count["ours"][0] == 0:
+        result.differences.append(Difference(DIRECT_AFTER_REFUSAL_COLUMN, "%s ours=0 retail=at least 1" % DIRECT_AFTER_REFUSAL_COLUMN))
 
 
 CONNECT_START_COLUMN = "connect."
@@ -2811,7 +2858,7 @@ def verify_outcome_loads(cell: Cell, ours: RunData, outcome_run: RunData, ports:
 
 def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports: Ports, result: CellResult) -> None:
     """The second row of ``OUTCOME_VERIFICATIONS``: the check of the cell that is part of the outcome, on the records of ours: ``exit-asked`` reads that the core asked its exit through the proxy; ``connect-name``, ``direct-udp`` and ``connect-start`` (the cell of the HTTPS
-    record behind a proxy that takes names only) are read here too. The other checks a cell judged on the outcome may carry (``OUTCOME_CHECKS``: the declaration, the ATYP, the DoH) read the records of ours too and are read by
+    record behind a proxy that takes names only) are read here too, and so is ``direct-after-refusal`` (``check_direct_after_refusal``: the cell of the refused service of Mozilla, the one check that reads the records of retail). The other checks a cell judged on the outcome may carry (``OUTCOME_CHECKS``: the declaration, the ATYP, the DoH) read the records of ours too and are read by
     ``judge_cell``, in its loop of the checks, once the outcome is green."""
     for check in cell.checks:
         if check == "exit-asked":
@@ -2822,6 +2869,8 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
             result.differences += [named] if named is not None else []
         elif check == DIRECT_UDP_CHECK:
             result.differences += check_direct_udp(ours.site_log, cell.net, ours.record.get("udp_probe"))
+        elif check == DIRECT_AFTER_REFUSAL_CHECK:
+            check_direct_after_refusal(cell, ours, outcome_run, result)
         elif check == CONNECT_START_CHECK:
             for context, prefix, dest in connect_start_pages(cell, reads_of(cell.workload)):
                 late, broken = check_connect_start(ours.record, outcome_run.record, context, dest, prefix)

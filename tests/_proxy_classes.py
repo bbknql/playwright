@@ -166,7 +166,7 @@ def _not_on_the_path(seen: str, why: str) -> str:
     return "not on the path of the release: seen only on %s %s; %s; its double is due on %s" % (seen, _WHERE_IT_WAS_SEEN, why, _DUE)
 
 
-#: Every class of the catalogue (``classes/*.json`` on main of the study repository: 29 files), in the order of the catalogue. ``tests/test_proxy_classes.py`` holds the list of the ids and refuses an id that is not in it or one that is missing. ``sometimes`` (the one place that says
+#: Every class of the catalogue (``classes/*.json`` on main of the study repository: 29 files), in the order of the catalogue, and the class of the lab whose measure is a note of the study repository and has no file yet (``socks-reply-4-after-three-seconds-to-a-service-of-mozilla``). ``tests/test_proxy_classes.py`` holds the list of the ids and refuses an id that is not in it or one that is missing. ``sometimes`` (the one place that says
 #: how a fixed rule of the double stands for the "sometimes" of the real proxy) is filled for the classes whose double is written; the pending ones of ``test_proxy_classes.SOMETIMES_IDS`` have none yet, and are red
 #: for being pending.
 CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
@@ -232,6 +232,12 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                sometimes="On the real entries a share of the attempts got no answer, in every form and with no run in which every attempt was lost (143 of 634 attempts on one entry), so the same destination was answered on another attempt. "
                          "The double holds the first CONNECT to each port of the session, in whatever form (name, IPv4 literal, IPv6 literal), and the greeting of the second connection, and serves every other attempt: no attempt is unanswered twice, and nothing is random. "
                          "The port as the memory of the double, and the port of the page as the one where a held CONNECT proves the rule fired, are choices of the lab beyond the words of the catalogue, which names the ports 443 and 80 only."),
+    ClassEntry("socks-reply-4-after-three-seconds-to-a-service-of-mozilla", module="_proxy_class_refuses_service",
+               sometimes="Measured on retail 159.0.1 (notes/proxy-failover-direct.md of the study repository SystemProxy, PR 19, commit e02e6682): a SOCKS5 proxy that answers reply 4 after 3.0 s to the CONNECT to content-signature-2.cdn.mozilla.net is followed by the browser resolving the name itself and "
+                         "connecting direct (netwerk/protocol/http/nsHttpChannel.cpp:9777-9788 and 4047-4081, network.proxy.failover_direct true, for the channels that are be-conservative). That entry of the study repository is one refusal of one name; the double refuses by name and by port instead of drawing: "
+                         "EVERY CONNECT by name to the two hosts of Mozilla that the lab answers (the server of Remote Settings and the host of the chain that signs its collections) at port 443 gets reply 4 after the wait, and every other name, port and literal is served, so the page loads as for retail and "
+                         "the CONNECTs that fail are the ones the browser sends in its own background. What the cell reads is whether the browser then asks the resolver of its own machine for the names the double refused (``direct.after_refusal``), as retail does. Nothing is random. The class is on no "
+                         "file of the catalogue of the proxies yet: its measure is the note."),
     ClassEntry("udp-carries-every-port", path=_seen("P2 over SOCKS5"), module="_proxy_class_udp_every_port"),
     ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True, due=_DUE,
                note=_not_on_the_path("P1 and P3 over SOCKS5", "neither is P2 or P5 and the release corrects no defect of this class")),
