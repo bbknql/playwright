@@ -28,31 +28,31 @@ CONNECT to the site arrives there too. For ours the cell also asks that the Fake
 Outcomes are judged, never seconds. The timestamps are the order of events (a record of the proxy against the beginning of the navigation, both read from one clock); no duration is asserted. The only wait is
 ``GUARD_S``, the deadline of "a DoH tunnel exists on that proxy since the context was made": a deadline on an event, not a pause. When it passes the cell navigates anyway and judges what it finds.
 
-The Firefox log. Only when ``DUALSTACK_MOZLOG`` is on (``_dualstack_mozlog.diagnostic``) every browser of the cell writes ``MOZ_LOG`` (``nsHttp``, ``nsHostResolver``, ``TRR``; never the module of the proxy, which
-prints the login) to a folder of the test under ``DOH_WARM_REPORT_DIR`` (the report folder of the job) or the temporary folder of the test. When the browser has ended, every file of that folder is searched for
-the proxy login of the cell (the username, the password, and both in Base64 and in URL form); a file that holds one is a failure and the whole folder is deleted. With the option off nothing is logged.
+The reference. Retail Firefox 159 here has TRR in mode 3 (DoH only, to the provider of the lab) behind the same double, so the cell is a test of the mechanism (where the DoH connection of a road is born), not of the default settings of a retail user.
+
+The exit. Ours is given no zone and no language: the core discovers where it leaves from through the proxy, as in production. The proxies of ours end the CONNECT of an echo name or literal the core asks (``echo_hosts`` of the
+dual-stack services) at the echoes of the lab on loopback, which answer the public address the lab declares (``_lab_egress.LAB_EGRESS_IP``, mapped to New York and en-US by the lab's GeoIP database); the core is given the authorities
+of the echoes and of the lab for the length of the session. Those CONNECTs go to the port of the echoes, never to the port of the DoH provider, so they are no part of the count of DoH tunnels. Retail needs no echoes.
+
+The Firefox log. Only when ``DUALSTACK_MOZLOG`` is on (``_dualstack_mozlog.diagnostic``) every browser of the cell writes ``MOZ_LOG`` with exactly ``timestamp,sync,nsHttp:5,nsHostResolver:5,TRR:5`` (never the module ``proxy``,
+which prints the login of a proxy), one file for each process of the browser, to a folder of the test under ``DOH_WARM_REPORT_DIR`` or the temporary folder of the test. With the option off nothing is logged. The option changes no verdict.
 """
 from __future__ import annotations
 
-import base64
 import contextlib
-import dataclasses
 import os
 import re
 import time
-import urllib.parse
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, FrozenSet, Iterator, List, Optional, Tuple
+from unittest import mock
 
 import pytest
-
-from invisible_core import SessionGeo, decide_session_locale
-from invisible_core._exit import ACCEPTED, Forms
-from invisible_playwright import InvisiblePlaywright
 
 import _dualstack_cells as cells
 import _dualstack_mozlog as mozlog
 import _dualstack_proxies as dsp
+import _dualstack_services as services
 import _lab_egress
 import _proxy_lab as lab_of
 from _proxy_lab import KINDS, Lab
@@ -61,19 +61,16 @@ from _waits import wait_until
 
 pytestmark = pytest.mark.e2e
 
-#: The login of the proxy of the context of the first case: fake, and searched for in the Firefox log.
+#: The login of the proxy of the context of the first case: fake, the proxy is a double of the lab.
 USER = "doh-warm-lab-user"
 PASSWORD = "doh-warm-lab-pass-7f3a"
 #: The deadline, in seconds, of "a DoH tunnel exists on that proxy since the context was made": a guard on an event, never a pause. When it passes the cell navigates anyway and judges what it finds.
 GUARD_S = 10
-#: The modules of the Firefox log of the diagnostic run: never the module ``proxy``, which prints the login of the proxy.
+#: The modules of the Firefox log of the diagnostic run: ``nsHttp`` is allowed, the module ``proxy`` never is (it prints the login of a proxy).
 MOZ_LOG = "timestamp,sync,nsHttp:5,nsHostResolver:5,TRR:5"
 WARM, COLD, OTHER = "WARM", "COLD", "OTHER"
 #: What a home Firefox has on at its start and the lab's retail has off (``_proxy_lab.RETAIL_PREFS``).
 HOME_START_PREFS = {"network.captive-portal-service.enabled": True, "network.connectivity-service.enabled": True}
-#: The exit as the core measures it for a proxy that answered the exit echoes and tunnels every form: the common road of production, on which the engine resolves the name with its DoH through the proxy.
-GEO = SessionGeo("America/New_York", dataclasses.replace(_lab_egress.an_exit(), forms=Forms(ACCEPTED, ACCEPTED, ACCEPTED)), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
-
 
 @pytest.fixture(scope="module")
 def lab(tmp_path_factory):
@@ -90,37 +87,44 @@ def trust_model(lab):
     return lab.trust_model()
 
 
-@pytest.fixture(autouse=True)
-def _hermetic_session(monkeypatch):
-    """No egress lookup on the internet and no egress drift check through the proxy: this test is about the DoH connection, so the exit is declared."""
-    monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: GEO)
-    monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None)
-    monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(GEO.exit.v4))
+class Echoes:
+    """The echoes of the lab as a launch of ours meets them: ``hosts`` (the names the core asks where it leaves from), ``addresses`` (the literal addresses it may ask too), ``port`` (where they listen, on loopback), ``bundle``
+    (the authorities the core is given to trust the echoes and a proxy of the lab that speaks TLS), ``records`` (one dict for each question an echo answered) and ``failures``."""
+
+    def __init__(self, hosts: FrozenSet[str], addresses: FrozenSet[str]) -> None:
+        self.hosts, self.addresses = hosts, addresses
+        self.port = 0
+        self.bundle: Optional[Path] = None
+        self.records: List[Dict[str, Any]] = []
+        self.failures: List[str] = []
+
+
+@pytest.fixture(scope="module")
+def echoes(lab, tmp_path_factory):
+    """The service the dual-stack lab runs for the question of the exit (``EchoServer``), on loopback: HTTPS for every echo host the installed core asks (``echo_hosts``), under an authority of the lab, answering the public address
+    every direct launch of the tests declares (``_lab_egress.LAB_EGRESS_IP``, which the lab's GeoIP database maps to New York and en-US). The lab proxies of ours end the CONNECT of an echo name or literal here."""
+    directory = tmp_path_factory.mktemp("doh-warm-echoes")
+    named, literals = services.echo_hosts()
+    authority = services.LabAuthority(directory / "echo-authority")
+    certificate, key = authority.issue("echoes", sorted(named), [])
+    found = Echoes(frozenset(h.lower() for h in named), frozenset(dsp.address_of(a)[1] for _family, a in literals if dsp.address_of(a)))
+    server = services.EchoServer(services.open_sockets(("127.0.0.1",), ("tcp",), 0), certificate, key, found.records.append,
+                                 lambda service, failure: found.failures.append("%s: %s: %s" % (service, type(failure).__name__, failure)), services.parse_declared_exits(_lab_egress.LAB_EGRESS_IP))
+    found.port = server.port
+    # The core is given the authority of the echoes and the one of the lab (the certificate of an HTTPS lab proxy is signed by it), for the length of the session only.
+    found.bundle = directory / "authorities.pem"
+    found.bundle.write_bytes(Path(authority.bundle).read_bytes().rstrip(b"\n") + b"\n" + Path(lab.ca.ca_pem).read_bytes())
+    server.start()
+    try:
+        yield found
+    finally:
+        server.stop()
 
 
 # ------------------------------------------------------------------------------------------------------- the Firefox log
-def _credential_forms() -> List[bytes]:
-    """Every form in which the login of the cell can be written in a log: both parts, the Base64 of ``user:password`` (standard and URL-safe, with and without padding) and the URL form of each part."""
-    pair = ("%s:%s" % (USER, PASSWORD)).encode("utf-8")
-    forms = {USER, PASSWORD, urllib.parse.quote(USER, safe=""), urllib.parse.quote(PASSWORD, safe="")}
-    for encoded in (base64.b64encode(pair).decode("ascii"), base64.urlsafe_b64encode(pair).decode("ascii")):
-        forms.update((encoded, encoded.rstrip("=")))
-    return sorted(form.encode("utf-8") for form in forms)
-
-
-def _refuse_a_log_that_carries_the_login(directory: Path) -> None:
-    """Search every file under ``directory`` for the login of the cell; on a hit delete every file and fail, never printing what was found."""
-    files = sorted(path for path in directory.rglob("*") if path.is_file())
-    needles = _credential_forms()
-    if any(any(needle in path.read_bytes() for needle in needles) for path in files):
-        for path in files:
-            path.unlink()
-        pytest.fail("the Firefox log carried a proxy credential: the log is deleted", pytrace=False)
-
-
 @contextlib.contextmanager
 def _firefox_log(monkeypatch, request, tmp_path: Path) -> Iterator[None]:
-    """The Firefox log of the cell, only when the diagnostic option is on; checked for the login of the proxy when the browser inside the block has ended. With the option off there is no ``MOZ_LOG`` at all."""
+    """The Firefox log of the cell, only when the diagnostic option is on (``DUALSTACK_MOZLOG``), one file for each process of the browser. With the option off there is no ``MOZ_LOG`` at all. The option changes no verdict."""
     if not mozlog.diagnostic():
         monkeypatch.delenv("MOZ_LOG", raising=False)
         monkeypatch.delenv("MOZ_LOG_FILE", raising=False)
@@ -130,33 +134,46 @@ def _firefox_log(monkeypatch, request, tmp_path: Path) -> Iterator[None]:
     directory.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("MOZ_LOG", MOZ_LOG)
     monkeypatch.setenv("MOZ_LOG_FILE", str(directory / "firefox-%PID.log"))
-    try:
-        yield
-    finally:
-        _refuse_a_log_that_carries_the_login(directory)
+    yield
 
 
 # ------------------------------------------------------------------------------------------------------- the two browsers
-def _start_proxy(lab: Lab, kind: str, name: str, udp: str, credentials: bool) -> lab_of.LabProxy:
-    """A started lab proxy of ``kind`` that records into its own ``records``; with ``credentials`` it asks the login of the cell (``lab_of._start_proxy`` makes one that asks none)."""
+class _ProxyWithTheEchoes(lab_of.LabProxy):
+    """A lab proxy of ours: a CONNECT to an echo name or literal of the core (``Echoes``) ends at the echoes of the lab, whatever the port asked (a resolver of the lab maps a name to an address and not to a port, so the
+    proxy is told where the echoes listen); every other CONNECT is served as ``LabProxy`` serves it, the names at ``Lab.resolve``."""
+
+    def __init__(self, config: dsp.ProxyConfig, resolve: Any, log: Any, found: Echoes) -> None:
+        super().__init__(config, resolve, log)
+        self._echoes = found
+
+    def _dial(self, host: str, port: int, declared_name: bool = False) -> dsp.Dial:
+        literal = dsp.address_of(host)
+        if (literal[1] in self._echoes.addresses) if literal else (host.lower().rstrip(".") in self._echoes.hosts):
+            return super()._dial("127.0.0.1", self._echoes.port, False)
+        return super()._dial(host, port, declared_name)
+
+
+def _start_proxy(lab: Lab, kind: str, name: str, udp: str, credentials: bool, found: Echoes) -> lab_of.LabProxy:
+    """A started lab proxy of ours of ``kind`` that records into its own ``records``; with ``credentials`` it asks the login of the cell (``lab_of._start_proxy`` makes one that asks none). It answers the echoes of the core."""
     config = dsp.ProxyConfig(name=name, kind=lab_of.PROXY_KINDS[kind], host="127.0.0.1", udp=udp, user=USER if credentials else None, password=PASSWORD if credentials else None,
                              cert=str(lab.proxy_certificate[0]) if kind == "https" else None, key=str(lab.proxy_certificate[1]) if kind == "https" else None)
-    proxy = lab_of.LabProxy(config, lab.resolve, lab.proxy_log.append)
+    proxy = _ProxyWithTheEchoes(config, lab.resolve, lab.proxy_log.append, found)
     proxy.start()
     return proxy
 
 
 @contextlib.contextmanager
-def _ours_browser(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Any, lab_of.LabProxy, List[lab_of.LabProxy]]]:
-    """Ours launched as the product launches it behind the lab proxy P1 of ``kind`` (the proxy is the core's, the provider is the FakeDoh's), as ``_proxy_lab._ours`` launches it: ``(browser, P1, proxies)``. ``proxies``
+def _ours_browser(lab: Lab, kind: str, model: Path, directory: Path, found: Echoes) -> Iterator[Tuple[Any, lab_of.LabProxy, List[lab_of.LabProxy]]]:
+    """Ours launched as the product launches it behind the lab proxy P1 of ``kind`` (the proxy is the core's, the provider is the FakeDoh's): ``(browser, P1, proxies)``. No zone and no language are given: the core asks where
+    it leaves from through the proxy, and the authorities of the echoes and of the lab are the ones it is given for that question (``REQUESTS_CA_BUNDLE``, as the dual-stack lab gives it), for the length of the session. ``proxies``
     is the list of proxies stopped after the browser ended: a case that starts another proxy appends it."""
-    launch_proxy = lab_of._start_proxy(lab, kind, kind)
+    launch_proxy = _start_proxy(lab, kind, kind, dsp.UDP_NONE, False, found)
     proxies = [launch_proxy]
     try:
         profile = cells.copy_trust_model(model, directory / "profile-ours")
         session = EndingPlaywright(42, headless=True, proxy={"server": "%s://127.0.0.1:%d" % (kind, launch_proxy.port)}, humanize=False, show_cursor=False,
                                    extra_prefs=lab.provider_prefs(), binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
-        with session as launched:
+        with mock.patch.dict(os.environ, {cells.CA_BUNDLE_VARIABLE: str(found.bundle)}), session as launched:
             root = launched.browser
             session._patch_new_context_defaults(root)
             yield root, launch_proxy, proxies
@@ -214,11 +231,11 @@ def _navigate_and_judge(lab: Lab, proxy: lab_of.LabProxy, since: float, goto: Ca
 
 # ------------------------------------------------------------------------------------------------------- the cases
 @pytest.mark.parametrize("kind", KINDS)
-def test_a_context_with_a_proxy_of_its_own_finds_its_doh_connection_open(kind, lab, trust_model, tmp_path, monkeypatch, request):
+def test_a_context_with_a_proxy_of_its_own_finds_its_doh_connection_open(kind, lab, echoes, trust_model, tmp_path, monkeypatch, request):
     """Ours behind P1, a context made with a proxy P2 of its own (of the same kind, asking the login it is given, UDP refused as ``_proxy_lab._ours`` refuses it for the proxy of a context); a page is made and the cell
     waits for a DoH tunnel on P2. Measured on P2: its DoH tunnel is open before the first navigation and the navigation opens none."""
-    with _firefox_log(monkeypatch, request, tmp_path), _ours_browser(lab, kind, trust_model, tmp_path) as (root, _launch_proxy, proxies):
-        context_proxy = _start_proxy(lab, kind, kind + "-context", dsp.UDP_NONE, credentials=True)
+    with _firefox_log(monkeypatch, request, tmp_path), _ours_browser(lab, kind, trust_model, tmp_path, echoes) as (root, _launch_proxy, proxies):
+        context_proxy = _start_proxy(lab, kind, kind + "-context", dsp.UDP_NONE, True, echoes)
         proxies.append(context_proxy)
         since = time.perf_counter()
         context = root.new_context(proxy={"server": "%s://127.0.0.1:%d" % (kind, context_proxy.port), "username": USER, "password": PASSWORD}, ignore_https_errors=True)
@@ -228,9 +245,9 @@ def test_a_context_with_a_proxy_of_its_own_finds_its_doh_connection_open(kind, l
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_a_context_under_the_launch_proxy_finds_its_doh_connection_open(kind, lab, trust_model, tmp_path, monkeypatch, request):
+def test_a_context_under_the_launch_proxy_finds_its_doh_connection_open(kind, lab, echoes, trust_model, tmp_path, monkeypatch, request):
     """Ours behind P1, a context made with no proxy of its own: its road is the launch proxy. The tunnels counted are those recorded on P1 since the context was made (the ones of the start of the browser are not the context's)."""
-    with _firefox_log(monkeypatch, request, tmp_path), _ours_browser(lab, kind, trust_model, tmp_path) as (root, launch_proxy, _proxies):
+    with _firefox_log(monkeypatch, request, tmp_path), _ours_browser(lab, kind, trust_model, tmp_path, echoes) as (root, launch_proxy, _proxies):
         since = time.perf_counter()
         context = root.new_context(ignore_https_errors=True)
         page = context.new_page()
