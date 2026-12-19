@@ -143,7 +143,7 @@ def test_behind_a_socks5_proxy_that_takes_the_name_the_page_loads_when_the_looku
 
         url = "http://%s/" % HOST
         with _proxy(dsp.SOCKS5, route, demand_credentials=False) as reference:
-            prefs = {"network.proxy.type": 1, "network.proxy.socks": "127.0.0.1", "network.proxy.socks_port": reference.port, "network.proxy.socks_version": 5, "network.proxy.socks_remote_dns": True}
+            prefs = {"network.proxy.type": 1, "network.proxy.socks": "127.0.0.1", "network.proxy.socks_port": reference.port, "network.proxy.socks_version": 5}
             with _retail_page(prefs, None) as (goto, evaluate):
                 retail_arm = _read([site], lambda: goto(url), evaluate)
         with _proxy(dsp.SOCKS5, route, demand_credentials=True) as proxy:
