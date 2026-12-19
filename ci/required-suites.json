@@ -449,7 +449,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 5712,
+  "min_tests": 5741,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -751,6 +751,7 @@
    "tests/test_the_ports_are_one_sequence.py",
    "tests/test_the_post_publication_files_run_only_in_their_own_round.py",
    "tests/test_the_pre_push_runs_no_test.py",
+   "tests/test_the_prefs_launch_of_ours_opens_a_page_before_its_session.py",
    "tests/test_the_process_sampler_cannot_miss_a_short_lived_probe.py",
    "tests/test_the_process_tests_of_the_dualstack_lab_hold_in_a_python_below_normal.py",
    "tests/test_the_proxy_env_leaves_the_site_threads_to_the_site.py",
@@ -842,7 +843,7 @@
   "os": [
    "windows"
   ],
-  "min_tests": 5724,
+  "min_tests": 5753,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -1146,6 +1147,7 @@
    "tests/test_the_ports_are_one_sequence.py",
    "tests/test_the_post_publication_files_run_only_in_their_own_round.py",
    "tests/test_the_pre_push_runs_no_test.py",
+   "tests/test_the_prefs_launch_of_ours_opens_a_page_before_its_session.py",
    "tests/test_the_process_sampler_cannot_miss_a_short_lived_probe.py",
    "tests/test_the_process_tests_of_the_dualstack_lab_hold_in_a_python_below_normal.py",
    "tests/test_the_proxy_env_leaves_the_site_threads_to_the_site.py",
