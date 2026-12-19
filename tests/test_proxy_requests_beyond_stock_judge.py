@@ -1229,7 +1229,7 @@ def test_the_request_by_address_to_the_visited_sites_is_declared_in_the_real_fil
     for cell_id in (CELL_A, CELL_B):
         assert judge.check_requests_declared(run([by_address(41001), by_address(41002)]), [], entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=cell_id, tokens=TOKENS) is None
         gone = judge.check_requests_declared(run([]), [], entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=cell_id, tokens=TOKENS)
-        assert gone is not None and "socks5-connect-by-address-to-the-visited-sites did not appear" in gone.signature.replace("the declared difference ", "")
+        assert gone is not None and "the request the entry socks5-connect-by-address-to-the-visited-sites declares did not appear" in gone.signature
     for cell_id in (CELL_OTHER, "fakeweb-p4-socks5-names-only", "socks5-names-only"):
         found = judge.check_requests_declared(run([by_address(41001)]), [], entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=cell_id, tokens=TOKENS)
         assert found is not None and "198.51.100.20" in found.signature, "the same request in %s stays undeclared" % cell_id

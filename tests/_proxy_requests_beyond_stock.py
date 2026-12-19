@@ -25,7 +25,7 @@ that say ``only_in_cells``: an entry declares its request in every cell judged o
 non-empty list with no cell twice, each a cell of the catalogue of the matrix or a cell of the fake web, ``known_cells``): in every other check the entry is ignored (it is taken out before the tokens are resolved and before the comparison), so
 the same request in another cell stays undeclared and red. Optional: ``must_appear`` (only ``true``, and only with ``only_in_cells``: in the check of one of its cells, the entry is satisfied only when EVERY value its ``ports`` stand for (each port of the visit, one for each site) has at least one request of ours beyond the control that the entry matches
 with that port: the decision is "for the road, never for the destination", so one site by address and the other by name is a change; an entry that says it must have ``ports`` in its ``what``, and a port with no such request is named in the sentence of the same Difference (with its
-site when the cell gave ``visited_sites_by_port``) that says the declared difference did not appear, so the product changed: the entry is taken out or the change is understood; it is not judged when the control was not measured. The limit: the addresses and the ports of a visit are two
+site when the cell gave ``visited_sites_by_port``) that says the request the entry declares did not appear, so the product changed: the entry is taken out or the change is understood; it is not judged when the control was not measured. The limit: the addresses and the ports of a visit are two
 independent sets, so a request to the address of one site at the port of another would count; if the zone ever gives more than one address to a site, the tokens become pairs (address, port)), ``at_most_at_birth`` (a whole number of at least 1: how many times one request that the entry matches may reach the proxy during the MEASUREMENT OF THE BIRTH of ours, whether or not retail sent it; see THE BIRTH),
 and ``feeds`` and ``without`` (one sentence each: the reading of a page or the declaration of the browser the request feeds, and what the product does when the request is not sent or the proxy refuses it).
 ``what`` has ``command``, ``form``, ``target_kind``, ``targets``, ``ports`` and ``auth``, each a value or a list of values; a field that is ABSENT matches anything, a list matches any of its items, a ``form`` list may hold null (a SOCKS request) and an ``auth`` list
@@ -462,7 +462,7 @@ def undeclared(requests: Iterable[Request], entries: Sequence[Mapping[str, Any]]
 
 def not_appeared(ours_records: Iterable[Mapping[str, Any]], retail_records: Iterable[Mapping[str, Any]], entries: Sequence[Mapping[str, Any]], cell_id: Optional[str], tokens: Optional[Mapping[str, Any]] = None,
                  run: str = "ours") -> List[str]:
-    """One sentence for each entry that says ``must_appear`` and holds in ``cell_id`` when some port the entry stands for has no request of ours beyond the control that the entry matches with that port (one port for each site of the visit): the declared difference is gone for
+    """One sentence for each entry that says ``must_appear`` and holds in ``cell_id`` when some port the entry stands for has no request of ours beyond the control that the entry matches with that port (one port for each site of the visit): the request the entry declares is gone for
     that site, so the product changed. The sentence names the ports, and their sites when ``tokens`` has ``visited_sites_by_port`` (``visit_tokens`` gives it). A ``ports`` that stands for any port (``LAB_PICKED_PORTS``) cannot be listed: one request that matches is enough."""
     wanted = [e for e in applicable(entries, cell_id) if e.get("must_appear")]
     if not wanted:
@@ -478,7 +478,7 @@ def not_appeared(ours_records: Iterable[Mapping[str, Any]], retail_records: Iter
             [port for port in sorted(ports) if not any(r["port"] == port and matches(e["what"], r, names) for r in sent)]
         if missing:
             where = "" if missing == [None] else " for the port%s %s" % ("s" if len(missing) > 1 else "", ", ".join("%d%s" % (port, " (the site %s)" % sites[port] if port in sites else "") for port in missing))
-            found.append("the declared difference %s did not appear in the cell %s%s (the run %s sent no request beyond the control that %s declares for it), so the product changed: take the entry out of the file or find out why "
+            found.append("the request the entry %s declares did not appear in the cell %s%s (the run %s sent no request beyond the control that %s declares for it), so the product changed: take the entry out of the file or find out why "
                          "(rule: an entry that says must_appear is a difference the product must show in its cell, for every site of the visit)" % (e["id"], cell_id, where, run, DECLARED_RELATIVE))
     return found
 
