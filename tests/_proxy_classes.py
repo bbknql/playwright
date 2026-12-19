@@ -1,12 +1,13 @@
 """The classes of real proxies, each with its double in the dual-stack lab: the registry, and the contract for the module of a class.
 
 A CLASS is a way a real proxy answers that the catalogue of proxy classes holds as a file ``classes/<id>.json`` (the id is the name of the file). The registry ``CLASSES`` below has every id of the catalogue, and for each
-exactly one of four things (``ClassEntry``):
+exactly one of four things (``ClassEntry``; ``pending`` is the state of a class whose double is not written yet):
 
 * ``module``: the class has a double, in the module ``tests/<module>.py`` (the modules ``_proxy_class_<slug>``); a module serves one id or several.
 * ``reason``: the class has no double, and the text says why (a class the lab cannot reproduce, or one whose measure is not complete).
 * ``covered_by``: a cell of the matrix already measures the class, with the double the lab already has (the ids of the cells, which must exist).
-* ``unmapped``: nobody has decided yet. ``tests/test_proxy_classes.py`` is red for it.
+* ``pending``: no double yet (``module`` names the module still to be written, or ``note`` says why no cell judges the class against retail through the same double). It is not a class less: the cells of a pending class
+  are not in the matrix, and ``tests/test_proxy_classes.py`` is red for each (``no double yet for <id>: it blocks the candidate``). A registered module that is NOT pending and is missing is an error everywhere.
 
 A road of the matrix that has a class (``Road.klass`` of ``_dualstack_matrix``, ``road(..., klass=<id>)``) becomes ``klass`` of the proxy's configuration (``ProxyConfig.klass``), and the process of the doubles builds the
 proxy from the class of the module (``proxy_class``, through ``_dualstack_proxies.proxy_type``). The cells of a module are in the matrix (``cells_catalogue`` adds ``class_cells``). A module that is registered and is
@@ -77,19 +78,28 @@ class MissingClassModule(ImportError):
 
 @dataclass(frozen=True)
 class ClassEntry:
-    """What the lab does with one class of the catalogue: exactly one of ``module``, ``reason``, ``covered_by`` or ``unmapped``."""
+    """What the lab does with one class of the catalogue: exactly one of ``module``, ``reason`` or ``covered_by``, or ``pending`` (no double yet: ``module`` may name the one to be written, ``note`` says what is missing)."""
     id: str
     module: Optional[str] = None
     reason: Optional[str] = None
     covered_by: Tuple[str, ...] = ()
-    unmapped: bool = False
-    #: For ``covered_by`` and ``unmapped``: where the correspondence was read, or what is missing.
+    pending: bool = False
+    #: For ``covered_by`` and ``pending``: where the correspondence was read, or what is missing.
     note: str = ""
+    #: How a fixed rule of the double (by name or by order number, never random) stands for the "sometimes" seen on the real proxy of the class. Required for the classes that were seen to answer differently from one
+    #: time to the next (``test_proxy_classes``).
+    sometimes: str = ""
 
     def __post_init__(self) -> None:
-        given = [name for name, value in (("module", self.module), ("reason", self.reason), ("covered_by", self.covered_by), ("unmapped", self.unmapped)) if value]
-        if len(given) != 1:
-            raise ValueError("the class %s must have exactly one of module, reason, covered_by and unmapped, it has %s" % (self.id, ", ".join(given) or "none"))
+        if self.pending:
+            if self.reason or self.covered_by:
+                raise ValueError("the class %s is pending: it has no reason and no covered_by, only a module still to be written or a note" % self.id)
+            if self.module is None and not self.note:
+                raise ValueError("the class %s is pending with no module and no note: say what is missing" % self.id)
+        else:
+            given = [name for name, value in (("module", self.module), ("reason", self.reason), ("covered_by", self.covered_by)) if value]
+            if len(given) != 1:
+                raise ValueError("the class %s must have exactly one of module, reason and covered_by (or be pending), it has %s" % (self.id, ", ".join(given) or "none"))
         if self.module is not None and not self.module.startswith("_proxy_class_"):
             raise ValueError("the module of the class %s is named _proxy_class_<slug>, got %r" % (self.id, self.module))
 
@@ -105,35 +115,36 @@ _NOT_COMPLETE = "to be remeasured: the bytes of the unexpected datagram were not
 _NOT_FIXED = "not reproducible in the lab: the family of a name changes from one round to the next by itself, and a double's policy is fixed"
 _NOT_LOCAL = "not reproducible in the lab: the lab has one local resolver, not a resolver in another country than the exit"
 
+#: TODO(sometimes): ``ClassEntry.sometimes`` of the classes that were seen to answer differently from one time to the next (``test_proxy_classes.SOMETIMES_IDS``) is filled from their modules: how a fixed rule, by name or by
+#: order number and never random, stands for the "sometimes" of the real proxy.
 #: Every class of the catalogue, in the order of the catalogue. ``tests/test_proxy_classes.py`` holds the list of the ids and refuses an id that is not in it or one that is missing.
 CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
     ClassEntry("accepts-connect-after-about-five-seconds", module="_proxy_class_connect_5s"),
     ClassEntry("accepts-connect-by-address-and-name", covered_by=_plain_cells("v4first") + _plain_cells("v6first"),
                note="the plain proxy tunnels to an IPv4 address and to a name (tests/_dualstack_proxies.py, Proxy._dial); the cells are those of the roads that have both families, on 443; the port 80 of the class is accepts-connect-to-port-80"),
-    ClassEntry("accepts-connect-to-port-80", unmapped=True, note="the plain proxy serves a CONNECT to any port (_connect_port_refused), but no cell of the matrix does a CONNECT to port 80: the workloads visit 443"),
-    ClassEntry("accepts-udp-associate-returns-no-datagram", unmapped=True, note="no road of the lab accepts UDP ASSOCIATE and relays nothing: the modes of the relay (both, v4, none, strict, extra) all forward or refuse"),
+    ClassEntry("accepts-connect-to-port-80", pending=True, note="no cell judges it against retail through the same double: the plain proxy serves a CONNECT to any port (_connect_port_refused), but the workloads of the matrix visit 443 and none does a CONNECT to port 80; outside the matrix the core has a test double with a port 80 switch (tests/_tunnel_lab.py of its branch)"),
+    ClassEntry("accepts-udp-associate-returns-no-datagram", pending=True, note="no cell judges it against retail through the same double: no road of the lab accepts UDP ASSOCIATE and relays nothing (the modes both, v4, none, strict and extra all forward or refuse); outside the matrix: silent_udp of tests/_socks_servers.py:1013, and the silent option of tests/_udp_gateway.py of the core"),
     ClassEntry("dual-stack-name-family-varies", reason=_NOT_FIXED),
     ClassEntry("dual-stack-name-resolves-to-ipv4", covered_by=_plain_cells("v4first"), note="the policy v4first of the plain proxy: a name with A and AAAA arrives in IPv4 (tests/_dualstack_proxies.py, order)"),
     ClassEntry("dual-stack-name-resolves-to-ipv6", covered_by=_plain_cells("v6first"), note="the policy v6first of the plain proxy: a name with A and AAAA arrives in IPv6 (tests/_dualstack_proxies.py, order)"),
     ClassEntry("exit-changes-every-connection-without-session", module="_proxy_class_exit_rotates"),
     ClassEntry("exit-changes-inside-session", module="_proxy_class_exit_rotates"),
     ClassEntry("exit-without-ipv6-family", module="_proxy_class_no_v6_exit"),
-    ClassEntry("fails-sometimes-inside-session", module="_proxy_class_fails_sometimes"),
-    ClassEntry("fixed-exit-without-session-parameter", unmapped=True, note="every proxy of the lab has one exit and no session parameter, but no cell reads that the exit is fixed: the plain proxy is the double of the class without a check of it"),
-    ClassEntry("gateway-name-has-several-addresses", unmapped=True, note="the class is a count of the CONNECTs a gateway gets per address, measured by a test of the core (a name with several addresses); the matrix has no road whose name has several addresses"),
+    ClassEntry("fails-sometimes-inside-session", module="_proxy_class_fails_sometimes", pending=True),
+    ClassEntry("fixed-exit-without-session-parameter", pending=True, note="no cell judges it against retail through the same double: every proxy of the lab has one exit and no session parameter, but no cell reads that the exit is fixed; outside the matrix: Gateway with declare_exit (one fixed exit) of tests/_socks_servers.py:427"),
+    ClassEntry("gateway-name-has-several-addresses", pending=True, note="no cell judges it against retail through the same double: the class is a count of the CONNECTs a gateway gets per address, and the matrix has no road whose name has several addresses; outside the matrix: the test of the core that counts them (tests/_tunnel_lab.py of its branch)"),
     ClassEntry("http-522-after-three-seconds-to-connect-by-name", module="_proxy_class_522_late"),
-    ClassEntry("ipv6-literal-fails-name-works", module="_proxy_class_v6_literal"),
+    ClassEntry("ipv6-literal-fails-name-works", module="_proxy_class_v6_literal", pending=True),
     ClassEntry("refuses-connect-to-address-accepts-name", covered_by=NAMES_ONLY_CELLS, note="the proxy that takes names only: reply 2 or 403 for an address, a tunnel for a name (tests/_dualstack_matrix.py, _names_only_cells)"),
-    ClassEntry("refuses-udp-associate", covered_by=("socks5-names-only", "names-only-literal"),
-               note="UDP ASSOCIATE refused with reply 2 on the road with udp none and names only (tests/_dualstack_proxies.py, _socks5_associate); that road refuses addresses too, and the plain udp none road answers reply 7, not the reply of the class"),
+    ClassEntry("refuses-udp-associate", pending=True, note="no cell judges it against retail through the same double: the only road that refuses UDP ASSOCIATE with reply 2 (udp none and names only, _dualstack_proxies.py _socks5_associate) refuses addresses too, and the plain udp none road answers reply 7, not the reply of the class; outside the matrix: associate_reply of tests/_udp_gateway.py of the core"),
     ClassEntry("resolves-names-at-resolver-in-another-country", reason=_NOT_LOCAL),
-    ClassEntry("response-chunked-to-content-length", module="_proxy_class_headers"),
-    ClassEntry("response-headers-reordered", module="_proxy_class_headers"),
-    ClassEntry("rewrites-request-headers-absolute-form", module="_proxy_class_headers"),
+    ClassEntry("response-chunked-to-content-length", module="_proxy_class_headers", pending=True),
+    ClassEntry("response-headers-reordered", module="_proxy_class_headers", pending=True),
+    ClassEntry("rewrites-request-headers-absolute-form", module="_proxy_class_headers", pending=True),
     ClassEntry("socks-reply-4-after-three-seconds-to-connect-by-name", module="_proxy_class_reply4_late"),
     ClassEntry("socks-reply-unanswered-within-three-seconds", module="_proxy_class_unanswered"),
-    ClassEntry("udp-carries-every-port", module="_proxy_class_udp_every_port"),
-    ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443"),
+    ClassEntry("udp-carries-every-port", module="_proxy_class_udp_every_port", pending=True),
+    ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True),
     ClassEntry("udp-returns-unexpected-datagram", reason=_NOT_COMPLETE),
 )}
 
@@ -147,10 +158,10 @@ def entry_of(klass: str) -> ClassEntry:
 
 
 def modules() -> Dict[str, Tuple[str, ...]]:
-    """The module of each double and the ids it serves, in the order of the registry."""
+    """The module of each double that is written and the ids it serves, in the order of the registry. A pending class is left out: its module is still to be written (``pending_ids``)."""
     found: Dict[str, List[str]] = {}
     for entry in CLASSES.values():
-        if entry.module is not None:
+        if entry.module is not None and not entry.pending:
             found.setdefault(entry.module, []).append(entry.id)
     return {name: tuple(ids) for name, ids in found.items()}
 
@@ -168,8 +179,8 @@ def load_module(name: str):
 def proxy_class(klass: str) -> type:
     """The subclass of ``Proxy`` that is the double of the class ``klass``: the ``PROXY`` of its module. A class with no module (a reason, cells that already exist, or nothing yet) has no double: an error."""
     entry = entry_of(klass)
-    if entry.module is None:
-        why = entry.reason if entry.reason else ("covered by the cells " + ", ".join(entry.covered_by)) if entry.covered_by else "unmapped"
+    if entry.module is None or entry.pending:
+        why = "no double yet: " + (entry.note or entry.module) if entry.pending else entry.reason if entry.reason else "covered by the cells " + ", ".join(entry.covered_by)
         raise ValueError("the class %s has no double of its own (%s)" % (klass, why))
     module = load_module(entry.module)
     proxy = getattr(module, "PROXY", None)
@@ -206,3 +217,8 @@ def class_cell(cell_id: str, r: "Road", workload: str = "dual-only", checks: Tup
     return m.Cell(cell_id, GROUP, "clipx", road=r, workload=workload, prefs=m._ours_proxy_prefs(), ref_family=m.Reference(family.net, workload),
                   ref_udp=m.Reference(udp.net, workload) if udp is not None else None, expect_v6=m.road_expects_v6(r, family), ref_outcome=m.Reference("clipx", workload, road=r),
                   checks=checks, unreachable=unreachable, windows_home=family.net if family.net == m.WINDOWS_IPV4_ONLY_HOME else None)
+
+
+def pending_ids() -> List[str]:
+    """The ids of the classes that have no double yet, in the order of the registry: each blocks the candidate (``test_proxy_classes``) and none has a cell in the matrix."""
+    return [entry.id for entry in CLASSES.values() if entry.pending]
