@@ -325,6 +325,20 @@ def test_every_run_asks_every_process_of_proxies_to_reset_before_the_marks_of_th
     assert events == ["reset", "reset", "marks"] * 2, "each run, whichever its side, resets every process before its marks: %s" % events
 
 
+def test_a_run_of_ours_that_reads_prefs_launches_that_reading_before_the_reset_of_the_proxies_and_the_marks_of_the_logs(tmp_path, monkeypatch):
+    """The launch that reads the prefs goes through the doubles of the proxies too: it comes first, so the measured run is born with new doubles and that launch is outside its slice of the logs."""
+    _child(monkeypatch, "import sys; open(sys.argv[1], 'w').write('{\"side\": \"ours\", \"name\": \"ok\", \"launch\": {\"ok\": true}, \"errors\": []}')")
+    monkeypatch.setenv(matrix.REPORT_VARIABLE, str(tmp_path / "report"))
+    world = _world(tmp_path)
+    events: List[str] = []
+    marks = world.marks
+    monkeypatch.setattr(e2e, "read_build_prefs", lambda *arguments: events.append("read_build_prefs") or {"build_prefs": {}, "errors": [], "launch": None, "seconds": 0.0})
+    monkeypatch.setattr(world, "reset_proxies", lambda: events.append("reset_proxies"))
+    monkeypatch.setattr(world, "marks", lambda: events.append("marks") or marks())
+    e2e.execute(world, "ours-prefs", matrix.EXECUTOR_CELLS, "ours", {"name": "prefs", "read_prefs": ["network.proxy.type"]}, "cli46", [], watch=False)
+    assert events == ["read_build_prefs", "reset_proxies", "marks"], "the reading of the prefs, then the reset of the proxies, then the marks of the logs: %s" % events
+
+
 def test_a_run_whose_proxies_were_not_reset_is_not_made_and_its_record_says_so(tmp_path, monkeypatch):
     _child(monkeypatch, "import sys; open(sys.argv[1] + '.ran', 'w').write('x')")
     report = tmp_path / "report"
