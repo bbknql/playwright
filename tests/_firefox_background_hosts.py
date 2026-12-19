@@ -23,7 +23,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from pathlib import Path
-from typing import Iterable, List, Set, Tuple
+from typing import Dict, Iterable, List, Set, Tuple
 from urllib.parse import urlsplit
 
 from invisible_core.jar import open_jar
@@ -111,40 +111,64 @@ def codec_and_settings_hosts(firefox_binary: object) -> List[str]:
     """The hosts of the codec chain and of the remote settings of the binary under test, sorted: the string prefs whose name starts with ``media.gmp-manager.`` (``greprefs.js`` and ``browser/defaults/preferences/*.js``: the update service of
     the codecs and its second source), the sources of the codecs (``gmp-sources/*.json``) and the remote settings server. A source that gives no address is an error that names it, and so is the absence of any ``media.gmp-manager.*`` pref with an address."""
     build = _Build(firefox_binary)
-    named = _hosts_of(value for name, value in build.greprefs + build.browser_prefs if name.startswith(GMP_MANAGER_PREFIX))
+    values = _values_by_name(build)
+    named = set().union(*[_pref_hosts(name, found) for name, found in values.items() if name.startswith(GMP_MANAGER_PREFIX)])
     hosts = _need("the string prefs named %s* of %s and of %s*.js" % (GMP_MANAGER_PREFIX, GREPREFS, BROWSER_PREFS), named)
     return sorted(hosts | _gmp_and_settings(build))
 
 
 #: The prefs whose value is the address of a background service that a capture of retail Firefox 159.0.1 shows retail sends through the proxy by name (a long session with the default prefs of the browser, behind an HTTP proxy; study capture of
-#: 2026-12-19; ``relay:N`` is the line of the capture's relay log where the service first appears). Each name is a pref of ``greprefs.js`` or of ``browser/defaults/preferences/*.js``; the host is read from its value in the binary under test.
+#: 2026-12-19). Each name is a pref of ``greprefs.js`` or of ``browser/defaults/preferences/*.js``; the host is read from its value in the binary under test.
 MEASURED_PREFS = (
-    "browser.region.network.url",                                              # the location service, relay:1
-    "browser.newtabpage.activity-stream.unifiedAds.endpoint",                  # the ads of the new tab page, relay:6
-    "dom.push.serverURL",                                                      # the push service, relay:8 (the value is a wss:// address)
-    "toolkit.telemetry.server",                                                # the telemetry, relay:21
-    "browser.newtabpage.activity-stream.discoverystream.ohttp.configURL",      # the OHTTP gateway of the new tab page, relay:22
-    "app.normandy.api_url",                                                    # normandy, relay:78
-    "browser.safebrowsing.provider.google5.updateURL",                         # safe browsing v5 (hashLists:batchGet), relay:311
-    "extensions.getAddons.get.url",                                            # the add-ons service (services.addons), relay:320: the capture gives the host only
+    "browser.region.network.url",                                              # the location service
+    "browser.newtabpage.activity-stream.unifiedAds.endpoint",                  # the ads of the new tab page
+    "dom.push.serverURL",                                                      # the push service (the value is a wss:// address)
+    "toolkit.telemetry.server",                                                # the telemetry
+    "browser.newtabpage.activity-stream.discoverystream.ohttp.configURL",      # the OHTTP gateway of the new tab page
+    "app.normandy.api_url",                                                    # normandy
+    "browser.safebrowsing.provider.google5.updateURL",                         # safe browsing v5 (hashLists:batchGet)
+    "extensions.getAddons.get.url",                                            # the add-ons service (services.addons): the capture gives the host only
 )
-#: The pref whose value is the address of the captive portal detection: retail sends it as a GET over HTTP on port 80 (relay:5; 286 GETs in the capture).
+#: The pref whose value is the address of the captive portal detection: retail sends it as a GET over HTTP on port 80 (286 GETs in the capture).
 PORTAL_DETECTION_PREF = "captivedetect.canonicalURL"
 #: The schemes of the addresses of these prefs: the push service is a WebSocket address.
 _SCHEMES = ("http", "https", "ws", "wss")
+#: An address of one of ``_SCHEMES`` in a text: a value that has more than one is a list of addresses, and a list is not one host.
+_ADDRESS_START = re.compile(r"(?:https?|wss?)://", re.IGNORECASE)
+
+
+def _values_by_name(build: _Build) -> Dict[str, List[str]]:
+    """The string values each pref has in the binary under test, in the order the prefs files give them (``greprefs.js`` first, then ``browser/defaults/preferences/*.js``)."""
+    values: Dict[str, List[str]] = {}
+    for name, value in build.greprefs + build.browser_prefs:
+        values.setdefault(name, []).append(value)
+    return values
+
+
+def _pref_hosts(name: str, values: List[str]) -> Set[str]:
+    """The host of the address a pref carries: the values of ``values`` that are an http, https, ws or wss address (the others are no address and are left out), and the host of the one address they give.
+    An error naming the pref when it is defined with DIFFERENT address values (the same value defined again is one definition), or when a value is more than one address (more than one scheme, a space, or a comma
+    between hosts), because the host of such a value is not one host. No address at all gives the empty set."""
+    addresses = sorted({value for value in values if urlsplit(value.strip()).scheme.lower() in _SCHEMES})
+    if len(addresses) > 1:
+        raise AssertionError("the pref %s of the binary under test has more than one address as a value: %s: the build changed, update tests/_firefox_background_hosts.py" % (name, addresses))
+    for value in addresses:
+        authority = value.strip().split("://", 1)[1].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+        if len(_ADDRESS_START.findall(value)) > 1 or re.search(r"\s", value.strip()) or "," in authority:
+            raise AssertionError("the pref %s of the binary under test has a value that is more than one address (%r), not one host: the build changed, update tests/_firefox_background_hosts.py" % (name, value))
+    return _hosts_of(addresses)
 
 
 def _hosts_of_prefs(firefox_binary: object, names: Iterable[str]) -> List[str]:
-    """The sorted hosts of the values of the prefs ``names`` in the binary under test (``greprefs.js`` and ``browser/defaults/preferences/*.js``), http, https, ws and wss addresses. A pref that is not in the binary, or whose value gives no host, is an error that names it."""
+    """The sorted hosts of the values of the prefs ``names`` in the binary under test (``greprefs.js`` and ``browser/defaults/preferences/*.js``), http, https, ws and wss addresses. A pref that is not in the binary, whose value gives no host,
+    that has different address values or whose value is more than one address is an error that names it."""
     build = _Build(firefox_binary)
-    values = {}
-    for name, value in build.greprefs + build.browser_prefs:
-        values.setdefault(name, []).append(value)
+    values = _values_by_name(build)
     hosts: Set[str] = set()
     for name in names:
         if name not in values:
             raise AssertionError("%s of %s and %s*.js of %s have no pref %s: the build changed, update tests/_firefox_background_hosts.py" % (GREPREFS, build.omni, BROWSER_PREFS, build.browser_omni, name))
-        found = _hosts_of(value for value in values[name] if urlsplit(value).scheme.lower() in _SCHEMES)
+        found = _pref_hosts(name, values[name])
         if not found:
             raise AssertionError("the pref %s of the binary under test gives no host (its values: %s): the build changed, update tests/_firefox_background_hosts.py" % (name, values[name]))
         hosts |= found

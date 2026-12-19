@@ -199,3 +199,40 @@ def test_a_portal_pref_that_is_not_in_the_binary_or_gives_no_host_is_an_error_th
     with pytest.raises(AssertionError, match=r"captivedetect\.canonicalURL") as raised:
         background.portal_detection_hosts(_measured_build(tmp_path, browser_extra='pref("captivedetect.canonicalURL", "");\n'))
     assert "gives no host" in str(raised.value)
+
+
+def test_a_pref_defined_twice_with_the_same_value_is_one_host(tmp_path):
+    again = 'pref("dom.push.serverURL", "%s");\n' % MEASURED["dom.push.serverURL"][0]
+    assert background.measured_background_hosts(_measured_build(tmp_path, greprefs_extra=again)) == sorted(host for _value, host in MEASURED.values())
+    twice = 'pref("media.gmp-manager.url", "https://gmp-manager.example/update/%VERSION%");\n'
+    assert background.codec_and_settings_hosts(_build(tmp_path, toolkit=_toolkit(**{"greprefs.js": GREPREFS + twice}))).count("gmp-manager.example") == 1
+
+
+def test_a_pref_defined_twice_with_different_values_is_an_error_that_names_the_pref_and_the_values(tmp_path):
+    other = 'pref("dom.push.serverURL", "wss://other-push.fake.example/");\n'
+    with pytest.raises(AssertionError, match=r"dom\.push\.serverURL") as raised:
+        background.measured_background_hosts(_measured_build(tmp_path, greprefs_extra=other))
+    assert "wss://other-push.fake.example/" in str(raised.value) and "wss://push.fake.example/" in str(raised.value)
+    different = 'pref("media.gmp-manager.url", "https://other-gmp-manager.example/");\n'
+    with pytest.raises(AssertionError, match=r"media\.gmp-manager\.url") as raised:
+        background.codec_and_settings_hosts(_build(tmp_path, toolkit=_toolkit(**{"greprefs.js": GREPREFS + different})))
+    assert "https://other-gmp-manager.example/" in str(raised.value) and "https://gmp-manager.example/update/%VERSION%" in str(raised.value)
+    with pytest.raises(AssertionError, match=r"captivedetect\.canonicalURL"):
+        background.portal_detection_hosts(_measured_build(tmp_path, greprefs_extra='pref("captivedetect.canonicalURL", "http://other-portal.fake.example/x");\n'))
+
+
+@pytest.mark.parametrize("value", ["https://a.fake.example/ https://b.fake.example/", "https://a.fake.example/,https://b.fake.example/", "https://a.fake.example,b.fake.example/x",
+                                   "https://a.fake.example b.fake.example", "https://a.fake.example/x wss://b.fake.example/"], ids=["two-with-space", "two-with-comma", "comma-in-the-host", "space-then-a-name", "two-schemes"])
+def test_a_value_that_is_more_than_one_address_is_an_error_that_names_the_pref(tmp_path, value):
+    with pytest.raises(AssertionError, match=r"dom\.push\.serverURL") as raised:
+        background.measured_background_hosts(_measured_build(tmp_path, skip=("dom.push.serverURL",), greprefs_extra='pref("dom.push.serverURL", "%s");\n' % value))
+    assert "more than one address" in str(raised.value)
+    with pytest.raises(AssertionError, match=r"media\.gmp-manager\.list") as raised:
+        background.codec_and_settings_hosts(_build(tmp_path, toolkit=_toolkit(**{"greprefs.js": GREPREFS + 'pref("media.gmp-manager.list", "%s");\n' % value})))
+    assert "more than one address" in str(raised.value)
+
+
+def test_a_comma_in_the_query_of_an_address_is_not_a_second_host(tmp_path):
+    value = "https://addons.fake.example/api/v4/addons/search/?guid=a,b&lang=en"
+    assert "addons.fake.example" in background.measured_background_hosts(_measured_build(tmp_path, skip=("extensions.getAddons.get.url",),
+                                                                                           greprefs_extra='pref("extensions.getAddons.get.url", "%s");\n' % value))
