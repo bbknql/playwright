@@ -454,6 +454,7 @@
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
+   "tests/test_a_branch_round_runs_the_unit_suite_on_the_core_of_its_branch.py",
    "tests/test_a_click_makes_one_mousemove_at_its_point.py",
    "tests/test_a_closed_context_leaves_nothing_in_the_registry.py",
    "tests/test_a_closed_page_says_nothing.py",
@@ -750,6 +751,7 @@
    "tests/test_the_popups_test_helpers.py",
    "tests/test_the_ports_are_one_sequence.py",
    "tests/test_the_post_publication_files_run_only_in_their_own_round.py",
+   "tests/test_the_pre_push_runs_no_test.py",
    "tests/test_the_process_sampler_cannot_miss_a_short_lived_probe.py",
    "tests/test_the_process_tests_of_the_dualstack_lab_hold_in_a_python_below_normal.py",
    "tests/test_the_proxy_env_leaves_the_site_threads_to_the_site.py",
@@ -845,6 +847,7 @@
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
+   "tests/test_a_branch_round_runs_the_unit_suite_on_the_core_of_its_branch.py",
    "tests/test_a_click_makes_one_mousemove_at_its_point.py",
    "tests/test_a_closed_context_leaves_nothing_in_the_registry.py",
    "tests/test_a_closed_page_says_nothing.py",
@@ -1143,6 +1146,7 @@
    "tests/test_the_popups_test_helpers.py",
    "tests/test_the_ports_are_one_sequence.py",
    "tests/test_the_post_publication_files_run_only_in_their_own_round.py",
+   "tests/test_the_pre_push_runs_no_test.py",
    "tests/test_the_process_sampler_cannot_miss_a_short_lived_probe.py",
    "tests/test_the_process_tests_of_the_dualstack_lab_hold_in_a_python_below_normal.py",
    "tests/test_the_proxy_env_leaves_the_site_threads_to_the_site.py",
