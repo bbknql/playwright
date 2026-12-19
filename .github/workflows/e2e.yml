@@ -1724,7 +1724,7 @@ jobs:
     needs: [core-on-index, linux-deps-e2e]
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     env:
       # The prefixes of the labs a job runs at the same time, one per part (the number of them is the number of parts of a job): [a-z0-9]{1,4}, tests/_dualstack_lab.py PREFIX_PATTERN.
       DUALSTACK_PREFIXES: "d1 d2"
@@ -1921,7 +1921,7 @@ jobs:
       # `core_ref` of a dispatch names another core, and with it another engine). Its verdict is its own: it runs whatever the matrix said, and its own GeoIP record keeps the record of the parts apart.
       - name: The page behind a proxy that takes the name, retail and ours (first pair)
         if: (success() || failure()) && matrix.pair == 1
-        timeout-minutes: 12
+        timeout-minutes: 6
         env:
           PYTHONUNBUFFERED: "1"
         run: |
@@ -1981,7 +1981,7 @@ jobs:
     needs: core-on-index
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a'
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
       TEMP: 'D:\a\_temp'
@@ -2126,7 +2126,7 @@ jobs:
       # another core, and with it another engine). Its verdict is its own: it runs whatever the matrix said, and its own GeoIP record keeps the record of the part apart.
       - name: The page behind a proxy that takes the name, retail and ours (first part)
         if: (success() || failure()) && matrix.part == 1
-        timeout-minutes: 12
+        timeout-minutes: 6
         env:
           PYTHONUNBUFFERED: "1"
         run: |
