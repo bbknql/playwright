@@ -11,6 +11,8 @@ on:
 
 permissions:
   contents: read
+  # actions: read, because .github/actions/core-from-branch lists and downloads the artifact of this run with `gh run download` (scripts/ci_download_artifact.sh).
+  actions: read
 
 # One run of this workflow per branch at a time. A newer push cancels the older
 # in-flight run as a whole, cleanly, instead of leaving its queued jobs to be

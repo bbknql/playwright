@@ -25,8 +25,9 @@ import pytest
 
 from invisible_playwright import InvisiblePlaywright
 
+from _lab_echo import NoRoute, connect, route
 from _servers import LocalServer
-from _socks_servers import LabGuard, asks_the_world, declare_exit, forget_exit
+from _socks_servers import LabGuard, asks_the_world, declare_exit, echo_source_of, forget_exit
 
 _USER = "ferd_socks_user"
 _PASS = "ferd_socks_pw_42"
@@ -34,7 +35,8 @@ _PASS = "ferd_socks_pw_42"
 
 class _Socks5AuthRecorder:
     """SOCKS5 that REQUIRES RFC1929 user/pass auth, records the creds it saw,
-    then relays CONNECT to the requested target when it is the lab's (loopback, the documentation ranges, this host); any other CONNECT is refused and
+    then relays CONNECT to the requested target when it is the lab's (loopback, the documentation ranges, this host); the question of the exit (a CONNECT
+    to an echo of the core) is carried to the echo of the lab from the source of this proxy, as ``Socks5TcpOnly`` does; any other CONNECT is refused and
     recorded in :attr:`guard`."""
 
     def __init__(self):
@@ -43,8 +45,8 @@ class _Socks5AuthRecorder:
         self._srv.bind(("127.0.0.1", 0))
         self._srv.listen(16)
         self.port = self._srv.getsockname()[1]
-        # It relays a CONNECT for real, so it declares its exit: the launch behind it is told the lab's, not the address of the machine
-        # that runs the test (see tests/_lab_egress.py).
+        # It relays a CONNECT for real, so it declares its exit: the question of the exit goes through it to the echo of the lab, which answers this exit,
+        # never the address of the machine that runs the test (see tests/_lab_egress.py and tests/_lab_echo.py).
         from _lab_egress import LAB_EGRESS_IP
 
         declare_exit(self.server, LAB_EGRESS_IP)
@@ -107,12 +109,18 @@ class _Socks5AuthRecorder:
             port = struct.unpack("!H", self._recv(conn, 2))[0]
             if cmd != 0x01:                        # only CONNECT
                 conn.sendall(b"\x05\x07\x00\x01\x00\x00\x00\x00\x00\x00"); conn.close(); return
-            if asks_the_world(self.server, addr, port):   # the exit is declared above, not asked of the internet
+            source = echo_source_of(self.server)
+            try:
+                echo = route(source, addr, port) if source is not None else None   # the question of the exit, when this proxy declared its exit
+            except NoRoute:
+                conn.sendall(b"\x05\x04\x00\x01\x00\x00\x00\x00\x00\x00"); conn.close(); return   # host unreachable: an echo of IPv6 and the exit has no IPv6
+            if echo is None and asks_the_world(self.server, addr, port):   # no exit declared: the question is not asked of the internet
                 conn.sendall(b"\x05\x02\x00\x01\x00\x00\x00\x00\x00\x00"); conn.close(); return
-            if not self.guard.admits(addr, port, atyp, "tcp"):   # nothing outside the lab is carried
+            target = (addr, port) if echo is None else echo   # the question of the exit goes to the echo of the lab, and is judged as the echo
+            if not self.guard.admits(addr, port, atyp, "tcp", target if target != (addr, port) else None):   # nothing outside the lab is carried
                 conn.sendall(b"\x05\x02\x00\x01\x00\x00\x00\x00\x00\x00"); conn.close(); return
             try:
-                up = socket.create_connection((addr, port), timeout=30)
+                up = connect(source, target) if echo is not None else socket.create_connection(target, timeout=30)
             except OSError:
                 conn.sendall(b"\x05\x05\x00\x01\x00\x00\x00\x00\x00\x00"); conn.close(); return
             conn.sendall(b"\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00")

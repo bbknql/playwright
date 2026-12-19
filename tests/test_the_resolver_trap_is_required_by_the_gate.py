@@ -4,6 +4,7 @@ always were (a developer's machine). The fixture and the "no proxy" test of the 
 the trap forced unavailable, so the old code (which yielded None) fails these tests."""
 import importlib
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -103,3 +104,56 @@ def test_a_closed_trap_gives_its_port_back_at_once():
             "the port %d of the closed trap was still taken: the second trap had to go to %s" % (port, again.address))
     finally:
         again.__exit__(None, None, None)
+
+
+def test_a_failure_says_where_why_and_how_to_correct_it():
+    """The message of a red of this kind names the reason, the leg it belongs to, how to correct it and the rule, so nobody has to find them. The old
+    message named only the reason."""
+    env = {"INVPW_REQUIRE_TRAP": "1"}
+    for message in (_trap_policy.failure(env, False, "no root here"), _trap_policy.failure(env, True, bind_error=OSError("busy")),
+                    _trap_policy.missing(False, env)):
+        assert message is not None
+        for part in ("Where:", "How to correct:", "Rule:", "wrapper.e2e.doh"):
+            assert part in message, "the message %r does not say %r" % (message, part)
+
+
+def test_a_leg_that_ran_with_no_trap_fails_only_where_the_gate_requires_one():
+    """``missing``: red when the gate requires the trap and the leg ran with none; green with a trap, and green where nothing requires it (a developer's
+    machine, Windows)."""
+    required = {"INVPW_REQUIRE_TRAP": "1"}
+    assert "no resolver trap" in _trap_policy.missing(False, required)
+    assert _trap_policy.missing(True, required) is None
+    assert _trap_policy.missing(False, {}) is None
+    assert _trap_policy.missing(False, {"INVPW_REQUIRE_TRAP": "0"}) is None
+
+
+def test_the_default_context_leg_of_the_doh_suite_fails_with_no_trap_when_the_gate_requires_it(monkeypatch):
+    """The persistent launch's default-context leg is run for real with the trap missing: it fails with the reason BEFORE it touches a server or a browser
+    (every argument but the trap is a stand-in that would raise if it were used). The old code has no such leg."""
+    module = _e2e()
+    monkeypatch.setenv("INVPW_REQUIRE_TRAP", "1")
+    test = module.test_the_default_context_of_a_persistent_launch_resolves_by_the_launch_proxy
+    for road in module.DEFAULT_CONTEXT_ROADS:
+        with pytest.raises(pytest.fail.Exception, match="no resolver trap"):
+            test(road, "unused-binary", None, None, None, None, None, None)
+    monkeypatch.delenv("INVPW_REQUIRE_TRAP")
+    assert module._trap_policy.missing(False) is None
+
+
+def test_the_default_context_leg_of_the_realness_suite_fails_when_the_gate_requires_the_trap_and_it_cannot_run(monkeypatch):
+    """The fixture of the persistent launch starts the trap FIRST, so a trap the gate requires and that cannot run fails it with the reason before any
+    server, profile or browser exists; the same trap-start is the one of the launches of the new contexts. The old code has no such fixture."""
+    here = str(Path(__file__).resolve().parent)
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    module = importlib.import_module("test_realness_behind_a_declared_exit_e2e")
+    monkeypatch.setenv("INVPW_REQUIRE_TRAP", "1")
+    monkeypatch.setattr(ResolverTrap, "available", False)
+    monkeypatch.setattr(ResolverTrap, "reason", "no root here")
+    fixture = module.observed_in_the_default_context
+    body = getattr(fixture, "_get_wrapped_function", lambda: getattr(fixture, "__wrapped__"))()
+    request = types.SimpleNamespace(param=next(iter(module.rs.EXITS)))
+    with pytest.raises(pytest.fail.Exception, match="no root here"):
+        body(request, "unused-binary", (None, None))
+    with pytest.raises(pytest.fail.Exception, match="no root here"):
+        module._start_trap()

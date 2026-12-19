@@ -350,6 +350,7 @@ def test_the_tcp_only_proxy_refuses_a_public_connect_and_carries_a_loopback_one(
 def test_the_proxy_that_asks_for_the_exit_still_fails_the_test_that_asked_the_world():
     """The question of the exit keeps its own backstop (``asks_the_world``) ahead of the rule, so a proxy that forgot to declare its exit is a red with its name."""
     proxy = Socks5TcpOnly()
+    servers.forget_exit(proxy.server)
     try:
         s, code = _connect(proxy.port, "api.ipify.org", 443, NAMED)
         s.close()
@@ -694,3 +695,78 @@ def test_a_datagram_to_a_name_of_the_zone_is_sent_to_its_address_and_one_to_an_u
             control.close()
             client.close()
             server.close()
+
+
+# -- the question of the exit: carried to the echo of the lab, by every proxy that declared an exit ---------------------------------------
+def _echo_host_of_ipv4():
+    """The name of the first echo of IPv4 the installed core asks (the table by name) that is not the one a gateway answers itself on port 80 (``whoami_names``)."""
+    from urllib.parse import urlsplit
+
+    from _lab_egress import echo_tables
+
+    hosts = [urlsplit(url).hostname for url in echo_tables()[0]["v4"]]
+    return next(host for host in hosts if host not in servers.Gateway.whoami_names)
+
+
+def _what_the_echo_answers_through(port: int, credentials=None) -> str:
+    """CONNECT to the plain twin of the echo (port 80) through the proxy at ``port`` and ask it who is asking: the text the echo answers."""
+    host = _echo_host_of_ipv4()
+    s, code = _connect(port, host, 80, NAMED, credentials)
+    try:
+        assert code == 0, "the CONNECT to the echo of the lab (%s:80) was refused (reply %s)" % (host, code)
+        s.sendall(b"GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n" % host.encode())
+        data = b""
+        while True:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+    finally:
+        s.close()
+    assert data.startswith(b"HTTP/1.1 200"), data
+    return data.partition(b"\r\n\r\n")[2].decode()
+
+
+def test_the_socks5_server_with_authentication_carries_the_question_of_the_exit_to_the_echo_of_the_lab_from_its_own_source():
+    """The proxy of ``test_proxy_socks_auth_e2e.py`` declares its exit and carries the CONNECT to an echo of the core, as ``Socks5TcpOnly`` does: the echo reads the source
+    address of the proxy in the NAT of the lab and answers the exit it declared; a destination of the internet is still refused beside it. Without a declared exit it
+    refuses the question (the backstop), whatever it declared before."""
+    import _lab_echo
+    from test_proxy_socks_auth_e2e import _PASS, _USER, _Socks5AuthRecorder
+
+    proxy = _Socks5AuthRecorder()
+    try:
+        answered = _what_the_echo_answers_through(proxy.port, (_USER, _PASS))
+        source = servers.echo_source_of(proxy.server)
+        assert servers.declared_exit_of(proxy.server) in answered, answered
+        assert [r.host for r in _lab_echo.current().requests_from(source)] == [_echo_host_of_ipv4()]
+        s, code = _connect(proxy.port, PUBLIC_V4, 443, V4, (_USER, _PASS))
+        s.close()
+        assert code == 2 and [_fields(r) for r in proxy.guard.records] == [(V4, PUBLIC_V4, 443, "tcp")]
+        servers.forget_exit(proxy.server)
+        servers.nobody_asked_the_world()
+        s, code = _connect(proxy.port, _echo_host_of_ipv4(), 80, NAMED, (_USER, _PASS))
+        s.close()
+        assert code == 2 and len(servers.nobody_asked_the_world()) == 1, "no exit declared: the question is the backstop's"
+    finally:
+        proxy.close()
+
+
+def test_the_gateway_of_the_ipv6_literal_test_carries_the_question_of_the_exit_to_the_echo_and_nothing_else_it_does_not_map():
+    """The gateway that narrows its rule to the listener it maps to still admits the CONNECT to an echo of the core (the lab's, not the page's): the record says so."""
+    from test_ipv6_literal_connect_e2e import DOCUMENTATION, _GatewayToALocalListener, _Listener
+
+    with _Listener() as listener:
+        gateway = _GatewayToALocalListener({(DOCUMENTATION, 80): ("127.0.0.1", listener.port)})
+        try:
+            assert servers.declared_exit_of(gateway.server) in _what_the_echo_answers_through(gateway.port)
+            s, code = _connect(gateway.port, PUBLIC_V4, 443, V4)
+            s.close()
+            assert code == 2
+            s, code = _connect(gateway.port, "127.0.0.1", listener.port ^ 1, V4)
+            s.close()
+            assert code == 2
+            assert [r["outcome"] for r in gateway.records] == ["carried to the echo of the lab", "refused", "refused"]
+            assert gateway.refused == [(PUBLIC_V4, 443), ("127.0.0.1", listener.port ^ 1)]
+        finally:
+            gateway.close()

@@ -1367,7 +1367,217 @@ def test_a_retirement_the_release_without_fragments_had_not_applied_to_its_list_
     code, _r = _against_a_release_without_fragments(tmp_path, main_min=5, consumed=[GONE_NODE], judged_min=4)
     out = capsys.readouterr().out
     red = [line for line in out.splitlines() if line.startswith("VERDICT RED")]
-    assert code == 1 and len(red) == 1 and "the minimum of s.one went down: 5 on main, 4 here" in red[0]
+    # the row itself, and the group it is in on each of its two systems (the sum of the group went down too, with no allowance either)
+    assert code == 1 and len(red) == 3 and "the minimum of s.one went down: 5 on main, 4 here" in red[0]
+    assert all("went down together: 5 on main, 4 here" in line for line in red[1:])
+
+
+# --- a test that moved to another row is not a lost test ---------------------------------------------------------------
+T1, T2, T3, T4, T5 = ("tests/test_m%d.py" % i for i in range(1, 6))
+
+
+def _row(sid, tests, min_tests, **over):
+    """A row of one system (linux), exact, of the marker `unit` and the round G2, unless `over` says otherwise."""
+    row = {"id": sid, "tests": tests, "min_tests": min_tests, "os": ["linux"]}
+    row.update(over)
+    return _suite(**row)
+
+
+def _compared(main_rows, here_rows, main_base=None, here_base=None, **kwargs):
+    """The problem lines of `against_main` on two hand-built lists. The rows are the effective rows; the base is the same rows unless
+    `main_base` / `here_base` give it (the list without the fragments)."""
+    def required(rows, base):
+        return verdict.Required(list(base if base is not None else rows), list(rows), {}, [])
+    return verdict.against_main(required(here_rows, here_base), required(main_rows, main_base), **kwargs)
+
+
+def _about(problems, *words):
+    return [p for p in problems if all(w in p for w in words)]
+
+
+def test_tests_that_moved_to_another_row_of_the_same_system_marker_and_round_with_the_sum_kept_are_green():
+    main = [_row("a", [T1, T2, T3, T4], 4), _row("b", [T5], 1)]
+    here = [_row("a", [T3, T4], 2), _row("b", [T5, T1, T2], 3)]
+    assert _compared(main, here) == []
+
+
+def test_a_test_that_left_its_row_and_is_in_no_row_is_lost_and_red():
+    problems = _compared([_row("a", [T1, T2], 2), _row("b", [T5], 1)], [_row("a", [T2], 1), _row("b", [T5], 1)])
+    assert _about(problems, "the suite a lost 1 required test(s) that main has: " + T1)
+    assert _about(problems, "the minimum of a went down: 2 on main, 1 here")
+
+
+def test_a_test_that_moved_to_a_row_of_another_system_only_is_lost_and_red():
+    main = [_row("a", [T1, T2], 2), _row("b", [T5], 1, os=["windows"])]
+    here = [_row("a", [T2], 1), _row("b", [T5, T1], 2, os=["windows"])]
+    assert _about(_compared(main, here), "the suite a lost 1 required test(s) that main has: " + T1)
+
+
+def test_a_test_of_a_row_on_two_systems_that_one_row_takes_for_one_system_only_is_lost_and_red():
+    main = [_row("a", [T1, T2], 2, os=["linux", "windows"]), _row("b", [T5], 1)]
+    here = [_row("a", [T2], 1, os=["linux", "windows"]), _row("b", [T5, T1], 2)]
+    assert _about(_compared(main, here), "the suite a lost 1 required test(s) that main has: " + T1)
+
+
+def test_a_test_of_a_row_on_two_systems_that_moved_to_a_row_on_both_systems_is_green():
+    main = [_row("a", [T1, T2], 2, os=["linux", "windows"]), _row("b", [T5], 1, os=["linux", "windows"])]
+    here = [_row("a", [T2], 1, os=["linux", "windows"]), _row("b", [T5, T1], 2, os=["linux", "windows"])]
+    assert _compared(main, here) == []
+
+
+def test_a_test_that_moved_to_a_row_of_another_marker_is_lost_and_red():
+    main = [_row("a", [T1, T2], 2), _row("b", [T5], 1, marker="e2e")]
+    here = [_row("a", [T2], 1), _row("b", [T5, T1], 2, marker="e2e")]
+    assert _about(_compared(main, here), "the suite a lost 1 required test(s) that main has: " + T1)
+
+
+def test_a_test_that_moved_to_a_row_of_another_round_is_lost_and_red():
+    main = [_row("a", [T1, T2], 2), _row("b", [T5], 1, giro="G3")]
+    here = [_row("a", [T2], 1), _row("b", [T5, T1], 2, giro="G3")]
+    assert _about(_compared(main, here), "the suite a lost 1 required test(s) that main has: " + T1)
+
+
+def test_rows_that_have_no_round_are_of_the_same_round():
+    a, b = _row("a", [T1, T2], 2), _row("b", [T5], 1)
+    del a["giro"], b["giro"]
+    here_a, here_b = _row("a", [T2], 1), _row("b", [T5, T1], 2)
+    del here_a["giro"], here_b["giro"]
+    assert _compared([a, b], [here_a, here_b]) == []
+
+
+def test_a_move_whose_sum_goes_down_is_red_with_the_group_and_the_two_sums():
+    main = [_row("a", [T1, T2, T3, T4], 4, marker="e2e"), _row("b", [T5], 1, marker="e2e")]
+    here = [_row("a", [T3, T4], 2, marker="e2e"), _row("b", [T5, T1, T2], 2, marker="e2e")]
+    here_base = [_row("a", [T3, T4], 2, marker="e2e"), _row("b", [T5, T1, T2], 3, marker="e2e")]  # the base keeps the sum: only the effective one is short
+    problems = _compared(main, here, here_base=here_base)
+    assert problems == ["the minimums of the rows of linux (marker e2e, giro G2) went down together: 5 on main, 4 here"]
+
+
+def test_a_sum_that_goes_down_names_each_system_of_the_group():
+    main = [_row("a", [T1, T2], 2, os=["linux", "windows"]), _row("b", [T5], 1, os=["linux", "windows"])]
+    here = [_row("a", [T2], 1, os=["linux", "windows"]), _row("b", [T5, T1], 1, os=["linux", "windows"])]
+    here_base = [_row("a", [T2], 1, os=["linux", "windows"]), _row("b", [T5, T1], 2, os=["linux", "windows"])]
+    problems = _about(_compared(main, here, here_base=here_base), "went down together: 3 on main, 2 here")
+    assert len(problems) == 2 and "rows of linux" in problems[0] and "rows of windows" in problems[1]
+
+
+def test_a_row_whose_minimum_goes_down_and_that_lost_nothing_is_red():
+    problems = _compared([_row("a", [T1, T2], 4)], [_row("a", [T1, T2], 3)])
+    assert _about(problems, "the minimum of a went down: 4 on main, 3 here")
+    assert not _about(problems, "lost")
+
+
+def test_a_row_that_is_not_exact_on_main_and_loses_a_moved_test_cannot_lower_its_minimum():
+    main = [_row("a", [T1, T2], 2, exact=False), _row("b", [T5], 1)]
+    here = [_row("a", [T2], 1, exact=False), _row("b", [T5, T1], 2)]
+    problems = _compared(main, here)
+    assert _about(problems, "the minimum of a went down: 2 on main, 1 here")
+    assert not _about(problems, "lost 1 required")
+
+
+def test_a_row_that_is_not_exact_in_the_judged_list_and_loses_a_moved_test_cannot_lower_its_minimum():
+    main = [_row("a", [T1, T2], 2), _row("b", [T5], 1)]
+    here = [_row("a", [T2], 1, exact=False), _row("b", [T5, T1], 2)]
+    problems = _compared(main, here)
+    assert _about(problems, "the minimum of a went down: 2 on main, 1 here")
+    assert _about(problems, "the suite a is no longer exact")
+
+
+def test_a_row_that_loses_a_moved_test_and_a_truly_lost_one_reports_the_lost_one_and_cannot_lower_its_minimum():
+    main = [_row("a", [T1, T2, T3], 3), _row("b", [T5], 1)]
+    here = [_row("a", [T3], 1), _row("b", [T5, T1], 2)]
+    problems = _compared(main, here)
+    assert _about(problems, "the suite a lost 1 required test(s) that main has: " + T2)
+    assert not _about(problems, "lost", T1)
+    assert _about(problems, "the minimum of a went down: 3 on main, 1 here")
+
+
+def test_a_test_of_a_row_that_needs_root_on_linux_moved_to_a_row_that_does_not_is_lost_and_red():
+    main = [_row("a", [T1, T2], 2, needs_root=True), _row("b", [T5], 1, needs_root=False)]
+    here = [_row("a", [T2], 1, needs_root=True), _row("b", [T5, T1], 2, needs_root=False)]
+    assert _about(_compared(main, here), "the suite a lost 1 required test(s) that main has: " + T1)
+
+
+def test_a_test_of_a_row_that_needs_root_moved_to_a_row_that_needs_it_on_that_system_is_green():
+    main = [_row("a", [T1, T2], 2, os=["linux", "windows"], needs_root=["linux"]),
+            _row("b", [T5], 1, os=["linux", "windows"], needs_root=["linux"])]
+    here = [_row("a", [T2], 1, os=["linux", "windows"], needs_root=["linux"]),
+            _row("b", [T5, T1], 2, os=["linux", "windows"], needs_root=True)]
+    assert _compared(main, here) == []
+
+
+def test_a_retirement_and_a_move_in_the_same_comparison_are_both_allowed_and_the_sum_counts_the_retirement():
+    gone = "tests/test_gone.py"
+    retired = [{"file": gone, "reason": "feature cancelled", "date": "2026-11-21", "tests": {"a": 1}}]
+    main = [_row("a", [T1, T2, gone], 6), _row("b", [T5], 2)]
+    here = [_row("a", [T2], 3), _row("b", [T5, T1], 4)]  # a: 6 - 1 (retired) - 2 (moved); b: 2 + 2
+    assert _compared(main, here, retired=retired, exists=lambda path: False) == []
+    # a move whose receiver does not raise its minimum enough is still red, with the retirement counted in the sum
+    short = [_row("a", [T2], 3), _row("b", [T5, T1], 3)]
+    short_base = [_row("a", [T2], 3), _row("b", [T5, T1], 4)]  # the base keeps what main had less the retired file: only the effective sum is short
+    assert _compared(main, short, here_base=short_base, retired=retired, exists=lambda path: False) == [
+        "the minimums of the rows of linux (marker unit, giro G2) went down together: 7 on main, 6 here"]
+
+
+def test_a_retirement_alone_does_not_make_the_sum_of_its_group_go_down():
+    gone = "tests/test_gone.py"
+    retired = [{"file": gone, "reason": "feature cancelled", "date": "2026-11-21", "tests": {"a": 1}}]
+    main = [_row("a", [T1, gone], 5), _row("b", [T5], 2)]
+    here = [_row("a", [T1], 4), _row("b", [T5], 2)]
+    assert _compared(main, here, retired=retired, exists=lambda path: False) == []
+    # without the retirement of main the row and the group are both red
+    assert _about(_compared(main, here), "the minimum of a went down: 5 on main, 4 here")
+
+
+# --- the rows of a move keep the sum of their base minimums ----------------------------------------------------------
+BASE_LINE = "a change that moves tests between rows keeps the sum of their base minimums"
+
+
+def test_a_move_with_a_new_test_counted_in_the_base_of_the_receiving_row_is_red():
+    main = [_row("a", [T1, T2, T3, T4], 4), _row("b", [T5], 1)]
+    here = [_row("a", [T3, T4], 2), _row("b", [T5, T1, T2], 4)]  # b gains the two moved tests and a new one: the new one belongs in a fragment
+    problems = _compared(main, here)
+    assert problems == [BASE_LINE + ": 5 on main, 6 here (rows a, b); a new test comes in a fragment, a deleted one is a retirement"]
+
+
+def test_a_move_that_lowers_the_base_more_than_the_receiver_gains_is_red_by_the_base_even_if_a_fragment_keeps_the_group_sum():
+    main = [_row("a", [T1, T2, T3], 6), _row("b", [T5], 1), _row("c", [T4], 1)]
+    here = [_row("a", [T3], 3), _row("b", [T5, T1, T2], 3), _row("c", [T4], 2)]  # c gets +1 by a fragment: its base stays 1
+    here_base = [_row("a", [T3], 3), _row("b", [T5, T1, T2], 3), _row("c", [T4], 1)]
+    problems = _compared(main, here, here_base=here_base)
+    assert not _about(problems, "went down together")  # the effective sum is 8 on both sides: the base rule is what catches it
+    assert problems == [BASE_LINE + ": 7 on main, 6 here (rows a, b); a new test comes in a fragment, a deleted one is a retirement"]
+
+
+def test_a_row_that_is_new_and_not_part_of_the_move_has_its_own_base_minimum_and_the_move_is_green():
+    main = [_row("a", [T1, T2, T3], 3), _row("b", [T5], 1)]
+    here = [_row("a", [T3], 1), _row("b", [T5, T1, T2], 3), _row("d", [T4], 5)]
+    assert _compared(main, here) == []
+
+
+def test_a_move_and_a_retired_file_in_a_row_of_the_move_with_the_base_lowered_by_what_it_accounts_for_is_green():
+    gone = "tests/test_gone.py"
+    retired = [{"file": gone, "reason": "feature cancelled", "date": "2026-11-21", "tests": {"a": 1}}]
+    main = [_row("a", [T1, T2, gone], 6), _row("b", [T5], 2)]
+    here = [_row("a", [T2], 3), _row("b", [T5, T1], 4)]  # the base is 8 on main and 7 here: 1 is the retired file
+    assert _compared(main, here, retired=retired, exists=lambda path: False) == []
+
+
+def test_a_move_and_a_retired_file_with_the_base_lowered_by_more_than_the_retirement_accounts_for_is_red():
+    gone = "tests/test_gone.py"
+    retired = [{"file": gone, "reason": "feature cancelled", "date": "2026-11-21", "tests": {"a": 1}}]
+    main = [_row("a", [T1, T2, gone], 6), _row("b", [T5], 2)]
+    here = [_row("a", [T2], 3), _row("b", [T5, T1], 3)]
+    problems = _compared(main, here, retired=retired, exists=lambda path: False)
+    assert _about(problems, BASE_LINE + ": 8 on main, 6 here (rows a, b)")
+
+
+def test_a_move_with_the_base_sum_of_main_and_fragments_on_both_sides_stays_green():
+    main = [_row("a", [T1, T2, T3], 4), _row("b", [T5], 2)]  # base 3 and 1, a fragment of 1 on each
+    main_base = [_row("a", [T1, T2, T3], 3), _row("b", [T5], 1)]
+    here = [_row("a", [T3], 2), _row("b", [T5, T1, T2], 4)]
+    here_base = [_row("a", [T3], 1), _row("b", [T5, T1, T2], 3)]
+    assert _compared(main, here, main_base=main_base, here_base=here_base) == []
 
 
 def test_an_empty_consumed_json_against_a_release_without_fragments_is_still_green(tmp_path, capsys):
