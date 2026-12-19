@@ -15,7 +15,10 @@ function marked ``unit`` and not ``e2e`` (a unit test of the check, which has no
 * a call of a function of a helper module of ``tests/`` (``_*.py``) that itself replaces one of those two (``_trr_columns.make_hermetic``): the file that calls it replaces the measurement through it.
 
 The guard is red when (a) a flagged file has no row, (b) a row names a file that is no longer flagged (or does not exist), (c) a row has no ``cell`` or no ``why``, (d) the cell is not in the catalogue
-of the matrix. A row is by file, never by line: moving code does not break it.
+of the matrix, (e) two rows name the same file. A row is by file, never by line: moving code does not break it.
+
+WHAT THE GUARD DOES NOT PROVE. It checks that the cell a row names EXISTS in the catalogue of the matrix. It does not check that the cell measures the same road as the e2e file: that is what ``why``
+says, and a person reads it. A cell that exists but measures another road passes this guard.
 """
 from __future__ import annotations
 
@@ -193,7 +196,11 @@ def problems(found: Dict[str, List[Tuple[int, str]]], document: Dict[str, object
     out: List[str] = []
     by_file: Dict[str, dict] = {}
     for row in rows:
-        by_file.setdefault(row.get("file", ""), row)
+        file = row.get("file", "")
+        if file in by_file:
+            out.append("the file %s has more than one row in %s: a row is by file, so the second one is never read; keep one" % (file or "<no file>", GATE.name))
+            continue
+        by_file[file] = row
     for file, where in sorted(found.items()):
         if file not in by_file:
             out.append("%s replaces the measurement of the exit (%s) and has no row in %s: name the cell of the matrix that measures the same road through the double, or let the measurement cross the proxy"
@@ -208,7 +215,7 @@ def problems(found: Dict[str, List[Tuple[int, str]]], document: Dict[str, object
         elif cell not in ids:
             out.append("the row of %s in %s names the cell %r, which is not in the catalogue of the matrix (_dualstack_matrix.cells_catalogue)" % (file, GATE.name, cell))
         why = row.get("why")
-        if not why or not isinstance(why, str):
+        if not why or not isinstance(why, str) or not why.strip():
             out.append("the row of %s in %s has no why" % (file, GATE.name))
     return out
 
@@ -305,3 +312,26 @@ def test_the_verdict_names_the_file_and_the_cell_of_each_wrong_row():
     assert any("no cell" in p and "test_b_e2e.py" in p for p in problems(found, {"entries": [row, {"file": "test_b_e2e.py", "why": "w"}]}, ids))
     wrong = problems(found, {"entries": [row, {"file": "test_b_e2e.py", "cell": "no-such-cell", "why": "w"}]}, ids)
     assert any("test_b_e2e.py" in p and "no-such-cell" in p for p in wrong)
+
+
+def test_a_row_with_no_why_is_red():
+    """Known bad: the row names the file and a cell of the catalogue and says nothing of why the test replaces the measurement (absent, empty, or only spaces)."""
+    found = {"test_a_e2e.py": [(10, "replaces _http_get")]}
+    ids = {"proxy-socks5-both-v4"}
+    for row in ({"file": "test_a_e2e.py", "cell": "proxy-socks5-both-v4"},
+                {"file": "test_a_e2e.py", "cell": "proxy-socks5-both-v4", "why": ""},
+                {"file": "test_a_e2e.py", "cell": "proxy-socks5-both-v4", "why": "   "}):
+        assert any("test_a_e2e.py" in p and "no why" in p for p in problems(found, {"entries": [row]}, ids)), row
+    assert problems(found, {"entries": [dict(row, why="a sentence")]}, ids) == []
+
+
+def test_two_rows_for_one_file_are_red_even_when_each_is_whole():
+    """Known bad: a row is by file, so the second row of a file is never read; it used to pass in silence (the first one won)."""
+    found = {"test_a_e2e.py": [(10, "replaces _http_get")]}
+    ids = {"proxy-socks5-both-v4", "proxy-http-v4"}
+    one = {"file": "test_a_e2e.py", "cell": "proxy-socks5-both-v4", "why": "a sentence"}
+    two = {"file": "test_a_e2e.py", "cell": "proxy-http-v4", "why": "another sentence"}
+    assert problems(found, {"entries": [one]}, ids) == []
+    assert any("test_a_e2e.py" in p and "more than one row" in p for p in problems(found, {"entries": [one, two]}, ids))
+    # also when the second is the one with no why: the first row being whole is no excuse
+    assert any("more than one row" in p for p in problems(found, {"entries": [one, {"file": "test_a_e2e.py", "cell": "proxy-http-v4"}]}, ids))
