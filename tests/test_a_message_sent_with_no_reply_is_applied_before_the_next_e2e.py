@@ -6,12 +6,17 @@ the engine BEFORE the subscription had armed `Page.setInterceptFileChooserDialog
 `filechooser` event was never sent. The fix is in the transport (`Turns`): a message without a reply holds back every message that comes
 after it on the connection until it has been applied.
 
-This test makes the bad order certain instead of waiting for a machine on which it happens: the handler of the subscription is held until
-the click has been APPLIED by the engine (old code) or HELD by the turn of the subscription (new code), and nothing is slept on. Each of
-the two events opens the same gate (`READY`); the first to open it is recorded, so the test also says WHICH of the two it was.
+On the old code this test makes the bad order certain instead of waiting for a machine on which it happens: the handler of the subscription is held
+until the click has been APPLIED by the engine, so the click always goes first. Nothing is slept on. Two events can open the same gate (`READY`) and the
+first to open it is recorded:
 
     old code    the click is applied while the subscription waits -> the subscription arms the engine after the click -> LOST
-    new code    the click waits for the turn of the subscription -> the gate opens by that hold -> the subscription arms the engine -> the click -> the event
+    new code    the click is about to wait for a turn that is still open (the subscription's) and says so -> the gate opens -> the subscription arms
+                the engine and returns -> the click enters -> the event
+
+What it proves on the new code: the click was held back by an open turn (`Turns.wait` was called for it with a previous turn not yet closed), it entered
+its handler only after the subscription's handler had returned, and the event came. A code that calls `Turns.wait` for the click and holds nothing is red:
+nothing marks the hold, the gate is opened by the click's own return, the subscription arms the engine after the click, and the event is lost.
 
 Every wait of the test has a bound with a name (`GUARD_S`, `DEADLINE_MS`) that only keeps a stuck run from hanging: a bound that runs out is reported as BLOCKED (the
 test machinery did not move) or as LOST (the event did not come), never as a verdict on the order.
@@ -29,6 +34,7 @@ GUARD_S = 60
 DEADLINE_MS = 30_000
 PAGE = "<!doctype html><title>t</title><input type=file>"
 SUBSCRIBED = "updateSubscription(fileChooser) applied"
+CLICK_ENTERED = "click entered its handler"
 CLICKED = "click returned from the engine"
 HELD = "the turn held the click"
 APPLIED = "the click was applied by the engine"
@@ -80,6 +86,7 @@ def test_the_subscription_of_the_file_chooser_arms_the_engine_before_the_click_t
                 record.note(SUBSCRIBED)
 
     def click(self, params):
+        record.note(CLICK_ENTERED)
         try:
             return original_click(self, params)
         finally:
@@ -95,8 +102,12 @@ def test_the_subscription_of_the_file_chooser_arms_the_engine_before_the_click_t
 
         def wait(self, ticket, message):
             if message.get("method") == "click":
-                record.note(HELD)
-                record.open_gate(HELD)
+                # Only a click that is really about to wait: a turn before it that is not closed. A code that calls `wait` and holds nothing
+                # marks nothing here, the gate is opened by the click's own return, and the event is lost.
+                before = getattr(ticket, "before", None)
+                if before is not None and not before.is_set():
+                    record.note(HELD)
+                    record.open_gate(HELD)
             return original_wait(self, ticket, message)
         monkeypatch.setattr(turns, "wait", wait)
 
@@ -119,7 +130,9 @@ def test_the_subscription_of_the_file_chooser_arms_the_engine_before_the_click_t
 
     seen = list(record.seen)
     assert "BLOCKED" not in seen, "BLOCKED: the subscription waited %d s for the gate (what was seen: %r)" % (GUARD_S, seen)
-    assert SUBSCRIBED in seen and CLICKED in seen, "the subscription or the click never reached its handler: %r" % (seen,)
+    assert SUBSCRIBED in seen and CLICKED in seen and CLICK_ENTERED in seen, "the subscription or the click never reached its handler: %r" % (seen,)
+    assert seen.index(SUBSCRIBED) < seen.index(CLICK_ENTERED), (
+        "the click entered its handler before the subscription had returned from its own: %r" % (seen,))
     assert seen.index(SUBSCRIBED) < seen.index(CLICKED), (
         "the click returned from the engine before the subscription was applied: %r" % (seen,))
     if turns is not None:
