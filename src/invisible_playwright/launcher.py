@@ -1,7 +1,6 @@
 """Sync Playwright launcher for invisible_playwright."""
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Union
 
@@ -435,12 +434,8 @@ class InvisiblePlaywright(_session.CommonLaunch):
         A proxy whose sticky session expires gives another exit in the middle of a visit; a user at home whose line changes address changes place
         the same way, and the browser goes on.
         """
-        if not self._proxy or self._exit is None or not self._exit.seen:
+        if not self._exit_check_is_due():
             return
-        now = time.monotonic()
-        if now - self._ultimo_controllo_uscita < self._INTERVALLO_CONTROLLO_USCITA_S:
-            return
-        self._ultimo_controllo_uscita = now
         outcome, current = _session.egress_ancora_valido(self._proxy, self._exit)
         failure = None
         for context, fields in self._session_geo_commands(_session.follow_exit(self, outcome, current)):

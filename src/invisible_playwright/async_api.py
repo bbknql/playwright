@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Union
 
@@ -199,12 +198,8 @@ class InvisiblePlaywright(_session.CommonLaunch):
     async def _segui_uscita(self) -> None:
         """Make the zone and the position of the session follow its exit, whatever the exit does; never refuses. See the sync twin in `launcher.py`
         for what it measures, what moves and what does not (the language and the declared network stay those of the launch)."""
-        if not self._proxy or self._exit is None or not self._exit.seen:
+        if not self._exit_check_is_due():
             return
-        now = time.monotonic()
-        if now - self._ultimo_controllo_uscita < self._INTERVALLO_CONTROLLO_USCITA_S:
-            return
-        self._ultimo_controllo_uscita = now
         # Discovery is synchronous and hits the network: must not block the loop.
         outcome, current = await asyncio.get_running_loop().run_in_executor(
             None, _session.egress_ancora_valido, self._proxy, self._exit)

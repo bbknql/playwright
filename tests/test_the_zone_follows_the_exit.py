@@ -27,6 +27,7 @@ from _lab_egress import an_exit
 from invisible_core import SessionLocale
 from invisible_core.juggler.connection import EventListeners
 from invisible_playwright import _session
+from invisible_playwright._juggler import remote
 from invisible_playwright._juggler.server import BrowserContextDispatcher, BrowserDispatcher, Server
 from invisible_playwright.async_api import InvisiblePlaywright as AsyncInvisiblePlaywright
 from invisible_playwright.launcher import InvisiblePlaywright
@@ -335,3 +336,120 @@ def test_the_server_sends_only_the_fields_it_was_given_and_addresses_the_default
     context.op_set_session_geo({"geolocation": POINT_TOKYO})
     assert engine.sent == [("Browser.setTimezoneOverride", {"timezoneId": TOKYO}),
                            ("Browser.setGeolocationOverride", {"geolocation": POINT_TOKYO})], "the server sent the engine %r" % (engine.sent,)
+
+
+# -- the served browser: the endpoint that prepares the context options follows the exit as the in-process client does ---------------------------------
+
+class _ServedEngine(_Engine):
+    """The engine of a served browser: it numbers the contexts it creates."""
+
+    def __init__(self):
+        super().__init__()
+        self._contexts = 0
+
+    def send(self, method, params=None, session=None, timeout=30.0):
+        self.sent.append((method, params))
+        if method == "Browser.createBrowserContext":
+            self._contexts += 1
+            return {"browserContextId": "C%d" % self._contexts}
+        return {}
+
+
+class _Served:
+    """A served browser as far as the context options go: the real endpoint and registry of `remote.py`, a session behind a proxy that left from Rome, and an engine that records."""
+
+    def __init__(self, monkeypatch, override=False, owner_options=None):
+        self.h = _Harness(monkeypatch, InvisiblePlaywright)
+        session = self.h.session
+        self.engine = _ServedEngine()
+        self.server = remote._SharedServer()
+        self.browser = remote.SharedBrowserDispatcher(self.server, None, self.engine, "151.0", session_seed=1)
+        self.engine.sent.clear()
+        self.defaults = lambda: {**remote._context_defaults(session, None), **(owner_options or {})}
+        # the endpoint as it was built before the session followed its exit (the arguments it already had), and then what the session hands it
+        self.endpoint = remote.RemoteEndpoint(self.server, None, self.browser, context_defaults=self.defaults(), context_options_override=override)
+        self.endpoint.session, self.endpoint.rebuild_defaults, self.endpoint.owner_options = session, self.defaults, frozenset(owner_options or ())
+        self.server.endpoint = self.endpoint
+        self.checks = 0
+
+        def counted(proxy, atteso, **kw):
+            self.checks += 1
+            return self.h.answer
+
+        monkeypatch.setattr(_session, "egress_ancora_valido", counted)
+
+    def open(self, **options):
+        """A client's newContext: the options the endpoint prepares, and the context the server makes of them; returns its id at the engine."""
+        self.h.session._ultimo_controllo_uscita = 0.0
+        prepared = self.endpoint._prepared({"guid": self.browser.guid, "method": "newContext", "params": dict(options)})["params"]
+        before = len(self.engine.sent)
+        context = self.browser.op_new_context(prepared)["context"]["guid"]
+        return context, [(m, p) for m, p in self.engine.sent[before:] if m in ("Browser.setTimezoneOverride", "Browser.setGeolocationOverride")]
+
+    def told(self, context_id):
+        """The zone and position commands sent to a context at the engine, as {command: value}."""
+        return {m.replace("Browser.set", "").replace("Override", ""): p.get("timezoneId", p.get("geolocation")) for m, p in self.engine.sent
+                if m in ("Browser.setTimezoneOverride", "Browser.setGeolocationOverride") and p.get("browserContextId") == context_id}
+
+    def close(self):
+        remote.TAKEN_FROM_SESSION.set(None)
+
+
+@pytest.fixture()
+def served(monkeypatch):
+    made = _Served(monkeypatch)
+    yield made
+    made.close()
+
+
+def test_a_served_browser_makes_the_contexts_of_a_changed_exit_with_the_new_zone_and_position(served):
+    _, before = served.open()
+    assert served.endpoint.context_defaults["timezoneId"] == ROME, "the control: the defaults of the launch carry %r" % (served.endpoint.context_defaults,)
+    served.h.exit_is(DERIVATA, TOKYO_EXIT)
+    _, born = served.open()
+    assert served.endpoint.context_defaults["timezoneId"] == TOKYO and served.endpoint.context_defaults["geolocation"] == POINT_TOKYO, (
+        "the defaults of the served browser after the exit changed: %r" % (served.endpoint.context_defaults,))
+    assert ("Browser.setTimezoneOverride", {"browserContextId": "C2", "timezoneId": TOKYO}) in born, "a context made after the change was told %r" % (born,)
+
+
+def test_a_served_context_that_took_the_zone_is_told_the_new_one_and_one_with_its_zone_written_is_not(served):
+    took, _ = served.open()
+    written, _ = served.open(timezoneId="Asia/Seoul")
+    served.engine.sent.clear()
+    served.h.exit_is(DERIVATA, TOKYO_EXIT)
+    served.open()
+    assert served.told("C1") == {"Timezone": TOKYO, "Geolocation": POINT_TOKYO}, "the context that took the zone and the position was told %r" % (served.told("C1"),)
+    assert served.told("C2") == {"Geolocation": POINT_TOKYO}, "the context with its zone written was told %r" % (served.told("C2"),)
+
+
+def test_a_served_context_made_with_the_server_options_winning_took_every_field(monkeypatch):
+    made = _Served(monkeypatch, override=True)
+    try:
+        context, _ = made.open(timezoneId="Asia/Seoul", geolocation=dict(POINT_BERLIN))
+        made.engine.sent.clear()
+        made.h.exit_is(DERIVATA, TOKYO_EXIT)
+        made.open()
+        assert made.told("C1") == {"Timezone": TOKYO, "Geolocation": POINT_TOKYO}, "a context whose written zone the server's defaults replaced was told %r" % (made.told("C1"),)
+    finally:
+        made.close()
+
+
+def test_a_served_browser_gives_back_the_zone_and_position_of_the_launch_when_the_exit_comes_back(served):
+    served.open()
+    served.h.exit_is(DERIVATA, TOKYO_EXIT)
+    served.open()
+    served.engine.sent.clear()
+    served.h.exit_is(REGGE)
+    served.open()
+    assert served.endpoint.context_defaults["timezoneId"] == ROME and served.endpoint.context_defaults["geolocation"] == POINT_ROME, (
+        "the defaults after the exit came back: %r" % (served.endpoint.context_defaults,))
+    assert served.told("C1") == {"Timezone": ROME, "Geolocation": POINT_ROME}, "the first context was told %r" % (served.told("C1"),)
+
+
+def test_a_served_browser_measures_the_exit_at_most_once_per_interval_and_forgets_the_contexts_that_close(served):
+    context, _ = served.open()
+    assert served.checks == 1, "the first context asked the proxy %d times" % served.checks
+    served.endpoint._prepared({"guid": context, "method": "newPage", "params": {}})
+    assert served.checks == 1, "a page in the interval asked the proxy again: %d" % served.checks
+    served.server._objects[context].op_close({})
+    assert context not in served.endpoint.session_geo_contexts, "a closed context is still in the registry: %r" % (served.endpoint.session_geo_contexts,)
