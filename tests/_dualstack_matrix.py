@@ -1908,34 +1908,91 @@ def real_request_transport(site_log: Sequence[Dict[str, Any]]) -> str:
     return UNMEASURED if place is None else str(site_log[place].get("transport") or UNMEASURED)
 
 
+#: How many connections of ``pre.test`` more than the preconnect made the real request may open and still agree with retail: one. A connection of the preconnect that is not yet idle and reusable on the client when the real
+#: request starts is not reused and Firefox opens a second one, a race between the end of the speculative connection and the real request, inside the client. Retail itself reads it both ways (the retail run
+#: ``cli4/preconnect-plain``, over TCP, 10 runs of the lab: the connections of ``pre.test`` up to the real request are 1 in 13 observations on Linux and 2 in 1; on Windows 1 in 2 and 2 in 2: runs 50515824618 (Linux),
+#: 50517319458 and 50516796991 (Windows) had 2, runs 50511049325 and 50517882857 (Windows) had 1), while the connections accepted before the fence, which is what the preconnect does, are 1 in all 18.
+PRECONNECT_RACE = 1
+
+
+def race_window(base: str) -> Optional[Tuple[int, int]]:
+    """The counts of ``pre.test`` connections up to the real request that agree with a reference whose preconnect made ``base``: ``base`` and ``base + PRECONNECT_RACE``; None when ``base`` is not measured."""
+    return None if base == UNMEASURED else (int(base), int(base) + PRECONNECT_RACE)
+
+
+def _window_text(window: Tuple[int, int]) -> str:
+    return "%d..%d" % window
+
+
+def race_reference(cell: "Cell", retail: RunData, plain_retail: Optional[RunData]) -> Tuple[Optional[RunData], bool, Optional["Reference"]]:
+    """The run the readings of the preconnect are read against, whether its page is the plain one, and its reference: ``retail`` (r0, the run of ``Cell.ref_family``) where its real request went over TCP; where it
+    went over QUIC (a cell towards ``https://pre.test``), ``plain_retail``, the run of ``Cell.ref_plain``."""
+    if not plain_scheme(cell.workload) and real_request_transport(retail.site_log) == QUIC_TRANSPORT:
+        ref = cell.ref_plain
+        return (plain_retail if ref is not None else None), (plain_scheme(ref.workload) if ref is not None else True), ref
+    return retail, plain_scheme(cell.workload), cell.ref_family
+
+
+def preconnect_reference_counts(cell: "Cell", retail: RunData, plain_retail: Optional[RunData]) -> Tuple[str, str]:
+    """What the reference of the preconnect measured: the connections of ``pre.test`` accepted before the fence (what its preconnect did, ``base``) and up to the real request (``reuse``); each unmeasured when the run
+    is not there or its record lacks the request."""
+    run, plain, _unused = race_reference(cell, retail, plain_retail)
+    if run is None:
+        return UNMEASURED, UNMEASURED
+    return _count(accepts_before(run.site_log, plain, FENCE_VISIT)), _count(accepts_before(run.site_log, plain, REAL_VISIT))
+
+
+def preconnect_reference_problems(cell: "Cell", retail: RunData, plain_retail: Optional[RunData]) -> List[str]:
+    """What is wrong with the reference of ``preconnect.reuse`` and ``preconnect.openings``: it did not measure the connections of its preconnect or of its real request, or its real request used a number outside
+    the window of the race (``race_window``), which is not what retail does and so no control. A run that was not made is already a problem (``judge_cell``)."""
+    run, _unused, ref = race_reference(cell, retail, plain_retail)
+    if run is None or ref is None:
+        return []
+    base, reuse = preconnect_reference_counts(cell, retail, plain_retail)
+    window = race_window(base)
+    if window is None or reuse == UNMEASURED:
+        return ["the retail reading preconnect.reuse was not measured (the retail run %s)" % ref.id]
+    if not window[0] <= int(reuse) <= window[1]:
+        return ["the retail run %s made %s connections of %s before the fence and its real request counted %s up to it: outside %s, so the reading of the race of the real request has no retail to stand on"
+                % (ref.id, base, services.PRE_HOST, reuse, _window_text(window))]
+    return []
+
+
+def read_in_the_race_window(column: str, mine: str, base: str, reuse: str, word: str, why: str = "") -> Optional[Difference]:
+    """``column`` (``preconnect.reuse`` or ``preconnect.openings``) of ours, ``mine`` connections, against the window of the race of the reference (``race_window(base)``): green inside it, red outside, written as
+    ``<column> ours=<mine> <word>=<n>..<n+1>``. Ours not measured is not measured; a reference that did not measure what the window stands on (``base``) or its real request (``reuse``) is read as before,
+    ``<word>=unmeasured``, a failure and never an agreement."""
+    window = race_window(base)
+    if mine == UNMEASURED:
+        return Difference(column, "%s ours=%s %s=%s, not measured%s" % (column, mine, word, base, why), unmeasured=True) if why else _unmeasured(column, base)
+    if window is None or reuse == UNMEASURED:
+        return Difference(column, "%s ours=%s %s=%s, not measured%s" % (column, mine, word, UNMEASURED, why), unmeasured=True) if why else Difference(column, "%s ours=%s %s=%s" % (column, mine, word, UNMEASURED))
+    return None if window[0] <= int(mine) <= window[1] else Difference(column, "%s ours=%s %s=%s%s" % (column, mine, word, _window_text(window), why))
+
+
 def plain_reference_readings(cell: "Cell", plain_retail: Optional[RunData], reused: str, opened: str) -> List[Optional[Difference]]:
     """``preconnect.reuse`` and ``preconnect.openings`` of a cell towards ``https://pre.test`` whose retail run sent the real request over QUIC. There the real request of retail used no TCP connection of
     ``pre.test``: what its record counts up to that request is the connection of the preconnect and, when it started, the TCP connection HTTP/3 keeps in reserve when QUIC is not ready in time (Firefox 159:
     network.http.http3.backup_timer_delay, StaticPrefList.yaml:17111-17113; nsHttpTransaction.cpp:3881-3885 and 4060-4099), one or two from run to run of the same lab (2 in run 49982872018, 1 in run
     49986541761). The fact the two readings stand for, the real request using the connection the preconnect made, is read where retail's real request goes over TCP: the retail run of the plain preconnect of
-    the same network (``Cell.ref_plain``), so both are read against its ``preconnect.reuse``. A plain reference that was not made or whose record lacks the real request is not measured: a failure, never an agreement."""
+    the same network (``Cell.ref_plain``), so both are read against its window (``read_in_the_race_window``: its connections before the fence, and one more). A plain reference that was not made or whose record lacks the real request is not measured: a failure, never an agreement."""
     ref = cell.ref_plain
     named = ref.id if ref is not None else "of the plain preconnect (the cell has none)"
     family = cell.ref_family.id if cell.ref_family is not None else "of the families"
     why = " (read against the retail run %s: the real request of the retail run %s went over QUIC)" % (named, family)
-    expected = UNMEASURED
+    base = reuse = UNMEASURED
     if ref is not None and plain_retail is not None:
-        expected = _count(accepts_before(plain_retail.site_log, plain_scheme(ref.workload), REAL_VISIT))
-    out: List[Optional[Difference]] = []
-    for column, mine, word in (("preconnect.reuse", reused, "retail"), ("preconnect.openings", opened, "expected")):
-        if UNMEASURED in (mine, expected):
-            out.append(Difference(column, "%s ours=%s %s=%s, not measured%s" % (column, mine, word, expected, why), unmeasured=True))
-        elif mine != expected:
-            out.append(Difference(column, "%s ours=%s %s=%s%s" % (column, mine, word, expected, why)))
-    return out
+        base, reuse = (_count(accepts_before(plain_retail.site_log, plain_scheme(ref.workload), visit)) for visit in (FENCE_VISIT, REAL_VISIT))
+    return [read_in_the_race_window(column, mine, base, reuse, word, why) for column, mine, word in (("preconnect.reuse", reused, "retail"), ("preconnect.openings", opened, "expected"))]
 
 
 def check_preconnect_readings(cell: "Cell", ours: RunData, retail: RunData, ports: Ports, skip: Sequence[str] = (), plain_retail: Optional[RunData] = None) -> List[Difference]:
     """What the page's preconnect did, in ours and in retail run directly (r0), read from the record of the site (and of the plain site), the proxy and the resolver:
     ``preconnect.pre`` (https only: the connection ahead of the fence is named ``pre.test`` by its handshake), ``preconnect.accepts`` (the connections of ``pre.test`` accepted before the fence: as many as r0's),
     ``preconnect.peer`` (every connection of ``pre.test`` came from the exit of the proxy of the cell, never from the machine of the browser; not judged where the system cannot read it), ``preconnect.reuse`` (the
-    connections of ``pre.test`` accepted up to the real request: as many as r0's, so the request used the one the preconnect made), ``preconnect.openings`` (the proxy opened as many connections for ``pre.test`` as r0 made:
-    no CONNECT, or SOCKS opening, in addition), ``preconnect.dns`` (the address types of the questions asked about ``pre.test``: ``RESOLVED_TYPES`` where the browser resolves (a SOCKS road), r0's where the proxy does; on a road that takes names only the proxy resolves and r0 is the run of the home line of that road (``Cell.ref_family``), which resolves with the system resolver, never the run through the proxy) and ``https_rr.pre`` (whether the browser asked for its HTTPS record: r0's, where the slot
+    connections of ``pre.test`` accepted up to the real request: as many as r0's preconnect made, ``n``, or one more, ``n..n+1``: the real request does not open more than one connection of its own, as the race inside the client between
+    the end of the speculative connection and the real request makes retail itself open one in some runs, 2 of 14 observations of retail ``cli4/preconnect-plain`` on Linux and 2 of 4 on Windows (runs 50515824618, 50517319458,
+    50516796991 with 2 and 50511049325, 50517882857 with 1), where ``n`` is 1 in all 18), ``preconnect.openings`` (the proxy opened as many connections for ``pre.test`` as that window: ``n..n+1``, no CONNECT, or SOCKS opening, in addition), ``preconnect.dns`` (the address types of the questions asked about ``pre.test``: ``RESOLVED_TYPES`` where the browser resolves (a SOCKS road), r0's where the proxy does; on a road that takes names only the proxy resolves and r0 is the run of the home line of that road (``Cell.ref_family``), which resolves with the system resolver, never the run through the proxy) and ``https_rr.pre`` (whether the browser asked for its HTTPS record: r0's, where the slot
     ``RESOLVER`` is judged, as for every ``https_rr.<dest>``). A reading not measured (the record lacks the fence or the real request) is not
     measured, a failure and never an agreement. In a cell towards ``https://pre.test`` whose r0 sent the real request over QUIC (read from r0's record of the site, ``real_request_transport``),
     ``preconnect.reuse`` and ``preconnect.openings`` are read against ``plain_retail``, the run of ``Cell.ref_plain`` (``plain_reference_readings``); over TCP, against r0."""
@@ -1954,10 +2011,9 @@ def check_preconnect_readings(cell: "Cell", ours: RunData, retail: RunData, port
     if not plain and real_request_transport(retail.site_log) == QUIC_TRANSPORT:
         out += plain_reference_readings(cell, plain_retail, _count(reused_ours), opened)
     else:
-        out.append(_same_as_retail("preconnect.reuse", _count(reused_ours), _count(reused_retail)))
-        expected = _count(reused_retail)
-        out.append(_unmeasured("preconnect.openings", expected) if opened == UNMEASURED else None if opened == expected
-                   else Difference("preconnect.openings", "preconnect.openings ours=%s expected=%s" % (opened, expected)))
+        base_retail = _count(before_retail)
+        out.append(read_in_the_race_window("preconnect.reuse", _count(reused_ours), base_retail, _count(reused_retail), "retail"))
+        out.append(read_in_the_race_window("preconnect.openings", opened, base_retail, _count(reused_retail), "expected"))
     if cell.road is not None and cell.road.kind in (proxies.SOCKS4, proxies.SOCKS5) and not cell.road.names_only:      # the browser resolves: it asks the types of ``RESOLVED_TYPES`` whatever the exit (the retail of Linux is not what it is read against)
         asked = pre_dns_types(ours)
         out.append(_unmeasured("preconnect.dns", RESOLVED_TYPES) if asked == UNMEASURED else None if asked == RESOLVED_TYPES else Difference("preconnect.dns", "preconnect.dns ours=%s expected=%s" % (asked, RESOLVED_TYPES)))
@@ -2405,7 +2461,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
         elif check == "preconnect" and family_run is not None:
             plain_run = references.get(cell.ref_plain.id) if cell.ref_plain is not None else None
             found = list(check_preconnect_readings(cell, ours, family_run, ports, skip, plain_run))      # the readings are read against the home line (``ref_family``) in every cell, a cell that has ``ref_outcome`` too: that run is the outcome only
-            result.reference_problems += reference_resolution_problems(cell, family_run)
+            result.reference_problems += reference_resolution_problems(cell, family_run) + preconnect_reference_problems(cell, family_run, plain_run)
         elif check == "connect-target":
             found = [check_connect_target(ours.proxy_log, ports.site)]
         elif check == "connect-refused":
