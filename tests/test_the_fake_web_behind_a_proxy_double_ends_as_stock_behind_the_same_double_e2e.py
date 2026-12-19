@@ -31,7 +31,7 @@ every name by DoH only, and the FakeDoh has a certificate of the CA of the lab: 
 
 Both legs resolve the names of the sites the way every other cell of the DoH does behind a proxy: by the DoH provider of the test (``_doh_servers.DOH_PROVIDER_PREFS``, ``https://doh.gateway.test:443/dns-query``, bootstrap ``192.0.2.53``) and
 ``network.trr.allow-rfc1918`` (the answers of the FakeDoh are loopback addresses); the control has ``network.trr.mode`` 3 too (ours is given it by the engine). The control trusts the FakeDoh by ``ignore_https_errors`` of a persistent
-context (stock does not carry the user context into the TRR channel, so its DoH runs in the user context 0: ``_control``), and the CONNECT of a leg to the DoH goes to the double on the port 443 like any other CONNECT: each double ends it at the FakeDoh of the lab
+context (the control, Playwright's Firefox, does not carry the user context into the TRR channel, so its DoH runs in the user context 0: ``_control``), and the CONNECT of a leg to the DoH goes to the double on the port 443 like any other CONNECT: each double ends it at the FakeDoh of the lab
 (``LabProxy.serve_hosts``, ``_route_doh``), the way ``_doh_servers.DohGateway`` serves ``DOH_TARGETS``. The prefs are a formula of ``_doh_servers`` (``_doh_prefs``), never a value written here.
 
 Both legs must have reached the site through the double (a record of the double that served the site's port): a control that did not is a broken control, and ours that did not has left by another road.
@@ -192,7 +192,7 @@ def _control_prefs() -> Dict[str, Any]:
 def _control(sync_playwright: Any, proxy: lab_of.LabProxy, kind: str, drive: Any) -> Any:
     """Playwright's own Firefox, behind the double with ``proxy=`` and the prefs of ``_control_prefs()`` (the DoH provider of the test and ``network.trr.mode`` 3, as ours has them), driven by ``drive(browser)``.
 
-    Stock Playwright does not carry the user context into the TRR channel (ours does, by ``StealthApplyTRRContextToChannel``, ``test_doh_through_the_proxy_e2e.py``), so in the control the DoH request of every resolution runs in
+    The control, Playwright's Firefox, does not carry the user context into the TRR channel (ours does, by ``StealthApplyTRRContextToChannel``, ``test_doh_through_the_proxy_e2e.py``), so in the control the DoH request of every resolution runs in
     the user context 0, the default one, and the trust in the certificate of the FakeDoh (a leaf of the CA of the lab) has to be given to that context. That is ``launch_persistent_context(..., ignore_https_errors=True)``: it is
     the one way the stock client gives it to the default context. The option touches only the TLS toward the FakeDoh, because the sites are served in plain HTTP on 127.0.0.1 (``sites.py``, ``journey_site.py``), so nothing the
     site serves or sees changes. The browser the driver is given is the one of the persistent context (``context.browser``); the profile is a new folder of the temporary directory, deleted when the leg ends."""
@@ -251,7 +251,7 @@ def _p4_problems(candidate, stock, logs, site_records) -> List[str]:
     keys = {(r, n) for r, n, *_ in first["fails"] + first["broken_control"] + first["ours_off_declared"]}
     evidence = {side: runner.step_evidence(keys, logs[side][1], logs[side][0], site_records) for side in logs} if keys else None
     result = profile_p4.judge(candidate, stock, not_idle, evidence, profile_p4.read_stock_idle_quiet_s())
-    return (["ours, round %d step %d %s: stock=%r ours=%r" % (r, n, field, want, got) for r, n, field, want, got in result["fails"]]
+    return (["ours, round %d step %d %s: control=%r ours=%r" % (r, n, field, want, got) for r, n, field, want, got in result["fails"]]
             + ["ours, round %d step %d idle: declared=%r ours=%r" % (r, n, declared, got) for r, n, declared, got in result["ours_off_declared"]]
             + ["BROKEN CONTROL, the control (Playwright's Firefox with the resolver settings of ours), round %d step %d (%s): %s" % (r, n, field, err) for r, n, field, err in result["broken_control"]])
 

@@ -1150,12 +1150,12 @@ def test_an_entry_of_another_cell_is_taken_out_before_its_tokens_are_resolved_an
 
 def test_an_entry_that_must_appear_makes_its_cell_red_when_no_request_beyond_the_control_matches_it():
     entries = [only_here(must_appear=True)]
-    assert check(run([by_address()]), [], entries, CELL_A) is None, "the request is there"
+    assert check(run([by_address(41001), by_address(41002)]), [], entries, CELL_A) is None, "the request is there for each site of the visit"
     gone = check(run([record()]), [], entries, CELL_A)
     assert gone is not None and "did not appear" in gone.signature and "only-here" in gone.signature and CELL_A in gone.signature and "the product changed" in gone.signature and "not_appeared" in gone.signature
     assert "undeclared" in gone.signature, "the other request is still undeclared in the same Difference"
-    sent_by_the_control_too = check(run([by_address()]), [by_address()], entries, CELL_A)
-    assert sent_by_the_control_too is not None and "did not appear" in sent_by_the_control_too.signature, "a request the control sends too is not beyond it: the difference is gone"
+    sent_by_the_control_too = check(run([by_address(41001), by_address(41002)]), [by_address(41001)], entries, CELL_A)
+    assert sent_by_the_control_too is not None and "did not appear" in sent_by_the_control_too.signature and "41001" in sent_by_the_control_too.signature, "a request the control sends too is not beyond it: the difference is gone"
     assert check(run([]), [], entries, CELL_OTHER) is None, "a check of another cell does not judge must_appear"
     assert check(run([]), [], [only_here()], CELL_A) is None, "an entry that does not say must_appear may be absent"
 
@@ -1207,9 +1207,9 @@ def test_the_cells_of_the_fake_web_the_judge_knows_are_the_ones_the_e2e_produces
 def test_the_tokens_of_the_visit_are_the_addresses_the_zone_gives_the_sites_and_the_ports_of_their_origins():
     zone = {"t1.test": "127.0.0.1", "t2.test": "127.0.0.1", "t3.test": "198.51.100.30"}
     tokens = judge.visit_tokens(["http://t1.test:41001", "http://t2.test:41002"], zone.get)
-    assert tokens == {"$VISITED_SITE_ADDRESSES": ["127.0.0.1"], "$VISITED_SITE_PORTS": [41001, 41002]}
+    assert tokens == {"$VISITED_SITE_ADDRESSES": ["127.0.0.1"], "$VISITED_SITE_PORTS": [41001, 41002], "visited_sites_by_port": {41001: "t1.test", 41002: "t2.test"}}
     assert judge.visit_tokens(["http://t3.test:41003", "http://t1.test:41001"], zone.get)["$VISITED_SITE_ADDRESSES"] == ["127.0.0.1", "198.51.100.30"]
-    assert set(tokens) == CELL_TOKENS and CELL_TOKENS <= set(judge.TOKEN_NAMES)
+    assert set(tokens) - {"visited_sites_by_port"} == CELL_TOKENS and CELL_TOKENS <= set(judge.TOKEN_NAMES), "the third key is no token"
     with pytest.raises(ValueError, match="t9.test"):
         judge.visit_tokens(["http://t9.test:41001"], zone.get)
     with pytest.raises(ValueError, match="no host or no port"):
@@ -1222,8 +1222,8 @@ def test_the_request_by_address_to_the_visited_sites_is_declared_in_the_real_fil
     assert declared["what"] == BY_ADDRESS
     assert all(isinstance(t, str) and t.startswith("$") for t in declared["what"]["targets"] + declared["what"]["ports"]), "no literal address or port in the entry: tokens only"
     assert declared["source"].startswith("firefox_antidetect_patch network/route/src/netwerk/base/StealthRoute.cpp") and "StealthRouteFor" in declared["source"] and "mNameToProxy" in declared["source"]
-    assert declared["decided_by"].startswith("project decision of 2026-12-18, written in network/route/FEATURE.md of the series (lines 20-21): ")
-    assert "never per destination" in declared["decided_by"]
+    assert declared["decided_by"].startswith("project decision of 2026-12-18: ") and declared["decided_by"].endswith("; the behaviour is written in network/route/FEATURE.md of the series, section \"What it does\"")
+    assert "never per destination" in declared["decided_by"] and "lines" not in declared["decided_by"], "the decision is told in a sentence and the file of the series is named by its section, with no line number"
     assert not re.search(r"C:\\\\|C:/", " ".join(str(v) for v in declared.values()), re.IGNORECASE)
     entries = judge.load_declared()
     for cell_id in (CELL_A, CELL_B):
@@ -1236,3 +1236,51 @@ def test_the_request_by_address_to_the_visited_sites_is_declared_in_the_real_fil
     elsewhere = judge.check_requests_declared(run([by_address(41009)]), [], entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=CELL_A, tokens=TOKENS)
     assert elsewhere is not None and "41009" in elsewhere.signature, "a port that is not a port of the visit is not declared"
     assert judge.check_requests_declared(run([by_address(41001, "203.0.113.5")]), [], entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=CELL_A, tokens=TOKENS) is not None, "an address the zone does not give a site is not declared"
+
+
+VISIT = dict(TOKENS, visited_sites_by_port={41001: "t1.test", 41002: "t2.test"})
+
+
+def judged_visit(ours, cell_id: str = CELL_A, entries: Optional[List[Dict[str, Any]]] = None):
+    return judge.check_requests_declared(run(ours), [], [only_here(must_appear=True)] if entries is None else entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=cell_id, tokens=VISIT)
+
+
+def test_a_difference_that_must_appear_must_appear_for_each_site_of_the_visit():
+    assert judged_visit([by_address(41001), by_address(41002)]) is None
+    by_name_for_the_other = judged_visit([by_address(41001), record("CONNECT", "name", "t2.test", 41002)])
+    assert by_name_for_the_other is not None and "did not appear" in by_name_for_the_other.signature, "one site by address and the other by name: the road changed for a destination"
+    assert "port 41002 (the site t2.test)" in by_name_for_the_other.signature and "41001 (" not in by_name_for_the_other.signature.split("did not appear", 1)[1].split("(the run", 1)[0]
+    nothing_for_the_other = judged_visit([by_address(41002)])
+    assert nothing_for_the_other is not None and "port 41001 (the site t1.test)" in nothing_for_the_other.signature
+    both_missing = judged_visit([])
+    assert both_missing is not None and "ports 41001 (the site t1.test), 41002 (the site t2.test)" in both_missing.signature
+    assert "the product changed" in both_missing.signature and CELL_A in both_missing.signature
+
+
+def test_the_sentence_names_the_ports_without_the_sites_when_the_cell_gave_none():
+    found = judge.check_requests_declared(run([by_address(41001)]), [], [only_here(must_appear=True)], run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=CELL_A, tokens=TOKENS)
+    assert found is not None and "for the port 41002 (the run" in found.signature and "the site" not in found.signature.split("did not appear", 1)[1].split("(the run", 1)[0]
+
+
+def test_a_request_by_address_to_the_address_of_a_site_at_the_port_of_the_other_is_the_limit_the_docstring_says():
+    """Addresses and ports are two independent sets: with one address for the two sites a request for each port matches. The docstring says it, and says the tokens become pairs if the zone ever gives a site more than one address."""
+    assert judged_visit([by_address(41001, "198.51.100.20"), by_address(41002, "198.51.100.20")]) is None
+    text = " ".join(judge.__doc__.split())
+    assert "the addresses and the ports of a visit are two independent sets" in text and "the tokens become pairs (address, port)" in text
+
+
+def test_a_must_appear_with_a_port_the_lab_picks_is_satisfied_by_one_request_that_matches():
+    picked = {"command": ["UDP"], "target_kind": ["lit4"], "targets": ["$STUN4"], "ports": ["$STUN_PORT"]}
+    entries = [only_here("picked", must_appear=True, what=picked)]
+    assert judge.check_requests_declared(run([record("UDP", "lit4", TOKENS["$STUN4"], LAB_PORT, direction="out")]), [], entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=CELL_A, tokens=VISIT) is None
+    gone = judge.check_requests_declared(run([]), [], entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=CELL_A, tokens=VISIT)
+    assert gone is not None and "did not appear in the cell %s (the run" % CELL_A in gone.signature
+
+
+def test_a_must_appear_without_ports_in_what_is_refused_at_load_naming_the_entry_and_the_field(tmp_path):
+    broken = only_here("no-ports", must_appear=True, what={"command": ["CONNECT"], "target_kind": ["lit4"], "targets": ["$VISITED_SITE_ADDRESSES"]})
+    with pytest.raises(ValueError, match="no-ports") as raised:
+        judge.load_declared(write(tmp_path, [broken]))
+    assert "must_appear" in str(raised.value) and "ports" in str(raised.value)
+    fine = only_here("with-ports", must_appear=True)
+    assert [e["id"] for e in judge.load_declared(write(tmp_path, [fine]))] == ["with-ports"]

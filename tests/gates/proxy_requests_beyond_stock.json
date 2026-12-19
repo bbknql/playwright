@@ -144,7 +144,7 @@
       "what": {"command": ["CONNECT"], "form": [null], "target_kind": ["lit4", "lit6"], "targets": ["$VISITED_SITE_ADDRESSES"], "ports": ["$VISITED_SITE_PORTS"]},
       "source": "firefox_antidetect_patch network/route/src/netwerk/base/StealthRoute.cpp:216-262 (StealthRouteFor, the case kName: mNameToProxy = !address, decided per road and never per destination: a SOCKS5 road that accepts addresses takes its address from the lookup of the transport)",
       "why": "Behind a SOCKS5 proxy that accepts addresses, ours resolve the name of each site of the visit with the DoH of the session and send the proxy the address in the CONNECT, to the port of the site; the control, behind the same double, sends the name.",
-      "decided_by": "project decision of 2026-12-18, written in network/route/FEATURE.md of the series (lines 20-21): with a proxy the session's own DNS over HTTPS resolves, and the proxy receives an address only when the road accepts addresses and the exit has that family, and the name otherwise, decided per road and never per destination",
+      "decided_by": "project decision of 2026-12-18: with a proxy the session's own DNS over HTTPS resolves, and the proxy receives an address only when the road accepts addresses and the exit has that family, and the name otherwise, decided per road and never per destination; the behaviour is written in network/route/FEATURE.md of the series, section \"What it does\"",
       "cells": ["fakeweb-p2-socks5", "fakeweb-p4-socks5"],
       "only_in_cells": ["fakeweb-p2-socks5", "fakeweb-p4-socks5"],
       "must_appear": true

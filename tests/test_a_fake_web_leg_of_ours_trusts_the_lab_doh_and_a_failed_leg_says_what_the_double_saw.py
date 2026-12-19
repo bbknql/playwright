@@ -314,6 +314,8 @@ def test_the_cell_says_what_its_control_is_what_the_comparison_proves_and_what_i
     assert "requests of ours that the control (Playwright's Firefox with the resolver settings of ours), behind the same double, did not send" in text
     assert "BROKEN CONTROL: the control (Playwright's Firefox with the resolver settings of ours) did not reach the fake web" in text
     assert "does not end as Playwright's Firefox behind the same double" not in text
+    assert "stock=%r" not in text and "control=%r ours=%r" in text, "the line of a difference of a step says the control, not stock"
+    assert "(stock does not carry" not in text and "Stock Playwright does not carry" not in text
 
 
 def test_a_failure_of_the_cell_carries_the_rule_that_names_the_control():
