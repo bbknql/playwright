@@ -36,6 +36,9 @@ The verdict has three parts:
 * every request ours sent the double that Playwright's Firefox, behind the same configuration, did not send is declared in ``tests/gates/proxy_requests_beyond_stock.json`` (``_proxy_requests_beyond_stock.check_requests_declared``); the
   double numbers its records and the cell marks the birth of ours between the return of the launch and its first page (``LabProxy.number_records``, ``LabProxy.mark``);
 * the question of the exit of ours went through its double and an echo answered it (``_dualstack_matrix.check_exit_asked``: a CONNECT to port 443 served and a record of the echo service).
+
+A leg that cannot reach the site for the cause of the red of an earlier leg behind the same double stops at once with its name (``_UNREACHED``): the cell is red all the same, and the fail comes at the start of the leg, not at the deadline of
+every step it would walk (run 50523740899).
 """
 from __future__ import annotations
 
@@ -46,7 +49,7 @@ import os
 import pathlib
 import secrets
 import sys
-from typing import Any, Dict, FrozenSet, Iterator, List, Tuple
+from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Tuple
 from unittest import mock
 
 import pytest
@@ -76,6 +79,10 @@ REPETITIONS = 2
 WALKS = 2
 #: The doubles: ``(id, kind of the proxy, names only)``. The ids are the cells of ``_dualstack_matrix`` for the two that take names only.
 DOUBLES = (("socks5-names-only", "socks5", True), ("http-names-only", "http", True), ("socks5", "socks5", False))
+#: The legs that did not reach the site, ``(double, leg)`` -> the profile and the head of the message of that red (written by ``_checked``, read by ``_legs`` before it starts the double of a leg). Run 50523740899: the leg of ours
+#: of P2 behind ``socks5-names-only`` failed in ``_checked``, then the leg of ours of P4 behind the same double walked every step to the guard of 120 s (``profile_p4.HANG_GUARD_MS``), the step of the job ended at 25 minutes and the
+#: cells of the other doubles never ran. The cause of the red of a leg is the same for the next profile behind the same double, so that leg stops at once with its name, and the end follows the event of the red, never a time.
+_UNREACHED: Dict[Tuple[str, str], str] = {}
 RULE = ("rule: the fake web ends as Playwright's Firefox ends behind the same proxy double, and every request ours sends the double beyond that Firefox is declared in "
         "tests/gates/proxy_requests_beyond_stock.json with the decision that allows it")
 
@@ -173,7 +180,9 @@ def _ours(sync_playwright: Any, lab: Lab, proxy: lab_of.LabProxy, kind: str, bin
     The server is given ``context_options={"ignoreHTTPSErrors": True}`` and nothing else new: it applies them to every context the stock client creates, the engine implements them per user context, and the DoH request of a
     resolution carries the user context of that resolution (``test_doh_through_the_proxy_e2e.py``), so the resolutions of the pages accept the certificate of the FakeDoh, which is a leaf of the CA of the lab. The trust model of
     the other cells is not used: it is written by the retail Firefox, which the legs of the row ``wrapper.e2e.fakeweb`` do not have (it would end "MISSING REFERENCE"). The resolutions of the default context (the background
-    activity of the browser) do not accept it, and their TLS failures at the FakeDoh are expected: no assertion counts them."""
+    activity of the browser) do not accept it, and their TLS failures at the FakeDoh are expected: no assertion counts them.
+
+    ``ignoreHTTPSErrors`` changes nothing of what the site serves or sees: the fake web is served in plain HTTP on 127.0.0.1 (``sites.py`` and ``journey_site.py``), and the only TLS the option touches is the one toward the FakeDoh."""
     from invisible_playwright._juggler.remote import launch_server
 
     with mock.patch.dict(os.environ, {cells.CA_BUNDLE_VARIABLE: str(echoes.bundle)}):
@@ -218,7 +227,7 @@ def _run_p2(lab: Lab, names: Tuple[str, str], kind: str, names_only: bool, binar
         def drive(browser):
             return profile_p2.drive(browser, origin_a, HARD, REPETITIONS, may_lose=may_lose, state=stop.state)
 
-        legs = _legs(lab, kind, names_only, binary, lambda side: drive, double, origin_a)
+        legs = _legs(lab, kind, names_only, binary, lambda side: drive, double, origin_a, "P2")
     finally:
         stop()
     return legs, _p2_problems(legs["ours"][0], legs["control"][0], may_lose)
@@ -233,21 +242,23 @@ def _run_p4(lab: Lab, names: Tuple[str, str], kind: str, names_only: bool, binar
         def drive_of(side):
             return lambda browser: profile_p4.drive(browser, origin_a, origin_o, WALKS, client_log=logs[side][0], step_log=logs[side][1])
 
-        legs = _legs(lab, kind, names_only, binary, lambda side: drive_of("stock" if side == "control" else "candidate"), double, origin_a)
+        legs = _legs(lab, kind, names_only, binary, lambda side: drive_of("stock" if side == "control" else "candidate"), double, origin_a, "P4")
         site_records = list(stop.state.records)
     finally:
         stop()
     return legs, _p4_problems(legs["ours"][0], legs["control"][0], logs, site_records)
 
 
-def _legs(lab: Lab, kind: str, names_only: bool, binary: str, drive_of: Any, double: str, origin_a: str) -> Dict[str, Any]:
+def _legs(lab: Lab, kind: str, names_only: bool, binary: str, drive_of: Any, double: str, origin_a: str, profile: Optional[str] = None) -> Dict[str, Any]:
     """Playwright's Firefox first, then ours, each behind a NEW instance of the double (the same configuration, the echoes routed in both): ``{"control": (cells, the double's records), "ours": (...), "echo_log": what the echoes answered ours}``.
-    ``drive_of(leg)`` is the ``drive(browser)`` of the leg (``control`` or ``ours``). A leg that did not reach the site through its double is a failure of the lab or of the leg, said where it is."""
+    ``drive_of(leg)`` is the ``drive(browser)`` of the leg (``control`` or ``ours``). A leg that did not reach the site through its double is a failure of the lab or of the leg, said where it is.
+    A leg whose same leg behind the same double did not reach the site in an earlier profile (``_UNREACHED``) stops before its double starts, with its name."""
     sync_playwright = _stock_client()
     port = _port_of(origin_a)
     out: Dict[str, Any] = {}
     with _echoes(lab) as echoes:
         for leg in ("control", "ours"):
+            _stop_if_unreached(leg, double, profile)
             proxy = lab_of._start_proxy(lab, kind, "fakeweb-%s-%s" % (double, leg), dsp.UDP_NONE, names_only=names_only)
             proxy.number_records()
             echoes.served_by(proxy)
@@ -261,17 +272,29 @@ def _legs(lab: Lab, kind: str, names_only: bool, binary: str, drive_of: Any, dou
                     outcome = _ours(sync_playwright, lab, proxy, kind, binary, run, echoes)
             finally:
                 proxy.stop()
-            out[leg] = _checked(leg, double, port, outcome, list(proxy.records), doh_port=lab.doh.port, tls_failures=lab.doh.tls_failures[marked:])
+            out[leg] = _checked(leg, double, port, outcome, list(proxy.records), doh_port=lab.doh.port, tls_failures=lab.doh.tls_failures[marked:], profile=profile)
             if leg == "ours":
                 out["echo_log"] = list(echoes.records[asked:])
         out["echo_failures"] = list(echoes.failures)
     return out
 
 
+def _stop_if_unreached(leg: str, double: str, profile: Optional[str]) -> None:
+    """The same leg behind the same double did not reach the site in an earlier profile of this module (``_UNREACHED``): this leg stops at once with its name, and not at the deadline of every step it would walk."""
+    earlier = _UNREACHED.get((double, leg))
+    if earlier is None:
+        return
+    name = "THE LEG OF %s OF %s BEHIND %s" % (("THE CONTROL" if leg == "control" else leg.upper()), profile or "THIS PROFILE", double)
+    pytest.fail("%s CANNOT REACH THE SITE: the same leg behind the same double did not reach it in an earlier profile (%s). Where: the leg %s of %s behind %s. What: the cause of that red is the double and the leg, "
+                "not the profile, so the leg stops at once instead of walking every step to the deadline of the step. How to fix: fix the red of the earlier profile first (its message is above); this leg runs again then. %s"
+                % (name, earlier, leg, profile or "this profile", double, RULE), pytrace=False)
+
+
 def _checked(leg: str, double: str, port: int, outcome: Any, records: List[Dict[str, Any]], doh_port: Any = None,
-             tls_failures: Any = None) -> Tuple[Any, List[Dict[str, Any]]]:
+             tls_failures: Any = None, profile: Optional[str] = None) -> Tuple[Any, List[Dict[str, Any]]]:
     """``(outcome, records)`` of a leg that reached the site through its double; a leg that did not is a failure of the lab or of the leg, said where it is, with what the double saw: the number of records, every record of the
-    site's port, every record of the DoH host or of the port of the FakeDoh, the TLS handshakes the FakeDoh could not complete during the leg, and what the drive returned (cut)."""
+    site's port, every record of the DoH host or of the port of the FakeDoh, the TLS handshakes the FakeDoh could not complete during the leg, and what the drive returned (cut). With the ``profile`` the red is written in
+    ``_UNREACHED`` for the same leg behind the same double of the next profile."""
     if not _served_the_site(records, port):
         who = ("BROKEN CONTROL: Playwright's Firefox did not reach the fake web through the double (the double recorded: %s). Where: the control leg of %s, port %d. What: no request of the site was served by the "
                "double, so the control cannot say what stock does behind it (it may resolve the name itself instead of sending it to a double that takes names only). How to fix: read what the double refused and make the "
@@ -279,6 +302,8 @@ def _checked(leg: str, double: str, port: int, outcome: Any, records: List[Dict[
                if leg == "control" else
                "OURS DID NOT GO THROUGH THE DOUBLE: the double recorded %s and served nothing for the site's port %d. Where: the leg of ours of %s. What: our browser did not load the fake web through the proxy it was given "
                "(or the double refused it). How to fix: read the record of the double and the refusal of the launch. " % (_seen(records), port, double))
+        if profile is not None:
+            _UNREACHED[(double, leg)] = "%s: %s" % (profile, who.split(" Where:")[0][:300])
         site = [_full(r) for r in records if r.get("port") == port]
         doh = [_full(r) for r in records if r.get("target") == DOH_HOST or (doh_port is not None and r.get("port") == doh_port)]
         saw = ("%d record(s) in all. Records of the site's port %d: %s. Records of the DoH (%s, port %s): %s. TLS handshakes the FakeDoh could not complete during the leg: %s. What the drive returned: %s. "
