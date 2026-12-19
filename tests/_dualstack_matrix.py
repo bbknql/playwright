@@ -245,7 +245,7 @@ class Cell:
     #: The destinations of the workload that a road which takes names only cannot reach, a resource written as an IP address (the browser sends the address, the proxy takes names only; a home line reaches it). Only a cell
     #: that has ``ref_outcome`` has them. It is the declared difference from the home line, measured by this cell against retail through the same proxy and against the home line: the retail run through the same proxy must not
     #: load them (one that does is a problem of the reference: the proxy of the lab tunnelled an address, so it does not take names only), ours loading one is a difference (``load.<dest> ours=ok expected=not loaded``, red),
-    #: and the readings against the home line skip them.
+    #: and the readings against the home line skip them. stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
     unreachable: Tuple[str, ...] = ()
 
     def __post_init__(self) -> None:

@@ -55,15 +55,15 @@ def cli4_group_of_the_part_with_direct_cli4(total: int = 3) -> Tuple[List[matrix
     return cli4_cells_and_references(matrix.part_plan(matrix.cells_catalogue(), part_with("direct-cli4", total=total), "windows"))
 
 
-def cli4_runs() -> List[str]:
+def cli4_runs(total: int = 3) -> List[str]:
     """The names of the runs of the lab of cli4 in the part of ``direct-cli4`` (``Session.run``), in the order they are made: the references of the home, then its cells."""
-    cells, references = cli4_group_of_the_part_with_direct_cli4()
+    cells, references = cli4_group_of_the_part_with_direct_cli4(total)
     return [e2e._run_name("retail-" + r.id) for r in references] + [e2e._run_name("ours-" + c.id) for c in cells]
 
 
-def cli4_runs_that_come_back() -> List[str]:
+def cli4_runs_that_come_back(total: int = 3) -> List[str]:
     """The runs of ``cli4_runs`` that start from a model profile (the ones the control observes: ``e2e.returns_reference``, ``e2e.returns_cell``)."""
-    cells, references = cli4_group_of_the_part_with_direct_cli4()
+    cells, references = cli4_group_of_the_part_with_direct_cli4(total)
     return [e2e._run_name("retail-" + r.id) for r in references if e2e.returns_reference(r)] + [e2e._run_name("ours-" + c.id) for c in cells if e2e.returns_cell(c)]
 
 
@@ -363,11 +363,14 @@ def test_each_run_is_launched_with_the_ports_of_its_lab_and_the_homes_of_the_run
 
 
 def test_the_lab_of_cli4_makes_its_own_models_because_a_model_profile_trusts_the_ca_of_the_lab_it_was_made_in(session: Session) -> None:
-    measured = session.run()
+    # One part holding every cell (total 1): a lab makes a model of a side only when it runs a browser of that side that comes back (``e2e._run_group``), so the part must have such a run in each lab. In a part of the division in
+    # three, which cells are with ``direct-cli4`` is the division's result (``plan_parts``), and with the cells behind a proxy that takes names only, which run in the lab of cli4 too, that part has no cell of ours that comes back in
+    # the dual-stack lab.
+    measured = session.run(total=1)
     made = [event[1:] for event in session.events if event[0] == "model"]
     assert made == [(lab.DUAL_STACK, "retail"), (lab.DUAL_STACK, "ours"), ("cli4", "retail"), ("cli4", "ours")], "the models of each lab come back to that lab: the dual-stack ones first, as before, then the ones of cli4"
-    assert CLI4_REFERENCE_RUN in cli4_runs_that_come_back() and "ours-direct-cli4" in cli4_runs_that_come_back()
-    for run_id in cli4_runs_that_come_back():
+    assert CLI4_REFERENCE_RUN in cli4_runs_that_come_back(1) and "ours-direct-cli4" in cli4_runs_that_come_back(1)
+    for run_id in cli4_runs_that_come_back(1):
         side = session.runs[run_id]["side"]
         assert session.runs[run_id]["case"]["profile_model"] == str(session.tmp_path / ("model-%s-cli4" % ("retail" if side == "retail" else "ours"))), run_id
     assert set(measured.models) == {"retail", "ours"} and set(measured.models_of_homes) == {"cli4"} and set(measured.models_of_homes["cli4"]) == {"retail", "ours"}
@@ -432,8 +435,8 @@ def test_the_runs_of_a_linux_part_are_launched_in_the_one_lab_in_the_order_they_
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the judgement and the report read each run in its lab
 
-def judged(session: Session, monkeypatch: pytest.MonkeyPatch, **names: Any) -> Tuple[e2e.Measured, e2e.Outcome, Dict[str, Any]]:
-    measured = session.run()
+def judged(session: Session, monkeypatch: pytest.MonkeyPatch, total: int = 3, **names: Any) -> Tuple[e2e.Measured, e2e.Outcome, Dict[str, Any]]:
+    measured = session.run(total)
     seen: Dict[str, Any] = {"ports": {}, "zones": {}, "names": {}}
 
     def judge_cell(cell: matrix.Cell, ours: Any, references: Any, ports: matrix.Ports, zone_of: Any, skip: Any = ()) -> Any:
@@ -478,7 +481,8 @@ def test_the_lab_that_was_not_built_is_in_the_controls_of_the_outcome(session: S
 
 
 def test_the_report_keeps_the_dual_stack_lab_as_it_was_and_adds_the_other_lab(session: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    measured, outcome, _seen = judged(session, monkeypatch)
+    # One part holding every cell (total 1), so that the dual-stack lab runs a browser of ours that comes back, as in ``test_the_lab_of_cli4_makes_its_own_models_...``: ``report["models"]`` are its models.
+    measured, outcome, _seen = judged(session, monkeypatch, total=1)
     session.worlds["cli4"].structure = {"platform": "windows"}
     monkeypatch.setenv(matrix.REPORT_VARIABLE, str(tmp_path / "report"))
     monkeypatch.setattr(matrix, "stun_report", lambda *a, **k: None)
@@ -486,11 +490,11 @@ def test_the_report_keeps_the_dual_stack_lab_as_it_was_and_adds_the_other_lab(se
     monkeypatch.setattr(matrix, "dns_report", lambda log: {})
     monkeypatch.setattr(matrix, "render_markdown", lambda report: "# report\n")
     monkeypatch.setattr(e2e, "write_diagnostic_logs", lambda world, folder, stem: {"stem": stem, "home": world.home})
-    path = e2e.write_report(outcome, part_with("direct-cli4"))
+    path = e2e.write_report(outcome, part_with("direct-cli4", total=1))
     report = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
     assert report["diagnosis"]["lab"] == {"home": lab.DUAL_STACK} and report["diagnosis"]["mozlog"]["home"] == lab.DUAL_STACK and report["diagnosis"]["mozlog"]["stem"] == path.stem
     assert report["diagnosis"]["other_labs"] == {"cli4": {"home": "cli4"}} and report["diagnosis"]["mozlog_of_other_labs"] == {"cli4": {"stem": path.stem + "-cli4", "home": "cli4"}}
-    of_cli4, _needed = cli4_group_of_the_part_with_direct_cli4()
+    of_cli4, _needed = cli4_group_of_the_part_with_direct_cli4(1)
     assert report["labs"]["cells"]["direct-cli4"] == "cli4" and report["labs"]["references"][CLI4_REFERENCE.id] == "cli4"
     assert report["labs"]["cells"] == {c.id: "cli4" if c in of_cli4 else lab.DUAL_STACK for c in measured.selected}, "the lab of each cell: the cells of cli4 in that one, every other in the dual-stack one"
     assert report["labs"]["built"] == [lab.DUAL_STACK, "cli4"] and report["labs"]["problems"] == [] and set(report["labs"]["models"]["cli4"]) == {"retail", "ours"}
