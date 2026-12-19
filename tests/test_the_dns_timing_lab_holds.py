@@ -684,6 +684,54 @@ def test_a_round_says_on_which_connection_of_the_site_each_fetch_came(the_lab, s
     assert round_["name"].endswith("." + lab.ZONE) and round_["name"] not in [lab.host_of(top) for top in tops], "the fetched name is a third-party name of the zone, not a top-level site: %s" % round_
 
 
+def test_a_round_says_whether_the_connection_of_each_fetch_was_open_before_the_request(the_lab):
+    """``accepted_ms`` is the accept of the connection against the moment of the request (negative: accepted before it), ``earlier_streams`` the streams on the connection before the stream of the fetch, ``proxy`` the CONNECTs to the site since the round began."""
+    browser = FakeBrowser(the_lab, split=False)
+    tops = (the_lab.new_top_level_url(), the_lab.new_top_level_url())
+    before = len(the_lab.proxy_log)
+    the_lab.proxy_log.append({"command": "CONNECT", "port": the_lab.h2_site.port, "target": "before-the-round.test", "outcome": "ok", "at": time.perf_counter()})
+    visits = []
+
+    def evaluate(script):
+        if script.startswith("window.__visit(") and not visits:       # a lab proxy records a CONNECT to the site, and one to another port, while the first fetch is asked for
+            visits.append(script)
+            the_lab.proxy_log.append({"command": "CONNECT", "port": the_lab.h2_site.port, "target": "in-the-round.test", "outcome": "ok", "at": time.perf_counter()})
+            the_lab.proxy_log.append({"command": "CONNECT", "port": the_lab.h2_site.port + 1, "target": "elsewhere.test", "outcome": "ok", "at": time.perf_counter()})
+        return browser.evaluate(script)
+
+    try:
+        round_ = lab.top_level_round(the_lab, evaluate, pause, browser.goto, tops)
+    finally:
+        browser.close()
+        del the_lab.proxy_log[before:]
+    first, second = round_["fetches"]
+    assert round_["problems"] == [] and first["conn"] == second["conn"], "the fake browser keeps one connection: %s" % round_
+    assert first["accepted_ms"] is not None and first["accepted_ms"] > 0, "the connection of the first fetch was accepted after its request: %s" % first
+    assert second["accepted_ms"] is not None and second["accepted_ms"] < 0, "the second fetch came on a connection accepted before its request: %s" % second
+    assert first["earlier_streams"] == [] and second["earlier_streams"] == ["%s /x?1" % round_["name"]], round_["fetches"]
+    for fetch in (first, second):
+        assert [(r["target"], r["outcome"]) for r in fetch["proxy"]] == [("in-the-round.test", "ok")], "only the CONNECT to the site made since the round began is the round's: %s" % fetch
+    assert first["proxy"][0]["ms"] > 0 > second["proxy"][0]["ms"], "against the request of each fetch: after the first one, before the second: %s" % round_["fetches"]
+
+
+def test_a_record_of_a_lab_proxy_with_no_time_is_a_problem_of_the_lab(the_lab):
+    browser = FakeBrowser(the_lab, split=False)
+    tops = (the_lab.new_top_level_url(), the_lab.new_top_level_url())
+    before = len(the_lab.proxy_log)
+
+    def evaluate(script):
+        if script.startswith("window.__visit("):
+            the_lab.proxy_log.append({"command": "CONNECT", "port": the_lab.h2_site.port, "target": "no-time.test", "outcome": "ok"})
+        return browser.evaluate(script)
+
+    try:
+        round_ = lab.top_level_round(the_lab, evaluate, pause, browser.goto, tops)
+    finally:
+        browser.close()
+        del the_lab.proxy_log[before:]
+    assert any("no time" in p for p in round_["problems"]) and all(f["proxy"] == [] for f in round_["fetches"]), round_
+
+
 def test_a_round_in_which_a_fetch_fails_names_the_lab_problem_and_does_not_raise(the_lab):
     browser = FakeBrowser(the_lab, split=True, fail=True)
     tops = (the_lab.new_top_level_url(), the_lab.new_top_level_url())

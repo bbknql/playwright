@@ -269,6 +269,12 @@
       "signature": "h3.dual ours=n/a retail=no-h3",
       "why": "The page of the cell does not load (see tcp.dual of this cell), so no HTTP/3 reading is made for it: ours reads n/a where retail, whose page loads over HTTP/1.1, reads no HTTP/3. The same fact as the entry tcp.dual of this cell, which gives the cause. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
       "closes": "75: intended difference (a proxy that refuses a CONNECT to port 80 fails an http:// page with the error of Mozilla, never a fallback to the absolute form)"
+    },
+    {
+      "cell": "unanswered-socks5",
+      "signature": "tcp.dual ours=ok/4/h2 retail=ok/6/h2",
+      "why": "Behind a SOCKS5 proxy that leaves the first attempt to a port unanswered (tests/_proxy_class_unanswered.py), ours is on the road by addresses: its first CONNECT to the page goes to the IPv6 literal and is held, and Mozilla's backup, opened 250 ms later with IPv6 off (network.http.fast-fallback-to-IPv4, netwerk/protocol/http/DnsAndConnectSocket.cpp:230-231), goes to the IPv4 literal of the same port and is served, so the page loads over IPv4 (tcp.dual ours=ok/4/h2). The home line of the lab, which holds no attempt, loads it over IPv6 (tcp.dual retail=ok/6/h2). Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared (cell unanswered-socks5 on Linux and on Windows, core df4818cf: dispatch runs 50529785561 and 50532553804).",
+      "closes": "77: intended difference (on the road by addresses the backup of Mozilla goes to the IPv4 literal of the same port)"
     }
   ]
 }

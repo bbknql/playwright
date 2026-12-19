@@ -1878,6 +1878,325 @@
   "added": "2026-12-19"
  },
  {
+  "test": "tests/test_the_consecutive_port_tests_run_serially.py::test_the_free_port_is_found_when_the_systems_ephemeral_allocator_stands_above_65000",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the free UDP port of the probe tests was taken from the system's ephemeral allocator (a bind on port 0) and refused above 65000; the allocator of Windows is sequential, so in a long job its counter stood above 65000, every one of the 50 attempts was refused and the tests failed; the candidates are now random ports in 49152..(64999 - room_after) checked with _bindable, and the test emulates the sequential allocator starting at 65000 (red on the old code: gate-only 50531001205 of the series, wrapper.unit.all.windows, six tests of this file \"no free port ... in 50 attempts\")",
+  "fix": "oss-invisible/playwright@19061fc273c3d6251d79363d96facf042b9e629a",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_names_a_browser_resolves_are_the_labs_own.py::test_a_name_the_lab_doh_answered_after_the_nxdomain_of_its_dns_is_a_name_the_lab_answered",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "names.control said the lab never answered a name that a browser resolved through the lab's DoH after the NXDOMAIN of the lab's DNS: known_names took the names of the DNS log, the trap log and the zone and not those of the records of service doh in the log of the services (run 50507016959, job 155843003600); known_names now counts them, and the test gives the world a DoH record for a name the Firefox log resolved and no DNS record, which the parent of the fix does not know",
+  "fix": "oss-invisible/playwright@a780d10ec4e83d28d0f7d039de426bc4a365d00a",
+  "pr": "oss-invisible/playwright#700",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_every_retail_reference_behind_a_socks4_road_runs_where_the_dns_of_the_lab_answers_and_not_in_the_trap",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail reference behind SOCKS4 ran in clipx, whose resolver is the trap that refuses every question; Firefox 159 behind SOCKS4 resolves names itself (network.proxy.socks_remote_dns is false by default), so retail had dnsNotFound on every name and the reference was not a user (run 50518071631, part 1 Linux, retail-clipx_socks4-v4first_standard); it now runs on the home line cli46 through the twin of the double in pxa, with the same policy",
+  "fix": "oss-invisible/playwright@156ff2fbc896fab86910bb2dd98d0a769d24685d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_retail_run_of_the_522_cells_closes_after_the_connect_to_the_chain_host_is_recorded.py::test_the_retail_run_is_closed_only_after_the_connect_to_the_chain_host_is_in_the_log",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail run of the http-522-late cells closed the browser as soon as it had read the page, before the browser asked in the background for the CONNECT to the name of the chain; in run 50518071631 on Windows http-522-late-v4first was a lab error because the rule had not fired in the retail leg; the run now waits for the record in the log of the double, an event guarded by SETTLE_DEADLINE_S",
+  "fix": "oss-invisible/playwright@db80965cc5f7181686064ccd6b5b8a864aed8062",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_retail_control_of_the_refusal_behind_socks4_with_an_exit_of_only_ipv6_loads_nothing.py::test_the_control_of_the_refusal_is_sound_when_no_destination_loads_and_the_webrtc_is_not_measured[linux]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail control of the refusal cell proxy-socks4-v6 asked for the measured webrtc columns from a retail that, through SOCKS4 with an exit of only IPv6, loads no destination: SOCKS4 sends only IPv4 addresses and the exit has none, and for an IPv6 destination Firefox tries SOCKS5 (nsSOCKSIOLayer.cpp:459-462) and the double answers bad_request (red in run 50520556280, jobs 155885086379 and 155884974891); the control now says the road loads nothing, and is red if it loads anything or if it measures the WebRTC",
+  "fix": "oss-invisible/playwright@61ae652e9bde46d4833fb94ac9107eb4a85143bd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_retail_control_of_the_refusal_behind_socks4_with_an_exit_of_only_ipv6_loads_nothing.py::test_the_control_of_the_refusal_is_sound_when_no_destination_loads_and_the_webrtc_is_not_measured[windows]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail control of the refusal cell proxy-socks4-v6 asked for the measured webrtc columns from a retail that, through SOCKS4 with an exit of only IPv6, loads no destination: SOCKS4 sends only IPv4 addresses and the exit has none, and for an IPv6 destination Firefox tries SOCKS5 (nsSOCKSIOLayer.cpp:459-462) and the double answers bad_request (red in run 50520556280, jobs 155885086379 and 155884974891); the control now says the road loads nothing, and is red if it loads anything or if it measures the WebRTC",
+  "fix": "oss-invisible/playwright@61ae652e9bde46d4833fb94ac9107eb4a85143bd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_the_launch_of_ours_gives_the_server_the_trust_of_the_lab_and_nothing_else_changes",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "run 50520439567, the leg of ours of the fake web behind the double was launched without trust in the FakeDoh of the lab (a certificate of the CA of the lab): behind a proxy the engine resolves only through DoH, no name resolved and the cell could not tell the product from the lab",
+  "fix": "oss-invisible/playwright@0af86184bf860f5aaf5c374f1a84f05f5da87b20",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_leg_of_the_fake_web_that_cannot_reach_the_site_for_the_cause_of_an_earlier_red_stops_at_once_with_its_name.py::test_the_leg_of_ours_of_p4_stops_at_once_after_the_red_of_the_leg_of_ours_of_p2_behind_the_same_double",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "run 50523740899, P4 behind socks5-names-only walked until the 25-minute deadline of the step after the red of P2 for the same cause, and the cells of the other doubles did not run",
+  "fix": "oss-invisible/playwright@016badeaa28585b10972f1b4465bf020210292f1",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_every_leg_has_its_double_routed_to_the_fakedoh_before_its_browser_starts",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the legs of the fake web behind a double did not resolve by the same DoH provider of the test on doh.gateway.test:443: ours was given the provider of the lab on the random port of the FakeDoh and the control had none, and no double ended a CONNECT to the DoH at the FakeDoh, so the second assertion was red with CONNECTs to the FakeDoh on a random port that no entry declares",
+  "fix": "oss-invisible/playwright@4cd365a1415f527543d629dd1ddc5b617957a772",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_the_control_is_a_persistent_context_with_the_prefs_of_ours_and_the_trust_of_the_default_context",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of the fake web was a plain launch of the stock client with no DoH: it resolved the sites by another road than ours, so the requests of the two legs for the sites took different forms; stock does not carry the user context into the TRR channel, so its DoH runs in the user context 0 and only a persistent context with ignore_https_errors gives that context the trust in the FakeDoh",
+  "fix": "oss-invisible/playwright@cdae30b12233224f80af0ecf6f59a9cfa9331e67",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_a_source_of_mozillas_tree_starts_with_firefox_and_a_space_and_nothing_else_of_it_is_accepted",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fake web behind a double was red on the second assertion (undeclared requests) for the CONNECTs by name that ours sends to the background services of Mozilla (updates, telemetry, remote settings, add-ons, safe browsing, codecs, captive portal detection), which the retail sends through the proxy and the control (the Firefox of Playwright) turns off with its prefs: the class was not declared, and its hosts were not read from the binary under test",
+  "fix": "oss-invisible/playwright@d0884207e085e9d79320c28b3971931177b0ff9e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_lab_tokens_reads_the_codec_and_settings_hosts_of_mozilla_from_the_binary_under_test",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the codec chain and the remote settings that a capture of retail Firefox 159 behind a SOCKS5 proxy shows retail sends by name were not a class of their own read from the binary under test: the token of their hosts did not exist, so they could not be declared apart from the services no capture shows",
+  "fix": "oss-invisible/playwright@fe50ee013848f290a6e24c46fe4a75f17f3f39c3",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_leg_of_the_fake_web_that_cannot_reach_the_site_for_the_cause_of_an_earlier_red_stops_at_once_with_its_name.py::test_a_green_p2_registers_nothing_and_both_legs_of_p4_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fake double of the stop-at-once tests of the fake web had no serve_hosts, and _legs routes every double to the FakeDoh: the five tests ended in an AttributeError",
+  "fix": "oss-invisible/playwright@0d61a37c6ffabef05ba6f8b18c06f7aeb526952f",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_codec_chain_and_remote_settings_the_control_turns_off_are_declared_as_a_class_read_from_the_binary",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a class of background hosts that no capture of retail shows (the other services of Mozilla) was declared beyond the control, and the decision of the entry carried the name of a strand of work and a role instead of the form of the other entries: the cell of the fake web must stay red on a request no capture shows",
+  "fix": "oss-invisible/playwright@cd71fa87dc63127071e89d5826a1ace2ab5cb7bf",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_the_cell_says_what_its_control_is_what_the_comparison_proves_and_what_it_no_longer_proves",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell of the fake web was said to end as Playwright's Firefox ends behind the same double, while its control had the resolver settings of ours (the DoH provider of the test, trr.mode 3): the text did not say what the comparison proves and no longer proves, nor that the cell departs from the rule of the cells behind a proxy",
+  "fix": "oss-invisible/playwright@66bd976dbe856078fe35b4f96cc04148d496fa52",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_cells_of_the_fake_web_the_declared_file_names_are_judged_against_the_control_behind_the_same_double",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cells of the fake web were accepted by the test that says a cell is judged against a retail run through the same proxy, though the e2e judges them against the control: the two kinds of cell were told as one",
+  "fix": "oss-invisible/playwright@66bd976dbe856078fe35b4f96cc04148d496fa52",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_line_of_the_fake_web_cell_that_the_judge_cites_is_the_line_of_its_call_to_the_check",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the judge cited line 284 of the e2e of the fake web for the call to check_requests_declared, which is at another line",
+  "fix": "oss-invisible/playwright@66bd976dbe856078fe35b4f96cc04148d496fa52",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_background_services_retail_sends_through_a_proxy_are_declared_with_their_ports_and_forms_and_the_portal_never_as_an_http_connect",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the requests that retail Firefox 159.0.1 sends through a proxy by name (the location, ads, push, telemetry, OHTTP gateway, normandy, safe browsing and add-ons services on port 443, and the captive portal detection as a GET in absolute form on port 80) were not declared, so the fake web behind a double was red on them though the control turns those services off: the hosts of eight named prefs and of the portal pref were not read from the binary under test",
+  "fix": "oss-invisible/playwright@db0783d79ed0658bcb4e5892765bb666f86c4fe8",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_background_hosts_of_the_binary_are_read_from_its_jars.py::test_a_pref_defined_twice_with_different_values_is_an_error_that_names_the_pref_and_the_values",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a pref of the background services defined with different values added one host for each definition, so the hosts the entries declare were more than the ones the binary uses",
+  "fix": "oss-invisible/playwright@a0e7216a1da7a7c28f8d21e92184952edf0498ed",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_background_hosts_of_the_binary_are_read_from_its_jars.py::test_a_value_that_is_more_than_one_address_is_an_error_that_names_the_pref",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a pref whose value is more than one address (a list with spaces or commas) was read as one host, so the declared hosts did not say which address the browser uses",
+  "fix": "oss-invisible/playwright@a0e7216a1da7a7c28f8d21e92184952edf0498ed",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_background_hosts_of_the_binary_are_read_from_its_jars.py::test_the_prefs_the_declared_entries_name_in_their_source_are_the_prefs_the_code_reads",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the list of the measured prefs was written three times (the code, the test and the source of the entry) and the test compared only the code with the test: the source of the entry could name a pref the code does not read",
+  "fix": "oss-invisible/playwright@e2e24f87375de2a426f35434b344d6f2874e7056",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_decision_of_an_entry_that_is_not_beyond_retail_says_so_and_where_the_hosts_are_written",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the decision of the three entries of the requests retail sends through a proxy did not say where the decision or the measurement is written in the repository",
+  "fix": "oss-invisible/playwright@44c707e9d82e348264a7ca0f56a0231704130244",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_the_broken_control_lines_of_the_verdict_name_the_control_and_stay_recognisable",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lines of the verdict of the fake web said Playwright's Firefox or stock with no qualifier, while the control is Playwright's Firefox with the resolver settings of ours",
+  "fix": "oss-invisible/playwright@44c707e9d82e348264a7ca0f56a0231704130244",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_an_entry_with_only_in_cells_declares_its_request_in_its_cells_and_in_no_other_cell",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fake web behind a plain SOCKS5 was red on the CONNECT by address that ours send to the sites of the visit (the control sends the name), and an entry could be declared in every cell only: there was no way to declare a difference in the cells where it is measured and keep it red everywhere else",
+  "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_an_entry_that_must_appear_makes_its_cell_red_when_no_request_beyond_the_control_matches_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a difference declared for a cell could disappear (the product changed) and the cell stayed green: an entry had no way to say that its request must be there",
+  "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_tokens_of_the_visit_are_the_addresses_the_zone_gives_the_sites_and_the_ports_of_their_origins",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the addresses and the ports of the sites of a visit of the fake web were not a token: a declaration of the CONNECT by address to them would have typed a literal address and port",
+  "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_request_by_address_to_the_visited_sites_is_declared_in_the_real_file_for_its_two_cells_only_and_must_appear",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the CONNECT by address that ours send behind a plain SOCKS5 to the sites of the visit was not declared, though the route of the engine decides address or name once for each road (network/route/FEATURE.md of the series, lines 20-21)",
+  "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_a_difference_that_must_appear_must_appear_for_each_site_of_the_visit",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a difference that must appear was satisfied by one request that matched, so a visit with the CONNECT by address for one site and the name for the other stayed green though the decision is for the road and never for the destination",
+  "fix": "oss-invisible/playwright@b3ea8301ae0b93d384f6d803f3073dafa64f99dd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_a_must_appear_without_ports_in_what_is_refused_at_load_naming_the_entry_and_the_field",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "an entry that must appear could be written with no ports, so its request could not be required for each site of the visit",
+  "fix": "oss-invisible/playwright@b3ea8301ae0b93d384f6d803f3073dafa64f99dd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
   "test": "tests/test_a_message_sent_with_no_reply_is_applied_before_the_next_e2e.py::test_the_subscription_of_the_file_chooser_arms_the_engine_before_the_click_that_follows_it",
   "os": [
    "linux",

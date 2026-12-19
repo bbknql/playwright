@@ -158,7 +158,7 @@ def windows_build(monkeypatch: pytest.MonkeyPatch) -> Dict[str, Any]:
     seen: Dict[str, Any] = {"servers": {}}
     FakeWindowsLab.made, FakeWindowsLab.events = [], []
 
-    def start(stack: Any, name: str, prefix: Any, argv: Any, folder: Path, flushable: bool = False) -> Any:
+    def start(stack: Any, name: str, prefix: Any, argv: Any, folder: Path, flushable: bool = False, resettable: bool = False) -> Any:
         argv = list(argv)
         seen["servers"][name] = argv
 
