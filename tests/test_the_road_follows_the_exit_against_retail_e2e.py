@@ -1,0 +1,313 @@
+"""E2E: when the exit of a proxy changes while a session is open, the IPv6 host a page gathers follows the new exit when the exit keeps its families, and stays when the exit gains a family; retail Firefox behind the same gateway goes on.
+
+The decision is wrapper-08 (rewritten on 19/12, D5): the check that finds a new exit with the families of the launch (IPv4 only, or IPv4 and IPv6) sends the engine the road of that exit again (``Browser.setBrowserProxy`` repeated with
+``road.exit.v6`` the IPv6 address of the new exit) and measures the UDP of the new exit again; the engine takes the IPv6 host WebRTC gathers from that road. When the exit changes FAMILY the road is not sent (the families are the engine's,
+read once): the known limit of this version. This test is the proof from a page, with the retail browser behind the same double as the reference of the outcome. The zone and the position are in
+tests/test_the_zone_follows_the_exit_against_retail_e2e.py, the same double; here they are read again only to say that the exit did change (a case that the check never saw proves nothing about the road).
+
+What a site can read. ``RTCPeerConnection`` with no ICE server, a data channel, ``setLocalDescription``, and the candidates until ``iceGatheringState`` says ``complete``: the host candidates, and the IPv6 ones among them. A page sees
+the host addresses in the clear only when the browser does not hide them behind mDNS names, so the launch of ours (and nothing else: the pref is the one the other tests of the host network set) turns that hiding off
+(``media.peerconnection.ice.obfuscate_host_addresses``); the address read is the one the engine would have put behind the name.
+
+The double. A SOCKS5 gateway of ``_socks_servers`` (``coherent``). Case A, the same families: the exit is IPv4 ``EXIT`` and IPv6 ``V6_EXIT`` (3fff::/20, the documentation range the engine accepts as the network of a home: 2001:db8::/32 is refused
+by it), and the change is ``declare_exit(server, SECOND_EXIT, V6_OTHER_EXIT)``, another /64. Case B, the family change: the exit is IPv4 only, and the change is ``declare_exit(server, SECOND_EXIT, V6_EXIT)``, an exit that gained IPv6. The relay is coherent
+with the exit it declares: the fake STUN servers of the gateway answer the new addresses (``change_the_exit``), so the UDP verdict of the new exit is a coherent one, as it is for a proxy whose exit really changed. The exit is asked THROUGH the gateway
+by the core, as in a launch (``_lab_egress.DeclaredExit``), nothing is stubbed. After the change the instance marks the check as due (``_ultimo_controllo_uscita = 0.0``: the 120 s between two checks is the cost limit of the product and not
+the behaviour under proof) and ``context.new_page()`` in the same context starts it.
+
+What each case reads:
+
+* A, ours: before the change the IPv6 host is in the /64 of the first exit; after it, on the SAME page and on a page opened after the change, each gather held until its IPv6 host is in the /64 of the second exit (the engine reads the road at each
+  command, so the wait is for the condition, never for a time); the zone follows (Europe/London) and the position is a fix of London.
+* B, ours: before the change the page has host candidates and none is IPv6; after the exit gained IPv6, on the same page and on a new page, still none (the road of the launch stays), while the zone and the position follow.
+* retail Firefox 159 (``INVPW_RETAIL_FIREFOX``; a missing reference is red, never a skip), behind the same gateway by its prefs, in both cases: the launch succeeds, the page loads before and after ``declare_exit``, and a page loaded after it loads.
+  Its host candidates are those of the machine, not of the exit, so retail is judged on the outcome only.
+
+The declared difference, B: ``IPV6_HOST_AFTER_A_FAMILY_CHANGE``. It is the known limit of this version (CHANGELOG, "Known limit: when the exit changes family (it gains or loses IPv6), the road and the network WebRTC declares stay those of the launch";
+decision wrapper-08, D5, 19/12). The test is red if an IPv6 host appears where the limit says none (the limit changed and the declaration did not), and it is red if the declaration says there is one and none appears.
+stock-test: tests/test_the_road_follows_the_exit_against_retail_e2e.py::test_the_known_limit_an_exit_that_gains_ipv6_leaves_the_page_without_an_ipv6_host
+
+Prediction of the red (a reasoning, not a run): on a wrapper without the road that follows, the engine of the finale 3 is never told the second road and reads the IPv6 host from the road of the launch, so the two "after" tests of A read the /64 of the
+first exit on every gather, of the same page and of the new page; on an engine of the finale 2 the IPv6 host is observed from the STUN servers of the launch, and whether the gather follows the relay of the gateway there is not known from here. Case B and the retail
+tests do not change: B is the limit, which stays.
+
+Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail).
+"""
+from __future__ import annotations
+
+import ipaddress
+from typing import Any, Dict, List, Optional
+
+import pytest
+
+import _dualstack_cells as cells
+import _retail_reference as retail
+from _fission_frames import Sites, launch
+from _ipv6_documentation import V6_EXIT, V6_OTHER_EXIT, V6_OTHER_PREFIX, V6_PREFIX
+from _proxy_lab import RETAIL_PREFS
+from _socks_servers import EXIT, SECOND_EXIT, coherent, declare_exit
+from _udp_line import measure_servers
+from _waits import wait_until
+from test_the_zone_follows_the_exit_against_retail_e2e import LONDON, LONDON_POINT, NEW_YORK, NEW_YORK_POINT, problems_of_position
+from test_webrtc_realness import candidates, host_candidates
+
+pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("the_udp_line")]
+
+#: The guard against a hang of a wait for a condition, never a measure: a healthy run is far inside it.
+DEADLINE_S = 60.0
+#: THE DECLARED DIFFERENCE (the known limit of this version, CHANGELOG and decision wrapper-08, D5, 19/12): whether a page gathers an IPv6 host after the exit GAINED IPv6 (the road of the launch, with no IPv6, stays).
+#: stock-test: tests/test_the_road_follows_the_exit_against_retail_e2e.py::test_the_known_limit_an_exit_that_gains_ipv6_leaves_the_page_without_an_ipv6_host
+IPV6_HOST_AFTER_A_FAMILY_CHANGE = False
+
+#: The prefs of the launch of ours that let a page read the host addresses it gathers (retail hides them behind mDNS names, and so does ours by default).
+CLEAR_HOST_ADDRESSES = {"media.peerconnection.ice.obfuscate_host_addresses": False}
+
+#: The gathering of a page, in two parts so that no clock is in the page: ``START_GATHER_JS`` starts it and returns at once, the candidate lines and ``complete`` arrive in ``window.__gather``, and the test polls it with a deadline of its own
+#: (a gathering that never completes is a red named "stuck", with what it had).
+START_GATHER_JS = r"""() => {
+  const g = window.__gather = {complete: false, candidates: []};
+  const pc = new RTCPeerConnection({iceServers: []});
+  pc.createDataChannel('');
+  pc.addEventListener('icecandidate', e => { if (e.candidate && e.candidate.candidate) g.candidates.push(e.candidate.candidate); });
+  pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { g.complete = true; try { pc.close(); } catch (e) {} } });
+  pc.setLocalDescription().catch((e) => { g.error = String(e); g.complete = true; });
+  return true;
+}"""
+READ_GATHER_JS = "window.__gather.complete ? window.__gather : null"
+ZONE_JS = "Intl.DateTimeFormat().resolvedOptions().timeZone"
+POSITION_JS = """() => new Promise((resolve) => navigator.geolocation.getCurrentPosition(
+  (p) => resolve({lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy}), (e) => resolve({error: e.code, message: e.message})))"""
+
+
+def serve(sites: Sites) -> None:
+    sites.route("A", "/", "<!doctype html><meta charset=utf-8><title>road</title>")
+    sites.route("A", "/again", "<!doctype html><meta charset=utf-8><title>road again</title>")
+
+
+def change_the_exit(gateway: Any, v4: str, v6: Optional[str]) -> None:
+    """The gateway's exit is ``v4`` (and ``v6``) from now on: what the lab answers to the question of the exit, and what its relay's STUN servers map (``FakeStun.mapped_ip``), so that the UDP verdict of the new exit is a coherent one."""
+    declare_exit(gateway.server, v4, v6)
+    gateway.stun.mapped_ip = v4
+    if gateway.stun6 is not None and v6 is not None:
+        gateway.stun6.mapped_ip = v6
+
+
+def in_prefix(address: str, prefix: str) -> bool:
+    try:
+        return ipaddress.ip_address(address) in ipaddress.ip_network(prefix)
+    except ValueError:
+        return False
+
+
+def gather(page: Any) -> Dict[str, Any]:
+    """One gathering on ``page``: whether it completed (a guard that expires says it did not: stuck, with the lines it had), the host addresses, and the IPv6 ones among them."""
+    page.evaluate(START_GATHER_JS)
+    done = wait_until(lambda: page.evaluate(READ_GATHER_JS) is not None, DEADLINE_S, lambda: page.wait_for_timeout(50))
+    state = page.evaluate("window.__gather")
+    hosts = [c["address"] for c in host_candidates(candidates(state["candidates"]))]
+    return {"complete": done, "hosts": hosts, "v6": [a for a in hosts if ":" in a]}
+
+
+def says_prefix(prefix: str):
+    """The condition on a gathering: it completed and every IPv6 host it has is in ``prefix`` (and there is one)."""
+    return lambda look: look["complete"] and bool(look["v6"]) and all(in_prefix(a, prefix) for a in look["v6"])
+
+
+def gather_until(page: Any, good, trail: List[Any], name: str) -> Dict[str, Any]:
+    """The gathering that says what the product promises (``good``), taken again while it does not, with the browser going on; ``trail`` keeps what each look held. With ``good`` None it is one gathering. When the guard expires the last one is returned."""
+    seen: List[Dict[str, Any]] = []
+
+    def done() -> bool:
+        seen[:] = [gather(page)]
+        trail.append("%s: %s%s" % (name, seen[0]["hosts"], "" if seen[0]["complete"] else " (the gathering did not complete: stuck)"))
+        return good is None or good(seen[0])
+
+    wait_until(done, DEADLINE_S, lambda: page.wait_for_timeout(50))
+    return seen[0]
+
+
+def zone_until(page: Any, zone: Optional[str], trail: List[Any], name: str) -> Any:
+    """The zone a page reads, taken again until it is ``zone`` (None: once)."""
+    seen: List[Any] = []
+
+    def done() -> bool:
+        seen[:] = [page.evaluate(ZONE_JS)]
+        trail.append("%s zone: %s" % (name, seen[0]))
+        return zone is None or seen[0] == zone
+
+    wait_until(done, DEADLINE_S, lambda: page.wait_for_timeout(50))
+    return seen[0]
+
+
+def position_until(page: Any, point, trail: List[Any], name: str) -> Any:
+    """The position a page is given, taken again until it is a fix of ``point`` within its accuracy (None: once)."""
+    seen: List[Any] = []
+
+    def done() -> bool:
+        seen[:] = [page.evaluate(POSITION_JS)]
+        trail.append("%s position: %s" % (name, seen[0]))
+        return point is None or not problems_of_position(seen[0], point)
+
+    wait_until(done, DEADLINE_S, lambda: page.wait_for_timeout(50))
+    return seen[0]
+
+
+def ours_through_a_change(firefox_binary: str, declared: Any, v6_before: Optional[str], v6_after: Optional[str], follows: Optional[str]):
+    """Ours behind the gateway, read before and after the exit changes (and on a page opened after it). ``follows`` is the /64 the IPv6 host must come to say after the change (None: the gathering is read once, after the zone has
+    followed: it is the case where nothing is sent and there is nothing to wait for)."""
+    with Sites() as sites, coherent(exit_ip=EXIT, exit_ip6=v6_before) as gateway:
+        serve(sites)
+        session = launch(firefox_binary, proxy=gateway.proxy, udp_stun_servers=measure_servers(gateway), timezone="auto", extra_prefs=CLEAR_HOST_ADDRESSES)
+        with session as browser:
+            context = browser.new_context()
+            context.grant_permissions(["geolocation"])
+            page = context.new_page()
+            page.goto(sites.url("A", "/"), wait_until="load")
+            trail: List[Any] = []
+            record: Dict[str, Any] = {"trail": trail}
+            record["before"] = {"gather": gather(page), "zone": page.evaluate(ZONE_JS), "position": page.evaluate(POSITION_JS)}
+            asked = len(declared.proxied_questions)
+            change_the_exit(gateway, SECOND_EXIT, v6_after)
+            # The check is DUE (the 120 s between two checks are the cost limit of the product, not the behaviour under proof); a new page in the same context starts it.
+            session._ultimo_controllo_uscita = 0.0
+            second = context.new_page()
+            record["asked_after_change"] = len(declared.proxied_questions) - asked
+            good = None if follows is None else says_prefix(follows)
+            # The zone first: it says the check found the new exit, so that a gathering that must NOT change is read after the product has had its say.
+            record["after"] = {"zone": zone_until(page, LONDON["zone"], trail, "same page"), "position": position_until(page, LONDON_POINT, trail, "same page")}
+            record["after"]["gather"] = gather_until(page, good, trail, "same page")
+            second.goto(sites.url("A", "/again"), wait_until="load")
+            record["fresh"] = {"zone": zone_until(second, LONDON["zone"], trail, "new page"), "gather": gather_until(second, good, trail, "new page")}
+            return record
+
+
+def retail_through_a_change(v6_before: Optional[str], v6_after: Optional[str]) -> Dict[str, Any]:
+    """Retail Firefox 159 behind the gateway: the page, before the change, on the same page after it, and a page loaded after it."""
+    with Sites() as sites, coherent(exit_ip=EXIT, exit_ip6=v6_before) as gateway:
+        serve(sites)
+        prefs = dict(RETAIL_PREFS)
+        prefs.update(cells.retail_road_prefs({"kind": "socks5", "host": "127.0.0.1", "port": gateway.port}))
+        # Loopback goes through the proxy too (the pages are on loopback), so the gateway carries them and the test can say so.
+        prefs.update({"network.proxy.no_proxies_on": "", "network.proxy.allow_hijacking_localhost": True})
+        with cells.CellRetailSession(retail.retail_executable(), prefs, {}, marionette_recommended=True) as session:
+            driver = retail.RetailDriver(session)
+            driver.goto(sites.url("A", "/"))
+            record: Dict[str, Any] = {"before": driver.eval("document.title")}
+            change_the_exit(gateway, SECOND_EXIT, v6_after)
+            record["after_same_page"] = driver.eval("document.title")
+            driver.goto(sites.url("A", "/again"))
+            record["after_new_page"] = driver.eval("document.title")
+            record["carried"] = sorted(port for host, port in gateway.connects if host == "127.0.0.1")
+            record["port"] = int(sites.url("A").rsplit(":", 1)[1])
+            return record
+
+
+# ------------------------------------------------------------------------------------------------------------ the arms
+@pytest.fixture(scope="module")
+def same_families(firefox_binary, _the_lab_declares_the_exit):
+    """A: the exit has IPv4 and IPv6 before and after, in another /64."""
+    return ours_through_a_change(firefox_binary, _the_lab_declares_the_exit, V6_EXIT, V6_OTHER_EXIT, V6_OTHER_PREFIX)
+
+
+@pytest.fixture(scope="module")
+def gains_ipv6(firefox_binary, _the_lab_declares_the_exit):
+    """B: the exit has IPv4 only before and gains IPv6."""
+    return ours_through_a_change(firefox_binary, _the_lab_declares_the_exit, None, V6_EXIT, None)
+
+
+@pytest.fixture(scope="module")
+def retail_same_families():
+    return retail_through_a_change(V6_EXIT, V6_OTHER_EXIT)
+
+
+@pytest.fixture(scope="module")
+def retail_gains_ipv6():
+    return retail_through_a_change(None, V6_EXIT)
+
+
+def the_zone_and_the_position_of(record: Dict[str, Any]) -> List[str]:
+    """What is wrong with the zone and the position a record read: New York and a fix of New York before, London and a fix of London after, on the page that was open and on the one opened after."""
+    problems = []
+    if record["before"]["zone"] != NEW_YORK["zone"]:
+        problems.append("before the change the zone is %r, expected %r" % (record["before"]["zone"], NEW_YORK["zone"]))
+    problems += ["before the change, " + p for p in problems_of_position(record["before"]["position"], NEW_YORK_POINT)]
+    for where, read in (("the page that was open", record["after"]), ("the page opened after", record["fresh"])):
+        if read["zone"] != LONDON["zone"]:
+            problems.append("%s reads the zone %r after the change, expected %r" % (where, read["zone"], LONDON["zone"]))
+    problems += ["after the change, " + p for p in problems_of_position(record["after"]["position"], LONDON_POINT)]
+    return problems
+
+
+def the_outcome_of_retail(record: Dict[str, Any]) -> List[str]:
+    """What is wrong with the run of retail: the page loaded before, on the same page after, and a page loaded after the change, and the gateway carried the pages (the control)."""
+    problems = []
+    for when, title, expected in (("before", record["before"], "road"), ("after, same page", record["after_same_page"], "road"), ("after, new page", record["after_new_page"], "road again")):
+        if title != expected:
+            problems.append("%s the page reads the title %r, expected %r" % (when, title, expected))
+    if record["port"] not in record["carried"]:
+        problems.append("BROKEN CONTROL, no finding about ours: the gateway carried no connection to the page of the test (it carried %r, the page is at %r), so retail was not behind it" % (record["carried"], record["port"]))
+    return problems
+
+
+# ------------------------------------------------------------------------------------------------------------ A, the same families
+def test_before_the_change_the_page_gathers_an_ipv6_host_in_the_64_of_the_exit(same_families):
+    """The control of A: the page of the launch gathers an IPv6 host and every one is in the /64 of the first exit (without it the tests below judge nothing)."""
+    look = same_families["before"]["gather"]
+    assert says_prefix(V6_PREFIX)(look), "before the exit changes the page does not gather an IPv6 host in %s: %r\nwhat each look held: %r" % (V6_PREFIX, look, same_families["trail"])
+
+
+def test_after_the_change_the_same_page_gathers_an_ipv6_host_in_the_64_of_the_new_exit(same_families):
+    """The page that was open gathers again after the exit changed with the same families, and the IPv6 host is in the /64 of the second exit, none in the first."""
+    assert same_families["asked_after_change"] > 0, "the check of the exit asked nothing through the gateway after it declared the second exit: the check did not run (the new page did not start it)"
+    look = same_families["after"]["gather"]
+    assert says_prefix(V6_OTHER_PREFIX)(look), "after the exit changed, on the page that was open, no gathering had its IPv6 host in %s (the road did not follow); the last one: %r\nwhat each look held, in order: %r" % (V6_OTHER_PREFIX, look, same_families["trail"])
+
+
+def test_after_the_change_a_page_opened_after_it_gathers_an_ipv6_host_in_the_64_of_the_new_exit(same_families):
+    """A page opened after the change reads the road of the second exit too."""
+    look = same_families["fresh"]["gather"]
+    assert says_prefix(V6_OTHER_PREFIX)(look), "after the exit changed, on a page opened after it, no gathering had its IPv6 host in %s (the road did not follow); the last one: %r\nwhat each look held, in order: %r" % (V6_OTHER_PREFIX, look, same_families["trail"])
+
+
+def test_the_zone_and_the_position_follow_the_exit_when_the_families_stay(same_families):
+    """The zone and the position follow as in the cell of the zone: New York and a fix of it before, London and a fix of it after, on the page that was open and on the one opened after."""
+    problems = the_zone_and_the_position_of(same_families)
+    assert not problems, "the zone and the position do not follow the exit:\n  " + "\n  ".join(problems) + "\nwhat each look held, in order: %r" % (same_families["trail"],)
+
+
+# ------------------------------------------------------------------------------------------------------------ B, the family change
+def test_before_the_change_an_ipv4_only_exit_gives_the_page_host_candidates_and_none_is_ipv6(gains_ipv6):
+    """The control of B: the page gathers (a completed gathering with host candidates) and no host candidate is IPv6."""
+    look = gains_ipv6["before"]["gather"]
+    assert look["complete"] and look["hosts"] and not look["v6"], "before the exit changes the page of an IPv4-only exit does not gather IPv4 host candidates only: %r" % (look,)
+
+
+def test_the_zone_and_the_position_follow_the_exit_when_it_gains_ipv6(gains_ipv6):
+    """The family change is not sent to the engine as a road, and the zone and the position follow the exit anyway: London and a fix of it, on the page that was open and on the one opened after."""
+    assert gains_ipv6["asked_after_change"] > 0, "the check of the exit asked nothing through the gateway after it declared the second exit: the check did not run (the new page did not start it)"
+    problems = the_zone_and_the_position_of(gains_ipv6)
+    assert not problems, "the zone and the position do not follow the exit that gained IPv6:\n  " + "\n  ".join(problems) + "\nwhat each look held, in order: %r" % (gains_ipv6["trail"],)
+
+
+def test_the_known_limit_an_exit_that_gains_ipv6_leaves_the_page_without_an_ipv6_host(gains_ipv6):
+    """The known limit of this version, measured: the exit gained IPv6, the road of the launch stays, and the page gathers no IPv6 host, on the page that was open and on a page opened after (``IPV6_HOST_AFTER_A_FAMILY_CHANGE``)."""
+    problems = []
+    for where, look in (("the page that was open", gains_ipv6["after"]["gather"]), ("the page opened after", gains_ipv6["fresh"]["gather"])):
+        if not look["complete"]:
+            problems.append("%s: the gathering did not complete (stuck), nothing is known about its host: %r" % (where, look))
+        elif bool(look["v6"]) != IPV6_HOST_AFTER_A_FAMILY_CHANGE:
+            problems.append("%s: declared that the page %s an IPv6 host after the exit gained IPv6, it %s one: %r" % (where, "gathers" if IPV6_HOST_AFTER_A_FAMILY_CHANGE else "gathers no", "gathers" if look["v6"] else "gathers no", look))
+    assert not problems, "the known limit of the family change is not the declared one (the limit changed and the declaration did not, or the other way round):\n  " + "\n  ".join(problems) + "\nwhat each look held, in order: %r" % (gains_ipv6["trail"],)
+
+
+# ------------------------------------------------------------------------------------------------------------ retail
+def test_retail_goes_on_when_the_exit_changes_with_the_same_families(retail_same_families):
+    """Retail behind the gateway of A: the page loads, the same page still answers after ``declare_exit``, and a page loaded after it loads."""
+    problems = the_outcome_of_retail(retail_same_families)
+    assert not problems, "retail did not go on when the exit changed with the same families:\n  " + "\n  ".join(problems)
+
+
+def test_retail_goes_on_when_the_exit_gains_ipv6(retail_gains_ipv6):
+    """Retail behind the gateway of B: the page loads, the same page still answers after ``declare_exit``, and a page loaded after it loads."""
+    problems = the_outcome_of_retail(retail_gains_ipv6)
+    assert not problems, "retail did not go on when the exit gained IPv6:\n  " + "\n  ".join(problems)
