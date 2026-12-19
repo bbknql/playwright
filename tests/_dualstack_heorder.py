@@ -387,7 +387,7 @@ def release_problems(side: str, host: str, held: str, lab: Dict[str, Optional[Di
     if released == RELEASED_BY_ACCEPT:
         return []
     if released == RELEASED_BY_GUARD:
-        return ["%s %s: blocked: the guard of the lab ran out and the held %s answer was sent all the same: no connection of the other family was accepted for the client (%s)" % (side, host, held, inputs)]
+        return ["%s %s: blocked: the guard of the lab ran out and the held %s answer was sent all the same: no connection of the other family was accepted for the client %s (%s)" % (side, host, held, record.get("client", "unknown"), inputs)]
     return ["%s %s: the network held the %s answer and the accept of the connection of the other family did not release it: the lab's record says released_on %r (%s)" % (side, host, held, released, inputs)]
 
 
@@ -398,9 +398,9 @@ def blocked_problems(side: str, host: str, lab: Dict[str, Optional[Dict[str, Any
     for kind in HELD_TYPES:
         record = lab.get(kind) or {}
         if record.get("order_guard_expired"):
-            out.append("%s %s: blocked: the guard of the lab ran out and the %s answer was sent without the AAAA answer of the name having been sent first (%s)" % (side, host, kind, inputs))
+            out.append("%s %s: blocked: the guard of the lab ran out and the %s answer was sent without the AAAA answer of %s having been sent first to the client %s (%s)" % (side, host, kind, host, record.get("client", "unknown"), inputs))
         if record.get("released_on") == RELEASED_BY_GUARD:
-            out.append("%s %s: blocked: the guard of the lab ran out and the held %s answer was sent without the accept of the connection of the other family (%s)" % (side, host, kind, inputs))
+            out.append("%s %s: blocked: the guard of the lab ran out and the held %s answer was sent without the accept of the connection of the other family for the client %s (%s)" % (side, host, kind, record.get("client", "unknown"), inputs))
     return out
 
 

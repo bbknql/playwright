@@ -154,23 +154,23 @@ def test_a_guard_that_ran_out_is_a_lab_blocked_and_is_named_so(tmp_path):
     started = STARTED
     files = served(tmp_path, started, {"A": 0.003, "AAAA": 0.080}, 24)
     problems = he.control("ours", "AAAA", [HOST], lab_log(started, "AAAA", 10.0, released_on="guard"), files, happy_eyeballs=True)
-    assert len(problems) == 1 and problems[0].startswith("ours %s: blocked: " % HOST), problems
+    assert len(problems) == 1 and problems[0].startswith("ours %s: blocked: " % HOST) and "for the client unknown" in problems[0], problems
     rows = [dict(row, order="after-aaaa", order_guard_expired=row["type"] == "A") for row in unheld_log(started)]
     (tmp_path / "order").mkdir()
     order = he.control("retail", None, [HOST], rows, served(tmp_path / "order", started, {"AAAA": 0.003, "A": 0.004}, 24), happy_eyeballs=True)
-    assert len(order) == 1 and order[0].startswith("retail %s: blocked: " % HOST) and "AAAA answer of the name having been sent first" in order[0], order
+    assert len(order) == 1 and order[0].startswith("retail %s: blocked: " % HOST) and "AAAA answer of %s having been sent first to the client unknown" % HOST in order[0], order
 
 
 def test_a_guard_that_ran_out_for_a_name_the_browser_asked_one_type_of_is_a_lab_blocked_too(tmp_path):
     """IPv6 off in the browser: the A alone was asked, and it went at its guard. The control judges no race there, and says the lab was blocked."""
     started = STARTED
-    rows = [dict(row, order="after-aaaa", order_guard_expired=True) for row in unheld_log(started) if row["type"] == "A"]
+    rows = [dict(row, order="after-aaaa", order_guard_expired=True, client="cli46") for row in unheld_log(started) if row["type"] == "A"]
     problems = he.control("ours", None, [HOST], rows, served(tmp_path, started, {"A": 0.003}, 24, ip_pref=3), happy_eyeballs=True)
-    assert len(problems) == 1 and problems[0].startswith("ours %s: blocked: " % HOST), problems
-    held = [dict(row, released_on="guard") for row in lab_log(started, "A", 10.0, released_on=None) if row["type"] == "A"]
+    assert len(problems) == 1 and problems[0].startswith("ours %s: blocked: " % HOST) and "AAAA answer of %s having been sent first to the client cli46" % HOST in problems[0], problems
+    held = [dict(row, released_on="guard", client="cli46") for row in lab_log(started, "A", 10.0, released_on=None) if row["type"] == "A"]
     (tmp_path / "held").mkdir()
     problems = he.control("ours", "A", [HOST], held, served(tmp_path / "held", started, {"A": 0.003}, 24, ip_pref=3), happy_eyeballs=True)
-    assert len(problems) == 1 and "blocked: " in problems[0] and "held A answer" in problems[0], problems
+    assert len(problems) == 1 and "blocked: " in problems[0] and "held A answer" in problems[0] and "the client cli46" in problems[0], problems
 
 
 def test_a_network_that_says_aaaa_first_has_the_lab_say_the_a_was_sent_after_the_aaaa(tmp_path):
@@ -278,8 +278,10 @@ def test_the_a_of_the_pair_glibc_sends_from_one_socket_and_the_a_asked_alone_fro
         rows = lab.log()
     assert got["pair"][0] == 22 and sorted(got["pair"]) == [21, 22] and got["alone"] == [11], got
     kinds = [r["type"] for r in rows]
-    assert kinds == ["AAAA", "A", "A"], "the AAAA answer was sent before both A answers (the log is in the order the answers were sent): %s" % kinds
+    assert sorted(kinds) == ["A", "A", "AAAA"], kinds
     a_rows = [r for r in rows if r["type"] == "A"]
+    aaaa = next(r for r in rows if r["type"] == "AAAA")
+    assert all(r["sent_mono"] >= aaaa["sent_mono"] for r in a_rows), "the AAAA answer was sent before both A answers: %s" % [(r["type"], r["sent_mono"]) for r in rows]
     assert len(a_rows) == 2 and all(r.get("order") == "after-aaaa" and r.get("order_guard_expired") is False for r in a_rows), a_rows
 
 
