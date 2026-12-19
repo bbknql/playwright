@@ -32,9 +32,12 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 import pytest
 
+import _dualstack_cells as cells
 import _dualstack_lab as lab
 import _dualstack_matrix as m
 import _dualstack_proxies as px
+import _dualstack_services as services
+import _proxy_class_proxy_by_name as by_name
 import _proxy_class_several_addresses as several
 import _proxy_classes as pc
 
@@ -45,12 +48,12 @@ LOOP4 = "127.0.0.1"
 #: A socket or a wait that has not finished in this many seconds is stuck, not slow: a bound for a failure, never a pace.
 DEAD_MAN = 20.0
 
-#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``; 29 files, ``classes/*.json`` on main of the study repository, which is the source) and the one class of the lab that has its measure in a note of the study repository (``notes/proxy-failover-direct.md``) and no file of the catalogue yet, as the registry must have them: no more, no fewer.
+#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``; 29 files, ``classes/*.json`` on main of the study repository, which is the source), ``proxy-given-by-name``, the road variant of the cells that give the proxy by name, which has no file of its own, and the one class of the lab that has its measure in a note of the study repository (``notes/proxy-failover-direct.md``) and no file of the catalogue yet, as the registry must have them: no more, no fewer.
 EXPECTED_IDS = (
     "accepts-connect-after-about-five-seconds", "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-family-varies",
     "dual-stack-name-resolves-to-ipv4", "dual-stack-name-resolves-to-ipv6", "exit-changes-every-connection-without-session", "exit-changes-inside-session", "exit-without-ipv6-family",
     "fails-sometimes-inside-session", "fixed-exit-without-session-parameter", "gateway-name-has-several-addresses", "http-407-connection-close-without-credentials", "http-454-to-ipv6-literal",
-    "http-522-after-three-seconds-to-connect-by-name", "http-525-after-about-ten-seconds", "ipv6-literal-fails-name-works",
+    "http-522-after-three-seconds-to-connect-by-name", "http-525-after-about-ten-seconds", "ipv6-literal-fails-name-works", "proxy-given-by-name",
     "refuses-connect-to-address-accepts-name", "refuses-udp-associate", "resolves-names-at-resolver-in-another-country", "response-chunked-to-content-length", "response-headers-reordered",
     "rewrites-request-headers-absolute-form", "socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-unanswered-within-three-seconds", "udp-carries-every-port", "udp-only-to-port-443",
     "udp-returns-unexpected-datagram",
@@ -75,7 +78,7 @@ def cell_ids_without_classes() -> set:
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the registry
 
 def test_the_registry_has_the_ids_of_the_catalogue_and_no_other():
-    assert len(EXPECTED_IDS) == 30 and len(set(EXPECTED_IDS)) == 30
+    assert len(EXPECTED_IDS) == 31 and len(set(EXPECTED_IDS)) == 31
     assert sorted(pc.CLASSES) == sorted(EXPECTED_IDS), "an id in the registry that the catalogue has not, or one of the catalogue the registry has not"
     assert all(entry.id == klass for klass, entry in pc.CLASSES.items())
 
@@ -1031,3 +1034,103 @@ def test_the_questions_read_are_those_of_the_resolver_of_the_machine_of_the_brow
     assert on_windows.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1" and on_windows.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == "1 of 1"
     other_name = _judged(_run([_refusal(names[0])], [_asked(names[1])]), _run([_refusal(names[0])], [_asked(names[0])]))
     assert other_name.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1", "a name the double did not refuse is not counted"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the proxy given by name on the roads where the name decides something else
+
+LOOP4_B = "127.0.0.2"
+BY_NAME_PORTS = m.Ports(40001, 443, 40002, 40003, {}, 40004, 40005)
+
+
+def by_name_ports() -> Any:
+    return dataclasses.replace(BY_NAME_PORTS, proxies={r.name: (lab.PROXY_LAN4, 41000 + n) for n, r in enumerate(m.all_roads())})
+
+
+def test_the_class_given_by_name_has_three_cells_on_the_roads_of_a_relay_a_context_and_an_http_proxy_each_given_by_name_and_judged_on_the_outcome_against_retail_through_the_same_double():
+    assert pc.CLASSES[by_name.KLASS].module == "_proxy_class_proxy_by_name" and not pc.CLASSES[by_name.KLASS].pending and not pc.CLASSES[by_name.KLASS].path
+    found = {c.id: c for c in by_name.cells()}
+    assert list(found) == [by_name.CELL_UDP, by_name.CELL_CONTEXT, by_name.CELL_HTTP] == ["by-name-socks5-udp", "by-name-socks5-context", "by-name-http"]
+    shape = {cell_id: (c.road.kind, c.road.policy, c.road.udp, c.road.names_only, c.road.by_name, c.road.klass, c.road.where, c.workload) for cell_id, c in found.items()}
+    assert shape == {"by-name-socks5-udp": ("socks5", "v4", "both", False, True, by_name.KLASS, m.WHERE_PX, "dual-only"),
+                     "by-name-socks5-context": ("socks5", "v4", "none", False, True, by_name.KLASS, m.WHERE_PX, "dual-only"),
+                     "by-name-http": ("http", "v4", "none", False, True, by_name.KLASS, m.WHERE_PX, "dual-only")}
+    for c in found.values():
+        assert c.ref_outcome == m.Reference("clipx", "dual-only", road=c.road) and c.checks == ("exit-asked",) and c.unreachable == ()
+    assert len({c.road.name for c in found.values()}) == 3 and found["by-name-http"].road.name == "http-v4-by-name-proxy-given-by-name"
+    assert found["by-name-socks5-udp"].exit_stun_ports == (by_name.STUN_PORT,) and found["by-name-socks5-udp"].ref_udp is None, "the relay is coherent with the exit: the UDP is measured at the lab's STUN on both systems and no other reference reads it"
+    assert found["by-name-socks5-context"].contexts == (m.Context(m.SECOND_CONTEXT, found["by-name-socks5-context"].road, ("dual",)),)
+    assert found["by-name-socks5-udp"].contexts == () and found["by-name-http"].contexts == () and found["by-name-http"].exit_stun_ports == ()
+    assert pc.proxy_class(by_name.KLASS) is by_name.PROXY and pc.check_cells("_proxy_class_proxy_by_name", list(found.values())) == list(found.values())
+    assert [c.id for c in m.cells_catalogue() if c.road is not None and c.road.klass == by_name.KLASS] == list(found)
+
+
+def test_the_cells_given_by_name_give_ours_and_retail_the_name_of_the_gateway_and_never_an_address_and_their_proxies_listen_at_every_address_of_the_name():
+    ports = by_name_ports()
+    configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, lab.PROXY_LAN4, ("c", "k"), 40001)}
+    for c in by_name.cells():
+        ours, retail = m.build_case(c, ports, "ca.pem", "geoip.mmdb")["road"], m.build_reference_case(c.ref_outcome, ports, "lab-trust.pem")["road"]
+        assert ours["host"] == retail["host"] == services.GATEWAY_HOST and ours["port"] == retail["port"] == ports.proxies[c.road.name][1] and ours["kind"] == retail["kind"] == c.road.kind, c.id
+        assert cells.ours_proxy(ours)["server"] == "%s://%s:%d" % (c.road.kind, services.GATEWAY_HOST, ours["port"]), "the proxy of ours (and of its context) is given by name"
+        parsed = px.ProxyConfig.from_dict(configs[c.road.name])
+        assert (parsed.host,) + parsed.also_listen == lab.GATEWAY_ADDRESSES and parsed.klass == by_name.KLASS and not parsed.names_only and parsed.policy == px.V4, c.id
+    http_prefs = cells.retail_road_prefs(m.build_reference_case(m.cell_by_id("by-name-http").ref_outcome, ports, "lab-trust.pem")["road"])
+    assert http_prefs["network.proxy.http"] == http_prefs["network.proxy.ssl"] == services.GATEWAY_HOST, "retail is given the HTTP proxy by the name, as a user writes it in the settings"
+    context = m.build_case(m.cell_by_id("by-name-socks5-context"), ports, "ca.pem", "geoip.mmdb")["contexts"]
+    assert context == [{"name": m.SECOND_CONTEXT, "road": {"kind": "socks5", "host": services.GATEWAY_HOST, "port": ports.proxies[m.cell_by_id("by-name-socks5-context").road.name][1]}, "destinations": ["dual"]}]
+    assert sorted(name for name, item in configs.items() if "also_listen" in item) == sorted(r.name for r in m.all_roads() if r.by_name) and len([r for r in m.all_roads() if r.by_name]) == 4
+
+
+def test_the_double_of_the_class_given_by_name_is_the_plain_proxy_and_its_relay_answers_with_the_address_of_the_name_the_client_dialled():
+    """The one point the class asks of the lab beyond the plain proxy: with a name that has several addresses the UDP ASSOCIATE is answered with the address the client connected to (BND.ADDR is the local address of the control connection), not with the first
+    of the name, so the comparison of the core finds the address it dialled. A CONNECT to a name is served as by every plain proxy."""
+    assert by_name.PROXY.__mro__[1] is px.Proxy and [name for name in vars(by_name.PROXY) if not name.startswith("__")] == [], "it overrides no point"
+    records: List[Dict[str, Any]] = []
+    config = px.ProxyConfig(name="unit-by-name", kind=px.SOCKS5, host=LOOP4, port=0, policy=px.V4, udp=px.UDP_BOTH, klass=by_name.KLASS, also_listen=(LOOP4_B,))
+    proxy = by_name.PROXY(config, _gateway_resolver, records.append)
+    proxy.start()
+    try:
+        for dialled in (LOOP4, LOOP4_B):
+            with contextlib.closing(socket.create_connection((dialled, proxy.port), timeout=DEAD_MAN)) as client:
+                client.sendall(b"\x05\x01\x00")
+                assert read_n(client, 2) == b"\x05\x00"
+                client.sendall(bytes((5, 3, 0, 1)) + socket.inet_aton("0.0.0.0") + struct.pack(">H", 0))
+                reply = read_n(client, 10)
+                assert reply[1] == 0 and reply[3] == 1 and socket.inet_ntoa(reply[4:8]) == dialled, "the relay answers with the address the client dialled: %s" % dialled
+        with listening() as site:
+            client, answer = socks5_connect(proxy, 3, DUAL_NAME, site.getsockname()[1])
+            with contextlib.closing(client):
+                assert answer[1] == 0
+                peer, _ = site.accept()
+                peer.close()
+    finally:
+        survivors = proxy.stop()
+    assert survivors == []
+    assert by_name.rule_fired(by_name.cells()[2], "ours", records) is None, "the records the double wrote for the CONNECT to the name of the page are what the rule reads"
+    assert [r["outcome"] for r in records if r["command"] == "UDP_ASSOCIATE" and r["outcome"] != px.CLOSED] == [px.OK, px.OK] and [r["outcome"] for r in records if r["command"] == "CONNECT"] == [px.OK]
+
+
+def _connect(outcome: str = "ok", target: str = lab.NAMES["dual"], kind: str = "name") -> Dict[str, Any]:
+    return {"proxy": "p", "command": "CONNECT", "target_kind": kind, "target": target, "outcome": outcome}
+
+
+UDP_ASSOCIATED = {"proxy": "p", "command": "UDP_ASSOCIATE", "target_kind": "lit4", "outcome": "ok"}
+UDP_CARRIED = {"proxy": "p", "command": "UDP", "direction": "out", "outcome": "forwarded"}
+
+
+def test_the_rule_of_the_class_given_by_name_fired_when_the_double_served_the_page_and_for_the_relay_when_it_accepted_the_association_and_carried_a_datagram():
+    by_id = {c.id: c for c in by_name.cells()}
+    for cell_id in (by_name.CELL_CONTEXT, by_name.CELL_HTTP):
+        for leg in ("ours", "retail"):
+            assert by_name.rule_fired(by_id[cell_id], leg, [_connect()]) is None
+            for records in ([], [_connect("connect_failed")], [_connect(target="echo.test")], [_connect(target=lab.SITE4, kind="lit4")], [UDP_ASSOCIATED, UDP_CARRIED]):
+                assert "no CONNECT served" in by_name.rule_fired(by_id[cell_id], leg, records) and leg in by_name.rule_fired(by_id[cell_id], leg, records), (cell_id, records)
+    relay = by_id[by_name.CELL_UDP]
+    assert by_name.rule_fired(relay, "ours", [_connect(), UDP_ASSOCIATED, UDP_CARRIED]) is None
+    assert "no UDP ASSOCIATE accepted" in by_name.rule_fired(relay, "ours", [_connect(), UDP_CARRIED]) and "no datagram carried" in by_name.rule_fired(relay, "ours", [_connect(), UDP_ASSOCIATED])
+    assert "no datagram carried" in by_name.rule_fired(relay, "ours", [_connect(), UDP_ASSOCIATED, dict(UDP_CARRIED, outcome="dropped_class")])
+    assert by_name.LEGS_WITHOUT_THE_REQUEST == {by_name.CELL_UDP: {"retail": by_name._RETAIL_SENDS_NO_DATAGRAM}}, "only the retail leg of the relay is without the request"
+    assert by_name.rule_fired(relay, "retail", [_connect()]) is not None, "retail sends no datagram: its leg of the relay is the declared absence the matrix reads as a false declaration if the rule fired there"
+    with pytest.raises(ValueError, match="a leg is ours or retail"):
+        by_name.rule_fired(relay, "both", [])
+    with pytest.raises(ValueError, match="rule_fired is the rule of the cells"):
+        by_name.rule_fired(several.cells()[0], "ours", [])

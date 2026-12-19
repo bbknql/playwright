@@ -166,7 +166,7 @@ def _not_on_the_path(seen: str, why: str) -> str:
     return "not on the path of the release: seen only on %s %s; %s; its double is due on %s" % (seen, _WHERE_IT_WAS_SEEN, why, _DUE)
 
 
-#: Every class of the catalogue (``classes/*.json`` on main of the study repository: 29 files), in the order of the catalogue, and the class of the lab whose measure is a note of the study repository and has no file yet (``socks-reply-4-after-three-seconds-to-a-service-of-mozilla``). ``tests/test_proxy_classes.py`` holds the list of the ids and refuses an id that is not in it or one that is missing. ``sometimes`` (the one place that says
+#: Every class of the catalogue (``classes/*.json`` on main of the study repository: 29 files; ``proxy-given-by-name`` is the road variant of the cells that give the proxy by name, with no file of its own), in the order of the catalogue, and the class of the lab whose measure is a note of the study repository and has no file yet (``socks-reply-4-after-three-seconds-to-a-service-of-mozilla``). ``tests/test_proxy_classes.py`` holds the list of the ids and refuses an id that is not in it or one that is missing. ``sometimes`` (the one place that says
 #: how a fixed rule of the double stands for the "sometimes" of the real proxy) is filled for the classes whose double is written; the pending ones of ``test_proxy_classes.SOMETIMES_IDS`` have none yet, and are red
 #: for being pending.
 CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
@@ -215,6 +215,7 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "The sessions in which the entry served everything with 200 are the plain proxy's, which this class does not do. Nothing is random."),
     ClassEntry("ipv6-literal-fails-name-works", module="_proxy_class_v6_literal", pending=True, due=_DUE,
                note=_not_on_the_path("P1 and P3 over HTTP, HTTPS and SOCKS5", "none of them is P2 or P5 over SOCKS5 and the release corrects no defect of this class")),
+    ClassEntry("proxy-given-by-name", module="_proxy_class_proxy_by_name"),
     ClassEntry("refuses-connect-to-address-accepts-name", path=_seen("P5 over SOCKS5"), covered_by=NAMES_ONLY_CELLS, note="the proxy that takes names only: reply 2 or 403 for an address, a tunnel for a name (tests/_dualstack_matrix.py, _names_only_cells)"),
     ClassEntry("refuses-udp-associate", path=_seen("P5 over SOCKS5"), module="_proxy_class_udp_associate"),
     ClassEntry("resolves-names-at-resolver-in-another-country", reason=_NOT_LOCAL),

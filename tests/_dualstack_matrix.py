@@ -800,6 +800,7 @@ CELL_MODULES: Tuple[str, ...] = (
     "_proxy_class_refuses_service",
     "_proxy_class_port_80",
     "_proxy_class_udp_every_port",
+    "_proxy_class_proxy_by_name",
 )
 
 #: The verifications ``judge_outcome`` runs, in this order, on every cell that has ``Cell.ref_outcome``: rows ``(module, function)``, each resolved by ``importlib`` when the cell is judged (a row that does not resolve is

@@ -1474,15 +1474,17 @@ def test_ours_gets_the_lab_stun_in_every_cell_on_linux_and_in_the_e1_cells_on_wi
     e1 = cell.id in ("e1-permission", "e1e-permission-no-udp")
     assert cell.exit_stun is e1
     # The cell of the class that carries UDP to every port reads all of them: its expected value is the catalogue's, classes/udp-carries-every-port.json, request.ports [3478, 19302, 443], the lab's STUN over IPv4 at each (the class has no IPv6 on
-    # the road: its IPv6 STUN target never answers and its exit has no IPv6), on both systems and from any engine. Every other cell keeps what it had.
-    every_port = cell.id == "udp-every-port-socks5"
-    assert (cell.exit_stun_ports == (3478, 19302, 443)) is every_port and (cell.exit_stun_ports == ()) is not every_port
+    # the road: its IPv6 STUN target never answers and its exit has no IPv6), on both systems and from any engine. The cell of the relay behind a proxy given by name (``_proxy_class_proxy_by_name``) reads the first port, so that Windows measures
+    # the UDP of the exit through the relay too (on Linux every cell does). Every other cell keeps what it had.
+    exit_ports = {"udp-every-port-socks5": (3478, 19302, 443), "by-name-socks5-udp": (3478,)}.get(cell.id, ())
+    every_port = bool(exit_ports)
+    assert cell.exit_stun_ports == exit_ports
     asked = platform == "linux" or e1
     wanted = ["%s:%d" % (cells.services.STUN4, STUN_PORT), "[%s]:%d" % (cells.services.STUN6, STUN_PORT)]
     on_74 = m.build_case(cell, fake_ports(), "ca.pem", "geoip.mmdb", engine=74, platform=platform)
     on_73 = m.build_case(cell, fake_ports(), "ca.pem", "geoip.mmdb", engine=73, platform=platform)
     if every_port:
-        ports_of_the_class = ["%s:%d" % (cells.services.STUN4, port) for port in (3478, 19302, 443)]
+        ports_of_the_class = ["%s:%d" % (cells.services.STUN4, port) for port in exit_ports]
         assert on_74.get("udp_stun") == ports_of_the_class and on_73.get("udp_stun") == ports_of_the_class
         assert cells.parse_case(on_74, cell.side)["udp_stun"] == ports_of_the_class
     else:
@@ -3179,6 +3181,7 @@ CLASS_CELLS_OF_AN_EXIT_WITH_ONE_FAMILY_AND_NO_UDP_RELAY = [
     "no-v6-exit-http", "no-v6-exit-http-v6-destinations",      # HTTP, v4 (the SOCKS5 ones have udp both: no reference of the UDP)
     "exit-rotates-http", "exit-rotates-https", "exit-rotates-socks5", "exit-changes-in-session-http", "exit-changes-in-session-socks5",      # HTTP, HTTPS and SOCKS5 with udp none, v4
     "gateway-several-addresses",      # SOCKS5 by name, udp none, v4
+    "by-name-socks5-context", "by-name-http",      # SOCKS5 by name with udp none (the proxy of the second context), and HTTP by name, v4 (the SOCKS5 one with a relay, by-name-socks5-udp, has udp both: no reference of the UDP)
     "udp-associate-refused-names-only", "udp-associate-silent-names-only",      # SOCKS5 that takes names only, udp none and udp both with every datagram dropped (cli46u by the cell), v4
     "http-525-late",      # HTTP, v4
     "http-522-late-names-only",      # HTTP that takes names only, v4
@@ -3905,8 +3908,9 @@ def test_a_road_given_by_name_names_the_gateway_to_ours_and_to_retail_and_its_pr
     assert config["host"] == lab.GATEWAY_ADDRESSES[0] and config["also_listen"] == list(lab.GATEWAY_ADDRESSES[1:]) and config["port"] == 0
     parsed = proxies.ProxyConfig.from_dict(config)
     assert (parsed.host,) + parsed.also_listen == lab.GATEWAY_ADDRESSES and parsed.names_only and parsed.klass == several.KLASS and parsed.policy == proxies.V4
-    assert [name for name, item in configs.items() if "also_listen" in item] == [named.name], "no other road listens at more than one address"
-    assert all(item["host"] == FAKE_HOST for name, item in configs.items() if name != named.name), "the other roads listen at the host they are given"
+    by_name_roads = sorted(r.name for r in m.all_roads() if r.by_name)
+    assert sorted(name for name, item in configs.items() if "also_listen" in item) == by_name_roads and named.name in by_name_roads, "no road but the ones given by name listens at more than one address"
+    assert all(item["host"] == FAKE_HOST for name, item in configs.items() if name not in by_name_roads), "the other roads listen at the host they are given"
 
 
 def test_a_road_given_by_name_lives_in_the_namespace_of_the_proxies_where_the_addresses_of_its_name_are_held():
