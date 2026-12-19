@@ -1486,6 +1486,18 @@ def test_a_red_column_of_a_cell_with_a_udp_relay_says_where_to_look_what_the_cor
     assert "exit.udp: not read" in m.udp_where(cell, run({**record(), "exit_udp": {"error": {"class": "ValueError"}}}))
 
 
+@pytest.mark.parametrize("unreadable", [{"exit_udp": ["not", "a", "dict"]}, {"exit_udp": 7}, {"exit_udp": {"verdict": "no"}, "proxy_log": ["not a record"]}])
+def test_a_record_that_the_text_about_the_udp_cannot_read_is_the_text_not_read_and_does_not_break_the_judgement_of_the_cell(unreadable):
+    cell = next(c for c in m.cells_catalogue() if c.id == "udp-443-socks5")
+    ours = run({**record(launch_ok=False), "exit_udp": unreadable["exit_udp"]}, proxy_log=unreadable.get("proxy_log", []))
+    with pytest.raises(Exception):
+        m.udp_where(cell, ours)      # the record is unreadable for the function itself: the guard is the caller's
+    judged = m.judge_cell(cell, ours, {}, fake_ports(), lambda name: None)
+    assert judged.udp_where.startswith("not read (") and judged.udp_where.endswith(")"), judged.udp_where
+    assert [d.column for d in judged.differences] == ["launch"], "the judgement went on: the difference of the launch is still there"
+    assert m.udp_where_text(cell, ours) == judged.udp_where
+
+
 def test_a_red_column_of_a_cell_without_a_udp_relay_has_no_text_about_the_udp():
     cell = next(c for c in m.cells_catalogue() if c.road is not None and c.road.kind != proxies.SOCKS5)
     assert m.udp_where(cell, run({**record(), "exit_udp": {"verdict": "no"}})) == "" and m.udp_where(next(c for c in m.cells_catalogue() if c.road is None), run(record())) == ""

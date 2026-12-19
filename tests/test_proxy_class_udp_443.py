@@ -447,6 +447,30 @@ def _world(tmp_path: Path, road: Any, proxy_port: int, log: Path) -> "e2e.World"
     return e2e.World(platform="linux", work=tmp_path / "work", ports=ports, ca_bundle=tmp_path / "ca.pem", geoip=tmp_path / "geoip.mmdb", prefix=lambda net: [], services_log=services_log, proxy_logs=[log], trap_log=None, description={})
 
 
+def test_a_probe_whose_wait_for_the_closed_record_ends_by_the_guard_is_a_lab_error_with_the_name_of_the_wait_and_not_a_silence(tmp_path, monkeypatch):
+    """``probe_relay`` with a client that was associated and a wait (``wait_until``) that the guard ends: the result is ``{"error": ...}`` that names the wait, so ``probe_problems`` says it; with a wait that ends by its event the client is as it answered and the double passes
+    the part of the association (what is left to say is what the log does not hold). No time passes: the wait is made false, not long."""
+    cell = the_cell()
+    log = tmp_path / "proxies.jsonl"
+    log.write_text("", encoding="utf-8")
+    answer = {"associated": True, "answered": True, "carried_port": 443, "dropped_port": 3478, "error": None}
+    probed = types.SimpleNamespace(probe_argv=lambda host, port, stun, guard: [sys.executable, "-c", "import json; print(json.dumps(%r))" % answer], probe_problems=only.probe_problems)
+    world = _world(tmp_path, cell.road, 1, log)
+    waits: List[Any] = []
+
+    def ended(by_the_guard: bool) -> Any:
+        return lambda condition, seconds, pump, *rest: waits.append(seconds) or (not by_the_guard)
+
+    monkeypatch.setattr(e2e, "wait_until", ended(False))
+    done = e2e.probe_relay(world, "cli46", probed, cell.road)
+    assert done["client"] == answer and waits == [e2e.PROBE_DEADLINE_S], "the wait that ends by its event leaves the answer of the client as it is"
+    monkeypatch.setattr(e2e, "wait_until", ended(True))
+    guarded = e2e.probe_relay(world, "cli46", probed, cell.road)
+    assert "the double wrote no closed record of the association of the probe within PROBE_DEADLINE_S" in guarded["client"]["error"]
+    said = only.probe_problems(guarded)
+    assert len(said) == 1 and "opened an association through the double and then failed" in said[0] and "the double wrote no closed record of the association of the probe within PROBE_DEADLINE_S" in said[0], said
+
+
 #: The record of the executor of ours in these tests: a launch that went well and nothing else.
 OURS_RECORD = {"side": "ours", "name": "ours-udp-443", "launch": {"ok": True}, "errors": []}
 

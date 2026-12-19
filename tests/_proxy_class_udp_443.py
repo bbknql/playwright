@@ -223,8 +223,10 @@ def probe_problems(probe: Optional[Dict[str, Any]]) -> List[str]:
     client = probe.get("client") or {}
     carried = client.get("carried_port", RELAYED_PORT)
     dropped = client.get("dropped_port", PROBE_DROPPED_PORT)
-    if client.get("error") or not client.get("associated"):
+    if not client.get("associated"):
         return ["the probe of the laboratory could not open an association through the double: %s" % (client.get("error") or "no answer of the proxy")]
+    if client.get("error"):
+        return ["the probe of the laboratory opened an association through the double and then failed: %s" % client["error"]]
     out = [r for r in probe.get("records") or [] if r.get("command") == "UDP" and r.get("direction") == "out"]
 
     def outcomes(port: int) -> List[str]:

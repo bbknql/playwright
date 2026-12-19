@@ -1309,8 +1309,8 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     if cell.declaration is not None:
         case["declaration"] = cell.declaration
     number = engine_number() if engine is None else engine
-    # TODO(75): every cell on Windows too. On Windows ours is given the lab's STUN only in the cells that set it: the cells of a class that run there (``exit_stun_ports``: udp-every-port-socks5 and udp-every-port-socks5-names-only; ``exit_stun_core``: udp-443-socks5 and
-    # udp-443-socks5-webrtc), and the cells that set ``exit_stun`` from the engine that takes it (none runs on Windows: e1-permission is Linux only and e1e-permission-no-udp is off Windows with its reference). A run that hangs names itself: ``CASE_DEADLINE_S`` (600 s) cuts it, its record
+    # TODO(75): every cell on Windows too. On Windows ours is given the lab's STUN only in the cells that set it: the four cells of a class, all of which ``perimeter(cell, "windows")`` runs, with no slot skipped (``exit_stun_ports``: udp-every-port-socks5 and udp-every-port-socks5-names-only, in
+    # the lab of the home cli4; ``exit_stun_core``: udp-443-socks5 and udp-443-socks5-webrtc, in the dual-stack lab), and the cells that set ``exit_stun`` from the engine that takes it (none runs on Windows: e1-permission is Linux only and e1e-permission-no-udp is off Windows with its reference). A run that hangs names itself: ``CASE_DEADLINE_S`` (600 s) cuts it, its record
     # names it and the last phase it wrote, and its record, its phase file and the servers' records are kept in the report folder.
     if cell.exit_stun_ports and cell.exit_stun_core:
         raise ValueError("cell %s sets exit_stun_ports and exit_stun_core: the lab's STUN is asked at the ports of one list, not two" % cell.id)
@@ -2677,10 +2677,18 @@ def udp_where(cell: Cell, ours: RunData) -> str:
     return "%s; datagrams of the double in the leg of ours, by destination port: %s" % (measured, carried)
 
 
+def udp_where_text(cell: Cell, ours: RunData) -> str:
+    """``udp_where`` for the judgement of a cell: a text to look at must never break the judgement, so a record that ``udp_where`` cannot read (an ``exit_udp`` that is not a dict, a record of the log that is not one) is the text ``not read (<Class>: <message>)``."""
+    try:
+        return udp_where(cell, ours)
+    except Exception as failure:      # a concrete error only: BaseException (an interrupt) goes on
+        return "not read (%s: %s)" % (type(failure).__name__, failure)
+
+
 def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports: Ports, zone_of: Callable[[str], Optional[str]], skip: Sequence[str] = (),
                echo_names: Optional[Sequence[str]] = None) -> CellResult:
     """The differences of ``cell`` against its references (``references`` maps a ``Reference.id`` to its run), and what is wrong with the references themselves."""
-    result = CellResult(cell.id, [], udp_where=udp_where(cell, ours))
+    result = CellResult(cell.id, [], udp_where=udp_where_text(cell, ours))
     skip = tuple(skip)
     for ref in cell.references:
         if ref in (cell.ref_family, cell.ref_plain, cell.ref_outcome) or UDP not in skip:      # a system that cannot read the UDP slot does not need its reference

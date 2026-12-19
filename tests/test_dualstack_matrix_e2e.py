@@ -384,7 +384,7 @@ def send_udp_probe(world: World, net: str, marks: Dict[Path, int]) -> bool:
 def probe_relay(world: World, net: str, module: Any, road: matrix.Road) -> Dict[str, Any]:
     """The probe of the laboratory of the double of a class (``module.probe_argv``, ``module.probe_problems``), made before the leg of ours of a cell the module lists in ``PROBED_CELLS``: the client of the probe runs in the namespace of the home ``net`` (as ``send_udp_probe``), through
     the double of ``road``, and prints one line of JSON; then every process of proxies writes its mark (``World.mark_proxies``), so that the log holds every record of the double for the probe, and the records of the road written since the marks taken before the probe are
-    read, and the wait is for the record of the association being closed (an event of the log, ``PROBE_DEADLINE_S`` only a guard), so that no record of the probe is written after the marks of the run. ``{"client": the answer of the client, "records": the records of the double on ``road``}``: a client that
+    read, and the wait is for the record of the association being closed (an event of the log, ``PROBE_DEADLINE_S`` only a guard: when the guard ends it, the client is ``{"error": ...}`` with the name of the wait, a lab error), so that no record of the probe is written after the marks of the run. ``{"client": the answer of the client, "records": the records of the double on ``road``}``: a client that
     cannot run or whose answer cannot be read is ``{"error": the reason}``, which ``module.probe_problems`` says is a lab error; nothing here raises for a double that does not do what the class says. The caller, ``execute``, calls this BEFORE it takes the marks of the run: the records of the
     probe are in no slice of the run (``World.since``, ``matrix.after_the_mark``), so they are in no reading and not in ``rule_fired``."""
     host, port = world.ports.proxies[road.name]
@@ -404,8 +404,9 @@ def probe_relay(world: World, net: str, module: Any, road: matrix.Road) -> Dict[
         world.mark_proxies()
     except lab.LabError as failure:
         client = {"error": "the proxies did not write their marks after the probe: %s" % failure}
-    if client.get("associated"):
-        wait_until(lambda: any(r.get("command") == "UDP_ASSOCIATE" and r.get("outcome") == proxies.CLOSED for r in written()), PROBE_DEADLINE_S, lambda: time.sleep(WATCH_STEP_S))
+    if client.get("associated") and not wait_until(lambda: any(r.get("command") == "UDP_ASSOCIATE" and r.get("outcome") == proxies.CLOSED for r in written()), PROBE_DEADLINE_S, lambda: time.sleep(WATCH_STEP_S)):
+        # The guard ended the wait: a record of the probe may still come after the marks of the run, so it is a lab error with its name, never a silence (``module.probe_problems`` reads ``error``).
+        client = {**client, "error": "the double wrote no closed record of the association of the probe within PROBE_DEADLINE_S (%g s)" % PROBE_DEADLINE_S}
     return {"client": client, "records": written()}
 
 
