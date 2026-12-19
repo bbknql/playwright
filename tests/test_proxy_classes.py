@@ -773,6 +773,8 @@ def test_a_client_that_tries_once_gets_no_answer_from_the_class_of_the_connect_l
     with contextlib.closing(client):
         try:
             data = client.recv(16)
+        except socket.timeout:
+            pytest.fail("blocked: the proxy was stopped and the connection of the client stayed open for %s s, neither answered nor closed" % DEAD_MAN)
         except OSError:
             data = b""
     assert data == b"", "the only attempt of the client is never answered"

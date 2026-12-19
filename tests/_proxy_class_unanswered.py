@@ -33,6 +33,10 @@ attempt of the page is held in both legs and its backup (the same port, any form
 own backup to the same address (core df4818cf, ``src/invisible_core/_geo.py``: ``_SOCKS_BACKUP_AFTER`` line 672, ``_connect_with_backup`` line 740). The rule is the same for the two legs and never random (as it stands for the "some" of the real proxy:
 ``ClassEntry.sometimes`` of ``_proxy_classes``).
 
+WHAT IS A CHOICE OF THE LAB. The catalogue says which attempts in one word ("some") and names the ports 443 and 80 only. Two parts of the rule go beyond its words and are choices of the lab, made so that the cell bites: that the
+memory of the double is the PORT (the catalogue ties a held attempt to nothing), and that a held CONNECT counts as the rule firing only at the port of the page (``rule_fired``), a port the catalogue never names, because the page of the
+lab has a port of its own where a real page is at 443.
+
 WHAT THE CELL IS EXPECTED TO SHOW (reasoned, not run). Ours on the road by addresses loads in IPv4 (the backup to the IPv4 literal is served); retail loads by name (the proxy chooses the family); the outcome is the same. The readings against
 the home line (``ref_family``) will show family 4 against 6: it is the difference of the road by addresses, to declare in ``tests/gates/dualstack_known_differences.json`` with the signature the run prints (not in this commit).
 
