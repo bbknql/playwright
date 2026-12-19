@@ -453,6 +453,7 @@
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
+   "tests/test_a_branch_round_runs_the_unit_suite_on_the_core_of_its_branch.py",
    "tests/test_a_click_makes_one_mousemove_at_its_point.py",
    "tests/test_a_closed_context_leaves_nothing_in_the_registry.py",
    "tests/test_a_closed_page_says_nothing.py",
@@ -845,6 +846,7 @@
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
+   "tests/test_a_branch_round_runs_the_unit_suite_on_the_core_of_its_branch.py",
    "tests/test_a_click_makes_one_mousemove_at_its_point.py",
    "tests/test_a_closed_context_leaves_nothing_in_the_registry.py",
    "tests/test_a_closed_page_says_nothing.py",
