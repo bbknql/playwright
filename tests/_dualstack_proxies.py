@@ -14,6 +14,10 @@ overrides the points of ``Proxy`` listed in ``_proxy_classes``: the SOCKS5 greet
 the socket towards the site (``open_upstream``, ``exit_source``), the UDP relay (``udp_forwards``) and the request and the answer of the absolute form (``request_headers``, ``relay_response``). A proxy without a class
 is the plain ``Proxy``: the points do what the proxy did before they existed.
 
+SEVERAL ADDRESSES (``also_listen``: a list of IP literals, optional). The proxy listens at ``host`` and at each of those addresses, ALL at the one port ``host`` got (the system's pick when ``port`` is 0; when that port is taken at
+another of the addresses the whole set is bound again, at most ``PORT_ATTEMPTS`` times, a count and no wait): the host name of a gateway that has several addresses, each of which reaches the same proxy. The announced port is that port,
+and a request is served and recorded the same whichever address it arrived at.
+
 THE EXIT POLICY (``policy``): which family the proxy uses towards the sites.
 
 * ``v4`` / ``v6``: only that family. A literal of the other family fails (SOCKS5 reply 0x03, SOCKS4 0x5B, HTTP 502); a name with no address of the family fails (SOCKS5 0x04, HTTP 502).
@@ -136,6 +140,9 @@ CONNECT_SECONDS = 30.0
 DNS_SECONDS = 5.0
 JOIN_SECONDS = 30.0
 HEAD_LIMIT = 65536
+#: How many times ``Proxy.start`` binds a proxy that listens at several addresses (``ProxyConfig.also_listen``) when the port the system gave the first one is taken at another address: a COUNT, never a time (the
+#: system's pick of a port is free at every address but a few ones, and one more pick settles it).
+PORT_ATTEMPTS = 16
 
 Resolver = Callable[[str], Sequence[Tuple[int, str]]]
 Log = Callable[[Dict[str, Any]], None]
@@ -242,10 +249,18 @@ class ProxyConfig:
     names_only: bool = False
     #: The id of a class of the catalogue of proxies (``_proxy_classes.CLASSES``): the proxy is an instance of the subclass of ``Proxy`` that the module of the class gives (``proxy_type``); empty: the plain ``Proxy``.
     klass: str = ""
+    #: The addresses, besides ``host``, that the proxy also listens at, ALL at the one port ``host`` got (``Proxy.start``): the host name of a gateway that has several addresses, each of which reaches the same proxy. Each is an IP
+    #: literal, none is ``host`` and none is repeated.
+    also_listen: Tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.name:
             raise ValueError("a proxy needs a name")
+        if len(set(self.also_listen)) != len(self.also_listen) or self.host in self.also_listen:
+            raise ValueError("proxy %r: also_listen holds an address twice or the host of the proxy: %r" % (self.name, list(self.also_listen)))
+        for address in self.also_listen:
+            if address_of(address) is None:
+                raise ValueError("proxy %r: also_listen holds %r, which is not an IP literal" % (self.name, address))
         if self.kind not in KINDS:
             raise ValueError("proxy %r: type %r is not one of %s" % (self.name, self.kind, ", ".join(KINDS)))
         if self.policy not in POLICIES:
@@ -268,18 +283,21 @@ class ProxyConfig:
 
     @classmethod
     def from_dict(cls, raw: Dict[str, Any]) -> "ProxyConfig":
-        known = {"name", "type", "host", "port", "policy", "udp", "user", "password", "cert", "key", "h2", "connect_ports", "names_only", "klass"}
+        known = {"name", "type", "host", "port", "policy", "udp", "user", "password", "cert", "key", "h2", "connect_ports", "names_only", "klass", "also_listen"}
         extra = sorted(set(raw) - known)
         if extra:
             raise ValueError("proxy %r: unknown keys %s (known: %s)" % (raw.get("name"), ", ".join(extra), ", ".join(sorted(known))))
         if "host" not in raw or "type" not in raw:
             raise ValueError("proxy %r: host and type are required" % raw.get("name"))
+        also = raw.get("also_listen") or []
+        if not isinstance(also, (list, tuple)) or not all(isinstance(item, str) for item in also):
+            raise ValueError("proxy %r: also_listen must be a list of addresses or null, got %r" % (raw.get("name"), also))
         ports = raw.get("connect_ports")
         if ports is not None and not isinstance(ports, (list, tuple)):
             raise ValueError("proxy %r: connect_ports must be a list of ports or null, got %r" % (raw.get("name"), ports))
         return cls(name=str(raw.get("name", "")), kind=raw["type"], host=raw["host"], port=int(raw.get("port", 0)), policy=raw.get("policy", V6FIRST),
                    udp=raw.get("udp", UDP_BOTH), user=raw.get("user"), password=raw.get("password"), cert=raw.get("cert"), key=raw.get("key"), h2=bool(raw.get("h2", False)),
-                   connect_ports=None if ports is None else tuple(ports), names_only=bool(raw.get("names_only", False)), klass=str(raw.get("klass") or ""))
+                   connect_ports=None if ports is None else tuple(ports), names_only=bool(raw.get("names_only", False)), klass=str(raw.get("klass") or ""), also_listen=tuple(also))
 
 
 def load_configs(path: Path) -> List[ProxyConfig]:
@@ -716,6 +734,8 @@ class Proxy:
         self._connects = 0
         self._stop_r, self._stop_w = socket.socketpair()
         self._listener: Optional[socket.socket] = None
+        #: Every socket the proxy listens on: ``_listener`` (the one at ``config.host``) first, then one for each address of ``config.also_listen``, all at the same port.
+        self._listeners: List[socket.socket] = []
         self._accepting: Optional[threading.Thread] = None
         self._context: Optional[ssl.SSLContext] = None
 
@@ -740,30 +760,54 @@ class Proxy:
                 if h2_connection is None:
                     raise RuntimeError("proxy %r: h2 needs the h2 package (a development dependency of the wrapper)" % cfg.name)
                 self._context.set_alpn_protocols(["h2", "http/1.1"])
-        family = socket.AF_INET6 if ":" in cfg.host else socket.AF_INET
+        self._listeners = self._bind_all()
+        self._listener = self._listeners[0]
+        if self._owns_workers:
+            self._workers.start()      # every worker runs before the first connection is accepted
+        self._accepting = self._spawn(self._accept_loop)
+
+    @staticmethod
+    def _bind_one(host: str, port: int) -> socket.socket:
+        """A listening socket at ``host``:``port`` (the port 0 is the system's pick)."""
+        family = socket.AF_INET6 if ":" in host else socket.AF_INET
         listener = socket.socket(family, socket.SOCK_STREAM)
         try:
             if sys.platform != "win32":
                 listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             if family == socket.AF_INET6:
-                listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0 if cfg.host == lab.ANY6 else 1)
-            listener.bind((cfg.host, cfg.port))
+                listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0 if host == lab.ANY6 else 1)
+            listener.bind((host, port))
             listener.listen(128)
         except OSError:
             listener.close()
             raise
-        self._listener = listener
-        if self._owns_workers:
-            self._workers.start()      # every worker runs before the first connection is accepted
-        self._accepting = self._spawn(self._accept_loop)
+        return listener
+
+    def _bind_all(self) -> List[socket.socket]:
+        """The listening sockets of the proxy: one at ``config.host`` and one at each address of ``config.also_listen``, all at the port the first got. With a port of the configuration that is not 0 a failed bind is the error of
+        that bind. With the system's pick, a port that is taken at another address of the proxy is not a failure: every socket is closed and the whole set is bound again, at most ``PORT_ATTEMPTS`` times (a count, no wait)."""
+        cfg = self.config
+        for attempt in range(1, PORT_ATTEMPTS + 1):
+            bound = [self._bind_one(cfg.host, cfg.port)]
+            try:
+                for address in cfg.also_listen:
+                    bound.append(self._bind_one(address, bound[0].getsockname()[1]))
+            except OSError:
+                for listener in bound:
+                    listener.close()
+                if cfg.port != 0 or attempt == PORT_ATTEMPTS:
+                    raise
+                continue
+            return bound
+        raise AssertionError("unreachable: the last attempt returns or raises")
 
     def stop(self) -> List[str]:
         self._closing.set()
         self._stop_w.close()
         if self._accepting is not None:
             self._accepting.join(JOIN_SECONDS)
-        if self._listener is not None:
-            self._listener.close()
+        for listener in self._listeners:
+            listener.close()
         with self._lock:
             live = list(self._live)
         for sock in live:
@@ -808,19 +852,20 @@ class Proxy:
             self._live.discard(sock)
 
     def _accept_loop(self) -> None:
-        assert self._listener is not None
+        assert self._listeners
         while not self._closing.is_set():
             try:
-                ready, _, _ = select.select([self._listener, self._stop_r], [], [])
+                ready, _, _ = select.select(self._listeners + [self._stop_r], [], [])
             except (OSError, ValueError):
                 return
             if self._stop_r in ready:
                 return
-            try:
-                conn, _peer = self._listener.accept()
-            except OSError:
-                return
-            self._hand_over(self._serve, conn)
+            for listener in ready:
+                try:
+                    conn, _peer = listener.accept()
+                except OSError:
+                    return
+                self._hand_over(self._serve, conn)
 
     # ---- the record ------------------------------------------------------------------------------------------------------------------------------
     def _record(self, command: str, outcome: str, *, kind: Optional[str] = None, target: Optional[str] = None, port: Optional[int] = None,

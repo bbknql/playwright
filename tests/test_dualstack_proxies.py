@@ -1252,3 +1252,61 @@ class _Remote:
 
     def __init__(self, port: int) -> None:
         self.port = port
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- one proxy at several addresses
+
+LOOP4_B, LOOP4_C = lab.v4(127, 0, 0, 2), lab.v4(127, 0, 0, 3)
+
+
+def test_a_proxy_listens_at_every_address_of_also_listen_at_the_one_port_and_serves_and_records_the_same_at_each(env, sites):
+    """The host name of a gateway that has several addresses: each reaches the same proxy, at the port it announced."""
+    proxy = env.proxy(px.SOCKS5, policy=px.V4, also_listen=(LOOP4_B, LOOP4_C))
+    assert proxy.port > 0
+    for via in (LOOP4, LOOP4_B, LOOP4_C):
+        assert socks5_get(proxy, 3, V4ONLY, sites.tcp_port, via=via) == (0, "4"), "the CONNECT that arrived at %s was served" % via
+    connects = [r for r in env.records.of(proxy) if r["command"] == "CONNECT"]
+    assert [r["outcome"] for r in connects] == [px.OK] * 3 and {r["target"] for r in connects} == {V4ONLY} and {r["port"] for r in connects} == {sites.tcp_port}
+
+
+def test_a_port_taken_at_another_address_binds_the_whole_set_again_and_a_port_that_was_given_is_never_chosen_again(monkeypatch):
+    real = px.Proxy._bind_one
+    calls: List[Tuple[str, int]] = []
+
+    def taken_once(host: str, port: int) -> socket.socket:
+        calls.append((host, port))
+        if len(calls) == 2:
+            raise OSError(98, "the port the first socket got is taken at the second address")
+        return real(host, port)
+
+    monkeypatch.setattr(px.Proxy, "_bind_one", staticmethod(taken_once))
+    proxy = px.Proxy(px.ProxyConfig(name="n", kind=px.SOCKS5, host=LOOP4, port=0, also_listen=(LOOP4_B,)), resolve, None)
+    proxy.start()
+    try:
+        assert [host for host, _port in calls] == [LOOP4, LOOP4_B, LOOP4, LOOP4_B], "the whole set was bound again, from the first address"
+        assert calls[0][1] == calls[2][1] == 0 and calls[1][1] > 0 and calls[3][1] == proxy.port, "the system picked again, and the second address got the port of the new pick"
+        socket.create_connection((LOOP4_B, proxy.port), timeout=DEAD_MAN).close()
+    finally:
+        assert proxy.stop() == []
+    holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        holder.bind((LOOP4_B, 0))
+        holder.listen(1)
+        taken = holder.getsockname()[1]
+        calls.clear()
+        monkeypatch.setattr(px.Proxy, "_bind_one", staticmethod(lambda host, port: (calls.append((host, port)), real(host, port))[1]))
+        with pytest.raises(OSError):
+            px.Proxy(px.ProxyConfig(name="n", kind=px.SOCKS5, host=LOOP4, port=taken, also_listen=(LOOP4_B,)), resolve, None).start()
+        assert calls == [(LOOP4, taken), (LOOP4_B, taken)], "a port the configuration gave is bound once and its failure is the error"
+        real(LOOP4, taken).close()      # the socket the first bind made is closed: the port is free at the first address again
+    finally:
+        holder.close()
+
+
+def test_the_addresses_a_proxy_also_listens_at_are_ip_literals_that_are_not_its_host_and_come_once():
+    base = {"name": "n", "type": "socks5", "host": LOOP4}
+    assert px.ProxyConfig.from_dict(base).also_listen == () and px.ProxyConfig.from_dict(dict(base, also_listen=None)).also_listen == ()
+    assert px.ProxyConfig.from_dict(dict(base, also_listen=[LOOP4_B, LOOP6])).also_listen == (LOOP4_B, LOOP6)
+    for bad in ([LOOP4], [LOOP4_B, LOOP4_B], ["not-an-address.test"], "127.0.0.2", [2]):
+        with pytest.raises(ValueError, match="also_listen"):
+            px.ProxyConfig.from_dict(dict(base, also_listen=bad))

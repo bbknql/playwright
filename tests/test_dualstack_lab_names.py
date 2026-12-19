@@ -14,6 +14,7 @@ namespace, at most 15 characters), of ``/etc/netns/<ns>`` and of the folders a p
 from __future__ import annotations
 
 import glob
+import inspect
 import ipaddress
 import json
 import os
@@ -932,3 +933,26 @@ def test_control_datagrams_that_arrive_leave_the_udp_rows_as_they_were(monkeypat
     monkeypatch.setattr(lab, "read_jsonl", lambda path: [{"token": t} for t in control])
     rows, problems = probe.udp_rows(lambda label: [], 9, Path("udp-log.jsonl"))
     assert problems == [] and [(r["read"], r["ok"]) for r in rows] == [("delivered", True), ("dropped", True)]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the addresses of the name of a gateway that has several
+
+def test_the_linux_lab_holds_the_addresses_of_the_name_of_a_gateway_as_hosts_on_the_lan_of_the_proxies_and_builds_them_after_the_clients(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ten IPv4 host addresses on ``lan0`` of the namespace of the proxies (the device ``_client`` made for ``clipx``), added by ``build`` after the clients; none is an address the plan already gives anything."""
+    linux, recorder = build_steps(monkeypatch, "d1")
+    before = len(recorder.calls)
+    linux._gateway()
+    added = recorder.calls[before:]
+    assert added == [["ip", "-n", "d1-px", "addr", "add", "%s/32" % address, "dev", "lan0"] for address in lab.GATEWAY_ADDRESSES] and len(added) == 10
+    legs = [leg for r in lab.ROUTERS for leg in (r.wan4, r.up4) if leg is not None] + [leg for c in lab.CLIENTS for leg in (c.v4,) if leg is not None]
+    plan = {lab.SITE4, lab.DNS4, lab.PROXY_LAN4} | {a for leg in legs for a in (leg.client, leg.gateway)} | {address for _family, address in lab.held_addresses()}
+    assert not plan & set(lab.GATEWAY_ADDRESSES), "an address of the name of the gateway is no address of the plan"
+    body = inspect.getsource(lab.LinuxLab.build)
+    assert body.index("self._client(c)") < body.index("self._gateway()") < body.index("self.permanent_neighbours()")
+
+
+def test_the_windows_adapter_holds_the_addresses_of_the_name_of_a_gateway_as_hosts_in_every_home() -> None:
+    for home in (lab.DUAL_STACK, "cli4"):
+        held = lab.windows_addresses(home)
+        assert all((address, 32) in held for address in lab.GATEWAY_ADDRESSES), home
+        assert len(held) == len(set(held)), "no address of the adapter is listed twice"
