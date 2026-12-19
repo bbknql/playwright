@@ -1920,5 +1920,27 @@
   "fix": "oss-invisible/playwright@cfadce67c712fbf34a6a8f1f73c9ba9f645def2d",
   "pr": "oss-invisible/playwright#713",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_road_follows_the_exit.py::test_an_exit_that_changed_with_the_same_families_sends_the_browser_one_road_with_the_udp_of_the_new_exit_measured_once",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "when the exit of a session behind a proxy changed while the session was open and kept the same IP families, only the zone and the position followed: the road the engine was told at launch (the IPv6 address of the exit, from which WebRTC takes its IPv6 host address, and the UDP verdict of the exit) stayed the old exit's, so a page read the IPv6 host network of an exit the session had left; the check now measures the UDP of the new exit through the core and sends the road of that exit once (setSessionRoad, which the server turns into Browser.setBrowserProxy with the proxy of the launch) (red on the parent of a273bd70: the browser was sent no road)",
+  "fix": "oss-invisible/playwright@a273bd706770c523386a8d7618c98165516653d0",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_road_follows_the_exit.py::test_every_live_context_of_the_endpoint_is_sent_the_road_of_the_exit_it_is_at_with_the_udp_measured_once",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a context given a proxy of its own kept the road of the exit of that proxy it was born with after the exit changed with the same IP families, so its pages read the IPv6 host network of the old exit; ExitFollow now measures the UDP of the new exit once per endpoint and sends every live context of the endpoint Browser.setContextProxy with the road of that exit (context_proxy_command of the core) (red on the parent of a273bd70: the contexts were sent no proxy command)",
+  "fix": "oss-invisible/playwright@a273bd706770c523386a8d7618c98165516653d0",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-19"
  }
 ]
