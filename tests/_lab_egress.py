@@ -18,7 +18,7 @@ This module is that declaration, made once per session by the autouse fixture of
   (``https://api64.ipify.org`` through the proxy by name, or by address through a SOCKS proxy, ``_geo._LITERAL_ECHOES``), and no proxy of the tests can answer a TLS request as the service: a proxy that FORWARDS for real
   (``Socks5TcpOnly``, the gateway of ``tests/_socks_servers.py``, the SOCKS5 server of ``test_proxy_socks_auth_e2e.py``) carried it to the
   internet, and the launch was told the address of whatever machine ran the test, which on a GitHub runner changed (NAT) in the middle of a session:
-  ``ProxyEgressDrifted``. Such a proxy DECLARES its exit (``_socks_servers.declare_exit``) and this module answers with it, with no request at all;
+  a drift of the exit. Such a proxy DECLARES its exit (``_socks_servers.declare_exit``) and this module answers with it, with no request at all;
   as a backstop it refuses to forward the question (``_socks_servers.asks_the_world``), and the autouse fixture ``_no_test_asks_the_world_where_it_leaves_from``
   of ``conftest.py`` fails the test that made it. A proxy that refuses everything past loopback (the DoH gateways, the HTTP proxy of the tests) cannot
   carry the question anywhere: it is not declared, and its question goes to the discovery, which it refuses. A test that replaces the question

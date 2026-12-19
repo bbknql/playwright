@@ -182,7 +182,7 @@ def test_the_conftest_declares_the_exit_for_the_whole_session_and_before_any_mod
 # ---------------------------------------------------------------------------------------------------------------------------------------
 #  The question WITH a proxy. The product asks it HTTPS (api.ipify.org:443 THROUGH the proxy), which no gateway of the tests can answer as the
 #  service; a proxy of the tests that forwards for real carried it to the internet and the launch was told the address of the machine that runs
-#  the test (a GitHub runner whose NAT changed in the middle of a session: ProxyEgressDrifted: the address seen at launch and the one seen later differed). A proxy that forwards
+#  the test (a GitHub runner whose NAT changed in the middle of a session: a drift of the exit: the address seen at launch and the one seen later differed). A proxy that forwards
 #  for real DECLARES its exit and the lab answers with it; the proxies of the tests are the only roads out of the test process in these tests, so
 #  a question that reached one of them without being declared is refused there and fails the test.
 # ---------------------------------------------------------------------------------------------------------------------------------------

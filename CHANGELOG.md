@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - Pins invisible-core 76.90.0 on the engine firefox-76 (Firefox 159.0).
+- When the exit of a session behind a proxy changes while the session is open, the session goes on: the time zone and the position follow
+  the new exit (the language does not), for the contexts opened from then on and for the contexts that took the zone or the position of the
+  session. `ProxyEgressDrifted` and `ProxyEgressNonVerificabile`, which refused the next context or page, are gone: they lived in
+  `invisible_playwright._session` and were never exported by `invisible_playwright`, so no code that imports the package by its public names
+  can have used them. Three unmeasurable checks in a row no longer end the session either: the zone and the position stay what they were.
 - On Windows the browser starts only on a host of build 26100 (Windows 11 24H2) or later, the oldest version a seed declares. On an older
   host the launch is refused.
 - The version of Windows comes from the seed, not from the host. Each seed declares one (`10.0.<build>.<revision>`), and every process of
@@ -97,8 +102,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `tests/test_the_exit_check_compares_the_exit_the_core_measures.py`); no cell compares a retail Firefox behind the same rotating
   proxy yet.
 - Behind a proxy whose exit was one at launch (`Exit.stable` is `True`, or was not measured), when the exit changes while the session
-  is open, as when a sticky session expires, the next call that opens a context or a page raises `ProxyEgressDrifted` and nothing new
-  opens from the other exit; the pages already open stay, and the time zone and the locale stay those of the first exit.
+  is open, as when a sticky session expires, the session goes on and the time zone and the position follow the new exit: at most
+  every 120 seconds the call that opens a context or a page measures the exit again, and the zone and the position the core decides for it
+  go to the contexts you open from then on and to every context you made with no `timezone_id`, no `geolocation` and no `proxy` of your own.
+  A zone written with `timezone=` stays, a context with its own zone, position or proxy is not touched, and the exit coming back gives back
+  the zone and the position of the launch. The language does not change. Before, the next call raised `ProxyEgressDrifted` and nothing new
+  opened from the other exit. **Known limit:** the network WebRTC declares (the /64 of the IPv6 exit) stays the one of the launch.
 
 ## [0.64.1] - 2026-12-16
 

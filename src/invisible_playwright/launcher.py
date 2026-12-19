@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Union
 
+from invisible_playwright._pw._impl._errors import TargetClosedError
 from invisible_playwright._pw.sync_api import Browser, BrowserContext, Playwright, sync_playwright
 
 from . import _session
@@ -147,6 +148,10 @@ class InvisiblePlaywright(_session.CommonLaunch):
                 a proxy it raises (a foreign proxy on the host TZ is the
                 ``timezone_mismatch`` signal); without a proxy it falls back to
                 the host TZ so a transient lookup failure can't break launch.
+                With a proxy, when its exit changes while the session is open the session
+                goes on and, for ``""`` or ``"auto"``, the zone follows the new exit (and
+                the position with it); a zone written here stays. The language does not
+                change.
             extra_prefs: Optional dict of Firefox prefs overlayed on top
                 of the generated profile - useful for niche tweaks
                 without monkey-patching the package.
@@ -225,6 +230,10 @@ class InvisiblePlaywright(_session.CommonLaunch):
         self._locale_requested = locale
         self._locale: Optional[SessionLocale] = None
         self._timezone = timezone
+        #: What the caller wrote for the zone ("" or "auto": the zone of the exit); the core is given it again to decide the zone of the exit when it changes.
+        self._timezone_requested = timezone
+        #: The live contexts that took the zone or the position of the session, with which of the two (`_session.CommonLaunch._take_session_geo`).
+        self._session_geo_contexts: list = []
         self._extra_prefs = extra_prefs
         self._binary_path = binary_path
         self._profile_dir: Optional[Path] = Path(profile_dir) if profile_dir else None
@@ -258,9 +267,6 @@ class InvisiblePlaywright(_session.CommonLaunch):
         #: right away, because time may already have passed between launch
         #: and the first page (a slow egress lookup, a binary to download).
         self._ultimo_controllo_uscita: float = 0.0
-        #: Consecutive probes that did not respond. Reset by every
-        #: successful check, so it counts the bursts and not the total.
-        self._uscite_non_misurabili: int = 0
 
     def __enter__(self) -> Union[Browser, BrowserContext]:
         # A retired variable is refused before anything starts (the network, a display, a process).
@@ -356,6 +362,8 @@ class InvisiblePlaywright(_session.CommonLaunch):
                     **self._persistent_context_kwargs(),
                 )
                 self._arm_cursor_engine(self._persistent_context)
+                # It was made with the zone and the position of the session, so it follows them with the other contexts.
+                self._take_session_geo(self._persistent_context, self._persistent_context_kwargs(), {})
                 return self._persistent_context
             self._browser = self._pw.firefox.launch(
                 executable_path=str(executable),
@@ -403,22 +411,17 @@ class InvisiblePlaywright(_session.CommonLaunch):
     #: every page of a scraper would be noisier than the problem it guards.
     _INTERVALLO_CONTROLLO_USCITA_S = 120.0
 
-    #: How many times in a row the probe can fail to respond before the
-    #: session gets refused. Just one would be too strict - a timeout
-    #: happens - but unlimited would be declared blindness: after three
-    #: silent checks at 120s each, that is six minutes in which nobody is
-    #: confirming that the timezone and the locale still match the egress.
-    _MAX_USCITE_NON_MISURABILI = 3
+    def _segui_uscita(self) -> None:
+        """Make the zone and the position of the session follow its exit, whatever the exit does; never refuses.
 
-    def _assert_uscita_invariata(self) -> None:
-        """Refuses if the exit of the session has changed since launch.
+        At most every `_INTERVALLO_CONTROLLO_USCITA_S` seconds the exit is measured again (`_session.egress_ancora_valido`) and the session declares
+        what `_session.follow_exit` gives for the outcome: the zone and the position of the launch when the exit holds, what the core decides for
+        the exit now when it changed, what they were when it could not be measured. What moved reaches the session (the contexts made from now
+        on take it from the defaults) and every live context that took the zone or the position of the session (`setSessionGeo`). The language
+        does not change, and neither does the declared network (the /64 of the IPv6 exit that WebRTC declares): both were decided at launch.
 
-        A change mid-session cannot be recovered from: the timezone and the locale were decided from the egress at launch, so
-        from that moment the page exits from one place while they describe
-        another. Updating them on the fly would not help: the site would see
-        them change, which is just as unnatural. If the egress does not hold
-        for the session's duration, that proxy is not sticky and is not fit
-        for this purpose.
+        A proxy whose sticky session expires gives another exit in the middle of a visit; a user at home whose line changes address changes place
+        the same way, and the browser goes on.
         """
         if not self._proxy or self._exit is None or not self._exit.seen:
             return
@@ -427,35 +430,16 @@ class InvisiblePlaywright(_session.CommonLaunch):
             return
         self._ultimo_controllo_uscita = now
         outcome, current = _session.egress_ancora_valido(self._proxy, self._exit)
-        if outcome == _session.USCITA_DERIVATA:
-            raise _session.ProxyEgressDrifted(
-                "the proxy's exit changed during the session: %s. The "
-                "timezone, the locale and the declared network still "
-                "describe the first one, so from this moment "
-                "the page exits from one place and they say another. "
-                "This proxy does not hold the session sticky for the "
-                "required duration: use one that guarantees it, or "
-                "shorten the session."
-                % "; ".join(_session.exit_changes(self._exit, current)))
-        if outcome == _session.USCITA_NON_MISURABILE:
-            # It is NOT "holding", and that is why there are three outcomes.
-            # A probe that fails ONCE is the network; one that always fails
-            # is blindness: from that moment the timezone and the locale
-            # stay declared on every page with nobody confirming them against
-            # the egress anymore. It is counted, instead of ignored, and refused only if it
-            # repeats.
-            self._uscite_non_misurabili += 1
-            if self._uscite_non_misurabili >= self._MAX_USCITE_NON_MISURABILI:
-                raise _session.ProxyEgressNonVerificabile(
-                    "the egress IP was not verifiable for %d checks in a "
-                    "row. It is not drift - the probe did not respond at "
-                    "all - but it is not parity either: from here on "
-                    "the timezone and the locale go unconfirmed on every "
-                    "page. Check that the proxy is "
-                    "reachable, then relaunch the session."
-                    % self._uscite_non_misurabili)
-            return
-        self._uscite_non_misurabili = 0
+        failure = None
+        for context, fields in self._session_geo_commands(_session.follow_exit(self, outcome, current)):
+            try:
+                context._sync(context._impl_obj._channel.send("setSessionGeo", None, fields))
+            except TargetClosedError:
+                pass                         # the context closed under us: it has nothing to follow
+            except Exception as error:       # noqa: BLE001 - every other context still gets its turn, then the first failure is raised
+                failure = failure or error
+        if failure is not None:
+            raise failure
 
     def _patch_new_context_defaults(self, browser: Browser) -> None:
         """Wrap ``browser.new_context`` AND ``browser.new_page`` so their
@@ -479,9 +463,11 @@ class InvisiblePlaywright(_session.CommonLaunch):
         impl: that keeps Playwright's own ownership wiring (closing the page
         closes the context it owns) instead of reimplementing it against private
         attributes.
+
+        The defaults are read at every call (`_default_context_kwargs`), and the contexts that took the zone or the position of the session are
+        kept until they close (`_take_session_geo`): when the exit changes (`_segui_uscita`) they are told the new ones.
         """
         original = browser.new_context
-        defaults = self._default_context_kwargs()
         prep = self._prep_recaptcha
         profile = self._profile  # pass the whole Profile (seed + browsing_history)
         loc = self._locale  # the session's decision: the CONSENT cookie reads it
@@ -496,9 +482,11 @@ class InvisiblePlaywright(_session.CommonLaunch):
                 pass
 
         def patched(**kw):
-            self._assert_uscita_invariata()
-            merged = _session.merged_context_kwargs(defaults, kw)
+            self._segui_uscita()
+            # The defaults are read at every call, not once: the zone and the position of the session follow its exit (`_segui_uscita`).
+            merged = _session.merged_context_kwargs(self._default_context_kwargs(), kw)
             ctx = original(**merged)
+            self._take_session_geo(ctx, merged, kw)
             if prep:
                 seed_cookies(ctx)
             # ⛔ ALSO `context.new_page`, which is the NORMAL way to open a
@@ -513,13 +501,13 @@ class InvisiblePlaywright(_session.CommonLaunch):
             # tabs later the page was exiting from `203.0.113.20`. The guard
             # existed, it was correct, and it was never asked.
             #
-            # The cost stays the same as before: `_assert_uscita_invariata`
+            # The cost stays the same as before: `_segui_uscita`
             # limits itself to one check every `_INTERVALLO_CONTROLLO_USCITA_S`,
             # so opening ten tabs in a row does not make ten requests.
             _new_page_ctx = ctx.new_page
 
             def _new_page_guarded(**kw2):
-                self._assert_uscita_invariata()
+                self._segui_uscita()
                 return _new_page_ctx(**kw2)
 
             ctx.new_page = _new_page_guarded  # type: ignore[assignment]
@@ -530,10 +518,11 @@ class InvisiblePlaywright(_session.CommonLaunch):
         original_page = browser.new_page
 
         def patched_page(**kw):
-            self._assert_uscita_invariata()
-            merged = _session.merged_context_kwargs(defaults, kw)
+            self._segui_uscita()
+            merged = _session.merged_context_kwargs(self._default_context_kwargs(), kw)
             page = original_page(**merged)
             ctx = page.context
+            self._take_session_geo(ctx, merged, kw)
             if prep:
                 seed_cookies(ctx)
             return page

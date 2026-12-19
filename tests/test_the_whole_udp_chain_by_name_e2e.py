@@ -75,7 +75,7 @@ def _the_core_is_told_the_exit(monkeypatch, chain):
         pass
     try:
         from invisible_playwright import InvisiblePlaywright
-        monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None, raising=False)
+        monkeypatch.setattr(InvisiblePlaywright, "_segui_uscita", lambda self: None, raising=False)
     except Exception:   # noqa: BLE001
         pass
 

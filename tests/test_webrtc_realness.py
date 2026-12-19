@@ -1322,7 +1322,7 @@ def test_a_changed_egress_is_detected(monkeypatch):
 def test_a_failed_discovery_is_not_a_drift(monkeypatch):
     """A network problem does not turn into an accusation against the proxy.
 
-    Raising `ProxyEgressDrifted` here would mean killing a healthy session
+    Following to another place here would mean moving the zone of a healthy session
     every time an echo endpoint is unreachable for an instant.
 
     ⛔ BUT THIS TEST'S NAME WAS RIGHT AND ITS ASSERTION WAS NOT. Until
@@ -1356,7 +1356,7 @@ def test_both_classes_are_checked(monkeypatch):
     classes. This test watches that the check is wired into BOTH.
 
     ⛔ AND IT READS THE SYNTAX TREE, not the source text. The first draft did
-    `sorgente.count("_assert_uscita_invariata") == 2`, and that count has two
+    `sorgente.count("_segui_uscita") == 2`, and that count has two
     defects: it expects an EXACT number, so it goes red the moment a legitimate
     checkpoint is added, and it also counts mentions in COMMENTS, so the
     number is not even the number of calls. Once surveillance on
@@ -1381,7 +1381,7 @@ def test_both_classes_are_checked(monkeypatch):
         return [n for n in ast.walk(tree)
                 if isinstance(n, ast.Call)
                 and getattr(n.func, "attr", getattr(n.func, "id", None))
-                == "_assert_uscita_invariata"]
+                == "_segui_uscita"]
 
     for module in (launcher, async_api):
         fn = module.InvisiblePlaywright._patch_new_context_defaults
@@ -1459,18 +1459,21 @@ def test_without_a_proxy_there_is_nothing_to_betray():
     assert _session.egress_ancora_valido({"server": "s"}, None)[0] == _session.USCITA_REGGE
 
 
-def test_a_burst_of_silent_probes_rejects_the_session():
-    """One drop: network. Three in a row: blindness, and the session is no
-    longer defensible."""
-    from invisible_playwright import _session
-    from invisible_playwright.launcher import InvisiblePlaywright
+def test_a_burst_of_silent_probes_does_not_end_the_session():
+    """One drop: network. A hundred in a row: still the network, or the proxy, and no measurement of where the page leaves from.
 
-    assert InvisiblePlaywright._MAX_USCITE_NON_MISURABILI >= 2, (
-        "rejecting on the FIRST silent probe turns every timeout into an error")
-    assert issubclass(_session.ProxyEgressNonVerificabile, RuntimeError)
-    assert _session.ProxyEgressNonVerificabile is not _session.ProxyEgressDrifted, (
-        "unmeasurable and drifted are two different diagnoses and must be "
-        "distinguished by type too, or a catch cannot react differently")
-    # what goes unconfirmed is the timezone and the locale decided from the egress: the engine declares no egress address
-    doc = " ".join(_session.ProxyEgressNonVerificabile.__doc__.split())
-    assert "timezone" in doc and "locale" in doc and "an address" not in doc, doc
+    The source is wrapper-08, rewritten on 19/12: this test used to assert that the third silent check in a row refused the session
+    (`ProxyEgressNonVerificabile`, now gone). A check that measured nothing says nothing about the exit, so the session goes on and the
+    zone and the position stay what they were, however many checks in a row (the exit that did not answer is not an exit that changed)."""
+    from types import SimpleNamespace
+    from invisible_playwright import _session
+    from _lab_egress import an_exit
+
+    session = SimpleNamespace(_timezone="Europe/Rome", _geolocation={"latitude": 41.9, "longitude": 12.5, "accuracy": 50.0},
+                              _launch_timezone="Europe/Rome", _launch_geolocation=None, _exit=an_exit(v4="203.0.113.5"))
+    before = (session._timezone, dict(session._geolocation))
+    for _ in range(100):
+        assert _session.follow_exit(session, _session.USCITA_NON_MISURABILE, None) == {}, "a check that measured nothing moved the session"
+    assert (session._timezone, session._geolocation) == before, "silent checks left the session declaring %r" % ((session._timezone, session._geolocation),)
+    assert not hasattr(_session, "ProxyEgressNonVerificabile") and not hasattr(_session, "ProxyEgressDrifted"), (
+        "the check that refused a session is gone: nothing in the session may raise because the exit changed or was not measured")

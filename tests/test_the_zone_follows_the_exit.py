@@ -287,6 +287,7 @@ def _context(context_id):
     browser = BrowserDispatcher(Server(), None, engine, "151.0", session_seed=1)
     context = BrowserContextDispatcher(browser.server, browser, {}, context_id)
     browser.contexts.append(context)
+    engine.sent.clear()                  # what the browser sent while it was built is not what the test is about
     return engine, context
 
 

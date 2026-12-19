@@ -86,7 +86,7 @@ def trust_model(lab):
 def _hermetic_session(monkeypatch):
     """No egress lookup on the internet and no egress drift check through the proxy: this test is about the browser's connections, so the exit is declared."""
     monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: GEO)
-    monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None)
+    monkeypatch.setattr(InvisiblePlaywright, "_segui_uscita", lambda self: None)
     monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(GEO.exit.v4))
 
 
