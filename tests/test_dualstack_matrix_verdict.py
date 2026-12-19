@@ -4353,3 +4353,115 @@ def test_the_cell_of_the_https_record_asks_the_browser_for_the_idle_timeout_of_i
     assert "read_prefs" not in m.build_reference_case(cell.ref_family, fake_ports(), "ca.pem"), "the home line is not asked for it"
     with pytest.raises(ValueError, match="does not read network.http.http3.idle_timeout"):
         dataclasses.replace(cell, ref_outcome=m.Reference("cli46", "hint", road=cell.road))
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the second context on ANOTHER proxy than the launch (the cell of the proxy given by name)
+
+CONTEXT_CELL = "by-name-socks5-context"
+PAGE_NAME = lab.NAMES["dual"]
+
+
+def by_name_context_cell() -> m.Cell:
+    """The cell by its id, as a literal: a catalogue that has none is an assertion that fails, not an error of a name."""
+    found = [c for c in m.cells_catalogue() if c.id == CONTEXT_CELL]
+    assert found, "the catalogue has no cell %s" % CONTEXT_CELL
+    return found[0]
+
+
+def proxy_row(road: m.Road, target: str, port: int, outcome: str = "ok") -> Dict[str, Any]:
+    """What the double of ``road`` records for a CONNECT to ``target`` (a name) at ``port``."""
+    return {"proxy": road.name, "type": road.kind, "command": "CONNECT", "target_kind": "name", "target": target, "port": port, "outcome": outcome}
+
+
+def context_ours(cell: m.Cell, second: Optional[Dict[str, Any]] = None, launch_rows: Optional[List[Dict[str, Any]]] = None, context_rows: Optional[List[Dict[str, Any]]] = None) -> m.RunData:
+    """Ours in the cell of the proxy given by name: the page loaded in the default context through the proxy of the launch and in the second context through the proxy of the context, each proxy asked its exit (a CONNECT to port 443) and
+    served the CONNECT to the name of the page, unless the test gives the rows."""
+    launch, context = cell.road, cell.contexts[0].road
+    visits = [visit("dual", 4, "h2"), second or visit("dual", 4, "h2", context=m.SECOND_CONTEXT)]
+    rows = [proxy_row(launch, "echo.test", services.HTTPS_PORT), proxy_row(launch, PAGE_NAME, SITE_PORT)] if launch_rows is None else launch_rows
+    rows += [proxy_row(context, "echo.test", services.HTTPS_PORT), proxy_row(context, PAGE_NAME, SITE_PORT)] if context_rows is None else context_rows
+    return run(record(visits), proxy_log=rows, echo_log=[{"service": "echo", "family": 4}])
+
+
+def through_the_launch(cell: m.Cell) -> m.RunData:
+    """Retail through the road of the cell: the page loaded, and the double of that road served its CONNECT."""
+    return run(record([visit("dual", 4, "h2")]), proxy_log=[proxy_row(cell.road, PAGE_NAME, SITE_PORT)])
+
+
+def through_the_context(cell: m.Cell, outcome: str = "ok", rows: Optional[List[Dict[str, Any]]] = None) -> m.RunData:
+    """Retail through the road of the second context (``Cell.ref_context_outcome``): its page loaded (or ended as ``outcome``), and the double of that road served its CONNECT unless the test gives the rows."""
+    context = cell.contexts[0].road
+    return run(record([visit("dual", 4, "h2", outcome=outcome)]), proxy_log=[proxy_row(context, PAGE_NAME, SITE_PORT)] if rows is None else rows)
+
+
+def judged_context(cell: m.Cell, ours: m.RunData, context_run: Optional[m.RunData]) -> m.CellResult:
+    return m.judge_outcome(cell, ours, through_the_launch(cell), fake_ports(), m.CellResult(cell.id, []), context_run)
+
+
+def test_a_page_that_loaded_in_a_second_context_through_another_proxy_is_green_when_that_proxy_was_asked_its_exit_and_served_the_page():
+    cell = by_name_context_cell()
+    assert cell.contexts[0].road != cell.road
+    green = judged_context(cell, context_ours(cell), through_the_context(cell))
+    assert green.differences == [] and green.reference_problems == [], ([d.signature for d in green.differences], green.reference_problems)
+    assert green.readings_ours["ctx:second-context/tcp.dual"].startswith("ok/4") and green.readings_retail["ctx:second-context/tcp.dual"].startswith("ok/4"), "the page of the context is shown for both"
+
+
+@pytest.mark.parametrize("ours, signatures", [
+    pytest.param(lambda cell: context_ours(cell, second=visit("dual", outcome="error:timeout", context=m.SECOND_CONTEXT)), ["load.ctx:second-context/dual ours=error retail=ok"], id="the-page-does-not-load-in-the-second-context"),
+    pytest.param(lambda cell: context_ours(cell, context_rows=[proxy_row(cell.contexts[0].road, PAGE_NAME, SITE_PORT)]),
+                 ["exit.asked.ctx:second-context ours=not asked expected=answered through the proxy of the context"], id="the-core-never-asked-the-exit-through-the-proxy-of-the-context"),
+    pytest.param(lambda cell: context_ours(cell, context_rows=[proxy_row(cell.contexts[0].road, "echo.test", services.HTTPS_PORT, "connect_failed"), proxy_row(cell.contexts[0].road, PAGE_NAME, SITE_PORT)]),
+                 ["exit.asked.ctx:second-context ours=connect_failed expected=answered through the proxy of the context"], id="the-question-of-the-exit-was-refused-by-the-proxy-of-the-context"),
+    pytest.param(lambda cell: context_ours(cell, context_rows=[proxy_row(cell.contexts[0].road, "echo.test", services.HTTPS_PORT)]),
+                 ["connect.page.ctx:second-context ours=not served expected=a CONNECT served to dual.test through the proxy of the context"], id="the-page-went-through-the-proxy-of-the-launch-and-not-the-one-of-the-context"),
+    pytest.param(lambda cell: context_ours(cell, context_rows=[proxy_row(cell.contexts[0].road, "echo.test", services.HTTPS_PORT), proxy_row(cell.contexts[0].road, PAGE_NAME, SITE_PORT, "connect_failed")]),
+                 ["connect.page.ctx:second-context ours=not served expected=a CONNECT served to dual.test through the proxy of the context"], id="the-connect-of-the-page-was-not-served"),
+])
+def test_a_second_context_that_does_not_use_the_proxy_it_was_given_or_does_not_load_is_a_difference_of_ours_with_a_column_of_its_own(ours, signatures):
+    """Each reading is a column of its own, and a CONNECT of the proxy of the LAUNCH (its exit question, its page) satisfies none of the context's: the records read are those of the road of the context."""
+    cell = by_name_context_cell()
+    red = judged_context(cell, ours(cell), through_the_context(cell))
+    assert [d.signature for d in red.differences] == signatures and red.reference_problems == [], ([d.signature for d in red.differences], red.reference_problems)
+    assert not any(d.unmeasured for d in red.differences)
+
+
+def test_a_retail_run_through_the_proxy_of_the_context_that_did_not_load_the_page_is_a_problem_of_the_reference_and_no_finding_about_ours():
+    cell = by_name_context_cell()
+    ours_not_loaded = context_ours(cell, second=visit("dual", outcome="error:timeout", context=m.SECOND_CONTEXT))
+    for ours in (context_ours(cell), ours_not_loaded):
+        result = judged_context(cell, ours, through_the_context(cell, outcome="error:net_error"))
+        assert result.differences == [], "a reference that is broken says nothing of ours: %s" % [d.signature for d in result.differences]
+        assert len(result.reference_problems) == 1 and result.reference_problems[0].startswith("the retail run %s through the road of the second-context (%s) did not load dual" % (cell.ref_context_outcome.id, cell.contexts[0].road.name))
+        assert "the proxy of the lab refuses what retail sends, so the cell proves nothing of its second context" in result.reference_problems[0]
+
+
+def test_the_double_of_the_context_that_never_saw_the_page_in_the_retail_run_is_an_error_of_the_lab_and_never_a_difference_of_ours():
+    cell = by_name_context_cell()
+    other_road = proxy_row(cell.road, PAGE_NAME, SITE_PORT)      # retail loaded the page, but not through the road of the context
+    for rows in ([], [other_road], [proxy_row(cell.contexts[0].road, PAGE_NAME, SITE_PORT, "connect_failed")], [proxy_row(cell.contexts[0].road, "echo.test", services.HTTPS_PORT)]):
+        result = judged_context(cell, context_ours(cell), through_the_context(cell, rows=rows))
+        assert result.differences == [], rows
+        assert len(result.reference_problems) == 1 and result.reference_problems[0].startswith("lab error: the rule of the class proxy-given-by-name did not fire in the retail run through the road of the second-context"), (rows, result.reference_problems)
+        assert cell.contexts[0].road.name in result.reference_problems[0] and cell.id in result.reference_problems[0] and "no CONNECT served" in result.reference_problems[0]
+
+
+def test_a_class_that_has_no_rule_for_the_road_of_the_context_is_an_error_of_the_lab_that_names_it(monkeypatch):
+    import _proxy_class_proxy_by_name as by_name
+
+    cell = by_name_context_cell()
+    monkeypatch.delattr(by_name, "context_rule_fired")
+    result = judged_context(cell, context_ours(cell), through_the_context(cell))
+    assert result.differences == [] and len(result.reference_problems) == 1
+    assert result.reference_problems[0].startswith("lab error: the module of the class proxy-given-by-name has no context_rule_fired(cell, leg, records)") and cell.id in result.reference_problems[0]
+
+
+def test_judge_cell_hands_the_retail_run_of_the_second_context_to_the_outcome_and_a_run_that_was_not_made_is_a_problem_of_the_reference():
+    cell = by_name_context_cell()
+    ours, through, context = context_ours(cell), through_the_launch(cell), through_the_context(cell)
+    refs = {**home_line_runs(cell), cell.ref_outcome.id: through}
+    absent = m.judge_cell(cell, ours, refs, fake_ports(), lambda a: None)
+    assert absent.reference_problems == ["the retail run %s was not made" % cell.ref_context_outcome.id] and absent.differences == []
+    green = m.judge_cell(cell, ours, {**refs, cell.ref_context_outcome.id: context}, fake_ports(), lambda a: None)
+    assert green.differences == [] and green.reference_problems == [], ([d.signature for d in green.differences], green.reference_problems)
+    red = m.judge_cell(cell, context_ours(cell, context_rows=[proxy_row(cell.contexts[0].road, PAGE_NAME, SITE_PORT)]), {**refs, cell.ref_context_outcome.id: context}, fake_ports(), lambda a: None)
+    assert [d.column for d in red.differences] == ["exit.asked.ctx:second-context"], "the column of the context is judged through judge_cell"

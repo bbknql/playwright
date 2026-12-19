@@ -1056,13 +1056,18 @@ def test_the_class_given_by_name_has_three_cells_on_the_roads_of_a_relay_a_conte
     assert list(found) == [by_name.CELL_UDP, by_name.CELL_CONTEXT, by_name.CELL_HTTP] == ["by-name-socks5-udp", "by-name-socks5-context", "by-name-http"]
     shape = {cell_id: (c.road.kind, c.road.policy, c.road.udp, c.road.names_only, c.road.by_name, c.road.klass, c.road.where, c.workload) for cell_id, c in found.items()}
     assert shape == {"by-name-socks5-udp": ("socks5", "v4", "both", False, True, by_name.KLASS, m.WHERE_PX, "dual-only"),
-                     "by-name-socks5-context": ("socks5", "v4", "none", False, True, by_name.KLASS, m.WHERE_PX, "dual-only"),
+                     "by-name-socks5-context": ("http", "v4", "none", False, True, by_name.KLASS, m.WHERE_PX, "dual-only"),
                      "by-name-http": ("http", "v4", "none", False, True, by_name.KLASS, m.WHERE_PX, "dual-only")}
     for c in found.values():
         assert c.ref_outcome == m.Reference("clipx", "dual-only", road=c.road) and c.checks == ("exit-asked",) and c.unreachable == ()
-    assert len({c.road.name for c in found.values()}) == 3 and found["by-name-http"].road.name == "http-v4-by-name-proxy-given-by-name"
+    assert len({c.road.name for c in found.values()}) == 2 and found["by-name-http"].road.name == "http-v4-by-name-proxy-given-by-name", "the cell of the context is launched through the HTTP road of the cell of HTTP: the same double"
+    assert found["by-name-socks5-context"].road == found["by-name-http"].road and by_name.context_road().name not in {c.road.name for c in found.values()}
     assert found["by-name-socks5-udp"].exit_stun_ports == (by_name.STUN_PORT,) and found["by-name-socks5-udp"].ref_udp is None, "the relay is coherent with the exit: the UDP is measured at the lab's STUN on both systems and no other reference reads it"
-    assert found["by-name-socks5-context"].contexts == (m.Context(m.SECOND_CONTEXT, found["by-name-socks5-context"].road, ("dual",)),)
+    second = by_name.context_road()
+    assert (second.kind, second.policy, second.udp, second.names_only, second.by_name, second.klass, second.where) == ("socks5", "v4", "none", False, True, by_name.KLASS, m.WHERE_PX)
+    assert found["by-name-socks5-context"].contexts == (m.Context(m.SECOND_CONTEXT, second, ("dual",)),) and second != found["by-name-socks5-context"].road, "the second context goes through ANOTHER proxy than the launch: the core asks the exit of a context only for an endpoint the browser does not hold"
+    assert found["by-name-socks5-context"].ref_context_outcome == m.retail_through("dual-only", second) == m.Reference("clipx", "dual-only", road=second) and found["by-name-socks5-context"].ref_context_outcome in found["by-name-socks5-context"].references
+    assert all(c.ref_context_outcome is None for c in (found["by-name-socks5-udp"], found["by-name-http"]))
     assert found["by-name-socks5-udp"].contexts == () and found["by-name-http"].contexts == () and found["by-name-http"].exit_stun_ports == ()
     assert pc.proxy_class(by_name.KLASS) is by_name.PROXY and pc.check_cells("_proxy_class_proxy_by_name", list(found.values())) == list(found.values())
     assert [c.id for c in m.cells_catalogue() if c.road is not None and c.road.klass == by_name.KLASS] == list(found)
@@ -1080,7 +1085,10 @@ def test_the_cells_given_by_name_give_ours_and_retail_the_name_of_the_gateway_an
     http_prefs = cells.retail_road_prefs(m.build_reference_case(m.cell_by_id("by-name-http").ref_outcome, ports, "lab-trust.pem")["road"])
     assert http_prefs["network.proxy.http"] == http_prefs["network.proxy.ssl"] == services.GATEWAY_HOST, "retail is given the HTTP proxy by the name, as a user writes it in the settings"
     context = m.build_case(m.cell_by_id("by-name-socks5-context"), ports, "ca.pem", "geoip.mmdb")["contexts"]
-    assert context == [{"name": m.SECOND_CONTEXT, "road": {"kind": "socks5", "host": services.GATEWAY_HOST, "port": ports.proxies[m.cell_by_id("by-name-socks5-context").road.name][1]}, "destinations": ["dual"]}]
+    second = m.cell_by_id("by-name-socks5-context").contexts[0].road
+    assert context == [{"name": m.SECOND_CONTEXT, "road": {"kind": "socks5", "host": services.GATEWAY_HOST, "port": ports.proxies[second.name][1]}, "destinations": ["dual"]}], "the proxy of the context is given by name, and it is not the proxy of the launch"
+    retail_context = m.build_reference_case(m.cell_by_id("by-name-socks5-context").ref_context_outcome, ports, "lab-trust.pem")["road"]
+    assert retail_context["host"] == services.GATEWAY_HOST and retail_context["port"] == ports.proxies[second.name][1] and retail_context["kind"] == "socks5", "retail is given the proxy of the context by name too"
     assert sorted(name for name, item in configs.items() if "also_listen" in item) == sorted(r.name for r in m.all_roads() if r.by_name) and len([r for r in m.all_roads() if r.by_name]) == 4
 
 
@@ -1324,3 +1332,54 @@ def test_only_the_cell_of_the_refused_service_waits_for_the_question_and_every_o
             if ref is not None:
                 assert ("wait_for_refusal" in m.build_reference_case(ref, PORTS, "ca.pem", proxy_logs=proxy_logs, resolver=resolver)) == (ref.id == only.ref_outcome.id), ref.id
     assert "wait_for_record" not in m.build_reference_case(only.ref_outcome, PORTS, "ca.pem", proxy_logs=proxy_logs, resolver=resolver), "its wait is the one after the refusal, not the record of the double"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the second context on ANOTHER proxy than the launch
+
+CONTEXT_CELL = "by-name-socks5-context"
+
+
+def test_a_second_context_on_another_road_is_valid_only_where_both_roads_are_given_by_name_and_retail_through_the_road_of_the_context_is_beside_it():
+    """The core measures the exit of a context only when the endpoint of its proxy is not in the cache of the browser, and the proxy of the launch is: a second context on the road of the launch asks its proxy nothing. A cell whose second
+    context is on another road is valid only with both roads given by name and ``ref_context_outcome`` = retail through the road of the context, with no prefs of its own."""
+    cell = m.cell_by_id(CONTEXT_CELL)
+    second = cell.contexts[0].road
+    assert second != cell.road and cell.road.by_name and second.by_name and cell.ref_context_outcome == m.retail_through(cell.workload, second)
+    assert dataclasses.replace(cell) == cell, "the cell of the catalogue is valid as it is"
+    plain_http, plain_socks = m.road(px.HTTP, px.V4, where=m.WHERE_PX), m.road(px.SOCKS5, px.V4, px.UDP_NONE, where=m.WHERE_PX)
+    other_context = lambda road: m.Context(m.SECOND_CONTEXT, road, tuple(m.reads_of(cell.workload)))    # noqa: E731
+    cases = [
+        ("the road of the cell is not given by name", dict(road=plain_http, ref_outcome=m.retail_through(cell.workload, plain_http)), "the road of the cell .* is not given by name"),
+        ("the road of the context is not given by name", dict(contexts=(other_context(plain_socks),), ref_context_outcome=m.retail_through(cell.workload, plain_socks)), "the road of the second-context .* is not given by name"),
+        ("no retail through the road of the context", dict(ref_context_outcome=None), "it has no ref_context_outcome"),
+        ("retail through the road of the launch instead", dict(ref_context_outcome=m.retail_through(cell.workload, cell.road)), "its ref_context_outcome is not retail through the road of the second-context"),
+        ("retail with prefs of its own", dict(ref_context_outcome=dataclasses.replace(cell.ref_context_outcome, prefs=(("a.pref", 1),))), "its ref_context_outcome is not retail through the road of the second-context"),
+        ("retail of another workload", dict(ref_context_outcome=m.retail_through("standard", second)), "its ref_context_outcome is not retail through the road of the second-context"),
+    ]
+    for why, change, pattern in cases:
+        with pytest.raises(ValueError, match="has a ref_outcome and contexts: .*" + pattern) as caught:
+            dataclasses.replace(cell, **change)
+        assert "the cell %s" % cell.id in str(caught.value), why
+
+
+def test_a_retail_run_through_the_road_of_a_second_context_is_a_reference_only_of_a_cell_with_a_context_on_another_road():
+    cell = m.cell_by_id(CONTEXT_CELL)
+    with pytest.raises(ValueError, match="has a ref_outcome and contexts: its second-context is on the road of the cell"):
+        dataclasses.replace(cell, contexts=(m.Context(m.SECOND_CONTEXT, cell.road, ("dual",)),))
+    with pytest.raises(ValueError, match="has a ref_context_outcome and no context on another road"):
+        dataclasses.replace(cell, contexts=())
+    with pytest.raises(ValueError, match="has a ref_context_outcome and no ref_outcome"):
+        dataclasses.replace(cell, ref_outcome=None)
+    h3 = m.cell_by_id(m.NAMES_ONLY_H3_CELL)
+    assert h3.contexts[0].road == h3.road and h3.ref_context_outcome is None and dataclasses.replace(h3) == h3, "the cell of the HTTPS record keeps its context on the road of the cell, with no second reference"
+    with pytest.raises(ValueError, match="has a ref_outcome and contexts: its second-context is on the road of the cell"):
+        dataclasses.replace(h3, ref_context_outcome=m.retail_through(h3.workload, cell.contexts[0].road))
+    assert dataclasses.replace(cell, contexts=(m.Context(m.SECOND_CONTEXT, cell.road, ("dual",)),), ref_context_outcome=None).contexts[0].road == cell.road, "the same road with no second reference is the case of today"
+
+
+def test_the_retail_run_through_the_road_of_the_second_context_is_one_of_the_references_of_the_cell_and_a_system_that_cannot_read_udp_still_makes_it():
+    cell = m.cell_by_id(CONTEXT_CELL)
+    assert cell.ref_context_outcome in cell.references and cell.ref_outcome in cell.references
+    assert cell.ref_context_outcome in m.references_of([cell]), "the plan runs it"
+    assert cell.ref_context_outcome in m.needed_references(cell, m.Perimeter(True, (m.UDP,), ())), "a system that cannot read the UDP slot judges the outcome all the same"
+    assert cell.ref_context_outcome.id != cell.ref_outcome.id and cell.ref_context_outcome.road in m.all_roads()

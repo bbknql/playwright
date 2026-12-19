@@ -31,6 +31,9 @@ class's own entry here (with its ``sometimes``, the one place that text lives: t
 * ``rule_fired(cell, leg, records) -> Optional[str]``: whether the rule of the class fired in a run. ``leg`` is ``"ours"`` or ``"retail"``; ``records`` are the records of the log of the double of that leg, on the road of the cell. It returns None when the
   rule of the class fired (the double did what the class does: it held, refused or delayed the request it is made for), and otherwise a text that says what was missing. The verification of the matrix that calls it
   (``_dualstack_matrix.verify_class_rule_fired``, the third row of ``OUTCOME_VERIFICATIONS``) makes a rule that did not fire where it is due, or that fired where it is declared absent, an error of the lab (``reference_problems``), never a difference of the product.
+* ``context_rule_fired(cell, leg, records) -> Optional[str]`` (optional; required, in practice, by a module that has a cell whose second context is on ANOTHER road than the cell's, ``Cell.ref_context_outcome``): the rule of ``rule_fired`` for the road of that
+  context, with the records of that road only. The matrix calls it (``_dualstack_matrix.verify_context_rule_fired``) on the retail run through the road of the context, with ``leg`` ``"retail"``; a module that has such a cell and no ``context_rule_fired`` is an error of the lab
+  (``reference_problems``): nothing proves that the double of the road of the context received the page. The leg of ours is read by columns of the cell, as a difference of the product.
 * ``LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]]`` (optional, empty by default): ``{cell_id: {leg: reason}}`` for a leg that, by construction, does not send the request the rule fires on (a browser that asks by name does not send the
   CONNECT to an address that a class refuses). In that leg the rule must NOT have fired, and ``rule_fired`` says the truth of the records there too: it is called on every leg, declared or not, and returns None only if the rule did fire in those records (a declared leg that gets None is a false declaration). Every key is a cell of the module, every leg is ``"ours"`` or ``"retail"``, and every class of the module has at least one cell in which the leg ``"ours"`` is not
   declared without the request: the class is proven where the product sends the request (``check_rule_contract``, ``test_proxy_classes``).
@@ -332,6 +335,8 @@ def check_rule_contract(name: str, module: Any, found: List["Cell"], ids: Tuple[
         raise ValueError("%s has no callable rule_fired(cell, leg, records): the module says when the rule of its class fired" % name)
     if list(inspect.signature(rule).parameters) != ["cell", "leg", "records"]:
         raise ValueError("rule_fired of %s takes (cell, leg, records), it takes %s" % (name, list(inspect.signature(rule).parameters)))
+    if hasattr(module, "context_rule_fired") and (not callable(module.context_rule_fired) or list(inspect.signature(module.context_rule_fired).parameters) != ["cell", "leg", "records"]):
+        raise ValueError("context_rule_fired of %s takes (cell, leg, records): the rule of the road of the second context of a cell" % name)
     without = getattr(module, "LEGS_WITHOUT_THE_REQUEST", {})
     cell_ids = {cell.id for cell in found}
     for cell_id, legs in without.items():

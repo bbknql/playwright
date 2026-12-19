@@ -7,14 +7,18 @@ WHAT THE CLASS IS. Real proxies are given to the browser as a host name, and the
 * ``by-name-socks5-udp``: SOCKS5 whose relay carries UDP coherently with the exit (``udp`` ``both``, exit ``v4``). The core's check of the relay compares addresses (the one the relay answers with, the ones of the name of the proxy), and with a name that has
   more than one address that comparison is the most fragile point of the launch. In the double the relay answers BND.ADDR with the local address of the control connection (``Proxy._socks5_associate``), that is, with the one address of the name the client connected to,
   and binds its relay socket there, so the reply of a datagram comes from the address the client sent it to.
-* ``by-name-socks5-context``: the page loaded in a second context of the same browser (``SECOND_CONTEXT``), whose proxy is given to ``new_context(proxy=...)`` by the same name. The proxy of a context is resolved by the core as the one of the launch is.
+* ``by-name-socks5-context``: the page loaded in a second context of the same browser (``SECOND_CONTEXT``) whose proxy is given to ``new_context(proxy=...)`` by name, and is NOT the proxy of the launch: the browser is launched through the HTTP road
+  given by name and the second context goes through the SOCKS5 road given by name (``udp`` none, exit ``v4``). The proxy of a context is resolved by the core as the one of the launch is, and its exit is measured through it, but only when the endpoint of
+  that proxy is not already in the cache of the browser: the core measures the exit of a context only for the first context with an endpoint, and the proxy of the launch is already there. A second context on the road of the launch is therefore never asked
+  anything and proves nothing of how the proxy of a context is given; on another road the core must ask it, and the cell reads it (``_dualstack_matrix.verify_context_road``): the page of the context loads where retail loads it through that road
+  (``Cell.ref_context_outcome``), the proxy of the context served a CONNECT to port 443 (the question of the exit) and one to the name of the page.
 * ``by-name-http``: HTTP (an HTTP proxy, exit ``v4``), the road of the CONNECT through a proxy given by name.
 
 THE DOUBLE. It has no rule of its own: it is the plain proxy of the road (``PROXY`` overrides nothing). The class is the road: ``Road.by_name`` makes both browsers, ours and retail Firefox, be given ``GATEWAY_HOST`` and never an address (``_dualstack_matrix._road_json``),
 asks it of the resolver of the browser's machine (the trap of ``_dualstack_trap`` answers it) and has the proxy listen at all its addresses. Retail goes through the same double, and the cell is judged on the outcome (``_proxy_classes.class_cell``): the page loads where retail loads it.
 
 WHEN THE RULE FIRED. ``rule_fired`` reads the log of the double of a leg. The browser is never told an address of the proxy, so a request that reached the double was resolved from the name; the rule fired when the double received what the road is for:
-a CONNECT served (outcome ``ok``) to the name of the page, in every cell (``by-name-socks5-context`` too: the record does not tell the connection of the second context from the one of the first, the second context is judged by its own column ``load.ctx:second-context/dual``);
+a CONNECT served (outcome ``ok``) to the name of the page, in every cell (``by-name-socks5-context`` too, on the road of the launch; the road of its second context has its own rule, ``context_rule_fired``: the same CONNECT in the double of that road, in the retail run through it);
 in ``by-name-socks5-udp`` also an association accepted (``UDP_ASSOCIATE`` ``ok``) and a datagram carried to the site (``UDP`` ``out`` ``forwarded``): the relay the core checked is the one that carried its measurement of the UDP of the exit.
 
 The road has no catalogue entry of the study repository of its own: ``proxy-given-by-name`` is the id of a road variant that the cells of the matrix name (``Road.klass``), not a way a real proxy answers.
@@ -85,21 +89,43 @@ def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Opt
     return "the double of the road given by name received, in the %s leg, " % leg + " and ".join(missing) + " (%d records)" % len(records)
 
 
+def context_rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
+    """None when the double of the road of the second context of ``cell`` (``by-name-socks5-context``) received, in the leg ``leg``, what that road is for: a CONNECT served (outcome ``ok``) to the name of the page. ``records`` are the records of
+    that proxy only (``proxy`` equal to the road of the context). The matrix reads it for the retail run through the road of the context (``_dualstack_matrix.verify_context_rule_fired``); ours is read by the columns of the context, as a difference."""
+    if leg not in ("ours", "retail"):
+        raise ValueError("a leg is ours or retail, got %r" % (leg,))
+    if cell.id != CELL_CONTEXT:
+        raise ValueError("context_rule_fired is the rule of the second context of the cell %s, not of %s" % (CELL_CONTEXT, cell.id))
+    if _page_connect(records):
+        return None
+    return "the double of the road of the second context received, in the %s leg, no CONNECT served (outcome %s) to the name of the page %s (%d records)" % (leg, proxies.OK, proxies.lab.NAMES["dual"], len(records))
+
+
 def roads() -> Dict[str, "Road"]:
-    """The road of each cell, given by name: ``by-name-socks5-udp`` SOCKS5 with a relay (``udp`` ``both``) and the exit ``v4``; ``by-name-socks5-context`` SOCKS5 with ``udp`` ``none`` and the exit ``v4`` (the proxy of the second context is this road);
-    ``by-name-http`` HTTP with the exit ``v4``. None takes names only: the browser may send an address. Call it inside ``cells()`` or a test."""
+    """The road of each cell, given by name: ``by-name-socks5-udp`` SOCKS5 with a relay (``udp`` ``both``) and the exit ``v4``; ``by-name-socks5-context`` HTTP with the exit ``v4`` (the proxy of the launch: the road of
+    ``by-name-http``, which is the same double); ``by-name-http`` HTTP with the exit ``v4``. None takes names only: the browser may send an address. Call it inside ``cells()`` or a test."""
     import _dualstack_matrix as m
     return {CELL_UDP: m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_BOTH, by_name=True, klass=KLASS),
-            CELL_CONTEXT: m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_NONE, by_name=True, klass=KLASS),
+            CELL_CONTEXT: m.road(proxies.HTTP, proxies.V4, by_name=True, klass=KLASS),
             CELL_HTTP: m.road(proxies.HTTP, proxies.V4, by_name=True, klass=KLASS)}
+
+
+def context_road() -> "Road":
+    """The road of the proxy of the second context of ``by-name-socks5-context``: SOCKS5 with ``udp`` ``none`` and the exit ``v4``, given by name, another proxy than the one of the launch (that road is the HTTP one). Call it inside ``cells()`` or a test."""
+    import _dualstack_matrix as m
+    return m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_NONE, by_name=True, klass=KLASS)
 
 
 def cells() -> List["Cell"]:    # noqa: F821
     """The three cells of the class, each judged on the outcome against retail through the same double (``_proxy_classes.class_cell``). The first measures the UDP of the exit of ours at the lab's STUN (``exit_stun_ports``, so that Windows
-    asks it too); the second loads the page again in a second context of the same browser on the same road (``SECOND_CONTEXT``), judged by a column of its own."""
+    asks it too); the second is launched through the HTTP road and loads the page again in a second context of the same browser (``SECOND_CONTEXT``) through ANOTHER proxy, the SOCKS5 road (``context_road``), both given by name: the core
+    measures the exit of a context only when its endpoint is not already in the cache of the browser, so the same road would ask the proxy of the context nothing. Retail through the road of the context is ``Cell.ref_context_outcome``; the page of
+    the context is judged by columns of its own (``load.ctx:second-context/dual``, ``exit.asked.ctx:second-context``, ``connect.page.ctx:second-context``)."""
     import _dualstack_matrix as m
     from _proxy_classes import class_cell
     by_cell = roads()
     udp = dataclasses.replace(class_cell(CELL_UDP, by_cell[CELL_UDP], WORKLOAD), exit_stun_ports=(STUN_PORT,))
-    context = dataclasses.replace(class_cell(CELL_CONTEXT, by_cell[CELL_CONTEXT], WORKLOAD), contexts=(m.Context(m.SECOND_CONTEXT, by_cell[CELL_CONTEXT], tuple(m.reads_of(WORKLOAD))),))
+    second = context_road()
+    context = dataclasses.replace(class_cell(CELL_CONTEXT, by_cell[CELL_CONTEXT], WORKLOAD), contexts=(m.Context(m.SECOND_CONTEXT, second, tuple(m.reads_of(WORKLOAD))),),
+                                  ref_context_outcome=m.retail_through(WORKLOAD, second))
     return [udp, context, class_cell(CELL_HTTP, by_cell[CELL_HTTP], WORKLOAD)]
