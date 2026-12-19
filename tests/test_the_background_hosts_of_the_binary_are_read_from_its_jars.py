@@ -115,3 +115,67 @@ def test_a_place_that_gives_no_address_is_an_error_and_not_a_smaller_set(tmp_pat
 def test_a_build_without_its_jars_is_an_error_that_names_the_jar(tmp_path):
     with pytest.raises(AssertionError, match="omni.ja"):
         background.background_hosts(str(tmp_path / "firefox.exe"))
+
+
+GMP_MANAGER_BROWSER = BROWSER_PREFS + '''pref("media.gmp-manager.url", "https://gmp-manager.example/update/%VERSION%");
+pref("media.gmp-manager.chromium-update-url", "https://chromium-update.example/service/update2/crx");
+pref("media.gmp-managerx.url", "https://prefix-without-dot.example/");
+pref("app.media.gmp-manager.url", "https://prefix-not-at-the-start.example/");
+pref("media.gmp-manager.updateEnabled", true);
+'''
+
+
+def _with_gmp_manager(tmp_path: Path, greprefs: str = GREPREFS) -> str:
+    toolkit = {"greprefs.js": greprefs, "chrome/toolkit/content/global/gmp-sources/openh264.json": GMP, "modules/AppConstants.sys.mjs": CONSTANTS}
+    return _build(tmp_path, toolkit=toolkit, browser={"defaults/preferences/firefox.js": GMP_MANAGER_BROWSER})
+
+
+def test_the_codec_and_settings_hosts_are_the_media_gmp_manager_prefs_the_codec_sources_and_the_remote_settings_server(tmp_path):
+    hosts = background.codec_and_settings_hosts(_with_gmp_manager(tmp_path))
+    assert hosts == ["chromium-update.example", "codec.example", "gmp-manager.example", "mirror.example", "settings.example"]
+    for other in ("browser-prefs.example", "update.greprefs.example", "sticky.example", "single.example", "prefix-without-dot.example", "prefix-not-at-the-start.example"):
+        assert other not in hosts, "a pref whose name does not start with media.gmp-manager. is not read: %s" % other
+
+
+def test_a_media_gmp_manager_pref_of_greprefs_is_read_too(tmp_path):
+    hosts = background.codec_and_settings_hosts(_with_gmp_manager(tmp_path, GREPREFS + 'pref("media.gmp-manager.in-greprefs", "https://in-greprefs.example/");\n'))
+    assert "in-greprefs.example" in hosts and "update.greprefs.example" not in hosts
+
+
+def test_no_media_gmp_manager_pref_with_an_address_is_an_error_that_names_the_prefs(tmp_path):
+    with pytest.raises(AssertionError, match=r"media\.gmp-manager\.\*") as raised:
+        background.codec_and_settings_hosts(_build(tmp_path))          # the default build has prefs, codec sources and remote settings, and no media.gmp-manager.* pref
+    assert "give no address" in str(raised.value) and "_firefox_background_hosts.py" in str(raised.value)
+    only_numbers = _build(tmp_path, browser={"defaults/preferences/firefox.js": 'pref("media.gmp-manager.url", 4);\npref("media.gmp-manager.x", "not an address");\n'})
+    with pytest.raises(AssertionError, match=r"media\.gmp-manager\.\*"):
+        background.codec_and_settings_hosts(only_numbers)
+
+
+@pytest.mark.parametrize("which,member", [("codec sources", "chrome/toolkit/content/global/gmp-sources/openh264.json"), ("remote settings", "modules/AppConstants.sys.mjs")])
+def test_a_codec_or_settings_source_that_gives_nothing_or_is_gone_is_an_error_that_names_it(tmp_path, which, member):
+    toolkit = {"greprefs.js": GREPREFS, "chrome/toolkit/content/global/gmp-sources/openh264.json": GMP, "modules/AppConstants.sys.mjs": CONSTANTS}
+    del toolkit[member]
+    with pytest.raises(AssertionError, match="no member"):
+        background.codec_and_settings_hosts(_build(tmp_path, toolkit=toolkit, browser={"defaults/preferences/firefox.js": GMP_MANAGER_BROWSER}))
+    toolkit[member] = "{}" if member.endswith(".json") else "REMOTE_SETTINGS_SERVER_URLS:\n    [],\n  NEXT_ONE: 1,\n"
+    with pytest.raises(AssertionError, match="give no address") as raised:
+        background.codec_and_settings_hosts(_build(tmp_path, toolkit=toolkit, browser={"defaults/preferences/firefox.js": GMP_MANAGER_BROWSER}))
+    assert member.split("/")[-1].split(".")[0] in str(raised.value) or "gmp-sources" in str(raised.value) or "REMOTE_SETTINGS" in str(raised.value)
+
+
+def test_the_other_background_hosts_are_the_hosts_of_the_build_without_the_codec_and_settings_hosts_and_the_two_sets_share_none(tmp_path):
+    binary = _with_gmp_manager(tmp_path)
+    everything, codec, other = set(background.background_hosts(binary)), set(background.codec_and_settings_hosts(binary)), set(background.other_background_hosts(binary))
+    assert codec and other and not (codec & other), "the two sets are not empty and share no host"
+    assert codec | other == everything, "the two sets together are every host the build carries"
+    assert background.other_background_hosts(binary) == sorted(other) and "browser-prefs.example" in other and "gmp-manager.example" not in other
+    assert "gmp-manager.example" in everything, "background_hosts stays the hosts of every place"
+
+
+def test_a_build_whose_hosts_are_all_codec_or_settings_hosts_has_no_other_background_hosts_and_it_is_an_error(tmp_path):
+    only = 'pref("media.gmp-manager.url", "https://gmp-manager.example/");\n'
+    toolkit = {"greprefs.js": only, "chrome/toolkit/content/global/gmp-sources/openh264.json": GMP, "modules/AppConstants.sys.mjs": CONSTANTS}
+    binary = _build(tmp_path, toolkit=toolkit, browser={"defaults/preferences/firefox.js": only})
+    assert background.codec_and_settings_hosts(binary)
+    with pytest.raises(AssertionError, match="no background host beyond"):
+        background.other_background_hosts(binary)

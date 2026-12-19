@@ -46,7 +46,7 @@ TOKENS = {
     "$ECHO_NAMES_V4": ["echo4-a.test", "echo4-b.test"], "$ECHO_NAMES_V6": ["echo6-a.test", "echo6-b.test"],
     "$ECHO_LITERALS_V4": ["192.0.2.1", "192.0.2.2"], "$ECHO_LITERALS_V6": ["2001:db8::1", "2001:db8::2"],
     "$CORE_STUN4": ["192.0.2.11", "192.0.2.12"], "$CORE_STUN6": ["2001:db8::11"], "$CORE_STUN_PORTS": [3478], "$COUNTER_HOST": "counter.test",
-    "$FIREFOX_BACKGROUND_HOSTS": ["background-a.test", "background-b.test"],
+    "$FIREFOX_CODEC_AND_SETTINGS_HOSTS": ["codec-a.test", "settings-b.test"], "$FIREFOX_OTHER_BACKGROUND_HOSTS": ["background-a.test", "background-b.test"],
 }
 #: A port the lab picks for its STUN in a run: any number matches ``$STUN_PORT``.
 LAB_PORT = 41234
@@ -671,19 +671,23 @@ def test_lab_tokens_reads_the_echoes_and_the_stun_servers_of_the_core_by_their_q
     assert tokens["$ECHO_NAMES_V4"] == ["echo4-a.test", "echo4-b.test"] and tokens["$ECHO_NAMES_V6"] == ["echo6-a.test"]
     assert tokens["$ECHO_LITERALS_V4"] == ["192.0.2.1"] and tokens["$ECHO_LITERALS_V6"] == ["2001:db8::1"]
     assert tokens["$CORE_STUN4"] == ["192.0.2.11"] and tokens["$CORE_STUN6"] == ["2001:db8::11"] and tokens["$CORE_STUN_PORTS"] == [3478, 3479]
-    assert set(tokens) == set(judge.TOKEN_NAMES) - {"$COUNTER_HOST", "$FIREFOX_BACKGROUND_HOSTS"}, "without the binary the counter's host and the background hosts of Mozilla are not tokens"
+    assert set(tokens) == set(judge.TOKEN_NAMES) - {"$COUNTER_HOST", "$FIREFOX_CODEC_AND_SETTINGS_HOSTS", "$FIREFOX_OTHER_BACKGROUND_HOSTS"}, "without the binary the counter's host and the background hosts of Mozilla are not tokens"
+
+
+#: The tokens that need the binary under test (``lab_tokens(firefox_binary)``): the installed core does not resolve them.
+BINARY_TOKENS = {"$COUNTER_HOST", "$FIREFOX_CODEC_AND_SETTINGS_HOSTS", "$FIREFOX_OTHER_BACKGROUND_HOSTS"}
 
 
 def test_the_tokens_the_installed_core_resolves_are_not_empty_for_any_token_the_real_file_uses():
-    """``lab_tokens()`` with no binary reads the INSTALLED core; ``$COUNTER_HOST`` and ``$FIREFOX_BACKGROUND_HOSTS`` need the binary (not read here) and ``$STUN_PORT`` is a port the lab picks. A core that gives nothing for a token the file uses is a red: the entry would cover nothing. An
+    """``lab_tokens()`` with no binary reads the INSTALLED core; ``$COUNTER_HOST``, ``$FIREFOX_CODEC_AND_SETTINGS_HOSTS`` and ``$FIREFOX_OTHER_BACKGROUND_HOSTS`` need the binary (not read here) and ``$STUN_PORT`` is a port the lab picks. A core that gives nothing for a token the file uses is a red: the entry would cover nothing. An
     absent module is a red too, never a skip."""
     tokens = judge.lab_tokens()
-    used = _tokens_of_the_file() - {"$COUNTER_HOST", "$FIREFOX_BACKGROUND_HOSTS"} - set(judge.LAB_PICKED_PORTS)
+    used = _tokens_of_the_file() - BINARY_TOKENS - set(judge.LAB_PICKED_PORTS)
     assert used, "the file uses no token that the installed core resolves"
     for token in sorted(used):
         assert token in tokens, "the installed core gives no token %s that the file uses" % token
         assert not judge._empty(tokens[token]), "the installed core resolves %s to the empty value %r: take the token out of the entries of the file that use it (and the entry when it is its only target)" % (token, tokens[token])
-    entries = [e for e in judge.load_declared() if not {"$COUNTER_HOST", "$FIREFOX_BACKGROUND_HOSTS"} & set(judge._as_list(e["what"].get("targets")))]
+    entries = [e for e in judge.load_declared() if not BINARY_TOKENS & set(judge._as_list(e["what"].get("targets")))]
     assert judge.undeclared([], entries, tokens) == []
 
 
@@ -692,7 +696,8 @@ def test_lab_tokens_reads_the_host_of_the_launch_counter_from_the_binary_under_t
     import _launch_counter_address as counter
 
     monkeypatch.setattr(counter, "counter_address", lambda binary: "https://counter.test/a/release/asset.txt")
-    monkeypatch.setattr(background, "background_hosts", lambda binary: ["update.test"])      # the other token that needs the binary: not read here
+    monkeypatch.setattr(background, "codec_and_settings_hosts", lambda binary: ["settings.test"])      # the other tokens that need the binary: not read here
+    monkeypatch.setattr(background, "other_background_hosts", lambda binary: ["update.test"])
     assert judge.lab_tokens("a-binary", core=FakeCore)["$COUNTER_HOST"] == "counter.test"
 
 
@@ -702,10 +707,13 @@ def test_lab_tokens_reads_the_background_hosts_of_mozilla_from_the_binary_under_
 
     asked = []
     monkeypatch.setattr(counter, "counter_address", lambda binary: "https://counter.test/a/release/asset.txt")
-    monkeypatch.setattr(background, "background_hosts", lambda binary: asked.append(binary) or ["update.test", "telemetry.test"])
+    monkeypatch.setattr(background, "codec_and_settings_hosts", lambda binary: asked.append(("codec", binary)) or ["settings.test", "codec.test"])
+    monkeypatch.setattr(background, "other_background_hosts", lambda binary: asked.append(("other", binary)) or ["update.test", "telemetry.test"])
     tokens = judge.lab_tokens("a-binary", core=FakeCore)
-    assert tokens["$FIREFOX_BACKGROUND_HOSTS"] == ["update.test", "telemetry.test"] and asked == ["a-binary"]
-    assert "$FIREFOX_BACKGROUND_HOSTS" in judge.TOKEN_NAMES
+    assert tokens["$FIREFOX_CODEC_AND_SETTINGS_HOSTS"] == ["settings.test", "codec.test"] and tokens["$FIREFOX_OTHER_BACKGROUND_HOSTS"] == ["update.test", "telemetry.test"]
+    assert asked == [("codec", "a-binary"), ("other", "a-binary")]
+    assert "$FIREFOX_BACKGROUND_HOSTS" not in judge.TOKEN_NAMES, "the one token of the background hosts is two tokens"
+    assert {"$FIREFOX_CODEC_AND_SETTINGS_HOSTS", "$FIREFOX_OTHER_BACKGROUND_HOSTS"} <= set(judge.TOKEN_NAMES)
 
 
 def test_lab_tokens_refuses_an_echo_host_the_lab_has_no_family_for():
@@ -733,8 +741,9 @@ DECLARED_REQUESTS = [
     ("$DOH_BOOTSTRAP", "CONNECT", "lit4", 443, {"form": "connect"}),
     ("$DOH_BOOTSTRAP", "CONNECT", "name", 443, {}),
     ("$COUNTER_HOST", "CONNECT", "name", 443, {"form": "connect"}),
-    ("$FIREFOX_BACKGROUND_HOSTS", "CONNECT", "name", 443, {"form": "connect"}),
-    ("$FIREFOX_BACKGROUND_HOSTS", "CONNECT", "name", 80, {"form": "connect"}),
+    ("$FIREFOX_CODEC_AND_SETTINGS_HOSTS", "CONNECT", "name", 443, {"form": "connect"}),
+    ("$FIREFOX_OTHER_BACKGROUND_HOSTS", "CONNECT", "name", 443, {"form": "connect"}),
+    ("$FIREFOX_OTHER_BACKGROUND_HOSTS", "CONNECT", "name", 80, {"form": "connect"}),
 ]
 #: The requests of the file that are the exit probes of the core (limited to one at birth).
 PROBES = DECLARED_REQUESTS[:8]
@@ -958,16 +967,26 @@ def test_a_page_connect_both_runs_sent_preemptive_passes_with_the_real_file():
     assert check_file(other + [http("the-page.test")], other + [http("the-page.test")]) is None
 
 
-def test_the_background_services_the_control_turns_off_are_declared_as_a_class_read_from_the_binary():
-    found = [e for e in judge.load_declared() if e["id"] == "firefox-background-services-the-control-turns-off"]
-    assert len(found) == 1
-    background = found[0]
-    assert background["what"] == {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$FIREFOX_BACKGROUND_HOSTS"], "ports": [443, 80]}
-    assert background["source"].startswith("firefox ") and "_firefox_background_hosts" in background["source"]
-    assert "pm decision of 2026-12-19" in background["decided_by"] and "not beyond retail" in background["decided_by"]
-    assert set(background["cells"]) == {"fakeweb-p2-socks5-names-only", "fakeweb-p2-http-names-only", "fakeweb-p4-socks5-names-only", "fakeweb-p4-http-names-only"}
-    assert set(background["cells"]) <= _fake_web_cells()
-    for host in judge._as_list(TOKENS["$FIREFOX_BACKGROUND_HOSTS"]):
+def test_the_background_services_the_control_turns_off_are_declared_as_two_classes_read_from_the_binary():
+    by_id = {e["id"]: e for e in judge.load_declared()}
+    assert "firefox-background-services-the-control-turns-off" not in by_id, "the one class is two: the proven one and the not yet proven one"
+    cells = {"fakeweb-p2-socks5-names-only", "fakeweb-p2-http-names-only", "fakeweb-p4-socks5-names-only", "fakeweb-p4-http-names-only"}
+    proven, other = by_id["firefox-codec-and-remote-settings-services-retail-sends"], by_id["firefox-other-background-services-not-yet-proven"]
+    assert proven["what"] == {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$FIREFOX_CODEC_AND_SETTINGS_HOSTS"], "ports": [443]}
+    assert other["what"] == {"command": ["CONNECT"], "target_kind": ["name"], "targets": ["$FIREFOX_OTHER_BACKGROUND_HOSTS"], "ports": [443, 80]}
+    for background in (proven, other):
+        assert background["source"].startswith("firefox ") and "_firefox_background_hosts" in background["source"]
+        assert "pm decision of 2026-12-19" in background["decided_by"] and "not beyond retail" in background["decided_by"]
+        assert set(background["cells"]) == cells and cells <= _fake_web_cells()
+    assert "measured on retail firefox 159 behind a socks5 proxy" in proven["why"].lower() and "2026-12-19" in proven["why"]
+    assert "NOT YET PROVEN" in other["why"] and "measured" not in other["why"].lower()
+    assert "media.gmp-manager" in proven["source"] and "gmp-sources" in proven["source"] and "AppConstants" in proven["source"]
+    for entry_of in (proven, other):
+        assert not [c for c in ("C:\\", "C:/", "D:\\", "/home/") if c in " ".join(str(v) for v in entry_of.values())], "no path of a PC in a declaration"
+    for host in judge._as_list(TOKENS["$FIREFOX_CODEC_AND_SETTINGS_HOSTS"]):
+        assert check_file([record("CONNECT", "name", host, 443, form="connect")]) is None, host
+        assert check_file([record("CONNECT", "name", host, 80, form="connect")]) is not None, "the codec and remote settings hosts are declared on the port 443 only"
+    for host in judge._as_list(TOKENS["$FIREFOX_OTHER_BACKGROUND_HOSTS"]):
         for port in (443, 80):
             assert check_file([record("CONNECT", "name", host, port, form="connect")]) is None, (host, port)
     assert check_file([record("CONNECT", "name", "background-a.test", 8080, form="connect")]) is not None, "only the ports 443 and 80 are declared"

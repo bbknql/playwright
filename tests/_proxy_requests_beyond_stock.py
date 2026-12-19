@@ -30,7 +30,7 @@ may hold null (the proxy asked no credentials, or SOCKS) next to ``preemptive`` 
 THE TOKENS (``lab_tokens``). Every value a declared target stands for is a formula from its source, never a copy: a target or a port that starts with a dollar sign is a name that ``lab_tokens`` resolves at run time, a value or a list of values. The echoes
 of the core (``$ECHO_NAMES_V4``, ``$ECHO_NAMES_V6``, ``$ECHO_LITERALS_V4``, ``$ECHO_LITERALS_V6``: ``_geo._NAME_ECHOES`` and ``_LITERAL_ECHOES`` by their question, through ``_dualstack_services.echo_hosts``), the STUN servers of the core
 (``$CORE_STUN4``, ``$CORE_STUN6``, ``$CORE_STUN_PORTS``: ``_udp_exit.DEFAULT_STUN_SERVERS``, through ``_dualstack_services.core_stun``), the servers of the lab (``$DOH_HOST``, ``$DOH_BOOTSTRAP``, ``$STUN4``, ``$STUN6``) and the address of the launch counter
-(``$COUNTER_HOST``: the constant of the binary under test, ``_launch_counter_address``) and the hosts of the background services of Mozilla (``$FIREFOX_BACKGROUND_HOSTS``: the addresses the binary under test carries in its prefs, its codec sources and its remote settings server, ``_firefox_background_hosts``). ``$STUN_PORT`` is the port the lab picks every run (``LAB_PICKED_PORTS``) and matches any port. A token that a check was not given is a mistake of the
+(``$COUNTER_HOST``: the constant of the binary under test, ``_launch_counter_address``) and the hosts of the background services of Mozilla, in two sets that share no host (``$FIREFOX_CODEC_AND_SETTINGS_HOSTS``: the prefs named ``media.gmp-manager.*``, the codec sources and the remote settings server of the binary under test, which a capture of retail behind a proxy shows retail sends by name; ``$FIREFOX_OTHER_BACKGROUND_HOSTS``: the other addresses its prefs carry, not yet shown by a capture; ``_firefox_background_hosts``). ``$STUN_PORT`` is the port the lab picks every run (``LAB_PICKED_PORTS``) and matches any port. A token that a check was not given is a mistake of the
 caller and raises, naming the entry and the token; a token the file uses that ``TOKEN_NAMES`` lacks is refused at load. A token the file uses that ``lab_tokens`` resolves to an EMPTY value (an empty list, an empty text, None) raises too, naming the entry and the token (``_unresolved``): an
 entry that stands for no host or no port would cover nothing and say nothing; take the token out of the entry (and the entry, when the token is its only target).
 
@@ -88,8 +88,8 @@ PREEMPTIVE, CHALLENGED = "preemptive", "challenged"
 AUTH_VALUES = (PREEMPTIVE, CHALLENGED)
 TARGET_KINDS = ("name", "lit4", "lit6")
 KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-#: The tokens ``lab_tokens`` defines (a target or a port of the declared file that starts with a dollar sign is one of these or of ``LAB_PICKED_PORTS``). ``$COUNTER_HOST`` and ``$FIREFOX_BACKGROUND_HOSTS`` need the binary under test.
-TOKEN_NAMES = ("$DOH_HOST", "$DOH_BOOTSTRAP", "$STUN4", "$STUN6", "$ECHO_NAMES_V4", "$ECHO_NAMES_V6", "$ECHO_LITERALS_V4", "$ECHO_LITERALS_V6", "$CORE_STUN4", "$CORE_STUN6", "$CORE_STUN_PORTS", "$COUNTER_HOST", "$FIREFOX_BACKGROUND_HOSTS")
+#: The tokens ``lab_tokens`` defines (a target or a port of the declared file that starts with a dollar sign is one of these or of ``LAB_PICKED_PORTS``). ``$COUNTER_HOST``, ``$FIREFOX_CODEC_AND_SETTINGS_HOSTS`` and ``$FIREFOX_OTHER_BACKGROUND_HOSTS`` need the binary under test.
+TOKEN_NAMES = ("$DOH_HOST", "$DOH_BOOTSTRAP", "$STUN4", "$STUN6", "$ECHO_NAMES_V4", "$ECHO_NAMES_V6", "$ECHO_LITERALS_V4", "$ECHO_LITERALS_V6", "$CORE_STUN4", "$CORE_STUN6", "$CORE_STUN_PORTS", "$COUNTER_HOST", "$FIREFOX_CODEC_AND_SETTINGS_HOSTS", "$FIREFOX_OTHER_BACKGROUND_HOSTS")
 #: The ports the lab picks at run time: a declared port of this name matches any port.
 LAB_PICKED_PORTS = ("$STUN_PORT",)
 #: The questions the echoes of the core are asked as (``_geo._NAME_ECHOES`` and ``_LITERAL_ECHOES`` are keyed by them: ``v4`` is asked of the echoes that answer over IPv4 only, ``v6`` over IPv6 only).
@@ -198,7 +198,7 @@ def _as_list(value: Any) -> List[Any]:
 def lab_tokens(firefox_binary: Optional[Any] = None, core: Any = None) -> Dict[str, Any]:
     """The values the tokens of the declared file stand for (``TOKEN_NAMES``), each a formula from its source and none typed here: ``$DOH_HOST`` and ``$DOH_BOOTSTRAP`` (the DoH server of the tests), ``$STUN4`` and ``$STUN6`` (the lab's STUN),
     ``$ECHO_NAMES_V4``, ``$ECHO_NAMES_V6``, ``$ECHO_LITERALS_V4`` and ``$ECHO_LITERALS_V6`` (the hosts of ``_NAME_ECHOES`` and ``_LITERAL_ECHOES`` of the core, by the question that keys them), ``$CORE_STUN4``, ``$CORE_STUN6`` and
-    ``$CORE_STUN_PORTS`` (the literals and the ports of ``_udp_exit.DEFAULT_STUN_SERVERS``) and, when ``firefox_binary`` is given, ``$COUNTER_HOST`` (the host of the one address ``_launch_counter_address.counter_address`` reads from the binary) and ``$FIREFOX_BACKGROUND_HOSTS`` (the hosts ``_firefox_background_hosts.background_hosts`` reads from the binary).
+    ``$CORE_STUN_PORTS`` (the literals and the ports of ``_udp_exit.DEFAULT_STUN_SERVERS``) and, when ``firefox_binary`` is given, ``$COUNTER_HOST`` (the host of the one address ``_launch_counter_address.counter_address`` reads from the binary) ``$FIREFOX_CODEC_AND_SETTINGS_HOSTS`` (the hosts ``_firefox_background_hosts.codec_and_settings_hosts`` reads from the binary) and ``$FIREFOX_OTHER_BACKGROUND_HOSTS`` (the others of ``_firefox_background_hosts.other_background_hosts``).
     ``core`` is the object whose ``_NAME_ECHOES``, ``_LITERAL_ECHOES`` and ``DEFAULT_STUN_SERVERS`` are read (None: the installed core). The lab refuses an echo host it has no family for (``UnknownEchoHost``), as it does when it starts."""
     import _dualstack_services as services
     from _doh_servers import DOH_BOOTSTRAP, DOH_HOST
@@ -225,7 +225,8 @@ def lab_tokens(firefox_binary: Optional[Any] = None, core: Any = None) -> Dict[s
         tokens["$COUNTER_HOST"] = host
         import _firefox_background_hosts as background
 
-        tokens["$FIREFOX_BACKGROUND_HOSTS"] = background.background_hosts(firefox_binary)
+        tokens["$FIREFOX_CODEC_AND_SETTINGS_HOSTS"] = background.codec_and_settings_hosts(firefox_binary)
+        tokens["$FIREFOX_OTHER_BACKGROUND_HOSTS"] = background.other_background_hosts(firefox_binary)
     return tokens
 
 
