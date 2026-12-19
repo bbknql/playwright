@@ -2906,8 +2906,9 @@ LOOKUP_CLOSES = "75: the lookup of the engine is not limited to IPv4 when the ex
 
 
 def socks_cells_of_an_exit_with_only_ipv4(check: str) -> List[str]:
-    """The cells whose browser resolves the names (a SOCKS road) and whose exit has no IPv6: the policy ``v4`` (the core declares ``v6=0``) or a road that carries no IPv6 (SOCKS4)."""
-    return sorted(c.id for c in m.cells_catalogue() if check in c.checks and c.road is not None and c.road.kind in (proxies.SOCKS4, proxies.SOCKS5) and (c.road.policy == "v4" or not c.road.carries_v6))
+    """The cells whose browser resolves the names (a SOCKS road that does not take names only) and whose exit has no IPv6: the policy ``v4`` (the core declares ``v6=0``) or a road that carries no IPv6 (SOCKS4)."""
+    # on a road that takes names only (``names_only``) the proxy resolves and the browser asks no type: ``check_preconnect_readings`` (``_dualstack_matrix.py:1960``, ``and not cell.road.names_only``) reads the types against ``RESOLVED_TYPES`` only for the other SOCKS roads
+    return sorted(c.id for c in m.cells_catalogue() if check in c.checks and c.road is not None and c.road.kind in (proxies.SOCKS4, proxies.SOCKS5) and not c.road.names_only and (c.road.policy == "v4" or not c.road.carries_v6))
 
 
 def test_a_socks_cell_expects_a_and_aaaa_of_each_name_whatever_the_exit_declares():
