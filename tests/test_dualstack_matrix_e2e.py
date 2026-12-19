@@ -787,11 +787,13 @@ def asked_names(world: World) -> List[str]:
 
 
 def known_names(world: World) -> List[str]:
-    """Every name the lab answered in the whole session: its DNS log, the trap's log and its zone."""
+    """Every name the lab answered in the whole session: its DNS log, the trap's log, the names its DoH answered (the records of ``service == "doh"`` in the log of the services, written by ``_dualstack_services.LabDoh``;
+    a browser that falls back to the DoH after the NXDOMAIN of the lab's DNS has its answer there and in no record of the DNS) and its zone."""
     names = set(services.build_zone())
     for path in (world.dns_log, world.trap_log):
         if path is not None:
             names |= {str(r["name"]) for r in world.read(path) if r.get("name")}
+    names |= {str(r["name"]) for r in world.read(world.services_log) if r.get("service") == "doh" and r.get("name")}
     return sorted(names)
 
 

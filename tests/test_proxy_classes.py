@@ -780,7 +780,7 @@ def socks5_connect(proxy: Any, atyp: int, host: str, port: int, wait_for_reply: 
     client = socket.create_connection((LOOP4, proxy.port), timeout=DEAD_MAN)
     client.sendall(b"\x05\x01\x00")
     assert read_n(client, 2) == b"\x05\x00"
-    address = {1: socket.inet_pton(socket.AF_INET, host), 4: socket.inet_pton(socket.AF_INET6, host), 3: bytes((len(host),)) + host.encode()}[atyp]
+    address = {1: lambda: socket.inet_pton(socket.AF_INET, host), 4: lambda: socket.inet_pton(socket.AF_INET6, host), 3: lambda: bytes((len(host),)) + host.encode()}[atyp]()
     client.sendall(bytes((5, 1, 0, atyp)) + address + struct.pack(">H", port))
     return client, read_n(client, 10) if wait_for_reply else b""
 
