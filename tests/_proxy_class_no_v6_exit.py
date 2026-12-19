@@ -14,6 +14,7 @@ this double does not load (``Cell.unreachable``).
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Sequence
+from urllib.parse import urlsplit
 
 import _dualstack_proxies as proxies
 
@@ -65,11 +66,18 @@ LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {"no-v6-exit-socks5": {"re
 
 
 def ipv6_only_names() -> frozenset:
-    """The names whose addresses in the lab are all IPv6, the ones the rule is for: the IPv6-only destination of the matrix (``_dualstack_lab.NAMES["v6only"]``) and the echo hosts of the core that have AAAA and no A
-    (``_dualstack_services.ECHO_DNS_FAMILIES``, a fact of the world measured once). A name outside the lab, such as the ones Firefox asks for itself (``location.services.mozilla.com``, ``incoming.telemetry.mozilla.org``),
+    """The names whose addresses in the lab are all IPv6, the ones the rule is for: the IPv6-only destination of the matrix (``_dualstack_lab.NAMES["v6only"]``) and the IPv6 echo names of the core (hosts of
+    ``invisible_core._geo._NAME_ECHOES["v6"]``, read from the installed core). A name outside the lab, such as the ones Firefox asks for itself (``location.services.mozilla.com``, ``incoming.telemetry.mozilla.org``),
     is not among them: the double answers it with the reply of the class too (it has no IPv4 address inside the lab, ``decide_connect``), but no IPv6-only name of a user is that."""
-    import _dualstack_services as services      # a heavy import: here, in the process of the matrix that reads the records, never at the top (the contract of ``_proxy_classes``)
-    return frozenset([proxies.lab.NAMES["v6only"]] + [host for host, families in services.ECHO_DNS_FAMILIES.items() if 4 not in families])
+    import invisible_core._geo as geo      # the table of the installed core, read here and not copied: a heavy import never at the top (the contract of ``_proxy_classes``)
+    echoes = getattr(geo, "_NAME_ECHOES", None)
+    urls = echoes.get("v6") if isinstance(echoes, dict) else None
+    if not urls:
+        raise ValueError("the installed core has no _NAME_ECHOES[\"v6\"] (invisible_core._geo): the double of %s cannot tell which names are IPv6-only echoes" % CLASS_ID)
+    hosts = [(urlsplit(url).hostname or "").lower() for url in urls]
+    if not hosts or "" in hosts:
+        raise ValueError("_NAME_ECHOES[\"v6\"] of the installed core has no readable name: the double of %s has no IPv6-only echo to hold" % CLASS_ID)
+    return frozenset([proxies.lab.NAMES["v6only"]] + hosts)
 
 
 def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
