@@ -1931,5 +1931,49 @@
   "fix": "oss-invisible/playwright@44c707e9d82e348264a7ca0f56a0231704130244",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_an_entry_with_only_in_cells_declares_its_request_in_its_cells_and_in_no_other_cell",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fake web behind a plain SOCKS5 was red on the CONNECT by address that ours send to the sites of the visit (the control sends the name), and an entry could be declared in every cell only: there was no way to declare a difference in the cells where it is measured and keep it red everywhere else",
+  "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_an_entry_that_must_appear_makes_its_cell_red_when_no_request_beyond_the_control_matches_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a difference declared for a cell could disappear (the product changed) and the cell stayed green: an entry had no way to say that its request must be there",
+  "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_tokens_of_the_visit_are_the_addresses_the_zone_gives_the_sites_and_the_ports_of_their_origins",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the addresses and the ports of the sites of a visit of the fake web were not a token: a declaration of the CONNECT by address to them would have typed a literal address and port",
+  "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_request_by_address_to_the_visited_sites_is_declared_in_the_real_file_for_its_two_cells_only_and_must_appear",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the CONNECT by address that ours send behind a plain SOCKS5 to the sites of the visit was not declared, though the route of the engine decides address or name once for each road (network/route/FEATURE.md of the series, lines 20-21)",
+  "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
  }
 ]
