@@ -135,12 +135,15 @@ class _Hold:
 
 
 class _Field:
-    """The state of one arming of :meth:`LabProxy.answer_after`: the port, the two latencies, the rule of the burst, and ``first_answer_at``, the ``time.perf_counter()`` at which the proxy sent its first answer
-    to a CONNECT to that port (None before)."""
+    """The state of one arming of :meth:`LabProxy.answer_after`: the port, the two latencies, the rule of the burst, ``armed_at``, the ``time.perf_counter()`` of the arming (taken under the lock of the proxy, the
+    same lock under which a CONNECT takes its ``arrival`` and the arming it belongs to, so a CONNECT whose ``arrival`` is after ``armed_at`` belongs to this arming or a later one), and ``first_answer_at``, the
+    ``time.perf_counter()`` at which the proxy sent its first answer to a CONNECT of THIS arming (None before). A CONNECT is bound to the arming current at its arrival and its answer sets that arming's
+    ``first_answer_at`` only, so a late answer to a CONNECT of an earlier arming never closes the burst of a later one."""
 
     def __init__(self, port: int, accept_s: float, refuse_s: float, refuse_until_first_answer: bool) -> None:
         self.port, self.accept_s, self.refuse_s = port, accept_s, refuse_s
         self.refuse_until_first_answer = refuse_until_first_answer
+        self.armed_at = time.perf_counter()
         self.first_answer_at: Optional[float] = None
 
 
@@ -852,10 +855,11 @@ def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH) -> Lab
 
 
 @contextlib.contextmanager
-def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True, extra_prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
+def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True, extra_prefs: Optional[Dict[str, Any]] = None,
+          before_context: Optional[Callable[[LabProxy], Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
     """Ours launched as the product launches it behind the lab proxy of ``kind`` (the proxy is the core's, the provider is the FakeDoh's), with the page of the lab open in the default context
     (``own_context`` false) or in a new context made through the product with a proxy of its own, of the same kind (true): ``(evaluate, pause, launch proxy, proxy of the page, goto)``; both proxies are
-    the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended. ``extra_prefs`` are given to the core with the provider of the lab (``Lab.provider_prefs``), after it: none by default.
+    the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended. ``extra_prefs`` are given to the core with the provider of the lab (``Lab.provider_prefs``), after it: none by default. With ``own_context``, ``before_context(proxy of the page)`` is called once the proxy of the page is started and before the context is made (None: nothing), for a test that arms the proxy from the birth of the context.
 
     ``kind`` :data:`DIRECT` is ours with no proxy and no pref of the lab: the product's own state, which resolves with the resolver of the machine (``netwerk/dns/StealthSessionResolver.h``: a context that has no
     proxy has no TRR, the native resolver, as in retail). It has no launch proxy and no page proxy (both are None) and no context of its own."""
@@ -876,6 +880,8 @@ def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, 
                 # test wait for that measurement); the page of the test makes TCP only.
                 page_proxy = _start_proxy(lab, kind, kind + "-context", dsp.UDP_NONE)
                 proxies.append(page_proxy)
+                if before_context is not None:
+                    before_context(page_proxy)
                 context = root.new_context(proxy={"server": "%s://127.0.0.1:%d" % (kind, page_proxy.port)}, ignore_https_errors=True)
                 page = context.new_page()
             else:
@@ -912,9 +918,10 @@ def ours_tab(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Opt
 
 
 @contextlib.contextmanager
-def ours_tab_in_a_context_of_its_own(lab: Lab, kind: str, model: Path, directory: Path) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
-    """Ours as in :func:`ours_page_in_a_context_of_its_own`, on no page of the lab yet: ``(evaluate, pause, P2, P1, goto)``, ``goto(url)`` loads a top-level page in the tab of the new context."""
-    with _ours(lab, kind, model, directory, own_context=True, start=False) as (evaluate, pause, launch_proxy, page_proxy, goto):
+def ours_tab_in_a_context_of_its_own(lab: Lab, kind: str, model: Path, directory: Path, before_context: Optional[Callable[[LabProxy], Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
+    """Ours as in :func:`ours_page_in_a_context_of_its_own`, on no page of the lab yet: ``(evaluate, pause, P2, P1, goto)``, ``goto(url)`` loads a top-level page in the tab of the new context.
+    ``before_context(P2)`` is called with P2 started and the context not yet made (None: nothing), so a test can arm P2 for everything the browser asks it from the birth of the context."""
+    with _ours(lab, kind, model, directory, own_context=True, start=False, before_context=before_context) as (evaluate, pause, launch_proxy, page_proxy, goto):
         yield evaluate, pause, page_proxy, launch_proxy, goto
 
 
