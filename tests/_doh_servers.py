@@ -43,6 +43,7 @@ import base64
 import datetime
 import ipaddress
 import itertools
+import select
 import socket
 import ssl
 import struct
@@ -230,6 +231,8 @@ class DohQuery(NamedTuple):
 FAILURE_KINDS = ("close", "http503", "servfail")
 #: The ``outcome`` of a held answer that the client gave up before it was sent (``FakeDoh.cancelled``): an h2 stream the client reset, or a connection it closed, while the answer was held.
 CANCELLED = "reset by the client before the answer"
+#: The ``outcome`` of a held answer that was never sent because the SERVER ended the connection (``FakeDoh.drop`` or ``FakeDoh.close``) while it was held (``FakeDoh.server_closed``): not the client's doing, so never :data:`CANCELLED`.
+SERVER_CLOSED = "closed by the server before the answer"
 
 
 class DohAnswer(NamedTuple):
@@ -285,6 +288,12 @@ class FakeDoh:
         #: Every held answer the client gave up before it was sent, in the order the server saw it (see :class:`DohAnswer`, ``outcome`` :data:`CANCELLED`, ``delay`` the seconds the answer had been held): over h2 a stream the
         #: client reset, or a connection it closed with answers still held. None is in ``answers``, ``sent`` or ``answer_events``: an answer that was never sent. Only the h2 hold is read (the HTTP/1.1 hold is one sleep).
         self.cancelled: List[DohAnswer] = []
+        #: Every held answer that was never sent because the server ended the connection while it was held (:meth:`drop`, :meth:`close`), in the order the server saw it (see :class:`DohAnswer`, ``outcome`` :data:`SERVER_CLOSED`, ``delay`` the
+        #: seconds the answer had been held). Apart from ``cancelled``: the client did not give these up. Like it, none is in ``answers``, ``sent`` or ``answer_events``, and only the h2 hold is read.
+        self.server_closed: List[DohAnswer] = []
+        #: A hook for a test that has to stop the h2 serving thread at a known point: called as ``h2_turn_hook(tls)`` in the serving thread at the start of every turn of the loop of an h2 connection, before it reads or sends anything. None by default (nothing is called).
+        #: A hook that blocks keeps that connection still, with what the client sends piling up unread on the socket, until it returns.
+        self.h2_turn_hook: Optional[Callable[[ssl.SSLSocket], None]] = None
         #: ``(name, type, outcome, time)`` of every answer, in the order it was SENT: ``time`` is ``time.perf_counter()`` at the moment the answer (or its refusal) was sent, the one clock the lab proxies and the h2
         #: site read (``sent_at`` finds one). ``answers`` keeps only the seconds an answer waited.
         self.sent: List[Tuple[str, int, str, float]] = []
@@ -318,6 +327,8 @@ class FakeDoh:
         self.bad_requests: List[Tuple[str, str, str, int]] = []
         self._lock = threading.Lock()
         self._open: List[Tuple[str, ssl.SSLSocket]] = []
+        #: The connections the server itself is ending (:meth:`drop`), marked BEFORE the socket is shut: what ends a connection of this set is the server, never the client.
+        self._dropped: Set[ssl.SSLSocket] = set()
         self._dir = tempfile.TemporaryDirectory()
         self.certificate_path, self._key_path = make_certificate(Path(self._dir.name))
         self._context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -375,10 +386,19 @@ class FakeDoh:
         return min(found) if found else None
 
     def cancelled_for(self, name: str, qtype: Optional[int] = None) -> List[DohAnswer]:
-        """The answers for ``name`` (of ``qtype`` when given) that the client gave up while they were held (:data:`CANCELLED`), in the order the server saw it."""
+        """The answers for ``name`` (of ``qtype`` when given) that the client gave up while they were held (:data:`CANCELLED`), in the order the server saw it.
+
+        What it says stays true when a later attempt for the same name is answered: the entry is the history of that held answer (the client reset it, or closed the connection with it held), not the state of the name, so a retry that gets its answer
+        leaves it there and is in ``answers_for`` besides. A connection the server ended (:meth:`drop`, :meth:`close`) is not counted here: it is in :meth:`closed_by_server_for`."""
         name = name.lower().rstrip(".")
         with self._lock:
             return [a for a in self.cancelled if a.name == name and (qtype is None or a.qtype == qtype)]
+
+    def closed_by_server_for(self, name: str, qtype: Optional[int] = None) -> List[DohAnswer]:
+        """The answers for ``name`` (of ``qtype`` when given) that were held when the server ended the connection (:data:`SERVER_CLOSED`: :meth:`drop` or :meth:`close`), in the order the server saw it. Never in :meth:`cancelled_for`."""
+        name = name.lower().rstrip(".")
+        with self._lock:
+            return [a for a in self.server_closed if a.name == name and (qtype is None or a.qtype == qtype)]
 
     def answers_for(self, name: str, qtype: Optional[int] = None) -> List[DohAnswer]:
         name = name.lower().rstrip(".")
@@ -448,6 +468,7 @@ class FakeDoh:
         finally:
             with self._lock:
                 self._open = [(v, s) for v, s in self._open if s is not tls]
+                self._dropped.discard(tls)
             try:
                 tls.close()
             except OSError:
@@ -457,6 +478,7 @@ class FakeDoh:
         """Close every open connection that arrived by ``via`` (all of them when None). Returns how many."""
         with self._lock:
             victims = [s for v, s in self._open if via is None or v == via]
+            self._dropped.update(victims)
         for s in victims:
             for action in (lambda *, s=s: s.shutdown(socket.SHUT_RDWR), s.close):
                 try:
@@ -490,6 +512,13 @@ class FakeDoh:
             name, qtype, via, _outcome = reply.record
             with self._lock:
                 self.cancelled.append(DohAnswer(name, qtype, via, CANCELLED, time.perf_counter() - received))
+
+    def _record_server_closed(self, reply: _Reply, received: float) -> None:
+        """Log that the answer ``reply`` was held when the server ended the connection (``received`` is the time its query arrived on ``time.perf_counter``)."""
+        if reply.record is not None:
+            name, qtype, via, _outcome = reply.record
+            with self._lock:
+                self.server_closed.append(DohAnswer(name, qtype, via, SERVER_CLOSED, time.perf_counter() - received))
 
     def _answer(self, via: str, method: str, target: str, content_type: str, body: bytes) -> _Reply:
         """What to send for one HTTP request, recording the DNS query it carries."""
@@ -612,8 +641,64 @@ class FakeDoh:
             except h2.exceptions.H2Error:  # the client reset the stream while its answer was held
                 pass
 
+        def take(data: bytes) -> bool:
+            """Treat what the client sent. False when the connection is over (the client ended it)."""
+            for event in connection.receive_data(data):
+                if isinstance(event, h2.events.RequestReceived):
+                    streams[event.stream_id] = {"headers": dict(event.headers), "body": b""}
+                elif isinstance(event, h2.events.DataReceived):
+                    streams[event.stream_id]["body"] += event.data
+                    connection.acknowledge_received_data(event.flow_controlled_length, event.stream_id)
+                elif isinstance(event, h2.events.StreamEnded):
+                    request = streams.pop(event.stream_id)
+                    headers = request["headers"]
+                    received = time.perf_counter()
+                    reply = self._answer(
+                        via, headers.get(":method", ""), headers.get(":path", ""),
+                        headers.get("content-type", ""), request["body"])
+                    if reply.delay:
+                        held.append((received + reply.delay, event.stream_id, reply, received))
+                    else:
+                        send(event.stream_id, reply, received)
+                elif isinstance(event, h2.events.StreamReset):
+                    streams.pop(event.stream_id, None)
+                    for item in [h for h in held if h[1] == event.stream_id]:
+                        held.remove(item)
+                        self._record_cancelled(item[2], item[3])
+                elif isinstance(event, h2.events.ConnectionTerminated):
+                    return False
+            return True
+
         try:
             while True:
+                hook = self.h2_turn_hook
+                if hook is not None:
+                    hook(tls)
+                # What the client already sent is read and treated FIRST (a reset of a held stream included), and only then is a due answer sent: the
+                # thread may have been kept off the CPU past the due time of an answer while the client reset its stream, and that answer was never
+                # sent to a client that still waited for it. The wait for more is the same 0.05 s as ever, so a held answer leaves at its due time
+                # at the latest one turn later, as it did when the due answers were sent before the read.
+                try:
+                    data = tls.recv(65536)
+                except (socket.timeout, ssl.SSLWantReadError):
+                    data = None
+                    if not held and time.perf_counter() - last_activity > 60:
+                        return
+                if data is not None:
+                    if not data:
+                        return
+                    last_activity = time.perf_counter()
+                    if not take(data):
+                        return
+                    while tls.pending() or select.select([tls], [], [], 0)[0]:      # everything that is already on the socket, not one read of it
+                        try:
+                            data = tls.recv(65536)
+                        except (socket.timeout, ssl.SSLWantReadError):
+                            break
+                        if not data:
+                            return
+                        if not take(data):
+                            return
                 now = time.perf_counter()
                 for item in [h for h in held if h[0] <= now]:
                     held.remove(item)
@@ -621,42 +706,11 @@ class FakeDoh:
                 pending = connection.data_to_send()
                 if pending:
                     tls.sendall(pending)
-                try:
-                    data = tls.recv(65536)
-                except (socket.timeout, ssl.SSLWantReadError):
-                    if not held and time.perf_counter() - last_activity > 60:
-                        return
-                    continue
-                if not data:
-                    return
-                last_activity = time.perf_counter()
-                for event in connection.receive_data(data):
-                    if isinstance(event, h2.events.RequestReceived):
-                        streams[event.stream_id] = {"headers": dict(event.headers), "body": b""}
-                    elif isinstance(event, h2.events.DataReceived):
-                        streams[event.stream_id]["body"] += event.data
-                        connection.acknowledge_received_data(event.flow_controlled_length, event.stream_id)
-                    elif isinstance(event, h2.events.StreamEnded):
-                        request = streams.pop(event.stream_id)
-                        headers = request["headers"]
-                        received = time.perf_counter()
-                        reply = self._answer(
-                            via, headers.get(":method", ""), headers.get(":path", ""),
-                            headers.get("content-type", ""), request["body"])
-                        if reply.delay:
-                            held.append((received + reply.delay, event.stream_id, reply, received))
-                        else:
-                            send(event.stream_id, reply, received)
-                    elif isinstance(event, h2.events.StreamReset):
-                        streams.pop(event.stream_id, None)
-                        for item in [h for h in held if h[1] == event.stream_id]:
-                            held.remove(item)
-                            self._record_cancelled(item[2], item[3])
-                    elif isinstance(event, h2.events.ConnectionTerminated):
-                        return
-        finally:      # the connection ended with answers still held: the client gave them up
+        finally:      # the connection ended with answers still held: the client gave them up, or the server ended the connection
+            with self._lock:
+                by_server = tls in self._dropped
             for item in held:
-                self._record_cancelled(item[2], item[3])
+                (self._record_server_closed if by_server else self._record_cancelled)(item[2], item[3])
 
     def close(self) -> None:
         self._closed = True
