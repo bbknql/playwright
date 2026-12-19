@@ -29,7 +29,7 @@ addresses of the plan of ``_dualstack_lab``), ``private`` (any other private add
 
 THE PREFS OF THE BUILD (``read_prefs``): the names of prefs whose value the browser UNDER TEST holds are written in the record, ``build_prefs`` = ``{name: {"branch": "effective", "value": V}}`` (``V`` is ``unmeasured`` where the
 pref could not be read; ``errors`` says why). The retail side reads them once, from chrome through its Marionette, after its launch. Ours has no Marionette in the run (``-marionette`` would change what a page reads), so the
-command ``prefs`` launches ours ONCE MORE, before the run and outside it, with Marionette (``read_ours_prefs``), reads the same pref the same way and closes it; the record of the run is given ``build_prefs`` by whoever ran the command.
+command ``prefs`` launches ours ONCE MORE, before the run and outside it, as the run launches it (the same kind of profile) plus the three things of ``PREFS_LAUNCH_DIFFERENCES``, with Marionette (``read_ours_prefs``), reads the same pref the same way and closes it; the record of the run is given ``build_prefs`` by whoever ran the command.
 
 THE MODEL (``model``): a browser that has run before is enrolled by Nimbus in the rollouts of the record of the day (Happy Eyeballs among them) when it starts, while one on a new profile receives them seconds after it starts, racing its
 first page. The runs that ``he.control`` judges come back: ``model`` runs launch 1 on a new profile that trusts the CA of the lab, lets Nimbus enrol from the record the lab pins, ends the browser cleanly and leaves its profile in ``--out``
@@ -400,6 +400,8 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
         names = case["read_prefs"]
         if not isinstance(names, list) or not names or not all(isinstance(name, str) and name for name in names) or len(set(names)) != len(names):
             raise _refuse("read_prefs", "is %r" % (names,), "write a list of the names of prefs, each once, or leave it out")
+        if side == "ours-remote":
+            raise _refuse("read_prefs", "is for retail and for ours in process: ours-remote is served by ``launch_server`` and the command ``prefs`` launches the wrapper in process, so the pref it read would not be that of the served browser", "leave it out of the case of ours-remote")
         out["read_prefs"] = list(names)
     if side == "retail" and out["declaration"] is not None:
         raise _refuse("declaration", "is for ours only (retail has no declaration)", "leave it out of the retail case")
@@ -1548,28 +1550,36 @@ def read_retail_prefs(session: Any, names: Sequence[str], errors: List[str]) -> 
     return out
 
 
+#: What the launch that reads the prefs of ours (``read_ours_prefs``) has that the measured launch has not, and nothing else: the record of the cell lists them (``build_prefs_launch``), and a test holds the launch to this list.
+PREFS_LAUNCH_DIFFERENCES = ("argument: -marionette -remote-allow-system-access (MARIONETTE_ARGS)", "environment: MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1", "pref: marionette.port=0 (a free port)")
+
+
 def read_ours_prefs(case: Dict[str, Any]) -> Dict[str, Any]:
-    """``{"build_prefs": {...}, "errors": [...]}`` of the build of ours: the wrapper is launched once more, as the run launches it (``ours_session``: the same road, prefs, core and binary) and with Marionette, each of
-    ``case["read_prefs"]`` is read once in chrome scope as ``read_pref`` reads it for retail, and the browser is closed. It runs OUTSIDE the run it is for (the command ``prefs``, started by the caller before the run) so that nothing
-    this launch asks of the lab is in the slice of the run's records, and the browser of the run itself has no Marionette."""
+    """``{"build_prefs": {...}, "errors": [...], "launch": {...}}`` of the build of ours: the launch of the run (``open_ours``: the same wrapper, road, prefs, core, binary and the same KIND of profile, a copy of the model of a case that comes
+    back or the profile that trusts the CA of the lab, ``returning_profile`` / ``trusting_profile``) made once more with the three things of ``PREFS_LAUNCH_DIFFERENCES`` and no other, each of ``case["read_prefs"]`` read once in chrome
+    scope as ``read_pref`` reads it for retail, and the browser closed. ``launch`` says which profile it was and lists the three differences (the record of the cell carries it). It runs OUTSIDE the run it is for (the command ``prefs``, started
+    by the caller before the run) so that nothing this launch asks of the lab is in the records of the run (``World.since``), and the browser of the run itself has no Marionette."""
     import webfont_probe
 
     errors: List[str] = []
     found: Dict[str, Dict[str, Any]] = {}
-    with mock.patch.dict(os.environ, dict(cell_environment(case, "ours"), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1"), clear=True):
-        with ours_session(case, None, probe=True):
-            marionette = webfont_probe._Marionette(webfont_probe.marionette_active_port())
-            try:
-                marionette.call("WebDriver:NewSession", {"capabilities": {"alwaysMatch": {}}})
-                marionette.call("Marionette:SetContext", {"value": "chrome"})
-                for name in case["read_prefs"]:
-                    answer = marionette.call("WebDriver:ExecuteScript", {"script": EFFECTIVE_PREF_JS, "args": [name]})
-                    found[name] = pref_reading(json.loads(answer["value"])["value"])
-                    if found[name]["value"] == UNMEASURED:
-                        errors.append("build_prefs: the browser holds no pref named %s" % name)
-            finally:
-                marionette.close()
-    return {"build_prefs": found, "errors": errors}
+    with contextlib.ExitStack() as stack:
+        with mock.patch.dict(os.environ, dict(cell_environment(case, "ours"), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1"), clear=True):
+            profile = returning_profile(stack, case) if case["profile_model"] is not None else trusting_profile(stack, case)
+            with ours_session(case, profile, probe=True):
+                marionette = webfont_probe._Marionette(webfont_probe.marionette_active_port(profile))
+                try:
+                    marionette.call("WebDriver:NewSession", {"capabilities": {"alwaysMatch": {}}})
+                    marionette.call("Marionette:SetContext", {"value": "chrome"})
+                    for name in case["read_prefs"]:
+                        answer = marionette.call("WebDriver:ExecuteScript", {"script": EFFECTIVE_PREF_JS, "args": [name]})
+                        found[name] = pref_reading(json.loads(answer["value"])["value"])
+                        if found[name]["value"] == UNMEASURED:
+                            errors.append("build_prefs: the browser holds no pref named %s" % name)
+                finally:
+                    marionette.close()
+    kind = "model" if case["profile_model"] is not None else "trusting" if case["ca_bundle"] else "none"
+    return {"build_prefs": found, "errors": errors, "launch": {"profile": kind, "differs_from_the_measured_launch": list(PREFS_LAUNCH_DIFFERENCES)}}
 
 
 def first_startup_timeline(started: float, returned: float, opened: "Opened") -> Dict[str, Any]:

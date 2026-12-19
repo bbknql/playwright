@@ -69,6 +69,9 @@ SERVICES_SCRIPT = HERE / "_dualstack_services.py"
 BINARY_VARIABLE = "INVPW_BINARY_PATH"
 #: The end of a hang of one cell (a deadline, never an expectation: a healthy cell ends far before it; below the 15 minutes of the job of a leg, so a run that hangs is cut here and named, not cancelled with its job) and the step of the look at the browser's environment.
 CASE_DEADLINE_S = 600.0
+#: The end of the launch that reads the prefs of ours (``read_build_prefs``), shorter than a run: it starts a browser, reads one value and closes it. It comes before the run, so both can be cut in one job: ``PREFS_DEADLINE_S + CASE_DEADLINE_S``
+#: is 780 s, below the 15 minutes (900 s) of every dual-stack row (``timeout_minutes`` of ``ci/required-suites.json``), and a hang of either is named here and not cancelled with the job.
+PREFS_DEADLINE_S = 180.0
 WATCH_STEP_S = 0.05
 #: The end of the wait for the listener of a site to count the datagram the test sent it (``send_udp_probe``): a guard against a block, never an expectation. When it ends the record of the run says so (``udp_probe``, ``counted`` false) and the check reads ``blocked: ...`` (red, never green: ``matrix.blocked_probe_reading``), which is not the unmeasured of a listener that was shown to hear nothing.
 PROBE_DEADLINE_S = 60.0
@@ -129,7 +132,8 @@ class World:
         return {path: max(len(self.read(path)), self.diagnostic.get(path, 0)) for path in [self.services_log] + self.proxy_logs + ([self.dns_log] if self.dns_log is not None else []) + ([self.trap_log] if self.trap_log is not None else [])}
 
     def since(self, marks: Dict[Path, int], path: Path) -> List[Dict[str, Any]]:
-        return self.read(path)[max(marks.get(path, 0), self.diagnostic.get(path, 0)):]
+        """The records of ``path`` that belong to the run begun at its mark (``matrix.after_the_mark``: by order of arrival, and none of a connection that was accepted before the mark)."""
+        return matrix.after_the_mark(self.read(path), max(marks.get(path, 0), self.diagnostic.get(path, 0)))
 
 
 def _start(stack: contextlib.ExitStack, name: str, prefix: Sequence[str], argv: Sequence[str], folder: Path, flushable: bool = False) -> lab.ServerProcess:
@@ -336,10 +340,15 @@ def send_udp_probe(world: World, net: str, marks: Dict[Path, int]) -> bool:
     return counted
 
 
+def _prefs_unmeasured(case: Dict[str, Any], why: str) -> Dict[str, Any]:
+    """The answer of the command ``prefs`` that could not be had: every pref of the case ``unmeasured`` and the reason, never a value and never an exception."""
+    return {"build_prefs": {name: cells.pref_reading(None) for name in case["read_prefs"]}, "errors": ["build_prefs: %s" % why], "launch": None}
+
+
 def read_build_prefs(world: World, run_id: str, side: str, case: Dict[str, Any], case_file: Path, kept: Path, net: str) -> Dict[str, Any]:
-    """The prefs of the build of ours that the case names (``read_prefs``), read from the browser itself by the command ``prefs`` of the executor (``cells.read_ours_prefs``): ours is launched once more, with Marionette, in the same network, BEFORE the
-    run (``execute`` calls this ahead of the marks of the run's slice, so what that launch asks of the lab is in none of the run's records); it is closed when the command ends, at the deadline of a hang at the latest. ``{"build_prefs": ..., "errors": ...}``:
-    a command that wrote no answer is every pref ``unmeasured`` and the reason in ``errors``, never a value."""
+    """The prefs of the build of ours that the case names (``read_prefs``), read from the browser itself by the command ``prefs`` of the executor (``cells.read_ours_prefs``): ours is launched once more, as the run launches it plus Marionette,
+    in the same network, BEFORE the run (``execute`` calls this ahead of the marks of the run's slice, so what that launch asks of the lab is in none of the run's records, ``matrix.after_the_mark``); it is closed when the command ends, at
+    ``PREFS_DEADLINE_S`` at the latest. ``{"build_prefs": ..., "errors": ..., "launch": ...}``: a command that wrote no answer, an answer that is cut or has not the shape, is every pref ``unmeasured`` and the reason in ``errors``, never a value."""
     answer_file = kept / (run_id + ".prefs.json")
     answer_file.unlink(missing_ok=True)
     why = ""
@@ -347,14 +356,25 @@ def read_build_prefs(world: World, run_id: str, side: str, case: Dict[str, Any],
     with open(kept / (run_id + ".prefs.stderr.txt"), "w", encoding="utf-8") as stderr:
         process = subprocess.Popen(world.prefix(net) + [sys.executable, str(CELLS_SCRIPT), "prefs", "--side", side, "--case", str(case_file), "--out", str(answer_file)], env=env, stdout=subprocess.DEVNULL, stderr=stderr, text=True)
         try:
-            process.communicate(timeout=CASE_DEADLINE_S)
+            process.communicate(timeout=PREFS_DEADLINE_S)
         except subprocess.TimeoutExpired:
             lab.kill_tree(process.pid)
             process.communicate()
-            why = "the command prefs of %s did not end in %.0f s" % (run_id, CASE_DEADLINE_S)
-    if answer_file.is_file():
-        return json.loads(answer_file.read_text(encoding="utf-8"))
-    return {"build_prefs": {name: cells.pref_reading(None) for name in case["read_prefs"]}, "errors": ["build_prefs: %s" % (why or "the command prefs exited %s and wrote no answer" % process.returncode)]}
+            why = "the command prefs of %s did not end in %.0f s" % (run_id, PREFS_DEADLINE_S)
+    if not answer_file.is_file():
+        return _prefs_unmeasured(case, why or "the command prefs exited %s and wrote no answer" % process.returncode)
+    try:
+        answer = json.loads(answer_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as failure:      # a file that was cut (the tree was killed while it wrote) is not an answer
+        return _prefs_unmeasured(case, "%sthe answer of the command prefs of %s cannot be read (%s: %s)" % (why + ": " if why else "", run_id, type(failure).__name__, failure))
+    if not isinstance(answer, dict) or not isinstance(answer.get("build_prefs"), dict) or not isinstance(answer.get("errors"), list):
+        return _prefs_unmeasured(case, "the answer of the command prefs of %s has not the shape {build_prefs, errors}" % run_id)
+    missing = [name for name in case["read_prefs"] if not isinstance(answer["build_prefs"].get(name), dict)]
+    if missing:
+        answer["build_prefs"].update({name: cells.pref_reading(None) for name in missing})
+        answer["errors"] = list(answer["errors"]) + ["build_prefs: the answer of the command prefs has no entry for %s" % ", ".join(missing)]
+    answer.setdefault("launch", None)
+    return answer
 
 
 def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Sequence[matrix.Road], watch: bool, observed: bool = False, held: Optional[str] = None,
@@ -414,6 +434,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
         out_file.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")      # kept at once: the job may be cancelled after this, and the record of a run that wrote none would be lost
     if build is not None:      # the record of the run says which pref of the build it was measured against, and whatever went wrong in reading it
         record["build_prefs"] = build["build_prefs"]
+        record["build_prefs_launch"] = build.get("launch")      # the profile of that launch and its three differences from the measured one (``cells.PREFS_LAUNCH_DIFFERENCES``)
         record["errors"] = list(record.get("errors") or []) + list(build["errors"])
     if probe is not None:      # and whether the wait for the listener to hear the probe ended by itself or by its guard
         record["udp_probe"] = probe

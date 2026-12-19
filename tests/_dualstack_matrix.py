@@ -356,6 +356,15 @@ class RunData:
 SITE_SERVICES = ("site", "hint", "plain", "plain-page")
 
 
+def after_the_mark(records: Sequence[Dict[str, Any]], mark: int) -> List[Dict[str, Any]]:
+    """The records of a log that belong to the run that begins at ``mark`` (the number of records the log held when it began): those that arrived after the mark, minus those of a connection that was accepted BEFORE it. The
+    order is the order of arrival (the position, the ``seq`` the server wrote), never the moment of a write: the launch that reads the prefs of ours (``cells.read_ours_prefs``) ends before the run begins, and a record
+    of one of ITS connections that arrives late (a request the server read after the browser was closed) is after the mark and is not the run's. A connection is ``(service, conn)``; a record with no ``conn`` (a datagram, a
+    DNS question) is the run's when it is after the mark."""
+    older = {(r.get("service"), r.get("conn")) for r in records[:mark] if r.get("conn") is not None}
+    return [r for r in records[mark:] if r.get("conn") is None or (r.get("service"), r.get("conn")) not in older]
+
+
 def slices_of(site_records: Sequence[Dict[str, Any]], proxy_records_by_log: Sequence[Sequence[Dict[str, Any]]], names: Collection[str]) -> Dict[str, List[Dict[str, Any]]]:
     """The slices of the servers' records a run reads, from what its servers wrote during it (``RunData`` takes them as its keywords): ``site_log`` (the records of ``SITE_SERVICES``), ``echo_log``, ``doh_log`` and
     ``stun_log`` (the records of that ``service``) of the services' log, and ``proxy_log`` (the records of the proxies named ``names``, of every proxy log in turn). A record of another service, such as the note of a worker
@@ -1642,41 +1651,54 @@ def navigation_connect_start(record: Dict[str, Any], context: str, dest: str) ->
     return None if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 else float(value)
 
 
-def check_connect_start(ours: Dict[str, Any], retail: Dict[str, Any], context: str, dest: str, prefix: str = "") -> Tuple[Optional[Difference], List[str]]:
-    """``(the difference or None, what is wrong with the reference)`` for the page ``dest`` in ``context`` of ours: how long after the start of the navigation the browser began to connect (``connectStart``), against the idle
+def is_time_column(column: str) -> bool:
+    """Whether ``column`` is one of the columns of ``check_connect_start`` (``connect.<dest>``, ``connect.ctx:<name>/<dest>``): the time of a page. Not ``connect.name``, the CONNECT of the proxy."""
+    return column.startswith(CONNECT_START_COLUMN) and column != CONNECT_NAME_COLUMN
+
+
+def check_connect_start(ours: Dict[str, Any], retail: Dict[str, Any], context: str, dest: str, prefix: str = "") -> Tuple[List[Difference], List[str]]:
+    """``(the differences, what is wrong with the reference)`` for the page ``dest`` in ``context`` of ours: how long after the start of the navigation the browser began to connect (``connectStart``), against the idle
     timeout of HTTP/3 of ITS OWN BUILD (``H3_IDLE_TIMEOUT_PREF``, read from the browser: ours from ours, retail from retail). A browser that is told there is no UDP road, and takes HTTP/3 first, waits for that timeout before it falls
-    back to TCP: the page loads, late, and the time is the only thing a page reads of it. With T the timeout and the page of ours reading ``c``:
-      * ``c`` < T/2 and retail through the same proxy in the same job read less than T/2 (``retail``, its own build's T: the meter of the load): green, ``None``;
-      * ``c`` >= T: red, ``<column> ours=<c> ms expected=below <T> ms``, the page waited for the HTTP/3 timeout (cannot be undone by a declaration of known differences: it is a defect, not a difference);
-      * ``c`` from T/2 to T, or retail itself at T/2 or more: ``blocked: ...``, red and never green (the load of the machine is not shown to be small, or the time is neither a wait nor a quick connect), ``cells.BLOCKED`` as the visits
-        that a guard ended say it;
-      * T or ``c`` not in the record of ours: unmeasured, red (``_unmeasured``); T or the reading of retail not in the record of retail: a problem of the reference (the meter is broken).
+    back to TCP: the page loads, late, and the time is the only thing a page reads of it. With T the timeout of ours, T' the one of retail, and the page of ours reading ``c``:
+      * T and T' differ: red by itself, ``<column> ours=<T> s retail=<T'> s expected=the same idle timeout`` (a site reads it on the wire: the QUIC transport parameter ``max_idle_timeout``);
+      * ``c`` >= T: red, ``<column> ours=<c> ms expected=below <T> ms``, the page waited for the HTTP/3 timeout;
+      * ``c`` from T/2 to T, or retail through the same proxy in the same job (the meter of the load) reading min(T, T')/2 or more: ``blocked: ...``, red and never green (the load of the machine is not shown to be small, or the time
+        is neither a wait nor a quick connect), ``cells.BLOCKED`` as the visits that a guard ended say it;
+      * ``c`` < T/2 and the meter below min(T, T')/2, with T = T': green, nothing.
+    T or ``c`` not in the record of ours: unmeasured, red (``_unmeasured``); T' or the reading of retail not in the record of retail: a problem of the reference (the meter is broken). NONE of these differences can be declared in the file
+    of known differences: it is a defect of the page, not a difference to wait for (``known_problems`` refuses the entry and ``judge`` does not take it, ``is_time_column``).
     The visit of ours that did not load has no ``c``, and says so by its own column (``load.<dest>``): nothing is said here. The same reading of retail (its first context) is the meter of every context of ours."""
     column = "%s%s%s" % (CONNECT_START_COLUMN, prefix, dest)
     own = build_pref_ms(ours, H3_IDLE_TIMEOUT_PREF)
     if not any(r.get("context") == context and r.get("dest") == dest and r.get("n") == 1 and r.get("outcome") == cells.OUTCOME_OK for r in ours.get("visits") or []):
-        return None, []
+        return [], []
     mine = navigation_connect_start(ours, context, dest)
     if own is None:
-        return _unmeasured(column, "the pref %s of the build, read from the browser" % H3_IDLE_TIMEOUT_PREF), []
+        return [_unmeasured(column, "the pref %s of the build, read from the browser" % H3_IDLE_TIMEOUT_PREF)], []
     if mine is None:
-        return _unmeasured(column, "the connectStart of the navigation of the page"), []
+        return [_unmeasured(column, "the connectStart of the navigation of the page")], []
     seconds = own / H3_IDLE_TIMEOUT_MS_PER_UNIT
-    if mine >= own:
-        return Difference(column, "%s ours=%.0f ms expected=below %.0f ms: the page waited for the HTTP/3 idle timeout of the build (%s = %g s)" % (column, mine, own, H3_IDLE_TIMEOUT_PREF, seconds)), []
     meter, meter_limit = navigation_connect_start(retail, cells.DEFAULT_CONTEXT, dest), build_pref_ms(retail, H3_IDLE_TIMEOUT_PREF)
+    found: List[Difference] = []
+    if meter_limit is not None and meter_limit != own:
+        found.append(Difference(column, "%s ours=%g s retail=%g s expected=the same idle timeout (%s): a site reads it on the wire, in the QUIC transport parameter max_idle_timeout"
+                                % (column, seconds, meter_limit / H3_IDLE_TIMEOUT_MS_PER_UNIT, H3_IDLE_TIMEOUT_PREF)))
+    if mine >= own:
+        return found + [Difference(column, "%s ours=%.0f ms expected=below %.0f ms: the page waited for the HTTP/3 idle timeout of the build (%s = %g s)" % (column, mine, own, H3_IDLE_TIMEOUT_PREF, seconds))], []
     problems: List[str] = []
     retail_loaded = any(r.get("context") == cells.DEFAULT_CONTEXT and r.get("dest") == dest and r.get("n") == 1 and r.get("outcome") == cells.OUTCOME_OK for r in retail.get("visits") or [])
     if retail_loaded and (meter is None or meter_limit is None):      # a retail run that did not load the page is already a problem of the reference (``judge_outcome``)
         problems.append("the retail run through the same proxy did not measure the load of %s (its connectStart is %s, the pref %s of its build is %s): the meter of the load is broken, so the cell proves nothing"
                         % (dest, "missing" if meter is None else "%.0f ms" % meter, H3_IDLE_TIMEOUT_PREF, "missing" if meter_limit is None else "%g s" % (meter_limit / H3_IDLE_TIMEOUT_MS_PER_UNIT)))
+    half = min(own, meter_limit if meter_limit is not None else own) / 2
     if mine >= own / 2:
-        return Difference(column, "%s ours=%s expected=below %.0f ms (half of the HTTP/3 idle timeout, %s = %g s)" % (
-            column, "%s connectStart %.0f ms is between half of the idle timeout and the whole of it: neither a quick connect nor a wait for the timeout" % (cells.BLOCKED, mine), own / 2, H3_IDLE_TIMEOUT_PREF, seconds), unmeasured=True), problems
-    if meter is not None and meter_limit is not None and meter >= meter_limit / 2:
-        return Difference(column, "%s ours=%s expected=below %.0f ms (half of the HTTP/3 idle timeout, %s = %g s)" % (
-            column, "%s retail through the same proxy read %.0f ms, which is half of its idle timeout or more: the load of the machine is not small, so %.0f ms of ours is not shown to be quick" % (cells.BLOCKED, meter, mine), own / 2, H3_IDLE_TIMEOUT_PREF, seconds), unmeasured=True), []
-    return None, problems
+        return found + [Difference(column, "%s ours=%s expected=below %.0f ms (half of the HTTP/3 idle timeout, %s = %g s)" % (
+            column, "%s connectStart %.0f ms is between half of the idle timeout and the whole of it: neither a quick connect nor a wait for the timeout" % (cells.BLOCKED, mine), own / 2, H3_IDLE_TIMEOUT_PREF, seconds), unmeasured=True)], problems
+    if meter is not None and meter >= half:
+        return found + [Difference(column, "%s ours=%s expected=below %.0f ms (half of the smaller idle timeout of the two builds, %s)" % (
+            column, "%s retail through the same proxy read %.0f ms, which is half of the smaller idle timeout or more: the load of the machine is not small, so %.0f ms of ours is not shown to be quick" % (cells.BLOCKED, meter, mine),
+            half, H3_IDLE_TIMEOUT_PREF), unmeasured=True)], []
+    return found, problems
 
 
 #: The names of the pages of the lab: what the browser looks up to load a destination. Any other name a session asks the DoH for (the STUN server of an ICE lookup) is not a name of the page.
@@ -2610,7 +2632,7 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
             for context, prefix, destinations in [(cells.DEFAULT_CONTEXT, "", dests)] + [(c.name, "ctx:%s/" % c.name, c.destinations) for c in cell.contexts]:
                 for dest in (d for d in destinations if d not in cell.unreachable):
                     late, broken = check_connect_start(ours.record, outcome_run.record, context, dest, prefix)
-                    result.differences += [late] if late is not None else []
+                    result.differences += late
                     result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
                     reading = navigation_connect_start(ours.record, context, dest)
                     result.readings_ours["%s%s%s" % (CONNECT_START_COLUMN, prefix, dest)] = cells.UNMEASURED if reading is None else "%.0f ms" % reading
@@ -2797,6 +2819,8 @@ def known_problems(raw: Any, cell_ids: Sequence[str], main: Optional[Dict[str, A
             problems.append("%s: the cell %r is not in the catalogue (tests/_dualstack_matrix.py cells_catalogue)" % (where, entry["cell"]))
         if UNMEASURED in str(entry["signature"]):
             problems.append("%s: a difference that was not measured cannot be declared" % where)
+        if is_time_column(str(entry["signature"]).split(" ", 1)[0]):
+            problems.append("%s: a difference of the time of a page (%s) cannot be declared: the page waited, or the load is not shown to be small, and that is a defect to correct, not a difference to wait for" % (where, str(entry["signature"]).split(" ", 1)[0]))
         key_pair = (entry["cell"], entry["signature"])
         only = entry.get("os")
         if any(c == key_pair[0] and s == key_pair[1] and (o is None or only is None or o == only) for c, s, o in seen):      # two entries that hold on the same system
@@ -2906,12 +2930,14 @@ def judge(results: Sequence[CellResult], known: Sequence[Dict[str, Any]], perime
             entry = index.get((result.cell, difference.signature))
             if entry is not None:
                 used.add((result.cell, difference.signature))      # seen, or not measured: either way it is not also "no longer seen"
-            if entry is not None and not difference.unmeasured:
+            if entry is not None and not difference.unmeasured and not is_time_column(difference.column):      # the time of a page is never declared (``check_connect_start``)
                 seen.add((result.cell, difference.signature))
                 verdict.rows.append({"cell": result.cell, "column": difference.column, "signature": difference.signature, "status": "declared", "why": entry["why"], "closes": entry["closes"]})
                 continue
             status = "unmeasured" if difference.unmeasured else "differs"
             verdict.rows.append({"cell": result.cell, "column": difference.column, "signature": difference.signature, "status": status})
+            if entry is not None and is_time_column(difference.column):
+                verdict.red.append("cell %s: the entry %r declares the time of a page, and that cannot be declared (%s). Where: %s. How: delete the entry and correct the product" % (result.cell, difference.signature, status, KNOWN_RELATIVE))
             verdict.red.append("cell %s: %s [%s]. Where: the browser of the cell (tests/_dualstack_matrix.py, cell %s). How: correct the product so that it reads what retail reads; only a difference "
                                "the product cannot close yet is declared, in %s with its why and the line of the list of 74 that closes it (the file may only shorten against main)"
                                % (result.cell, difference.signature, status, result.cell, KNOWN_RELATIVE))

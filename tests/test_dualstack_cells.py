@@ -2059,3 +2059,78 @@ def test_the_command_that_reads_the_prefs_of_ours_writes_its_answer_and_an_unrea
     assert cells.main(["prefs", "--side", "ours", "--case", str(case_file), "--out", str(out)]) == 0
     answer = json.loads(out.read_text(encoding="utf-8"))
     assert answer["build_prefs"][IDLE_PREF]["value"] == cells.UNMEASURED and "the launch failed" in answer["errors"][0], answer
+
+
+def test_ours_remote_is_refused_the_prefs_of_the_build_by_the_case_and_by_the_command_and_never_read_half_way(tmp_path):
+    with pytest.raises(cells.CaseError, match="read_prefs.*ours-remote"):
+        parsed("ours-remote", read_prefs=[IDLE_PREF])
+    case_file, out = tmp_path / "case.json", tmp_path / "out" / "prefs.json"
+    case_file.write_text(json.dumps(case_of(read_prefs=[IDLE_PREF])), encoding="utf-8")
+    assert cells.main(["prefs", "--side", "ours-remote", "--case", str(case_file), "--out", str(out)]) == 2
+    assert "ours-remote" in json.loads(out.read_text(encoding="utf-8"))["errors"][0], "the answer says why, and has no pref"
+
+
+class FakeSession:
+    """What ``read_ours_prefs`` opens in place of the wrapper: it records the case, the profile and ``probe`` it was made with, and the environment while it was open."""
+
+    made: List[Dict[str, Any]] = []
+
+    def __init__(self, case: Dict[str, Any], profile: Any, probe: bool = False) -> None:
+        self.record = {"profile": profile, "probe": probe, "allowed": None}
+        FakeSession.made.append(self.record)
+
+    def __enter__(self) -> "FakeSession":
+        self.record["allowed"] = os.environ.get("MOZ_REMOTE_ALLOW_SYSTEM_ACCESS")
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        return None
+
+
+class FakeMarionette:
+    def __init__(self, port: Any) -> None:
+        pass
+
+    def call(self, command: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        return {"value": json.dumps({"value": 30})} if command == "WebDriver:ExecuteScript" else {}
+
+    def close(self) -> None:
+        pass
+
+
+@pytest.mark.parametrize("changes, kind, taken", [
+    pytest.param({"ca_bundle": "ca.pem"}, "trusting", "trusting_profile", id="the-profile-that-trusts-the-ca-of-the-lab"),
+    pytest.param({"profile_model": "model-dir"}, "model", "returning_profile", id="the-copy-of-the-model-of-a-browser-that-comes-back"),
+])
+def test_the_launch_that_reads_the_prefs_of_ours_has_the_profile_of_the_measured_launch_and_only_the_three_differences_of_marionette(monkeypatch, tmp_path, changes, kind, taken):
+    import webfont_probe
+
+    FakeSession.made = []
+    profile = tmp_path / "profile"
+    called: List[str] = []
+    for name in ("trusting_profile", "returning_profile"):
+        monkeypatch.setattr(cells, name, lambda stack, case, name=name: called.append(name) or profile)
+    monkeypatch.setattr(cells, "ours_session", FakeSession)
+    ports: List[Any] = []
+    monkeypatch.setattr(webfont_probe, "marionette_active_port", lambda found=None, **kw: ports.append(found) or 1)
+    monkeypatch.setattr(webfont_probe, "_Marionette", FakeMarionette)
+    answer = cells.read_ours_prefs(parsed(read_prefs=[IDLE_PREF], **changes))
+    assert called == [taken], "the profile is made as open_ours makes it for this case (%s), not None: %s" % (taken, called)
+    assert FakeSession.made == [{"profile": profile, "probe": True, "allowed": "1"}] and ports == [profile], "the launch is the measured one with probe=True, on that profile, and the port is read from it"
+    assert answer["launch"] == {"profile": kind, "differs_from_the_measured_launch": list(getattr(cells, "PREFS_LAUNCH_DIFFERENCES", ()))} and len(answer["launch"]["differs_from_the_measured_launch"]) == 3, answer["launch"]
+    assert answer["build_prefs"] == {IDLE_PREF: {"branch": "effective", "value": 30}}
+
+
+def test_the_session_that_reads_the_prefs_differs_from_the_measured_one_by_the_marionette_argument_and_the_marionette_pref_alone(monkeypatch):
+    import invisible_playwright
+
+    made: List[Dict[str, Any]] = []
+    monkeypatch.setattr(invisible_playwright, "InvisiblePlaywright", lambda *args, **kwargs: made.append(dict(kwargs, args=args)))
+    case = parsed(prefs={"a.b": 1})
+    cells.ours_session(case, None)
+    cells.ours_session(case, None, probe=True)
+    measured, probe = made
+    assert {k for k in set(measured) | set(probe) if measured.get(k) != probe.get(k)} == {"extra_args", "extra_prefs"}, "only the argument and the prefs differ: %s %s" % (measured, probe)
+    assert probe["extra_args"] == list(cells.MARIONETTE_ARGS) and measured.get("extra_args") is None
+    assert {k: v for k, v in probe["extra_prefs"].items() if k not in measured["extra_prefs"]} == {"marionette.port": 0} and {k: v for k, v in probe["extra_prefs"].items() if k in measured["extra_prefs"]} == measured["extra_prefs"]
+    assert [d for d in getattr(cells, "PREFS_LAUNCH_DIFFERENCES", ()) if "marionette" in d.lower()] and len(cells.PREFS_LAUNCH_DIFFERENCES) == 3, "the record lists the argument, the variable and the pref"

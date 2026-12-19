@@ -3990,12 +3990,54 @@ def test_a_page_between_half_the_idle_timeout_and_the_whole_of_it_is_blocked_in_
     assert d.column == "connect.%sh3hint" % prefix and d.signature.startswith("%s ours=blocked: " % d.column) and "20000 ms" in d.signature and "15000 ms" in d.signature, d.signature
 
 
-@pytest.mark.parametrize("meter_ms, meter_seconds", [(16000, 30), (6000, 10)])
-def test_a_slow_load_of_retail_through_the_same_proxy_blocks_the_verdict_whatever_ours_reads(meter_ms, meter_seconds):
-    """Retail is the meter of the load: when it reads half of ITS idle timeout or more, ours reading 6 ms in either context is not shown to be quick, and a green would be a claim nothing supports."""
-    result = judged_h3(ours_connecting(QUICK_MS, QUICK_MS), names_only_h3_through(meter_seconds, meter_ms))
-    assert [d.column for d in result.differences] == ["connect.h3hint", "connect.ctx:second-context/h3hint"], [d.signature for d in result.differences]
-    assert all(d.unmeasured and d.signature.startswith("%s ours=blocked: retail through the same proxy read %d ms" % (d.column, meter_ms)) for d in result.differences), [d.signature for d in result.differences]
+def kinds_by_column(result: m.CellResult) -> Dict[str, List[str]]:
+    """What each difference of ``result`` says, by column: ``unequal`` (the two idle timeouts differ), ``blocked``, ``red`` (the page waited), ``unmeasured`` or ``other``."""
+    out: Dict[str, List[str]] = {}
+    for d in result.differences:
+        kind = ("unequal" if "expected=the same idle timeout" in d.signature else "blocked" if " ours=blocked: " in d.signature else "red" if "waited for the HTTP/3 idle timeout" in d.signature
+                else "unmeasured" if d.unmeasured else "other")
+        out.setdefault(d.column, []).append(kind)
+    return out
+
+
+BOTH_COLUMNS = ("connect.h3hint", "connect.ctx:second-context/h3hint")
+
+
+@pytest.mark.parametrize("meter_ms, meter_seconds, seconds, expected", [
+    pytest.param(16000, 30, 30, ["blocked"], id="retail-reads-half-of-the-timeout-both-builds-share"),
+    pytest.param(6000, 10, 30, ["unequal", "blocked"], id="retail-reads-half-of-its-own-smaller-timeout"),
+    pytest.param(5000, 30, 10, ["unequal", "blocked"], id="retail-reads-half-of-OURS-which-is-the-smaller-one"),
+    pytest.param(4999, 30, 10, ["unequal"], id="retail-reads-less-than-half-of-the-smaller-one"),
+])
+def test_a_slow_load_of_retail_through_the_same_proxy_blocks_the_verdict_from_half_of_the_smaller_of_the_two_idle_timeouts(meter_ms, meter_seconds, seconds, expected):
+    """Retail is the meter of the load: when it reads half of the SMALLER idle timeout of the two builds or more, ours reading 6 ms in either context is not shown to be quick, and a green would be a claim nothing supports."""
+    result = judged_h3(ours_connecting(QUICK_MS, QUICK_MS, seconds), names_only_h3_through(meter_seconds, meter_ms))
+    assert kinds_by_column(result) == {column: expected for column in BOTH_COLUMNS}, [d.signature for d in result.differences]
+    assert all(d.unmeasured for d in result.differences if " ours=blocked: " in d.signature), "a blocked reading cannot be declared away"
+
+
+@pytest.mark.parametrize("seconds, meter_seconds", [(30, 10), (10, 30)])
+def test_an_idle_timeout_of_ours_that_is_not_the_one_of_retail_is_red_by_itself_in_each_column(seconds, meter_seconds):
+    """A site reads the idle timeout on the wire (the QUIC transport parameter max_idle_timeout): two builds that hold different values are a difference whatever the page did, and it is not an unmeasured reading."""
+    result = judged_h3(ours_connecting(QUICK_MS, QUICK_MS, seconds), names_only_h3_through(meter_seconds))
+    assert [(d.column, d.signature) for d in result.differences] == [
+        (column, "%s ours=%d s retail=%d s expected=the same idle timeout (network.http.http3.idle_timeout): a site reads it on the wire, in the QUIC transport parameter max_idle_timeout" % (column, seconds, meter_seconds)) for column in BOTH_COLUMNS]
+    assert not any(d.unmeasured for d in result.differences) and result.reference_problems == []
+
+
+@pytest.mark.parametrize("column, signature, unmeasured", [
+    pytest.param("connect.h3hint", "connect.h3hint ours=30096 ms expected=below 30000 ms: the page waited for the HTTP/3 idle timeout of the build (network.http.http3.idle_timeout = 30 s)", False, id="the-page-waited"),
+    pytest.param("connect.ctx:second-context/h3hint", "connect.ctx:second-context/h3hint ours=blocked: connectStart 20000 ms is between half of the idle timeout and the whole of it expected=below 15000 ms", True, id="blocked"),
+    pytest.param("connect.h3hint", "connect.h3hint ours=30 s retail=10 s expected=the same idle timeout (network.http.http3.idle_timeout)", False, id="the-two-timeouts-differ"),
+])
+def test_a_difference_of_the_time_of_a_page_cannot_be_declared_in_the_file_of_known_differences(column, signature, unmeasured):
+    """The time of the page is a defect of the page and not a difference to wait for: the file refuses the entry, and the verdict neither takes it nor lets it close the difference."""
+    cell = H3_CELL
+    problems = m.known_problems(file_of(entry(cell, signature)), IDS, file_of(), "present")
+    assert any("the time of a page" in p and "cannot be declared" in p for p in problems), problems
+    verdict = m.judge([m.CellResult(cell, [m.Difference(column, signature, unmeasured)])], [entry(cell, signature)], {}, [cell], engine=75, system="linux")
+    assert [row["status"] for row in verdict.rows] == ["unmeasured" if unmeasured else "differs"], "the entry does not declare it: %s" % verdict.rows
+    assert any("declares the time of a page" in red and "cannot be declared" in red for red in verdict.red), verdict.red
 
 
 def without_pref(run_data: m.RunData) -> m.RunData:
