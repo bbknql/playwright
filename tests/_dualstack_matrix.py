@@ -202,7 +202,7 @@ class Context:
     destinations: Tuple[str, ...]
 
 
-#: The checks a cell judged on the outcome alone (``Cell.ref_outcome``) may carry: each reads the records of ours only, never a reading of retail. The check ``preconnect`` of a cell run by the preconnect executor is the one other check allowed: it reads ours against the run of ``ref_outcome`` itself.
+#: The checks a cell judged on the outcome alone (``Cell.ref_outcome``) may carry: each reads the records of ours only, never a reading of retail. The check ``preconnect`` of a cell run by the preconnect executor is the one other check allowed: it reads ours against the home line (``ref_family``), as every reading of a cell behind a proxy; the run of ``ref_outcome`` is judged on the outcome only (the real request reached the site).
 OUTCOME_CHECKS = ("exit-asked",)
 
 
@@ -267,7 +267,7 @@ class Cell:
             raise ValueError("the cell %s has a ref_outcome and its %s goes through a proxy: the reference of its readings is the home line, retail run directly (the outcome is the one reference through the proxy)" % (self.id, " and ".join(through_proxy)))
         if self.ref_plain is not None:
             raise ValueError("the cell %s has a ref_outcome and a ref_plain: a cell judged on the outcome reads no preconnect against a plain twin" % self.id)
-        other = [c for c in self.checks if c not in OUTCOME_CHECKS and not (c == "preconnect" and self.executor == EXECUTOR_PRECONNECT)]      # the preconnect cell reads its readings of ours against the run of ``ref_outcome``
+        other = [c for c in self.checks if c not in OUTCOME_CHECKS and not (c == "preconnect" and self.executor == EXECUTOR_PRECONNECT)]      # the preconnect cell reads its readings of ours against the home line (``ref_family``), as any cell behind a proxy
         if other:
             raise ValueError("the cell %s has a ref_outcome and the checks %s, which are not in OUTCOME_CHECKS %s: a cell judged on the outcome reads the records of ours only" % (self.id, other, OUTCOME_CHECKS))
         if self.contexts:
@@ -625,9 +625,10 @@ def _preconnect_cells() -> List[Cell]:
 
 
 #: The preconnect cell on the road that sends the NAME of the site to the proxy (a SOCKS5 proxy that takes names only, ``NAMES_ONLY_SOCKS5_ROAD``: the CONNECT of a literal is refused, the one of a name served). Retail sends the name there,
-#: and the connection its page's ``<link rel="preconnect">`` opens is made at once, whatever the lookup of the name: ahead of the first request of that page (the fence), as it is for Firefox behind the same proxy. The page names
+#: but a Firefox that sends the name to a SOCKS5 proxy gives the connection the address 0.0.0.0 and makes no speculative connection (netwerk/base/nsSocketTransport2.cpp:1004-1016 and :1395-1408): retail through the proxy never preconnects. The page names
 #: ``http://pre.test`` (the plain site). Every reading of the preconnect (``check_preconnect_readings``: the accepts before the fence, the real request that reuses the connection, the openings of the proxy, the questions asked of a resolver)
-#: is read against retail run through THE SAME proxy (``Cell.ref_outcome``), never against retail run directly; ``ref_family`` (retail run directly in the home of the exit) only stands for the readings of the page, which this workload has none of.
+#: is read against the user at home (``Cell.ref_family``, retail run directly in the home of the exit), as every reading of a cell behind a proxy; retail run through THE SAME proxy (``Cell.ref_outcome``) is judged on the OUTCOME only (``judge_outcome``):
+#: the real request of the page reached the site, ours too.
 PRECONNECT_NAMES_GROUP = "preconnect-names-only"
 
 
@@ -1934,7 +1935,7 @@ def check_preconnect_readings(cell: "Cell", ours: RunData, retail: RunData, port
     ``preconnect.pre`` (https only: the connection ahead of the fence is named ``pre.test`` by its handshake), ``preconnect.accepts`` (the connections of ``pre.test`` accepted before the fence: as many as r0's),
     ``preconnect.peer`` (every connection of ``pre.test`` came from the exit of the proxy of the cell, never from the machine of the browser; not judged where the system cannot read it), ``preconnect.reuse`` (the
     connections of ``pre.test`` accepted up to the real request: as many as r0's, so the request used the one the preconnect made), ``preconnect.openings`` (the proxy opened as many connections for ``pre.test`` as r0 made:
-    no CONNECT, or SOCKS opening, in addition), ``preconnect.dns`` (the address types of the questions asked about ``pre.test``: ``RESOLVED_TYPES`` where the browser resolves (a SOCKS road), r0's where the proxy does; on a road that takes names only the proxy resolves and ``retail`` is the run through that same proxy, so r0's too) and ``https_rr.pre`` (whether the browser asked for its HTTPS record: r0's, where the slot
+    no CONNECT, or SOCKS opening, in addition), ``preconnect.dns`` (the address types of the questions asked about ``pre.test``: ``RESOLVED_TYPES`` where the browser resolves (a SOCKS road), r0's where the proxy does; on a road that takes names only the proxy resolves and r0 is the run of the home line of that road (``Cell.ref_family``), which resolves with the system resolver, never the run through the proxy) and ``https_rr.pre`` (whether the browser asked for its HTTPS record: r0's, where the slot
     ``RESOLVER`` is judged, as for every ``https_rr.<dest>``). A reading not measured (the record lacks the fence or the real request) is not
     measured, a failure and never an agreement. In a cell towards ``https://pre.test`` whose r0 sent the real request over QUIC (read from r0's record of the site, ``real_request_transport``),
     ``preconnect.reuse`` and ``preconnect.openings`` are read against ``plain_retail``, the run of ``Cell.ref_plain`` (``plain_reference_readings``); over TCP, against r0."""
@@ -2403,11 +2404,8 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             found = [check_leak(ours.site_log, cell.net)]
         elif check == "preconnect" and family_run is not None:
             plain_run = references.get(cell.ref_plain.id) if cell.ref_plain is not None else None
-            retail_run = references.get(cell.ref_outcome.id) if cell.ref_outcome is not None else family_run      # a cell that has ``ref_outcome`` reads the preconnect against retail through the same proxy
-            if retail_run is None:
-                continue
-            found = list(check_preconnect_readings(cell, ours, retail_run, ports, skip, plain_run))
-            result.reference_problems += reference_resolution_problems(cell, retail_run)
+            found = list(check_preconnect_readings(cell, ours, family_run, ports, skip, plain_run))      # the readings are read against the home line (``ref_family``) in every cell, a cell that has ``ref_outcome`` too: that run is the outcome only
+            result.reference_problems += reference_resolution_problems(cell, family_run)
         elif check == "connect-target":
             found = [check_connect_target(ours.proxy_log, ports.site)]
         elif check == "connect-refused":
@@ -2433,7 +2431,8 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
     cell (``OUTCOME_CHECKS``) on the records of ours. A destination of ``Cell.unreachable`` is the other way: retail through the proxy must not have loaded it (one that did is a problem of the reference: the proxy of the lab
     tunnelled an address, so it does not take names only and the cell proves nothing), and ours loading it is the difference (``load.<dest> ours=ok expected=not loaded``). What the page was loaded over (family, protocol, HTTP/3, WebRTC) is not read here: ``tcp.<dest>`` of both runs is shown in the readings. A retail run that
     was not made is already a problem of the reference (``judge_cell``), and nothing more is said. ``judge_cell`` goes on to compare the readings with the home line (``ref_family``, ``ref_udp``) only when this found
-    no difference and no problem of the reference: the outcome is the verdict, and the readings say nothing of a cell that is red here."""
+    no difference and no problem of the reference: the outcome is the verdict, and the readings say nothing of a cell that is red here. A cell of the preconnect executor has no destination to read: the retail run through
+    the same proxy must have sent the real request of the page to the site (otherwise a problem of the reference) and ours must have sent it too (otherwise the difference ``load.pre``)."""
     if outcome_run is None:
         return result
     dests = reads_of(cell.workload)
@@ -2454,6 +2453,12 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
                                              % (cell.ref_outcome.id, dest, column, theirs[column]))
         elif mine[column].split("/")[0] != "ok":
             result.differences.append(Difference("load." + dest, "load.%s ours=%s retail=ok" % (dest, mine[column])))
+    if cell.executor == EXECUTOR_PRECONNECT:      # the page of the preconnect executor has no destination to read: it is loaded when its real request (the last visit) reached the site
+        if _index_of_visit(outcome_run.site_log, REAL_VISIT) is None:
+            result.reference_problems.append("the retail run %s through the same proxy did not send the real request of the page to the site (no request of the visit %d in the record of the site): the proxy of the lab refuses what retail sends, so the cell proves nothing"
+                                             % (cell.ref_outcome.id, REAL_VISIT))
+        elif _index_of_visit(ours.site_log, REAL_VISIT) is None:
+            result.differences.append(Difference("load.pre", "load.pre ours=not loaded retail=ok"))
     for check in cell.checks:
         if check == "exit-asked":
             found = check_exit_asked(ours.proxy_log, ours.echo_log)
@@ -2488,9 +2493,19 @@ def no_gathering_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:
     return problems
 
 
+def outcome_only_references(catalogue: Optional[Sequence[Cell]] = None) -> frozenset:
+    """The references of the catalogue that stand for the OUTCOME of a cell and for no reading: the ``Cell.ref_outcome`` of a cell that is not the ``ref_family``, ``ref_udp`` or ``ref_plain`` of any cell. Derived from the
+    catalogue (``cells_catalogue``, or ``catalogue``), never listed by hand."""
+    cells_of = cells_catalogue() if catalogue is None else catalogue
+    read = {r for c in cells_of for r in (c.ref_family, c.ref_udp, c.ref_plain) if r is not None}
+    return frozenset(c.ref_outcome for c in cells_of if c.ref_outcome is not None and c.ref_outcome not in read)
+
+
 def control_problems(runs: Dict[str, RunData], references: Sequence[Reference], system: Optional[str] = None) -> List[str]:
     """What is wrong with the retail runs themselves (a broken control, always red): a run that did not launch or read something, retail not reaching the sites over IPv6 on cli46 or cli6, or over IPv6 on cli4.
-    ``system`` is the one the runs were made on (this one when None, ``system_name``): it decides only what the WebRTC of a run through a SOCKS proxy must be (``no_gathering_problems``)."""
+    ``system`` is the one the runs were made on (this one when None, ``system_name``): it decides only what the WebRTC of a run through a SOCKS proxy must be (``no_gathering_problems``). A preconnect reference that only
+    stands for the outcome of a cell (``outcome_only_references``) must hold the fence and the real request in the record of the site, which is what its outcome reads; that its preconnect happened (a connection to ``pre.test``
+    before the fence, a question of the lab's DNS about it) is asked of the references the readings are read against only: retail through a SOCKS5 proxy that takes the name makes no preconnect."""
     system = system_name() if system is None else system
     problems: List[str] = []
     for ref in references:
@@ -2512,11 +2527,12 @@ def control_problems(runs: Dict[str, RunData], references: Sequence[Reference], 
                 problems.append("the retail run %s: the fence request is not in the record of the site, so what its preconnect did was not measured" % ref.id)
             else:
                 plain = plain_scheme(ref.workload)
-                if not accepts_before(data.site_log, plain, FENCE_VISIT):
+                outcome_only = ref in outcome_only_references()
+                if not outcome_only and not accepts_before(data.site_log, plain, FENCE_VISIT):
                     problems.append("the retail run %s made no connection to %s before the fence: its preconnect did not happen, so there is nothing for ours to be read against" % (ref.id, services.PRE_HOST))
                 if accepts_before(data.site_log, plain, REAL_VISIT) is None:
                     problems.append("the retail run %s: the real request is not in the record of the site, so whether it used the connection of the preconnect was not measured" % ref.id)
-                if pre_dns_types(data) == UNMEASURED:
+                if not outcome_only and pre_dns_types(data) == UNMEASURED:
                     problems.append("the retail run %s: no question about %s is in the record of the lab's DNS, so what it asked was not measured" % (ref.id, services.PRE_HOST))
         gathers = not (system == "windows" and WORKLOADS[ref.workload]["webrtc"] is not None and socks_proxy_resolves_names(ref))
         if not gathers:
