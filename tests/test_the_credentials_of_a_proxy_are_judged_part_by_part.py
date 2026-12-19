@@ -96,13 +96,23 @@ def test_ours_with_a_missing_mark_is_red_not_green():
 
 
 # ------------------------------------------------------------------------------------------------------- the control
-def test_a_retail_run_that_was_asked_in_the_first_part_and_served_in_every_part_is_a_control():
+def test_a_retail_run_that_was_asked_in_the_start_and_served_in_every_part_is_a_control():
     assert e2e.control_problems(RETAIL) == []
+
+
+def test_a_retail_run_that_was_asked_only_at_the_birth_at_another_destination_and_served_in_every_part_is_a_control():
+    """The retail of the run 50553578019: with the login saved it met the demand at the birth (3 CONNECTs of the remote settings answered ``auth_failed``) and sent the credentials from the first request, so none is left at the port of the site."""
+    assert e2e.control_problems(an_arm([0, 0, 0, 0], served=[2, 2, 2, 2], elsewhere=[3, 0, 0, 0, 0])) == []
+
+
+def test_a_retail_run_that_was_asked_only_in_a_part_after_the_first_is_a_broken_control():
+    broken = e2e.control_problems(an_arm([0, 0, 0, 0], served=[2, 2, 2, 2], elsewhere=[0, 0, 2, 0, 0]))
+    assert len(broken) == 1 and "start" in broken[0], broken
 
 
 def test_retail_never_asked_for_the_credentials_is_a_broken_control():
     broken = e2e.control_problems(an_arm([0, 0, 0, 0]))
-    assert len(broken) == 1 and "first part" in broken[0], broken
+    assert len(broken) == 1 and "start" in broken[0], broken
 
 
 def test_retail_with_a_part_that_had_no_tunnel_served_is_a_broken_control():

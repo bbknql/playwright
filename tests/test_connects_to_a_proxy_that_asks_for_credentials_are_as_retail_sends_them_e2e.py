@@ -20,8 +20,8 @@ What is counted, in two places, and no CONNECT without credentials of ours escap
   * At the port of the h2 site, part by part, birth included: the CONNECTs answered ``auth_failed`` and the ones served (``outcome`` ``ok``: the proxy serves only a CONNECT that has the credentials, so a served one is the proof that they
     arrived). It is the detail of the message and the proof that a tunnel was opened in every part.
 
-The verdict. The control first (``BrokenControl`` otherwise, no finding about ours): every record of retail has a ``seq``, every page of retail loaded and every fetch ended, retail was asked for the credentials at the port of the site in the
-first part (the proxy did ask), and retail had a CONNECT served in every part. The expected numbers are the ones of the retail run of the same test, never what the code of ours gives today. Then ours, at every destination:
+The verdict. The control first (``BrokenControl`` otherwise, no finding about ours): every record of retail has a ``seq``, every page of retail loaded and every fetch ended, the proxy asked retail for the credentials in the start (the birth and part 1 together, at any destination: retail with the login saved meets the first demand at the birth, on the calls of the background such as the remote
+settings, and then sends the credentials from the first request), and retail had a CONNECT served in every part. The expected numbers are the ones of the retail run of the same test, never what the code of ours gives today. Then ours, at every destination:
   1. THE START, the birth and part 1 together: the requests without credentials of ours are not more than the ones of retail in the same two. The first challenge of the proxy can fall on any port: retail meets it on a tunnel to a
      site, ours may meet it first on another (the tunnel of the DoH of the user at the birth, the question of the exit), so the two are counted together and by destination, and the number is not fixed (it depends on how many
      connections a browser opens in parallel before the first answer);
@@ -287,8 +287,8 @@ def control_problems(retail: Mapping[str, Any]) -> List[str]:
         if len(retail[name]) != SEGMENTS + 1:
             problems.append("the proxy of retail recorded %d MARK records, %d are needed" % (len(retail[name]) - 1, SEGMENTS))
             return problems
-    if retail["unsigned"][1] < 1:
-        problems.append("the proxy never asked retail for the credentials in the first part (no CONNECT answered auth_failed): the double is not asking, or retail sent them before the first demand")
+    if retail["all"][BIRTH] + retail["all"][1] < 1:
+        problems.append("the proxy never asked retail for the credentials in the start (the birth and part 1, at any destination: no request answered auth_failed): the double is not asking")
     for part, served in enumerate(retail["served"][1:], 1):
         if served < 1:
             problems.append("retail had no CONNECT served in part %d: its credentials did not arrive or its tunnel did not open" % part)
@@ -496,7 +496,7 @@ def test_connects_to_a_proxy_that_asks_for_credentials_carry_them_as_retail_send
     """Behind a ``kind`` proxy that asks for credentials, ours sends no more requests without credentials than retail does, at every destination: in the start (the birth and part 1 together) no more than retail, and in each later part
     none where retail has none; and it has a tunnel served in every part; and the question of its exit went through the proxy and an echo answered it (``exit_problem``).
 
-    The control first (``BrokenControl`` otherwise): retail loads every page, every record of the proxy has a ``seq``, the proxy asked retail for the credentials in the first part, and retail had a tunnel served in every part. On an engine whose
+    The control first (``BrokenControl`` otherwise): retail loads every page, every record of the proxy has a ``seq``, the proxy asked retail for the credentials in the start (the birth and part 1, at any destination: retail with the login saved meets the first demand at the birth, on the calls of the background, and then sends the credentials from the first request), and retail had a tunnel served in every part. On an engine whose
     driver of tunnels sends its CONNECTs with no ``Proxy-Authorization``, ``o[k]`` is above ``r[k] = 0`` in a part after the first; on one that sends the DoH or the question of the exit without them in a later part, the same."""
     tops, thirds = names
     retail = _retail_arm(lab, kind, tops, thirds)
