@@ -1685,8 +1685,8 @@ def check_connect_start(ours: Dict[str, Any], retail: Dict[str, Any], context: s
       * ``c`` from T/2 to T, or retail through the same proxy in the same job (the meter of the load) reading min(T, T')/2 or more: ``blocked: ...``, red and never green (the load of the machine is not shown to be small, or the time
         is neither a wait nor a quick connect), ``cells.BLOCKED`` as the visits that a guard ended say it;
       * ``c`` < T/2 and the meter below min(T, T')/2, with T = T': green, nothing.
-    T or ``c`` not in the record of ours: unmeasured, red (``_unmeasured``); T' or the reading of retail not in the record of retail: a problem of the reference (the meter is broken). NONE of these differences can be declared in the file
-    of known differences: it is a defect of the page, not a difference to wait for (``known_problems`` refuses the entry and ``judge`` does not take it, ``is_time_column``).
+    T or ``c`` not in the record of ours: unmeasured, red (``_unmeasured``); T' or the reading of retail not in the record of retail: a problem of the reference (the meter is broken). NONE of these can be entered in the exceptions
+    file: each is a defect of the page, not something to wait for (``known_problems`` refuses the entry and ``judge`` does not take it, ``is_time_column``).
     The visit of ours that did not load has no ``c``, and says so by its own column (``load.<dest>``): nothing is said here. The same reading of retail (its first context) is the meter of every context of ours."""
     column = connect_start_column(prefix, dest)
     own = build_pref_ms(ours, H3_IDLE_TIMEOUT_PREF)

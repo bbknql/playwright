@@ -1558,7 +1558,8 @@ def read_ours_prefs(case: Dict[str, Any]) -> Dict[str, Any]:
     """``{"build_prefs": {...}, "errors": [...], "launch": {...}}`` of the build of ours: the launch of the run (``open_ours``: the same wrapper, road, prefs, core, binary and the same KIND of profile, a copy of the model of a case that comes
     back or the profile that trusts the CA of the lab, ``returning_profile`` / ``trusting_profile``) made once more with the three things of ``PREFS_LAUNCH_DIFFERENCES`` and no other, each of ``case["read_prefs"]`` read once in chrome
     scope as ``read_pref`` reads it for retail, and the browser closed. ``launch`` says which profile it was and lists the three differences (the record of the cell carries it). It runs OUTSIDE the run it is for (the command ``prefs``, started
-    by the caller before the run) so that nothing this launch asks of the lab is in the records of the run (``World.since``), and the browser of the run itself has no Marionette."""
+    by the caller before the run) so that nothing this launch asks of the lab is in the records of the run (``World.since``), and the browser of the run itself has no Marionette. The launch opens its page (``ours_browser(...).new_page``, as the
+    run does) BEFORE the session is asked for: the wrapper starts with ``-silent``, no window exists until a page does, and ``WebDriver:NewSession`` is answered only once a window exists (the command timed out at 180 s without it)."""
     import webfont_probe
 
     errors: List[str] = []
@@ -1566,7 +1567,9 @@ def read_ours_prefs(case: Dict[str, Any]) -> Dict[str, Any]:
     with contextlib.ExitStack() as stack:
         with mock.patch.dict(os.environ, dict(cell_environment(case, "ours"), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1"), clear=True):
             profile = launch_profile(stack, case)
-            with ours_session(case, profile, probe=True):
+            session = ours_session(case, profile, probe=True)
+            with session as entered:
+                ours_browser(session, entered, profile).new_page(ignore_https_errors=True)
                 marionette = webfont_probe._Marionette(webfont_probe.marionette_active_port(profile))
                 try:
                     marionette.call("WebDriver:NewSession", {"capabilities": {"alwaysMatch": {}}})
@@ -1715,21 +1718,25 @@ def ours_session(case: Dict[str, Any], profile: Optional[Path], probe: bool = Fa
                                udp_stun_servers=case["udp_stun"] or None, binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile, **({"extra_args": list(MARIONETTE_ARGS)} if probe else {}))
 
 
+def ours_browser(session: Any, entered: Any, profile: Optional[Path]) -> Any:
+    """The browser that makes the pages of the cell, from what entering ``session`` (``ours_session``) gave: that browser itself, or for a persistent launch (``profile``) the browser that owns the default context. The contexts
+    of the cell are made by it, and ``new_context`` / ``new_page`` of that browser get the defaults of the profile (viewport, locale, timezone) only when the session patches them, as it does for a launch that is not persistent.
+    One function for the launch of the run (``open_ours``) and the launch that reads the prefs (``read_ours_prefs``)."""
+    if profile is None:
+        return entered
+    root = entered.browser
+    if root is None:
+        raise RuntimeError("the persistent session has no browser to make a context with")
+    session._patch_new_context_defaults(root)
+    return root
+
+
 def open_ours(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     """The wrapper in process: ``InvisiblePlaywright``, a page of a new context with ``ignore_https_errors``, and a context for each road a case adds. With a ``ca_bundle`` the launch is persistent, on a profile that
     trusts the CA (``trusting_profile``): the root is the browser's, so its own requests trust it too; the pages stay in new contexts of the browser, as they are without a profile."""
     profile = launch_profile(stack, case)
     session = ours_session(case, profile)
-    browser = stack.enter_context(session)
-    if profile is not None:
-        # A persistent launch gives back its default context; the contexts of the cell are made by the browser that owns it, and ``new_context`` / ``new_page`` of that browser get the defaults of the profile (viewport, locale,
-        # timezone) only when the session patches them, as it does for a launch that is not persistent.
-        root = browser.browser
-        if root is None:
-            raise RuntimeError("the persistent session has no browser to make a context with")
-        session._patch_new_context_defaults(root)
-        browser = root
-
+    browser = ours_browser(session, stack.enter_context(session), profile)
     return Opened(OursTab(browser.new_page(ignore_https_errors=True)), lambda road: context_tab(browser, stack, road))
 
 
