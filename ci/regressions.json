@@ -2008,5 +2008,27 @@
   "fix": "oss-invisible/playwright@d9e568ab8b70731ced20f825733c804118afa0aa",
   "pr": "oss-invisible/playwright#712",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py::test_connects_to_a_proxy_that_asks_for_credentials_carry_them_as_retail_sends_them",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTP or an HTTPS proxy that asks for credentials, the driver of the tunnels of the engine sent the CONNECT of a speculative connection (the preconnect a page asks for) with no Proxy-Authorization, so the proxy answered 407 in every part of a visit (engine 76, run 50555952004: one or two in each of parts 2-4 on Linux and on Windows), where retail Firefox 159 sends no CONNECT for a preconnect behind a proxy and has the credentials from the first answer",
+  "fix": "oss-invisible/firefox_antidetect_patch@a67edd7434f222a0b6104c55ef43416df22d484d",
+  "pr": "oss-invisible/firefox_antidetect_patch#140",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py::test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTP proxy, a visit asked the DoH more questions per host and type than retail Firefox 159 asks connected directly (engine 76, run 50555952004: A 3 against 2 and AAAA 2 against 1 for names with only an A record, A and AAAA 2 against 1 for dual-stack names), because the check of the CNAME and the lookup of the CONNECT asked addresses of their own instead of joining the records of the prefetch of the channel",
+  "fix": "oss-invisible/firefox_antidetect_patch@a67edd7434f222a0b6104c55ef43416df22d484d",
+  "pr": "oss-invisible/firefox_antidetect_patch#140",
+  "added": "2026-12-20"
  }
 ]
