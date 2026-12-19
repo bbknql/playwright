@@ -27,7 +27,8 @@ exit of the core.
 * THE STUN (:class:`StunServer`): Binding requests (RFC 5389) over UDP on IPv4 and IPv6, ``XOR-MAPPED-ADDRESS`` = the address the request really came from; the record holds the family, ``via`` (``name``, ``lit4`` or ``lit6``: the ICE server of the page the socket stands for; ``stun.test`` has addresses of its own,
   ``STUN_NAME4`` and ``STUN_NAME6``, at the port of ``STUN4`` and ``STUN6``), ``port`` (the source port of the request) and ``mapped`` (the class of the address reported back, never the address). It also
   listens at the addresses and ports of the servers of the UDP measurement of the core (``_udp_exit.DEFAULT_STUN_SERVERS``, read when the services start, never written here: a literal is an
-  address to hold, a name needs its line in ``STUN_DNS_FAMILIES`` like an echo host does).
+  address to hold, a name needs its line in ``STUN_DNS_FAMILIES`` like an echo host does). Besides its port of the system's pick the STUN of the lab answers at the fixed ports of ``STUN_FIXED_PORTS`` (3478, 19302 and 443, UDP) at
+  ``STUN4`` and ``STUN6``, so a relay that carries a datagram to any of them (the class ``udp-carries-every-port``) reaches a server there; the plan of the unit tests has none, and an address and port the core's measurement names is bound once.
 * THE CONNECTIVITY SERVICE OF FIREFOX (``zone_records``, :class:`PortalServer`): Firefox's NetworkConnectivityService asks, once the browser has started, the A and AAAA of ``example.org``, the HTTPS record of
   ``cloudflare-dns.com`` (its answer decides whether the browser asks the HTTPS record of a site, netwerk/protocol/http/nsHttpChannel.cpp ``canUseHTTPSRRonNetwork``), the A and AAAA of ``ipv4only.arpa`` (the NAT64
   check) and ``http://firefox-portal-detection.com/success.txt`` (the IPv4 and IPv6 checks, ``?ipv4`` and ``?ipv6``); the captive-portal service of the desktop browser asks ``/generate_204`` of the same host. The zone
@@ -47,7 +48,7 @@ exit of that family (the STUN keeps the real port), and the plan of the lab serv
 (Linux, where the namespaces are real) the plan has both families and they answer the source address the request really came from. The records hold the family either way.
 
 The port numbers are the system's (port 0, the same number on every address of a service, TCP and UDP together) and are published in ``--ports-file`` (``{"site": N, "hint": 443, "doh": 443,
-"echo": 443, "echo-plain": 80, "mozilla": 443, "portal": 80, "plain": N, "plain-page": N, "stun": N, "stun_core_0": P, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
+"echo": 443, "echo-plain": 80, "mozilla": 443, "portal": 80, "plain": N, "plain-page": N, "stun": N, "stun_core_0": P, "stun_3478": 3478, "stun_19302": 19302, "stun_443": 443, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement, one ``stun_<port>`` for each fixed port of the plan) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
 CTRL_BREAK close everything; the exit code is 1 if a thread outlived the close. ``zone --out FILE`` writes the complete zone (the names of the lab and of the services) as JSON, the file the DNS
 server of ``ds-srv`` is given with ``--zone``: this module imports ``_dualstack_dns``, never the other way round.
 
@@ -104,6 +105,9 @@ STUN6 = lab.v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0x131)
 #: a page that gives the ICE server by name, by the IPv4 literal and by the IPv6 literal gets three servers the lab tells apart. The same port as ``STUN4`` and ``STUN6``.
 STUN_NAME4 = lab.v4(198, 51, 100, 132)
 STUN_NAME6 = lab.v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0x132)
+#: The fixed UDP ports at which the STUN of the lab (``STUN4`` and ``STUN6``) also answers: classes/udp-carries-every-port.json, request.ports ([3478, 19302, 443], each answered by every IPv4 target of the census, STUN and QUIC; 3478 is the port of the core's
+#: measurement and 19302 the one a page names for a public STUN server). The class ``udp-carries-every-port`` is a relay that carries a datagram to any of them, and the lab must have a STUN there for the relay to reach.
+STUN_FIXED_PORTS = (3478, 19302, 443)
 #: The kinds of ICE server a request reaches, the words of ``_dualstack_cells.STUN_KINDS`` (the ``via`` of a record of the STUN).
 VIA_NAME, VIA_LIT4, VIA_LIT6 = "name", "lit4", "lit6"
 #: Where the DoH of the tests listens besides its address of bootstrap (``_doh_servers.DOH_BOOTSTRAP``, IPv4): an IPv6 address of the lab's own range, so that an exit with only IPv6 reaches the provider by its NAME (A and AAAA in the zone), the way a
@@ -301,6 +305,8 @@ class Plan:
     #: The addresses and the port of the plain-HTTP listener at the addresses of the echoes (``PlainEchoServer``): the core's probe of the tunnel to port 80 asks the same hosts as its echoes, in plain text, through the proxy; no address, no listener.
     echo_plain: Tuple[str, ...] = ()
     echo_plain_port: int = 0
+    #: The (address, port) pairs where the STUN of the lab listens at the fixed ports of ``STUN_FIXED_PORTS``, besides its port of the system's pick: none in the plan of the unit tests (the ports are not free on every machine).
+    stun_fixed: Tuple[Tuple[str, int], ...] = ()
 
 
 def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -> Plan:
@@ -317,10 +323,11 @@ def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -
     measured: List[Tuple[str, int]] = [(address, port) for family, address, port in stun_literals if family in families]
     for named_families, port in names.values():
         measured += [(address, port) for family, address in ((4, STUN4), (6, STUN6)) if family in named_families and family in families]
+    fixed = tuple((address, port) for port in STUN_FIXED_PORTS for address in of_families((STUN4, STUN6)) if (address, port) not in measured)      # an address and port the core's measurement already names is bound once
     return Plan(site=of_families((lab.SITE4, lab.SITE6)), site_port=0, hint_port=HTTPS_PORT, stun=of_families((STUN4, STUN6, STUN_NAME4, STUN_NAME6)), stun_port=0, doh=of_families((DOH_BOOTSTRAP, DOH6)), doh_port=DOH_PORT,
                 echo=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_port=HTTPS_PORT, core_stun=tuple(dict.fromkeys(measured)),
                 portal=of_families((PORTAL4, PORTAL6)), portal_port=HTTP_PORT, plain_port=0, mozilla=of_families((MOZILLA4, MOZILLA6)), mozilla_port=HTTPS_PORT,
-                echo_plain=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_plain_port=HTTP_PORT)
+                echo_plain=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_plain_port=HTTP_PORT, stun_fixed=fixed)
 
 
 def loopback_plan() -> Plan:
@@ -1453,6 +1460,9 @@ class Services:
                 measured = list(self._open([address], ("udp",), number).values())
                 sockets += measured
                 self.ports["stun_core_%d" % index] = measured[0].getsockname()[1]
+            for address, number in plan.stun_fixed:
+                sockets += list(self._open([address], ("udp",), number).values())
+                self.ports.setdefault("stun_%d" % number, number)
             stun = StunServer(sockets, self._record, self.declared_exits)
             self._parts.append(stun)
             self.ports["stun"] = stun.port
