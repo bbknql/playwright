@@ -1283,7 +1283,20 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
     return case
 
 
-def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log: Optional[str] = None) -> Dict[str, Any]:
+def retail_waits_for(ref: Reference) -> Optional[Dict[str, Any]]:
+    """The record of the double of its class that the retail run ``ref`` waits for before it closes its browser, or None. Only a road of a class whose module has ``retail_waits_for()`` (the optional name of the contract in
+    ``_proxy_classes``) is made to wait: that is the fields a record of the road's proxy must have (the record of the CONNECT the rule acts on, which the browser may ask in its own background after the page was read), and
+    this adds the name of the road, so the record of another road is not taken for it. Every other reference waits for nothing."""
+    klass = ref.road.klass if ref.road is not None else ""
+    if not klass:
+        return None
+    import _proxy_classes      # the registry imports this module only inside its functions: no cycle
+    module_name = next((name for name, ids in _proxy_classes.modules().items() if klass in ids), None)
+    waits = getattr(_proxy_classes.load_module(module_name), "retail_waits_for", None) if module_name is not None else None
+    return None if waits is None else dict(waits(), proxy=ref.road.name)
+
+
+def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log: Optional[str] = None, proxy_logs: Sequence[str] = ()) -> Dict[str, Any]:
     """The case file of the retail run of ``ref``: whether UDP reaches the site (``quic_road``), no declaration, no contexts, the same prefs ours was given where the cell says so, and the authority of the lab (the executor imports it into the retail profile)."""
     case = _body("retail-" + ref.id, ref.workload, ports, ref)
     case["quic_road"] = quic_road(ref)
@@ -1298,6 +1311,9 @@ def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log:
     case["ca_bundle"] = ca_bundle
     if site_log is not None:
         case["site_log"] = site_log
+    waits = retail_waits_for(ref) if proxy_logs else None      # the logs of the proxies are those of the lab that runs the case (``World.proxy_logs``): a case built to be read has none
+    if waits is not None:
+        case["wait_for_record"] = {"logs": [str(path) for path in proxy_logs], "match": waits}
     return case
 
 

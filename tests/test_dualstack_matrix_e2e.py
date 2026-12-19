@@ -801,7 +801,7 @@ def _run_group(world: World, group: matrix.HomeGroup, measured: Measured) -> Non
     for ref in wanted:
         executor = ref.executor
         roads = [ref.road] if ref.road is not None else []
-        case = matrix.build_reference_case(ref, world.ports, str(world.ca_bundle), str(world.services_log))
+        case = matrix.build_reference_case(ref, world.ports, str(world.ca_bundle), str(world.services_log), [str(path) for path in world.proxy_logs])
         if returns_reference(ref):
             if models["retail"].problem:
                 measured.references[ref.id] = _not_launched(world, _run_name("retail-" + ref.id), "retail", models["retail"].problem)

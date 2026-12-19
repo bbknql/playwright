@@ -238,7 +238,8 @@ def lab_retail_prefs(dpr: float) -> Dict[str, Any]:
 #: The environment variables of the core's process that a case puts in (names from the core, ``REQUESTS_CA_BUNDLE`` is the one of ``requests``).
 CA_BUNDLE_VARIABLE = "REQUESTS_CA_BUNDLE"
 
-CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model", "first_startup", "model_reads", "mark_channel", "read_prefs")
+CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model", "first_startup", "model_reads", "mark_channel", "read_prefs", "wait_for_record")
+WAIT_FOR_RECORD_KEYS = ("logs", "match")
 WEBRTC_KEYS = ("permission", "stun", "stun_port")
 CONTEXT_KEYS = ("name", "road", "destinations")
 ROAD_KEYS = ("kind", "host", "port", "user", "password")
@@ -328,6 +329,20 @@ def parse_contexts(raw: Any, side: str) -> List[Dict[str, Any]]:
     return out
 
 
+def parse_wait_for_record(raw: Any, side: str) -> Dict[str, Any]:
+    """``wait_for_record``: the record of a double's log the retail run waits for before it closes the browser (``wait_for_record``): ``logs`` (the paths of the logs the double writes) and ``match`` (field and value a
+    record must have; a text is compared as a name, ``record_matches``). For the retail side only: ours has the mark channel, and the wait is the one of a reference that is read against a double."""
+    if side != "retail":
+        raise _refuse("wait_for_record", "is for the retail side only (the reference that is read against a double)", "leave it out of the case of %s" % side)
+    wait = _keys("wait_for_record", raw, WAIT_FOR_RECORD_KEYS)
+    logs, match = wait.get("logs"), wait.get("match")
+    if not isinstance(logs, list) or not logs or not all(isinstance(path, str) and path for path in logs):
+        raise _refuse("wait_for_record.logs", "is %r" % (logs,), "write the list of the paths of the logs to read")
+    if not isinstance(match, dict) or not match or not all(isinstance(k, str) and isinstance(v, (str, int)) for k, v in match.items()):
+        raise _refuse("wait_for_record.match", "is %r" % (match,), "write an object of fields and the text or number each must have")
+    return {"logs": list(logs), "match": dict(match)}
+
+
 def parse_case(raw: Any, side: str) -> Dict[str, Any]:
     """The case with its defaults, or a ``CaseError``. ``side`` is one of ``SIDES``: ``declaration`` and ``contexts`` are of ours only."""
     if side not in SIDES:
@@ -340,7 +355,7 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
     out: Dict[str, Any] = {"name": name, "road": parse_road("road", case.get("road", {"kind": ROAD_DIRECT})), "destinations": destinations,
                            "h3_visits": 0, "quic_road": False, "webrtc": None, "session": bool(case.get("session", False)), "prefs": {}, "declaration": None, "contexts": [],
                            "ca_bundle": None, "geoip_mmdb": None, "seed": DEFAULT_SEED, "site_log": None, "udp_stun": [], "profile_model": None, "first_startup": False, "model_reads": False,
-                           "mark_channel": False, "read_prefs": []}
+                           "mark_channel": False, "read_prefs": [], "wait_for_record": None}
     out["contexts"] = parse_contexts(case.get("contexts", []), side)
     used = set(destinations).union(*[set(c["destinations"]) for c in out["contexts"]])
     if used & set(SITE_DESTINATIONS):
@@ -416,6 +431,8 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
         if side == "ours-remote":
             raise _refuse("read_prefs", "is for retail and for ours in process: ours-remote is served by ``launch_server`` and the command ``prefs`` launches the wrapper in process, so the pref it read would not be that of the served browser", "leave it out of the case of ours-remote")
         out["read_prefs"] = list(names)
+    if case.get("wait_for_record") is not None:
+        out["wait_for_record"] = parse_wait_for_record(case["wait_for_record"], side)
     if side == "retail" and out["declaration"] is not None:
         raise _refuse("declaration", "is for ours only (retail has no declaration)", "leave it out of the retail case")
     if side == "retail" and out["udp_stun"]:
@@ -1185,6 +1202,26 @@ def log_mark(path: Path) -> int:
     return max([int(r.get("seq", 0)) for r in lab.read_jsonl(path)] or [0])
 
 
+def _as_name(value: Any) -> str:
+    return str(value).strip().rstrip(".").lower()
+
+
+def record_matches(record: Dict[str, Any], match: Dict[str, Any]) -> bool:
+    """Whether ``record`` has every field of ``match``, each compared as a name (case and the final dot do not count)."""
+    return all(_as_name(record.get(field)) == _as_name(value) for field, value in match.items())
+
+
+def records_waited_for(wait: Dict[str, Any]) -> int:
+    """How many records of the logs of ``wait`` match it now. The logs are shared by every run of the lab: a run counts this before it starts and waits for more."""
+    return sum(1 for path in wait["logs"] for record in lab.read_jsonl(Path(path)) if record_matches(record, wait["match"]))
+
+
+def wait_for_record(tab: Tab, wait: Dict[str, Any], before: int, clock: Callable[[], float] = time.monotonic) -> bool:
+    """Until a record that matches ``wait`` is in the logs beyond the ``before`` the run counted at its start: an EVENT of the double's log, never a time. ``SETTLE_DEADLINE_S`` is the guard that only ends a hang; False when it ended
+    the wait, and the run then closes as it was: the record the matrix reads (``rule_fired`` of the class) says the request never came."""
+    return wait_until(lambda: records_waited_for(wait) > before, SETTLE_DEADLINE_S, tab.pause, clock)
+
+
 def quic_target(case: Dict[str, Any], dest: str) -> Tuple[Optional[str], int]:
     """``(the name the QUIC handshake of ``dest`` carries, the port of the site)``: the name is None for a literal (no server name is sent for an address)."""
     if dest == HINT_DESTINATION:
@@ -1845,6 +1882,8 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
         try:
             stack.enter_context(mock.patch.dict(os.environ, cell_environment(case, side), clear=True))
             phases.phase("launching")
+            waiting = case["wait_for_record"]
+            before = records_waited_for(waiting) if waiting else 0      # counted before the browser starts: only a record that arrives after counts
             started = WALL()
             try:
                 opened = OPENERS[side](stack, case)
@@ -1859,6 +1898,9 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
             elif case["first_startup"]:
                 record["timeline"] = first_startup_timeline(started, WALL(), opened)
             measure_tabs(opened, case, record)
+            if waiting:      # the request the double's rule acts on may come from the browser's own background after the page was read: the browser stays open until the double has recorded it (an event; the guard only ends a hang)
+                phases.phase("waiting")
+                wait_for_record(opened.default, waiting, before)
         finally:
             phases.phase("closing")
 

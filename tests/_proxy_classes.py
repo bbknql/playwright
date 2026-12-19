@@ -35,6 +35,11 @@ class's own entry here (with its ``sometimes``, the one place that text lives: t
   CONNECT to an address that a class refuses). In that leg the rule must NOT have fired, and ``rule_fired`` says the truth of the records there too: it is called on every leg, declared or not, and returns None only if the rule did fire in those records (a declared leg that gets None is a false declaration). Every key is a cell of the module, every leg is ``"ours"`` or ``"retail"``, and every class of the module has at least one cell in which the leg ``"ours"`` is not
   declared without the request: the class is proven where the product sends the request (``check_rule_contract``, ``test_proxy_classes``).
 
+* ``retail_waits_for() -> Dict[str, str]`` (optional): the fields a record of the double must have for the retail run of a cell of the class to close its browser, for a class whose rule acts on a request that the browser asks in its own background (not the page), after the page was
+  read (the CONNECT of ``_proxy_class_522_late``). The matrix adds the name of the road (``_dualstack_matrix.retail_waits_for``), puts it in the case of the retail run (``wait_for_record``) and the executor keeps the browser open until a record of the logs of the doubles has those fields,
+  whatever its outcome: an event of the log, never a time; the guard is the one the lab already has for an event it waits for in a record (``_dualstack_cells.SETTLE_DEADLINE_S``), and a record that did not come is a rule that did not fire (``rule_fired``), a lab error. A module without it waits for
+  nothing: the run of its retail closes when its page was read, as before. ``check_rule_contract`` checks that it takes nothing and answers a non-empty object of texts.
+
 The process of the doubles imports the module to get ``PROXY``, and that process loads the lab's modules as little as it can: the module imports ``_dualstack_proxies`` at the top and ``_dualstack_matrix`` (and
 ``_proxy_classes.class_cell``) INSIDE ``cells()`` only.
 
@@ -329,6 +334,13 @@ def check_rule_contract(name: str, module: Any, found: List["Cell"], ids: Tuple[
                 raise ValueError("LEGS_WITHOUT_THE_REQUEST of %s names the leg %r of the cell %s: a leg is one of %s" % (name, leg, cell_id, ", ".join(LEGS)))
             if not (isinstance(why, str) and why.strip()):
                 raise ValueError("LEGS_WITHOUT_THE_REQUEST of %s has no reason for the leg %s of the cell %s" % (name, leg, cell_id))
+    if hasattr(module, "retail_waits_for"):
+        waits = module.retail_waits_for
+        if not callable(waits) or list(inspect.signature(waits).parameters):
+            raise ValueError("retail_waits_for of %s takes nothing: the fields of the record the retail run waits for" % name)
+        fields = waits()
+        if not (isinstance(fields, dict) and fields and all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in fields.items())):
+            raise ValueError("retail_waits_for of %s answers %r: it must be a non-empty object of field names and texts" % (name, fields))
     for klass in ids:
         if not any(cell.road is not None and cell.road.klass == klass and "ours" not in without.get(cell.id, {}) for cell in found):
             raise ValueError("every cell of the class %s of %s declares ours without the request: the class is proven nowhere the product sends the request" % (klass, name))
