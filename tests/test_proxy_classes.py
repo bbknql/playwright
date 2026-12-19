@@ -2,6 +2,9 @@
 
 * Every class of the catalogue is in the registry and nothing else is; each has a module with its double and its cells, or a reason why it has none, or cells of the matrix that already measure it (and those exist).
   A class that is none of these is red: somebody has to decide it. A module that is registered and missing is red, and so is every test that reads the catalogue of cells (``cells_catalogue``), by design.
+* Every class says whether it is on the path of the release (``ClassEntry.path``): the classes on the path are exactly ``PATH_IDS``, none of them is pending or has a reason, and a pending class has its ``due`` and its note.
+* ``covered_by`` names only cells that exist and have a ``ref_outcome`` through their own road (stock behind the same double); ``check_cells`` holds every module of ``CELL_MODULES`` to the same, the registry's or not.
+* Every module of a class has ``rule_fired(cell, leg, records)`` and may declare ``LEGS_WITHOUT_THE_REQUEST``; each class is proven by at least one cell in which ours sends the request (``check_rule_contract``).
 * The points of ``Proxy`` that a class overrides do, by default, what the proxy did before they existed (a plain proxy tunnels, answers the greeting, passes the headers, forwards the datagrams), and an override
   of each is taken (a code answered, a connection held, a source address, a datagram dropped, a request and an answer written by the class).
 * A wait of a double ends when the proxy closes; no test waits for a time, and none asserts a number of seconds: a test that has to know a double reached its wait is told by an event.
@@ -14,6 +17,7 @@ Loopback only (the IPv4 one).
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import inspect
 import ipaddress
 import re
@@ -51,6 +55,14 @@ EXPECTED_IDS = (
     "rewrites-request-headers-absolute-form", "socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-unanswered-within-three-seconds", "udp-carries-every-port", "udp-only-to-port-443",
     "udp-returns-unexpected-datagram",
 )
+#: The classes ON THE PATH of the release: the 17 that the catalogue (``classes/<id>.json`` on main of the study repository, ``seen[].provider`` and ``seen[].ingress``) has seen on P2 or on P5 over SOCKS5, and three defects that the release corrects.
+PATH_IDS = (
+    "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-resolves-to-ipv4", "exit-changes-every-connection-without-session",
+    "exit-without-ipv6-family", "fails-sometimes-inside-session", "fixed-exit-without-session-parameter", "gateway-name-has-several-addresses", "refuses-connect-to-address-accepts-name",
+    "refuses-udp-associate", "socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-unanswered-within-three-seconds", "udp-carries-every-port",
+    "accepts-connect-after-about-five-seconds", "http-525-after-about-ten-seconds", "http-454-to-ipv6-literal",
+)
+PENDING_DUE = "2026-12-23"
 MODULES = tuple(sorted(pc.modules()))      # the modules that are written: a pending class has no module here
 
 
@@ -65,6 +77,36 @@ def test_the_registry_has_the_ids_of_the_catalogue_and_no_other():
     assert len(EXPECTED_IDS) == 29 and len(set(EXPECTED_IDS)) == 29
     assert sorted(pc.CLASSES) == sorted(EXPECTED_IDS), "an id in the registry that the catalogue has not, or one of the catalogue the registry has not"
     assert all(entry.id == klass for klass, entry in pc.CLASSES.items())
+
+
+def test_the_classes_on_the_path_of_the_release_are_exactly_the_ones_the_catalogue_puts_there():
+    assert len(PATH_IDS) == 17 and len(set(PATH_IDS)) == 17 and set(PATH_IDS) <= set(EXPECTED_IDS)
+    assert sorted(klass for klass, entry in pc.CLASSES.items() if entry.path) == sorted(PATH_IDS), "a class on the path with no path written, or a path written on a class that is not on it"
+
+
+@pytest.mark.parametrize("klass", PATH_IDS)
+def test_a_class_on_the_path_is_measured_by_a_double_or_cells_and_says_where_it_was_seen(klass):
+    entry = pc.CLASSES[klass]
+    assert not entry.pending and not entry.reason and (entry.module or entry.covered_by), "the class %s is on the path of the release and is not measured: it has a module or covered_by" % klass
+    assert entry.path.isascii() and "seen[]" in entry.path, "the path of %s says where the catalogue has it seen" % klass
+
+
+@pytest.mark.parametrize("klass", [klass for klass, entry in pc.CLASSES.items() if entry.pending])
+def test_a_pending_class_is_off_the_path_and_has_its_due_date_and_the_reason_it_is_off(klass):
+    entry = pc.CLASSES[klass]
+    assert not entry.path and klass not in PATH_IDS and not entry.reason and not entry.covered_by
+    assert entry.due == PENDING_DUE, "the class %s is pending and its double is due on %s" % (klass, PENDING_DUE)
+    assert entry.note.isascii() and "not on the path of the release" in entry.note and "seen" in entry.note, "the note of %s says on which providers and ingresses it was seen and why that is not the path" % klass
+
+
+def test_only_a_pending_class_has_a_due_date_and_a_class_on_the_path_is_never_pending_or_a_reason():
+    assert [klass for klass, entry in pc.CLASSES.items() if entry.due and not entry.pending] == []
+    for given in (dict(pending=True, note="a note"), dict(reason="not reproducible in the lab: x")):
+        with pytest.raises(ValueError, match="on the path"):
+            pc.ClassEntry("a-class", path="seen on P2", **given)
+    with pytest.raises(ValueError, match="due date"):
+        pc.ClassEntry("a-class", module="_proxy_class_x", due=PENDING_DUE)
+    assert pc.ClassEntry("a-class", path="seen on P2", module="_proxy_class_x").path and pc.ClassEntry("a-class", pending=True, note="a note", due=PENDING_DUE).due == PENDING_DUE
 
 
 @pytest.mark.parametrize("klass", EXPECTED_IDS)
@@ -147,10 +189,47 @@ def test_a_module_the_registry_does_not_hold_is_not_checked_and_one_it_holds_is_
         pc.check_cells(module, [])
 
 
+def test_every_module_of_the_matrix_is_checked_cell_by_cell_the_registry_s_or_not():
+    """``check_cells`` holds EVERY module of ``CELL_MODULES`` to a road and a ``ref_outcome`` through it, also a module that the registry does not hold (another coordinator's)."""
+    good = cells_of_the_classes()[0]
+    no_outcome = dataclasses.replace(good, ref_outcome=None, unreachable=())
+    no_road = dataclasses.replace(good, road=None, ref_outcome=None, unreachable=())
+    held = next(iter(pc.modules()))
+    assert pc.check_cells("_proxy_class_that_the_registry_does_not_hold", [good]) == [good]
+    with pytest.raises(ValueError, match="no ref_outcome through its own road"):
+        pc.check_cells("_proxy_class_that_the_registry_does_not_hold", [no_outcome])
+    with pytest.raises(ValueError, match="has no road"):
+        pc.check_cells("_proxy_class_that_the_registry_does_not_hold", [no_road])
+    with pytest.raises(ValueError, match=no_outcome.id):
+        pc.check_cells(held, [no_outcome])
+    for name in m.CELL_MODULES:
+        found = list(pc.load_module(name).cells())
+        assert pc.check_cells(name, found) == found
+        assert all(cell.road is not None and cell.ref_outcome is not None and cell.ref_outcome.road == cell.road for cell in found), name
+
+
+def test_every_cell_a_class_is_covered_by_exists_and_has_stock_behind_the_same_double():
+    pc.check_covered_by(m.cells_catalogue())
+
+
+def test_a_class_covered_by_a_cell_that_is_missing_or_has_no_ref_outcome_is_an_error_that_names_both(monkeypatch):
+    cells = list(m.cells_catalogue())
+    covered = next(entry for entry in pc.CLASSES.values() if entry.covered_by)
+    cell = next(c for c in cells if c.id == covered.covered_by[0])
+    without = [dataclasses.replace(cell, ref_outcome=None, unreachable=()) if c.id == cell.id else c for c in cells]
+    with pytest.raises(ValueError, match="%s.*%s" % (covered.id, cell.id)):
+        pc.check_covered_by(without)
+    with pytest.raises(ValueError, match="%s.*%s" % (covered.id, cell.id)):
+        pc.check_covered_by([c for c in cells if c.id != cell.id])
+    monkeypatch.setattr(pc, "CLASSES", {"a-class": pc.ClassEntry("a-class", covered_by=("a-cell-that-is-not-there",))})
+    with pytest.raises(ValueError, match="a-class.*a-cell-that-is-not-there"):
+        pc.check_covered_by(cells)
+
+
 def test_every_row_of_the_verifications_of_an_outcome_resolves_to_a_function():
     rows = m.outcome_verifications()
     assert [row for row, _function in rows] == list(m.OUTCOME_VERIFICATIONS) and len(set(m.OUTCOME_VERIFICATIONS)) == len(m.OUTCOME_VERIFICATIONS)
-    assert [function for _row, function in rows] == [m.verify_outcome_loads, m.verify_outcome_checks], "today the two rows are the load of each destination and the checks of the cell, in this order"
+    assert [function for _row, function in rows] == [m.verify_outcome_loads, m.verify_outcome_checks, m.verify_class_rule_fired], "today the three rows are the load of each destination, the checks of the cell and the rule of the class that fired, in this order"
     for row, function in rows:
         assert list(inspect.signature(function).parameters) == ["cell", "ours", "outcome_run", "ports", "result"], row
 
@@ -226,6 +305,46 @@ def test_a_class_that_answers_differently_from_one_time_to_the_next_says_how_a_f
     if pc.CLASSES[klass].pending:      # no double yet: its reason is written (test_every_class_has_its_module_or_its_reason_or_cells_that_exist), and the rule comes with the double
         return
     assert pc.CLASSES[klass].sometimes.strip(), "the entry of %s has no `sometimes`: say how a rule fixed and declared (by name or by order number, never random) represents what the real proxy does sometimes" % klass
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the contract of a module about the rule of its class
+
+def _a_module_and_one_class_of_it():
+    """A module of the registry, one of its classes, and the cells of that class."""
+    module, ids = next(iter(pc.modules().items()))
+    found = [cell for cell in pc.load_module(module).cells() if cell.road.klass == ids[0]]
+    return module, ids[0], found
+
+
+def _fake_module(rule: Any = lambda cell, leg, records: None, **names: Any) -> Any:
+    return types.SimpleNamespace(rule_fired=rule, **names)
+
+
+@pytest.mark.parametrize("module", MODULES)
+def test_a_module_says_when_the_rule_of_its_class_fired_and_proves_the_class_where_ours_sends_the_request(module):
+    """``rule_fired`` is callable on every module; every key of ``LEGS_WITHOUT_THE_REQUEST`` is a cell of the module and every leg is ours or retail; every class has a cell where ours is NOT declared without the request."""
+    loaded = pc.load_module(module)
+    assert callable(getattr(loaded, "rule_fired", None)), "%s has no rule_fired(cell, leg, records)" % module
+    found = list(loaded.cells())
+    without = getattr(loaded, "LEGS_WITHOUT_THE_REQUEST", {})
+    assert set(without) <= {cell.id for cell in found} and all(set(legs) <= set(pc.LEGS) for legs in without.values())
+    for klass in pc.modules()[module]:
+        assert any(cell.road.klass == klass and "ours" not in without.get(cell.id, {}) for cell in found), "every cell of %s declares ours without the request" % klass
+    pc.check_rule_contract(module, loaded, found, pc.modules()[module])
+
+
+def test_the_contract_of_the_rule_of_a_class_refuses_what_it_does_not_allow():
+    module, klass, found = _a_module_and_one_class_of_it()
+    cell = found[0]
+    pc.check_rule_contract(module, _fake_module(), found, (klass,))
+    pc.check_rule_contract(module, _fake_module(LEGS_WITHOUT_THE_REQUEST={cell.id: {"retail": "retail asks by name"}}), found, (klass,))
+    for fake, match in ((types.SimpleNamespace(), "no callable rule_fired"), (types.SimpleNamespace(rule_fired=None), "no callable rule_fired"), (_fake_module(lambda cell: None), "takes"),
+                        (_fake_module(LEGS_WITHOUT_THE_REQUEST={"a-cell-that-is-not-there": {"ours": "x"}}), "not a cell of the module"),
+                        (_fake_module(LEGS_WITHOUT_THE_REQUEST={cell.id: {"both": "x"}}), "the leg 'both'"),
+                        (_fake_module(LEGS_WITHOUT_THE_REQUEST={cell.id: {"retail": " "}}), "no reason"),
+                        (_fake_module(LEGS_WITHOUT_THE_REQUEST={c.id: {"ours": "x"} for c in found}), "declares ours without the request")):
+        with pytest.raises(ValueError, match=match):
+            pc.check_rule_contract(module, fake, found, (klass,))
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- from the road to the process of the doubles
