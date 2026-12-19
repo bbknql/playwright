@@ -1072,7 +1072,7 @@ def test_the_context_d_reads_the_two_contexts_of_a_launch_with_both_families_aga
     assert m.judge_cell(cell, run(ours, declared(1)), refs, fake_ports(), lambda a: None).differences == []
     on_ipv4 = record([visit("dual", 4, context="v4"), visit("dual", 6, context="dual")])
     on_ipv4["context_webrtc"] = ours["context_webrtc"]
-    assert m.judge_cell(cell, run(on_ipv4, declared(1)), refs, fake_ports(), lambda a: None).differences == [], "the connection of the v4 context is read against retail at the home with IPv4 only: IPv4"
+    assert m.judge_cell(cell, run(on_ipv4, declared(1)), refs, fake_ports(), lambda a: None).differences == [], "a v4 context that connects over IPv4: its connection is read against retail at the home with IPv4 only"
     on_ipv6 = record([visit("dual", 6, context="v4"), visit("dual", 6, context="dual")])
     on_ipv6["context_webrtc"] = ours["context_webrtc"]
     found = m.judge_cell(cell, run(on_ipv6, declared(1)), refs, fake_ports(), lambda a: None).differences
