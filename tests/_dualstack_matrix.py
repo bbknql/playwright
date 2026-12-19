@@ -2979,14 +2979,24 @@ def socks_proxy_resolves_names(ref: Reference) -> bool:
     return {**cells.retail_road_prefs({"kind": ref.road.kind, "host": "", "port": 0}), **dict(ref.prefs)}.get(pref, default) is True
 
 
-def no_gathering_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:
-    """What is wrong with the WebRTC of a retail run whose ICE gathering cannot start: nothing when it was read, its state is ``new`` and it has no candidate.
+def retail_gathering_cannot_start(ref: Reference, system: str) -> bool:
+    """Whether the ICE gathering of the retail run ``ref`` cannot start on ``system``: retail on Windows, through a SOCKS proxy that resolves the names, with a workload that asks for WebRTC and does not grant the permission of capture.
+    With the permission Firefox does not take the road of the default address only (``PeerConnectionImpl::GetPrefDefaultAddressOnly``, dom/media/webrtc/jsapi/PeerConnectionImpl.cpp:4592-4603: ``default_address_only |= !MediaManager::Get()->IsActivelyCapturingOrHasAPermission(winId)``), so it gathers."""
+    webrtc = WORKLOADS[ref.workload]["webrtc"]
+    return system == "windows" and webrtc is not None and not webrtc["permission"] and socks_proxy_resolves_names(ref)
 
-    Retail on Windows, through a SOCKS proxy that resolves the names. Firefox 159 gives such a connection the remote address 0.0.0.0 (netwerk/base/nsSocketTransport2.cpp:1006-1017); to choose the interface nICEr
-    connects a UDP socket to the remote address of the page (dom/media/webrtc/transport/third_party/nICEr/src/ice/ice_ctx.cpp:584-628), and with no address the gathering fails before its first state.
-    Measured on retail 159 on Windows, one page and one variable: with the name resolved by the proxy (SOCKS4 and SOCKS5) the state stays ``new``, there is no candidate and the browser's log says
-    "ICE FAILED: Couldn't gather ICE candidates"; with the name resolved by the browser, through the same proxy, and with no proxy, the gathering completes. That Windows refuses a UDP connect to 0.0.0.0
-    (WSAEADDRNOTAVAIL, 10049) was measured with a socket of a script, not inside the browser. On Linux the gathering of the same run completes."""
+
+def no_gathering_problems(ref: Reference, record: Dict[str, Any]) -> List[str]:
+    """What is wrong with the WebRTC of a retail run whose ICE gathering cannot start (``retail_gathering_cannot_start``): nothing when it was read, its state is ``new`` and it has no candidate.
+
+    Retail 159 on Windows, through a SOCKS proxy that resolves the names and with no permission of capture, does not start the ICE gathering: its state stays ``new``, it has no candidate and its ICE connection goes to ``failed`` at once. With the permission of capture it gathers (PeerConnectionImpl.cpp:4592-4603).
+    Why, in the code of Mozilla (FIREFOX_159_0_RELEASE): with a proxy that resolves the names the transport connects to an empty address, INADDR_ANY (netwerk/base/nsSocketTransport2.cpp:1004-1017); the SOCKS layer keeps the destination 0.0.0.0 (netwerk/socket/nsSOCKSIOLayer.cpp:226-228) and returns it as the address of the peer (:1359-1370);
+    PeerConnectionImpl.cpp:4752-4777 hands it to nICEr as the target of the search for the default address; nICEr connects a UDP socket to that target (dom/media/webrtc/transport/third_party/nICEr/src/ice/ice_ctx.cpp:582-626); Windows refuses a UDP connect to 0.0.0.0
+    (WSAEADDRNOTAVAIL, 10049; measured with a socket of a script, not inside the browser), so there is no default address and the gathering stops (ice_ctx.cpp:784-786, ABORT(R_FAILED)). On Linux the connect to 0.0.0.0 succeeds and the gathering of the same run completes.
+    Measured on retail 159 on Windows, one page and one variable: with the name resolved by the proxy (SOCKS4 and SOCKS5) the state stays ``new``, there is no candidate and the browser's log says "ICE FAILED: Couldn't gather ICE candidates"; with the name resolved by the browser, through the same proxy, and with no proxy, the gathering completes.
+    Ours gathers as the home user does, which is what the reference of a reading behind a proxy is: this is a declared difference of the retail reference on Windows behind SOCKS, and the retail run of the lab is its own proof.
+    stock-test: tests/test_dualstack_matrix_e2e.py::test_the_lab_is_built_and_retail_reads_what_the_lab_promises
+    stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared"""
     rtc = record.get("webrtc")
     state = rtc.get("gathering") if isinstance(rtc, dict) else None
     if state is None or state == UNMEASURED:
@@ -3021,7 +3031,7 @@ def refusal_control_problems(ref: Reference, record: Dict[str, Any]) -> List[str
 
 def control_problems(runs: Dict[str, RunData], references: Sequence[Reference], system: Optional[str] = None) -> List[str]:
     """What is wrong with the retail runs themselves (a broken control, always red): a run that did not launch or read something, retail not reaching the sites over IPv6 on cli46 or cli6, or over IPv6 on cli4.
-    ``system`` is the one the runs were made on (this one when None, ``system_name``): it decides only what the WebRTC of a run through a SOCKS proxy must be (``no_gathering_problems``)."""
+    ``system`` is the one the runs were made on (this one when None, ``system_name``): it decides only what the WebRTC of a run through a SOCKS proxy that resolves the names, with no permission of capture, must be (``retail_gathering_cannot_start``, ``no_gathering_problems``)."""
     system = system_name() if system is None else system
     problems: List[str] = []
     for ref in references:
@@ -3051,7 +3061,7 @@ def control_problems(runs: Dict[str, RunData], references: Sequence[Reference], 
                     problems.append("the retail run %s: the real request is not in the record of the site, so whether it used the connection of the preconnect was not measured" % ref.id)
                 if pre_dns_types(data) == UNMEASURED:
                     problems.append("the retail run %s: no question about %s is in the record of the lab's DNS, so what it asked was not measured" % (ref.id, services.PRE_HOST))
-        gathers = not (system == "windows" and WORKLOADS[ref.workload]["webrtc"] is not None and socks_proxy_resolves_names(ref))
+        gathers = not retail_gathering_cannot_start(ref, system)
         if not gathers:
             problems += no_gathering_problems(ref, data.record)
         values = readings(data.record, webrtc=gathers)

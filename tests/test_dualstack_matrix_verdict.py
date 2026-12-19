@@ -2875,6 +2875,21 @@ def test_retail_on_windows_through_a_socks_proxy_that_resolves_the_names_starts_
         assert found and all(p.startswith("the retail run %s: " % ref.id) for p in found), (what, found)
 
 
+def test_retail_on_windows_through_a_socks_proxy_that_resolves_the_names_gathers_with_the_permission_of_capture_and_its_control_is_the_full_one():
+    """Run 50537494363 (Windows, part 3): retail ``clipx/socks5-both-v6first-udp-only-to-port-443/permission`` gathered 113 candidates and the control called it broken, because it expected ``new`` with none. With the permission Firefox does
+    not take the road of the default address only (PeerConnectionImpl.cpp:4592-4603), so it gathers; without it (the workload ``standard``) it does not start."""
+    assert m.WORKLOADS["permission"]["webrtc"]["permission"] is True and m.WORKLOADS["standard"]["webrtc"]["permission"] is False
+    granted = m.Reference("clipx", "permission", road=m.road("socks5", "v6"))
+    asked = m.Reference("clipx", "standard", road=m.road("socks5", "v6"))
+    assert m.socks_proxy_resolves_names(granted) and m.socks_proxy_resolves_names(asked)
+    problems = lambda ref, data: m.control_problems({ref.id: data}, [ref], system="windows")      # noqa: E731
+    gathered = socks_control(webrtc([candidate("host", None, "mdns", "udp"), candidate("srflx", 4, "public")]))
+    never_started = socks_control(WINDOWS_SOCKS4_RTC, WINDOWS_SOCKS4_ERROR)
+    assert problems(granted, gathered) == []
+    assert problems(granted, never_started) == ["the retail run %s: %s was not measured" % (granted.id, column) for column in NOT_COMPLETE_COLUMNS], "with the permission a run that did not gather is read as every other: its columns are asked for"
+    assert problems(asked, never_started) == [] and problems(asked, gathered), "without the permission the run that does not start is the sound one and the one that gathers is not"
+
+
 def test_the_control_of_retail_behind_a_socks_proxy_that_resolves_the_names_is_sound_on_windows_with_no_gathering(monkeypatch):
     """The record of candidate run 49106034642 (windows.2), judged on Windows with the arguments the control always had: the old control said its four WebRTC columns were not measured."""
     monkeypatch.setattr(m, "system_name", lambda: "windows")
