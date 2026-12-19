@@ -190,7 +190,7 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                     "each cell is judged on the outcome against retail run through the same proxy (Cell.ref_outcome, _dualstack_matrix.judged_on_the_outcome) and read against the home line of its road"),
     ClassEntry("gateway-name-has-several-addresses", path=_seen("P5 over SOCKS5"), module="_proxy_class_several_addresses"),
     ClassEntry("http-407-connection-close-without-credentials", module="_proxy_class_http407", pending=True, due=_DUE,
-               note=_not_on_the_path("P3 over HTTP", "the outcome is the same as stock: retail answers a 407 as the product does")),
+               note="not on the path of the release: seen behind P3 (catalogue f293b9f), no cell yet, due " + _DUE),
     ClassEntry("http-454-to-ipv6-literal", path=_defect("P3 over HTTP and HTTPS"), module="_proxy_class_http454",
                sometimes="The real gateway answered 454 to 5 of 5 CONNECTs to an IPv6 literal of the transparent run of the product (the 21 CONNECTs to an IPv4 literal or by name were tunnelled), to 1 of 14 of an earlier run and to 1 of 2 "
                          "probes of the census, with no pattern worked out; the double fixes the session where all are refused: EVERY CONNECT to an IPv6 literal at port 80 or 443 (and to the lab's address of the page, whose port stands for the "

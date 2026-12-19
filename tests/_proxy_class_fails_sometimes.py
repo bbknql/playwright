@@ -20,7 +20,9 @@ give the same record whatever the order they came in"): a family is absent only 
 value of a family is the first answer in the order of the list among those that answered (the lab's echoes all report the one exit), and ``Exit.v4_failed``, the only field that tells which echo failed, is ``compare=False`` and
 is read only for the message of a measurement that saw nothing. So the exit the core declares is the same for any echo that gets the reply 4, and the cell judges the outcome against retail through the same double.
 
-THE WAIT. None: the catalogue has no wait for the failure, so ``REPLY_AFTER_MS`` is 0 (the reply is written at once); nothing here sleeps or reads a clock.
+THE WAIT. None: as we read the catalogue entry (``classes/fails-sometimes-inside-session.json``, ``response.failures[]`` has no ``after_ms``), the catalogue reports no delay for the failure, so the double answers at 0 ms: ``REPLY_AFTER_MS`` is 0 (the reply is written at once); nothing here sleeps or reads a clock.
+
+NOT COVERED. As we read the catalogue entry, two variants it records are not reproduced by this double: the failure at position 6 (``double.parameters.position_in_run`` is [5, 5, 6] and the double fixes the position at 5, the median), and the HTTP 522 form of the failure, which we read in the same catalogue entry and which this double does not answer (it answers only the SOCKS5 reply 4 of ``response.failures[].reply``).
 
 THE ROAD (``road``), from the catalogue: ``socks5`` (``seen[].ingress``), names only (``p5-socks5-a`` and ``p5-socks5-b`` are seen entries of ``refuses-connect-to-address-accepts-name``: "CONNECT to an address refused, same hosts by name accepted"),
 exit with IPv4 only (both are seen entries of ``exit-without-ipv6-family``: "IPv6-only name fails (6 of 6)"), no UDP (``p5-socks5-a`` is a seen entry of ``refuses-udp-associate``: "UDP ASSOCIATE refused"; the road has ``udp`` ``none`` as ``_dualstack_matrix.NAMES_ONLY_SOCKS5_ROAD`` does).
