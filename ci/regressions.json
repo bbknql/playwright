@@ -1711,5 +1711,16 @@
   "fix": "oss-invisible/playwright@ae7bddccb11692fad3f25265256415d459b901b5",
   "pr": "oss-invisible/playwright#700",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_names_a_browser_resolves_are_the_labs_own.py::test_a_name_the_lab_doh_answered_after_the_nxdomain_of_its_dns_is_a_name_the_lab_answered",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "names.control said the lab never answered a name that a browser resolved through the lab's DoH after the NXDOMAIN of the lab's DNS: known_names took the names of the DNS log, the trap log and the zone and not those of the records of service doh in the log of the services (run 50507016959, job 155843003600); known_names now counts them, and the test gives the world a DoH record for a name the Firefox log resolved and no DNS record, which the parent of the fix does not know",
+  "fix": "oss-invisible/playwright@a780d10ec4e83d28d0f7d039de426bc4a365d00a",
+  "pr": "oss-invisible/playwright#700",
+  "added": "2026-12-19"
  }
 ]
