@@ -2349,5 +2349,38 @@
   "fix": "oss-invisible/playwright@a70f0b50f56e117369e848d2bb6e460b15e4621d",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_of_the_load_that_ours_asks_and_retail_through_the_same_proxy_does_not_is_a_difference_and_one_that_only_retail_asks_is_not",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column of the questions to the resolver of the machine judged only the presence of the name of a destination that both ours and retail through the same proxy ask, so ours asking a destination with another set of types than retail (A where retail asks A and AAAA, or the other way) was green, while the authoritative DNS server of the site sees the type of a question: the set of the types of a destination that both ask is now judged",
+  "fix": "oss-invisible/playwright@bb4a2849026f9540a44ef061d6913e8c7178b530",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_name_that_the_binary_gives_as_background_and_only_ours_asks_is_reported_and_never_a_difference_and_one_with_no_source_is_judged_by_presence",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the names of the background services of Firefox that the column of the questions to the resolver of the machine reports and does not judge were a list of 19 names copied from the measure of the Linux legs of one run and applied to Windows as well, so a name of the list with no source in the binary under test (addons.mozilla.org asked by ours alone) was never a difference: each name is now read from its source in the binary under test and carried by the record of the run, and a name with no source is judged by presence",
+  "fix": "oss-invisible/playwright@4e48104939dbd978012cb81289b77b580e6b6995",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_reading_that_understood_fewer_events_than_the_channel_gave_is_a_lab_error_that_says_how_many_of_each",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the reading of the event log of the DNS client was a lab error only when it understood none of the events the channel gave: a reading that understood some and not others (read 2, parsed 1) went on as a reading, so the questions of the events it did not understand were missing in silence; it is now a lab error that says how many events the channel gave and how many were understood",
+  "fix": "oss-invisible/playwright@f3aca0afbf513d7f6321e76583d4628a09efafdf",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
