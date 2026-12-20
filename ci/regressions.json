@@ -379,7 +379,7 @@
    "linux",
    "windows"
   ],
-  "defect": "the control of the dual-stack matrix asked every retail run for a complete ICE gathering, and on Windows retail starts none through a SOCKS proxy that resolves the names (the connection has the remote address 0.0.0.0, so the lookup of the default address fails): proxy-socks4-v6 was red for a broken control in every Windows run (candidate run 49106034642, windows.2); on that road the control now asks for the state new with no candidate",
+  "defect": "the control of the dual-stack matrix asked every retail run for a complete ICE gathering, and on Windows retail starts none through a SOCKS proxy that resolves the names (the connection has the remote address 0.0.0.0, so the lookup of the default address fails), so the control called the four WebRTC columns of that run not measured and proxy-socks4-v6 was red for a broken control in every Windows run (candidate run 49106034642, windows.2); the control now takes a run on that road that never started as sound: the test judges the record of run 50541882455 (windows part 2, retail-clipx_socks5-none-v4first_standard: gathering new, no candidate, ice_connection and connection failed, no error of the deadline) with the arguments the control always had and expects no problem; the record of run 49106034642 (no state of the connection and the error not_complete_error(\"new\") of the wait until the deadline) is the case the control names as blocked, in the test of the row whose defect begins \"the control of the retail runs on Windows behind a SOCKS proxy that resolves the names did not name as blocked\"",
   "fix": "oss-invisible/playwright@16ed6a023618826c858e9281a27f6b342293c528",
   "pr": "oss-invisible/playwright#685",
   "added": "2026-12-13"
