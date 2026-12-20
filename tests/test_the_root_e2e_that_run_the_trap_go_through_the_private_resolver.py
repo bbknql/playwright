@@ -45,6 +45,7 @@ SCRIPT_NEEDS = (
     ("unshare --mount --propagation private", "without `--propagation private` the mount of the copy would reach the namespace of the machine"),
     ("mount --bind", "the copy is mounted over /etc/resolv.conf: the trap rewrites the copy"),
     ('exec "$@"', "the command takes the place of the script, so the step's kill reaches it"),
+    ("--in-the-namespace", "the marker of the inner run is an ARGUMENT: an environment variable is inherited by a run of the script inside a run of the script, which would then mount its copy in the namespace of its caller"),
     ('chmod 644 "$copy"', "mktemp makes the copy 0600, and a process of the browser that is not root must read it as it reads the machine's 0644 file"),
 )
 

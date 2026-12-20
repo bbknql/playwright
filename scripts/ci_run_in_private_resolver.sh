@@ -10,10 +10,13 @@
 #
 # usage (as root): bash scripts/ci_run_in_private_resolver.sh COMMAND [ARGS...]
 set -eu
-if [ "${INVPW_PRIVATE_RESOLVER:-}" != 1 ]; then
-  # `--propagation private`: nothing mounted in here reaches the machine's namespace.
-  exec unshare --mount --propagation private env INVPW_PRIVATE_RESOLVER=1 bash "$0" "$@"
+if [ "${1:-}" != --in-the-namespace ]; then
+  # `--propagation private`: nothing mounted in here reaches the machine's namespace. The marker is an ARGUMENT of the inner bash and not a variable of the environment: a variable
+  # would be inherited by a command that runs the script again (the e2e of the script itself does, from inside the namespace of its step), and that run would mount its copy in the
+  # namespace of its caller instead of a namespace of its own (job 156394414554: the file of the caller read the trap while the child was live).
+  exec unshare --mount --propagation private bash "$0" --in-the-namespace "$@"
 fi
+shift
 copy="$(mktemp /tmp/private-resolv.conf.XXXXXX)"
 # `cat` follows the symlink the file usually is (systemd-resolved); `mount --bind` over a symlink binds its target, which is what `open()` of the path reaches.
 cat /etc/resolv.conf > "$copy"

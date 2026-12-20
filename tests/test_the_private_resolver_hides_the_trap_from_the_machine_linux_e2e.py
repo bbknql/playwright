@@ -22,7 +22,6 @@ import socket
 import subprocess
 import sys
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -52,10 +51,10 @@ def probe_ask():
 
 
 def probe_hold():
-    """In the child: a live trap, then READY, then nothing until the parent kills it (no `__exit__` runs)."""
+    """In the child: a live trap, then LIVE, then nothing (it waits for a signal, not for a time) until the parent kills it (no `__exit__` runs)."""
     with ResolverTrap(zones={ZONE: "127.0.0.1"}):
-        print("READY", flush=True)
-        time.sleep(600)
+        print("LIVE", flush=True)
+        signal.pause()
 
 
 # ------------------------------------------------------------------------------------------------ the parent
@@ -113,7 +112,7 @@ def test_a_pytest_killed_while_the_trap_is_live_leaves_the_file_of_the_machine_a
     child = None
     try:
         child = _child(probe_hold)
-        timer = threading.Timer(LIMIT_S, child.kill)    # a child that never says READY is killed, and its end is a red below
+        timer = threading.Timer(LIMIT_S, child.kill)    # a child that never says LIVE is killed, and its end is a red below
         timer.start()
         try:
             ready = child.stdout.readline().strip()
@@ -129,7 +128,7 @@ def test_a_pytest_killed_while_the_trap_is_live_leaves_the_file_of_the_machine_a
             child.kill()
             child.wait()
         _put_back(before)
-    assert ready == "READY", "the probe did not get its trap live: %r %s" % (ready, err[-1500:])
+    assert ready == "LIVE", "the probe did not get its trap live: %r %s" % (ready, err[-1500:])
     assert child.returncode == -signal.SIGKILL, child.returncode
     assert while_live == before, "while the trap was live the file of the machine was not what it was: %r (was %r)" % (while_live, before)
     assert after == before, "after the kill the file of the machine is not what it was: %r (was %r)" % (after, before)
