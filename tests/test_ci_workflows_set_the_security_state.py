@@ -26,9 +26,11 @@ RUNS_PYTEST = {
     "e2e.yml#network-cells": "      - name: Run the CONNECTs to a proxy that asks for credentials, retail and ours\n",
     "e2e.yml#network-cells-doh": "      - name: Run the DoH questions of a visit, retail connected directly and ours behind a proxy\n",
     "e2e.yml#network-cells-slow-doh": "      - name: Run the slow DoH in TRR mode 3, retail connected directly and ours behind a proxy\n",
+    "e2e.yml#network-cells-captive-portal": "      - name: Run the captive portal check behind a proxy that asks for credentials, retail and ours\n",
     "e2e.yml#network-cells-windows": "      - name: Run the CONNECTs to a proxy that asks for credentials, retail and ours\n",
     "e2e.yml#network-cells-windows-doh": "      - name: Run the DoH questions of a visit, retail connected directly and ours behind a proxy\n",
     "e2e.yml#network-cells-windows-slow-doh": "      - name: Run the slow DoH in TRR mode 3, retail connected directly and ours behind a proxy\n",
+    "e2e.yml#network-cells-windows-captive-portal": "      - name: Run the captive portal check behind a proxy that asks for credentials, retail and ours\n",
     "e2e.yml#fakeweb": "      - name: Run the fake web e2e (wrapper.e2e.fakeweb), exactly the tests of its row\n",
     "e2e.yml#fakeweb-windows": "      - name: Run the fake web e2e (wrapper.e2e.fakeweb), exactly the tests of its row\n",
     "e2e.yml#host": "      - name: Run the host oracle's A/A\n",
@@ -40,8 +42,8 @@ RUNS_PYTEST = {
 
 
 JOBS = {"e2e.yml": "e2e-linux", "e2e.yml#windows": "e2e-windows", "e2e.yml#control-a": "e2e-windows-control-a", "e2e.yml#network": "e2e-network",
-        "e2e.yml#network-windows": "e2e-network-windows", "e2e.yml#network-cells": "e2e-network-cells", "e2e.yml#network-cells-doh": "e2e-network-cells", "e2e.yml#network-cells-slow-doh": "e2e-network-cells",
-        "e2e.yml#network-cells-windows": "e2e-network-cells-windows", "e2e.yml#network-cells-windows-doh": "e2e-network-cells-windows", "e2e.yml#network-cells-windows-slow-doh": "e2e-network-cells-windows", "e2e.yml#fakeweb": "e2e-fakeweb", "e2e.yml#fakeweb-windows": "e2e-fakeweb-windows",
+        "e2e.yml#network-windows": "e2e-network-windows", "e2e.yml#network-cells": "e2e-network-cells", "e2e.yml#network-cells-doh": "e2e-network-cells", "e2e.yml#network-cells-slow-doh": "e2e-network-cells", "e2e.yml#network-cells-captive-portal": "e2e-network-cells",
+        "e2e.yml#network-cells-windows": "e2e-network-cells-windows", "e2e.yml#network-cells-windows-doh": "e2e-network-cells-windows", "e2e.yml#network-cells-windows-slow-doh": "e2e-network-cells-windows", "e2e.yml#network-cells-windows-captive-portal": "e2e-network-cells-windows", "e2e.yml#fakeweb": "e2e-fakeweb", "e2e.yml#fakeweb-windows": "e2e-fakeweb-windows",
         "e2e.yml#host": "e2e-host", "e2e.yml#host-windows": "e2e-host-windows",
         "e2e.yml#page": "e2e-page", "e2e.yml#page-windows": "e2e-page-windows"}
 

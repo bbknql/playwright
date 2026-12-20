@@ -921,7 +921,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: { fetch-depth: 1 }
@@ -1034,6 +1034,25 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      # The source of the entry of the captive portal check behind a proxy that asks for credentials (the row wrapper.e2e.doh, one file, four cases: ours and retail Firefox 159, each behind an HTTP and an HTTPS lab proxy, the check ON): the proxy of the lab sees ONE request
+      # without credentials for the portal (the one that learns the demand) and none for the first page, counted per destination from the records of the proxy; retail is the control (at most one at the portal), and the login of ours is given at the launch. The retail build is the one fetched above.
+      # Part 4 of this job, on the published engine. The limit of the step, 3 minutes, is PROVISIONAL: no run has measured the step yet, so it is the most that fits the job (10 + 3 + 2 = 15) and it is corrected, after the first run, to the double of its longest measured duration
+      # rounded up to a whole minute (the rule of docs/decisions/ci-release-19). The step counts 4 tests and refuses a skipped one.
+      - name: Run the captive portal check behind a proxy that asks for credentials, retail and ours
+        if: matrix.part == 4
+        timeout-minutes: 3
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" env -u PYTEST_ADDOPTS INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_the_proxy_sees_one_request_without_credentials_for_the_captive_portal_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/captive-portal-e2e.xml"
+          python - "$RUNNER_TEMP/captive-portal-e2e.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print(counts)
+          sys.exit(0 if counts == {"tests": 4, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          PY
       - name: The leg ran with the pinned GeoIP database
         if: always()
         shell: bash
@@ -1050,6 +1069,7 @@ jobs:
             ${{ runner.temp }}/proxy-credentials-e2e.xml
             ${{ runner.temp }}/doh-questions-e2e.xml
             ${{ runner.temp }}/slow-doh-e2e.xml
+            ${{ runner.temp }}/captive-portal-e2e.xml
           if-no-files-found: ignore
           retention-days: 14
 
@@ -1212,7 +1232,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
       TEMP: 'D:\a\_temp'
@@ -1337,6 +1357,25 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      # The source of the entry of the captive portal check behind a proxy that asks for credentials (the row wrapper.e2e.doh, one file, four cases: ours and retail Firefox 159, each behind an HTTP and an HTTPS lab proxy, the check ON): the proxy of the lab sees ONE request
+      # without credentials for the portal (the one that learns the demand) and none for the first page, counted per destination from the records of the proxy; retail is the control (at most one at the portal), and the login of ours is given at the launch. The retail build is the one fetched above.
+      # Part 4 of this job, on the published engine. The limit of the step, 3 minutes, is PROVISIONAL: no run has measured the step yet, so it is the most that fits the job (10 + 3 + 2 = 15) and it is corrected, after the first run, to the double of its longest measured duration
+      # rounded up to a whole minute (the rule of docs/decisions/ci-release-19). The step counts 4 tests and refuses a skipped one.
+      - name: Run the captive portal check behind a proxy that asks for credentials, retail and ours
+        if: matrix.part == 4
+        timeout-minutes: 3
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_the_proxy_sees_one_request_without_credentials_for_the_captive_portal_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/captive-portal-e2e.xml"
+          python - "$RUNNER_TEMP/captive-portal-e2e.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print(counts)
+          sys.exit(0 if counts == {"tests": 4, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          PY
       - name: The leg ran with the pinned GeoIP database
         if: always()
         run: |
@@ -1362,6 +1401,7 @@ jobs:
             ${{ runner.temp }}/proxy-credentials-e2e.xml
             ${{ runner.temp }}/doh-questions-e2e.xml
             ${{ runner.temp }}/slow-doh-e2e.xml
+            ${{ runner.temp }}/captive-portal-e2e.xml
           if-no-files-found: ignore
           retention-days: 14
 
