@@ -32,6 +32,7 @@ from ._juggler.server import (COMPOSED_PREF, GEO_SEED_PREF, MOTION_BUDGET_PREF, 
 from typing import Any, Dict, Optional
 
 from invisible_core import Exit, compose_session_prefs, context_geometry, make_virtual_display, windows_version_to_declare
+from invisible_core.persona_file import PERSONA_PREF, persona_pref, state_for
 from invisible_core.launch import (FontManifestMismatch,
                                    build_launch_env,
                                    cached_font_manifest_path,
@@ -226,6 +227,8 @@ def build_prefs(
     udp_stun_servers: Optional[Any] = None,
     exit: Optional[Exit] = None,
     preload_newtab: Optional[bool] = None,
+    pin: Optional[Dict[str, Any]] = None,
+    geolocation: Optional[Dict[str, float]] = None,
 ) -> Dict[str, Any]:
     """Fingerprint prefs plus the humanize toggle, which is always set explicitly.
 
@@ -325,6 +328,12 @@ def build_prefs(
     prefs.pop(GEO_SEED_PREF, None)
     if session_seed is not None:
         prefs[GEO_SEED_PREF] = int(session_seed)
+    # ⛔ AND WHAT THE PERSONA FILE CANNOT READ FROM THE PREFS (`PERSONA_PREF`): the seed, the pin and the position the session declares. The server
+    # writes `persona.json` into the profile it makes, from these and from the prefs, and takes the key out before `user.js`. Never what a
+    # caller wrote among its own prefs.
+    prefs.pop(PERSONA_PREF, None)
+    if session_seed is not None:
+        prefs[PERSONA_PREF] = persona_pref(session_seed, pin, geolocation)
     if session_seed is not None and humanize:
         prefs[SESSION_SEED_PREF] = int(session_seed)
         prefs[POINTER_PREF] = cursor_engine == ENGINE_PYTHON
@@ -497,6 +506,9 @@ class CommonLaunch:
     #: or None. Set by `__enter__` from the egress, like `_timezone`.
     _geolocation: Optional[Dict[str, float]] = None
 
+    #: The ``pin=`` of the launch (the persona file records it); both subclasses set it in `__init__`.
+    _pin: Optional[Dict[str, Any]] = None
+
     #: Where this session measures a SOCKS5 proxy's UDP exit from: the ``udp_stun_servers=`` of the launch, as
     #: "ip:port" or "[ipv6]:port" strings (validated by the core), or None for the defaults of the core (DEFAULT_STUN_SERVERS). Kept on the session so the
     #: launch geo step and the browser's later context proxies use the same list.
@@ -628,6 +640,23 @@ class CommonLaunch:
             kwargs["geolocation"] = dict(self._geolocation)
         return kwargs
 
+    def _live_defaults(self, defaults: Dict[str, Any]) -> Dict[str, Any]:
+        """`defaults` (the declared context defaults, taken once) with the values the session declares NOW: after a change of its persona
+        file (`invisible_core.persona_file`) a context made later follows the session, as a context made before it did. Unchanged
+        until a change was applied."""
+        state = state_for(self._session_token.value)
+        if state is None or not state.changed():
+            return defaults
+        live = state.defaults()
+        merged = dict(defaults)
+        merged["timezone_id"] = live["timezoneId"]
+        merged["locale"] = live["locale"]
+        if "geolocation" in live:
+            merged["geolocation"] = live["geolocation"]
+        else:
+            merged.pop("geolocation", None)
+        return merged
+
     def _build_env(self, prefs: Dict[str, Any]) -> Dict[str, str]:
         """Env for the Firefox subprocess, then stamped with this session's token.
 
@@ -669,6 +698,8 @@ class CommonLaunch:
             udp_stun_servers=self._udp_stun_servers,
             exit=self._exit,
             preload_newtab=self._preload_newtab,
+            pin=self._pin,
+            geolocation=self._geolocation,
         )
 
     def _arm_cursor_engine(self, owner: Any) -> None:

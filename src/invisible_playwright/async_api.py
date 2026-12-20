@@ -253,7 +253,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
 
         async def patched(**kw):
             await self._assert_uscita_invariata()
-            merged = _session.merged_context_kwargs(defaults, kw)
+            merged = _session.merged_context_kwargs(self._live_defaults(defaults), kw)
             ctx = await original(**merged)
             if prep:
                 await seed_cookies(ctx)
@@ -290,7 +290,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
             # Reserved before the check, for `_new_page_guarded`'s reason.
             with page_number_reserved(browser._impl_obj):
                 await self._assert_uscita_invariata()
-                merged = _session.merged_context_kwargs(defaults, kw)
+                merged = _session.merged_context_kwargs(self._live_defaults(defaults), kw)
                 page = await original_page(**merged)
             ctx = page.context
             if prep:

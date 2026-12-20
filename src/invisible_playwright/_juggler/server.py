@@ -285,6 +285,9 @@ GEO_SEED_PREF = "invisible.server.geo_seed"
 #: session's language AND country (`keyboard.profiles_for`). Server-only, like
 #: the seed: taken out of the prefs before the profile is written.
 from invisible_core.juggler.keyboard import KEYBOARD_LAYOUT_PREF  # noqa: E402
+from invisible_core.persona_file import (  # noqa: E402
+    PERSONA_PREF, LiveContext, LiveState, Location, PersonaWatcher, follows as persona_follows, live_commands, persona_path,
+    register_state, take_persona, unregister_state, values_from_declaration, write_persona)
 
 
 def take_session_motion(prefs: Dict) -> tuple:
@@ -310,6 +313,7 @@ def take_session_motion(prefs: Dict) -> tuple:
     rest.pop(UDP_STUN_PREF, None)
     rest.pop(EXIT_PREF, None)
     rest.pop(GEO_SEED_PREF, None)
+    rest.pop(PERSONA_PREF, None)
     return (rest,
             (None if seed is None else int(seed)),
             (None if budget_ms is None else int(budget_ms) / 1000.0))
@@ -5471,6 +5475,9 @@ class BrowserContextDispatcher(Dispatcher):
             # same with its main frame. The wire does not change.
             child.parent = self
         self.pages: List[PageDispatcher] = []
+        #: The values of the session this context follows (`persona_file.follows`): those its caller did not write for it. Set by the browser
+        #: when it makes the context; a change of the persona file reaches only the values it follows.
+        self.follows: frozenset = frozenset()
         self.intercepting = False
         #: The caller's context-level init scripts, in order. The engine's
         #: command replaces the list, so the accumulation lives here.
@@ -5964,6 +5971,10 @@ class BrowserDispatcher(Dispatcher):
         #: (`keyboard.profiles_for`, LANGID:KLID joined by semicolons): one set per
         #: session, whatever a context later says its language is.
         self.layout = layout
+        #: The values the session declares now (`persona_file.LiveState`) and the watcher of its persona file; None until `watch_persona`.
+        self.live: Optional[LiveState] = None
+        self._persona_watcher: Optional[PersonaWatcher] = None
+        self._persona_token = ""
         #: ⛔ WHETHER `route()` CAN WORK AT ALL. Firefox asks a channel's
         #: intercept controller - the hook Juggler holds requests through -
         #: only while `dom.serviceWorkers.enabled` is true; with it false the
@@ -6686,6 +6697,7 @@ class BrowserDispatcher(Dispatcher):
         result = self.conn.send("Browser.createBrowserContext",
                                 {"removeOnDetach": True}, timeout=None)
         context_id = result["browserContextId"]
+        follow = self._follows(params)
         try:
             self._apply_context_options(context_id, params)
         except BaseException:
@@ -6694,6 +6706,7 @@ class BrowserDispatcher(Dispatcher):
             raise
         context = BrowserContextDispatcher(self.server, self, params,
                                            context_id)
+        context.follows = follow
         self.contexts.append(context)
         self.emit("context", {"context": context.channel})
         return {"context": context.channel}
@@ -6777,7 +6790,10 @@ class BrowserDispatcher(Dispatcher):
                 # that decision's primary, gets back the list the profile
                 # declared. It refuses "auto": that is decided once, at launch,
                 # from the egress, and this side does not know the proxy.
-                value = SessionLocale.of(value).accept_languages
+                # After a change of the persona file the session's list is the file's, which need not be the one the table gives for its first
+                # tag: a context that follows the session is given the session's list.
+                kept = self.live.locale_list(options) if self.live is not None else None
+                value = kept or SessionLocale.of(value).accept_languages
             self._context_send(command,
                            {"browserContextId": context_id, field: value})
         # ⛔ The rest of the option set, each one a lever that was arriving
@@ -6982,6 +6998,46 @@ class BrowserDispatcher(Dispatcher):
         for uuid in [u for u, c in self._download_contexts.items() if c == context_id]:
             self._download_contexts.pop(uuid, None)
 
+    # ── the persona file ────────────────────────────────────────────────────
+    def _follows(self, options: Dict) -> frozenset:
+        """Which of the session's values a context made with `options` follows: those its caller did not write for it, decided once, when the
+        context is made, from the session's values at that moment."""
+        return frozenset() if self.live is None else persona_follows(options, self.live.values)
+
+    def watch_persona(self, profile_dir: Any, values: Any, token: str = "", default_location: Any = None,
+                      interval: float = 1.0) -> None:
+        """Look at the persona file of `profile_dir` from now on (`invisible_core.persona_file`): a valid change of the five values reaches
+        the browser at once. The thread is this process's own and ends with the browser. The state is published under the session's
+        token, so the launcher that made the session gives the contexts it makes later the values the session declares now."""
+        self.live = LiveState(values, default_location)
+        self._persona_token = token
+        register_state(token, self.live)
+        self._persona_watcher = PersonaWatcher(
+            persona_path(profile_dir), self.live, self.apply_persona_change,
+            log=lambda message: print("invisible_playwright: " + message, file=sys.stderr), interval=interval).start()
+
+    def stop_persona_watch(self) -> None:
+        watcher, self._persona_watcher = self._persona_watcher, None
+        if watcher is not None:
+            watcher.stop()
+        unregister_state(self._persona_token)
+
+    def apply_persona_change(self, change: Any) -> None:
+        """Carry a change of the five values to the engine, and the keyboard to the pages: one message for the zone and the languages, the
+        existing position command for the position, and for the keyboard the layout this server types on (no pref)."""
+        contexts = [LiveContext(c.context_id, c.follows) for c in list(self.contexts)]
+        for command, params in live_commands(change, contexts):
+            self.conn.send(command, params, timeout=None)
+        if "keyboard" in change.fields:
+            self.set_layout(change.values.keyboard)
+
+    def set_layout(self, layout: str) -> None:
+        """The keyboard every page types on, now: the pages that exist and the ones made later."""
+        self.layout = layout
+        for context in list(self.contexts):
+            for page in list(context.pages):
+                page.actions.keyboard.set_layout(layout)
+
     def _context_send(self, command: str, params: Dict) -> Any:
         """A `Browser.*` command about one context. The literal dicts above
         carry `browserContextId` with the id, or with None for the default
@@ -7013,8 +7069,10 @@ class BrowserDispatcher(Dispatcher):
         `browserContextId`. That is what this returns, with the same options
         applied the same way.
         """
+        follow = self._follows(params)
         self._apply_context_options(None, params)
         context = BrowserContextDispatcher(self.server, self, params, None)
+        context.follows = follow
         self.contexts.append(context)
         self.emit("context", {"context": context.channel})
         return {"context": context.channel}
@@ -7027,6 +7085,7 @@ class BrowserDispatcher(Dispatcher):
         return self.server.object(guid).op_new_page({"pageNumber": number})
 
     def op_close(self, params: Dict) -> Any:
+        self.stop_persona_watch()
         try:
             self.conn.close()
         except Exception:
@@ -7135,6 +7194,8 @@ class BrowserTypeDispatcher(Dispatcher):
         udp_stun_servers = session_udp_stun_servers(launch_prefs)
         launch_exit = session_exit(launch_prefs)
         geo_seed = session_geo_seed(launch_prefs)
+        # What the launcher declared for the persona file (the seed, the pin, the position): read BEFORE `take_session_motion` takes the key out.
+        persona_declared = take_persona(launch_prefs)[1]
         environment = _launch_environment(params.get("env"))
         named = {e["name"] for e in params.get("env") or []}
         environment.update({k: v for k, v in session_env.items() if k not in named})
@@ -7170,6 +7231,11 @@ class BrowserTypeDispatcher(Dispatcher):
         # headed or headless, with `-juggler-pipe` and the caller's `args`, none of which a generation may use (it is its own
         # headless run on a work profile); the core's default line for the engine is the right one.
         write_user_js(profile, prefs, engine=executable)
+        # ⛔ THE PERSONA FILE of this profile (`invisible_core.persona_file`), written with the values this launch declares, read from the prefs the
+        # browser really starts with. A launch that declared no seed (a bare `launch()` with no composed session) has no machine to describe.
+        persona = values_from_declaration(prefs, persona_declared, seed=geo_seed, keyboard=keyboard_layout)
+        if persona is not None:
+            write_persona(profile, persona)
         # ⛔ THE CALLER'S TIMEOUT, not ours. `launch(timeout=)` is a
         # documented option and this server ignored it, so a caller who
         # shortened it waited the full built-in 60 s anyway - and one who
@@ -7242,6 +7308,11 @@ class BrowserTypeDispatcher(Dispatcher):
         if params.get("proxy") and launch_exit is not None:
             browser.exit_cache.remember(params["proxy"], launch_exit)
         browser.engine_dir = os.path.dirname(str(executable))
+        if persona is not None:
+            declared_location = (persona_declared or {}).get("location")
+            browser.watch_persona(profile, persona, session_token,
+                                  default_location=Location(**declared_location) if declared_location else None)
+            self.server.on_shutdown(browser.stop_persona_watch)
         return {"browser": browser.channel}
 
 
