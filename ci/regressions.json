@@ -2657,5 +2657,27 @@
   "fix": "oss-invisible/playwright@3b615c5f40e12ca0923e12bc1d136f5ef4077873",
   "pr": "oss-invisible/playwright#713",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_a_probe_of_a_context_leaves_only_through_its_proxy[fetch-local-http-port80-refused]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the plain-text http:// probes behind an HTTP proxy (fetch-local-http, fetch-name-http-he) and the launch-proxy page tests judged the request by the contract of engine cacb7d7ebdb, every request a tunnel, while the engine tunnels a plain-text request only where the road the core declared for the proxy says forms.port_80 accepted (juggler/SessionRoute.js tunnelFlagFor, fa50bcaf90a) and sends the GET in absolute form of Mozilla anywhere else, as retail Firefox does (netwerk/protocol/http/nsHttpConnectionInfo.cpp:111-119, unchanged): on the engine of the final round 3 (run 50586741414) fetch-local-http was red with the proxy having seen [CONNECT 192.0.2.53:443 200, GET page-a.test 200 x2, GET fetch-local-*.local 502] and no FakeDoh query, the leak assertions green; the case for the road where the proxy refuses every CONNECT to port 80 (the lab makes the core measure forms.port_80 refused, read back from the wire) asserts a GET in absolute form that names host:port, no CONNECT to the name or to its address at that port, and no DoH question owed, so an engine that tunnels every request, as cacb7d7ebdb does, cannot satisfy it",
+  "fix": "oss-invisible/playwright@e655a8977d97ee2eb48cfd3713bc4b7a74468a58",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_a_probe_of_a_context_leaves_only_through_its_proxy[fetch-name-http-he-port80-refused]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the plain-text http:// probes behind an HTTP proxy (fetch-local-http, fetch-name-http-he) and the launch-proxy page tests judged the request by the contract of engine cacb7d7ebdb, every request a tunnel, while the engine tunnels a plain-text request only where the road the core declared for the proxy says forms.port_80 accepted (juggler/SessionRoute.js tunnelFlagFor, fa50bcaf90a) and sends the GET in absolute form of Mozilla anywhere else, as retail Firefox does (netwerk/protocol/http/nsHttpConnectionInfo.cpp:111-119, unchanged): on the engine of the final round 3 (run 50586741414) fetch-local-http was red with the proxy having seen [CONNECT 192.0.2.53:443 200, GET page-a.test 200 x2, GET fetch-local-*.local 502] and no FakeDoh query, the leak assertions green; the case for the road where the proxy refuses every CONNECT to port 80 (the lab makes the core measure forms.port_80 refused, read back from the wire) asserts a GET in absolute form that names host:port, no CONNECT to the name or to its address at that port, and no DoH question owed, so an engine that tunnels every request, as cacb7d7ebdb does, cannot satisfy it",
+  "fix": "oss-invisible/playwright@e655a8977d97ee2eb48cfd3713bc4b7a74468a58",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
  }
 ]
