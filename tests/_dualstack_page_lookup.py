@@ -20,21 +20,28 @@ leg unmeasured: for ours a red that cannot be declared (``unmeasured``), for ret
 contains ``proxy`` (the double served its CONNECT by the name): one that does not is a problem of the reference with the text that says so, and ours is not compared with it, so ``none`` against ``none`` is never a quiet green.
 
 ``verify_dns_phase`` (cells ``DNS_CELLS``: ``NAMES_ONLY_CELLS`` and the cell with more contexts of ``_proxy_class_connect_5s``). For each page of ours that loaded at its first visit (``n`` 1) in the default context and in each context of the cell,
-the column ``dns.<dest>`` (``dns.ctx:<name>/<dest>`` in another context, as ``_dualstack_matrix.connect_start_column`` names it) reads whether the page read a lookup: ``a-lookup`` when the form of the entry ``navigation`` of that visit
-(``_dualstack_lookup_timing.lookup_shape``) is anything but ``ds=f,de=f``, ``no-lookup`` when it is that. The FORM (``ds>f``, ``de>ds``, both) is not in the signature: it depends on the time against the tick of the clamp
+the column ``dns.<dest>`` (``dns.ctx:<name>/<dest>`` in another context, as ``_dualstack_matrix.connect_start_column`` names it) reads whether the page read a lookup phase that the page of retail, with NO DURATION, does not read: ``a-lookup`` when the form of the entry ``navigation`` of that visit
+(``_dualstack_lookup_timing.lookup_shape``) is anything but ``ds=f,de=f``, ``no-lookup`` for the reference. The REFERENCE is "no duration" (``de`` equal to ``ds``), which is two forms, ``ds=f,de=f`` and ``ds>f``: behind SOCKS5 retail reads ds=de=f (the lookup
+start is null and reads as ``fetchStart``, ``PerformanceTiming.cpp:636`` and ``:657-658``), behind an HTTP proxy it reads ds=de=cs later than ``fetchStart`` (measured in run 50587268610: 1/60/60/60 ms on Linux and 0/3/3/3 ms on Windows for f/ds/de/cs on ``http-names-only``). The FORM (``ds>f``, ``de>ds``, both) is not in the signature: it depends on the time against the tick of the clamp
 (``_dualstack_lookup_timing.py``, the paragraph on what the reading proves), so a declaration that named it would miss the runs that read the other form. The forms stay in the readings of the result. The reference is the first visit of retail in
 ITS default context, the same for every context of ours. In this order:
 
 * the form of a reading is a lab error (an order that cannot happen) on either side: a problem of the reference that says so, judged no further;
 * ours not measured: a difference ``dns.<...> ours=unmeasured`` (red, cannot be declared); retail not measured: a problem of the reference;
-* retail has a form other than ``ds=f,de=f``: a problem of the reference. Retail behind a proxy that is sent the name makes no lookup, so the lookup start is null and reads as ``fetchStart`` and the lookup end as the start
-  (``PerformanceTiming.cpp:636`` and ``:657-658``, ``PerformanceTiming.h:95-96``, the lines ``_dualstack_lookup_timing`` cites); a retail run that reads a lookup is not the road the cell stands for, so the cell proves nothing of this phase;
-* ours read a lookup: a difference ``dns.<...> ours=a-lookup retail=no-lookup``;
-* ours read no lookup, and what the page did is decided by the EVENT, the CONNECT of the page on the road of the context (the road of the cell for the default context, the road of the context for the others) in the proxy log of ours, read by
+* retail has a duration (``de>ds``, the form ``de>ds`` or ``ds>f,de>ds``): a problem of the reference. Retail behind a proxy that is sent the name makes no lookup of its own, so it reads no duration (``PerformanceTiming.h:95-96``, the lines
+  ``_dualstack_lookup_timing`` cites); a retail run that reads one has made a lookup, is not the road the cell stands for, and the cell proves nothing of this phase. Retail ``ds>f`` (``de`` equal to ``ds``) is a valid reference;
+* the form of ours is not the form of retail and ours read a phase of lookup (any form but ``ds=f,de=f``): a difference ``dns.<...> ours=a-lookup retail=no-lookup``, which says that the page of ours reads a phase of lookup that the page of retail, with no
+  duration, does not read (so ours ``ds>f,de>ds`` against retail ``ds>f`` is one, and so is ours ``ds>f`` against retail ``ds=f,de=f``);
+* the forms are equal, or ours is ``ds=f,de=f`` (it reads no phase at all), and what the page did is decided by the EVENT, the CONNECT of the page on the road of the context (the road of the cell for the default context, the road of the context for the others) in the proxy log of ours, read by
   ``_dualstack_matrix.connect_form_reading`` (the reader of the column ``connect.form``), never by the questions the DoH answered in the whole run (on the cells that take names only ours asks the DoH for the name on purpose): the CONNECT
   was served by the NAME of the page: the channel did not resolve it, and equal forms are green; the CONNECT was to an address: the browser resolved the name, and its lookup may have taken less than the tick of the clamp that reduces the timestamps
-  (``PerformanceTiming.cpp:205-223``), so the page read no time for it, which is not the same as no lookup: ``blocked`` (``cells.BLOCKED``, ``unmeasured``, red and never green, the text names no form); no CONNECT of the page on that road: not
+  (``PerformanceTiming.cpp:205-223``), so the page read no time for it, which is not the same as no lookup: ``blocked`` (``cells.BLOCKED``, ``unmeasured``, red and never green, the text names no form) IN THE DEFAULT CONTEXT; no CONNECT of the page on that road: not
   measured, red.
+THE CONTEXTS AFTER THE FIRST (the decision of the project: no reading without a verdict). With equal forms, in a context other than the default one the result is green even when the CONNECT was to an address, with no ``blocked``: the lookup of a context
+after the first may find the answer ready or may not, and the page of such a context reads either. Measured: on Linux the second context read 0/24/24/24 ms (f/ds/de/cs) and the third context 20-22 ms, on Windows 20-22 ms. The host cache of Firefox is keyed by the
+origin attributes of the context: ``nsHostKey`` holds ``originSuffix`` (``netwerk/dns/nsHostRecord.h:83-91``, compared in ``nsHostKey::operator==``, ``nsHostRecord.cpp:110``) and ``nsHostResolver::ResolveHost`` builds it from the attributes of the request
+(``nsHostResolver.cpp:454-457``, the lookup of the record at ``:324``); that a context finds an answer ready is therefore a fact of the cache of its own key. The measure above is the fact; this module does not claim which of the two a given run took.
+A difference of ours that has a duration in such a context is still a difference (the declaration of it says it may be absent).
 The records of the proxy do not say which context made a connection, so the contexts that share a road (``connect-5s-contexts``: all three) share one reading of the CONNECT of the page; ``connect_form_reading`` reads ``name`` as soon as one CONNECT by the
 name was served, so a context that resolved while another did not is not told apart: a limit of the reading, and a green here says the page read no lookup and that a CONNECT by name was seen on its road, not that every context made one.
 The milliseconds are never in the signature: they stay in the record.
@@ -130,9 +137,8 @@ def _first_navigation(record: Dict[str, Any], context: str, dest: str) -> Tuple[
 A_LOOKUP, NO_LOOKUP = "a-lookup", "no-lookup"
 
 
-def _property(shape: str) -> str:
-    """What the page read, whatever the form: ``a-lookup`` for any form but ``ds=f,de=f``, ``no-lookup`` for that one."""
-    return NO_LOOKUP if shape == lookup.SAME else A_LOOKUP
+#: The forms of a reading with no duration (``de`` equal to ``ds``): the reference of the phase of the lookup, behind SOCKS5 the first and behind an HTTP proxy the second.
+NO_DURATION = (lookup.SAME, lookup.LATE_START)
 
 
 def _road_of(cell: Any, context: str) -> str:
@@ -159,16 +165,16 @@ def verify_dns_phase(cell: Any, ours: Any, outcome_run: Any, ports: Any, result:
             result.differences.append(m._unmeasured(column, "the fetchStart, domainLookupStart and domainLookupEnd of the navigation of the page"))
         elif theirs == cells.UNMEASURED:
             result.reference_problems.append("the retail run through the same double did not read the phase of the lookup of %s (%s is %s): the cell proves nothing of it" % (dest, column, cells.UNMEASURED))
-        elif theirs != lookup.SAME:
-            result.reference_problems.append("the retail run through the same double read the phase of the lookup of %s as %s (%s), and a browser that is sent the name makes no lookup, so its lookup start is null and reads as fetchStart and its lookup end as the start "
-                                             "(PerformanceTiming.cpp:636 and :657-658, PerformanceTiming.h:95-96): the road of the double is not the one the cell stands for, so the cell proves nothing of this phase" % (dest, theirs, column))
-        elif _property(mine) != _property(theirs):
-            result.differences.append(m.Difference(column, "%s ours=%s retail=%s" % (column, _property(mine), _property(theirs))))
+        elif theirs not in NO_DURATION:
+            result.reference_problems.append("the retail run through the same double read the phase of the lookup of %s as %s (%s), a lookup that takes time, and a browser that is sent the name makes no lookup of its own (de equal to ds, PerformanceTiming.h:95-96): "
+                                             "the road of the double is not the one the cell stands for, so the cell proves nothing of this phase" % (dest, theirs, column))
+        elif mine != theirs and mine != lookup.SAME:
+            result.differences.append(m.Difference(column, "%s ours=%s retail=%s" % (column, A_LOOKUP, NO_LOOKUP)))
         else:
             road = _road_of(cell, context)
             how = m.connect_form_reading([r for r in ours.proxy_log if r.get("proxy") == road], ports.site, [dest])[dest]
             if how == m.NO_CONNECT:
                 result.differences.append(m._unmeasured(column, "a CONNECT of the page %s on the road of the context %s (%s) in the proxy log of ours: nothing says whether the browser resolved it" % (dest, context, road)))
-            elif how == m.ADDRESS_FORM:
+            elif how == m.ADDRESS_FORM and context == cells.DEFAULT_CONTEXT:
                 result.differences.append(m.Difference(column, "%s ours=%s expected=%s" % (column, "%s the CONNECT of the page %s on the road of the context %s was to an address, so the browser resolved the name itself, and a lookup that took less than the tick of the clamp reads as no time"
                                                                                                 % (cells.BLOCKED, dest, context), "a CONNECT by the name of the page"), unmeasured=True))

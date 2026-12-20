@@ -179,6 +179,39 @@ def test_a_lookup_read_by_ours_against_a_retail_that_reads_none_is_a_difference_
     assert result.readings_ours["dns.dual"] == shape and result.readings_retail["dns.dual"] == lookup.SAME, "the forms stay in the readings"
 
 
+def test_a_retail_that_reads_ds_after_fetch_start_with_no_duration_is_a_valid_reference_and_ours_with_a_duration_is_a_difference_against_it():
+    cell = m.cell_by_id("http-names-only")
+    result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.BOTH)), retail_run(cell, lookup.LATE_START))
+    assert signatures(result) == ["dns.dual ours=a-lookup retail=no-lookup"] and result.reference_problems == []
+    assert result.readings_ours["dns.dual"] == lookup.BOTH and result.readings_retail["dns.dual"] == lookup.LATE_START
+    assert signatures(judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.LOOKUP_TIME)), retail_run(cell, lookup.LATE_START))) == ["dns.dual ours=a-lookup retail=no-lookup"]
+
+
+def test_a_retail_with_a_duration_is_a_problem_of_the_reference_whatever_ours_reads():
+    cell = m.cell_by_id("http-names-only")
+    for retail in (lookup.LOOKUP_TIME, lookup.BOTH):
+        for ours in (lookup.SAME, lookup.LATE_START, lookup.BOTH):
+            result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", ours)), retail_run(cell, retail))
+            assert result.differences == [] and len(result.reference_problems) == 1 and "a lookup that takes time" in result.reference_problems[0], (retail, ours)
+
+
+def test_equal_forms_ds_after_fetch_start_go_to_the_event_of_the_connect_of_the_page():
+    cell = m.cell_by_id("http-names-only")
+    green = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.LATE_START)), retail_run(cell, lookup.LATE_START))
+    assert green.differences == [] and green.reference_problems == []
+    blocked = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.LATE_START), how="address"), retail_run(cell, lookup.LATE_START))
+    assert [(d.column, d.unmeasured) for d in blocked.differences] == [("dns.dual", True)] and blocked.differences[0].signature.startswith("dns.dual ours=" + cells.BLOCKED)
+    none = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.LATE_START), how="none"), retail_run(cell, lookup.LATE_START))
+    assert [(d.column, d.unmeasured) for d in none.differences] == [("dns.dual", True)] and "ours=unmeasured" in none.differences[0].signature
+
+
+def test_ours_with_no_phase_at_all_against_a_retail_with_ds_after_fetch_start_reads_no_phase_beyond_retail_and_goes_to_the_event():
+    cell = m.cell_by_id("http-names-only")
+    assert judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME)), retail_run(cell, lookup.LATE_START)).differences == []
+    blocked = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME), how="address"), retail_run(cell, lookup.LATE_START))
+    assert [(d.column, d.unmeasured) for d in blocked.differences] == [("dns.dual", True)]
+
+
 def test_the_forms_ds_f_and_de_ds_of_ours_give_the_same_signature_so_one_declaration_holds_for_both_runs():
     cell = m.cell_by_id(NAMES_ONLY)
     first = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.LATE_START)), retail_run(cell))
@@ -222,7 +255,7 @@ def test_a_retail_that_reads_a_lookup_is_a_problem_of_the_reference_with_the_lin
     for ours in (lookup.SAME, lookup.LOOKUP_TIME):
         result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", ours)), retail_run(cell, lookup.LOOKUP_TIME))
         assert result.differences == [] and len(result.reference_problems) == 1
-        assert "de>ds" in result.reference_problems[0] and "PerformanceTiming.cpp:636" in result.reference_problems[0] and "no lookup" in result.reference_problems[0], result.reference_problems
+        assert "de>ds" in result.reference_problems[0] and "PerformanceTiming.h:95-96" in result.reference_problems[0] and "no lookup of its own" in result.reference_problems[0], result.reference_problems
 
 
 def test_an_order_that_cannot_happen_is_a_lab_error_on_either_side():
@@ -277,8 +310,11 @@ def test_the_connect_of_the_page_of_each_context_is_read_on_the_road_of_that_con
     assert all(c.road == cell.road for c in cell.contexts) and pl._road_of(cell, cells.DEFAULT_CONTEXT) == pl._road_of(cell, SECOND) == pl._road_of(cell, THIRD) == cell.road.name
     same = (visit("dual", lookup.SAME), visit("dual", lookup.SAME, context=SECOND), visit("dual", lookup.SAME, context=THIRD))
     by_address = judge(pl.verify_dns_phase, cell, ours_run(cell, *same, how="address"), retail_run(cell))
-    assert [(d.column, d.unmeasured) for d in by_address.differences] == [("dns.dual", True), ("dns.ctx:second-context/dual", True), ("dns.ctx:third-context/dual", True)]
-    assert all(d.signature.split(" ours=")[1].startswith(cells.BLOCKED) for d in by_address.differences)
+    assert [(d.column, d.unmeasured) for d in by_address.differences] == [("dns.dual", True)], "a context after the first is green with equal forms, even when the CONNECT was to an address: its lookup may find the answer ready"
+    assert by_address.differences[0].signature.split(" ours=")[1].startswith(cells.BLOCKED)
+    late = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME), visit("dual", lookup.BOTH, context=SECOND), visit("dual", lookup.LATE_START, context=THIRD), how="address"), retail_run(cell))
+    assert [d.column for d in late.differences] == ["dns.dual", "dns.ctx:second-context/dual", "dns.ctx:third-context/dual"] and [d.unmeasured for d in late.differences] == [True, False, False]
+    assert signatures(late)[1:] == ["dns.ctx:second-context/dual ours=a-lookup retail=no-lookup", "dns.ctx:third-context/dual ours=a-lookup retail=no-lookup"], "a duration read in a later context is still a difference"
     nothing = judge(pl.verify_dns_phase, cell, ours_run(cell, *same, how="none"), retail_run(cell))
     assert [(d.column, d.unmeasured) for d in nothing.differences] == [("dns.dual", True), ("dns.ctx:second-context/dual", True), ("dns.ctx:third-context/dual", True)]
     assert all("ours=unmeasured" in d.signature for d in nothing.differences)
