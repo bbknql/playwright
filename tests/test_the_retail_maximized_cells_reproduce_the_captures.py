@@ -247,7 +247,7 @@ def test_the_frame_functions_of_the_file_are_what_the_script_fits_to_the_committ
 
 
 def test_the_rows_no_runner_can_capture_are_formula_cells_with_the_bar_the_rule_derived_from_firefox_gives():
-    """2560x1440 at 2.0, 2880x1800 at 2.0 and at 2.25, 3840x2160 at 2.0, 2.5 and 3.0 have a formula cell. The border is round(5 x scale) + 3 (13, 14, 14, 16, 18, 13 at 2.25: 11.25 rounds to 11, plus 3); the bar is
+    """2560x1440 at 2.0, 2880x1800 at 2.0 and at 2.25, 3840x2160 at 2.0, 2.5 and 3.0 have a formula cell. The border is round(5 x scale) + 3 (13 at 2.0, 14 at 2.25: 11.25 rounds to 11, plus 3; 16 at 2.5, 18 at 3.0); the bar is
     the derived rule: ``lround((box_au + border_au) / apd)`` with the layout parts of the full bar (44 + 40 CSS pixels = 5040 au) or of the compact one (36 + 36 = 4320 au), the content border snapped to the device pixel
     (``max(apd, floor(60 / apd) x apd)``) and ``apd = max(1, lround(60 / scale))``. 2560x1440 at 2.0 and 3840x2160 at 3.0 have a work area of exactly 672 CSS pixels (the compact bar), the other
     four a tall one (the full bar). 2880x1800 at 2.25 has the work area 1692 device pixels = 761.4 CSS pixels (apd 27, the page's scale 2.2222): the full bar, (5040 + 54) / 27 = 188.67, 189 (the old rules, the
