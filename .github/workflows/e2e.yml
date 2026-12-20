@@ -296,9 +296,13 @@ jobs:
         timeout-minutes: 8
         env:
           PYTHONUNBUFFERED: "1"
-          ROOT_FILES: tests/test_a_proxy_that_cannot_carry_udp_leaks_nothing_direct_e2e.py
+          # The watchdog of tests/conftest.py (see the step of part 3 below): the stack of a blocked test, in the file the watchdog step uploads.
+          INVPW_TEST_WATCHDOG_FILE: ${{ runner.temp }}/e2e-watchdog.log
+          # The second file of ROOT_FILES is not about the lab's exit: it runs the probe through scripts/ci_run_in_private_resolver.sh, as the two pytest runs of this step are, and holds that the file of the machine
+          # stays as it was, with the trap live and after a SIGKILL. It is two tests of a few seconds each, so the limit of the step stays.
+          ROOT_FILES: tests/test_a_proxy_that_cannot_carry_udp_leaks_nothing_direct_e2e.py tests/test_the_private_resolver_hides_the_trap_from_the_machine_linux_e2e.py
           ROOT_NODES: tests/test_the_whole_udp_chain_by_name_e2e.py::test_a_turn_srflx_by_name_arrives_through_the_relay_before_the_tick
-          ROOT_TESTS: "7"
+          ROOT_TESTS: "9"
           # The tests of this suite's rows that ask for the resolver trap (the `trap` fixture, ResolverTrap, _trap_policy), by node id, run AGAIN here as root. The trap is a counting
           # resolver that /etc/resolv.conf is pointed at, which only root can do: in the rows of the parts, run as the runner user, it is missing and the assertions on the machine's
           # resolver are skipped in silence. The rows keep these tests (a test cannot leave a row of main); here INVPW_REQUIRE_TRAP=1 makes a trap that cannot run a failure.
@@ -334,10 +338,10 @@ jobs:
           sudo chmod -R go+rX /opt/ff
           ROOT_FF="/opt/ff/$(basename "$FF")"
           JUNIT="${RUNNER_TEMP}/root-e2e.xml"
-          sudo -H -E env -u PYTEST_ADDOPTS -u XDG_RUNTIME_DIR INVPW_REQUIRE_TRAP=1 "PATH=$PATH" INVPW_BINARY_PATH="$ROOT_FF" STEALTHFOX_E2E_BINARY="$ROOT_FF"             python -m pytest $ROOT_FILES $ROOT_NODES -m e2e -o addopts='' -o junit_family=xunit2 -q -p no:cacheprovider -p no:rerunfailures -rs --junitxml="$JUNIT" || true
+          sudo -H -E env -u PYTEST_ADDOPTS -u XDG_RUNTIME_DIR INVPW_REQUIRE_TRAP=1 "PATH=$PATH" INVPW_BINARY_PATH="$ROOT_FF" STEALTHFOX_E2E_BINARY="$ROOT_FF" bash scripts/ci_run_in_private_resolver.sh python -m pytest $ROOT_FILES $ROOT_NODES -m e2e -o addopts='' -o junit_family=xunit2 -q -p no:cacheprovider -p no:rerunfailures -rs --junitxml="$JUNIT" || true
           # The tests that ask for the resolver trap, as root too, in a run and a junit of their own: both runs end before the count is read, so a red of one does not hide the other.
           TRAP_JUNIT="${RUNNER_TEMP}/root-trap-e2e.xml"
-          sudo -H -E env -u PYTEST_ADDOPTS -u XDG_RUNTIME_DIR INVPW_REQUIRE_TRAP=1 "PATH=$PATH" INVPW_BINARY_PATH="$ROOT_FF" STEALTHFOX_E2E_BINARY="$ROOT_FF"             python -m pytest $TRAP_NODES -m e2e -o addopts='' -o junit_family=xunit2 -q -p no:cacheprovider -p no:rerunfailures -rs --junitxml="$TRAP_JUNIT" || true
+          sudo -H -E env -u PYTEST_ADDOPTS -u XDG_RUNTIME_DIR INVPW_REQUIRE_TRAP=1 "PATH=$PATH" INVPW_BINARY_PATH="$ROOT_FF" STEALTHFOX_E2E_BINARY="$ROOT_FF" bash scripts/ci_run_in_private_resolver.sh python -m pytest $TRAP_NODES -m e2e -o addopts='' -o junit_family=xunit2 -q -p no:cacheprovider -p no:rerunfailures -rs --junitxml="$TRAP_JUNIT" || true
           python - <<'PY'
           import os, sys, xml.etree.ElementTree as ET
           bad = []
@@ -392,6 +396,9 @@ jobs:
         timeout-minutes: 12
         env:
           PYTHONUNBUFFERED: "1"
+          # The watchdog of tests/conftest.py, as in the step of the part: after 150 s inside ONE test it writes the stack of every thread to this file (opened in append mode, root
+          # can append to the file of the step before). Without it a blocked first test left no line and no stack (job 156361259018: "the tool was NOT armed").
+          INVPW_TEST_WATCHDOG_FILE: ${{ runner.temp }}/e2e-watchdog.log
           TRAP_NODES: >-
             tests/test_a_turn_name_over_tcp_goes_through_the_proxy_of_the_context_e2e.py::test_a_turn_server_named_over_tcp_is_resolved_by_the_doh_through_the_proxy_of_the_context
             tests/test_nothing_leaves_but_the_proxy_e2e.py::test_a_kind_of_page_work_leaves_only_through_the_proxy_of_its_context
@@ -410,7 +417,7 @@ jobs:
           sudo chmod -R go+rX /opt/ff
           ROOT_FF="/opt/ff/$(basename "$FF")"
           TRAP_JUNIT="${RUNNER_TEMP}/root-trap-context-e2e.xml"
-          sudo -H -E env -u PYTEST_ADDOPTS -u XDG_RUNTIME_DIR INVPW_REQUIRE_TRAP=1 "PATH=$PATH" INVPW_BINARY_PATH="$ROOT_FF" STEALTHFOX_E2E_BINARY="$ROOT_FF"             python -m pytest $TRAP_NODES -m e2e -o addopts='' -o junit_family=xunit2 -q -p no:cacheprovider -p no:rerunfailures -rs --junitxml="$TRAP_JUNIT" || true
+          sudo -H -E env -u PYTEST_ADDOPTS -u XDG_RUNTIME_DIR INVPW_REQUIRE_TRAP=1 "PATH=$PATH" INVPW_BINARY_PATH="$ROOT_FF" STEALTHFOX_E2E_BINARY="$ROOT_FF" bash scripts/ci_run_in_private_resolver.sh python -m pytest $TRAP_NODES -m e2e -o addopts='' -o junit_family=xunit2 -q -p no:cacheprovider -p no:rerunfailures -rs --junitxml="$TRAP_JUNIT" || true
           python - <<'PY'
           import os, sys, xml.etree.ElementTree as ET
           root = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "root-trap-context-e2e.xml")).getroot()

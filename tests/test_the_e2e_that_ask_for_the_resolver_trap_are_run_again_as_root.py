@@ -73,11 +73,15 @@ TRAP_NAMES = frozenset({"ResolverTrap", "_trap_policy"})
 #: The words that name the trap in the text of a module, whatever the form: the class, the policy module, the variable of the gate, the snake-case name.
 TRAP_WORDS = re.compile(r"ResolverTrap|_trap_policy|resolver_trap|INVPW_REQUIRE_TRAP")
 NATIVE_FILE = "tests/test_a_new_name_costs_dns_time_with_no_proxy_linux_e2e.py"
+PRIVATE_RESOLVER_FILE = "tests/test_the_private_resolver_hides_the_trap_from_the_machine_linux_e2e.py"
 #: Tests that ask for the trap and are in no row of a part and not in the sandbox row, so only the candidate's root rows run them (with the retail Firefox as control).
 NOT_IN_THE_PARTS = {
     NATIVE_FILE:
         "wrapper.e2e.doh_native only (Linux, as root: it rewrites /etc/resolv.conf), with the retail Firefox as control, which the whole-suite rows do not have; "
         "test_the_native_lookup_file_is_held_by_its_root_row_only_and_cannot_pass_in_a_part says what of that this repository can read",
+    PRIVATE_RESOLVER_FILE:
+        "wrapper.e2e.udp.exit only (Linux, as root): it runs in the root step of part 1 (ROOT_FILES), which is not a line of a part; its probe opens a ResolverTrap inside the private resolver of "
+        "scripts/ci_run_in_private_resolver.sh and the test reads the file of the machine around it, so it cannot be a test of a part run as the runner user",
 }
 #: Modules of the closure of the e2e files of Linux (the files themselves, and every module of tests/, scripts/ and src/ that they import) that name the trap in their text and in which
 #: nothing is classified as asking for one, each with the reason. A module that names the trap and is not here is red: the search either does not know its form or the module does not ask.

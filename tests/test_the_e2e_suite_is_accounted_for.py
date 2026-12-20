@@ -116,6 +116,8 @@ EXCLUDED = {
         (_BOTH, "wrapper.e2e.udp.exit: the lab's exit is an address held on lo as root (Linux only), run in the root step"),
     "tests/test_the_whole_udp_chain_by_name_e2e.py::test_a_turn_srflx_by_name_arrives_through_the_relay_before_the_tick":
         (_BOTH, "wrapper.e2e.udp.exit: as root, with the exit of the lab on lo"),
+    "tests/test_the_private_resolver_hides_the_trap_from_the_machine_linux_e2e.py":
+        (_BOTH, "wrapper.e2e.udp.exit: as root (Linux only), in the root step: it runs the private resolver of the CI steps (a mount namespace with a copy of /etc/resolv.conf) and reads the file of the machine around it"),
     "tests/test_the_socket_process_is_sandboxed_e2e.py":
         (_BOTH, "wrapper.e2e.udp.sandbox: needs unprivileged user namespaces, which the runner refuses a normal user until its own step turns them on"),
     "tests/test_webrtc_realness.py::test_the_gather_is_real_without_a_proxy":
@@ -158,7 +160,7 @@ EXCLUDED = {
         (_BOTH, "wrapper.e2e.host_floor: needs a Windows host below build 26100 (windows-2022), so it has its own row; Linux has no Windows build"),
 }
 #: Changed by hand, together with the list above: an exclusion is a test the candidate does not run, and it may not be added in silence.
-EXCLUDED_COUNT = 52
+EXCLUDED_COUNT = 53
 
 
 @functools.lru_cache(maxsize=None)
