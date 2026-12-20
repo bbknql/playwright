@@ -93,9 +93,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   it; a retail Firefox through the same proxy does not load it either (cell `names-only-literal` of `tests/test_dualstack_matrix_e2e.py`).
 - **Known difference.** Behind a proxy that receives names, two resolvers answer for one name: the session's own DNS-over-HTTPS lookup through the proxy and the proxy itself, which
   resolves the name to connect. This is measured on the cells of a proxy that takes names only (`tests/test_dualstack_matrix_e2e.py`), and it is the choice described in the entry below.
-  Which family the proxy chooses for a name with both families, and so which server is reached, cannot be measured on the one class seen: its exit has IPv4 only and no UDP. It is
-  measured on the one class seen; a names-only proxy with IPv6 or UDP has not been seen.
   stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
+- **Open defect, not measured.** Behind a proxy that receives names, the proxy chooses the family of a name with both families, where a
+  user at home on a dual-stack line races the two; the proxy's answer chooses the server reached, and the connect time holds the proxy's
+  lookup. No test measures these yet: the cells of a proxy that takes names only have an exit with IPv4 only and no UDP.
 - Behind a proxy the session does its own DNS-over-HTTPS lookup of every name, through the proxy. On a road that carries the name to the
   proxy, a lookup with no answer (the proxy opens no tunnel to the DNS server, or the name is one only the proxy resolves) does not stop
   the page: the proxy receives the name and the page loads, later by the time the lookup takes, where a retail Firefox does no lookup of
