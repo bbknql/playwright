@@ -3207,5 +3207,16 @@
   "fix": "oss-invisible/playwright@36eb59b1f366ad35c8063e0ac0ce916b05a595b7",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_https_question_behind_an_http_or_an_https_proxy_that_prefers_v6_is_not_declared_and_red_wherever_it_differs",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the two entries of the known file for https_rr.h3hint in proxy-http-v6first and proxy-https-v6first were declared and not seen (Linux cells same, no row, in the gate-only runs 50635586900 and 50643700903: both sides read https_rr.h3hint=yes), and three tests of the file still expected them (run 50649792068); the file has 48 entries, and for these two cells no entry declares the HTTPS question and the difference is red on both systems, before and from the engine 75 (red on the known file of the parent 44f7ee30, which has the two entries: proved with the test run on that file, both cells fail)",
+  "fix": "oss-invisible/playwright@4998055d8196d961021287027bd10354182743c4",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
