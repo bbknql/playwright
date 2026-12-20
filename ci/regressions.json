@@ -2338,16 +2338,5 @@
   "fix": "oss-invisible/playwright@a5a95dd5fea040056f5bc7c2806d3e75fef1c3cd",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
- },
- {
-  "test": "tests/test_a_test_that_holds_a_connection_to_the_echo_waits_for_its_end.py::test_the_end_of_a_connection_is_any_error_of_a_connection_its_peer_closed_and_nothing_else",
-  "os": [
-   "linux",
-   "windows"
-  ],
-  "defect": "the test that checks the record of the end of a connection held to the echo named ConnectionResetError and ConnectionAbortedError only, and was red on ubuntu py3.11, py3.13 and py3.14 (run 50584282463) because the record of the end it read was a BrokenPipeError of the service, which neither name covers",
-  "fix": "oss-invisible/playwright@8fdb1414248d12bfb491f386564f2904a3adc498",
-  "pr": "oss-invisible/playwright#707",
-  "added": "2026-12-20"
  }
 ]
