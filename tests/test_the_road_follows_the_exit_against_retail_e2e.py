@@ -28,7 +28,8 @@ What each case reads:
 * B, ours: before the change the page has host candidates and none is IPv6; after the exit gained IPv6, on the same page and on a new page, still none (the road of the launch stays), while the zone and the position follow.
 * C, ours: before the change the page has an IPv6 host in the /64 of the first exit; after the exit lost IPv6, on the same page and on a new page, it still has one in that /64 (no road was sent, the road of the launch stays), while the zone and
   the position follow.
-* retail Firefox 159 (``INVPW_RETAIL_FIREFOX``; a missing reference is red, never a skip), behind the same gateway by its prefs, in the three cases: the launch succeeds, the page loads before and after ``declare_exit``, and a page loaded after it loads.
+* D, ours: as said above, for each of ``refuse``, ``hold`` and ``drop``.
+* retail Firefox 159 (``INVPW_RETAIL_FIREFOX``; a missing reference is red, never a skip), behind the same gateway by its prefs, in the three cases (and in the three modes of D): the launch succeeds, the page loads before and after ``declare_exit``, and a page loaded after it loads.
   Its host candidates are those of the machine, not of the exit, so retail is judged on the outcome only.
 
 The declared difference, B: ``IPV6_HOST_AFTER_A_FAMILY_CHANGE``. It is the known limit of this version (CHANGELOG, "Known limit: when the exit changes family (it gains or loses IPv6), the road and the network WebRTC declares stay those of the launch";
@@ -39,9 +40,15 @@ The declared difference, C: ``LAUNCH_IPV6_HOST_AFTER_THE_EXIT_LOSES_IPV6``. The 
 gathers none, or one outside that /64, and red if the declaration says it does not and the page gathers one.
 stock-test: tests/test_the_road_follows_the_exit_against_retail_e2e.py::test_the_known_limit_an_exit_that_loses_ipv6_leaves_the_road_of_the_launch_to_the_page
 
+Case D, the same families and a proxy that does not carry the second UDP ASSOCIATE. After a change of exit with the same families the product measures the UDP of the new exit again, which is one UDP ASSOCIATE more at the proxy. A real proxy can
+refuse it, keep it waiting or accept it and drop the datagrams, and the gateway can be told to do each of them for the associations that come from then on (``udp_from_now`` of tests/_socks_servers.py: ``refuse``, ``hold``, ``drop``; the one that is open stays). Ours, with the exit
+IPv4 and IPv6 (``V6_EXIT`` to ``V6_OTHER_EXIT``) as in A and the gateway set to one of the three just before the change, reads: the gateway did receive an ASSOCIATE after the switch (without it the cell judges nothing: that red is "stuck", named, and
+it is not an outcome; it prints what the gateway saw), the page opens, the IPv6 host a page gathers on the new page is still in the /64 of the FIRST exit (the road stays what it was), and the zone and the position are those of the new exit. Retail Firefox 159 behind the same gateway,
+with the same switch and the same change, is judged on the outcome only (the launch succeeds and the pages load): it sends no ASSOCIATE, so there is no counter to wait for in its case, and the number the gateway counted is printed for information.
+
 Prediction of the red (a reasoning, not a run): on a wrapper without the road that follows the exit, an engine that takes the IPv6 host from the road it is sent is never told the second road and reads the IPv6 host from the road of the launch, so the two "after" tests of A read the /64 of the
 first exit on every gather, of the same page and of the new page; on an engine that observes the IPv6 host from the STUN servers of the launch, whether the gather follows the relay of the gateway there is not known from here. Cases B and C and the retail
-tests do not change: B and C are the limit, which stays.
+tests do not change: B and C are the limit, which stays. For D, a wrapper without the road that follows the exit measures nothing again, so no ASSOCIATE reaches the gateway after the switch and the precondition is red ("stuck").
 
 Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail).
 """
@@ -74,6 +81,9 @@ IPV6_HOST_AFTER_A_FAMILY_CHANGE = False
 #: THE DECLARED DIFFERENCE, the same limit the other way (CHANGELOG and decision wrapper-08): whether a page gathers an IPv6 host in the /64 of the FIRST exit after the exit LOST IPv6 (the road of the launch, with that IPv6, stays).
 #: stock-test: tests/test_the_road_follows_the_exit_against_retail_e2e.py::test_the_known_limit_an_exit_that_loses_ipv6_leaves_the_road_of_the_launch_to_the_page
 LAUNCH_IPV6_HOST_AFTER_THE_EXIT_LOSES_IPV6 = True
+
+#: What the gateway does to the UDP ASSOCIATEs that arrive after the exit changes (``Gateway.udp_from_now``), the three classes of a proxy that does not carry the second one.
+SECOND_ASSOCIATE_MODES = ("refuse", "hold", "drop")
 
 #: The prefs of the launch of ours that let a page read the host addresses it gathers (retail hides them behind mDNS names, and so does ours by default).
 CLEAR_HOST_ADDRESSES = {"media.peerconnection.ice.obfuscate_host_addresses": False}
@@ -200,8 +210,51 @@ def ours_through_a_change(firefox_binary: str, declared: Any, v6_before: Optiona
             return record
 
 
-def retail_through_a_change(v6_before: Optional[str], v6_after: Optional[str]) -> Dict[str, Any]:
-    """Retail Firefox 159 behind the gateway: the page, before the change, on the same page after it, and a page loaded after it."""
+def what_the_gateway_saw(gateway: Any) -> str:
+    """What the gateway counted of the UDP ASSOCIATEs it met after the switch, one entry per association, for the message of a red."""
+    seen = [(a.mode, "arrived" if a.arrived.is_set() else "not arrived", "datagrams discarded %d" % a.datagrams_discarded if a.mode == "drop" else "", "released" if a.released.is_set() else "open")
+            for a in list(gateway.associates_after_switch)]
+    return "%d association(s) after the switch: %r" % (gateway.udp_associates_after_switch, seen)
+
+
+def ours_through_a_second_associate(firefox_binary: str, declared: Any, mode: str) -> Dict[str, Any]:
+    """Ours behind the gateway with the IPv6 exit changing to another /64 (the same families), the gateway set to ``mode`` for the UDP ASSOCIATEs from just before the change. The check is made due and a page opened after the change starts it
+    (it measures the UDP of the new exit again: one ASSOCIATE more). The record has the reads of the page that was open and of the page opened after, and whether the gateway received an ASSOCIATE after the switch (the guard of ``wait_until`` ends the wait, never a time)."""
+    with Sites() as sites, coherent(exit_ip=EXIT, exit_ip6=V6_EXIT) as gateway:
+        serve(sites)
+        session = launch(firefox_binary, proxy=gateway.proxy, udp_stun_servers=measure_servers(gateway), timezone="auto", extra_prefs=CLEAR_HOST_ADDRESSES)
+        with session as browser:
+            context = browser.new_context()
+            context.grant_permissions(["geolocation"])
+            page = context.new_page()
+            page.goto(sites.url("A", "/"), wait_until="load")
+            trail: List[Any] = []
+            record: Dict[str, Any] = {"trail": trail, "mode": mode}
+            record["before"] = {"gather": gather(page), "zone": page.evaluate(ZONE_JS), "position": page.evaluate(POSITION_JS)}
+            gateway.udp_from_now(mode)
+            change_the_exit(gateway, SECOND_EXIT, V6_OTHER_EXIT)
+            make_the_check_due(session)
+            second = None
+            record["opened"] = None
+            try:
+                second = context.new_page()
+                second.goto(sites.url("A", "/again"), wait_until="load")
+                record["opened"] = second.evaluate("document.title")
+            except Exception as error:  # noqa: BLE001 - the page that does not open is the finding, with what the browser said
+                record["opened_error"] = "%s: %s" % (type(error).__name__, error)
+            record["reached"] = wait_until(lambda: gateway.udp_associates_after_switch >= 1, DEADLINE_S, lambda: page.wait_for_timeout(50))
+            record["gateway_saw"] = what_the_gateway_saw(gateway)
+            record["after"] = {"zone": zone_until(page, LONDON["zone"], trail, "same page"), "position": position_until(page, LONDON_POINT, trail, "same page")}
+            if record["opened"] is not None:
+                record["fresh"] = {"zone": zone_until(second, LONDON["zone"], trail, "new page"), "position": position_until(second, LONDON_POINT, trail, "new page"),
+                                   "gather": gather_until(second, says_prefix(V6_PREFIX), trail, "new page")}
+            else:
+                record["fresh"] = {"zone": None, "position": None, "gather": None}
+            return record
+
+
+def retail_through_a_change(v6_before: Optional[str], v6_after: Optional[str], udp_mode: Optional[str] = None) -> Dict[str, Any]:
+    """Retail Firefox 159 behind the gateway: the page, before the change, on the same page after it, and a page loaded after it. With ``udp_mode`` the gateway meets the UDP ASSOCIATEs that come from just before the change with that mode."""
     with Sites() as sites, coherent(exit_ip=EXIT, exit_ip6=v6_before) as gateway:
         serve(sites)
         prefs = dict(RETAIL_PREFS)
@@ -212,10 +265,13 @@ def retail_through_a_change(v6_before: Optional[str], v6_after: Optional[str]) -
             driver = retail.RetailDriver(session)
             driver.goto(sites.url("A", "/"))
             record: Dict[str, Any] = {"before": driver.eval("document.title")}
+            if udp_mode is not None:
+                gateway.udp_from_now(udp_mode)
             change_the_exit(gateway, SECOND_EXIT, v6_after)
             record["after_same_page"] = driver.eval("document.title")
             driver.goto(sites.url("A", "/again"))
             record["after_new_page"] = driver.eval("document.title")
+            record["associates_after_switch"] = gateway.udp_associates_after_switch
             record["carried"] = sorted(port for host, port in gateway.connects if host == "127.0.0.1")
             record["port"] = int(sites.url("A").rsplit(":", 1)[1])
             return record
@@ -253,6 +309,17 @@ def retail_gains_ipv6():
 @pytest.fixture(scope="module")
 def retail_loses_ipv6():
     return retail_through_a_change(V6_EXIT, None)
+
+
+@pytest.fixture(scope="module", params=SECOND_ASSOCIATE_MODES)
+def second_associate(request, firefox_binary, _the_lab_declares_the_exit):
+    """D: the exit has IPv4 and IPv6 before and after, in another /64, and the proxy meets the second UDP ASSOCIATE with ``request.param``."""
+    return ours_through_a_second_associate(firefox_binary, _the_lab_declares_the_exit, request.param)
+
+
+@pytest.fixture(scope="module", params=SECOND_ASSOCIATE_MODES)
+def retail_second_associate(request):
+    return retail_through_a_change(V6_EXIT, V6_OTHER_EXIT, udp_mode=request.param)
 
 
 def the_zone_and_the_position_of(record: Dict[str, Any]) -> List[str]:
@@ -359,6 +426,24 @@ def test_the_known_limit_an_exit_that_loses_ipv6_leaves_the_road_of_the_launch_t
     assert not problems, "the known limit of the family change is not the declared one (the limit changed and the declaration did not, or the other way round):\n  " + "\n  ".join(problems) + "\nwhat each look held, in order: %r" % (loses_ipv6["trail"],)
 
 
+# ------------------------------------------------------------------------------------------------------------ D, the second UDP ASSOCIATE
+def test_the_page_opens_the_road_stays_and_the_zone_follows_when_the_proxy_meets_the_second_udp_associate_with(second_associate):
+    """The exit changes with the same families and the proxy refuses, holds or drops the second UDP ASSOCIATE: the page opens, the IPv6 host of a page opened after is still in the /64 of the FIRST exit (the road stays what it was), and the zone and the position follow the new exit."""
+    mode = second_associate["mode"]
+    trail = second_associate["trail"]
+    # The precondition, named: without an ASSOCIATE after the switch the product measured nothing again and the cell judges nothing (STUCK is not an outcome).
+    assert second_associate["reached"], "STUCK, no finding about the product: the gateway received no UDP ASSOCIATE after it was set to %r and the exit changed, so the check did not measure the UDP of the new exit again; %s" % (mode, second_associate["gateway_saw"])
+    problems = []
+    if second_associate["opened"] != "road again":
+        problems.append("the page opened after the change did not open: it reads the title %r (%s)" % (second_associate["opened"], second_associate.get("opened_error", "no error")))
+    else:
+        look = second_associate["fresh"]["gather"]
+        if not says_prefix(V6_PREFIX)(look):
+            problems.append("on the page opened after the change the IPv6 host is not in %s, the /64 of the exit of the launch (the road did not stay): %r" % (V6_PREFIX, look))
+    problems += the_zone_and_the_position_of(second_associate)
+    assert not problems, "with the proxy meeting the second UDP ASSOCIATE with %r:\n  " % (mode,) + "\n  ".join(problems) + "\n%s\nwhat each look held, in order: %r" % (second_associate["gateway_saw"], trail)
+
+
 # ------------------------------------------------------------------------------------------------------------ retail
 def test_retail_goes_on_when_the_exit_changes_with_the_same_families(retail_same_families):
     """Retail behind the gateway of A: the page loads, the same page still answers after ``declare_exit``, and a page loaded after it loads."""
@@ -376,3 +461,9 @@ def test_retail_goes_on_when_the_exit_loses_ipv6(retail_loses_ipv6):
     """Retail behind the gateway of C: the page loads, the same page still answers after ``declare_exit``, and a page loaded after it loads."""
     problems = the_outcome_of_retail(retail_loses_ipv6)
     assert not problems, "retail did not go on when the exit lost IPv6:\n  " + "\n  ".join(problems)
+
+
+def test_retail_goes_on_when_the_proxy_meets_a_new_udp_associate_with(retail_second_associate):
+    """Retail behind the gateway of D (``refuse``, ``hold`` or ``drop`` from just before the change): the page loads, the same page still answers after the change, and a page loaded after it loads. Retail sends no ASSOCIATE, so there is no precondition on the counter of the gateway here; the number it counted is printed."""
+    problems = the_outcome_of_retail(retail_second_associate)
+    assert not problems, "retail did not go on when the proxy met a new UDP ASSOCIATE (the gateway counted %r, retail sends none):\n  " % (retail_second_associate["associates_after_switch"],) + "\n  ".join(problems)
