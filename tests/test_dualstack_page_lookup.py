@@ -7,11 +7,13 @@ error, a reading that is missing, three contexts against one metre, the cells th
 from __future__ import annotations
 
 import dataclasses
+import types
 from typing import Any, Dict, List, Optional
 
 import pytest
 
 import _dualstack_cells as cells
+import _dualstack_lab as lab
 import _dualstack_lookup_timing as lookup
 import _dualstack_matrix as m
 import _dualstack_page_lookup as pl
@@ -21,6 +23,7 @@ import _proxy_class_connect_5s as connect_5s
 pytestmark = pytest.mark.unit
 
 SECOND, THIRD = m.SECOND_CONTEXT, m.THIRD_CONTEXT
+PORTS = m.Ports(site=4443, hint=4444, stun=4445, echo=4446, proxies={})
 NAMES_ONLY = "socks5-names-only"
 CONTEXTS = connect_5s.CELL_CONTEXTS
 
@@ -47,13 +50,29 @@ def run(rec: Dict[str, Any], doh: tuple = (), proxy: tuple = (), unread: tuple =
 
 
 def connect(cell: m.Cell, name: str, outcome: str = proxies.OK, road: Optional[str] = None) -> Dict[str, Any]:
-    return {"proxy": road or cell.road.name, "command": "CONNECT", "target": name, "target_kind": proxies.KIND_NAME, "outcome": outcome, "port": 4443}
+    return {"proxy": road or cell.road.name, "command": "CONNECT", "target": name, "target_kind": proxies.KIND_NAME, "outcome": outcome, "port": PORTS.site}
+
+
+def to_address(cell: m.Cell, address: str = lab.SITE4) -> Dict[str, Any]:
+    """A CONNECT the double served to an ADDRESS of the site: the browser had resolved the name."""
+    return {"proxy": cell.road.name, "command": "CONNECT", "target": address, "target_kind": "lit4", "outcome": proxies.OK, "port": PORTS.site}
 
 
 def judge(function: Any, cell: m.Cell, ours: m.RunData, retail: m.RunData) -> m.CellResult:
     result = m.CellResult(cell.id, [])
-    function(cell, ours, retail, None, result)
+    function(cell, ours, retail, PORTS, result)
     return result
+
+
+def retail_run(cell: m.Cell, shape: str = lookup.SAME, **logs: Any) -> m.RunData:
+    """Retail through the same double: it loaded the dual page and the double served the CONNECT by the name."""
+    return run(record(visit("dual", shape)), **{"proxy": (connect(cell, "dual.test"),), **logs})
+
+
+def ours_run(cell: m.Cell, *visits: Dict[str, Any], how: str = "name", **logs: Any) -> m.RunData:
+    """Ours: the visits, and the CONNECT of the page by the name (``name``), to an address (``address``) or none (``none``)."""
+    seen = {"name": (connect(cell, "dual.test"),), "address": (to_address(cell),), "none": ()}[how]
+    return run(record(*visits), **{"proxy": seen, **logs})
 
 
 def signatures(result: m.CellResult) -> List[str]:
@@ -74,37 +93,46 @@ def test_the_two_rows_are_the_last_of_the_verifications_of_an_outcome_and_resolv
 
 def test_ours_that_asks_the_doh_and_the_proxy_against_retail_that_only_the_proxy_asks_is_a_difference_with_its_exact_signature():
     cell = m.cell_by_id(NAMES_ONLY)
-    result = judge(pl.verify_resolvers, cell, run(record(), doh=("dual.test",), proxy=(connect(cell, "dual.test"),)), run(record(), proxy=(connect(cell, "dual.test"),)))
+    result = judge(pl.verify_resolvers, cell, run(record(), doh=("dual.test",), proxy=(connect(cell, "dual.test"),)), retail_run(cell))
     assert signatures(result) == ["resolvers.dual ours=browser-doh+proxy retail=proxy"] and not result.differences[0].unmeasured and result.reference_problems == []
     assert result.readings_ours["resolvers.dual"] == "browser-doh+proxy" and result.readings_retail["resolvers.dual"] == "proxy"
 
 
 def test_the_same_readings_are_no_difference():
     cell = m.cell_by_id(NAMES_ONLY)
-    proxy_only = run(record(), proxy=(connect(cell, "dual.test"),))
-    assert judge(pl.verify_resolvers, cell, proxy_only, run(record(), proxy=(connect(cell, "dual.test"),))).differences == []
+    assert judge(pl.verify_resolvers, cell, run(record(), proxy=(connect(cell, "dual.test"),)), retail_run(cell)).differences == []
     both = run(record(), doh=("dual.test",), proxy=(connect(cell, "dual.test"),))
-    assert judge(pl.verify_resolvers, cell, both, run(record(), doh=("dual.test",), proxy=(connect(cell, "dual.test"),))).differences == []
-    nobody = judge(pl.verify_resolvers, cell, run(record()), run(record()))
-    assert nobody.differences == [] and nobody.readings_ours["resolvers.dual"] == "none"
+    assert judge(pl.verify_resolvers, cell, both, retail_run(cell, doh=("dual.test",))).differences == []
+
+
+def test_a_retail_that_loaded_the_page_and_does_not_read_the_proxy_among_its_resolvers_is_a_problem_of_the_reference_and_none_against_none_is_never_green():
+    cell = m.cell_by_id(NAMES_ONLY)
+    for ours, retail in ((run(record()), run(record(visit("dual", lookup.SAME)))),      # none against none
+                         (run(record(), proxy=(connect(cell, "dual.test"),)), run(record(visit("dual", lookup.SAME)))),      # ours reads the proxy, retail none
+                         (run(record(), proxy=(connect(cell, "dual.test"),)), run(record(visit("dual", lookup.SAME)), doh=("dual.test",)))):      # retail the DoH only
+        result = judge(pl.verify_resolvers, cell, ours, retail)
+        assert result.differences == [] and len(result.reference_problems) == 1, result
+        assert "retail run through the same double loaded dual" in result.reference_problems[0] and "no CONNECT served by the name dual.test" in result.reference_problems[0], result.reference_problems
+    unloaded = judge(pl.verify_resolvers, cell, run(record()), run(record()))
+    assert unloaded.differences == [] and unloaded.reference_problems == [] and unloaded.readings_ours["resolvers.dual"] == "none", "a retail that loaded nothing is said by the row of the outcome"
 
 
 def test_retail_that_asks_the_doh_and_ours_only_the_proxy_is_a_difference_too():
     cell = m.cell_by_id(NAMES_ONLY)
-    result = judge(pl.verify_resolvers, cell, run(record(), proxy=(connect(cell, "dual.test"),)), run(record(), doh=("dual.test",), proxy=(connect(cell, "dual.test"),)))
+    result = judge(pl.verify_resolvers, cell, run(record(), proxy=(connect(cell, "dual.test"),)), retail_run(cell, doh=("dual.test",)))
     assert signatures(result) == ["resolvers.dual ours=proxy retail=browser-doh+proxy"]
 
 
 @pytest.mark.parametrize("unread", [("doh",), ("proxy",)])
 def test_a_log_that_ours_did_not_read_is_not_measured_and_red(unread):
     cell = m.cell_by_id(NAMES_ONLY)
-    result = judge(pl.verify_resolvers, cell, run(record(), proxy=(connect(cell, "dual.test"),), unread=unread), run(record(), proxy=(connect(cell, "dual.test"),)))
+    result = judge(pl.verify_resolvers, cell, run(record(), proxy=(connect(cell, "dual.test"),), unread=unread), retail_run(cell))
     assert [(d.column, d.unmeasured) for d in result.differences] == [("resolvers.dual", True)] and "ours=unmeasured" in result.differences[0].signature and result.reference_problems == []
 
 
 def test_a_log_that_retail_did_not_read_is_a_problem_of_the_reference_and_no_finding_about_ours():
     cell = m.cell_by_id(NAMES_ONLY)
-    result = judge(pl.verify_resolvers, cell, run(record(), proxy=(connect(cell, "dual.test"),)), run(record(), proxy=(connect(cell, "dual.test"),), unread=("doh",)))
+    result = judge(pl.verify_resolvers, cell, run(record(), proxy=(connect(cell, "dual.test"),)), retail_run(cell, unread=("doh",)))
     assert result.differences == [] and len(result.reference_problems) == 1 and "did not read who asked for the name dual.test" in result.reference_problems[0]
 
 
@@ -117,53 +145,82 @@ def test_a_connect_that_the_double_did_not_serve_or_of_another_road_or_to_anothe
 
 def test_a_literal_has_no_name_to_ask_for_and_only_the_names_of_the_workload_are_read():
     cell = m.cell_by_id("names-only-literal")
-    result = judge(pl.verify_resolvers, cell, run(record(), proxy=(connect(cell, "dual.test"),)), run(record(), proxy=(connect(cell, "dual.test"),)))
+    result = judge(pl.verify_resolvers, cell, run(record(), proxy=(connect(cell, "dual.test"),)), retail_run(cell))
     assert sorted(result.readings_ours) == ["resolvers.dual"] and result.differences == []
 
 
 def test_nothing_is_read_when_the_launch_of_either_leg_failed():
     cell = m.cell_by_id(NAMES_ONLY)
-    mine, theirs = run(record(), doh=("dual.test",)), run(record())
+    mine, theirs = run(record(), doh=("dual.test",)), retail_run(cell)
     assert judge(pl.verify_resolvers, cell, run(record(launched=False), doh=("dual.test",)), theirs).readings_ours == {}
     assert judge(pl.verify_resolvers, cell, mine, run(record(launched=False))).readings_ours == {}
     assert judge(pl.verify_resolvers, cell, mine, theirs).differences != []
 
 
+def test_a_retail_that_did_not_load_the_page_is_no_reference_and_the_row_of_the_loads_says_so():
+    cell = m.cell_by_id(NAMES_ONLY)
+    result = judge(pl.verify_resolvers, cell, run(record(), proxy=(connect(cell, "dual.test"),)), run(record(visit("dual", lookup.SAME, outcome="error:net_error"))))
+    assert result.differences == [] and result.reference_problems == []
+
+
 def test_the_resolvers_are_read_only_on_the_cells_of_the_list():
     other = m.cell_by_id("connect-5s-doh")
-    result = judge(pl.verify_resolvers, other, run(record(), doh=("dual.test",)), run(record()))
+    result = judge(pl.verify_resolvers, other, run(record(), doh=("dual.test",)), run(record(visit("dual", lookup.SAME))))
     assert result.differences == [] and result.readings_ours == {} and result.reference_problems == []
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the phase of the lookup
 
 @pytest.mark.parametrize("shape", [lookup.LATE_START, lookup.LOOKUP_TIME, lookup.BOTH])
-def test_each_form_against_a_retail_that_reads_no_lookup_is_a_difference_with_its_exact_signature(shape):
+def test_a_lookup_read_by_ours_against_a_retail_that_reads_none_is_a_difference_with_the_same_signature_whatever_the_form(shape):
     cell = m.cell_by_id(NAMES_ONLY)
-    result = judge(pl.verify_dns_phase, cell, run(record(visit("dual", shape))), run(record(visit("dual", lookup.SAME))))
-    assert signatures(result) == ["dns.dual ours=%s retail=ds=f,de=f" % shape] and not result.differences[0].unmeasured and result.reference_problems == []
-    assert not any(character.isdigit() for character in result.differences[0].signature), "the milliseconds are not in the signature"
+    result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", shape)), retail_run(cell))
+    assert signatures(result) == ["dns.dual ours=a-lookup retail=no-lookup"] and not result.differences[0].unmeasured and result.reference_problems == []
+    assert result.readings_ours["dns.dual"] == shape and result.readings_retail["dns.dual"] == lookup.SAME, "the forms stay in the readings"
 
 
-def test_two_forms_that_are_equal_to_ds_f_de_f_with_no_question_to_the_doh_are_green():
+def test_the_forms_ds_f_and_de_ds_of_ours_give_the_same_signature_so_one_declaration_holds_for_both_runs():
     cell = m.cell_by_id(NAMES_ONLY)
-    result = judge(pl.verify_dns_phase, cell, run(record(visit("dual", lookup.SAME))), run(record(visit("dual", lookup.SAME))))
+    first = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.LATE_START)), retail_run(cell))
+    second = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.LOOKUP_TIME)), retail_run(cell))
+    assert signatures(first) == signatures(second) == ["dns.dual ours=a-lookup retail=no-lookup"]
+
+
+def test_equal_forms_with_the_connect_of_the_page_by_the_name_are_green_even_when_the_doh_was_asked_for_the_name():
+    cell = m.cell_by_id(NAMES_ONLY)
+    result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME), doh=("dual.test",)), retail_run(cell))
     assert result.differences == [] and result.reference_problems == [] and result.readings_ours["dns.dual"] == result.readings_retail["dns.dual"] == lookup.SAME
 
 
-def test_equal_forms_with_a_question_to_the_doh_for_the_name_are_blocked_and_never_green():
+def test_equal_forms_with_the_connect_of_the_page_to_an_address_are_blocked_and_never_green_and_the_text_names_no_form():
     cell = m.cell_by_id(NAMES_ONLY)
-    result = judge(pl.verify_dns_phase, cell, run(record(visit("dual", lookup.SAME)), doh=("dual.test",)), run(record(visit("dual", lookup.SAME))))
+    result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME), how="address"), retail_run(cell))
     assert [(d.column, d.unmeasured) for d in result.differences] == [("dns.dual", True)] and result.differences[0].signature.startswith("dns.dual ours=" + cells.BLOCKED), result.differences
     assert result.reference_problems == []
-    other_name = judge(pl.verify_dns_phase, cell, run(record(visit("dual", lookup.SAME)), doh=("stun.test",)), run(record(visit("dual", lookup.SAME))))
-    assert other_name.differences == [], "a question for another name says nothing about this lookup"
+    assert not any(form in result.differences[0].signature for form in (lookup.LATE_START, lookup.LOOKUP_TIME, lookup.BOTH))
+
+
+def test_equal_forms_with_no_connect_of_the_page_on_the_road_are_not_measured_and_red():
+    cell = m.cell_by_id(NAMES_ONLY)
+    elsewhere = (connect(cell, "dual.test", road="another-road"), to_address(cell) | {"proxy": "another-road"})
+    for seen in (ours_run(cell, visit("dual", lookup.SAME), how="none"), run(record(visit("dual", lookup.SAME)), proxy=elsewhere)):
+        result = judge(pl.verify_dns_phase, cell, seen, retail_run(cell))
+        assert [(d.column, d.unmeasured) for d in result.differences] == [("dns.dual", True)] and "ours=unmeasured" in result.differences[0].signature and result.reference_problems == []
+    refused = run(record(visit("dual", lookup.SAME)), proxy=(connect(cell, "dual.test", outcome=proxies.CONNECT_FAILED),))
+    assert judge(pl.verify_dns_phase, cell, refused, retail_run(cell)).differences == [], "what counts is what the browser sent (the name), as in connect.form: the outcome of the CONNECT is judged by the row of the loads"
+
+
+def test_a_lookup_that_ours_read_is_a_difference_whatever_the_connect_of_the_page():
+    cell = m.cell_by_id(NAMES_ONLY)
+    for how in ("name", "address", "none"):
+        result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.LOOKUP_TIME), how=how), retail_run(cell))
+        assert signatures(result) == ["dns.dual ours=a-lookup retail=no-lookup"], how
 
 
 def test_a_retail_that_reads_a_lookup_is_a_problem_of_the_reference_with_the_lines_of_the_source_and_no_finding_about_ours():
     cell = m.cell_by_id(NAMES_ONLY)
     for ours in (lookup.SAME, lookup.LOOKUP_TIME):
-        result = judge(pl.verify_dns_phase, cell, run(record(visit("dual", ours))), run(record(visit("dual", lookup.LOOKUP_TIME))))
+        result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", ours)), retail_run(cell, lookup.LOOKUP_TIME))
         assert result.differences == [] and len(result.reference_problems) == 1
         assert "de>ds" in result.reference_problems[0] and "PerformanceTiming.cpp:636" in result.reference_problems[0] and "no lookup" in result.reference_problems[0], result.reference_problems
 
@@ -171,59 +228,67 @@ def test_a_retail_that_reads_a_lookup_is_a_problem_of_the_reference_with_the_lin
 def test_an_order_that_cannot_happen_is_a_lab_error_on_either_side():
     cell = m.cell_by_id(NAMES_ONLY)
     broken = {"fetchStart": 10, "domainLookupStart": 5, "domainLookupEnd": 5}
-    result = judge(pl.verify_dns_phase, cell, run(record(visit("dual", None, entry=broken))), run(record(visit("dual", lookup.SAME))))
+    result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", None, entry=broken)), retail_run(cell))
     assert result.differences == [] and len(result.reference_problems) == 1 and result.reference_problems[0].startswith("lab error: ") and "ours" in result.reference_problems[0]
-    result = judge(pl.verify_dns_phase, cell, run(record(visit("dual", lookup.SAME))), run(record(visit("dual", None, entry=broken))))
+    retail = run(record(visit("dual", None, entry=broken)), proxy=(connect(cell, "dual.test"),))
+    result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME)), retail)
     assert result.differences == [] and len(result.reference_problems) == 1 and "retail" in result.reference_problems[0]
 
 
 @pytest.mark.parametrize("entry", [None, {"fetchStart": 10, "domainLookupStart": 10}, {"fetchStart": "x", "domainLookupStart": 10, "domainLookupEnd": 10}])
 def test_a_reading_of_ours_that_is_missing_is_not_measured_and_red(entry):
     cell = m.cell_by_id(NAMES_ONLY)
-    result = judge(pl.verify_dns_phase, cell, run(record({**visit("dual", None), "timing": {"navigation": entry}})), run(record(visit("dual", lookup.SAME))))
+    result = judge(pl.verify_dns_phase, cell, ours_run(cell, {**visit("dual", None), "timing": {"navigation": entry}}), retail_run(cell))
     assert [(d.column, d.unmeasured) for d in result.differences] == [("dns.dual", True)] and "ours=unmeasured" in result.differences[0].signature and result.reference_problems == []
 
 
 def test_a_reading_of_retail_that_is_missing_is_a_problem_of_the_reference():
     cell = m.cell_by_id(NAMES_ONLY)
-    result = judge(pl.verify_dns_phase, cell, run(record(visit("dual", lookup.LOOKUP_TIME))), run(record({**visit("dual", None), "timing": {}})))
+    retail = run(record({**visit("dual", None), "timing": {}}), proxy=(connect(cell, "dual.test"),))
+    result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.LOOKUP_TIME)), retail)
     assert result.differences == [] and len(result.reference_problems) == 1 and "did not read the phase of the lookup" in result.reference_problems[0]
 
 
 def test_a_page_that_did_not_load_has_no_reading_and_says_nothing_here():
     cell = m.cell_by_id(NAMES_ONLY)
     failed = visit("dual", lookup.LOOKUP_TIME, outcome="error:timeout")
-    result = judge(pl.verify_dns_phase, cell, run(record(failed)), run(record(visit("dual", lookup.SAME))))
+    result = judge(pl.verify_dns_phase, cell, ours_run(cell, failed), retail_run(cell))
     assert result.differences == [] and result.reference_problems == [] and result.readings_ours == {}
-    result = judge(pl.verify_dns_phase, cell, run(record(visit("dual", lookup.LOOKUP_TIME))), run(record(failed)))
+    result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.LOOKUP_TIME)), run(record(failed)))
     assert result.differences == [] and result.reference_problems == []
-    assert judge(pl.verify_dns_phase, cell, run(record(visit("dual", lookup.LOOKUP_TIME), launched=False)), run(record(visit("dual", lookup.SAME)))).differences == []
+    assert judge(pl.verify_dns_phase, cell, run(record(visit("dual", lookup.LOOKUP_TIME), launched=False)), retail_run(cell)).differences == []
 
 
 def test_three_contexts_are_read_against_the_same_metre_the_first_visit_of_retail_in_its_default_context():
     cell = m.cell_by_id(CONTEXTS)
     assert [c.name for c in cell.contexts] == [SECOND, THIRD]
-    retail = run(record(visit("dual", lookup.SAME), visit("dual", lookup.BOTH, context=SECOND)))      # only the default context of retail is the metre
-    green = judge(pl.verify_dns_phase, cell, run(record(visit("dual", lookup.SAME), visit("dual", lookup.SAME, context=SECOND), visit("dual", lookup.SAME, context=THIRD))), retail)
+    retail = run(record(visit("dual", lookup.SAME), visit("dual", lookup.BOTH, context=SECOND)), proxy=(connect(cell, "dual.test"),))      # only the default context of retail is the metre
+    green = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME), visit("dual", lookup.SAME, context=SECOND), visit("dual", lookup.SAME, context=THIRD)), retail)
     assert green.differences == [] and green.reference_problems == []
     assert sorted(green.readings_ours) == ["dns.ctx:second-context/dual", "dns.ctx:third-context/dual", "dns.dual"]
-    red = judge(pl.verify_dns_phase, cell, run(record(visit("dual", lookup.SAME), visit("dual", lookup.SAME, context=SECOND), visit("dual", lookup.LATE_START, context=THIRD))), retail)
-    assert signatures(red) == ["dns.ctx:third-context/dual ours=ds>f retail=ds=f,de=f"] and red.reference_problems == []
-    every = judge(pl.verify_dns_phase, cell, run(record(visit("dual", lookup.LOOKUP_TIME), visit("dual", lookup.BOTH, context=SECOND), visit("dual", lookup.LATE_START, context=THIRD))), retail)
-    assert signatures(every) == ["dns.dual ours=de>ds retail=ds=f,de=f", "dns.ctx:second-context/dual ours=ds>f,de>ds retail=ds=f,de=f", "dns.ctx:third-context/dual ours=ds>f retail=ds=f,de=f"]
+    red = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME), visit("dual", lookup.SAME, context=SECOND), visit("dual", lookup.LATE_START, context=THIRD)), retail)
+    assert signatures(red) == ["dns.ctx:third-context/dual ours=a-lookup retail=no-lookup"] and red.reference_problems == []
+    every = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.LOOKUP_TIME), visit("dual", lookup.BOTH, context=SECOND), visit("dual", lookup.LATE_START, context=THIRD)), retail)
+    assert signatures(every) == ["dns.dual ours=a-lookup retail=no-lookup", "dns.ctx:second-context/dual ours=a-lookup retail=no-lookup", "dns.ctx:third-context/dual ours=a-lookup retail=no-lookup"]
 
 
-def test_blocked_is_read_in_each_context_with_the_question_to_the_doh_of_the_run():
+def test_the_connect_of_the_page_of_each_context_is_read_on_the_road_of_that_context_and_the_contexts_of_one_road_share_the_reading():
     cell = m.cell_by_id(CONTEXTS)
-    same = [visit("dual", lookup.SAME), visit("dual", lookup.SAME, context=SECOND), visit("dual", lookup.SAME, context=THIRD)]
-    result = judge(pl.verify_dns_phase, cell, run(record(*same), doh=("dual.test",)), run(record(visit("dual", lookup.SAME))))
-    assert [(d.column, d.unmeasured) for d in result.differences] == [("dns.dual", True), ("dns.ctx:second-context/dual", True), ("dns.ctx:third-context/dual", True)]
-    assert all(d.signature.split(" ours=")[1].startswith(cells.BLOCKED) for d in result.differences)
+    assert all(c.road == cell.road for c in cell.contexts) and pl._road_of(cell, cells.DEFAULT_CONTEXT) == pl._road_of(cell, SECOND) == pl._road_of(cell, THIRD) == cell.road.name
+    same = (visit("dual", lookup.SAME), visit("dual", lookup.SAME, context=SECOND), visit("dual", lookup.SAME, context=THIRD))
+    by_address = judge(pl.verify_dns_phase, cell, ours_run(cell, *same, how="address"), retail_run(cell))
+    assert [(d.column, d.unmeasured) for d in by_address.differences] == [("dns.dual", True), ("dns.ctx:second-context/dual", True), ("dns.ctx:third-context/dual", True)]
+    assert all(d.signature.split(" ours=")[1].startswith(cells.BLOCKED) for d in by_address.differences)
+    nothing = judge(pl.verify_dns_phase, cell, ours_run(cell, *same, how="none"), retail_run(cell))
+    assert [(d.column, d.unmeasured) for d in nothing.differences] == [("dns.dual", True), ("dns.ctx:second-context/dual", True), ("dns.ctx:third-context/dual", True)]
+    assert all("ours=unmeasured" in d.signature for d in nothing.differences)
+    other = m.Context(SECOND, m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_NONE, where=m.WHERE_CTX), ("dual",))
+    assert pl._road_of(types.SimpleNamespace(contexts=(other,), road=cell.road), SECOND) == other.road.name != cell.road.name, "a context on another road is read on the road of the context"
 
 
 def test_a_context_of_ours_with_no_visit_has_no_reading():
     cell = m.cell_by_id(CONTEXTS)
-    result = judge(pl.verify_dns_phase, cell, run(record(visit("dual", lookup.SAME))), run(record(visit("dual", lookup.SAME))))
+    result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME)), retail_run(cell))
     assert result.differences == [] and sorted(result.readings_ours) == ["dns.dual"]
 
 

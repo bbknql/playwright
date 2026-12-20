@@ -16,20 +16,27 @@ THE REFERENCE of both readings is retail through THE SAME double, in the same jo
 * ``proxy``: the proxy log (``RunData.proxy_log``, the records of the roads of the cell) has a CONNECT served (outcome ok) to the NAME, which the double resolved to connect.
 
 Written ``browser-doh+proxy``, ``proxy`` or ``none``. Ours against retail: when they differ, the difference ``resolvers.<dest> ours=<reading> retail=<reading>``. A log the run did not read (``RunData.unread`` names ``doh`` or ``proxy``) makes the
-leg unmeasured: for ours a red that cannot be declared (``unmeasured``), for retail a problem of the reference. Nothing is read when the launch of either leg failed (the outcome says it already).
+leg unmeasured: for ours a red that cannot be declared (``unmeasured``), for retail a problem of the reference. Nothing is read when the launch of either leg failed (the outcome says it already). A retail that did not load the page is no reference and is left to the row of the loads; one that loaded it MUST read a value that
+contains ``proxy`` (the double served its CONNECT by the name): one that does not is a problem of the reference with the text that says so, and ours is not compared with it, so ``none`` against ``none`` is never a quiet green.
 
 ``verify_dns_phase`` (cells ``DNS_CELLS``: ``NAMES_ONLY_CELLS`` and the cell with more contexts of ``_proxy_class_connect_5s``). For each page of ours that loaded at its first visit (``n`` 1) in the default context and in each context of the cell,
-the column ``dns.<dest>`` (``dns.ctx:<name>/<dest>`` in another context, as ``_dualstack_matrix.connect_start_column`` names it) is the form of the entry ``navigation`` of that visit. The reference is the first visit of retail in ITS default context,
-the same for every context of ours. In this order:
+the column ``dns.<dest>`` (``dns.ctx:<name>/<dest>`` in another context, as ``_dualstack_matrix.connect_start_column`` names it) reads whether the page read a lookup: ``a-lookup`` when the form of the entry ``navigation`` of that visit
+(``_dualstack_lookup_timing.lookup_shape``) is anything but ``ds=f,de=f``, ``no-lookup`` when it is that. The FORM (``ds>f``, ``de>ds``, both) is not in the signature: it depends on the time against the tick of the clamp
+(``_dualstack_lookup_timing.py``, the paragraph on what the reading proves), so a declaration that named it would miss the runs that read the other form. The forms stay in the readings of the result. The reference is the first visit of retail in
+ITS default context, the same for every context of ours. In this order:
 
 * the form of a reading is a lab error (an order that cannot happen) on either side: a problem of the reference that says so, judged no further;
 * ours not measured: a difference ``dns.<...> ours=unmeasured`` (red, cannot be declared); retail not measured: a problem of the reference;
 * retail has a form other than ``ds=f,de=f``: a problem of the reference. Retail behind a proxy that is sent the name makes no lookup, so the lookup start is null and reads as ``fetchStart`` and the lookup end as the start
   (``PerformanceTiming.cpp:636`` and ``:657-658``, ``PerformanceTiming.h:95-96``, the lines ``_dualstack_lookup_timing`` cites); a retail run that reads a lookup is not the road the cell stands for, so the cell proves nothing of this phase;
-* the forms differ: a difference ``dns.<...> ours=<form> retail=<form>``;
-* the forms are equal (both ``ds=f,de=f``) and the DoH of the lab has a question for the name: ``blocked`` (``cells.BLOCKED``, ``unmeasured``, red and never green), because the lookup of ours may have been made in the same tick of the clamp that
-  reduces the timestamps (``PerformanceTiming.cpp:205-223``): the page read no time for it, which is not the same as no lookup;
-* otherwise nothing.
+* ours read a lookup: a difference ``dns.<...> ours=a-lookup retail=no-lookup``;
+* ours read no lookup, and what the page did is decided by the EVENT, the CONNECT of the page on the road of the context (the road of the cell for the default context, the road of the context for the others) in the proxy log of ours, read by
+  ``_dualstack_matrix.connect_form_reading`` (the reader of the column ``connect.form``), never by the questions the DoH answered in the whole run (on the cells that take names only ours asks the DoH for the name on purpose): the CONNECT
+  was served by the NAME of the page: the channel did not resolve it, and equal forms are green; the CONNECT was to an address: the browser resolved the name, and its lookup may have taken less than the tick of the clamp that reduces the timestamps
+  (``PerformanceTiming.cpp:205-223``), so the page read no time for it, which is not the same as no lookup: ``blocked`` (``cells.BLOCKED``, ``unmeasured``, red and never green, the text names no form); no CONNECT of the page on that road: not
+  measured, red.
+The records of the proxy do not say which context made a connection, so the contexts that share a road (``connect-5s-contexts``: all three) share one reading of the CONNECT of the page; ``connect_form_reading`` reads ``name`` as soon as one CONNECT by the
+name was served, so a context that resolved while another did not is not told apart: a limit of the reading, and a green here says the page read no lookup and that a CONNECT by name was seen on its road, not that every context made one.
 The milliseconds are never in the signature: they stay in the record.
 
 WHAT THIS DOES NOT PROVE. The time of the connection: the CONNECT by name carries the lookup of the proxy in ours as in retail through the same double, by construction of the double (``_dualstack_proxies.py:1179``), so a lookup that takes
@@ -39,7 +46,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -95,6 +102,14 @@ def verify_resolvers(cell: Any, ours: Any, outcome_run: Any, ports: Any, result:
         column = RESOLVERS_PREFIX + dest
         mine, theirs = resolvers_of(ours, roads, name), resolvers_of(outcome_run, roads, name)
         result.readings_ours[column], result.readings_retail[column] = mine, theirs
+        if not _first_navigation(outcome_run.record, cells.DEFAULT_CONTEXT, dest)[0]:      # a retail that did not load the page is no reference: the row of the loads says so (a problem of the reference)
+            continue
+        if theirs != cells.UNMEASURED and PROXY not in theirs.split("+"):
+            result.reference_problems.append("the retail run through the same double loaded %s and the double has no CONNECT served by the name %s in its log (the resolvers read are %s): retail is sent the name, so the proxy resolves it, and a reference that does not "
+                                             "read the proxy among them is not the road the cell stands for, so the cell proves nothing of the resolvers" % (dest, name, theirs))
+            if mine == cells.UNMEASURED:
+                result.differences.append(m._unmeasured(column, "who asked for the name %s (a log of %s was not read in the run of ours)" % (name, "+".join(sorted(LOG_OF.values())))))
+            continue
         if mine == cells.UNMEASURED:
             result.differences.append(m._unmeasured(column, "who asked for the name %s (a log of %s was not read in the run of ours)" % (name, "+".join(sorted(LOG_OF.values())))))
         if theirs == cells.UNMEASURED:
@@ -110,6 +125,19 @@ def _first_navigation(record: Dict[str, Any], context: str, dest: str) -> Tuple[
         return False, None
     timing = rows[0].get("timing")
     return True, timing.get("navigation") if isinstance(timing, dict) else None
+
+
+A_LOOKUP, NO_LOOKUP = "a-lookup", "no-lookup"
+
+
+def _property(shape: str) -> str:
+    """What the page read, whatever the form: ``a-lookup`` for any form but ``ds=f,de=f``, ``no-lookup`` for that one."""
+    return NO_LOOKUP if shape == lookup.SAME else A_LOOKUP
+
+
+def _road_of(cell: Any, context: str) -> str:
+    """The name of the road a page of ``context`` goes through: the road of the cell for the default context, the road of the context for another."""
+    return next((c.road.name for c in cell.contexts if c.name == context), cell.road.name)
 
 
 def verify_dns_phase(cell: Any, ours: Any, outcome_run: Any, ports: Any, result: Any) -> None:
@@ -134,12 +162,13 @@ def verify_dns_phase(cell: Any, ours: Any, outcome_run: Any, ports: Any, result:
         elif theirs != lookup.SAME:
             result.reference_problems.append("the retail run through the same double read the phase of the lookup of %s as %s (%s), and a browser that is sent the name makes no lookup, so its lookup start is null and reads as fetchStart and its lookup end as the start "
                                              "(PerformanceTiming.cpp:636 and :657-658, PerformanceTiming.h:95-96): the road of the double is not the one the cell stands for, so the cell proves nothing of this phase" % (dest, theirs, column))
-        elif mine != theirs:
-            result.differences.append(m.Difference(column, "%s ours=%s retail=%s" % (column, mine, theirs)))
-        elif _asked(ours.doh_log, name_of(dest)):
-            result.differences.append(m.Difference(column, "%s ours=%s expected=%s" % (column, "%s the DoH of the lab has a question for %s and the forms are equal: the lookup of ours may have taken less than the tick of the clamp of the timestamps, so the page read no time for it"
-                                                                                           % (cells.BLOCKED, name_of(dest)), "a form read with no question to the DoH for the name"), unmeasured=True))
-
-
-def _asked(log: Sequence[Dict[str, Any]], name: Optional[str]) -> bool:
-    return name is not None and any(_same_name(r.get("name")) == name for r in log)
+        elif _property(mine) != _property(theirs):
+            result.differences.append(m.Difference(column, "%s ours=%s retail=%s" % (column, _property(mine), _property(theirs))))
+        else:
+            road = _road_of(cell, context)
+            how = m.connect_form_reading([r for r in ours.proxy_log if r.get("proxy") == road], ports.site, [dest])[dest]
+            if how == m.NO_CONNECT:
+                result.differences.append(m._unmeasured(column, "a CONNECT of the page %s on the road of the context %s (%s) in the proxy log of ours: nothing says whether the browser resolved it" % (dest, context, road)))
+            elif how == m.ADDRESS_FORM:
+                result.differences.append(m.Difference(column, "%s ours=%s expected=%s" % (column, "%s the CONNECT of the page %s on the road of the context %s was to an address, so the browser resolved the name itself, and a lookup that took less than the tick of the clamp reads as no time"
+                                                                                                % (cells.BLOCKED, dest, context), "a CONNECT by the name of the page"), unmeasured=True))

@@ -13,7 +13,7 @@ its docstring on that cell). The cells say how long the launch of ours took (``r
 THE DEADLINE ``T`` is the default of the parameter ``budget`` of ``invisible_core._geo.measure_exit``, read with ``inspect.signature`` from the core that is installed: the time the core declares it may take to measure the exit through
 the proxy. No number of seconds is written here. A core that has no such parameter is a problem of the reference (``CellResult.reference_problems``, text that says so), never a green.
 
-THE METER ``R`` is the same reading of the retail run through the same double, in the same job (``outcome_run``): a launch that takes long on a machine that is loaded takes long for retail too, so ours is compared with it and not with a
+THE METER ``R`` is the same reading of the retail run through the same double, in the same job (``outcome_run``), and only of a retail that launched (a retail that failed is no meter: no comparison and no ``blocked`` here, the row of the outcome says the failure): a launch that takes long on a machine that is loaded takes long for retail too, so ours is compared with it and not with a
 number alone. ``L`` is the launch of ours, ``C`` each opening of a context of ours. The outcomes, in this order:
 
 * the launch of ours failed: nothing here (the row of the outcome says it already);
@@ -93,7 +93,7 @@ def verify_launch_deadline(cell: Any, ours: Any, outcome_run: Any, ports: Any, r
         result.reference_problems.append(str(problem))
         return
     column = m.LAUNCH_DEADLINE_COLUMN
-    mine, meter = launch_seconds(ours.record), launch_seconds(outcome_run.record)
+    mine, meter = launch_seconds(ours.record), launch_seconds(outcome_run.record) if launched(outcome_run.record) else None      # the meter is read only from a retail that started: a run that failed quickly carries seconds too, and they would inflate L - R
     opened = ours.record.get(OPENED_KEY) or {}
     contexts: Dict[str, Optional[float]] = {context.name: _seconds(opened.get(context.name)) for context in getattr(cell, "contexts", ())}
     contexts.update({str(name): _seconds(value) for name, value in opened.items() if str(name) not in contexts})

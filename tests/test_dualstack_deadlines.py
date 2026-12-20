@@ -131,6 +131,17 @@ def test_a_problem_of_the_reference_when_retail_has_no_launch_reading():
     assert result.differences == [] and len(result.reference_problems) == 1 and "retail run through the same double" in result.reference_problems[0]
 
 
+def test_a_retail_that_did_not_launch_is_no_meter_whatever_seconds_its_record_carries():
+    # the retail run failed quickly: its record has returned_seconds 0.5, which would inflate L - R and read as a late launch of ours (T 15, ours 16 s)
+    assert T == 15.0
+    result = judge(http525.CELL_ID, record(16.0), record(0.5, ok=False))
+    assert result.differences == [] and result.reference_problems == [], "the failure of retail is said by the row of the outcome"
+    blocked = judge(http525.CELL_ID, record(3.0), record(T, ok=False))
+    assert blocked.differences == [] and blocked.reference_problems == [], "a failed retail launch is no half-deadline meter either"
+    with_context = judge(proxy_by_name.CELL_CONTEXT, record(3.0, opened={CTX: T}), record(0.5, ok=False), (CTX,))
+    assert columns(with_context) == ["context.deadline." + CTX], "the openings of the contexts of ours are read as they were"
+
+
 def test_a_launch_of_ours_that_failed_says_nothing_here():
     result = judge(http525.CELL_ID, record(40.0, ok=False), record(3.0))
     assert result.differences == [] and result.reference_problems == []
