@@ -6,7 +6,7 @@ THE TWO CLASSES IT COMBINES. The gateway of the entry that has the most addresse
 4 after a wait) with a hold, because that is what the gateway does to the core's probe when its name has several addresses. The road has no UDP (``udp`` ``none``) too: that is the road of every gateway that takes names only
 (``_dualstack_matrix.NAMES_ONLY_SOCKS5_ROAD``, whose ASSOCIATE answer is the one ``refuses-udp-associate`` also saw on ``p5-socks5-a``), an option of the road and no rule of this double.
 
-The class (``classes/gateway-name-has-several-addresses.json`` of the study repository, ``description``): the host name of the gateway has several addresses, and a client that asks every address in turn after a failed request
+The class (``classes/gateway-name-has-several-addresses.json`` of the catalogue of the classes, ``description``): the host name of the gateway has several addresses, and a client that asks every address in turn after a failed request
 sends the gateway the same request once per address. What the lab makes of it:
 
 * THE NAME. ``_dualstack_services.GATEWAY_HOST`` has ``ADDRESSES`` A records and no AAAA in the lab's zone (``gateway_zone``) and in the resolver of the browser's machine (the trap: a browser given its proxy by name asks it of the

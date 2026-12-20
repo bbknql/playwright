@@ -45,7 +45,6 @@ import pytest
 
 from _http_proxy import HttpProxy, page_road_problems, road_evidence
 from _socks_servers import EXIT, declare_exit, forget_exit
-from test_proxy_reaches_the_browser import _geo_declared  # noqa: F401  (a fixture: used through usefixtures only)
 
 _USER = "ferd_http_user"
 _PASS = "ferd_http_pw_42"
@@ -73,7 +72,7 @@ def the_exit_of_the_authenticating_proxy_is_declared(authenticating_proxy):
 
 
 @pytest.mark.e2e
-@pytest.mark.usefixtures("the_udp_line", "_geo_declared")
+@pytest.mark.usefixtures("the_udp_line", "the_exit_of_the_authenticating_proxy_is_declared")
 def test_the_page_goes_out_through_an_authenticated_http_proxy(firefox_binary, doh, pages, authenticating_proxy):
     """The gate issue #206 needed and this repository did not have.
 
@@ -89,7 +88,7 @@ def test_the_page_goes_out_through_an_authenticated_http_proxy(firefox_binary, d
     swallowed: a caught error fails the first assertion, and `text` stays
     empty so it would fail the second one too.
 
-    The session geo is declared (`_geo_declared`): the lab proxy refuses the exit lookups a launch makes through it.
+    The exit of the launch is measured through the proxy, which carries the question to the echo of the lab (`the_exit_of_the_authenticating_proxy_is_declared`).
     """
     from invisible_playwright import InvisiblePlaywright
 

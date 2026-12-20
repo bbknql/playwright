@@ -49,7 +49,7 @@ from test_webrtc_realness import _RELAY_PROBE_JS, candidates
 import _doh_servers as ds
 from _doh_servers import QTYPE_A, FakeDoh
 from _http_proxy import HttpProxy, basic
-from _socks_servers import STUN_NUMBER
+from _socks_servers import EXIT, STUN_NUMBER, declare_exit, forget_exit
 
 pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("the_udp_line")]
 
@@ -77,9 +77,11 @@ def tcp_only_proxy(doh, gateway, request):
         yield gw
         return
     proxy = HttpProxy("http1", doh, user="ferd_http_user", password="pw-é42")
+    declare_exit(proxy.server, EXIT)         # the question of the exit crosses the proxy to the echo of the lab, which answers this exit
     try:
         yield proxy
     finally:
+        forget_exit(proxy.server)
         proxy.close()
 
 

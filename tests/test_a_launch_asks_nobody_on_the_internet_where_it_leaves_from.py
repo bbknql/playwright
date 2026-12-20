@@ -275,7 +275,7 @@ def test_the_question_behind_a_proxy_that_declared_its_exit_reaches_the_echo_of_
     try:
         _lab_echo.trust_the_echo(monkeypatch)
         declared = _lab_egress.DeclaredExit(_geo._http_get)
-        answer = declared(_direct_url(), _proxies_of(endpoint, "socks5h"), timeout=5).text
+        answer = declared(_direct_url(), _proxies_of(endpoint, "socks5h"), timeout=3).text
         source = _socks_servers.echo_source_of(proxy.server)
         arrived = _lab_echo.current().requests_from(source)
     finally:
@@ -399,7 +399,7 @@ def _measure_through(gateway, monkeypatch):
     from invisible_core import _geo
 
     _lab_echo.trust_the_echo(monkeypatch)
-    return _geo.measure_exit(gateway.proxy, (), timeout=5, budget=10)
+    return _geo.measure_exit(gateway.proxy, (), timeout=3, budget=6)
 
 
 def test_the_measurement_behind_a_gateway_crosses_it_and_the_echo_sees_the_source_of_the_gateway(monkeypatch):
@@ -457,7 +457,6 @@ def test_a_proxy_that_declared_no_exit_has_no_route_to_the_echo(monkeypatch):
     """A double with no row in the NAT (the DoH family, a proxy that forgot) keeps refusing the question: the echo sees nothing of it and the backstop records it."""
     import _lab_echo
     import _socks_servers
-    from invisible_core import _geo
 
     _socks_servers.nobody_asked_the_world()
     with _socks_servers.tcp_only() as gateway:
@@ -466,4 +465,3 @@ def test_a_proxy_that_declared_no_exit_has_no_route_to_the_echo(monkeypatch):
         found = _measure_through(gateway, monkeypatch)
         assert len(_lab_echo.current().requests) == before and found.seen is None, found
     assert _socks_servers.nobody_asked_the_world(), "the refusal of the question is recorded for the autouse fixture"
-    assert _geo is not None

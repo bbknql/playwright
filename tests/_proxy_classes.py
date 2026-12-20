@@ -124,6 +124,8 @@ class ClassEntry:
     sometimes: str = ""
     #: Empty: the class is not on the path of the release. Filled: why it is on it, with where the catalogue says it was seen (``seen[].provider``, ``seen[].ingress``). A class on the path is never pending and has no ``reason``.
     path: str = ""
+    #: For a class with a ``module``: why the matrix has NO cell of it although its double is written (the cell was taken out; the double and its unit tests stay). Empty: the class has a cell, as ``check_cells`` requires.
+    cellless: str = ""
     #: For a pending class: the day its double is due (``YYYY-MM-DD``; ``test_proxy_classes`` holds the date). Only a pending class has one.
     due: str = ""
 
@@ -141,6 +143,8 @@ class ClassEntry:
             given = [name for name, value in (("module", self.module), ("reason", self.reason), ("covered_by", self.covered_by)) if value]
             if len(given) != 1:
                 raise ValueError("the class %s must have exactly one of module, reason and covered_by (or be pending), it has %s" % (self.id, ", ".join(given) or "none"))
+        if self.cellless and (self.module is None or self.pending):
+            raise ValueError("the class %s says why it has no cell and has no written module: only a class with a double can be without a cell" % self.id)
         if self.module is not None and not self.module.startswith("_proxy_class_"):
             raise ValueError("the module of the class %s is named _proxy_class_<slug>, got %r" % (self.id, self.module))
 
@@ -181,7 +185,7 @@ def _not_on_the_path(seen: str, why: str) -> str:
     return "not on the path of the release: seen only on %s %s; %s; its double is due on %s" % (seen, _WHERE_IT_WAS_SEEN, why, _DUE)
 
 
-#: Every class of the catalogue (``classes/*.json`` on main of the study repository: 29 files; ``proxy-given-by-name`` is the road variant of the cells that give the proxy by name and ``socks5-takes-addresses`` the one of the cell of the proxy that takes addresses, with no file of their own), in the order of the catalogue, and the class of the lab whose measure was made on retail 159.0.1 and has no file of the catalogue yet (``socks-reply-4-after-three-seconds-to-a-service-of-mozilla``). ``tests/test_proxy_classes.py`` holds the list of the ids and refuses an id that is not in it or one that is missing. ``sometimes`` (the one place that says
+#: Every class of the catalogue (``classes/*.json`` on main of the catalogue of the classes: 29 files; ``proxy-given-by-name`` is the road variant of the cells that give the proxy by name and ``socks5-takes-addresses`` the one of the cell of the proxy that takes addresses, with no file of their own), in the order of the catalogue, and the class of the lab whose measure was made on retail 159.0.1 and has no file of the catalogue yet (``socks-reply-4-after-three-seconds-to-a-service-of-mozilla``). ``tests/test_proxy_classes.py`` holds the list of the ids and refuses an id that is not in it or one that is missing. ``sometimes`` (the one place that says
 #: how a fixed rule of the double stands for the "sometimes" of the real proxy) is filled for the classes whose double is written; the pending ones of ``test_proxy_classes.SOMETIMES_IDS`` have none yet, and are red
 #: for being pending.
 CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
@@ -239,8 +243,10 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                note=_not_on_the_path("P1 and P5 over HTTP and HTTPS", "the class is about the answer of a proxy to a request of the absolute form, which only an HTTP proxy carries; no SOCKS5 ingress has it")),
     ClassEntry("response-headers-reordered", module="_proxy_class_headers", pending=True, due=_DUE,
                note=_not_on_the_path("P4 over HTTP", "the class is about the answer of a proxy to a request of the absolute form, which only an HTTP proxy carries")),
-    ClassEntry("rewrites-request-headers-absolute-form", module="_proxy_class_headers", pending=True, due=_DUE,
-               note=_not_on_the_path("P1, P3, P4 and P5 over HTTP and HTTPS", "the class is about the request of the absolute form, which only an HTTP proxy carries; no SOCKS5 ingress has it")),
+    ClassEntry("rewrites-request-headers-absolute-form", module="_proxy_class_rewrites_headers",
+               sometimes="Every probe of the census (14 of 14) saw the request in the form of the origin, with the headers in another order and no Proxy-Authorization; what else an entry did (Connection changed or removed, Via added, a header of a provider-specific name added, Accept-Encoding removed) "
+                         "was done by some entries in 2 of 2 probes and by others in none, and Via, the added header and the removal of Accept-Encoding were each seen in one probe of an entry whose other probe did not do it. The double does what every probe saw, the same to every request: the lines in order of their name, "
+                         "no Proxy-Authorization, and the Connection of the proxy (which is the plain proxy's own, close) in place of the browser's. It does not add Via or the header of the provider and does not remove Accept-Encoding. Nothing is random."),
     ClassEntry("socks-reply-4-after-three-seconds-to-connect-by-name", path=_seen("P5 over SOCKS5"), module="_proxy_class_reply4_late",
                sometimes="The real entries answered 4 for only some of their CONNECTs by name (14 of 24 in one measure, 1 of 26 in the other) and tunnelled the rest, the page included; which names failed was not the same on the two entries. "
                          "The double fixes the choice by name instead of drawing it: always the same names get reply 4 after the wait (Firefox's own hosts of the lab and the first name the core asks at its start), and every other name, "
@@ -254,7 +260,8 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "connecting direct (netwerk/protocol/http/nsHttpChannel.cpp:9777-9788 and 4047-4081, network.proxy.failover_direct true, for the channels that are be-conservative). That measure is one refusal of one name; the double refuses by name and by port instead of drawing: "
                          "EVERY CONNECT by name to the two hosts of Mozilla that the lab answers (the server of Remote Settings and the host of the chain that signs its collections) at port 443 gets reply 4 after the wait, and every other name, port and literal is served, so the page loads as for retail and "
                          "the CONNECTs that fail are the ones the browser sends in its own background. What the cell reads is whether the browser then asks the resolver of its own machine for the names the double refused (``direct.after_refusal``), as retail does. Nothing is random. The class is on no "
-                         "file of the catalogue of the proxies yet: its measure is the run of retail 159.0.1 described above."),
+                         "file of the catalogue of the proxies yet: its measure is the run of retail 159.0.1 described above.",
+               cellless="The cell of this class left the matrix: the browser of ours never puts to the proxy the names of the services of Mozilla that the double refuses, so the cell read ours against a refusal it never met and proved nothing about the product. The double stays, with its option and the unit tests of the check; the cell is to come back after the 77, when a run can show that ours puts those names to the proxy."),
     ClassEntry("udp-carries-every-port", path=_seen("P2 over SOCKS5"), module="_proxy_class_udp_every_port"),
     ClassEntry("udp-only-to-port-443", path=_predicted("P1 and P3 over SOCKS5"), module="_proxy_class_udp_443"),
     ClassEntry("udp-returns-unexpected-datagram", reason=_NOT_COMPLETE),
@@ -267,6 +274,26 @@ def entry_of(klass: str) -> ClassEntry:
         return CLASSES[klass]
     except KeyError:
         raise KeyError("no class %r in the registry of the classes of proxies (tests/_proxy_classes.py)" % klass) from None
+
+
+#: The classes that have a double and NO cell in the matrix, a declared debt and a closed set (``ClassEntry.cellless`` says why for each): a class that is not here has a cell, and a class that is here has none. ``cellless_problems`` holds the two to it.
+CLASSES_WITHOUT_A_CELL = frozenset({"socks-reply-4-after-three-seconds-to-a-service-of-mozilla"})
+
+
+def cellless_problems(classes: Optional[Dict[str, ClassEntry]] = None, cells: Optional[Iterable["Cell"]] = None, declared: Iterable[str] = CLASSES_WITHOUT_A_CELL) -> List[str]:
+    """The reasons why the classes with no cell are not exactly ``declared``, in both directions: a class that says it has no cell (``ClassEntry.cellless``) and is not declared; a declared class that has no ``cellless`` or that has a cell in ``cells`` (the catalogue of cells of the matrix) again."""
+    import _dualstack_matrix as m
+    entries = CLASSES if classes is None else classes
+    found = list(m.cells_catalogue() if cells is None else cells)
+    declared = set(declared)
+    problems = ["the class %s says it has no cell (cellless) and is not one of the classes declared without a cell: it is a new debt, which is declared in CLASSES_WITHOUT_A_CELL or has its cell" % entry.id
+                for entry in entries.values() if entry.cellless and entry.id not in declared]
+    for klass in sorted(declared):
+        if klass not in entries or not entries[klass].cellless:
+            problems.append("the class %s is declared without a cell and its entry has no cellless: the reason is to be written, or the class is no longer declared" % klass)
+        elif any(cell.road is not None and cell.road.klass == klass for cell in found):
+            problems.append("the class %s is declared without a cell and has one again in the matrix: it is taken out of CLASSES_WITHOUT_A_CELL and loses its cellless" % klass)
+    return problems
 
 
 def modules() -> Dict[str, Tuple[str, ...]]:
@@ -304,7 +331,7 @@ def proxy_class(klass: str) -> type:
 def check_cells(name: str, found: List["Cell"]) -> List["Cell"]:
     """The cells ``found`` that the module ``name`` (an entry of ``_dualstack_matrix.CELL_MODULES``) brought. EVERY module of ``CELL_MODULES`` is checked, the registry's or another coordinator's: each cell has a road and a ``ref_outcome``
     through that road (retail through the same double, the rule of the matrix); a cell that has not is an error that names it. For a module the registry holds there are also the checks of the class: each cell has a road of one of the
-    module's classes, and every class of the module has a cell."""
+    module's classes, and every class of the module has a cell (but a class that says why it has none, ``ClassEntry.cellless``)."""
     import _dualstack_matrix as m
     ids = modules().get(name)
     for cell in found:
@@ -316,7 +343,7 @@ def check_cells(name: str, found: List["Cell"]) -> List["Cell"]:
             raise ValueError("the cell %s of %s has no ref_outcome through its own road: retail must pass through the same double" % (cell.id, name))
     if ids is None:
         return found
-    missing = [klass for klass in ids if not any(cell.road.klass == klass for cell in found)]
+    missing = [klass for klass in ids if not CLASSES[klass].cellless and not any(cell.road.klass == klass for cell in found)]
     if missing:
         raise ValueError("%s has no cell for the class %s" % (name, ", ".join(missing)))
     return found
@@ -371,20 +398,22 @@ def check_rule_contract(name: str, module: Any, found: List["Cell"], ids: Tuple[
         if not (isinstance(probed, tuple) and probed and all(cell_id in cell_ids for cell_id in probed) and callable(getattr(module, "probe_argv", None)) and callable(getattr(module, "probe_problems", None))):
             raise ValueError("%s has PROBED_CELLS, probe_argv and probe_problems together, or none of them: PROBED_CELLS is a non-empty tuple of cells of the module and the two others are callable (%r)" % (name, probed))
     for klass in ids:
-        if not any(cell.road is not None and cell.road.klass == klass and "ours" not in without.get(cell.id, {}) for cell in found):
+        if not CLASSES[klass].cellless and not any(cell.road is not None and cell.road.klass == klass and "ours" not in without.get(cell.id, {}) for cell in found):
             raise ValueError("every cell of the class %s of %s declares ours without the request: the class is proven nowhere the product sends the request" % (klass, name))
 
 
-def class_cell(cell_id: str, r: "Road", workload: str = "dual-only", checks: Tuple[str, ...] = ("exit-asked",), unreachable: Tuple[str, ...] = ()) -> "Cell":
+def class_cell(cell_id: str, r: "Road", workload: str = "dual-only", checks: Tuple[str, ...] = ("exit-asked",), unreachable: Tuple[str, ...] = (), executor: Optional[str] = None) -> "Cell":
     """The cell of a class, with the schema of ``_names_only_cells``: ours through the road ``r``, the outcome judged against retail through THE SAME road (``ref_outcome``), the readings against the home line of the road
-    (``ref_family``, ``ref_udp``, ``road_expects_v6``). ``r.klass`` must be set. ``checks`` and ``unreachable`` are those of ``Cell`` (``exit-asked`` reads the exit measured through the proxy). Call it inside ``cells()``."""
+    (``ref_family``, ``ref_udp``, ``road_expects_v6``). ``r.klass`` must be set. ``checks`` and ``unreachable`` are those of ``Cell`` (``exit-asked`` reads the exit measured through the proxy). ``executor`` is the one of the cell
+    (``EXECUTOR_PLAIN``: the visit of the plain page, which the home line and retail through the road make too, and which has no reference of the UDP); None is the executor of the cells of the matrix. Call it inside ``cells()``."""
     import _dualstack_matrix as m
     if not r.klass:
         raise ValueError("the road of the cell %s has no class: road(..., klass=<id>)" % cell_id)
+    kind = executor or m.EXECUTOR_CELLS
     family, udp = m.road_references(r)
-    return m.Cell(cell_id, GROUP, "clipx", road=r, workload=workload, prefs=m._ours_proxy_prefs(), ref_family=m.Reference(family.net, workload),
-                  ref_udp=m.Reference(udp.net, workload) if udp is not None else None, expect_v6=m.road_expects_v6(r, family), ref_outcome=m.retail_through(workload, r),
-                  checks=checks, unreachable=unreachable, windows_home=family.net if family.net == m.WINDOWS_IPV4_ONLY_HOME else None)
+    return m.Cell(cell_id, GROUP, "clipx", road=r, workload=workload, prefs=m._ours_proxy_prefs(), ref_family=m.Reference(family.net, workload, executor=kind),
+                  ref_udp=m.Reference(udp.net, workload) if udp is not None and kind == m.EXECUTOR_CELLS else None, expect_v6=m.road_expects_v6(r, family), ref_outcome=m.retail_through(workload, r, kind),
+                  checks=checks, unreachable=unreachable, executor=kind, windows_home=family.net if family.net == m.WINDOWS_IPV4_ONLY_HOME else None)
 
 
 def pending_ids() -> List[str]:

@@ -31,9 +31,8 @@ went through the proxy can load the page. Behind an http or https proxy the
 browser of engine 75 tunnels every request, a plain `http://` page too: it asks
 the DoH for the name THROUGH the proxy and the proxy is shown a CONNECT in the form
 of its road: the ADDRESS the DoH answered where the lab answered the exit echoes of
-the proxy (a context proxy whose exit is declared), the NAME, and only after the DoH
-answered it, where the road is not measured (the proxy of the launch, whose exit is
-the declared one), as a retail Firefox names the origin.
+the proxy (a proxy that declared its exit: the core measured it through the proxy, the question crossing it to the echo of the lab), the NAME, and only after the DoH
+answered it, where the road is not measured (a proxy that declared no exit), as a retail Firefox names the origin.
 """
 from __future__ import annotations
 
@@ -144,13 +143,13 @@ def test_a_proxy_that_cannot_be_expressed_raises_rather_than_returning_nothing(s
 # ── and the road the page actually goes out on ───────────────────────────────
 
 @pytest.mark.e2e
-@pytest.mark.usefixtures("the_udp_line", "_geo_declared")
+@pytest.mark.usefixtures("the_udp_line", "the_exit_of_the_http_proxy_is_declared")
 def test_what_the_page_receives_came_through_the_proxy(firefox_binary, doh, pages, http_proxy):
-    """The positive form: the page loaded, and the proxy carried the DoH and was shown the page in the form of its road (the NAME, after the DoH answered it).
+    """The positive form: the page loaded, and the proxy carried the DoH and was shown the page in the form of its road (the ADDRESS the DoH answered: the proxy declared its exit, so the core measured that it accepts addresses).
 
     The name exists only in the lab's DoH, which the browser reaches only through the proxy of the launch. Before the fix this
     failed with NS_ERROR_UNKNOWN_HOST: the browser resolved the name itself, which is the proof that the proxy never reached it.
-    The session geo is declared (`_geo_declared`): the lab proxy refuses the exit lookups a launch makes through it.
+    The exit of the launch is measured through the proxy, which carries the question to the echo of the lab (`the_exit_of_the_http_proxy_is_declared`).
     """
     from invisible_playwright import InvisiblePlaywright
 
@@ -213,32 +212,15 @@ def test_a_proxy_that_cannot_be_applied_refuses_the_launch(firefox_binary):
     assert "proxy" in str(caught.value).lower()
 
 
-@pytest.fixture
-def _geo_declared(monkeypatch):
-    """The session facts a launch would ask the exit for, declared (the same as test_doh_through_the_proxy_e2e.py): the
-    test process would otherwise ask `api.ipify.org` and its siblings BY NAME, at :443, of a gateway that serves only the DoH
-    and the pages."""
-    from invisible_core import SessionGeo, decide_session_locale
-    from invisible_playwright import InvisiblePlaywright
-
-    import _lab_egress
-
-    geo = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060,
-                     locale=decide_session_locale("en-US"))
-    monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: geo)
-    monkeypatch.setattr(InvisiblePlaywright, "_segui_uscita", lambda self: None)
-    monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(geo.exit.v4))
-
-
 @pytest.mark.e2e
-@pytest.mark.usefixtures("the_udp_line", "_geo_declared")
+@pytest.mark.usefixtures("the_udp_line")
 def test_socks_still_goes_out_through_the_proxy_after_the_roads_were_merged(firefox_binary, doh, pages, gateway):
     """The branch that already worked, on the road that replaced its own: a page behind a SOCKS5 proxy is loaded THROUGH it.
 
     Since the DoH road (docs decision core-19) the browser behind a proxy asks the name to a DNS-over-HTTPS server THROUGH the
     proxy first. So this asserts that the DoH request and the page both travelled the gateway, the page in the form of the road
-    of this launch proxy (not measured: the NAME, and only after the DoH answered it, as a retail Firefox names the origin).
-    The DoH server is reached in the form of that road too: by name here, as the road is not measured.
+    of this launch proxy (the gateway declared its exit, so the core measured that it accepts addresses: the ADDRESS the DoH answered).
+    The DoH server is reached in the form of that road too (`doh_server_problems`).
     The gateway is the suite's one SOCKS5 gateway that carries the DoH (the old fake of this file accepted every CONNECT and
     answered nothing to the DoH, so the name never resolved).
     """
@@ -247,6 +229,7 @@ def test_socks_still_goes_out_through_the_proxy_after_the_roads_were_merged(fire
     from _doh_servers import DOH_PROVIDER_PREFS, QTYPE_A, doh_server_problems, page_target, road_form_problems
 
     gw = gateway("gw1")
+    declare_exit(gw.server, EXIT)        # the question of the exit crosses the gateway to the echo of the lab, which answers this exit
     prefs = {"network.proxy.allow_hijacking_localhost": True, "network.proxy.no_proxies_on": "", **DOH_PROVIDER_PREFS}
     with InvisiblePlaywright(seed=42, binary_path=firefox_binary, humanize=False, timezone="UTC", headless=True,
                              proxy=gw.proxy, extra_prefs=prefs) as browser:
