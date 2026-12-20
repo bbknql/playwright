@@ -15,3 +15,22 @@ It is the same as for the fixtures of tests/data/ab_host_linux. Nothing else of 
 - **Users folder.** The first folder of the runner's profiles, `users`, is renamed `profiles` in every path (19 of them, all under the runner's own profile folder) and in the `user_root` of the file. The origin file holds no `profiles` text, so the folder is still found through `user_root`, and the row the script derives keeps the same name (the update state files are under ProgramData).
 
 The row of `ci/ab-host-expected.json` is the output of `scripts/ci_ab_retail.py host-only --os windows` on this fixture, so its `diff_sha256` is the fixture's.
+
+# Source of the fixture of run 50675546842
+
+- what: Windows, the A/B verdict (`diff.json`) of the host oracle in the candidate run (suite wrapper.e2e.ab_host, leg win-x86_64, job 156386888127, artifact `wrapper.e2e.ab_host-windows`, file `ab-host/diff.json`)
+- repository: oss-invisible/firefox_antidetect_patch
+- run: 50675546842
+
+| fixture | origin file | sha256 of the origin file | sha256 of the fixture | bytes |
+|---|---|---|---|---|
+| diff-50675546842.json | ab-host/diff.json | 9cc1f951748cf0a28aac72bd056562d9f6b36b44893c804517adca201db1520d (14830 bytes) | 05ad6f697da40b3e83156cebc1a5ae6a80c5e12fd93cdfa0d304d0f817408de9 | 14887 |
+
+## Reduction
+
+The same as for the fixture of run 49951965644 above, and nothing else of the file changes.
+
+- **Users folder.** `users` is renamed `profiles` in every path (19 of them, all under the runner's own profile folder) and in the `user_root` of the file. The folder is still found through `user_root`, and the row the script derives keeps its name (`c:\windows\system32\speech\common\sapi.dll`, not under the profile).
+- The origin file holds no public address, so no address is replaced.
+
+The row of `ci/ab-host-expected.json` for `sapi.dll` is the output of `scripts/ci_ab_retail.py host-only --os windows` on this fixture, so its `diff_sha256` is the fixture's. The A/B of the run is red on this one leaf only, in seeds 0, 2, 4 and 56 (the same sides in each: published absent, candidate loaded by the parent process).

@@ -15,6 +15,21 @@
         "diff": "diff.json",
         "diff_sha256": "ce067e37c0f2fad2468cf95d6335f44db8683dd87f27cf28dcfd752f5e2f51c4"
       }
+    },
+    {
+      "id": "windows-file-c-windows-system32-speech-common-sapi-dll",
+      "os": "windows",
+      "category": "file",
+      "name": "c:\\windows\\system32\\speech\\common\\sapi.dll",
+      "published": "absent",
+      "candidate": "present",
+      "reason": "host only",
+      "note": "only the host reads it (the speech runtime of Windows, loaded by the parent process of the candidate, whose speech service forwards a speak request to the speech service of the host), no page can read the modules a process loads; the published engine does not load it in the journey; first seen in run 50675546842",
+      "source": {
+        "run_id": "50675546842",
+        "diff": "diff.json",
+        "diff_sha256": "05ad6f697da40b3e83156cebc1a5ae6a80c5e12fd93cdfa0d304d0f817408de9"
+      }
     }
   ]
 }
