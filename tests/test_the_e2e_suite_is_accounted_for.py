@@ -82,6 +82,8 @@ EXCLUDED = {
         (_BOTH, "wrapper.e2e.doh: the same page on retail Firefox 159 connected through a lab proxy that carries names only (the control) and on ours behind the same class of proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py":
         (_BOTH, "wrapper.e2e.doh: the same page on retail Firefox 159 behind a lab proxy of the same kind (the reference the model claims) and on ours, and only the legs of that row install retail; the whole-suite rows have no reference"),
+    "tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: the cell reads what a closed context leaves alive at the DoH and at the gateway of the lab, on the engine under test, and has no reference build; the row of the DoH and the dual-stack jobs run it there, and a whole-suite row would run it a third time among four browsers"),
     "tests/test_a_refused_first_doh_connect_is_retried_e2e.py":
         (_BOTH, "wrapper.e2e.doh: retail Firefox 159 connected directly must load the page first (the control), and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_the_channel_asks_the_https_record_of_its_origin_as_retail_e2e.py":
@@ -150,7 +152,7 @@ EXCLUDED = {
         (_BOTH, "wrapper.e2e.host_floor: needs a Windows host below build 26100 (windows-2022), so it has its own row; Linux has no Windows build"),
 }
 #: Changed by hand, together with the list above: an exclusion is a test the candidate does not run, and it may not be added in silence.
-EXCLUDED_COUNT = 48
+EXCLUDED_COUNT = 49
 
 
 @functools.lru_cache(maxsize=None)
