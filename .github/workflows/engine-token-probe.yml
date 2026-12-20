@@ -19,14 +19,15 @@ jobs:
       RUN_ID: "50649970819"
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: List the artifacts of the series run, then download the small one
+      - name: Find the engine artifacts of the series run by name, download the small one
         run: |
           set -u
-          code=$(curl -s -o list.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$SERIES_REPO/actions/runs/$RUN_ID/artifacts")
-          echo "list artifacts: HTTP $code"
-          if [ "$code" != 200 ]; then head -c 400 list.json; echo; exit 1; fi
-          python3 -c "import json;[print(a['name'],a['size_in_bytes'],a['expired']) for a in json.load(open('list.json'))['artifacts']]"
-          id=$(python3 -c "import json;print([a['id'] for a in json.load(open('list.json'))['artifacts'] if a['name']=='source-commit'][0])")
+          for n in source-commit asset-linux-x86_64 asset-win-x86_64; do
+            code=$(curl -s -o "l-$n.json" -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$SERIES_REPO/actions/runs/$RUN_ID/artifacts?name=$n")
+            echo "list $n: HTTP $code"
+            python3 -c "import json,sys;[print(' ',a['name'],a['id'],a['size_in_bytes'],'expired=',a['expired']) for a in json.load(open(sys.argv[1]))['artifacts']]" "l-$n.json"
+          done
+          id=$(python3 -c "import json;print(json.load(open('l-source-commit.json'))['artifacts'][0]['id'])")
           code=$(curl -sL -o sc.zip -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$SERIES_REPO/actions/artifacts/$id/zip")
           echo "download source-commit: HTTP $code"
           if [ "$code" != 200 ]; then head -c 400 sc.zip; echo; exit 1; fi
