@@ -3077,7 +3077,7 @@
   "added": "2026-12-20"
  },
  {
-  "test": "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py::test_no_pair_that_runs_the_matrix_runs_the_three_steps_made_once_for_the_system_and_each_runs_in_one_extras_entry",
+  "test": "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py::test_no_pair_that_runs_the_matrix_runs_the_four_steps_made_once_for_the_system_and_each_runs_in_one_extras_entry",
   "os": [
    "linux",
    "windows"
@@ -3193,17 +3193,6 @@
    "windows"
   ],
   "defect": "the cell of the exit with IPv6 and no UDP wrote two readings that came from the lab: the host of ours against the public addresses of the clients (host6=other against host6=public) and the token of the host ports, consecutive in ours as on Windows and apart in the retail that runs on Linux; the host is now read against the exit of the road and the token is left out of the comparison of that cell on Linux, so the judge writes nothing for either",
-  "fix": "oss-invisible/playwright@d73232aa862f2f74ef48ba9c71352a792b036db2",
-  "pr": "oss-invisible/playwright#707",
-  "added": "2026-12-20"
- },
- {
-  "test": "tests/test_dualstack_matrix_verdict.py::test_the_token_of_the_ports_is_left_out_of_the_comparison_of_one_cell_on_linux_and_of_no_other_token_cell_or_system",
-  "os": [
-   "linux",
-   "windows"
-  ],
-  "defect": "the token of the host UDP ports of ours (consecutive, as on Windows) was compared on Linux with the retail that runs there (the ports of the kernel, apart), which does not measure the product; it is left out for the cell of the exit with IPv6 and no UDP on Linux only, and the test is red if it leaves out another token, another column, another cell or another system, the ports being read by direct-cli46 on Windows and e1-permission",
   "fix": "oss-invisible/playwright@d73232aa862f2f74ef48ba9c71352a792b036db2",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"

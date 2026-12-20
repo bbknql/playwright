@@ -2467,8 +2467,8 @@ jobs:
       matrix:
         pair: [1, 2, 3, 4]
         # The entries of the four steps that run once for the system (below), three jobs of their own, each with the preparation of the others and none of the matrix, so no pair of parts waits for them:
-        # extras-a runs the page behind a proxy that takes the name and the closing of a context (3 + 2 minutes), extras-b a new context behind a proxy (8 minutes),
-        # extras-c the requests without credentials for the captive portal (3 minutes, provisional).
+        # extras-a runs the page behind a proxy that takes the name and the closing of a context (3 + 2 minutes), extras-b a new context behind a proxy (7 minutes),
+        # extras-c the requests without credentials for the captive portal (1 minute). The test of the rule counts the four limits together (it reads only `matrix.part`): 3 + 7 + 2 + 1 = 13, and 13 + 2 of margin is the 15 of the job.
         include:
           - pair: extras-a
           - pair: extras-b
@@ -2672,7 +2672,7 @@ jobs:
       # wrapper.e2e.doh, which no other job of this file runs. Retail Firefox 159 and ours behind the same class of proxy, on loopback, as root with the engine copied to /opt/ff and the retail build in /opt/retail, the way the
       # matrix above launches both (`sudo -H -E env -u XDG_RUNTIME_DIR`; no namespace is made here; the retail session makes its own display, ours is headless), on the engine the core of the lab seals (the input
       # `core_ref` of a dispatch names another core, and with it another engine). Its verdict is its own: it runs whatever the matrix said, and its own GeoIP record keeps the record of the parts apart.
-      # Limit 3 minutes: the step took 10 s on Linux pair 1 (run 50546103076, job 155964817525) and pytest alone 13 s (run 50545659466, job 155963489551, 2 failed in 12.57 s); the limits of the steps of the job add up under its 15 minutes (the rule of tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py).
+      # Limit 3 minutes: the step took 10 s on Linux pair 1 (run 50546103076, job 155964817525) and pytest alone 13 s (run 50545659466, job 155963489551, 2 failed in 12.57 s), and 72 s in job extras-a of run 50655410959 (failed, not cut by the limit), so 3 minutes is 180 s; the limits of the steps of the job add up under its 15 minutes (the rule of tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py).
       - name: The page behind a proxy that takes the name, retail and ours (extras-a)
         if: (success() || failure()) && matrix.pair == 'extras-a'
         timeout-minutes: 3
@@ -2699,10 +2699,10 @@ jobs:
       # retail Firefox 159 behind the same kind of proxy, and the same retail with the start of a home Firefox; each is judged on the outcome (the DoH tunnel open before the first navigation and none opened by it), never on a time. Two negative edges: a context made without a page opens no DoH tunnel (each proxy), and a direct context opens no DoH connection.
       # On loopback, as root with the engine copied to /opt/ff and the retail build in /opt/retail, the way the matrix above launches both (`sudo -H -E env -u XDG_RUNTIME_DIR`; no namespace is made here; the retail session makes its own display, ours is headless), on the engine the core of the lab seals. Its verdict is its own: it runs whatever the matrix said, and its own GeoIP record keeps the record of the parts apart.
       # The Firefox log of the case is written only when the dispatch asks for it (DUALSTACK_MOZLOG), into the folder DOH_WARM_REPORT_DIR of the report, and is deleted when it carries a proxy login.
-      # Limit 8 minutes: the step took 74 s on Linux pair 1 (run 50546103076) and pytest alone 131 s (run 50545659466, job 155963489551, 6 failed, 10 passed in 130.88 s), so 8 minutes is about 4 times the longest; with the 3 of the step above and 2 for the steps that have none, the job's 15 are not passed.
+      # Limit 7 minutes: the step took 74 s on Linux pair 1 (run 50546103076) and pytest alone 131 s (run 50545659466, job 155963489551, 6 failed, 10 passed in 130.88 s), and 327 s (5.5 minutes) in job extras-b of run 50655410959 (failed, not cut by the limit); 7 minutes is 420 s, the next whole minute above the longest measured plus a margin; the four limits of the job add up to 13, with the 2 minutes for the steps that have none the job's 15 are not passed.
       - name: A new context behind a proxy finds its DoH connection open, ours and retail (extras-b)
         if: (success() || failure()) && matrix.pair == 'extras-b'
-        timeout-minutes: 8
+        timeout-minutes: 7
         env:
           PYTHONUNBUFFERED: "1"
         run: |
@@ -2756,10 +2756,10 @@ jobs:
       # `e2e-network-cells*`, where the engine is the published one: it does not hold the contract the cell asks for, and the cell would be red by construction.
       # On loopback, as root with the engine copied to /opt/ff and the retail build in /opt/retail, the way the steps above launch both (`sudo -H -E env -u XDG_RUNTIME_DIR`; no namespace is made here).
       # Its verdict is its own: it runs whatever the matrix said, and its own GeoIP record keeps the record of the part apart.
-      # Limit 3 minutes, PROVISIONAL (an estimate, no run measured it yet): to be corrected after the first run to twice the longest duration measured for the step, rounded up to the minute; this entry runs this step alone, so its 3 minutes and the 2 for the steps that have none are far under the 15 minutes of the job (the rule of tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py).
+      # Limit 1 minute: measured, the step took 18 s in job extras-c of run 50655410959 (failed, not cut by the limit); twice that, rounded up to the minute, is 1 minute, and the four limits of the job add up to 13 (3 + 7 + 2 + 1) under the 15 minutes of the job, because the test of the rule counts them together (the rule of tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py).
       - name: The proxy sees one request without credentials for the captive portal, retail and ours (extras-c)
         if: (success() || failure()) && matrix.pair == 'extras-c'
-        timeout-minutes: 3
+        timeout-minutes: 1
         env:
           PYTHONUNBUFFERED: "1"
         run: |
