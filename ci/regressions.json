@@ -2351,7 +2351,7 @@
   "added": "2026-12-20"
  },
  {
-  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_of_the_load_that_ours_asks_and_retail_through_the_same_proxy_does_not_is_a_difference_and_one_that_only_retail_asks_is_not",
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_of_the_load_that_one_side_asks_and_the_other_does_not_is_a_difference_and_the_types_of_one_both_ask_are_judged",
   "os": [
    "linux",
    "windows"
@@ -2380,6 +2380,17 @@
   ],
   "defect": "the reading of the event log of the DNS client was a lab error only when it understood none of the events the channel gave: a reading that understood some and not others (read 2, parsed 1) went on as a reading, so the questions of the events it did not understand were missing in silence; it is now a lab error that says how many events the channel gave and how many were understood",
   "fix": "oss-invisible/playwright@f3aca0afbf513d7f6321e76583d4628a09efafdf",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_that_only_retail_asks_is_a_difference_and_any_other_name_or_a_background_name_that_only_retail_asks_is_not",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column of the questions to the resolver of the machine judged only the names that ours asks, so a destination of the cell that retail through the same proxy asked and ours did not was green, while the authoritative DNS server of the site sees the question of retail and not ours (less than retail is a difference a site reads): a destination that only retail asks is now a difference of the class destination, and any other name or a background name that only retail asks stays no finding",
+  "fix": "oss-invisible/playwright@28fa22d4fd3e1dd16169977cb429f9d296ebbf21",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
  }
