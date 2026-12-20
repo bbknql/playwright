@@ -65,6 +65,7 @@ on:
 permissions:
   contents: read
   # actions: read, because .github/actions/core-from-branch lists and downloads the artifact of this run with `gh run download` (scripts/ci_download_artifact.sh).
+  # It is also what .github/actions/engine reads the artifacts of the series' candidate with, on a round of a line (scripts/ci_engine_candidate.py).
   actions: read
 
 # A newer push to a pull request cancels the older in-flight run of THIS
@@ -208,8 +209,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The protocol mirror agrees with the engine it is pinned to
         # `invisible_core.juggler.protocol` is generated from the Protocol.js INSIDE the
         # shipped binary, and nothing used to tie the two together after a pin
@@ -596,8 +600,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The keyboard shortcut selects all (the browser opens on the runner's desktop, as in e2e-hunt.yml)
         env:
           PYTHONUNBUFFERED: "1"
@@ -704,8 +711,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(cd "$RUNNER_TEMP" && python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       # The GeoIP database made by the repository, as on the Linux run (no download, the same bytes every run).
       - name: The GeoIP database (made by the repository, same bytes every run)
         run: python scripts/ci_lab_geoip.py build
@@ -847,8 +857,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         shell: bash
         run: python scripts/ci_lab_geoip.py build
@@ -969,8 +982,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         shell: bash
         run: python scripts/ci_lab_geoip.py build
@@ -1130,8 +1146,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(cd "$RUNNER_TEMP" && python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         run: python scripts/ci_lab_geoip.py build
       - name: Run the network oracle's A/A
@@ -1273,8 +1292,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(cd "$RUNNER_TEMP" && python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         run: python scripts/ci_lab_geoip.py build
       - name: The retail Firefox 159.0 (fetched, signature and sha256 verified, never installed)
@@ -1416,8 +1438,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         shell: bash
         run: python scripts/ci_lab_geoip.py build
@@ -1544,8 +1569,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(cd "$RUNNER_TEMP" && python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         run: python scripts/ci_lab_geoip.py build
       - name: The files of the row (wrapper.e2e.fakeweb, in ci/required-suites.json)
@@ -1674,8 +1702,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         shell: bash
         run: python scripts/ci_lab_geoip.py build
@@ -1842,8 +1873,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(cd "$RUNNER_TEMP" && python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         run: python scripts/ci_lab_geoip.py build
       - name: Run the host oracle's A/A
@@ -1974,8 +2008,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         shell: bash
         run: python scripts/ci_lab_geoip.py build
@@ -2081,8 +2118,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(cd "$RUNNER_TEMP" && python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         run: python scripts/ci_lab_geoip.py build
       - name: Run the page oracle's A/A
@@ -2213,8 +2253,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         shell: bash
         run: python scripts/ci_lab_geoip.py build
@@ -2320,8 +2363,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(cd "$RUNNER_TEMP" && python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         run: python scripts/ci_lab_geoip.py build
       - name: Run the page oracle A/A on the final seeds of this shard
@@ -2503,8 +2549,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         shell: bash
         run: python scripts/ci_lab_geoip.py build
@@ -2931,8 +2980,11 @@ jobs:
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
-      - name: Fetch the published firefox binary
-        run: echo "FF=$(cd "$RUNNER_TEMP" && python -m invisible_playwright fetch | tail -1)" >> "$GITHUB_ENV"
+      - name: The engine of the round
+        uses: ./.github/actions/engine
+        with:
+          core-source: ${{ needs.core-on-index.outputs.source }}
+          core-sha: ${{ needs.core-on-index.outputs.core_sha }}
       - name: The GeoIP database (made by the repository, same bytes every run)
         run: python scripts/ci_lab_geoip.py build
       - name: origin/main of the wrapper, for tests/gates/dualstack_known_differences.json and the slots it does not judge (DUALSTACK_MAIN_KNOWN, DUALSTACK_MAIN_UNJUDGED)

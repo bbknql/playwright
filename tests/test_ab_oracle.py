@@ -666,7 +666,7 @@ def test_the_e2e_workflow_runs_the_step_on_a_pull_request_in_the_jobs_that_run_t
             '        run: python scripts/ci_ab_pr_seeds.py "$BASE_SHA" >> "$GITHUB_ENV"\n')
     assert [name for name, body in legs.items() if step in body] == ["e2e-linux", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows"], "the jobs that run the oracles' tests, and only those (the network cells run no oracle)"
     for name in ("e2e-linux", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows"):
-        assert legs[name].index("actions/setup-python") < legs[name].index(step) < legs[name].index("Fetch the published firefox binary")
+        assert legs[name].index("actions/setup-python") < legs[name].index(step) < legs[name].index("The engine of the round")
     assert text.count("run: python scripts/ci_ab_pr_seeds.py") == 8 and "uses:" not in step
     for variable, source in (("AB_ORACLE_PR_SEEDS", "test_ab_oracle_e2e.py"), ("AB_NETWORK_PR_SEEDS", "test_ab_network_e2e.py"), ("AB_HOST_PR_SEEDS", "test_ab_host_e2e.py")):
         assert 'pr_seed_count("%s"' % variable in (root / "tests" / source).read_text(encoding="utf-8")
@@ -812,7 +812,7 @@ def test_the_linux_jobs_of_the_three_oracles_install_gdb_and_elfutils_and_point_
         step = step[:step.index("      - name: The security state")]
         assert "apt-get install" not in step and 'sysctl -w kernel.core_pattern="$RUNNER_TEMP/cores/core.%e.%p.%t"' in step, name
         assert 'INVPW_CORE_DIR=$RUNNER_TEMP/cores' in step, name
-        assert body.index("System deps (xvfb") < body.index("Cores of a browser") < body.index("Fetch the published firefox binary"), "after the apt update, before any launch"
+        assert body.index("System deps (xvfb") < body.index("Cores of a browser") < body.index("The engine of the round"), "after the apt update, before any launch"
         assert "MOZ_CRASHREPORTER" not in body and "extra_prefs" not in step, "no environment variable of the browser, no pref, no crash reporter option"
     for name in ("e2e-network-windows", "e2e-network-cells-windows", "e2e-host-windows", "e2e-page-windows", "e2e-page-final-windows"):
         assert "Cores of a browser" not in _job(text, name), "Windows reads the `.extra` and the minidump names: no core, no gdb"
