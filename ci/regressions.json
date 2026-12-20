@@ -2338,5 +2338,27 @@
   "fix": "oss-invisible/playwright@56656ca86ee9a3d9ffcd22c7241a7150c2ce5691",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_classes.py::test_on_windows_the_questions_for_the_name_are_read_as_the_pairs_name_and_type_put_and_not_counted_because_the_resolver_of_the_machine_sends_them_again",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the questions a browser put for the name of the gateway were compared by their exact count, but the resolver of the machine there (Dnscache) sends a question again when its answer is late, so two retail runs through the same double differ in the count (A:12 in run 50582651340, A:8 in run 50583121783, cell by-name-socks5-context) and the cell was red for a difference that is not the browser's; Windows now reads the pairs (name, type) that were put, Linux still counts",
+  "fix": "oss-invisible/playwright@f772e7d5f5951d7bb5ea86b352a64a3c4a33f354",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_questions_for_the_name_in_the_cell_of_the_second_context_are_read_for_the_whole_run_of_ours_against_the_two_retail_runs_summed",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the questions a browser put for the name of the gateway were compared by their exact count, but the resolver of the machine there (Dnscache) sends a question again when its answer is late, so two retail runs through the same double differ in the count (A:12 in run 50582651340, A:8 in run 50583121783, cell by-name-socks5-context) and the cell was red for a difference that is not the browser's; Windows now reads the pairs (name, type) that were put, Linux still counts",
+  "fix": "oss-invisible/playwright@f772e7d5f5951d7bb5ea86b352a64a3c4a33f354",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
