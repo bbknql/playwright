@@ -13,8 +13,9 @@ The rule, the same for the three roads (the session of the launch, the served br
 * the same new exit seen again: no second measurement and no second command;
 * a measurement or a command that fails leaves the road as it was, and the page opens.
 
-One command per check, never one per context: ``setSessionRoad`` on the browser (on the persistent context, which hands it to its browser), which the server turns into the very command of the launch
-(``launch_proxy_command`` of the core, with the proxy the launch was given) with the new exit. A context given a proxy of its own is sent ``Browser.setContextProxy`` (``context_proxy_command``), and a
+One command per check, never one per context: ``setSessionRoad`` on the browser, which the server turns into the very command of the launch
+(``launch_proxy_command`` of the core, with the proxy the launch was given) with the new exit. The persistent context of a launch behind a proxy is the one exception: the client sends it nothing
+and measures nothing, the server follows it (``ExitFollow``, born in ``op_default_context``). A context given a proxy of its own is sent ``Browser.setContextProxy`` (``context_proxy_command``), and a
 context born after the change is born with the road of the exit the endpoint is at, in the last command about the context.
 
 Nothing here has a browser: the client, the engine's pipe and the UDP exchange are stand-ins that record what they are sent; the measurement of the exit and the core's decision are replaced by
@@ -369,21 +370,20 @@ def test_an_exit_that_cannot_be_measured_sends_no_road_and_measures_no_udp(monke
 
 
 @pytest.mark.parametrize("cls", CLASSES)
-def test_the_persistent_context_follows_the_road_through_its_own_channel(monkeypatch, cls):
+def test_the_client_sends_no_road_to_the_persistent_context_of_a_launch_behind_a_proxy(monkeypatch, cls):
     h = _Harness(monkeypatch, cls, patch=False)
     context = (_AsyncContext if cls is AsyncInvisiblePlaywright else _Context)(h.session._default_context_kwargs())
     h.session._follow_exit_in_persistent_context(context)
     h.exit_is(DERIVATA, TOKYO_ADDRESSES)
     h.session._ultimo_controllo_uscita = time.monotonic() - h.session._INTERVALLO_CONTROLLO_USCITA_S - 1
-    try:
-        if cls is AsyncInvisiblePlaywright:
-            asyncio.run(context.new_page())
-        else:
-            context.new_page()
-    except Exception as raised:      # noqa: BLE001 - the verdict is the message
-        pytest.fail("opening a page in the persistent context while the exit changed raised %s: %s" % (type(raised).__name__, raised))
-    assert context.roads() == [_road(with_the_relay(TOKYO_ADDRESSES))], "the persistent context was sent %r when the exit changed" % (context.channel.sent,)
-    assert h.browser.roads() == [], "a launch with no browser object sent the road to one: %r" % (h.browser.channel.sent,)
+    if cls is AsyncInvisiblePlaywright:
+        asyncio.run(context.new_page())
+    else:
+        context.new_page()
+    assert context.roads() == [] and h.browser.roads() == [] and h.checks == 0, (
+        "the persistent context of a launch behind a proxy is followed by the server (`ExitFollow`, born in `op_default_context`), not by the client "
+        "(test_a_persistent_context_measures_the_exit_once_per_change.py): the client sent the context %r and the browser %r and measured the exit %d times"
+        % (context.channel.sent, h.browser.channel.sent, h.checks))
 
 
 # -- the server: the one command of the client becomes the command of the launch ---------------------------------------------------------------------
