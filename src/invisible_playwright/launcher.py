@@ -13,7 +13,7 @@ from invisible_core._fpforge import Profile, generate_profile
 from invisible_core import SessionLocale, persona_cookies, prepare_session_geo, record_session_seed, resolve_session_seed
 from ._engine import assert_wire_version, resolve_executable
 from invisible_core import configure_proxy as _configure_proxy_shared
-from invisible_core.persona_file import pin_of_profile, prefs_of_profile
+from invisible_core.persona_file import pin_of_profile
 from invisible_core.process import SessionToken, guard_for
 from ._juggler._reaped import final_reap
 
@@ -228,8 +228,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
         self._locale_requested = locale
         self._locale: Optional[SessionLocale] = None
         self._timezone = timezone
-        # The two media features the file holds are prefs written over the profile's, under the caller's own.
-        self._extra_prefs = prefs_of_profile(profile_dir, extra_prefs, seed=self.seed)
+        self._extra_prefs = extra_prefs
         self._binary_path = binary_path
         self._profile_dir: Optional[Path] = Path(profile_dir) if profile_dir else None
         # reCAPTCHA cookie pre-seed - opt-in. Gated server-side: if a

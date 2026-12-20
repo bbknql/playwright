@@ -288,7 +288,7 @@ def test_a_machine_value_changed_in_the_file_reaches_the_browser_as_one_typed_pr
 
 def test_the_next_start_of_a_profile_makes_the_machine_its_persona_file_describes(tmp_path, monkeypatch):
     """The constructor reads the profile's file: a person's edit of a value of the machine while the browser was closed is the pin of this start,
-    the caller's own pin wins, and the two media features the file holds are prefs written over the profile's."""
+    the caller's own pin wins (the two media features of the file are among them)."""
     from invisible_core import generate_profile
     from invisible_core._invariants import _family_threads
     from invisible_core.persona_file import PERSONA_FILE, write_persona, values_of_launch
@@ -303,7 +303,10 @@ def test_the_next_start_of_a_profile_makes_the_machine_its_persona_file_describe
     session = InvisiblePlaywright(profile_dir=tmp_path, binary_path="firefox")
     assert session.seed == SEED
     assert session._profile.hardware.concurrency == other and session._profile.hardware.storage_quota_mb == 5000
-    assert session._extra_prefs == {"ui.prefersReducedMotion": 1, "ui.prefersReducedTransparency": 0}
+    assert session._profile.hardware.reduced_motion is True and session._profile.hardware.reduced_transparency is False
+    assert session._extra_prefs is None                   # nothing is written over the profile's prefs: each pref follows its own field
+    session._timezone, session._locale, session._exit = "America/New_York", decide_session_locale("en-US"), an_exit()
+    assert session._build_prefs()["ui.prefersReducedMotion"] == 1
     again = InvisiblePlaywright(profile_dir=tmp_path, binary_path="firefox", pin={"hardware.storage_quota_mb": 4000})
     assert again._profile.hardware.storage_quota_mb == 4000 and again._profile.hardware.concurrency == other
     assert InvisiblePlaywright(seed=SEED, binary_path="firefox")._extra_prefs is None      # a session with no profile reads nothing
