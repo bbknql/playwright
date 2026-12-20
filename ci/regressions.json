@@ -2393,5 +2393,27 @@
   "fix": "oss-invisible/playwright@28fa22d4fd3e1dd16169977cb429f9d296ebbf21",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_row_of_a_destination_that_only_retail_asks_names_the_destination_and_nothing_that_varies_from_run_to_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the row of a destination that only retail asks the resolver of the machine for carried what ours asked and how many times each asked, which differ from run to run, so no known difference could declare it by its text: the row now names the destination alone, and the readings of the cell keep the questions and their counts",
+  "fix": "oss-invisible/playwright@9d5955a890cc97e7d8da836cdaa831944cb3776b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_destinations_that_ours_does_not_ask_the_resolver_of_the_machine_for_are_declared_cell_by_cell_with_the_text_the_judgement_writes",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the 14 rows of the destinations that retail asks the resolver of the machine for and ours does not (the five names of the load behind a SOCKS4 proxy, the STUN server behind an HTTP or an HTTPS proxy) were red with no declaration, though they follow from the rule of the route (the names are resolved by the DNS over HTTPS of the session; no datagram goes outside the proxy): they are declared on Linux, cell by cell, with the rule and its lines",
+  "fix": "oss-invisible/playwright@9d5955a890cc97e7d8da836cdaa831944cb3776b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
