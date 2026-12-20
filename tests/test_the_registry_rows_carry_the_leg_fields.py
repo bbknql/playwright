@@ -54,6 +54,7 @@ EXPECTED = {
     "wrapper.e2e.dualstack.windows.4": {"timeout_minutes": 15},
     "wrapper.e2e.dualstack.windows.5": {"timeout_minutes": 15},
     "wrapper.e2e.dualstack.windows.6": {"timeout_minutes": 15},
+    "wrapper.e2e.dualstack.windows.7": {"timeout_minutes": 15},
     "wrapper.e2e.ab_oracle": {"timeout_minutes": 50, "core_dumps": "cores", "extra_steps": ["keep_oracle_files"], "artifact": "ab-oracle"},
     "wrapper.e2e.ab_network": {"timeout_minutes": 75, "core_dumps": "cores", "extra_steps": ["keep_oracle_files"]},
     "wrapper.e2e.ab_host": {"timeout_minutes": 50, "core_dumps": "cores", "stock_firefox": ["windows"],

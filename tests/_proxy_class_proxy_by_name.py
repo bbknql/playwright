@@ -29,6 +29,13 @@ WHAT IT PROVES: the opening of a context behind a gateway with several addresses
 the CONNECT in the leg of ours (the matrix reads the rule of the class of the road of a context only in the leg of retail, ``verify_context_rule_fired``, and the gateway does not hold anything retail sends), nor how long the core waited inside the opening: only the time the
 cell took to open the context, as the cells read it.
 
+THE QUESTIONS FOR THE NAME DO NOT GROW (``by-name-http-contexts-sites``, ``CELL_FLAT``). The browser is launched through the HTTP road given by name (the road of ``by-name-http``, the same double), opens a second context on the SAME road and visits two sites (``FLAT_WORKLOAD``: ``dual`` and ``v4only``) in each of its two contexts.
+Behind an HTTP proxy the name of the proxy was resolved once for each origin attribute of the page (the context, and the top-level site of the partition) that opens a connection to it: with the page of ours in a context of its own, three lookups for the first page, and more for each new context and site (the finale 7,
+``Resolving host [multi-gateway.test]`` with ``<>``, ``<^userContextId=6>`` and ``<^userContextId=6&partitionKey=(https,dual.test)>`` in the log of the main process of ours, against one key ``<>`` in retail). The engine of the finale 8 resolves it with ONE key for each endpoint (commit 0aa69d89e09). The cell reads, in the check ``name-questions-flat``
+(``_dualstack_matrix.check_name_questions_flat``), that what ours asked the resolver of its machine for that name before the end of its FIRST visit (one context, one site: the launch, the measure of the exit and the first page) is what it had asked before the end of its LAST (both contexts, both sites): red on the finale 7, green on the finale 8. It has no ``name-address`` and no ``connect-form``, which every other cell of the class carries: the first compares the count of the questions of ours with the formula of retail plus the lookups of the core, and the processes that ours launches when it closes
+ask the name of its proxy too (three of them in the diagnostic run of the finale 7, which the formula counts whatever the contexts and the sites are; what each leg asks at its close is the columns ``name.questions.closing`` and ``name.questions.telemetry`` of this cell, shown and never compared), and the second is read by the cells above for the same road. Retail
+closes as a user's browser does (``_dualstack_cells.closes_as_a_user_does``) in this cell and in every cell given by name.
+
 THE DOUBLE. It has no rule of its own: it is the plain proxy of the road (``PROXY`` overrides nothing). The class is the road: ``Road.by_name`` makes both browsers, ours and retail Firefox, be given ``GATEWAY_HOST`` and never an address (``_dualstack_matrix._road_json``),
 asks it of the resolver of the browser's machine (the trap of ``_dualstack_trap`` answers it) and has the proxy listen at all its addresses. Retail goes through the same double, and the cell is judged on the outcome (``_proxy_classes.class_cell``): the page loads where retail loads it. In the cell of the second context retail goes through the double of the road of the context too
 (``Cell.ref_context_outcome``), and the page of the context is judged against that run.
@@ -71,6 +78,10 @@ KLASS = "proxy-given-by-name"
 CELL_UDP, CELL_CONTEXT, CELL_HTTP = "by-name-socks5-udp", "by-name-socks5-context", "by-name-http"
 #: The cell of the field case: the second context behind the gateway whose name has several addresses and which holds the CONNECT (THE FIELD CASE).
 CELL_GATEWAY_CONTEXT = "gateway-several-addresses-context"
+#: The cell of the HTTP road given by name that visits two sites in each of two contexts of the same road (``FLAT_WORKLOAD``) and reads that the questions for the name of the proxy do not grow with them (THE QUESTIONS FOR THE NAME DO NOT GROW).
+CELL_FLAT = "by-name-http-contexts-sites"
+#: The workload of that cell: two names that lead to the site, so two top-level sites (two keys of the cache of the connections of Firefox for each context).
+FLAT_WORKLOAD = "dual-v4only"
 #: The cells whose second context is on ANOTHER proxy given by name (``context_rule_fired``).
 CONTEXT_CELLS = (CELL_CONTEXT, CELL_GATEWAY_CONTEXT)
 #: The checks every cell of the class reads beside the outcome (``_dualstack_matrix.NAME_ADDRESS_CHECK`` and ``CONNECT_FORM_CHECK``, written here as they are in ``OUTCOME_CHECKS``: this module imports the matrix only inside its functions): the addresses of the name the browser connected at and the
@@ -108,8 +119,8 @@ def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Opt
     The browser is given the name of the gateway and no address, so a request that reached the double came by an address of that name. ``by-name-socks5-udp``: an association accepted and a datagram carried to the site, and the CONNECT of the page; the other cells: the CONNECT of the page."""
     if leg not in ("ours", "retail"):
         raise ValueError("a leg is ours or retail, got %r" % (leg,))
-    if cell.id not in (CELL_UDP, CELL_HTTP) + CONTEXT_CELLS:
-        raise ValueError("rule_fired is the rule of the cells %s, not of %s" % (", ".join((CELL_UDP, CELL_HTTP) + CONTEXT_CELLS), cell.id))
+    if cell.id not in (CELL_UDP, CELL_HTTP, CELL_FLAT) + CONTEXT_CELLS:
+        raise ValueError("rule_fired is the rule of the cells %s, not of %s" % (", ".join((CELL_UDP, CELL_HTTP, CELL_FLAT) + CONTEXT_CELLS), cell.id))
     missing: List[str] = []
     if cell.id == CELL_UDP:
         if not any(r.get("command") == "UDP_ASSOCIATE" and r.get("outcome") == proxies.OK for r in records):
@@ -150,8 +161,13 @@ def context_road() -> "Road":
     return m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_NONE, by_name=True, klass=KLASS)
 
 
+def address_cells() -> List["Cell"]:    # noqa: F821
+    """The four cells of the class that read the addresses of the name and the form of the page (``CHECKS``): ``cells()`` without ``CELL_FLAT``, which reads the questions for the name and carries neither."""
+    return [c for c in cells() if c.id != CELL_FLAT]
+
+
 def cells() -> List["Cell"]:    # noqa: F821
-    """The four cells of the class, each judged on the outcome against retail through the same double (``_proxy_classes.class_cell``). The first measures the UDP of the exit of ours at the lab's STUN (``exit_stun_ports``, so that Windows
+    """The cells of the class (the first four read the addresses of the name and the form of the page; the fifth, ``by-name-http-contexts-sites``, the questions for the name, see THE QUESTIONS FOR THE NAME DO NOT GROW), each judged on the outcome against retail through the same double (``_proxy_classes.class_cell``). The first measures the UDP of the exit of ours at the lab's STUN (``exit_stun_ports``, so that Windows
     asks it too); the second is launched through the HTTP road and loads the page again in a second context of the same browser (``SECOND_CONTEXT``) through ANOTHER proxy, the SOCKS5 road (``context_road``), both given by name: the core
     measures the exit of a context only when its endpoint is not already in the cache of the browser, so the same road would ask the proxy of the context nothing. Retail through the road of the context is ``Cell.ref_context_outcome``; the page of
     the context is judged by columns of its own (``load.ctx:second-context/dual``, ``exit.asked.ctx:second-context``, ``connect.page.ctx:second-context``). Every cell reads, beside the outcome, the addresses of the name each browser connected at
@@ -168,4 +184,7 @@ def cells() -> List["Cell"]:    # noqa: F821
     gateway = several_addresses.road()
     in_the_field = dataclasses.replace(class_cell(CELL_GATEWAY_CONTEXT, by_cell[CELL_CONTEXT], WORKLOAD, CHECKS), contexts=(m.Context(m.SECOND_CONTEXT, gateway, tuple(m.reads_of(WORKLOAD))),),
                                        ref_context_outcome=m.retail_through(WORKLOAD, gateway))
-    return [udp, context, class_cell(CELL_HTTP, by_cell[CELL_HTTP], WORKLOAD, CHECKS), in_the_field]
+    http = class_cell(CELL_HTTP, by_cell[CELL_HTTP], WORKLOAD, CHECKS)
+    # The cell of THE QUESTIONS FOR THE NAME DO NOT GROW: the road of ``by-name-http``, a second context on the same road, two sites; retail reads the telemetry prefs it holds (``Reference.reads``) as ours does (``build_case``).
+    flat = class_cell(CELL_FLAT, by_cell[CELL_HTTP], FLAT_WORKLOAD, ("exit-asked", m.NAME_QUESTIONS_FLAT_CHECK), contexts=(m.Context(m.SECOND_CONTEXT, by_cell[CELL_HTTP], tuple(m.reads_of(FLAT_WORKLOAD))),), ref_reads=m.TELEMETRY_PREFS)
+    return [udp, context, http, in_the_field, flat]
