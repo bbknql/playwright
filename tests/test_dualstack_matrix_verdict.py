@@ -5356,9 +5356,9 @@ def test_the_host_of_the_exit_without_udp_writes_a_difference_when_ours_does_not
     assert [d.signature for d in other.differences if d.column == "webrtc.relation.host"] == ["webrtc.relation.host +host6=other -host6=public"], "a host6 that is not the exit of the road is a difference"
 
 
-def test_the_token_of_the_ports_is_left_out_of_the_comparison_of_one_cell_on_linux_and_of_no_other_token_cell_or_system(monkeypatch):
+def test_the_token_of_the_ports_is_left_out_of_the_comparison_of_two_cells_on_linux_and_of_no_other_token_cell_or_system(monkeypatch):
     cell = m.cell_by_id("e1e-permission-no-udp")
-    assert m.PORTS_NOT_COMPARED_ON_LINUX == (cell.id,), "one cell: direct-cli46 reads its ports in host-ports (Windows) and e1-permission declares them (os linux)"
+    assert m.PORTS_NOT_COMPARED_ON_LINUX == (cell.id, "udp-443-socks5-webrtc"), "two cells, both Linux only: direct-cli46 reads its ports in host-ports (Windows) and e1-permission declares them (os linux)"
     assert m.PORTS_TOKEN == "rel:ports_consecutive="
     on_windows = judged_e1e(e1e_ours(exit6_of(cell)), e1e_retail(), monkeypatch, system="windows")
     assert "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True" in [d.signature for d in on_windows.differences], "on any other system the token is compared with the reading of retail"
@@ -5375,3 +5375,103 @@ def test_the_token_of_the_ports_is_left_out_of_the_comparison_of_one_cell_on_lin
         assert "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True" in [d.signature for d in found.differences], "%s still compares the token on Linux" % other_cell.id
     one_family = judged_e1e(gathered(ice(lab.v4(192, 168, 1, 2), 5001), ice(lab.v4(192, 168, 1, 2), 9, "TCP")), e1e_retail(), monkeypatch)
     assert any(d.column == "webrtc.host" and "host/udp/6/public" in d.signature for d in one_family.differences), "a missing IPv6 host candidate is still a difference of webrtc.host"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the WebRTC cell of the relay that carries 443 only: three readings the lab got wrong
+
+def srflx(address: str, port: int) -> str:
+    return "candidate:%d 1 UDP 1686052607 %s %d typ srflx raddr 0.0.0.0 rport 0" % (len(address) + port, address, port)
+
+
+def webrtc443_cell() -> m.Cell:
+    return m.cell_by_id("udp-443-socks5-webrtc")
+
+
+def webrtc443_ours(exit6: str, with_srflx: bool = False, ports: Tuple[int, int] = (5001, 5002)) -> Dict[str, Any]:
+    """Ours behind the relay that carries 443 only (run 50635586900, job 156244487333): the IPv4 host private, the IPv6 one at the exit of the road, the ports as Windows gives them; the page gathers at the port the relay drops, so no server-reflexive
+    candidate (``with_srflx``: the one it would show if its datagrams went through)."""
+    v4 = lab.v4(192, 168, 1, 2)
+    lines = [ice(v4, ports[0]), ice(exit6, ports[1]), ice(v4, 9, "TCP"), ice(exit6, 9, "TCP")]
+    if with_srflx:
+        lines.append(srflx(lab.client("cli46").exit_address(4), ports[0]))
+    return gathered(*lines)
+
+
+def webrtc443_retail(net: str, with_srflx: bool, ports: Tuple[int, int] = (41000, 52000)) -> Dict[str, Any]:
+    """Retail on Linux direct in the network ``net`` (``cli46``: the router passes the UDP, so it has a server-reflexive IPv4 candidate; ``cli46u``: the router drops it, so it has none), its own addresses, the ports the kernel chose."""
+    home = lab.client(net)
+    lines = [ice(home.v4.client, ports[0]), ice(home.v6.client, ports[1]), ice(home.v4.client, 9, "TCP"), ice(home.v6.client, 9, "TCP")]
+    if with_srflx:
+        lines.append(srflx(home.exit_address(4), ports[0]))
+    return gathered(*lines)
+
+
+def webrtc443_double_log(cell: m.Cell) -> List[Dict[str, Any]]:
+    """The log of the double in the leg of ours as the run left it: the CONNECT of the measurement of the exit, its datagrams to 443 carried and to 3478 dropped, and the ones of the page, dropped (ports 34599 and 50613 of the run)."""
+    def udp(port: int, outcome: str) -> Dict[str, Any]:
+        return {"proxy": cell.road.name, "command": "UDP", "direction": "out", "outcome": outcome, "port": port, "target_kind": "lit4", "family": 4}
+    connect = {"proxy": cell.road.name, "type": "socks5", "command": "CONNECT", "target_kind": "name", "target": "icanhazip.com", "port": services.HTTPS_PORT, "outcome": "ok"}
+    return [connect, udp(443, proxies.FORWARDED), udp(3478, proxies.DROPPED_CLASS), udp(34599, proxies.DROPPED_CLASS), udp(50613, proxies.DROPPED_CLASS)]
+
+
+def webrtc443_probe(cell: m.Cell) -> Dict[str, Any]:
+    """What the laboratory proved of the double before the leg of ours: it carried 443 and dropped 3478."""
+    records = [{"proxy": cell.road.name, "command": "UDP", "direction": "out", "outcome": outcome, "port": port, "target_kind": "lit4", "family": 4} for port, outcome in ((3478, proxies.DROPPED_CLASS), (443, proxies.FORWARDED))]
+    return {"client": {"associated": True, "answered": True, "carried_port": 443, "dropped_port": 3478, "error": None}, "records": records}
+
+
+def judged_webrtc443(ours_webrtc: Dict[str, Any], family_webrtc: Dict[str, Any], udp_webrtc: Dict[str, Any], monkeypatch, system: str = "linux", cell: Optional[m.Cell] = None) -> m.CellResult:
+    """The cell judged with the three runs of the diagnosis: ours, retail at the home line ``cli46`` (``ref_family``) and retail in the network that drops the UDP (``ref_udp``; a ``cell`` that has none is read against ``ref_family``)."""
+    cell = cell or webrtc443_cell()
+    monkeypatch.setattr(m, "system_name", lambda: system)
+    mine, family, udp = standard_record(), standard_record(), standard_record()
+    mine["webrtc"], family["webrtc"], udp["webrtc"] = ours_webrtc, family_webrtc, udp_webrtc
+    references = {**outcome_ref(cell, standard_record()), cell.ref_family.id: run(family), **({cell.ref_udp.id: run(udp)} if cell.ref_udp is not None else {})}
+    return m.judge_cell(cell, run(mine, declared(1), proxy_log=webrtc443_double_log(cell), echo_log=[{"service": "echo", "family": 6, "host": "icanhazip.com"}], relay_probe=webrtc443_probe(cell)), references, fake_ports(), lambda a: "Europe/Lisbon")
+
+
+def the_webrtc_columns(result: m.CellResult) -> List[str]:
+    return [d.signature for d in result.differences if d.column.startswith("webrtc.")]
+
+
+def test_the_ports_of_the_webrtc_cell_of_the_relay_that_carries_443_are_not_compared_on_linux_and_are_on_any_other_system(monkeypatch):
+    """Run 50635586900: ``webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True``: the product gives the ports as Windows does, the retail of the comparison on Linux takes the ones of the kernel."""
+    cell = webrtc443_cell()
+    ours, family, udp = webrtc443_ours(exit6_of(cell)), webrtc443_retail("cli46", True), webrtc443_retail("cli46u", False)
+    on_linux = judged_webrtc443(ours, family, udp, monkeypatch)
+    assert on_linux.reference_problems == [] and not [d for d in on_linux.differences if d.column == "webrtc.host"], [d.signature for d in on_linux.differences]
+    assert "rel:ports_consecutive=True" in on_linux.readings_ours["webrtc.host"] and on_linux.readings_retail["webrtc.host"].count("rel:ports_consecutive=False") == 1, "the readings shown keep the token of both sides"
+    on_windows = judged_webrtc443(ours, family, udp, monkeypatch, system="windows")
+    assert "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True" in [d.signature for d in on_windows.differences], "on any other system the token is compared"
+
+
+def test_the_host_of_the_webrtc_cell_behind_the_relay_is_public_at_the_exit_of_its_road():
+    """Run 50635586900: ``webrtc.relation.host +host6=other -host6=public``: the exit of the road is the address the site sees (``public_addresses`` with the road of the cell), as in the cell of the exit with IPv6 and no UDP."""
+    cell = webrtc443_cell()
+    exit6 = exit6_of(cell)
+    assert m.webrtc_columns(webrtc443_ours(exit6))["webrtc.relation.host"].endswith("host6=other"), "without the road the exit is a host that is not public"
+    assert m.webrtc_columns(webrtc443_ours(exit6), cell.road)["webrtc.relation.host"] == "host4=other|host6=public"
+
+
+def test_the_udp_columns_of_the_webrtc_cell_of_the_relay_that_carries_443_are_read_against_the_network_that_has_no_udp(monkeypatch):
+    """Run 50635586900: ``webrtc.reflexive +none -srflx/udp/4/public ...`` and ``webrtc.relation.srflx +srflx4=no -srflx4=yes``: the page gathers at a port the relay drops, so it has no server-reflexive candidate, and the reference was the home line that has one."""
+    cell = webrtc443_cell()
+    ours, family, udp = webrtc443_ours(exit6_of(cell)), webrtc443_retail("cli46", True), webrtc443_retail("cli46u", False)
+    assert "srflx/udp/4/public" in m.webrtc_columns(family)["webrtc.reflexive"] and m.webrtc_columns(udp)["webrtc.reflexive"] == "none", "the two references differ in the columns the cell reads against the network that has no UDP"
+    assert cell.udp_reference == m.Reference("cli46u", "permission")
+    result = judged_webrtc443(ours, family, udp, monkeypatch)
+    assert result.reference_problems == [] and the_webrtc_columns(result) == [], "ours has no server-reflexive candidate and retail where the UDP is dropped has none: no difference in webrtc.reflexive and webrtc.relation.srflx"
+    old = dataclasses.replace(cell, ref_udp=None)
+    assert old.udp_reference == old.ref_family, "the reference the cell had"
+    found = judged_webrtc443(ours, family, udp, monkeypatch, cell=old)
+    assert sorted(d.column for d in found.differences if d.column in m.UDP_WEBRTC_COLUMNS) == ["webrtc.reflexive", "webrtc.relation.srflx"], "against the home line the columns differ, as in the run"
+
+
+def test_the_udp_columns_of_the_webrtc_cell_write_a_difference_when_ours_shows_a_server_reflexive_candidate(monkeypatch):
+    """A relay that drops the datagrams of the page leaves it no server-reflexive candidate: one that ours shows is a difference against the network that has no UDP."""
+    cell = webrtc443_cell()
+    shown = judged_webrtc443(webrtc443_ours(exit6_of(cell), with_srflx=True), webrtc443_retail("cli46", True), webrtc443_retail("cli46u", False), monkeypatch)
+    columns = sorted({d.column for d in shown.differences if d.column in m.UDP_WEBRTC_COLUMNS})
+    assert columns == ["webrtc.reflexive", "webrtc.relation.srflx"], [d.signature for d in shown.differences]
+    assert any(d.column == "webrtc.relation.srflx" and d.signature == "webrtc.relation.srflx -srflx4=no +srflx4=yes" for d in shown.differences), [d.signature for d in shown.differences]
+
