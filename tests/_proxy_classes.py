@@ -119,6 +119,8 @@ class ClassEntry:
     sometimes: str = ""
     #: Empty: the class is not on the path of the release. Filled: why it is on it, with where the catalogue says it was seen (``seen[].provider``, ``seen[].ingress``). A class on the path is never pending and has no ``reason``.
     path: str = ""
+    #: For a class with a ``module``: why the matrix has NO cell of it although its double is written (the cell was taken out; the double and its unit tests stay). Empty: the class has a cell, as ``check_cells`` requires.
+    cellless: str = ""
     #: For a pending class: the day its double is due (``YYYY-MM-DD``; ``test_proxy_classes`` holds the date). Only a pending class has one.
     due: str = ""
 
@@ -136,6 +138,8 @@ class ClassEntry:
             given = [name for name, value in (("module", self.module), ("reason", self.reason), ("covered_by", self.covered_by)) if value]
             if len(given) != 1:
                 raise ValueError("the class %s must have exactly one of module, reason and covered_by (or be pending), it has %s" % (self.id, ", ".join(given) or "none"))
+        if self.cellless and (self.module is None or self.pending):
+            raise ValueError("the class %s says why it has no cell and has no written module: only a class with a double can be without a cell" % self.id)
         if self.module is not None and not self.module.startswith("_proxy_class_"):
             raise ValueError("the module of the class %s is named _proxy_class_<slug>, got %r" % (self.id, self.module))
 
@@ -244,7 +248,8 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "connecting direct (netwerk/protocol/http/nsHttpChannel.cpp:9777-9788 and 4047-4081, network.proxy.failover_direct true, for the channels that are be-conservative). That measure is one refusal of one name; the double refuses by name and by port instead of drawing: "
                          "EVERY CONNECT by name to the two hosts of Mozilla that the lab answers (the server of Remote Settings and the host of the chain that signs its collections) at port 443 gets reply 4 after the wait, and every other name, port and literal is served, so the page loads as for retail and "
                          "the CONNECTs that fail are the ones the browser sends in its own background. What the cell reads is whether the browser then asks the resolver of its own machine for the names the double refused (``direct.after_refusal``), as retail does. Nothing is random. The class is on no "
-                         "file of the catalogue of the proxies yet: its measure is the run of retail 159.0.1 described above."),
+                         "file of the catalogue of the proxies yet: its measure is the run of retail 159.0.1 described above.",
+               cellless="The cell that read it (socks5-refused-service-of-mozilla) proved nothing about the product: the browser of ours never puts to the proxy the names of the services of Mozilla that the double refuses, so there was no refusal for ours to answer. The double, its option and the unit tests of the check stay."),
     ClassEntry("udp-carries-every-port", path=_seen("P2 over SOCKS5"), module="_proxy_class_udp_every_port"),
     ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True, due=_DUE,
                note=_not_on_the_path("P1 and P3 over SOCKS5", "neither is P2 or P5 and the release corrects no defect of this class")),
@@ -295,7 +300,7 @@ def proxy_class(klass: str) -> type:
 def check_cells(name: str, found: List["Cell"]) -> List["Cell"]:
     """The cells ``found`` that the module ``name`` (an entry of ``_dualstack_matrix.CELL_MODULES``) brought. EVERY module of ``CELL_MODULES`` is checked, the registry's or another coordinator's: each cell has a road and a ``ref_outcome``
     through that road (retail through the same double, the rule of the matrix); a cell that has not is an error that names it. For a module the registry holds there are also the checks of the class: each cell has a road of one of the
-    module's classes, and every class of the module has a cell."""
+    module's classes, and every class of the module has a cell (but a class that says why it has none, ``ClassEntry.cellless``)."""
     import _dualstack_matrix as m
     ids = modules().get(name)
     for cell in found:
@@ -307,7 +312,7 @@ def check_cells(name: str, found: List["Cell"]) -> List["Cell"]:
             raise ValueError("the cell %s of %s has no ref_outcome through its own road: retail must pass through the same double" % (cell.id, name))
     if ids is None:
         return found
-    missing = [klass for klass in ids if not any(cell.road.klass == klass for cell in found)]
+    missing = [klass for klass in ids if not CLASSES[klass].cellless and not any(cell.road.klass == klass for cell in found)]
     if missing:
         raise ValueError("%s has no cell for the class %s" % (name, ", ".join(missing)))
     return found
@@ -358,7 +363,7 @@ def check_rule_contract(name: str, module: Any, found: List["Cell"], ids: Tuple[
         if not (isinstance(fields, dict) and fields and all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in fields.items())):
             raise ValueError("retail_waits_for of %s answers %r: it must be a non-empty object of field names and texts" % (name, fields))
     for klass in ids:
-        if not any(cell.road is not None and cell.road.klass == klass and "ours" not in without.get(cell.id, {}) for cell in found):
+        if not CLASSES[klass].cellless and not any(cell.road is not None and cell.road.klass == klass and "ours" not in without.get(cell.id, {}) for cell in found):
             raise ValueError("every cell of the class %s of %s declares ours without the request: the class is proven nowhere the product sends the request" % (klass, name))
 
 

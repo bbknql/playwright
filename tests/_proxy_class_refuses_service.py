@@ -10,7 +10,7 @@ THE RULE. Fixed and declared, never random (how it stands for the refusal of one
 host of ``refused_hosts()`` at port ``PORT``, whatever its order; every other name, every other port and every address literal is served. The hosts are the two names the lab answers for Mozilla (``_dualstack_mozilla.hosts()``, read from the pinned record and never typed
 here); the lab's zone leads them to one address (``_dualstack_services.MOZILLA4`` and ``MOZILLA6``), so a browser of either leg sends the same CONNECTs through the double. Nothing here sleeps or reads a clock: the wait is the ``delay_ms`` of the decision.
 
-THE CELL. One cell on a SOCKS5 road (exit ``v4``, no UDP), the page ``dual.test`` loaded through the double, judged on the outcome against retail through the same double, and read on ``direct.after_refusal``: of the names the double refused, how many the browser then
+THE CELL, OUT OF THE MATRIX. The matrix has no cell of this class (``cells()`` is empty, ``ClassEntry.cellless`` in the registry says why); the cell that was here is ``the_cell_out_of_the_matrix``, kept for the unit tests of the check. It was one cell on a SOCKS5 road (exit ``v4``, no UDP), the page ``dual.test`` loaded through the double, judged on the outcome against retail through the same double, and read on ``direct.after_refusal``: of the names the double refused, how many the browser then
 asks the resolver of its own machine for. Expected: retail at least one, ours none. The difference is not declared in ``tests/gates/dualstack_known_differences.json`` yet: its signature is read from the first run.
 
 WHEN THE RUNS CLOSE (``closes_on_the_mark``, ``retail_waits_for``). The CONNECT to the server of Remote Settings is asked by the browser in its own background, not by the page, so a run does not close until the double has recorded the answered
@@ -96,8 +96,14 @@ def rule_fired(cell: "object", leg: str, records: List[dict]) -> Optional[str]:
 
 
 def cells() -> List["object"]:
-    """One cell, ``socks5-refused-service-of-mozilla``: the dual name of the page behind a SOCKS5 proxy whose exit has IPv4 only and that carries no UDP (the road of the plain cells of the class that refuses by name), judged on the outcome against retail through the same
-    double, and read on ``direct.after_refusal`` (``_dualstack_matrix.DIRECT_AFTER_REFUSAL_CHECK``), the one cell that reads it. ``exit-asked`` stays: ours measures its exit through the proxy as in every cell of a class."""
+    """No cell: the class has its double and the check of the ``direct.after_refusal`` column keeps its unit tests, but the matrix has no cell of it. The cell that was here (``the_cell_out_of_the_matrix``) proved nothing about the product: the browser of ours never puts to the proxy
+    the names of the services of Mozilla that the double refuses, so there was no refusal for ours to answer and the cell read the browser of ours against a refusal it never met. The registry says so (``ClassEntry.cellless``)."""
+    return []
+
+
+def the_cell_out_of_the_matrix() -> "object":
+    """The cell that is NOT in the matrix: ``socks5-refused-service-of-mozilla``, the dual name of the page behind a SOCKS5 proxy whose exit has IPv4 only and that carries no UDP, judged on the outcome against retail through the same double, and read on ``direct.after_refusal``
+    (``_dualstack_matrix.DIRECT_AFTER_REFUSAL_CHECK``). It is built here only for the unit tests of that check, of the wait that ends on the mark and of the reading of a log with no file, which run the check on the records of this cell; no run of the lab uses it."""
     import _dualstack_matrix as m
     from _proxy_classes import class_cell
-    return [class_cell("socks5-refused-service-of-mozilla", m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_NONE, klass=ID), "dual-only", checks=("exit-asked", m.DIRECT_AFTER_REFUSAL_CHECK))]
+    return class_cell("socks5-refused-service-of-mozilla", m.road(proxies.SOCKS5, proxies.V4, proxies.UDP_NONE, klass=ID), "dual-only", checks=("exit-asked", m.DIRECT_AFTER_REFUSAL_CHECK))
