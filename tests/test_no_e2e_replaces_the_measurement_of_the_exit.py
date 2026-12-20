@@ -151,7 +151,7 @@ def _imported_tainted(tree: ast.AST, tainted: Set[Tuple[str, str]]) -> List[Tupl
 def _occurrences(tree: ast.AST, tainted: Set[Tuple[str, str]], imported: Dict[str, str], helpers: Dict[str, str], skip: Set[int]) -> List[Tuple[int, str]]:
     """``(line, what)`` of each replacement or lab answer in ``tree``, outside the lines of ``skip``."""
     found: List[Tuple[int, str]] = []
-    called = {id(sub.func) for sub in ast.walk(tree) if isinstance(sub, ast.Call)}
+    called = {sub.func for sub in ast.walk(tree) if isinstance(sub, ast.Call)}
     called_names: Set[str] = set()
     for sub in ast.walk(tree):
         line = getattr(sub, "lineno", 0)
@@ -169,7 +169,7 @@ def _occurrences(tree: ast.AST, tainted: Set[Tuple[str, str]], imported: Dict[st
                         called_names.add(sub.func.id)
         elif isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Name) and sub.attr in LAB_ANSWERS.get(sub.value.id, ()):
             found.append((line, "uses %s.%s" % (sub.value.id, sub.attr)))
-        elif isinstance(sub, ast.Attribute) and id(sub) not in called and _tainted_use(sub, tainted, helpers):
+        elif isinstance(sub, ast.Attribute) and sub not in called and _tainted_use(sub, tainted, helpers):
             found.append((line, "uses %s, which replaces the measurement of the exit" % _tainted_use(sub, tainted, helpers)))
         elif isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load) and sub.id in imported:
             found.append((line, "uses %s" % imported[sub.id]))
