@@ -1889,6 +1889,17 @@
   "added": "2026-12-19"
  },
  {
+  "test": "tests/test_a_click_whose_release_the_client_holds_keeps_its_activation_e2e.py::test_a_click_whose_release_the_client_holds_keeps_its_activation_and_the_chooser_comes",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the core slept on the client until the instant of the release of a click and only then wrote it (Stroke.send called hold_until before the write), so a client thread that woke late let the release reach the page after the transient user activation of its press had run out (5 s in Gecko): the click landed, no file picker opened and no filechooser came. The mechanism is proved by this test, red LOST on the old core on Linux part 3 and Windows part 2 of run 50547660978; as the cause of the red of test_7b of test_a_file_chooser_reaches_every_client_e2e.py (run 50529768030, job 155913661767) it is plausible, the memory sampler of that runner being 7-11 s late at that time",
+  "fix": "oss-invisible/core@895372b0ecb996b6e9709c1c4503483b5c215502",
+  "pr": "oss-invisible/core#444",
+  "added": "2026-12-20"
+ },
+ {
   "test": "tests/test_the_names_a_browser_resolves_are_the_labs_own.py::test_a_name_the_lab_doh_answered_after_the_nxdomain_of_its_dns_is_a_name_the_lab_answered",
   "os": [
    "linux",
