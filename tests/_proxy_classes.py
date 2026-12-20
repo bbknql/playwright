@@ -11,8 +11,9 @@ exactly one of four things (``ClassEntry``; ``pending`` is the state of a class 
 
 THE PATH. Every entry says whether the class is ON THE PATH of the release (``ClassEntry.path``: empty is out; filled is the reason it is on, with where the catalogue says it was seen: ``seen[].provider`` and ``seen[].ingress`` of
 the entry of the class). A class on the path is never pending and never has a ``reason``: it has a ``module`` or ``covered_by``, because the release does not go out with a class that it needs and the lab does not measure. A pending class is out of the
-path, has a ``due`` (the day the double is due, ``test_proxy_classes``) and says in ``note`` why it is out: on which providers and ingresses it was seen, and why none of them is on the path. The path is the classes seen on P2 or on P5 over SOCKS5, and the
-defects that the release corrects (``test_proxy_classes.PATH_IDS``, the list that the test compares with the registry).
+path, has a ``due`` (the day the double is due, ``test_proxy_classes``) and says in ``note`` why it is out: on which providers and ingresses it was seen, and why none of them is on the path. The path is the classes seen on P2 or on P5 over SOCKS5, the
+defects that the release corrects, and the class (or, for a cell of names only, the combination) that is a prediction from the public documentation of a provider, never seen on a real proxy, not a measurement (``_predicted``) (``test_proxy_classes.PATH_IDS``, the list that the test
+compares with the registry).
 
 ``covered_by`` names only cells that exist in the catalogue of cells and that have a ``ref_outcome`` through their own road: retail through the same double as the cell, the rule of the matrix (``check_covered_by``).
 
@@ -42,6 +43,10 @@ class's own entry here (with its ``sometimes``, the one place that text lives: t
   read (the CONNECT of ``_proxy_class_522_late``). The matrix adds the name of the road (``_dualstack_matrix.retail_waits_for``), puts it in the case of the retail run (``wait_for_record``) and the executor keeps the browser open until a record of the logs of the doubles has those fields,
   whatever its outcome: an event of the log, never a time; the guard is the one the lab already has for an event it waits for in a record (``_dualstack_cells.SETTLE_DEADLINE_S``), and a record that did not come is a rule that did not fire (``rule_fired``), a lab error. A module without it waits for
   nothing: the run of its retail closes when its page was read, as before. ``check_rule_contract`` checks that it takes nothing and answers a non-empty object of texts.
+* ``PROBED_CELLS: Tuple[str, ...]``, ``probe_argv(proxy_host, proxy_port, stun_host, guard_s) -> list of str`` and ``probe_problems(probe) -> list of str`` (optional, all three together): the ids of the cells of the module whose double the laboratory probes BEFORE the leg of ours, for a rule the run itself does not
+  prove (a relay that carries one port: neither leg sends the datagram that shows it). ``probe_argv`` is the command of the client of the probe, run in the namespace of the home of the cell (it prints one line of JSON), and ``probe_problems`` says, from ``{"client": that line, "records": the records the double
+  wrote for the probe}`` (None for a probe that was not made), what is wrong with the double: a text each, and each is a lab error (``_dualstack_matrix.verify_class_rule_fired``), never a finding about ours. ``test_dualstack_matrix_e2e.execute`` makes the probe before the marks of the logs of the run are taken, so
+  its records are in no slice of the run and not in ``rule_fired`` (``check_rule_contract`` checks the three names).
 
 The process of the doubles imports the module to get ``PROXY``, and that process loads the lab's modules as little as it can: the module imports ``_dualstack_proxies`` at the top and ``_dualstack_matrix`` (and
 ``_proxy_classes.class_cell``) INSIDE ``cells()`` only.
@@ -164,6 +169,13 @@ def _defect(where: str) -> str:
     return "a defect the release corrects, seen on %s %s" % (where, _WHERE_IT_WAS_SEEN)
 
 
+def _predicted(where: str) -> str:
+    """The ``path`` of a class that is MEASURED (the catalogue has it seen on ``where``) and is on the path of the release for another reason, a prediction from the public documentation of a provider,
+    never seen on a real proxy, not a measurement."""
+    return ("measured: the class was seen on %s %s; on the path as a prediction from the public documentation of a provider, "
+            "never seen on a real proxy, not a measurement" % (where, _WHERE_IT_WAS_SEEN))
+
+
 def _not_on_the_path(seen: str, why: str) -> str:
     """The ``note`` of a pending class: where the catalogue has it seen, and why that is not the path of the release (P2 or P5 over SOCKS5, and the defects it corrects)."""
     return "not on the path of the release: seen only on %s %s; %s; its double is due on %s" % (seen, _WHERE_IT_WAS_SEEN, why, _DUE)
@@ -244,8 +256,7 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "the CONNECTs that fail are the ones the browser sends in its own background. What the cell reads is whether the browser then asks the resolver of its own machine for the names the double refused (``direct.after_refusal``), as retail does. Nothing is random. The class is on no "
                          "file of the catalogue of the proxies yet: its measure is the run of retail 159.0.1 described above."),
     ClassEntry("udp-carries-every-port", path=_seen("P2 over SOCKS5"), module="_proxy_class_udp_every_port"),
-    ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True, due=_DUE,
-               note=_not_on_the_path("P1 and P3 over SOCKS5", "neither is P2 or P5 and the release corrects no defect of this class")),
+    ClassEntry("udp-only-to-port-443", path=_predicted("P1 and P3 over SOCKS5"), module="_proxy_class_udp_443"),
     ClassEntry("udp-returns-unexpected-datagram", reason=_NOT_COMPLETE),
 )}
 
@@ -355,6 +366,10 @@ def check_rule_contract(name: str, module: Any, found: List["Cell"], ids: Tuple[
         fields = waits()
         if not (isinstance(fields, dict) and fields and all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in fields.items())):
             raise ValueError("retail_waits_for of %s answers %r: it must be a non-empty object of field names and texts" % (name, fields))
+    probed = getattr(module, "PROBED_CELLS", None)
+    if probed is not None or hasattr(module, "probe_argv") or hasattr(module, "probe_problems"):
+        if not (isinstance(probed, tuple) and probed and all(cell_id in cell_ids for cell_id in probed) and callable(getattr(module, "probe_argv", None)) and callable(getattr(module, "probe_problems", None))):
+            raise ValueError("%s has PROBED_CELLS, probe_argv and probe_problems together, or none of them: PROBED_CELLS is a non-empty tuple of cells of the module and the two others are callable (%r)" % (name, probed))
     for klass in ids:
         if not any(cell.road is not None and cell.road.klass == klass and "ours" not in without.get(cell.id, {}) for cell in found):
             raise ValueError("every cell of the class %s of %s declares ours without the request: the class is proven nowhere the product sends the request" % (klass, name))
