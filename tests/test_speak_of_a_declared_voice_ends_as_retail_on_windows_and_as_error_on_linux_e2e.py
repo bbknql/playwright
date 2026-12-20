@@ -8,10 +8,11 @@ build that ``INVPW_RETAIL_FIREFOX`` names, and compares ours with it.
 What is read, on both sides, is the order of the events of one utterance of two words at ``volume = 0``: ``start``, ``end``, ``error`` and ``boundary`` (with its ``name``). The wait is
 the final event (``end`` or ``error``), delivered on the same channel as the others, never a time; the only clock is the deadline of 30 s of ``wait_until``.
 
-THE DECLARED DIFFERENCE, in one place (``OS_NAME``). On Windows the host has the speech service retail uses (SAPI), so ours and retail give the same sequence. On Linux the runner has
-no speech engine of the kind retail uses (speech-dispatcher is not installed), so ``speak()`` of ours ends with ``error`` alone, and the sequence of retail Windows is not the one of
-ours. The test is red when the difference is not where it is declared: on Windows when the two sequences differ, on Linux when they are the same (the difference has vanished, and
-the declaration has to go) or when ours is not the one ``error``.
+WHAT EACH RUNNER CAN MEASURE (``OS_NAME``). The retail read on a runner is the retail of THAT runner's system (``_retail_reference.py``: on Linux Mozilla's own Linux 159 build, not
+retail Windows). On Windows the host has the speech service retail uses (SAPI), so ours and retail give the same sequence: red when they differ. On Linux the runner has no speech
+engine (speech-dispatcher is not installed) for either browser, so the declared difference from retail Windows (the voice and the times are the host's; with no engine ours ends with
+``error``) cannot be measured against a Windows build there. What is measured on Linux is that ours does what retail Linux does on the same runner, in the same run: red when the two
+sequences differ. The sequence of retail Windows stays the one of the Windows leg.
 
 A missing retail build is red (``MissingReference``), never a skip.
 
@@ -33,7 +34,7 @@ from _waits import wait_until  # noqa: E402
 
 pytestmark = pytest.mark.e2e
 
-#: THE ONE PLACE of the declared difference: on Linux the host has no speech engine of the retail's kind, so ``speak()`` of ours ends with ``error``. On Windows the sequence of ours is the retail's.
+#: THE ONE PLACE where the runner's system decides what is measured: on Windows ours is compared with retail Windows, on Linux with retail Linux (the retail of the runner, both without an engine).
 OS_NAME = "windows" if sys.platform == "win32" else "linux"
 SPEAK_JS = r"""
 window.__seq = []; window.__done = false;
@@ -63,5 +64,4 @@ def test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_lin
     if OS_NAME == "windows":
         assert ours == retail, ("ours and retail differ on Windows", ours, retail)
     else:
-        assert ours == ["error"], ("ours does not end with the one error on Linux", ours)
-        assert retail != ours, ("the declared difference of Linux is gone: retail gives the same sequence as ours", ours, retail)
+        assert ours == retail, ("ours and retail Linux (the retail of this runner) differ on Linux", ours, retail)
