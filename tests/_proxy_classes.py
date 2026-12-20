@@ -249,7 +249,7 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                          "EVERY CONNECT by name to the two hosts of Mozilla that the lab answers (the server of Remote Settings and the host of the chain that signs its collections) at port 443 gets reply 4 after the wait, and every other name, port and literal is served, so the page loads as for retail and "
                          "the CONNECTs that fail are the ones the browser sends in its own background. What the cell reads is whether the browser then asks the resolver of its own machine for the names the double refused (``direct.after_refusal``), as retail does. Nothing is random. The class is on no "
                          "file of the catalogue of the proxies yet: its measure is the run of retail 159.0.1 described above.",
-               cellless="The cell that read it (socks5-refused-service-of-mozilla) proved nothing about the product: the browser of ours never puts to the proxy the names of the services of Mozilla that the double refuses, so there was no refusal for ours to answer. The double, its option and the unit tests of the check stay."),
+               cellless="The cell of this class left the matrix: the browser of ours never puts to the proxy the names of the services of Mozilla that the double refuses, so the cell read ours against a refusal it never met and proved nothing about the product. The double stays, with its option and the unit tests of the check; the cell is to come back after the 77, when a run can show that ours puts those names to the proxy."),
     ClassEntry("udp-carries-every-port", path=_seen("P2 over SOCKS5"), module="_proxy_class_udp_every_port"),
     ClassEntry("udp-only-to-port-443", module="_proxy_class_udp_443", pending=True, due=_DUE,
                note=_not_on_the_path("P1 and P3 over SOCKS5", "neither is P2 or P5 and the release corrects no defect of this class")),
@@ -263,6 +263,26 @@ def entry_of(klass: str) -> ClassEntry:
         return CLASSES[klass]
     except KeyError:
         raise KeyError("no class %r in the registry of the classes of proxies (tests/_proxy_classes.py)" % klass) from None
+
+
+#: The classes that have a double and NO cell in the matrix, a declared debt and a closed set (``ClassEntry.cellless`` says why for each): a class that is not here has a cell, and a class that is here has none. ``cellless_problems`` holds the two to it.
+CLASSES_WITHOUT_A_CELL = frozenset({"socks-reply-4-after-three-seconds-to-a-service-of-mozilla"})
+
+
+def cellless_problems(classes: Optional[Dict[str, ClassEntry]] = None, cells: Optional[Iterable["Cell"]] = None, declared: Iterable[str] = CLASSES_WITHOUT_A_CELL) -> List[str]:
+    """The reasons why the classes with no cell are not exactly ``declared``, in both directions: a class that says it has no cell (``ClassEntry.cellless``) and is not declared; a declared class that has no ``cellless`` or that has a cell in ``cells`` (the catalogue of cells of the matrix) again."""
+    import _dualstack_matrix as m
+    entries = CLASSES if classes is None else classes
+    found = list(m.cells_catalogue() if cells is None else cells)
+    declared = set(declared)
+    problems = ["the class %s says it has no cell (cellless) and is not one of the classes declared without a cell: it is a new debt, which is declared in CLASSES_WITHOUT_A_CELL or has its cell" % entry.id
+                for entry in entries.values() if entry.cellless and entry.id not in declared]
+    for klass in sorted(declared):
+        if klass not in entries or not entries[klass].cellless:
+            problems.append("the class %s is declared without a cell and its entry has no cellless: the reason is to be written, or the class is no longer declared" % klass)
+        elif any(cell.road is not None and cell.road.klass == klass for cell in found):
+            problems.append("the class %s is declared without a cell and has one again in the matrix: it is taken out of CLASSES_WITHOUT_A_CELL and loses its cellless" % klass)
+    return problems
 
 
 def modules() -> Dict[str, Tuple[str, ...]]:

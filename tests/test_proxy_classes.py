@@ -917,6 +917,22 @@ def test_the_class_of_the_refused_service_is_registered_with_its_module_and_no_c
     assert pc.load_module("_proxy_class_refuses_service").the_cell_out_of_the_matrix().id == REFUSES_CELL, "the cell is built for the unit tests of the check only"
 
 
+def test_the_classes_with_no_cell_are_exactly_the_declared_ones_and_a_class_in_either_set_without_the_other_is_red():
+    """RED before: ``cellless_problems`` and ``CLASSES_WITHOUT_A_CELL`` did not exist, so a class could leave the matrix without a cell and nothing said so. The two directions are proved on copies of the registry."""
+    assert pc.CLASSES_WITHOUT_A_CELL == {REFUSES} and pc.cellless_problems() == [], "the classes with no cell today: the refused service, and the class given by name still has its cells"
+    assert [k for k, e in pc.CLASSES.items() if e.cellless] == [REFUSES] and by_name.KLASS not in pc.CLASSES_WITHOUT_A_CELL
+    assert "after the 77" in pc.CLASSES[REFUSES].cellless and not re.search(r"[A-Za-z]:\\|/|\.py|\brepo", pc.CLASSES[REFUSES].cellless), "the reason is a public text with no path and no repository"
+    more = dict(pc.CLASSES, **{pc.CLASSES["udp-carries-every-port"].id: dataclasses.replace(pc.CLASSES["udp-carries-every-port"], cellless="x")})
+    found = pc.cellless_problems(classes=more)
+    assert len(found) == 1 and "udp-carries-every-port" in found[0] and "new debt" in found[0], "a class that says it has no cell and is not declared"
+    no_reason = dict(pc.CLASSES, **{REFUSES: dataclasses.replace(pc.CLASSES[REFUSES], cellless="")})
+    found = pc.cellless_problems(classes=no_reason)
+    assert len(found) == 1 and REFUSES in found[0] and "no cellless" in found[0], "a declared class whose entry says nothing"
+    again = list(m.cells_catalogue()) + [pc.load_module("_proxy_class_refuses_service").the_cell_out_of_the_matrix()]
+    found = pc.cellless_problems(cells=again)
+    assert len(found) == 1 and REFUSES in found[0] and "has one again" in found[0], "a declared class that has a cell again"
+
+
 def test_the_double_of_the_refused_service_refuses_every_connect_by_name_to_the_two_hosts_of_mozilla_at_443_with_reply_4_and_serves_the_rest():
     import _proxy_class_refuses_service as refuses
     names = _mozilla_names()

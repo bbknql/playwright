@@ -162,6 +162,7 @@ class Road:
     by_name: bool = False
     #: A road given by name whose proxy does NOT listen at the first address of the name (``lab.GATEWAY_ADDRESSES[0]``) and listens at the other nine: the namespace holds that address, so the TCP connection to it is refused at once (a reset: an event,
     #: neither a wait nor a black hole) and the browser has to go on to the second address. A browser that tries the next address only when the TCP connection to the previous one failed ends up at the second. It is part of the name.
+    #: No cell of the matrix has this road any more (the cell whose first address is dead left it); the road, its listening rule below and the checks stay until after the 77: the cell comes back when its run of retail is read with a log of the browser.
     first_dead: bool = False
     #: An ``http`` proxy that serves a CONNECT to 443 only (``connect_ports`` of ``_dualstack_proxies``: the 443 where the lab answers the echo endpoints of the core's launch) and refuses with 403 a CONNECT to any other port, the port of the lab's https site
     #: included (the sites of the lab are at ports the system picks, so that port stands for the 443 of a page): the https page of the lab is refused by it, in retail as in ours. Not ``ssl_ports_only``, which serves the port of the site too. It is part of the name.
@@ -1511,6 +1512,7 @@ def proxy_configs(where: str, host: str, certificate: Optional[Tuple[str, str]],
             continue
         item: Dict[str, Any] = {"name": r.name, "type": r.kind, "host": host, "port": 0, "policy": r.policy}
         if r.by_name:
+            # ``first_dead`` is used by no cell now: kept until after the 77, with the cell that comes back when its run of retail is read with a log of the browser.
             listening = lab.GATEWAY_ADDRESSES[1:] if r.first_dead else lab.GATEWAY_ADDRESSES      # a road with a dead first address leaves it with no listener: the connection to it is refused
             item["host"], item["also_listen"] = listening[0], list(listening[1:])
         if r.kind == proxies.SOCKS5:
