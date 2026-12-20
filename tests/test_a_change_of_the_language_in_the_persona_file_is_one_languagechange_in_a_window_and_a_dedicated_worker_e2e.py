@@ -11,16 +11,17 @@ from __future__ import annotations
 
 import pytest
 
-from _persona_live import DEADLINE_S, edit, launched_values, resave_with_other_bytes, serving
+from _persona_live import DEADLINE_S, edit, launched_values, other_than_born, resave_with_other_bytes, serving
 from _waits import wait_until
 
 pytestmark = pytest.mark.e2e
 
 SEED = 43
 
-FIRST = ("it-IT", "it", "en-US", "en")
-SECOND = ("fr-FR", "fr", "en-US", "en")
-ZONES = ("Asia/Tokyo", "Pacific/Auckland")
+# Candidates: a launch with no ``timezone=`` takes its zone from the exit it measures and its list from the session, so neither is known in advance; the
+# session fixture picks from these the lists and the zone that differ from the ones the launch wrote (``_persona_live.other_than_born``).
+LISTS = (("it-IT", "it", "en-US", "en"), ("fr-FR", "fr", "en-US", "en"), ("es-ES", "es", "en-US", "en"))
+ZONES = ("Asia/Tokyo", "Pacific/Auckland", "America/Chicago", "America/New_York")
 
 PAGE = b"""<!doctype html><title>languages</title>
 <script>
@@ -55,6 +56,10 @@ class _Session:
         self.page = page
         self.profile = profile
         self.seen = {}
+        born = launched_values(profile)
+        self.first = other_than_born("list of languages", born.languages, LISTS)
+        self.second = other_than_born("list of languages", born.languages, LISTS, apart=(self.first,))
+        self.zone = other_than_born("zone", born.timezone, ZONES)
 
     def pump(self):
         self.page.wait_for_timeout(50)       # lets the events of the client be read; the deadline of each wait is the only clock
@@ -93,41 +98,41 @@ def session(firefox_binary, tmp_path):
 
 def test_a_window_hears_one_languagechange_and_reads_the_new_list_in_the_same_handler(session):
     """Retail: the list of ``navigator.languages`` is the new one when ``languagechange`` runs, and the event comes once."""
-    edit(session.profile, languages=FIRST)
+    edit(session.profile, languages=session.first)
     session.wait(lambda seen: len(seen["window"]) >= 1, "the window heard no languagechange after the file named a new list")
-    expected = {"languages": list(FIRST), "language": FIRST[0]}
+    expected = {"languages": list(session.first), "language": session.first[0]}
     assert session.seen["window"] == [expected], "the handler of the window read %r, the file says %r" % (session.seen["window"], expected)
-    session.change_the_zone_alone(ZONES[0])
+    session.change_the_zone_alone(session.zone)
     assert session.seen["window"] == [expected], "an event came after the list was settled: %r" % (session.seen["window"],)
 
 
 def test_a_dedicated_worker_hears_one_languagechange_and_reads_the_new_list(session):
     """Retail: a dedicated worker is told when ``intl.accept_languages`` changes; its ``navigator.languages`` is the new list inside the handler, once."""
-    edit(session.profile, languages=FIRST)
+    edit(session.profile, languages=session.first)
     session.wait(lambda seen: len(seen["worker"]) >= 1, "the dedicated worker heard no languagechange after the file named a new list")
-    expected = {"languages": list(FIRST), "language": FIRST[0]}
+    expected = {"languages": list(session.first), "language": session.first[0]}
     assert session.seen["worker"] == [expected], "the handler of the worker read %r, the file says %r" % (session.seen["worker"], expected)
-    session.change_the_zone_alone(ZONES[0])
+    session.change_the_zone_alone(session.zone)
     assert session.seen["worker"] == [expected], "an event came after the list was settled: %r" % (session.seen["worker"],)
 
 
 def test_no_event_in_the_window_or_the_worker_when_the_resolved_list_does_not_change(session):
     """The file saved again with the same values and other bytes changes its digest and no language: retail has no change of ``intl.accept_languages`` then."""
     resave_with_other_bytes(session.profile)
-    session.change_the_zone_alone(ZONES[0])         # the watcher reads in order: the save above has been looked at once the zone is read
+    session.change_the_zone_alone(session.zone)         # the watcher reads in order: the save above has been looked at once the zone is read
     assert session.counts() == (0, 0), "a file saved again with the same languages made an event: %r" % (session.seen,)
     assert session.seen["languages"] == list(launched_values(session.profile).languages) and session.seen["window"] == [] and session.seen["worker"] == []
 
 
 def test_two_changes_in_a_row_are_two_events_not_one_and_not_three(session):
     """Retail: each change of the list is one ``languagechange`` in the window and one in the worker."""
-    edit(session.profile, languages=FIRST)
-    session.wait(lambda seen: seen["languages"] == list(FIRST) and len(seen["window"]) >= 1 and len(seen["worker"]) >= 1,
+    edit(session.profile, languages=session.first)
+    session.wait(lambda seen: seen["languages"] == list(session.first) and len(seen["window"]) >= 1 and len(seen["worker"]) >= 1,
                  "the window and the worker did not both hear the first list")
-    edit(session.profile, languages=SECOND)
-    session.wait(lambda seen: seen["languages"] == list(SECOND) and len(seen["window"]) >= 2 and len(seen["worker"]) >= 2,
+    edit(session.profile, languages=session.second)
+    session.wait(lambda seen: seen["languages"] == list(session.second) and len(seen["window"]) >= 2 and len(seen["worker"]) >= 2,
                  "the window and the worker did not both hear the second list")
-    session.change_the_zone_alone(ZONES[0])
-    expected = [{"languages": list(FIRST), "language": FIRST[0]}, {"languages": list(SECOND), "language": SECOND[0]}]
+    session.change_the_zone_alone(session.zone)
+    expected = [{"languages": list(session.first), "language": session.first[0]}, {"languages": list(session.second), "language": session.second[0]}]
     assert session.seen["window"] == expected, "the window heard %r, expected one event for each list: %r" % (session.seen["window"], expected)
     assert session.seen["worker"] == expected, "the worker heard %r, expected one event for each list: %r" % (session.seen["worker"], expected)

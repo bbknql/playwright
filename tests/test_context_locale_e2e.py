@@ -370,7 +370,7 @@ def test_a_worker_with_its_own_language_ignores_the_accept_languages_pref(firefo
     same order, in the same process: a page that reads it has handled the change of the list before it answered, so the worker with de-DE is read after
     the change reached its own process.
     """
-    from _persona_live import DEADLINE_S, edit, launched_values
+    from _persona_live import DEADLINE_S, edit, launched_values, other_than_born
     from _waits import wait_until
     from invisible_core.juggler._profile import PROFILE_PREFIX
     from invisible_playwright import InvisiblePlaywright
@@ -378,7 +378,8 @@ def test_a_worker_with_its_own_language_ignores_the_accept_languages_pref(firefo
     def profile_dirs():
         return set(glob.glob(os.path.join(tempfile.gettempdir(), "%s%d_*" % (PROFILE_PREFIX, os.getpid()))))
 
-    new_list = ("fr-FR", "fr", "en-US", "en")
+    lists = (("fr-FR", "fr", "en-US", "en"), ("es-ES", "es", "en-US", "en"))
+    zones = ("Asia/Tokyo", "Pacific/Auckland", "America/Chicago", "America/New_York")
     srv, base = probe.serve(SITE)
     try:
         before_launch = profile_dirs()
@@ -398,7 +399,10 @@ def test_a_worker_with_its_own_language_ignores_the_accept_languages_pref(firefo
 
             kept = {"languages": DE_LIST, "intl": "de-DE"}
             assert own.evaluate(probe.ASK_LANG_WORKER_JS) == kept, "the worker with its own language before the file moves"
-            launched = list(launched_values(profile).languages)
+            born = launched_values(profile)
+            new_list = other_than_born("list of languages", born.languages, lists)   # the list and the zone the file names are not the ones the launch wrote
+            zone_to = other_than_born("zone", born.timezone, zones)
+            launched = list(born.languages)
             before = none.evaluate(probe.ASK_LANG_WORKER_JS)["languages"]
             assert before == launched != list(new_list), (
                 "the control worker does not speak the list of the launch (%r, the file says %r) or already speaks the list the file is about to take" % (before, launched))
@@ -415,9 +419,9 @@ def test_a_worker_with_its_own_language_ignores_the_accept_languages_pref(firefo
                 "so the silence of the other worker proves nothing" % (seen[-3:],))
 
             # The barrier: the zone is saved after the list; the de-DE context follows the zone, and its page reads it once its process handled both.
-            edit(profile, timezone="Asia/Tokyo")
+            edit(profile, timezone=zone_to)
             zone = "() => Intl.DateTimeFormat().resolvedOptions().timeZone"
-            assert wait_until(lambda: own.evaluate(zone) == "Asia/Tokyo", DEADLINE_S, pump), (
+            assert wait_until(lambda: own.evaluate(zone) == zone_to, DEADLINE_S, pump), (
                 "the page of the de-DE context never read the zone of the file: %s" % own.evaluate(zone))
             assert own.evaluate(probe.ASK_LANG_WORKER_JS) == kept, (
                 "the worker with its own language followed the list of the session instead of its context")
