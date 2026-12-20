@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -318,6 +319,6 @@ def test_silent_checks_in_a_row_raise_nothing_and_change_nothing(monkeypatch, cl
     _measuring(monkeypatch, Exit(None, None, None, None, RuntimeError("no echo answered"), forms=Forms(UNMEASURED, UNMEASURED, UNMEASURED), stable=None))
     session = _session_with(cls, _dual())
     for _ in range(4):
-        session._ultimo_controllo_uscita = 0.0            # the interval between two checks has passed
+        session._ultimo_controllo_uscita = time.monotonic() - session._INTERVALLO_CONTROLLO_USCITA_S - 1  # the interval between two checks has passed
         _run(session)
     assert session._timezone == "Europe/Rome", "silent checks left the session declaring %r" % (session._timezone,)
