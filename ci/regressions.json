@@ -3240,5 +3240,16 @@
   "fix": "oss-invisible/playwright@bf5485d28555b29774eb943cafd694c399ec0e01",
   "pr": "oss-invisible/playwright#TBD",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_a_persistent_launch_takes_the_viewport_of_the_launch_through_the_same_function",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a launch with profile_dir= had no way to be given the viewport that chooses the screen of the seed: the constructor refused the argument (red on the parent: TypeError), so the persistent context could not be held to a screen drawn for its viewport",
+  "fix": "oss-invisible/playwright@d5ce9b9c52a9e8f24b788cc49ee7ea29965c518a",
+  "pr": "oss-invisible/playwright#TBD",
+  "added": "2026-12-20"
  }
 ]
