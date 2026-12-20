@@ -1,6 +1,6 @@
 """The DNS server of the dual-stack lab: authoritative for the test zone, UDP and TCP, with a record of every query.
 
-    python tests/_dualstack_dns.py serve --ns NAME --log FILE [--port 53] --bind ADDRESS [--bind ADDRESS ...] [--zone FILE] [--ports-file FILE] [--latency FILE]
+    python tests/_dualstack_dns.py serve --ns NAME --log FILE [--port 53] --bind ADDRESS [--bind ADDRESS ...] [--zone FILE] [--ports-file FILE] [--latency FILE] [--client LABEL]
 
 The zone is ``build_zone(extra)``, the one table: ``_dualstack_lab.ZONE_RECORDS`` (dual.test with A and AAAA, v6only.test with AAAA only, v4only.test with A only) and the names of the services
 (``_dualstack_services.zone_records()``: stun.test, h3hint.test with its HTTPS record, the DoH provider of the tests, the hosts the core asks where it leaves from), which the services hand in:
@@ -9,7 +9,7 @@ RFC 9460, written as ``encode_https`` reads it) are answered from the table; any
 is NODATA (an answer with no record). Nothing is forwarded and nothing is recursive: a name outside the zone is answered here, never asked elsewhere.
 
 The record (``--log``, one JSON object per line) holds the name, the type (as its mnemonic, or ``TYPE<n>``), the family of the client (4 or 6, an IPv4-mapped
-source counts as 4), the label of the client of the plan whose own address it is (``unknown`` for any other, including a source the plan does not name), the namespace given at
+source counts as 4), the label of the client of the plan whose own address it is (``unknown`` for any other, including a source the plan does not name; with ``--client``, that label for every question), the source address as the socket gave it (``source``), the namespace given at
 start-up (``--ns``), the source port of the question (``port``, UDP or TCP) and the identifier of the DNS message (``id``: two questions of one socket are told from two of two sockets by them), and when the packet was read and when its answer was sent (``arrived_mono``, ``arrived_wall``, ``sent_mono``, ``sent_wall``: ``time.monotonic()`` and ``time.time()``).
 The answer path has no disk and no shared lock: the packet is read, the answer built and sent, and only then the record goes to a queue that a thread of its own writes to the log, so that
 the answer to a query never waits for the write of the record of another. The server prints ``READY`` alone on a line once every socket is bound and listening; it then reads its standard
@@ -171,8 +171,11 @@ class ZoneServer:
     create to the standard error of the process, never to the log, which is read as queries."""
 
     def __init__(self, binds: Sequence[str], port: int, zone: Dict[str, Dict[str, List[str]]], log: Optional[Callable[[Dict[str, object]], None]], namespace: str,
-                 latency: Optional[Profile] = None) -> None:
+                 latency: Optional[Profile] = None, client: Optional[str] = None) -> None:
         self.binds, self.port, self.zone, self.log, self.namespace = list(binds), port, zone, log, namespace
+        #: The label every question is recorded with when the server is the one resolver of a machine whose own addresses are all the sources a question can have (the lab of Windows: the adapter holds every address of the lab, so the
+        #: system picks the destination itself as the source, and no source tells one home from another); None: the label is that of the client whose address the question came from (``lab.client_of_source``).
+        self.client = client
         #: The network of the lab (``_dualstack_latency``): the answers it says to hold are sent that long after their question was read. None: nothing is held.
         self.latency = latency
         self._deliveries: List[lab.Job] = []
@@ -371,7 +374,7 @@ class ZoneServer:
         if self.log is not None and exchange is not None:
             mapped = source.split("%", 1)[0].lower().startswith("::ffff:")
             exchange.record = {"name": query.name, "type": query.type_name, "family": 6 if ":" in source and not mapped else 4,
-                               "client": lab.client_of_source(source), "ns": self.namespace, "transport": "tcp" if over_tcp else "udp", "port": port, "id": query.ident, **self._tag(query)}
+                               "client": self.client if self.client is not None else lab.client_of_source(source), "source": source, "ns": self.namespace, "transport": "tcp" if over_tcp else "udp", "port": port, "id": query.ident, **self._tag(query)}
             if self.latency is not None:
                 exchange.record["held"] = self.latency.delay_of(query.name, query.type_name)
         if self.latency is not None:
@@ -534,8 +537,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     serve.add_argument("--ports-file", type=Path, help="write the ports the sockets got ({\"ports\": {ADDRESS: {\"udp\": N, \"tcp\": N}}}) here before READY")
     serve.add_argument("--zone", type=Path, help="the complete zone as JSON ({name: {type: [values]}}); without it the zone is that of the lab alone (_dualstack_lab.ZONE_RECORDS)")
     serve.add_argument("--latency", type=Path, help="the file of the network's latency (``_dualstack_latency.write_profile``): the answers it names are held; without it nothing is held")
+    serve.add_argument("--client", help="the label of the client every question is recorded with (the lab of Windows, where the sources of the questions are the lab's own addresses); without it the label is the client of the plan whose address the question came from")
     args = parser.parse_args(argv)
-    server = ZoneServer(args.bind, args.port, load_zone(args.zone) if args.zone is not None else build_zone(), lab.JsonLog(args.log), args.ns, Profile(args.latency))
+    server = ZoneServer(args.bind, args.port, load_zone(args.zone) if args.zone is not None else build_zone(), lab.JsonLog(args.log), args.ns, Profile(args.latency), args.client)
     server.start()
     if args.ports_file is not None:
         ports: Dict[str, Dict[str, int]] = {}

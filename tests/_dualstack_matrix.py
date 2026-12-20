@@ -1451,7 +1451,7 @@ def machine_client(cell: Cell, platform: str) -> str:
 
 def records_of_the_client(records: Sequence[Dict[str, Any]], client: str) -> List[Dict[str, Any]]:
     """The records of a log of the lab's DNS (the one resolver of the machine on Windows, ``dns_log``; the trap on Linux) whose question came from the browser of the run: the ``client`` of a record is the label of the client
-    whose address the question came from (``lab.client_of_source`` of the source address), so the questions of another run's client, of another process of the machine and of an address the plan does not name are not in it."""
+    whose address the question came from (``lab.client_of_source`` of the source address), so the questions of another run's client and of an address the plan does not name are not in it. On Windows every question reaches the lab's DNS from an address of the lab itself, which names no client: the server is given the home it was built for and writes it as the client of every question (``lab.dns_argv``, ``_dualstack_dns.ZoneServer.client``), so the questions of the machine are those of that home and a process of the machine cannot be told from the browser (both sides are cut by the marks of their run)."""
     return [r for r in records if r.get("client") == client]
 
 
@@ -2084,7 +2084,7 @@ def gateway_questions(run: "RunData", client: str) -> Optional[List[Dict[str, An
     """The questions of the browser of ``run`` for the name of the gateway (``services.GATEWAY_HOST``) that the resolver of its own machine received, or None when the log of that resolver could not be read (``RunData.unread``).
 
     WHICH CLIENT READS EACH SIDE. The lab tells the clients apart by the source address of a question (``lab.client_of_source``), not the processes of one machine, and each run is a slice of the log cut when it started and ended, so both sides are read the same way and on each
-    system: on Linux the trap (``RunData.trap_log``, one client, ``lab.PROXY_CLIENT``) whose record of that name is marked ``lab.TRAP_GATEWAY_FIELD`` (``lab.trap_gateway_queries``); on Windows, where the lab has no trap and the one resolver of the machine is the lab's DNS (``RunData.dns_log``), the
+    system: on Linux the trap (``RunData.trap_log``, one client, ``lab.PROXY_CLIENT``) whose record of that name is marked ``lab.TRAP_GATEWAY_FIELD`` (``lab.trap_gateway_queries``); on Windows, where the lab has no trap and the one resolver of the machine is the lab's DNS (``RunData.dns_log``, whose server writes the home of the lab as the client of every question), the
     records of ``client`` (``machine_client``: the home of the lab) whose name is the gateway's. The questions of ours are those of its machine, the browser's and the core's before it (both ask from the one address of the machine, so the label cannot tell them apart and does not need to: a
     question of the core is a question the retail browser does not ask, and is part of what is measured); the questions of retail are the browser's alone. An empty list is a log that was read and holds no such question."""
     if run.trap_log is not None:
