@@ -1281,11 +1281,19 @@ def _write_record(path: Path, /, **fields: Any) -> None:
         handle.write(json.dumps(fields) + "\n")
 
 
+class _QuitSession:
+    """The ``RetailSession`` of the double, as ``close_retail`` uses it (``RetailTab.session``): ``quit`` ends the browser and answers its exit code."""
+
+    def quit(self, seconds: float) -> int:
+        return 0
+
+
 class _Looks(cells.Tab):
-    """A tab whose looks are the steps of the wait: ``at_look`` says what happens in the logs at each one; ``goto`` says that a page was loaded."""
+    """A tab whose looks are the steps of the wait: ``at_look`` says what happens in the logs at each one; ``goto`` says that a page was loaded. It has a ``session`` as the real ``cells.RetailTab`` has, for ``run_side`` closes the retail browser."""
 
     def __init__(self, events: List[str], at_look: Dict[int, Callable[[], None]], load_problem: Optional[str] = None) -> None:
         self.events, self.at_look, self.looks, self.load_problem = events, at_look, 0, load_problem
+        self.session = _QuitSession()
 
     def pause(self) -> None:
         self.looks += 1
