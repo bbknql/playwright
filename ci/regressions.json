@@ -3287,5 +3287,49 @@
   "fix": "oss-invisible/playwright@b8a539df99f35d72121d35b3948b6249d879b8fd",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_e2e_jobs_take_the_engine_from_one_action.py::test_no_step_of_the_e2e_workflow_fetches_the_published_engine_outside_the_action",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a round of a line (the core comes from the core's branch) ran its e2e on the engine the core of the index is sealed to, because 17 steps of e2e.yml ran `python -m invisible_playwright fetch`: a cell that the branch's core fixes for the engine of the line still fell at the launch (\"the engine refused the proxy ... setBrowserProxy\") and nothing said that the round tested the wrong engine; no step of e2e.yml fetches the published engine any more: the one place that does is .github/actions/engine, in its branch without the pointer",
+  "fix": "oss-invisible/playwright@9b431b45700873636ab50b2337d47ca95562716c",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_e2e_jobs_take_the_engine_from_one_action.py::test_every_job_that_launches_the_engine_takes_it_from_the_action_after_the_core_and_the_package_of_the_round",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a round of a line (the core comes from the core's branch) ran its e2e on the engine the core of the index is sealed to, because 17 steps of e2e.yml ran `python -m invisible_playwright fetch`: a cell that the branch's core fixes for the engine of the line still fell at the launch (\"the engine refused the proxy ... setBrowserProxy\") and nothing said that the round tested the wrong engine; the 17 jobs that launch the engine use .github/actions/engine once, after the core of the round and the package, handing on core-source and core-sha from core-on-index",
+  "fix": "oss-invisible/playwright@9b431b45700873636ab50b2337d47ca95562716c",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_e2e_jobs_take_the_engine_from_one_action.py::test_the_action_has_a_branch_with_the_pointer_and_a_branch_without",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a round of a line (the core comes from the core's branch) ran its e2e on the engine the core of the index is sealed to, because 17 steps of e2e.yml ran `python -m invisible_playwright fetch`: a cell that the branch's core fixes for the engine of the line still fell at the launch (\"the engine refused the proxy ... setBrowserProxy\") and nothing said that the round tested the wrong engine; the action asks scripts/ci_engine_candidate.py resolve first, takes the candidate's engine (download, sha256 before unpacking, seal with its tag, FF, INVPW_BINARY_PATH, INVISIBLE_SEAL_FILE) only with a pointer, and fetches the published one only without",
+  "fix": "oss-invisible/playwright@9b431b45700873636ab50b2337d47ca95562716c",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_e2e_jobs_take_the_engine_from_one_action.py::test_the_core_workflow_hands_on_the_commit_of_the_core_it_built",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a round of a line (the core comes from the core's branch) ran its e2e on the engine the core of the index is sealed to, because 17 steps of e2e.yml ran `python -m invisible_playwright fetch`: a cell that the branch's core fixes for the engine of the line still fell at the launch (\"the engine refused the proxy ... setBrowserProxy\") and nothing said that the round tested the wrong engine; core-on-index.yml answers core_sha, the commit of the core the round built, which the core of the candidate's engine is compared with",
+  "fix": "oss-invisible/playwright@9b431b45700873636ab50b2337d47ca95562716c",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
  }
 ]
