@@ -3022,24 +3022,24 @@
   "added": "2026-12-20"
  },
  {
-  "test": "tests/test_dualstack_matrix_verdict.py::test_the_exit_with_ipv6_and_no_udp_reads_as_retail_where_ours_has_the_exit_as_its_host_and_the_ports_of_windows",
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_exit_with_ipv6_and_no_udp_reads_as_retail_where_ours_has_the_exit_as_its_host_and_the_ports_are_not_compared_on_linux",
   "os": [
    "linux",
    "windows"
   ],
-  "defect": "the cell of the exit with IPv6 and no UDP wrote two readings that came from the lab: the host of ours against the public addresses of the clients (host6=other against host6=public) and the ports of the host candidates, consecutive in ours as on Windows and apart in the retail that runs on Linux; the judge of the cell with the two host candidates of retail now writes nothing for either",
-  "fix": "oss-invisible/playwright@86b066397340418c89505ccce067d4306c480e31",
+  "defect": "the cell of the exit with IPv6 and no UDP wrote two readings that came from the lab: the host of ours against the public addresses of the clients (host6=other against host6=public) and the token of the host ports, consecutive in ours as on Windows and apart in the retail that runs on Linux; the host is now read against the exit of the road and the token is left out of the comparison of that cell on Linux, so the judge writes nothing for either",
+  "fix": "oss-invisible/playwright@d73232aa862f2f74ef48ba9c71352a792b036db2",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
  },
  {
-  "test": "tests/test_dualstack_matrix_verdict.py::test_the_ports_of_retail_are_read_as_windows_reads_them_only_where_the_cell_says_so_and_only_on_linux",
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_token_of_the_ports_is_left_out_of_the_comparison_of_one_cell_on_linux_and_of_no_other_token_cell_or_system",
   "os": [
    "linux",
    "windows"
   ],
-  "defect": "the ports of the host candidates of ours are consecutive on every system and those of the retail that runs on Linux are the ones of the kernel, apart, so a cell that runs on Linux only compared ours with a reference that is not the one of that reading; the cell that sets windows_ports reads that token of retail as retail on Windows has it, on Linux only, and no other cell does",
-  "fix": "oss-invisible/playwright@86b066397340418c89505ccce067d4306c480e31",
+  "defect": "the token of the host UDP ports of ours (consecutive, as on Windows) was compared on Linux with the retail that runs there (the ports of the kernel, apart), which does not measure the product; it is left out for the cell of the exit with IPv6 and no UDP on Linux only, and the test is red if it leaves out another token, another column, another cell or another system, the ports being read by direct-cli46 on Windows and e1-permission",
+  "fix": "oss-invisible/playwright@d73232aa862f2f74ef48ba9c71352a792b036db2",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
  }
