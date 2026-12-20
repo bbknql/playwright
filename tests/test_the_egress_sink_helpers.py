@@ -352,7 +352,7 @@ def test_a_fetch_whose_name_the_doh_answered_by_another_road_is_not_handed(monke
 def test_a_fetch_behind_an_http_proxy_whose_road_does_not_accept_port_80_is_handed_when_the_proxy_got_the_get_in_absolute_form_that_names_the_target(monkeypatch):
     """Where the core declared ``forms.port_80`` ``refused`` or ``unmeasured``, or no road, the engine sends the plain-text request in the absolute form of Mozilla
     (``tunnelFlagFor``: no tunnel flag): the proxy was handed it when it got a GET that names ``host:port``, whatever the status (the proxy of the lab answers 502 for a
-    witness it does not forward to), and the DoH owes nothing for it."""
+    witness it does not forward to), and the case asks for no DoH question (that the session asks the name through the proxy is the declared difference the matrix measures)."""
     for road in ("refused", "unmeasured", None):
         proxy = _Proxy(seen=[_request("GET", FETCH_HOST, WITNESS_PORT, 502)])
         _road_of(monkeypatch, proxy, road)

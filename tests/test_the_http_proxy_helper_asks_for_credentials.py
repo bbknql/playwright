@@ -508,7 +508,7 @@ def test_a_page_reached_by_address_on_a_road_that_is_not_measured_is_red(doh, pa
 
 # --- the road that is not a tunnel: the GET in absolute form that names the page ---------------------------------------------------------
 # Where the road the core put on the wire for the proxy does not say `forms.port_80` `accepted`, the engine sends the plain-text page as a GET in the absolute form of
-# Mozilla and the proxy resolves the name (the zone of the FakeDoh): nothing of the browser asks the DoH, no CONNECT names the page.
+# Mozilla and the proxy resolves the name (the zone of the FakeDoh): the check requires no CONNECT that names the page and no DoH question outside the proxy.
 
 def _in_absolute_form(proxy, pages, authorization=None):
     """What the browser does on the road that is not a tunnel: ``GET http://page-a.test:port/`` to the proxy. The body of the answer, "" for a 407."""
@@ -565,7 +565,7 @@ def test_a_page_asked_by_name_in_an_absolute_get_is_red_on_a_road_that_tunnels(d
 
 
 def test_a_name_asked_to_the_doh_without_the_proxy_is_red_on_the_absolute_road_and_a_name_not_asked_at_all_is_not(doh, pages, road_of):
-    """Nothing of the browser owes the DoH a question on this road, so none is missing; one that reached the FakeDoh direct is a leak of the road."""
+    """The check asks for no DoH question on this road, so none is missing; one that reached the FakeDoh direct, outside the proxy, is a leak of the road."""
     with HttpProxy("http1", doh) as proxy:
         road_of.absolute(proxy)
         text = _in_absolute_form(proxy, pages)
