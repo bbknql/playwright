@@ -73,7 +73,7 @@
       "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
       "feeds": "The address of every name the browser resolves itself behind a proxy: the names a page connects to, which the connection waits for, and the names a page chooses (an iceServers name), so that none reaches the resolver of the machine (core prefs.py:464-466, network/route FEATURE.md:19-21).",
       "without": "Road by road. On the road that sends the proxy the name, a lookup with no answer ends nothing: the CONNECT names the origin and the page loads, later by the time the lookup takes (network/doh FEATURE.md:45-47 and 64-66, StealthConnectTarget.cpp:342-352). On the road that sends addresses, which the core takes only when the proxy tunnels to the addresses of every family of the exit (core src/invisible_core/_geo.py:1128-1129 and 1190-1192), the lookup ends with the proxy's error and never falls back to the machine's resolver or to a direct road, so the name does not resolve and a connection that waits for it ends, where retail loads the page (network/doh FEATURE.md:44-45 and 118-119, StealthConnectTarget.cpp:344-349 and 359-361); no census has seen a proxy that tunnels to every address of the exit and refuses the tunnel to the DNS server.",
-      "cells": ["socks5-names-only", "http-names-only", "names-only-literal"]
+      "cells": ["socks5-names-only", "http-names-only", "names-only-literal", "socks5-reply4-every-name-but-the-document-names-only"]
     },
     {
       "id": "engine-exit-reflex-stun",
