@@ -3207,5 +3207,60 @@
   "fix": "oss-invisible/playwright@d73232aa862f2f74ef48ba9c71352a792b036db2",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_ci_lab_geoip.py::test_the_ipv6_exit_of_a_fake_proxy_is_in_the_database_and_says_the_zone_of_the_ipv4_exit_of_its_pair",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the GeoIP database of the lab had no record for the /64 of the IPv6 exits of the fake proxies (V6_EXIT, V6_OTHER_EXIT), so a launch behind a gateway that declared an IPv6 exit was refused in setup (egress IP 3fff:0:1:2::abcd not present in the geoip database: 10 errors and 2 blocked cases of the road-follows-the-exit cell, run 50643700903); each /64 now holds the record of the IPv4 exit of its pair, so both families of an exit say one country and one zone",
+  "fix": "oss-invisible/playwright@6ca93bb675a20081742501b1b48acf75d1df21cc",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_ci_lab_geoip.py::test_the_case_of_the_exit_that_gains_ipv6_gains_the_ipv6_of_the_second_exit_and_not_that_of_the_first",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the case of the exit that gains IPv6 gained V6_EXIT, the address of the first exit (New York in the database), while the zone it waits for after the change is London, the one of the second exit: the core read New York from the IPv6 of the new exit and the zone never followed; it gains V6_OTHER_EXIT now",
+  "fix": "oss-invisible/playwright@6ca93bb675a20081742501b1b48acf75d1df21cc",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_lab_proxy_and_a_doh_gateway_that_declared_their_exit_carry_the_question_of_the_exit_to_the_echo.py::test_the_cell_of_the_slow_doh_that_compares_with_the_stock_browser_behind_the_same_proxy_launches_ours_on_the_name_road",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell of the slow DoH compared ours with the stock browser behind the same proxy, which sends the name, but ours_page declared the exit of the lab by default since 681b2836 and took the address road, so the DoH never received the question and the cell was red; the cell declares the name road (exit_ip=None)",
+  "fix": "oss-invisible/playwright@6ca93bb675a20081742501b1b48acf75d1df21cc",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_cell_of_the_page_at_port_80_in_a_tunnel_says_that_the_https_record_of_its_destination_is_asked_by_retail_only_on_linux_and_no_other_cell_says_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell of the page of http at port 80 behind a proxy that accepts a CONNECT to port 80 judged on Linux the HTTPS record of dual.test that retail asks in the absolute form as a row (ours did not ask it), though a channel in a CONNECT does not ask it (nsHttpChannel.cpp:8334-8344) and the cell declares the tunnel in its request.form entry; the expectation of the cell now says it, on Linux and for that cell only",
+  "fix": "oss-invisible/playwright@6ca93bb675a20081742501b1b48acf75d1df21cc",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_row_of_the_https_record_of_a_page_in_a_tunnel_is_a_row_again_when_its_entry_request_form_is_gone_or_is_another_cell_s_or_another_system_s",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the rule that the HTTPS record of the page in a tunnel is asked by retail only stands on the request.form entry of its cell and system: with the entry gone, another cell's or another system's the question that only retail asks is a row again",
+  "fix": "oss-invisible/playwright@6ca93bb675a20081742501b1b48acf75d1df21cc",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
