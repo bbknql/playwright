@@ -12,6 +12,8 @@ The control reads two things of each run that resolved the names itself (a direc
 * the lab's DNS (``dns_log``): on the network that holds nothing, every record of the name says ``held`` 0 (the lab held neither answer, whatever the load of the machine), and, where the network says the AAAA comes first
   (``aaaa_first``), the A answer says it was sent after the AAAA answer (``order`` ``after-aaaa``); on the network that holds a type, the held answer was released by the accept of the connection of the other family
   (``released_on`` ``accept``): the lab orders its answers by events, never by a time (``_dualstack_latency``). A guard that ran out (``released_on`` ``guard``, ``order_guard_expired``) is a lab that was BLOCKED, named so, and no result.
+  On a network that says ``aaaa_first`` the NEGATIVE HTTPS answer of a name that has no HTTPS record in the zone says it was released by the accept of the client (``released_on`` ``accept``, ``https_problems``): an HTTPS answer sent before any
+  accept is a lab error, and one the guard let go is a lab blocked that names the name asked and the client.
   A name the browser asked for one type only (IPv6 off in the browser, or a host that has none) has no two answers to order: it is not judged here, and the family it chose is the difference ``tcp.<dest>`` reads;
 * the Firefox log (``MOZ_LOG`` ``nsHttp``): in the first Happy Eyeballs attempt of the name, on the network that holds nothing, the answer of the family the attempt PREFERS (``CreateHappyEyeballs ipPref``: the AAAA for ``PREFER_V6``, the
   A for ``PREFER_V4``; with an attempt for one family only there is no race) reached Happy Eyeballs before the other one or before the timer Happy Eyeballs had set for its own wait ran out (``timer_deadline``); a preferred answer that
@@ -58,6 +60,17 @@ PREFERRED_TYPE = {PREFER_V6: HELD_AAAA, PREFER_V4: HELD_A}
 ONE_FAMILY = (ONLY_V6, ONLY_V4)
 #: What the record of a held answer of the lab says released it, and what the record of an A answer that follows the AAAA says (``_dualstack_latency``).
 RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, ORDER_AFTER_AAAA = "accept", "guard", "after-aaaa"
+#: The type of the question the lab holds for a name that sends the AAAA first (``_dualstack_latency``), and the form its name can have: the bare name (``dual.test``) or the port form ``_<port>._https.<name>`` (RFC 9460, seen on Windows:
+#: ``_50283._https.dual.test``). Both are about the base name.
+HTTPS_TYPE = "HTTPS"
+_PORT_FORM = re.compile(r"^_[0-9]+\._https\.")
+
+
+def https_owner(name: str) -> str:
+    """The name an HTTPS question is about: ``dual.test`` for ``dual.test`` and for ``_50283._https.dual.test``. The one place both forms map to the base name (the lab's profile and the zone read it, and so does the control)."""
+    return _PORT_FORM.sub("", name.lower().rstrip("."), count=1)
+
+
 #: The id Happy Eyeballs gives each question of an attempt (``HappyEyeballsEvent::Tag::SendDnsQuery id=N``), and the type of each.
 QUERY_IDS = {0: "HTTPS", 1: "AAAA", 2: "A"}
 #: The lines of the Firefox log the control reads about Happy Eyeballs all say this, and the line that says a connection to a name was set up WITHOUT it (``nsHttpConnectionMgr``: ``Creating DnsAndConnectSocket [this=.. trans=.. ent=<name> key=..]``)
@@ -404,6 +417,26 @@ def blocked_problems(side: str, host: str, lab: Dict[str, Optional[Dict[str, Any
     return out
 
 
+def https_problems(side: str, host: str, dns_log: Sequence[Dict[str, Any]], aaaa_first: bool, inputs: str) -> List[str]:
+    """The problems of the lab's own promise about the HTTPS question of ``host`` (either form of its name, ``https_owner``): on a network that sends the AAAA first (``aaaa_first``) the negative answer of a name that has no HTTPS
+    record in the zone is held until the site has accepted a connection of the same client over either family, so its record says ``released_on`` ``accept``. A record that says the guard ran out is a lab BLOCKED (named with the name asked and
+    the client, whatever the network), and one that says anything else, or nothing, is a lab that did not keep its condition: the answer was sent before any accept of that client, and Happy Eyeballs of the browser could start its resolution
+    delay from it (``_dualstack_latency``). A name that has an HTTPS record in the zone is never held and is not judged by this."""
+    from _dualstack_services import https_record_hosts      # lazy: the services import this module
+
+    out: List[str] = []
+    for record in dns_log:
+        if record.get("type") != HTTPS_TYPE or https_owner(str(record.get("name", ""))) != host:
+            continue
+        released, client = record.get("released_on"), record.get("client", "unknown")
+        if released == RELEASED_BY_GUARD:
+            out.append("%s %s: blocked: the guard of the lab ran out and the negative HTTPS answer for %s was sent without the accept of a connection of the client %s over either family (%s)" % (side, host, record.get("name"), client, inputs))
+        elif aaaa_first and released != RELEASED_BY_ACCEPT and host not in https_record_hosts():
+            out.append("%s %s: lab error: the network sends the AAAA first and the lab was to hold the negative HTTPS answer for %s until the site accepted a connection of the client %s over either family, but the record of the lab says "
+                       "it was sent (released_on %r) before any accept of that client: the lab did not keep its condition (%s)" % (side, host, record.get("name"), client, released, inputs))
+    return out
+
+
 def order_problems(side: str, host: str, lab: Dict[str, Optional[Dict[str, Any]]], aaaa_first: bool, inputs: str) -> List[str]:
     """The problems of the lab's part of a network that holds nothing, about the ORDER of its answers: a guard that ran out is a lab BLOCKED (``blocked_problems``), whether the network said ``aaaa_first`` or not; on a network
     that says it (``aaaa_first``) the A answer says it was sent after the AAAA answer (``order`` ``after-aaaa``)."""
@@ -441,6 +474,7 @@ def control(side: str, held: Optional[str], hosts: Sequence[str], dns_log: Seque
         lab = {kind: _first_record(dns_log, host, kind) for kind in kinds}
         attempt = next((a for a in found if a.host == host), None)
         inputs = inputs_of(host, held, lab, attempt)
+        problems += https_problems(side, host, dns_log, aaaa_first, inputs)
         # the lab's input
         if lab[kinds[0]] is None or lab[kinds[1]] is None:
             problems += blocked_problems(side, host, lab, inputs)      # a guard that ran out waiting for the other type that never came is a lab blocked, whatever the browser asked

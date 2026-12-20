@@ -9,9 +9,17 @@ DoH, ``_dualstack_services.LabDoh``, and by the resolver of the fake proxies, wh
 * ``held`` (``A`` or ``AAAA``): the answer of that type of a name is sent to a client when the site of the lab has ACCEPTED a connection of the same client over the OTHER family (``ACCEPT``): the AAAA waits for the IPv4 connection
   of the client, the A for its IPv6 connection. The browser's own wait for the preferred family is over by then, whatever the load of the machine, so the held answer reaches Happy Eyeballs after the other one and after its timer
   without the lab ever giving a time. The question is answered at once for the other type.
-* ``aaaa_first`` (nothing is held): the A answer of a name is sent to a client only after an AAAA answer of the same name has been sent to the same client in the same run (``AFTER_AAAA``), so the AAAA is the first answer on the wire
+* ``aaaa_first`` (no A or AAAA is held; it also holds the HTTPS answer, in the next item, with the limit that remains of what it orders): the A answer of a name is sent to a client only after an AAAA answer of the same name has been sent to the same client in the same run (``AFTER_AAAA``), so the AAAA is the first answer on the wire
   of the first lookup of the run. A later lookup of the run finds the AAAA already sent and its A does not wait: the A and the AAAA are not paired one for one, because on Linux glibc sends both of a lookup together from one socket
   and returns when it has both, while the lookup of Firefox that asks the A alone comes from another socket.
+* ``aaaa_first`` also holds the NEGATIVE answer to the HTTPS question (type 65, the bare name or ``_<port>._https.<name>``, ``https_owner``) of such a name when the zone has no HTTPS record for it, until the site has accepted a connection of
+  the same client over EITHER family (``ACCEPT``, the count of accepts of family 4 plus that of family 6 read when the question arrives). A name that has an HTTPS record in the zone (``h3hint.test``) is never held. WHY: Happy Eyeballs of
+  Firefox 159 starts its 25 ms resolution delay (``network.http.happy_eyeballs_resolution_delay``) from the FIRST completed answer of any type, the HTTPS one included (``third_party/rust/happy-eyeballs/src/lib.rs``,
+  ``process_output_inner`` around :1227-1252), and moves on without the timer only with the addresses, the preferred family and the HTTPS answer (``lib.rs`` :1962-1999). On Windows the system resolver hands the A and the AAAA to Happy
+  Eyeballs together and only after the A is answered, so a negative HTTPS answer that arrives first starts the timer before the pair is there. While it is held until the accept, the timer starts from the A and AAAA pair: when it fires
+  Happy Eyeballs has both families and tries IPv6 first, with no race against the latency of the resolver or of the lab. THE LIMIT that remains: Windows hands A and AAAA to Happy Eyeballs together, and in 20 of 20 lookups of the retail
+  runs of artifact dualstack-windows-3-50559852258-1 (run 50559852258) the gap between OnARecord and OnAAAARecord was within 1 ms (the resolution of the log), so which of the two the host's DNS client completes first is not the lab's to
+  order and the lab orders the questions and the HTTPS answer only.
 
 A time is only the guard against a hold that nothing releases (``RELEASE_GUARD_SECONDS``, the ``seconds`` of the profile): when it runs out the answer is sent all the same, the record of the lab says so (``released_on`` ``guard``,
 ``order_guard_expired``), and the control reads a guard that ran out as a lab BLOCKED (``_dualstack_heorder.control``), never as a result of the comparison.
@@ -32,7 +40,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple
 
-from _dualstack_heorder import HELD_A, HELD_AAAA, HELD_FACTOR, HELD_TYPES, held_seconds, resolution_delay_ms  # noqa: F401  (the one place the delay and its multiple are: the control reads them too)
+from _dualstack_heorder import HELD_A, HELD_AAAA, HELD_FACTOR, HELD_TYPES, HTTPS_TYPE, held_seconds, https_owner, resolution_delay_ms  # noqa: F401  (the one place the delay and its multiple are: the control reads them too)
 
 PROFILE_FILE = "latency.json"
 #: The guard against a hold that nothing releases, in seconds: the answer goes out when it runs out, and the record says so. It decides no result: it is far above what the event takes (the connection of a browser to a site of the lab
@@ -47,6 +55,9 @@ POLL_SECONDS = 0.002
 ACCEPTS_SUFFIX = ".accepts"
 #: The family whose accepted connection releases the held type: the AAAA waits for IPv4, the A for IPv6.
 RELEASING_FAMILY = {HELD_AAAA: 4, HELD_A: 6}
+#: The families whose accepted connection releases a held answer, for each type that is held: the one family of ``RELEASING_FAMILY`` for the A and the AAAA, both for the negative HTTPS answer of an ``aaaa_first`` name, which any connection of
+#: its client releases.
+RELEASING_FAMILIES = {HELD_AAAA: (4,), HELD_A: (6,), HTTPS_TYPE: (4, 6)}
 
 
 def write_profile(path: Path, held: Optional[str], names: Sequence[str], seconds: float, aaaa_first: bool = False) -> None:
@@ -146,8 +157,17 @@ class Profile:
         """Whether the network sends the A answer of ``name`` only after an AAAA answer of the name was sent in the run."""
         return bool(self._read().get("aaaa_first")) and self._listed(name)
 
-    def release_of(self, name: str, qtype: str) -> Optional[str]:
-        """What the answer to the question waits for: ``ACCEPT`` (the held type of a listed name), ``AFTER_AAAA`` (the A of a listed name of a network that sends the AAAA first), None (it is sent at once)."""
+    def release_of(self, name: str, qtype: str, has_https: bool = True) -> Optional[str]:
+        """What the answer to the question waits for: ``ACCEPT`` (the held type of a listed name, and the negative HTTPS answer of a listed name of a network that sends the AAAA first: ``has_https`` False says the zone has no HTTPS record for
+        the name, which only the server that holds the zone knows, so a caller that does not say it never holds the HTTPS answer), ``AFTER_AAAA`` (the A of a listed name of a network that sends the AAAA first), None (it is sent at once).
+
+        The hold of the HTTPS answer is the one that keeps the resolution delay of Happy Eyeballs of Firefox 159 from starting at the HTTPS answer (``third_party/rust/happy-eyeballs/src/lib.rs`` ``process_output_inner`` :1227-1252: the
+        delay of ``network.http.happy_eyeballs_resolution_delay`` starts from the FIRST completed answer of any type, and it moves on without the timer only with the addresses, the preferred family and the HTTPS answer, :1962-1999).
+        It is released by an accept of the client over either family, never by a time. THE LIMIT that remains: Windows hands A and AAAA to Happy Eyeballs together (in 20 of 20 lookups of the retail runs of artifact
+        dualstack-windows-3-50559852258-1 (run 50559852258) the gap between OnARecord and OnAAAARecord was within 1 ms, the resolution of the log), so while the HTTPS answer is held the timer starts from that pair, and when it fires
+        Happy Eyeballs has both families and tries IPv6 first; which of the two the host completes first is not ordered by the lab."""
+        if qtype == HTTPS_TYPE:
+            return ACCEPT if not has_https and self.aaaa_first(https_owner(name)) else None
         profile = self._read()
         if profile.get("held") == qtype and self._listed(name):
             return ACCEPT
@@ -155,13 +175,13 @@ class Profile:
             return AFTER_AAAA
         return None
 
-    def guard_of(self, name: str, qtype: str) -> float:
+    def guard_of(self, name: str, qtype: str, has_https: bool = True) -> float:
         """The guard of the answer to the question, in seconds: how long it waits at most for its event (0 when it waits for none)."""
-        if self.release_of(name, qtype) is None:
+        if self.release_of(name, qtype, has_https) is None:
             return 0.0
         seconds = self._read().get("seconds", 0.0)
         return float(seconds) if isinstance(seconds, (int, float)) and seconds > 0 else 0.0
 
-    def delay_of(self, name: str, qtype: str) -> float:
+    def delay_of(self, name: str, qtype: str, has_https: bool = True) -> float:
         """The guard in seconds of a HELD answer (the one a record says it ``held``), 0 for any other, the A of an ``aaaa_first`` name included: that one is ordered, not held."""
-        return self.guard_of(name, qtype) if self.release_of(name, qtype) == ACCEPT else 0.0
+        return self.guard_of(name, qtype, has_https) if self.release_of(name, qtype, has_https) == ACCEPT else 0.0

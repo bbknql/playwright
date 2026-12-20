@@ -16,7 +16,7 @@ the A of a listed name is sent after an AAAA of the name was sent to the same cl
 same run finds the AAAA already sent and its A does not wait. The A is never matched one for one with an AAAA, because one lookup does not always ask one A and one AAAA: on Linux glibc sends the A and the AAAA of a lookup in
 parallel from ONE socket (the same source port, two identifiers) and returns only when it holds both answers, while the lookup of Firefox that asks the A alone comes from another socket; a count of tickets would make the second A
 wait for an AAAA that no one sends, and glibc would keep the AAAA it was given. The record of such an answer says what released it: ``released_on`` (``accept``, ``guard`` or ``stop``) for a held answer, ``order`` (``after-aaaa``) and
-``order_guard_expired`` for the A that waits for the AAAA. A time is only the guard that lets a hold nothing releases go (``RELEASE_GUARD_SECONDS``), and the record says it ran out.
+``order_guard_expired`` for the A that waits for the AAAA. With ``aaaa_first`` the NEGATIVE answer to the HTTPS question of a listed name that has no HTTPS record in the zone (the bare name or ``_<port>._https.<name>``) is held until the site has accepted a connection of the same client over either family, and its record says ``released_on`` too. A time is only the guard that lets a hold nothing releases go (``RELEASE_GUARD_SECONDS``), and the record says it ran out.
 The answer path has no disk and no shared lock: the packet is read, the answer built and sent, and only then the record goes to a queue that a thread of its own writes to the log, so that
 the answer to a query never waits for the write of the record of another. The server prints ``READY`` alone on a line once every socket is bound and listening; it then reads its standard
 input, and on the line ``flush`` it prints ``FLUSHED`` once every query it had answered, or was answering, is in the log (``ZoneServer.flush``): a reader of the file that must see what a client
@@ -42,7 +42,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Un
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _dualstack_lab as lab  # noqa: E402
-from _dualstack_latency import (ACCEPT, AFTER_AAAA, POLL_SECONDS, RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP, RELEASING_FAMILY, Profile)  # noqa: E402
+from _dualstack_latency import (ACCEPT, AFTER_AAAA, POLL_SECONDS, RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP, RELEASING_FAMILIES, Profile)  # noqa: E402
+from _dualstack_heorder import https_owner  # noqa: E402
 
 TYPES = {1: "A", 28: "AAAA", 65: "HTTPS", 2: "NS", 5: "CNAME", 6: "SOA", 15: "MX", 16: "TXT", 12: "PTR", 255: "ANY"}
 CLASS_IN = 1
@@ -410,7 +411,7 @@ class ZoneServer:
             exchange.record = {"name": query.name, "type": query.type_name, "family": 6 if ":" in source and not mapped else 4,
                                "client": lab.client_of_source(source), "ns": self.namespace, "transport": "tcp" if over_tcp else "udp", "port": port, "id": query.ident, **self._tag(query)}
             if self.latency is not None:
-                exchange.record["held"] = self.latency.delay_of(query.name, query.type_name)
+                exchange.record["held"] = self.latency.delay_of(query.name, query.type_name, self._has_https(query))
         if self.latency is not None:
             self._local.hold = self._hold_of(query, source, exchange)
         response = answer(query, self.zone)
@@ -418,9 +419,19 @@ class ZoneServer:
             response = struct.pack(">HHHHHH", query.ident, 0x8200 | 0x0400 | (query.flags & 0x0100), 1, 0, 0, 0) + query.question
         return response
 
+    def _has_https(self, query: "Query") -> bool:
+        """Whether the zone has an HTTPS record for the name the question is about, in either form (``https_owner``: ``dual.test`` or ``_<port>._https.dual.test``): the one fact of the zone the profile cannot know."""
+        return bool(self.zone.get(https_owner(query.name), {}).get("HTTPS"))
+
     def _hold_of(self, query: "Query", source: str, exchange: Optional[_Exchange]) -> Optional[_Hold]:
         """What the network of the lab makes this question's answer wait for (None: it is sent at once). The held type waits for the next connection the site accepts from the same client over the other family: the count of those
-        is read NOW, when the question arrives, and the answer goes when it has grown. The A of a name that sends the AAAA first is ready as soon as AT LEAST ONE AAAA of the name was sent to the same client in the network of ONE run
+        is read NOW, when the question arrives, and the answer goes when it has grown. The NEGATIVE answer to the HTTPS question of a name that sends the AAAA first and has no HTTPS record in the zone (either form of the name) waits for
+        the next accept of the same client over EITHER family: the count is the sum over family 4 and 6, read now, and the guard may only end in the record saying ``released_on`` ``guard``, which the control reads as a lab blocked.
+        WHY: Happy Eyeballs of Firefox 159 starts its 25 ms resolution delay from the FIRST completed answer of any type, the HTTPS one included (``third_party/rust/happy-eyeballs/src/lib.rs`` ``process_output_inner`` :1227-1252), and
+        moves on without the timer only with the addresses, the preferred family and the HTTPS answer (:1962-1999); on Windows the system resolver hands A and AAAA to it together and only after the A is answered, so while this answer is
+        held the timer starts from that pair and, when it fires, Happy Eyeballs has both families and tries IPv6 first, with no race against the latency of the resolver or of the lab. THE LIMIT that remains: Windows hands A and AAAA to Happy
+        Eyeballs together (in 20 of 20 lookups of the retail runs of artifact dualstack-windows-3-50559852258-1, run 50559852258, the gap between OnARecord and OnAAAARecord was within 1 ms, the resolution of the log), so which of the two
+        the host completes first is not ordered by the lab. The A of a name that sends the AAAA first is ready as soon as AT LEAST ONE AAAA of the name was sent to the same client in the network of ONE run
         (the generation of the profile is part of the key), and the AAAA of such a name marks itself when it has been sent. No ticket is given and no count kept: glibc sends the A and the AAAA of one lookup in parallel from one
         socket and returns when it has both, while the A alone of Firefox comes from another socket, so the A questions of a run are more than its AAAA questions and a k-th A cannot wait for a k-th AAAA. The first lookup of a run is
         ordered; a later one finds the AAAA already sent. The client is the one of the plan whose address the question came from (``lab.client_of_source``), as the site's accept reads it."""
@@ -430,14 +441,15 @@ class ZoneServer:
         if query.type_name == "AAAA" and self.latency.aaaa_first(query.name) and exchange is not None:
             key = (generation, client, query.name)
             exchange.after_send = lambda: self._note_aaaa_sent(key)
-        kind = self.latency.release_of(query.name, query.type_name)
+        has_https = self._has_https(query)
+        kind = self.latency.release_of(query.name, query.type_name, has_https)
         if kind is None:
             return None
-        guard = self.latency.guard_of(query.name, query.type_name)
+        guard = self.latency.guard_of(query.name, query.type_name, has_https)
         if kind == ACCEPT:
-            family, accepts = RELEASING_FAMILY[query.type_name], self.latency.accepts
-            mark = accepts.count(client, family)
-            return _Hold(kind, guard, lambda: accepts.count(client, family) > mark)
+            families, accepts = RELEASING_FAMILIES[query.type_name], self.latency.accepts
+            mark = sum(accepts.count(client, family) for family in families)
+            return _Hold(kind, guard, lambda: sum(accepts.count(client, family) for family in families) > mark)
         key = (generation, client, query.name)
         return _Hold(kind, guard, lambda: key in self._aaaa_sent)
 

@@ -441,3 +441,175 @@ def test_the_doh_of_the_lab_counts_the_aaaa_answers_of_the_run_that_asks_and_not
         assert due <= 100.0, "the AAAA of its own run releases it"
     finally:
         lab.close()
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the negative HTTPS answer of a name that sends the AAAA first
+
+#: Happy Eyeballs of Firefox 159 starts its 25 ms resolution delay from the FIRST completed answer of any type, the HTTPS one included (``third_party/rust/happy-eyeballs/src/lib.rs`` ``process_output_inner`` :1227-1252), so on a
+#: network that says ``aaaa_first`` the lab holds the NEGATIVE answer to the HTTPS question of a name that has no HTTPS record in its zone until the site has accepted a connection of the same client over EITHER family; a name that has
+#: one (``h3hint.test``) is never held. What remains: Windows hands A and AAAA to Happy Eyeballs together (20 of 20 lookups of run 50559852258 within 1 ms), so the lab orders the HTTPS answer and the questions, not which of the two
+#: the host completes first.
+HINT = "h3hint.test"
+PORT_FORM = "_50283._https." + BOTH
+RUN_50559852258 = 1_800_000_000.0
+
+
+def https_query(name: str, ident: int) -> bytes:
+    """The HTTPS question (type 65) of ``name``."""
+    labels = b"".join(bytes([len(label)]) + label.encode("ascii") for label in name.split("."))
+    return struct.pack(">HHHHHH", ident, 0x0100, 1, 0, 0, 0) + labels + b"\x00" + struct.pack(">HH", 65, 1)
+
+
+def answer_of(sock: socket.socket) -> Dict[str, int]:
+    """The next answer on ``sock``: its identifier, its response code and how many records it holds."""
+    try:
+        packet, _source = sock.recvfrom(4096)
+    except socket.timeout:
+        pytest.fail("no answer came within the deadline: a held answer was not released by the accept of its client over either family (the guard of the profile is 30 s)")
+    ident, flags, _questions, answers = struct.unpack(">HHHH", packet[:8])
+    return {"id": ident, "rcode": flags & 0xF, "answers": answers}
+
+
+def test_the_negative_https_answer_of_an_aaaa_first_name_goes_after_the_accept_of_its_client_over_either_family(tmp_path):
+    """The HTTPS question comes first and the AAAA question of the same name right behind it, from one socket, in both forms of the name. The lab's DNS reads and answers in the order it reads: an HTTPS answer that is not held
+    is the first on the wire; a held one comes after the AAAA answer, and only when the site has accepted a connection of the client (family 4 for the bare name, family 6 for the port form: either releases it)."""
+    with Running(tmp_path) as lab:
+        raw_profile(lab.profile, None, [BOTH], 30.0, True)
+        accepts = latency.Profile(lab.profile).accepts
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(DEADLINE)
+        try:
+            for ident, (form, family) in enumerate(((BOTH, 4), (PORT_FORM, 6)), start=1):
+                https_id, aaaa_id = ident * 10 + 1, ident * 10 + 2
+                sock.sendto(https_query(form, https_id), ("127.0.0.1", lab.port))
+                sock.sendto(query(BOTH, "AAAA", aaaa_id), ("127.0.0.1", lab.port))
+                first = answer_of(sock)
+                assert first["id"] == aaaa_id, "the negative HTTPS answer of %s was the first on the wire, before any accept of its client: the lab did not hold it" % form
+                accepts.record("unknown", family)      # what the site does when the browser connects: the lab's DNS reads it in the folder of the profile
+                second = answer_of(sock)
+                assert second["id"] == https_id and second["answers"] == 0, "after the accept over IPv%d the answer of %s that goes out is the negative HTTPS one, got %s" % (family, form, second)
+        finally:
+            sock.close()
+        rows = [r for r in lab.log() if r["type"] == "HTTPS"]
+    assert [r["name"] for r in rows] == [BOTH, PORT_FORM], rows
+    assert all(r.get("released_on") == "accept" and r["held"] == 30.0 for r in rows), "the record of each HTTPS answer says it was held for the accept and what released it: %s" % rows
+
+
+def test_the_https_hold_counts_the_accepts_of_its_client_over_both_families_from_the_moment_its_question_arrived(tmp_path):
+    profile = tmp_path / "latency.json"
+    raw_profile(profile, None, [BOTH], 30.0, True)
+    server = dns.ZoneServer(["127.0.0.1"], 0, zone(), None, "test", latency.Profile(profile))
+    accepts = latency.Profile(profile).accepts
+    accepts.record("unknown", 4)      # accepted BEFORE the question: it releases nothing
+    holds = [server._hold_of(dns.parse(https_query(form, 7)), "127.0.0.1", None) for form in (BOTH, PORT_FORM)]
+    assert all(h is not None and h.kind == latency.ACCEPT for h in holds), "the HTTPS question of an aaaa_first name with no HTTPS record is held for the accept: %s" % holds
+    assert not any(h.ready() for h in holds), "the accept that came before the question is not the one waited for"
+    accepts.record("cli46", 4)
+    assert not any(h.ready() for h in holds), "a connection of another client is not the one waited for"
+    accepts.record("unknown", 6)
+    assert all(h.ready() for h in holds), "the next connection of its own client, over the other family than the one before, releases it"
+    again = server._hold_of(dns.parse(https_query(BOTH, 8)), "127.0.0.1", None)
+    accepts.record("unknown", 4)
+    assert again is not None and again.ready(), "and so does one over the family of the one before"
+    assert server._hold_of(dns.parse(query(BOTH, "AAAA", 9)), "127.0.0.1", None) is None, "the AAAA of an aaaa_first name is sent at once"
+
+
+def test_the_https_question_of_a_name_that_has_an_https_record_is_answered_at_once_while_the_one_of_a_name_with_none_is_held(tmp_path):
+    with Running(tmp_path) as lab:
+        raw_profile(lab.profile, None, [BOTH, HINT], 30.0, True)
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(DEADLINE)
+        try:
+            sock.sendto(https_query(BOTH, 1), ("127.0.0.1", lab.port))
+            sock.sendto(https_query(HINT, 2), ("127.0.0.1", lab.port))
+            sock.sendto(https_query("_443._https." + HINT, 3), ("127.0.0.1", lab.port))
+            first, second = answer_of(sock), answer_of(sock)
+            assert sorted((first["id"], second["id"])) == [2, 3], "the HTTPS questions of %s (bare and port form) were answered at once and the one of %s was held: got the answers %s and %s first" % (HINT, BOTH, first, second)
+            assert first["id"] == 2 and first["answers"] == 1, "the HTTPS record of %s is answered as the zone has it: %s" % (HINT, first)
+            latency.Profile(lab.profile).accepts.record("unknown", 6)
+            assert answer_of(sock)["id"] == 1
+        finally:
+            sock.close()
+        rows = {r["name"]: r for r in lab.log() if r["type"] == "HTTPS"}
+    assert rows[HINT]["held"] == 0.0 and "released_on" not in rows[HINT] and rows[BOTH]["held"] == 30.0 and rows[BOTH].get("released_on") == "accept", rows
+
+
+def test_the_doh_of_the_lab_holds_the_negative_https_answer_of_an_aaaa_first_name_until_an_accept_over_either_family(tmp_path):
+    import _doh_servers as doh
+
+    profile = tmp_path / "latency.json"
+    raw_profile(profile, None, [BOTH, HINT], 30.0, True)
+    records: List[Dict[str, Any]] = []
+    server = services.LabDoh(zone(), records.append, latency.Profile(profile))
+    accepts = latency.Profile(profile).accepts
+    try:
+        def ask(name: str, ident: int) -> Any:
+            return server._answer("4", "POST", doh.DOH_PATH, "application/dns-message", doh.encode_query(name, doh.QTYPE_HTTPS, ident))
+
+        bare, port, hinted = ask(BOTH, 1), ask(PORT_FORM, 2), ask(HINT, 3)
+        dues = [100.0 + reply.delay for reply in (bare, port)]      # what the h2 loop of the DoH computes when it holds an answer, and compares with the clock
+        assert not any(due <= 100.0 for due in dues), "the negative HTTPS answer of an aaaa_first name is held while nothing was accepted"
+        assert hinted.delay == 0.0, "the HTTPS record of %s is answered at once" % HINT
+        accepts.record("unknown", 6)
+        assert all(due <= 100.0 for due in dues), "an IPv6 connection of the site releases both forms: either family does"
+    finally:
+        server.close()
+    released = [r for r in records if r.get("event") == "released"]
+    assert [(r["name"], r["released_on"]) for r in released] == [(BOTH, "accept"), (PORT_FORM, "accept")], "the record of the answers says what released them: %s" % records
+
+
+def test_the_doh_of_the_lab_says_a_held_https_answer_went_at_its_guard(tmp_path):
+    import _doh_servers as doh
+
+    profile = tmp_path / "latency.json"
+    raw_profile(profile, None, [BOTH], 0.05, True)
+    records: List[Dict[str, Any]] = []
+    server = services.LabDoh(zone(), records.append, latency.Profile(profile))
+    try:
+        reply = server._answer("4", "POST", doh.DOH_PATH, "application/dns-message", doh.encode_query(BOTH, doh.QTYPE_HTTPS, 1))
+        due = 100.0 + reply.delay
+        assert not (due <= 100.0), "held while nothing was accepted and its guard has not run out"
+        assert due <= 1e12, "the guard let it go"
+        assert due <= 1e12 and [r["released_on"] for r in records if r.get("event") == "released"] == ["guard"], "the record says the answer was released by the guard, once: %s" % records
+    finally:
+        server.close()
+
+
+def test_a_held_https_whose_guard_runs_out_is_recorded_as_released_by_the_guard_and_the_judge_says_blocked_with_the_name_and_the_client(tmp_path):
+    with Running(tmp_path) as lab:
+        raw_profile(lab.profile, None, [BOTH], 0.05, True)      # a guard that is only a bound: nothing accepts here, so the answer goes when it runs out
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(DEADLINE)
+        try:
+            sock.sendto(https_query(PORT_FORM, 5), ("127.0.0.1", lab.port))
+            assert answer_of(sock)["id"] == 5
+        finally:
+            sock.close()
+        https = next(r for r in lab.log() if r["type"] == "HTTPS")
+    assert https.get("released_on") == "guard", "the record of an answer the guard let go says so: %s" % https
+    rows = [dict(row, order="after-aaaa", order_guard_expired=False) if row["type"] == "A" else row for row in dual_rows()] + [https]
+    problems = he.control("ours", None, [DUAL], rows, [REMOTE_CLI46], happy_eyeballs=True, aaaa_first=True)
+    blocked = [p for p in problems if "HTTPS" in p]
+    assert len(blocked) == 1 and blocked[0].startswith("ours %s: blocked: " % DUAL), problems
+    assert PORT_FORM in blocked[0] and "the client %s" % https["client"] in blocked[0], "the red names the name asked and the client: %s" % blocked[0]
+
+
+def test_the_judge_reports_a_lab_error_for_the_negative_https_answer_run_50559852258_sent_before_any_accept_of_its_client(tmp_path):
+    """The lab's records of the retail run of artifact dualstack-windows-3-50559852258-1 (run 50559852258, cli46, standard, first startup): the HTTPS question of ``_50283._https.dual.test`` was answered the instant it arrived
+    (58.5629), the AAAA of port 56313 at the same instant, and the A of port 61992 after the AAAA (58.5753), order after-aaaa. The AAAA record of port 56313 states no arrival: it is taken as its send time."""
+    def row(kind: str, name: str, port: int, arrived: float, sent: float, **more: Any) -> Dict[str, Any]:
+        return {"name": name, "type": kind, "port": port, "client": "cli46", "arrived_wall": RUN_50559852258 + arrived, "sent_wall": RUN_50559852258 + sent, "held": 0.0, **more}
+
+    real = [row("HTTPS", PORT_FORM, 50283, 58.5629, 58.5629), row("AAAA", DUAL, 56313, 58.5629, 58.5629), row("A", DUAL, 61992, 58.5608, 58.5753, order="after-aaaa", order_guard_expired=False),
+            row("AAAA", DUAL, 60751, 58.5753, 58.5753)]
+    problems = he.control("retail", None, [DUAL], real, [REMOTE_CLI46], happy_eyeballs=True, aaaa_first=True)
+    lab_errors = [p for p in problems if "HTTPS" in p]
+    assert len(lab_errors) == 1, "the lab sent the negative HTTPS answer of an aaaa_first name before any accept of that client and the judge says nothing of it: %s" % problems
+    text = lab_errors[0]
+    assert text.startswith("retail %s: lab error: " % DUAL) and PORT_FORM in text and "the client cli46" in text and "before any accept of that client" in text and "released_on None" in text, text
+    accepted = [dict(r, released_on="accept", held=30.0) if r["type"] == "HTTPS" else r for r in real]
+    assert [p for p in he.control("retail", None, [DUAL], accepted, [REMOTE_CLI46], happy_eyeballs=True, aaaa_first=True) if "HTTPS" in p] == [], "an answer the accept released is the lab keeping its condition"
+    started = STARTED
+    files = served(tmp_path, started, {"AAAA": 0.003, "A": 0.004}, 24)
+    hinted = [dict(r, order="after-aaaa", order_guard_expired=False) if r["type"] == "A" else r for r in unheld_log(started)] + [{"name": HOST, "type": "HTTPS", "client": "cli46", "held": 0.0, "arrived_wall": started, "sent_wall": started}]
+    assert he.control("ours", None, [HOST], hinted, files, happy_eyeballs=True, aaaa_first=True) == [], "a name that has an HTTPS record is never held, and its answer is not judged by the hold"

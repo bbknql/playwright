@@ -80,7 +80,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _dualstack_dns as dns  # noqa: E402
 import _dualstack_lab as lab  # noqa: E402
 import _dualstack_mozilla as mozilla  # noqa: E402
-from _dualstack_latency import ACCEPT, AFTER_AAAA, POLL_SECONDS, RELEASING_FAMILY, Accepts, Profile  # noqa: E402
+from _dualstack_heorder import HTTPS_TYPE, https_owner  # noqa: E402
+from _dualstack_latency import ACCEPT, AFTER_AAAA, POLL_SECONDS, RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP, RELEASING_FAMILIES, Accepts, Profile  # noqa: E402
 from _doh_servers import CONNECTIVITY_ADDRESS_NAME, CONNECTIVITY_CHECK_NAME, DOH_BOOTSTRAP, DOH_HOST, DOH_PORT, FakeDoh  # noqa: E402
 from _dualstack_echo import family_of  # noqa: E402
 from _h3_server import _QuicFirst  # noqa: E402
@@ -1035,28 +1036,35 @@ def _message_of(method: str, target: str, body: bytes) -> bytes:
 
 
 class _Due(float):
-    """A due time of the h2 loop of ``FakeDoh`` (``held.append((received + reply.delay, ...))``, released when ``due <= now``) that is also passed when the event the answer waits for has come."""
+    """A due time of the h2 loop of ``FakeDoh`` (``held.append((received + reply.delay, ...))``, released when ``due <= now``) that is also passed when the event the answer waits for has come. ``ended`` (when given) is told
+    once what ended the wait, ``accept`` or ``guard`` (the event is read first: an answer whose event came is never called a guard)."""
 
-    def __new__(cls, value: float, released: Callable[[], bool]) -> "_Due":
+    def __new__(cls, value: float, released: Callable[[], bool], ended: Optional[Callable[[str], None]] = None) -> "_Due":
         due = super().__new__(cls, value)
         due._released = released      # type: ignore[attr-defined]
+        due._ended = ended      # type: ignore[attr-defined]
         return due
 
     def __le__(self, now: float) -> bool:      # type: ignore[override]
-        return self._released() or float.__le__(self, now)      # type: ignore[attr-defined]
+        reason = RELEASED_BY_ACCEPT if self._released() else RELEASED_BY_GUARD if float.__le__(self, now) else None      # type: ignore[attr-defined]
+        if reason is not None and self._ended is not None:      # type: ignore[attr-defined]
+            ended, self._ended = self._ended, None      # type: ignore[attr-defined]
+            ended(reason)
+        return reason is not None
 
 
 class _ReleasedOn(float):
     """The ``delay`` of a DoH answer that waits for an event: its value is the guard, and the due time ``FakeDoh`` builds from it (``received + delay``, the reflected addition of this class) is passed as soon as the event came, or
     when the guard has run out. The h1 loop of ``FakeDoh`` would ``time.sleep`` it: ``LabDoh`` waits for the event itself for a request of h1 and gives that loop no delay."""
 
-    def __new__(cls, guard: float, released: Callable[[], bool]) -> "_ReleasedOn":
+    def __new__(cls, guard: float, released: Callable[[], bool], ended: Optional[Callable[[str], None]] = None) -> "_ReleasedOn":
         delay = super().__new__(cls, guard)
         delay._released = released      # type: ignore[attr-defined]
+        delay._ended = ended      # type: ignore[attr-defined]
         return delay
 
     def __radd__(self, received: float) -> _Due:
-        return _Due(received + float(self), self._released)      # type: ignore[attr-defined]
+        return _Due(received + float(self), self._released, self._ended)      # type: ignore[attr-defined]
 
 
 class LabDoh(FakeDoh):
@@ -1086,25 +1094,36 @@ class LabDoh(FakeDoh):
         finally:
             self._h1_thread.active = False
 
+    def _has_https(self, query: Any) -> bool:
+        """Whether the zone has an HTTPS record for the name the question is about, in either form (``https_owner``)."""
+        return bool(self.lab_zone.get(https_owner(query.name), {}).get("HTTPS"))
+
     def _hold_of(self, query: Any) -> Optional[Callable[[], bool]]:
-        """The event the answer to ``query`` waits for (None: it is sent at once)."""
+        """The event the answer to ``query`` waits for (None: it is sent at once). The NEGATIVE answer to the HTTPS question of a name that sends the AAAA first and has no HTTPS record in the zone waits for the next accept over EITHER
+        family (of any client: the DoH does not know whose question it answers), as the lab's DNS holds it (``_dualstack_dns.ZoneServer._hold_of``, which says why and what limit remains)."""
         assert self.lab_latency is not None
-        release = self.lab_latency.release_of(query.name, query.type_name)
+        release = self.lab_latency.release_of(query.name, query.type_name, self._has_https(query))
         if release == ACCEPT:
-            family, accepts = RELEASING_FAMILY[query.type_name], self.lab_latency.accepts
-            mark = accepts.count(None, family)
-            return lambda: accepts.count(None, family) > mark
+            families, accepts = RELEASING_FAMILIES[query.type_name], self.lab_latency.accepts
+            mark = sum(accepts.count(None, family) for family in families)
+            return lambda: sum(accepts.count(None, family) for family in families) > mark
         if release == AFTER_AAAA:
             key = (self.lab_latency.generation(), query.name)
             return lambda: key in self._answered_aaaa
         return None
 
-    def _wait_released(self, released: Callable[[], bool], guard: float) -> None:
-        """Returns when the event came, the guard ran out or the service was closed (the thread of an h1 connection waits here)."""
+    def _wait_released(self, released: Callable[[], bool], guard: float) -> str:
+        """Returns when the event came, the guard ran out or the service was closed (the thread of an h1 connection waits here), and says which: ``accept`` (read first), ``guard`` or ``stop``."""
         stop = threading.Event()
         end = time.perf_counter() + guard
         while not released() and not self._closed and time.perf_counter() < end:
             stop.wait(POLL_SECONDS)
+        return RELEASED_BY_ACCEPT if released() else RELEASED_BY_STOP if self._closed else RELEASED_BY_GUARD
+
+    def _release_noted(self, query: Any, via: str, method: str) -> Callable[[str], None]:
+        """What the DoH writes when the held negative HTTPS answer of ``query`` goes out: a record of the same name and type that says what released it (``released_on``: ``accept``, ``guard`` or ``stop``), which the control reads as it
+        reads that of the lab's DNS (a guard that ran out is a lab blocked)."""
+        return lambda reason: self.lab_record({"service": "doh", "event": "released", "name": query.name, "type": query.type_name, "family": int(via) if via.isdigit() else 0, "method": method, "released_on": reason})
 
     def _answer(self, via: str, method: str, target: str, content_type: str, body: bytes) -> Any:
         reply = super()._answer(via, method, target, content_type, body)
@@ -1113,19 +1132,23 @@ class LabDoh(FakeDoh):
         query = dns.parse(_message_of(method, target, body))
         if query is None:
             return reply
-        held = self.lab_latency.delay_of(query.name, query.type_name) if self.lab_latency is not None else 0.0
+        has_https = self._has_https(query)
+        held = self.lab_latency.delay_of(query.name, query.type_name, has_https) if self.lab_latency is not None else 0.0
         record = {"service": "doh", "name": query.name, "type": query.type_name, "family": int(via) if via.isdigit() else 0, "method": method, **({"held": held} if self.lab_latency is not None else {})}
         released = self._hold_of(query) if self.lab_latency is not None else None
-        if released is not None and self.lab_latency is not None and self.lab_latency.release_of(query.name, query.type_name) == AFTER_AAAA:
+        if released is not None and self.lab_latency is not None and self.lab_latency.release_of(query.name, query.type_name, has_https) == AFTER_AAAA:
             record["order"] = "after-aaaa"
         self.lab_record(record)
         delay = reply.delay
         if released is not None:
-            guard = self.lab_latency.guard_of(query.name, query.type_name)      # type: ignore[union-attr]
+            guard = self.lab_latency.guard_of(query.name, query.type_name, has_https)      # type: ignore[union-attr]
+            ended = self._release_noted(query, via, method) if query.type_name == HTTPS_TYPE else None
             if getattr(self._h1_thread, "active", False):
-                self._wait_released(released, guard)
+                reason = self._wait_released(released, guard)
+                if ended is not None:
+                    ended(reason)
             else:
-                delay = _ReleasedOn(reply.delay + guard, released)
+                delay = _ReleasedOn(reply.delay + guard, released, ended)
         if query.type_name == "AAAA" and self.lab_latency is not None and self.lab_latency.aaaa_first(query.name):
             key = (self.lab_latency.generation(), query.name)
             with self._order_lock:

@@ -2576,7 +2576,9 @@ HE_DESTINATIONS = ("dual", cells.HINT_DESTINATION)
 
 #: The order a network that holds nothing is declared to answer in, for a run whose client has both families and whose browser has IPv6: "the AAAA answer arrives first". The lab's DNS sends the A answer of a name of ``HE_DESTINATIONS``
 #: only after it has sent the AAAA answer of the same name to the same client (``_dualstack_latency.write_network(..., aaaa_first=True)``), so the family of the first connection to the name is the lab's, never the winner of a race
-#: between two answers that the machine orders (the DNS client of Windows sends the A and the AAAA of one lookup apart by a time of its own, ``_dualstack_latency``).
+#: between two answers that the machine orders (the DNS client of Windows sends the A and the AAAA of one lookup apart by a time of its own, ``_dualstack_latency``). The same network holds the negative answer to the HTTPS
+#: question of such a name that has no HTTPS record until the site has accepted a connection of the same client over either family, so the resolution delay of Happy Eyeballs starts from the A and AAAA answers and never from
+#: the HTTPS one (``_dualstack_latency``, with the condition measured on Windows and the limit that remains).
 AAAA_FIRST = "the AAAA answer arrives first"
 #: The pref that turns IPv6 off in the browser: it asks no AAAA, so the A of a name has no AAAA to follow.
 IPV6_OFF_PREF = "network.dns.disableIPv6"
