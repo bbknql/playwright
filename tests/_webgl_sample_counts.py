@@ -12,7 +12,7 @@
 * THE FORMATS WITHOUT A SIZE. ``tests/data/webgl_sample_counts/unsized/`` holds, byte for byte, the second capture of the study repository (``webgl-sample-counts-unsized``, the same retail build and GPU):
   for ``RGB`` (0x1907) and ``RGBA`` (0x1908), which Mozilla passes to the graphics layer (``WebGL2ContextRenderbuffers.cpp:22-38``), the list ``getInternalformatParameter(RENDERBUFFER, f, SAMPLES)``
   returns and the ``getError()`` right after it (the list of a sized colour format and ``NO_ERROR``); for ``DEPTH_STENCIL`` (0x84F9), an empty list and one ``INVALID_ENUM``. Its four files and the
-  sha256 of each, of the page and of the scripts are in ``sources.json`` (key ``unsized``). ``unsized_formula()`` writes the pair (list, error) for a ``MAX_SAMPLES``, and the capture is its test.
+  sha256 of each, of the page and of the scripts are in ``unsized/sources.json``. ``unsized_formula()`` writes the pair (list, error) for a ``MAX_SAMPLES``, and the capture is its test.
 * THE READING. ``READ_JS`` is the measuring function of the capture's page (``pages/webgl-sample-counts-1.html`` of the study repository, sha256 in ``sources.json``) with the canvas made by
   a parameter, so that a Worker can run it on an ``OffscreenCanvas``, and with the text of ``summarize.py``'s ``sig`` written in the page, so that a reading is one string per format.
 * THE DECLARATION. ``declared()`` is the persona of a seed with the one entry ``36183|M`` (``MAX_SAMPLES``) changed: the pref the core writes, in the form the core writes it (one pref with
@@ -61,9 +61,10 @@ def capture():
 
 
 def unsized_capture():
-    """-> the second capture as the study repository wrote it: ``{"sha256": {file: sha256}, "source": the entry "unsized" of sources.json, "meta": meta.json, "summary": summary.md,
+    """-> the second capture as the study repository wrote it: ``{"sha256": {file: sha256}, "source": the entries of unsized/sources.json (the shared ones are those of meta.json), "meta": meta.json, "summary": summary.md,
     "launches": [{"max_samples", "extensions_enabled", "formats": {name: {"enum", "list", "error", "thrown"}}}, ...]}``; the lists and errors are the raw launches' own."""
-    source = json.loads((DATA / "sources.json").read_text(encoding="utf-8"))["unsized"]
+    table = json.loads((UNSIZED_DIR / "sources.json").read_text(encoding="utf-8"))
+    source = dict(table["meta.json"], files_sha256={name: table[name]["sha256"] for name in UNSIZED_FILES})
     raw = {name: (UNSIZED_DIR / name).read_bytes() for name in UNSIZED_FILES}
     launches = []
     for name in ("launch-1.json", "launch-2.json"):

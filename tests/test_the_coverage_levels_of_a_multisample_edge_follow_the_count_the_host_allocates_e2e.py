@@ -2,7 +2,7 @@
 
 THE CASE. The persona declares a ``MAX_SAMPLES`` (4, 8, 16, 32) and the page reads, for a renderbuffer of n samples, the declared count (``test_the_sample_counts_of_a_webgl2_renderbuffer_are_the_retails_e2e.py``).
 The renderbuffer the host holds behind it is allocated by the engine as the smallest count the host does that is at least the declared one, or the greatest the host does, and a declared 1 (or a host
-that does no count above 1) is a plain renderbuffer (``StealthPhysicalRenderbufferSamples``, series folder ``fingerprint/webgl/sample-counts``): the host cannot be asked for a count it does not
+that does no count above 1) is a plain renderbuffer (``StealthPhysicalRenderbufferSamples``, series folder ``fingerprint/webgl/multisample``): the host cannot be asked for a count it does not
 have, and Mozilla's own validation of framebuffers and blits reads the declared one. Where the host does the declared count the pixels are the retail's; where it does not, the page reads the declared
 count and the pixels hold the host's own: the levels of coverage of an antialiased edge are the host's count plus one. That remainder is this test's expected value, and it is read from a page.
 

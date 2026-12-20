@@ -15,7 +15,7 @@ writes for that number, and for a format the retail does not list (SRGB8, RGB16F
 
 THE FORMATS WITHOUT A SIZE. ``RGB`` and ``RGBA`` are passed by Mozilla to the graphics layer (``WebGL2ContextRenderbuffers.cpp:22-38``), so the list and the ``getError()`` right after it are the host's
 unless the engine answers: retail answers the list of the sized colour formats and ``NO_ERROR``; ``DEPTH_STENCIL`` an empty list and one ``INVALID_ENUM``, whatever ``MAX_SAMPLES`` is. The second capture
-(``tests/data/webgl_sample_counts/unsized/``, same retail build and GPU, held to its sha256 by ``sources.json``) is the source; ``unsized_formula`` writes the pair for a ``MAX_SAMPLES`` and the capture
+(``tests/data/webgl_sample_counts/unsized/``, same retail build and GPU, held to its sha256 by ``unsized/sources.json``) is the source; ``unsized_formula`` writes the pair for a ``MAX_SAMPLES`` and the capture
 is its test.
 
 THE DECLARATION. Each case launches one session whose persona is the core's for the seed with the one entry ``MAX_SAMPLES`` of its ``int_params`` changed (``_webgl_sample_counts.declared``): 4, 8 and 16, one
