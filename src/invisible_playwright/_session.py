@@ -234,10 +234,10 @@ def profile_for_launch(seed: int, pin: Optional[Dict[str, Any]], viewport: Optio
     cannot), so a session launched with `viewport=` has a screen whose usable area holds it, and the contexts that ask for the same size
     are never refused (`BrowserDispatcher.viewport_outside_the_screen`). With no viewport it is the draw of the seed, as before.
 
-    ⛔ WHAT THIS NEEDS FROM THE CORE (the core's K3, not written when this was): `generate_profile(seed, pin=None, viewport=None)` where
-    `viewport` is `{"width": int, "height": int}` in CSS pixels, the size the page will read as `innerWidth` and `innerHeight`; it raises
-    `ValueError` for a viewport no screen of Windows can hold, or one the pin of the screen cannot hold. This function is the only
-    caller, so the day the core names it another way it changes here and nowhere else."""
+    ⛔ WHAT IT CALLS: the core's `generate_profile(seed, pin=None, viewport=None)`, where `viewport` is `{"width": int, "height": int}` in CSS
+    pixels, the size the page will read as `innerWidth` and `innerHeight`. The core raises `ValueError` for a viewport no screen of Windows
+    can hold, or one the pin of the screen cannot hold, and the launch passes that on. This function is the only caller, so the day the core
+    names it another way it changes here and nowhere else."""
     if viewport is None:
         return generate_profile(seed, pin=pin)
     return generate_profile(seed, pin=pin, viewport={"width": int(viewport["width"]), "height": int(viewport["height"])})
