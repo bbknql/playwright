@@ -134,6 +134,10 @@ PROXY = Reply4Late
 LEGS_WITHOUT_THE_REQUEST: dict = {}
 
 
+#: The most names a leg that is not measured lists of what it asked by name.
+MAX_ASKED_LISTED = 12
+
+
 def _by_name(record: dict) -> bool:
     return record.get("command") == "CONNECT" and record.get("target_kind") == proxies.KIND_NAME and isinstance(record.get("target"), str)
 
@@ -143,19 +147,29 @@ def _refused_by_the_rule(record: dict) -> bool:
     return _by_name(record) and record.get("outcome") == proxies.SCRIPTED_REPLY and record.get("code") == REPLY_CODE and record.get("delay_ms") == REPLY_AFTER_MS
 
 
+def _asked_by_name(connects: List[dict]) -> str:
+    """What a leg asked the double by name, for the text of a leg that is not measured: ``name (outcome)``, sorted, each once, at most ``MAX_ASKED_LISTED`` of them (``none`` where the leg asked no name)."""
+    asked = sorted({"%s (%s)" % (_clean(r["target"]), r.get("outcome")) for r in connects if _by_name(r)})
+    if not asked:
+        return "none"
+    return ", ".join(asked[:MAX_ASKED_LISTED]) + (" and %d more" % (len(asked) - MAX_ASKED_LISTED) if len(asked) > MAX_ASKED_LISTED else "")
+
+
 def _every_name_fired(cell: "object", leg: str, connects: List[dict]) -> Optional[str]:
     """``rule_fired`` of ``CELL_EVERY_NAME``. Ours: the PRECONDITION of the cell is that the double refused a CONNECT by name to the name of the DoH (``doh_name``), because that is the refusal the cell is about: without it the cell has
-    measured nothing and says so (``not measured``). Retail never asks the DoH: its leg is due when the double refused any name the rule fails."""
+    measured nothing and says so (``not measured``). Retail never asks the DoH: its leg is due when the double received a CONNECT by name to a name the rule fails and decided to refuse it, whether the client was still there at the
+    end of the wait (``scripted_reply``) or had left during it (``client_gone``): the decision is taken when the request arrives, and a browser that leaves during the wait of ``REPLY_AFTER_MS`` is a race between its closing and
+    the wait, not a property of the cell. The document, the names the core asks at its start, addresses and requests that were served do not count. A leg that is not measured says what retail asked by name and how each request ended."""
     refused = [r for r in connects if _refused_by_the_rule(r) and fails_every_name_but_the_document(r["target"])]
     if leg == "ours":
         if any(_clean(r["target"]) == doh_name() for r in refused):
             return None
         return ("not measured: the ours leg of the cell %s sent %d CONNECTs to the double of %s and none by name to the DoH %s was refused by the rule (reply %d after %d ms); names refused: %s"
                 % (cell.id, len(connects), KLASS_EVERY_NAME, doh_name(), REPLY_CODE, REPLY_AFTER_MS, sorted({_clean(r["target"]) for r in refused}) or "none"))
-    if refused:
+    if refused or any(_by_name(r) and r.get("outcome") == proxies.CLIENT_GONE and fails_every_name_but_the_document(r["target"]) for r in connects):
         return None
-    return ("not measured: the retail leg of the cell %s sent %d CONNECTs to the double of %s and none by name to a name the rule fails (every name but %s) was refused (reply %d after %d ms)"
-            % (cell.id, len(connects), KLASS_EVERY_NAME, document_name(), REPLY_CODE, REPLY_AFTER_MS))
+    return ("not measured: the retail leg of the cell %s sent %d CONNECTs to the double of %s and none by name to a name the rule fails (every name but %s) was refused (reply %d after %d ms) or left by the client during that wait; asked by name: %s"
+            % (cell.id, len(connects), KLASS_EVERY_NAME, document_name(), REPLY_CODE, REPLY_AFTER_MS, _asked_by_name(connects)))
 
 
 def readings(cell: "object", leg: str, records: List[dict]) -> Dict[str, str]:
@@ -163,7 +177,7 @@ def readings(cell: "object", leg: str, records: List[dict]) -> Dict[str, str]:
     ``tcp.dual`` that every cell has. The columns start with ``_dualstack_matrix.CLASS_READINGS_COLUMN``, the prefix the matrix keeps with the readings of a green cell, and not with ``connect.``, whose columns are the time of the page and are judged. The proxy has no mark of the end of the load, so the counts are those of the records of the leg when the run closed, in the order the events happened, never in seconds:
 
     * ``double.names.refused``: how many CONNECTs by name the double answered with reply ``REPLY_CODE`` (``scripted_reply``) for a name the rule fails, and ``.doh`` how many of them were to the name of the DoH;
-    * ``double.names.left``: how many CONNECTs by name to a name the rule fails the client left during the wait (``client_gone``);
+    * ``double.names.left``: how many CONNECTs by name to a name the rule fails the client left during the wait (``client_gone``; such a request counts for the retail leg of the cell as a refusal, since the double decided to refuse it when it arrived, see ``_every_name_fired``);
     * ``double.document``: whether the CONNECT to the document reached the double and was served, and whether it came before or after the first refusal, by ``seq`` (the number of the request at its arrival, ``Proxy._arrived``)."""
     if cell.id != CELL_EVERY_NAME:
         return {}
