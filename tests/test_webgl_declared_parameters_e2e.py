@@ -3,8 +3,8 @@
 Characterises, on the published engine (firefox-68), the hooks of the series folder
 ``fingerprint/webgl/parameters`` in ``dom/canvas`` (``StealthWebGLParams.cpp`` and the hooks in
 ``ClientWebGLContext.cpp``, ``WebGLContextValidate.cpp``): the numeric ``getParameter`` answers
-(``zoom.stealth.webgl.int_params`` / ``int2_params`` / ``float_params``), the renderer and the
-vendor strings (``zoom.stealth.webgl.renderer`` / ``vendor``), ``getShaderPrecisionFormat``
+(the ``int_params=`` line of ``zoom.stealth.webgl.persona`` and ``zoom.stealth.webgl.int2_params`` / ``float_params``), the renderer and the
+vendor strings (the ``renderer=`` and ``vendor=`` lines of ``zoom.stealth.webgl.persona``), ``getShaderPrecisionFormat``
 (``zoom.stealth.webgl.shader_precisions``), the extension list the page reads
 (``zoom.stealth.webgl.extensions`` / ``zoom.stealth.webgl2.extensions``) and the stencil masks a
 fresh context starts with. A page reads every one of them with a handful of lines, and they are
@@ -41,6 +41,23 @@ SEED = 4246
 #: gl.INVALID_ENUM
 INVALID_ENUM = 1280
 
+#: A device no runner has. ``SanitizeRenderer`` keeps the device of this Direct3D string as it
+#: is (a "Radeon HD 5850" is its own bucket) and rewrites what comes after the suffix, so the
+#: page reads this prefix whether the string is sanitized or not.
+RENDERER = "ANGLE (AMD, Radeon HD 5850 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+RENDERER_READ_PREFIX = "ANGLE (AMD, Radeon HD 5850 Direct3D11 vs_5_0 ps_5_0"
+VENDOR = "Google Inc. (AMD)"
+
+#: The GPU a page reads is ONE pref (``zoom.stealth.webgl.persona``: the lines ``renderer=``, ``vendor=`` and ``int_params=``). A declaration of
+#: only some of them is still a whole pref: the renderer and the vendor of the Radeon above (the gate refuses a persona without them) and the
+#: ``int_params`` the test declares; the numeric reads below never depend on the renderer.
+PERSONA_PREF = "zoom.stealth.webgl.persona"
+
+
+def _persona(int_params=""):
+    return {PERSONA_PREF: "renderer=%s\nvendor=%s\nint_params=%s" % (RENDERER, VENDOR, int_params)}
+
+
 # -- numeric parameters ----------------------------------------------------------------------
 
 #: A value no runner has for each (the host's are 16384 / 2048 / 32767 on a GL or ANGLE).
@@ -48,12 +65,12 @@ DECLARED_INT = "3379|12345,34024|23456,34076|9001,32883|4321,35071|777"
 DECLARED_INT2 = "3386|12345:23456"
 DECLARED_FLOAT = "33901|1:7777,33902|3:5"
 EMPTY_NUMERIC = {
-    "zoom.stealth.webgl.int_params": "",
+    **_persona(""),
     "zoom.stealth.webgl.int2_params": "",
     "zoom.stealth.webgl.float_params": "",
 }
 DECLARED_NUMERIC = {
-    "zoom.stealth.webgl.int_params": DECLARED_INT,
+    **_persona(DECLARED_INT),
     "zoom.stealth.webgl.int2_params": DECLARED_INT2,
     "zoom.stealth.webgl.float_params": DECLARED_FLOAT,
 }
@@ -91,13 +108,6 @@ NUMERIC_JS = """() => {
 }"""
 
 # -- renderer and vendor ---------------------------------------------------------------------
-
-#: A device no runner has. ``SanitizeRenderer`` keeps the device of this Direct3D string as it
-#: is (a "Radeon HD 5850" is its own bucket) and rewrites what comes after the suffix, so the
-#: page reads this prefix whether the string is sanitized or not.
-RENDERER = "ANGLE (AMD, Radeon HD 5850 Direct3D11 vs_5_0 ps_5_0, D3D11)"
-RENDERER_READ_PREFIX = "ANGLE (AMD, Radeon HD 5850 Direct3D11 vs_5_0 ps_5_0"
-VENDOR = "Google Inc. (AMD)"
 
 RENDERER_JS = """() => {
   const out = {};
@@ -320,8 +330,7 @@ def test_declared_numeric_parameters_replace_the_hosts_and_webgl2_only_names_sta
 
 
 def test_declared_renderer_and_vendor_are_read_in_every_form(firefox_binary):
-    declared = _read(firefox_binary, {"zoom.stealth.webgl.renderer": RENDERER,
-                                      "zoom.stealth.webgl.vendor": VENDOR}, RENDERER_JS)
+    declared = _read(firefox_binary, _persona(), RENDERER_JS)
     # The control: the session's own persona, the product default (the declaration gate refuses
     # an empty pair on a running engine).
     control = _read(firefox_binary, {}, RENDERER_JS)
