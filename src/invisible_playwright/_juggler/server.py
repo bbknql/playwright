@@ -6818,17 +6818,6 @@ class BrowserDispatcher(Dispatcher):
         # ONCE, as context options, and never again - so a place that forgets
         # one is a feature that silently does not exist rather than one that
         # fails.
-        # A context may carry its OWN proxy, and Playwright documents it as
-        # overriding the browser-level one. Same refusal as the launch path:
-        # a context whose proxy cannot be expressed must not come back usable.
-        if own_proxy is not None:
-            # ⛔ MEASURED BEFORE IT IS SENT (above, by the core). The exit of the proxy travels in this very command, as its `road`
-            # (`Exit.to_road`: the forms the proxy accepts, the families of the exit and where the UDP goes, `whole` or `none`), without
-            # which the engine refuses the command. The STUN servers are the SESSION's, the launch's own list. This is the ONE place a
-            # context's proxy is applied, for the sync and async clients and for a remote one alike. A `udp`, `v6`, `v4` or `road` key in
-            # what the caller wrote is not read.
-            self._context_send("Browser.setContextProxy",
-                           dict(own_proxy, browserContextId=context_id))
         headers = params.get("extraHTTPHeaders")
         if headers:
             self._context_send("Browser.setExtraHTTPHeaders",
@@ -6914,6 +6903,22 @@ class BrowserDispatcher(Dispatcher):
                 "behavior": ("cancel" if params.get("acceptDownloads") == "deny"
                              else "saveToDisk"),
                 "downloadsDir": self._downloads_dir(context_id)}})
+        # A context may carry its OWN proxy, and Playwright documents it as
+        # overriding the browser-level one. Same refusal as the launch path:
+        # a context whose proxy cannot be expressed must not come back usable.
+        #
+        # ⛔ LAST, AFTER EVERY OTHER COMMAND ABOUT THE CONTEXT, as Playwright's own FFBrowserContext.initialize sends it. The engine opens
+        # the context's DoH connection (the warm one) when it receives `Browser.setContextProxy`, so the context must already be complete
+        # by then: the certificate errors, offline, the credentials, the zone and the rest are in place before it opens, and not after.
+        # Only the MEASUREMENT of the exit stays first (above): it decides the zone, the language and the position that are sent before.
+        if own_proxy is not None:
+            # ⛔ MEASURED BEFORE IT IS SENT (above, by the core). The exit of the proxy travels in this very command, as its `road`
+            # (`Exit.to_road`: the forms the proxy accepts, the families of the exit and where the UDP goes, `whole` or `none`), without
+            # which the engine refuses the command. The STUN servers are the SESSION's, the launch's own list. This is the ONE place a
+            # context's proxy is applied, for the sync and async clients and for a remote one alike. A `udp`, `v6`, `v4` or `road` key in
+            # what the caller wrote is not read.
+            self._context_send("Browser.setContextProxy",
+                           dict(own_proxy, browserContextId=context_id))
 
     def _downloads_dir(self, context_id: Optional[str]) -> str:
         """The directory this context's downloads land in, under one root that
