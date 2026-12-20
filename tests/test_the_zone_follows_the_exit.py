@@ -409,6 +409,37 @@ def served(monkeypatch):
     made.close()
 
 
+def _a_check_is_due(served):
+    served.h.session._ultimo_controllo_uscita = time.monotonic() - served.h.session._INTERVALLO_CONTROLLO_USCITA_S - 1
+
+
+def test_a_served_browser_with_a_persona_file_hears_a_changed_exit_once_with_the_target_and_sends_the_contexts_nothing_itself(served, monkeypatch):
+    """G5 (design of the union of the wrapper): with a `LiveState` the endpoint does not follow the contexts one by one, it tells the browser the zone and the position of the exit
+    now, ONCE (`op_set_session_geo`, the one place that holds the values and the contexts that follow them)."""
+    heard = []
+    served.open()
+    served.browser.live = object()
+    monkeypatch.setattr(served.browser, "op_set_session_geo", heard.append)
+    served.h.exit_is(DERIVATA, TOKYO_EXIT)
+    _a_check_is_due(served)
+    served.engine.sent.clear()
+    served.endpoint._follow_exit()
+    assert heard == [{"timezoneId": TOKYO, "geolocation": POINT_TOKYO}], "the browser was told %r" % (heard,)
+    assert served.told("C1") == {}, "the endpoint sent a context a command itself: %r" % (served.told("C1"),)
+
+
+def test_a_command_of_the_exit_that_fails_in_a_served_browser_with_a_persona_file_rises(served, monkeypatch):
+    def refused(target):
+        raise RuntimeError("the browser refused the target")
+
+    served.browser.live = object()
+    monkeypatch.setattr(served.browser, "op_set_session_geo", refused)
+    served.h.exit_is(DERIVATA, TOKYO_EXIT)
+    _a_check_is_due(served)
+    with pytest.raises(RuntimeError, match="the browser refused the target"):
+        served.endpoint._follow_exit()
+
+
 def test_a_served_browser_makes_the_contexts_of_a_changed_exit_with_the_new_zone_and_position(served):
     _, before = served.open()
     assert served.endpoint.context_defaults["timezoneId"] == ROME, "the control: the defaults of the launch carry %r" % (served.endpoint.context_defaults,)

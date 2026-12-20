@@ -240,6 +240,7 @@ def test_a_stock_client_that_names_no_viewport_is_given_the_declared_one_and_is_
 
     class _Browser:
         guid = "browser"
+        live = None     # the real dispatcher always has it (`BrowserDispatcher.live`): None is a launch with no persona file
 
     endpoint = remote.RemoteEndpoint.__new__(remote.RemoteEndpoint)
     endpoint.context_defaults = remote._context_defaults(session, None)
@@ -337,10 +338,9 @@ def test_a_persistent_launch_takes_the_viewport_of_the_launch_through_the_same_f
         session = cls(seed=7, profile_dir=tmp_path / "profile", viewport={"width": 1300, "height": 600},
                       timezone="America/New_York", locale="en-US")
         assert drawn == [{"viewport": {"width": 1300, "height": 600}}], cls
-        # the sync launcher hands `_persistent_context_kwargs` to `launch_persistent_context`, the async one `_default_context_kwargs`
-        # (the sync one is a pass-through of it): the persistent context takes the defaults of every other context
-        persistent = (session._persistent_context_kwargs() if hasattr(session, "_persistent_context_kwargs")
-                      else session._default_context_kwargs())
+        # both launchers hand `_persistent_context_kwargs` to `launch_persistent_context`: the persistent context takes the defaults of every other context
+        # (the zone and the language the user wrote are in it, as they are in the defaults)
+        persistent = session._persistent_context_kwargs()
         assert persistent["viewport"] == {"width": 1300, "height": 600} and DECLARED_VIEWPORT_KEY not in persistent["viewport"], cls
         assert persistent == session._default_context_kwargs(), "the persistent context and the others do not take the same defaults"
         assert session_declared_screen(session._build_prefs())["viewport"] == {"width": 1300, "height": 600}, cls
@@ -356,3 +356,14 @@ def test_the_default_context_of_a_persistent_launch_is_held_to_the_screen_too():
     assert "new_context(viewport=1280x720)" in sentence and conn.sent == []
     browser._apply_context_options(None, {"viewport": {"width": 1366, "height": 635}})
     assert [m for m, _p in conn.sent].count("Browser.setDefaultViewport") == 1
+
+
+def test_the_persona_declaration_of_a_launch_carries_the_viewport_it_asked_for_and_none_when_it_asked_for_none(monkeypatch):
+    """The persona file is validated against the machine of the launch, made with its viewport (`persona_pref`, core `machine_profile`): the declaration a launch
+    composes carries the viewport the user gave, and no key for a launch that gave none (it declares what it declared before)."""
+    from invisible_core.persona_file import PERSONA_PREF
+    monkeypatch.setattr(_session, "generate_profile", lambda seed, pin=None, viewport=None: generate_profile(seed, pin=SMALL))
+    asked = InvisiblePlaywright(seed=7, viewport={"width": 1300, "height": 600}, timezone="America/New_York", locale="en-US")
+    assert json.loads(asked._build_prefs()[PERSONA_PREF])["viewport"] == {"width": 1300, "height": 600}
+    none = InvisiblePlaywright(seed=7, timezone="America/New_York", locale="en-US")
+    assert "viewport" not in json.loads(none._build_prefs()[PERSONA_PREF])

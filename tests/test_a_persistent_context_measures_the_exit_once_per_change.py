@@ -11,9 +11,9 @@ the zone and the position of the new exit once, its last ``Browser.setContextPro
 send ``Browser.setBrowserProxy`` for it (the one party that follows it is the server).
 
 THE LAUNCH IS THE PRODUCT'S. ``InvisiblePlaywright.__enter__`` runs for real, up to the call of Playwright, and the server is handed the arguments that call received (the zone, the language and
-the position of the session among them: ``_persistent_context_kwargs``). An earlier version of this file handed the server the proxy alone, a launch the product never makes, and was green on a
-default context whose zone and position nobody had written; with the arguments the product writes they are written by the caller (``ExitFollow``: ``zone_written``, ``position_written``) and the
-exit that moved sent the context nothing. The default context of a persistent launch behind the proxy of the launch is a context of the session: its three fields follow the exit and the persona file.
+the position of the session left out of them unless the user wrote them: ``_persistent_context_kwargs``). An earlier version of this file handed the server the proxy alone, a launch the product never makes, and was green on a
+default context whose zone and position nobody had written; a field the product writes is the caller's (``ExitFollow``: ``zone_written``, ``position_written``) and the
+exit that moved sent the context nothing for it. The default context of a persistent launch behind the proxy of the launch is a context of the session: each of its three fields the user did not write follows the exit and the persona file.
 
 The client, the engine's pipe and the UDP exchange of the core are stand-ins that record (the exchange answers at once, with no wait for a limit); the measurement of the exit
 and the core's decision are replaced by answers the test chooses (exits of the documentation ranges). The client's channel to the context hands what it is sent to the real
@@ -131,10 +131,10 @@ class _Exchange:
 class _Persistent:
     """A persistent launch behind a proxy as the PRODUCT makes it: ``InvisiblePlaywright.__enter__`` runs for real up to the call of Playwright (a stand-in that records what it
     is given), and the server is handed those very arguments as the client carries them (``launchPersistentContext``: the zone, the language and the position of the session
-    among them, which ``_persistent_context_kwargs`` writes), then answers with the engine's pipe replaced. The exit the launch measured, the exit the next check finds and the
-    core's decision for each are the answers the test chooses."""
+    among them only when the user wrote them, which ``_persistent_context_kwargs`` decides), then answers with the engine's pipe replaced. The exit the launch measured, the exit the next
+    check finds and the core's decision for each are the answers the test chooses. ``options`` are the user's own options of the launch (``timezone=``)."""
 
-    def __init__(self, monkeypatch, tmp_path, declared_engine):
+    def __init__(self, monkeypatch, tmp_path, declared_engine, **options):
         from unittest.mock import MagicMock
 
         from invisible_core import SessionGeo
@@ -154,16 +154,19 @@ class _Persistent:
         monkeypatch.setattr(_geo, "session_geo_of", session_geo_of)
         monkeypatch.setattr(server_module.juggler, "launch", lambda executable, profile_dir, **kwargs: self.engine)
         # the launch of the product: the exit it measures is the one of Rome, and the launch decides the zone, the language and the position from it
-        launched = SessionGeo(ROME, _exit(LAUNCH_ADDRESSES), latitude=POINT_ROME["latitude"], longitude=POINT_ROME["longitude"],
-                              locale=SessionLocale.of("en-US"), accuracy=POINT_ROME["accuracy"])
-        monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda timezone, proxy, locale, **kw: launched)
+        def launched(timezone, proxy, locale, **kw):
+            # the zone the user wrote is the zone of the launch (the core uses it as it is); with none it is the zone of the exit
+            return SessionGeo(timezone if timezone not in ("", "auto") else ROME, _exit(LAUNCH_ADDRESSES), latitude=POINT_ROME["latitude"],
+                              longitude=POINT_ROME["longitude"], locale=SessionLocale.of("en-US"), accuracy=POINT_ROME["accuracy"])
+
+        monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", launched)
         # the exits of this file are of the documentation ranges, which the core does not call the network of a home: the network the launch declares to the engine is
         # not what is read here (it is the environment of a launch that does not start)
         monkeypatch.setattr(_session, "declared_network", lambda session: "")
         monkeypatch.setattr("invisible_playwright.launcher.resolve_executable", lambda binary_path=None: tmp_path / "firefox")
         playwright = MagicMock()
         monkeypatch.setattr("invisible_playwright.launcher.sync_playwright", lambda: SimpleNamespace(start=lambda: playwright))
-        self.session = InvisiblePlaywright(seed=7, proxy=PROXY, profile_dir=tmp_path / "profile", udp_stun_servers=[STUN])
+        self.session = InvisiblePlaywright(seed=7, proxy=PROXY, profile_dir=tmp_path / "profile", udp_stun_servers=[STUN], **options)
         self.session.__enter__()
         self.sent_by_the_client = playwright.firefox.launch_persistent_context.call_args.kwargs
         self.server = JugglerServer()
@@ -208,13 +211,41 @@ def persistent(monkeypatch, tmp_path, declared_engine):
     launch.close()
 
 
-def test_the_product_launches_a_persistent_context_that_carries_its_zone_its_language_and_its_position(persistent):
-    """The control of the two tests below: what the product writes for the default context of a persistent launch. A test that handed the server
-    the proxy alone (as this file did) made no claim about the launch that exists: this one says what the launch carries, so the two below are
-    about the launch's own arguments and not about a launch invented for them."""
+@pytest.fixture(params=["America/New_York", ROME], ids=["a-zone-other-than-the-exits", "the-zone-the-exit-has"])
+def persistent_with_the_zone_of_the_user(request, monkeypatch, tmp_path, declared_engine):
+    launch = _Persistent(monkeypatch, tmp_path, declared_engine, timezone=request.param)
+    launch.zone_of_the_user = request.param
+    yield launch
+    launch.close()
+
+
+def test_the_product_launches_a_persistent_context_that_carries_none_of_its_zone_its_language_and_its_position(persistent):
+    """The control of the tests below: what the product writes for the default context of a persistent launch. A test that handed the server the proxy alone (as this file did)
+    made no claim about the launch that exists: this one says what the launch carries. With a persona file (every launch has one) the client writes none of the three of its own
+    initiative (rule 2 and I3 of the design of the union: a field present in the params of a context is its caller's, whatever its value), so the server gives them
+    to the default context as the session declares them, and each one follows the exit and the file."""
     carried = persistent.sent_by_the_client
-    assert carried["proxy"] == PROXY and carried["timezone_id"] == ROME and carried["locale"] == "en-US", sorted(carried)
-    assert carried.get("geolocation") == POINT_ROME
+    assert carried["proxy"] == PROXY and not {"timezone_id", "locale", "geolocation"} & set(carried), sorted(carried)
+    assert persistent.dispatcher.follows == {"timezone", "languages", "location"}, persistent.dispatcher.follows
+    assert [p.get("timezoneId") for m, p in persistent.engine.sent if m == "Browser.setTimezoneOverride" and not p.get("browserContextId")] == [ROME], (
+        "the default context was not born with the zone the session declares: the engine was sent %r" % (persistent.engine.sent,))
+
+
+def test_the_zone_the_user_wrote_for_a_persistent_launch_stays_and_the_position_follows_the_exit(persistent_with_the_zone_of_the_user):
+    """Rule 2 for the launch (the user wrote `timezone=`): the zone is the user's, whatever the exit does and even when it is the very zone the exit has at the launch, and the
+    position, which the user did not write, follows. Red on the line (``29132e76``), where the client wrote the three and none followed, and on a rule that compares the zone with
+    the one the exit decides (the zone of the user equal to the exit's would follow it to Tokyo)."""
+    launch = persistent_with_the_zone_of_the_user
+    carried = launch.sent_by_the_client
+    assert carried["timezone_id"] == launch.zone_of_the_user and not {"locale", "geolocation"} & set(carried), sorted(carried)
+    assert launch.dispatcher.follows == {"languages", "location"}, launch.dispatcher.follows
+    launch.the_exit_moves_to_tokyo()
+    launch.context.new_page()
+    zones = [p for m, p in launch.engine.sent if m == "Browser.setTimezoneOverride"]
+    points = [p for m, p in launch.engine.sent if m == "Browser.setGeolocationOverride"]
+    assert zones == [], "the zone the user wrote was moved with the exit: %r" % (zones,)
+    assert [p.get("geolocation") for p in points] == [POINT_TOKYO] and not points[0].get("browserContextId"), (
+        "the position the default context of the persistent launch was sent for an exit that moved to Tokyo: %r" % (points,))
 
 
 def test_the_zone_and_the_position_of_the_default_context_of_a_persistent_launch_behind_a_proxy_follow_the_exit(persistent):
