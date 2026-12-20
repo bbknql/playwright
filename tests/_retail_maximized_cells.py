@@ -68,9 +68,10 @@ def formula_cell(row: Row, data: Optional[Dict[str, Any]] = None) -> Dict[str, A
         raise AssertionError("the screen %dx%d at scale %s of the core's table is larger than any runner and the retail captures do not decide its frame: %s. A row with no retail cell is red; there is no skip."
                              % (width, height, scale, exc)) from None
     work = frame["work_device"]
-    return {"kind": "formula", "panel": [width, height], "scale": scale, "border": frame["border"], "ui": frame["ui"], "work_device": list(work),
-            "screen_css": [window_formula.js_round(width / scale), window_formula.js_round(height / scale)],
-            "avail_css": [window_formula.js_round(work[0] / scale), window_formula.js_round(work[1] / scale)],
+    page = window_formula.effective_scale(scale)
+    return {"kind": "formula", "panel": [width, height], "scale": scale, "dpr": page, "border": frame["border"], "ui": frame["ui"], "work_device": list(work),
+            "screen_css": [window_formula.js_round(width / page), window_formula.js_round(height / page)],
+            "avail_css": [window_formula.js_round(work[0] / page), window_formula.js_round(work[1] / page)],
             "observed": window_formula.expected_window_device(work, scale, frame["border"], frame["ui"]), "probe": None}
 
 

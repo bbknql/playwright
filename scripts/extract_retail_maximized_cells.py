@@ -5,7 +5,7 @@ The retail window-geometry capture has, for every resolution Windows offers at a
 fullscreen exist only at 1920x1080 and 1600x1200). This file is what the e2e test ``tests/test_the_maximized_window_frames_and_popups_read_retail_e2e.py`` compares a screen of the core's table with: one cell
 per (panel in device pixels, scale), read from the raw.json of its ``m`` launch:
 
-  * ``steps.maximized.native.window_rect`` -> the border in device pixels (the window starts at -border); ``steps.maximized.content.mozInnerScreenY`` times the scale -> the chrome (``ui``; the bar is the
+  * ``steps.maximized.native.window_rect`` -> the border in device pixels (the window starts at -border); ``steps.maximized.content.mozInnerScreenY`` times the ``devicePixelRatio`` the page reads (the scale, or at 1.75 and 2.25 the scale Firefox makes of it in whole app units per device pixel: 60/34) -> the chrome (``ui``; the bar is the
     full one or the compact one, and that is the cell's own, not the scale's);
   * ``steps.maximized.content`` -> ``outerWidth``, ``outerHeight``, ``innerWidth``, ``innerHeight``, ``screenX``, ``screenY``, ``mozInnerScreenX/Y``; its ``probe`` -> the screen and the work area a page reads
     (``screen.width``, ``screen.height``, ``availWidth``, ``availHeight``), the media queries found by binary search, the root's client size and the visual viewport.
@@ -15,7 +15,10 @@ extraction fails: a cell the formula does not reproduce is not a cell of the fra
 must come from the one retail build. The resolutions the capture could not set, and the scales Windows did not offer at a resolution, are copied from the ``meta.json`` of each scale (``skipped``), so a
 row of the core's table with no cell says why. One command writes the file; without ``--write`` it compares:
 
-    python scripts/extract_retail_maximized_cells.py --captures <captures>/captures --round 2026-12-01-window-geometry-r12 --run-url <url> --commit <captures commit> --write
+    python scripts/extract_retail_maximized_cells.py --captures <captures>/captures --round 2026-12-01-window-geometry-r12 --run-url <url> --commit <captures commit> \\
+        --also 2026-12-20-window-geometry-r14 <url of round 14> <captures commit of round 14> dpr1.75 --write
+
+A scale folder the main round did not take comes from another round given with ``--also`` (round 14 took 1.75; round 12 has no folder of it), each read against its own run and its own meta.json.
 """
 from __future__ import annotations
 
@@ -25,7 +28,7 @@ import re
 import sys
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -36,7 +39,7 @@ import extract_retail_popup_sizes as popup  # noqa: E402
 
 DATA_PATH = ROOT / "ci" / "retail-maximized-cells.json"
 #: The folders of the scales the capture has, and the scale each one asks.
-SCALE_DIRS = (("dpr1", 1.0), ("dpr1.25", 1.25), ("dpr1.5", 1.5), ("dpr2", 2.0))
+SCALE_DIRS = (("dpr1", 1.0), ("dpr1.25", 1.25), ("dpr1.5", 1.5), ("dpr1.75", 1.75), ("dpr2", 2.0))
 #: The taskbar of the runners' desktop, in CSS pixels: every captured cell's work area is its panel less this times the scale, rounded.
 TASKBAR_CSS = 48
 #: The one launch that is a cell: the window maximized and nothing else.
@@ -85,12 +88,13 @@ def read_cell(path: Path, scale: float, panel: str, listed_sha256: Optional[str]
         border = -window_rect[0]
         if window_rect[0] != window_rect[1] or window_rect[2] - work_rect[2] != border or window_rect[3] - work_rect[3] != border:
             raise ExtractError("%s: the maximized window rect %r is not the work area %r inflated by one border" % (where, window_rect, work_rect))
-        ui = formula.js_round(content["mozInnerScreenY"] * scale)
+        page_dpr = content["devicePixelRatio"]
+        ui = formula.js_round(content["mozInnerScreenY"] * page_dpr)
         names = (("ow", "outerWidth"), ("oh", "outerHeight"), ("iw", "innerWidth"), ("ih", "innerHeight"), ("sx", "screenX"), ("sy", "screenY"),
                  ("mx", "mozInnerScreenX"), ("my", "mozInnerScreenY"))
         observed = {key: content[name] for key, name in names}
-        if content["devicePixelRatio"] != scale:
-            raise ExtractError("%s: the page reads devicePixelRatio %r, the launch asks %r" % (where, content["devicePixelRatio"], scale))
+        if abs(page_dpr - formula.effective_scale(scale)) > 1e-9:
+            raise ExtractError("%s: the page reads devicePixelRatio %r, the launch asks %r and Firefox's app units per device pixel make it %r" % (where, page_dpr, scale, formula.effective_scale(scale)))
         settled = {"settled": maximized["settled"], "sizemode_settled": maximized["sizemode_settled"]}
     except (KeyError, TypeError, IndexError) as exc:
         raise ExtractError("%s: the step maximized lacks %s" % (where, exc))
@@ -98,12 +102,12 @@ def read_cell(path: Path, scale: float, panel: str, listed_sha256: Optional[str]
     match = PANEL.match(panel)
     device = (int(match.group(1)), int(match.group(2)))
     work = [work_rect[2], work_rect[3]]
-    if work_rect[:2] != [0, 0] or [formula.js_round(work[0] / scale), formula.js_round(work[1] / scale)] != seen["avail_css"]:
+    if work_rect[:2] != [0, 0] or [formula.js_round(work[0] / page_dpr), formula.js_round(work[1] / page_dpr)] != seen["avail_css"]:
         raise ExtractError("%s: the work area of the page %r at scale %r is not the work rect %r the host gave" % (where, seen["avail_css"], scale, work_rect))
     taskbar = formula.js_round(TASKBAR_CSS * scale)
     if device[1] - work[1] != taskbar or work[0] != device[0]:
         raise ExtractError("%s: the work area %r is not the panel %r less a taskbar of %d CSS pixels (%d device pixels)" % (where, work, device, TASKBAR_CSS, taskbar))
-    cell = {"kind": "captured", "panel": list(device), "scale": scale, "border": border, "ui": ui, "work_device": work, "screen_css": seen["screen_css"], "avail_css": seen["avail_css"],
+    cell = {"kind": "captured", "panel": list(device), "scale": scale, "dpr": page_dpr, "border": border, "ui": ui, "work_device": work, "screen_css": seen["screen_css"], "avail_css": seen["avail_css"],
             "observed": observed, "probe": seen["values"], "capture": settled}
     prove(cell, where)
     return cell
@@ -149,7 +153,7 @@ def fit_frame_functions(cells: Dict[str, Any]) -> Dict[str, Any]:
     bars["roundings"] = rules
     compact, full = [], []
     for key, cell in cells.items():
-        work_css = Fraction(cell["work_device"][1]) / Fraction(str(cell["scale"]))
+        work_css = Fraction(cell["work_device"][1]) / Fraction(cell["dpr"]).limit_denominator(1000)
         kinds = {("compact" if cell["ui"] == formula.device_of_css(bars["compact_css"], cell["scale"], rule) else "full") for rule in rules}
         if len(kinds) != 1:
             raise ExtractError("%s: the bar %d is the compact one by one rounding and the full one by another" % (key, cell["ui"]))
@@ -160,20 +164,29 @@ def fit_frame_functions(cells: Dict[str, Any]) -> Dict[str, Any]:
     return {"border": border, "bars": bars}
 
 
-def build(captures: Path, round_name: str, run_url: str, commit: str) -> Dict[str, Any]:
-    capture = captures / popup.BROWSER_DIR / round_name
+def build(captures: Path, round_name: str, run_url: str, commit: str, also: Sequence[Tuple[str, str, str, Sequence[str]]] = ()) -> Dict[str, Any]:
+    """``also`` is the other rounds the scales a round did not take come from, each ``(round, run url, captures commit, [scale folders])``: those folders are read from that round (and its run), every other
+    scale folder from the main one. A folder in two rounds, or in none, is refused."""
+    source_of: Dict[str, Tuple[str, str, str]] = {}
+    for other_round, other_run, other_commit, dirs in also:
+        for dpr_dir in dirs:
+            if dpr_dir not in dict(SCALE_DIRS) or dpr_dir in source_of:
+                raise ExtractError("the scale folder %s is not one of %s, or is given by two rounds" % (dpr_dir, [d for d, _ in SCALE_DIRS]))
+            source_of[dpr_dir] = (other_round, other_run, other_commit)
     cells: Dict[str, Any] = {}
     files: List[Dict[str, str]] = []
     skipped: Dict[str, Any] = {}
     offered: Optional[List[List[int]]] = None
     browser: Optional[Dict[str, Any]] = None
     for dpr_dir, scale in SCALE_DIRS:
+        this_round, this_run, _ = source_of.get(dpr_dir, (round_name, run_url, commit))
+        capture = captures / popup.BROWSER_DIR / this_round
         meta_path = capture / dpr_dir / "meta.json"
         if not meta_path.is_file():
             raise ExtractError("missing %s" % meta_path)
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        if meta.get("source_run") != run_url:
-            raise ExtractError("%s: the capture comes from the run %r, not %r" % (meta_path, meta.get("source_run"), run_url))
+        if meta.get("source_run") != this_run:
+            raise ExtractError("%s: the capture comes from the run %r, not %r" % (meta_path, meta.get("source_run"), this_run))
         files.append({"path": "%s/meta.json" % dpr_dir, "sha256": popup.sha256_of(meta_path)})
         skipped[str(scale)] = dict(sorted(meta.get("skipped_resolutions", {}).items()))
         modes = [entry["offered_resolutions"] for entry in meta["display"].values() if isinstance(entry, dict) and "offered_resolutions" in entry]
@@ -201,12 +214,13 @@ def build(captures: Path, round_name: str, run_url: str, commit: str) -> Dict[st
             cells[key] = cell
             files.append({"path": cell["path"], "sha256": popup.sha256_of(path)})
     if not cells:
-        raise ExtractError("%s has no %s launch" % (capture, LAUNCH))
+        raise ExtractError("%s has no %s launch" % (captures / popup.BROWSER_DIR / round_name, LAUNCH))
     functions = fit_frame_functions(cells)
     return {
         "about": "The maximized window of retail Firefox 159.0 on Windows at every (resolution, scale) the window-geometry capture could set, read from the launches `m` by "
                  "scripts/extract_retail_maximized_cells.py; the formula of tests/_retail_window_formula.py reproduces each of them exactly. `offered_resolutions` are the modes the runners' display driver offers and `skipped` what the capture could not set. Never edited by hand.",
-        "capture": {"round": round_name, "run": run_url, "retail_captures_commit": commit, "browser": browser},
+        "capture": {"round": round_name, "run": run_url, "retail_captures_commit": commit, "browser": browser,
+                    **({"also": [{"round": r, "run": u, "retail_captures_commit": c, "scales": [str(dict(SCALE_DIRS)[d]) for d in dirs]} for r, u, c, dirs in also]} if also else {})},
         "files": files,
         "formula": {"taskbar_css": TASKBAR_CSS, "functions": functions,
                     "about": "The cells of a screen no runner can capture (a resolution the display driver does not offer) are `formula` cells: tests/_retail_window_formula.py applied to the work area "
@@ -224,10 +238,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--round", required=True)
     parser.add_argument("--run-url", required=True)
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--also", action="append", nargs="+", default=[], metavar=("ROUND", "RUN_URL, COMMIT, SCALE_FOLDER..."),
+                        help="another round that gives the listed scale folders (for example dpr1.75): ROUND RUN_URL COMMIT dpr1.75")
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args(argv)
     try:
-        text = popup.dumps(build(args.captures, args.round, args.run_url, args.commit))
+        also = []
+        for entry in args.also:
+            if len(entry) < 4:
+                raise ExtractError("--also wants ROUND RUN_URL COMMIT and at least one scale folder, got %r" % (entry,))
+            also.append((entry[0], entry[1], entry[2], entry[3:]))
+        text = popup.dumps(build(args.captures, args.round, args.run_url, args.commit, also))
     except ExtractError as exc:
         print("EXTRACTION FAILED: %s" % exc, file=sys.stderr)
         return 2

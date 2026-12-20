@@ -57,9 +57,22 @@ def load() -> Dict[str, Any]:
     return json.loads(DATA_PATH.read_text(encoding="utf-8"))
 
 
+#: AppUnitsPerCSSPixel() (gfx/src/nsDeviceContext.cpp).
+AU_PER_CSS = 60
+
+
+def effective_scale(scale: float) -> float:
+    """The scale a page reads as ``devicePixelRatio`` at the display scale ``scale`` (the one Windows gives): Firefox rounds the app units per device pixel to a whole number
+    (``nsDeviceContext::ComputeAppUnitsPerDevPixelForWidgetScale``: ``lround(60 / scale)``) and the page's scale is 60 over it. It is ``scale`` at 1.0, 1.25, 1.5, 2.0, 2.5 and 3.0 (60/60, 48, 40, 30, 24, 20)
+    and not at 1.75 (60 / 34 = 1.7647: the retail capture of 175% reads it) or 2.25 (60 / 27 = 2.2222). Every conversion between device and CSS pixels of a window is by this scale; the border, the
+    taskbar and the bars are device pixels of the display scale."""
+    return AU_PER_CSS / max(1, int(math.floor(AU_PER_CSS / scale + 0.5)))
+
+
 def device(avail_css: Tuple[float, float], scale: float) -> Tuple[int, int]:
     """The work area in device pixels from the one the page reads (CSS pixels)."""
-    return js_round(avail_css[0] * scale), js_round(avail_css[1] * scale)
+    page = effective_scale(scale)
+    return js_round(avail_css[0] * page), js_round(avail_css[1] * page)
 
 
 def expected_window(avail_css: Tuple[float, float], scale: float, border: int, ui: int) -> Dict[str, Any]:
@@ -74,8 +87,9 @@ def expected_window(avail_css: Tuple[float, float], scale: float, border: int, u
 def expected_window_device(work: Tuple[int, int], scale: float, border: int, ui: int) -> Dict[str, Any]:
     """What a page reads in the maximized window whose work area is ``work`` (device pixels, the host's own), given the retail border and chrome (device pixels)."""
     w, h = work
-    return {"ow": js_round((w + 2 * border) / scale), "oh": js_round((h + 2 * border) / scale), "iw": js_round(w / scale), "ih": js_round((h - ui) / scale),
-            "sx": js_round(-border / scale), "sy": js_round(-border / scale), "mx": 0, "my": ui / scale}
+    page = effective_scale(scale)
+    return {"ow": js_round((w + 2 * border) / page), "oh": js_round((h + 2 * border) / page), "iw": js_round(w / page), "ih": js_round((h - ui) / page),
+            "sx": js_round(-border / page), "sy": js_round(-border / page), "mx": 0, "my": ui / page}
 
 
 def popup_frame(sized: Dict[str, Any]) -> Tuple[int, int]:
@@ -150,7 +164,7 @@ def bar_of_scale(bars: Dict[str, Any], kind: str, scale: float) -> int:
 def frame_of_scale(functions: Dict[str, Any], panel: Tuple[int, int], scale: float, taskbar_css: int) -> Dict[str, Any]:
     """The border, the bar and the work area of a maximized window on ``panel`` at ``scale``, from the functions read from the captured cells."""
     work = work_area_device(panel, scale, taskbar_css)
-    kind = bar_kind(Fraction(work[1]) / Fraction(str(scale)), functions["bars"])
+    kind = bar_kind(Fraction(work[1]) / Fraction(effective_scale(scale)).limit_denominator(1000), functions["bars"])
     return {"border": border_of_scale(functions["border"], scale), "kind": kind, "ui": bar_of_scale(functions["bars"], kind, scale), "work_device": work}
 
 

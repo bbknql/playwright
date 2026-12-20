@@ -10,11 +10,11 @@
 4. the extraction, run on a small capture made here, gives the cell of every ``m`` launch with the sha256 of every file read; a window the formula does not reproduce, a file whose sha256 is not the
    one the capture's own meta.json lists, a capture of another run, a page whose work area is not the host's and two browsers are refused, never filled in;
 5. a row of the core's table with no cell is red with the reason (one the capture could not set, one not taken yet, a size the captures do not decide): never a skip. A screen no runner can capture has a FORMULA
-   cell: the border and the bar are functions of the scale fitted to the captured cells (border = round(5 x scale) + 3; bar = 73 or 85 CSS pixels by the work area's height, times the scale, rounded),
-   which reproduce all 30 captures. LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen), so there the cell is the function, not a capture;
+   cell: the border and the bar are functions of the scale fitted to the captured cells (border = round(5 x scale) + 3; bar = 73 or 85 CSS pixels by the work area's height, times the scale, rounded half down),
+   which reproduce all 33 captures (30 of round 12 and the 3 of 175% of round 14). LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen), so there the cell is the function, not a capture;
 6. the e2e test reads its rows from the installed core and types none of the numbers of a cell.
 
-Known-bad: a formula that rebuilds the work area from the page's rounded CSS size (922 x 1.25 is 1153, the host's work area is 1152) is one pixel off in 4 of the 30 cells. Green: the state of the repository.
+Known-bad: a formula that rebuilds the work area from the page's rounded CSS size (922 x 1.25 is 1153, the host's work area is 1152) is one pixel off in 4 of the 30 cells of round 12. Green: the state of the repository.
 """
 from __future__ import annotations
 
@@ -77,10 +77,13 @@ def test_a_cell_is_keyed_by_its_panel_and_scale_and_the_page_reads_the_screen_an
         scale = cell["scale"]
         if key != cells.key_of((width, height, scale)) or cell["path"].split("/")[1] != "%dx%d" % (width, height):
             wrong.append("%s: the key is not the panel %rx%r at scale %r, or the path %s is another panel" % (key, width, height, scale, cell["path"]))
-        if cell["screen_css"] != [formula.js_round(width / scale), formula.js_round(height / scale)]:
-            wrong.append("%s: the page reads the screen %r, the panel over the scale is %r" % (key, cell["screen_css"], [width / scale, height / scale]))
+        page = cell["dpr"]
+        if abs(page - formula.effective_scale(scale)) > 1e-9:
+            wrong.append("%s: the page reads devicePixelRatio %r, Firefox's whole app units per device pixel make the scale %r %r" % (key, page, scale, formula.effective_scale(scale)))
+        if cell["screen_css"] != [formula.js_round(width / page), formula.js_round(height / page)]:
+            wrong.append("%s: the page reads the screen %r, the panel over the page's scale is %r" % (key, cell["screen_css"], [width / page, height / page]))
         work = cell["work_device"]
-        if cell["avail_css"] != [formula.js_round(work[0] / scale), formula.js_round(work[1] / scale)] or work[0] != width:
+        if cell["avail_css"] != [formula.js_round(work[0] / page), formula.js_round(work[1] / page)] or work[0] != width:
             wrong.append("%s: the work area %r in device pixels is not %r in CSS pixels" % (key, work, cell["avail_css"]))
         if set(cell["probe"]) != {"mq_width", "mq_height", "mq_aspect_x10000", "mq_resolution_x100", "client_w", "client_h", "vv_w", "vv_h", "vv_scale", "vv_left", "vv_top",
                                   "vv_page_left", "vv_page_top"}:
@@ -122,7 +125,7 @@ def test_the_cells_of_the_captured_cases_read_what_the_frame_tables_of_the_e2e_t
 
 def _raw(scale: float, panel: str, *, border: int, ui: int, work, avail, screen, launch: str = "m", mutate=None) -> Dict[str, Any]:
     window = formula.expected_window_device(tuple(work), scale, border, ui)
-    content = {"devicePixelRatio": scale, "outerWidth": window["ow"], "outerHeight": window["oh"], "innerWidth": window["iw"], "innerHeight": window["ih"], "screenX": window["sx"],
+    content = {"devicePixelRatio": formula.effective_scale(scale), "outerWidth": window["ow"], "outerHeight": window["oh"], "innerWidth": window["iw"], "innerHeight": window["ih"], "screenX": window["sx"],
                "screenY": window["sy"], "mozInnerScreenX": 0, "mozInnerScreenY": window["my"],
                "probe": {"screen": {"width": screen[0], "height": screen[1], "availWidth": avail[0], "availHeight": avail[1]},
                          "found": {"width": window["iw"], "height": window["ih"], "aspect-ratio_x10000": 20000, "resolution_x100": int(scale * 100)},
@@ -137,12 +140,13 @@ def _raw(scale: float, panel: str, *, border: int, ui: int, work, avail, screen,
 
 
 def _capture(tmp_path: Path, *, mutate=None, wrong_sha: bool = False, other_run: bool = False, other_browser: bool = False) -> Path:
-    """Four scales, each with the panel 1280x1024 (a taskbar of 48 CSS pixels, the border of each scale, the full bar: its work area is tall) and, to have both bars at scale 1.0, the panel 1280x720 there
+    """Five scales, each with the panel 1280x1024 (a taskbar of 48 CSS pixels, the border of each scale, the full bar: its work area is tall) and, to have both bars at scale 1.0, the panel 1280x720 there
     (a work area of 672 CSS pixels: the compact bar), and one more panel at scale 1.25 (a work area of 643 CSS pixels: the compact bar)."""
     captures = tmp_path / "captures"
     root = captures / ex.popup.BROWSER_DIR / ROUND
-    border_of = {1.0: 8, 1.25: 9, 1.5: 11, 2.0: 13}
-    bar_of = {(1.0, "compact"): 73, (1.0, "full"): 85, (1.25, "compact"): 91, (1.25, "full"): 106, (1.5, "compact"): 109, (1.5, "full"): 127, (2.0, "compact"): 146, (2.0, "full"): 170}
+    border_of = {1.0: 8, 1.25: 9, 1.5: 11, 1.75: 12, 2.0: 13}
+    bar_of = {(1.0, "compact"): 73, (1.0, "full"): 85, (1.25, "compact"): 91, (1.25, "full"): 106, (1.5, "compact"): 109, (1.5, "full"): 127, (1.75, "compact"): 128, (1.75, "full"): 149,
+              (2.0, "compact"): 146, (2.0, "full"): 170}
     for dpr_dir, scale in ex.SCALE_DIRS:
         files = {}
         panels = ["1280x1024"] + (["1152x864"] if scale == 1.25 else []) + (["1280x720"] if scale == 1.0 else [])
@@ -151,8 +155,9 @@ def _capture(tmp_path: Path, *, mutate=None, wrong_sha: bool = False, other_run:
             work = (width, height - formula.js_round(ex.TASKBAR_CSS * scale))
             border = border_of[scale]
             ui = bar_of[(scale, "compact" if work[1] / scale <= 672 else "full")]
-            avail = [formula.js_round(work[0] / scale), formula.js_round(work[1] / scale)]
-            screen = [formula.js_round(width / scale), formula.js_round(height / scale)]
+            page = formula.effective_scale(scale)
+            avail = [formula.js_round(work[0] / page), formula.js_round(work[1] / page)]
+            screen = [formula.js_round(width / page), formula.js_round(height / page)]
             raw = _raw(scale, panel, border=border, ui=ui, work=work, avail=avail, screen=screen, mutate=(mutate if (scale, panel) == (1.25, "1280x1024") else None))
             if other_browser and (scale, panel) == (1.5, "1280x1024"):
                 raw["build_id"] = "20990101000000"
@@ -170,8 +175,8 @@ def _capture(tmp_path: Path, *, mutate=None, wrong_sha: bool = False, other_run:
 
 def test_the_extraction_gives_the_cell_of_every_m_launch_with_the_sha256_of_every_file_read(tmp_path):
     data = ex.build(_capture(tmp_path), ROUND, RUN, "c" * 40)
-    assert sorted(data["cells"]) == ["1152x864@1.25", "1280x1024@1.0", "1280x1024@1.25", "1280x1024@1.5", "1280x1024@2.0", "1280x720@1.0"]
-    assert len(data["files"]) == 4 + 6 and all(re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) for f in data["files"])
+    assert sorted(data["cells"]) == ["1152x864@1.25", "1280x1024@1.0", "1280x1024@1.25", "1280x1024@1.5", "1280x1024@1.75", "1280x1024@2.0", "1280x720@1.0"]
+    assert len(data["files"]) == 5 + 7 and all(re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) for f in data["files"])
     cell = data["cells"]["1280x1024@1.25"]
     assert (cell["border"], cell["ui"], cell["work_device"], cell["panel"], cell["scale"]) == (9, 106, [1280, 964], [1280, 1024], 1.25)
     assert data["offered_resolutions"] == OFFERED and data["skipped"]["1.5"] == {"640x480": "150% is outside the steps this monitor offers"}
@@ -222,11 +227,12 @@ def test_a_screen_no_runner_can_capture_has_a_formula_cell_kept_apart_from_the_c
 
 
 def test_the_frame_functions_of_the_file_are_what_the_script_fits_to_the_committed_cells_and_reproduce_every_capture():
-    """The border and the two bars as functions of the scale (and of the work area's height for the bar), fitted by the script to the 30 captured cells: the file holds what the fit gives, and the
-    functions applied to a panel and a scale (nothing else of the cell) give the captured border, bar, work area, screen and window of EVERY captured cell, the compact bar of the short ones too."""
+    """The border and the two bars as functions of the scale (and of the work area's height for the bar), fitted by the script to the 33 captured cells: the file holds what the fit gives, and the
+    functions applied to a panel and a scale (nothing else of the cell) give the captured border, bar, work area, screen and window of EVERY captured cell, the compact bar of the short ones too.
+    The scale 1.75 (round 14) is a cell of three captures: its bar is 128 device pixels (73 CSS pixels at 1.75 rounded half down; the rule ``floor`` is no longer one that fits every capture)."""
     data = _committed()
     assert ex.fit_frame_functions(data["cells"]) == data["formula"]["functions"]
-    assert len(data["cells"]) == 30
+    assert len(data["cells"]) == 33
     for key, cell in data["cells"].items():
         got = cells.formula_cell((cell["panel"][0], cell["panel"][1], cell["scale"]), data)
         for name in ("border", "ui", "work_device", "screen_css", "avail_css"):
@@ -250,14 +256,61 @@ def test_the_six_rows_no_runner_can_capture_are_formula_cells_by_the_functions_o
 
 def test_a_size_the_captures_do_not_decide_is_red_and_says_why():
     data = _committed()
-    # 1.75: the full bar of 85 CSS pixels is 148.75 device pixels, 148 or 149 by the two rules that fit every capture
+    # the full bar of 85 CSS pixels at 1.75 is 148.75 device pixels, 148 or 149 by two rules; the three captures of 175% (the compact bar, 73 CSS pixels: 127.75, read 128) leave one rule that fits every
+    # capture, so the file decides it (149); with both rules kept the size is red, as it was before round 14
+    assert data["formula"]["functions"]["bars"]["roundings"] == ["half_down"]
+    assert cells.cell_of((3440, 1440, 1.75), data)["ui"] == 149
+    undecided = copy.deepcopy(data)
+    undecided["formula"]["functions"]["bars"]["roundings"] = ["floor", "half_down"]
     with pytest.raises(AssertionError, match=re.escape("{'floor': 148, 'half_down': 149} device pixels by the rules the captures cannot tell apart")):
-        cells.cell_of((3440, 1440, 1.75), data)
+        cells.cell_of((3440, 1440, 1.75), undecided)
     with pytest.raises(AssertionError, match=re.escape("3440x1440 at scale 1.75 of the core's table is larger than any runner")):
-        cells.cell_of((3440, 1440, 1.75), data)
+        cells.cell_of((3440, 1440, 1.75), undecided)
     # a work area of 696 CSS pixels at 1.0: between the tallest captured with the compact bar (672) and the shortest with the full one (720)
     with pytest.raises(AssertionError, match=re.escape("a work area of 696.0 CSS pixels is between the tallest one captured with the compact bar (672.0) and the shortest with the full bar (720.0)")):
         cells.formula_cell((3000, 744, 1.0), data)
+
+
+def test_at_175_percent_the_page_reads_the_scale_firefox_makes_of_it_in_whole_app_units_per_device_pixel():
+    """The runner asks 175% and Windows gives dpi 168 (1.75), but Firefox keeps whole app units per device pixel (``lround(60 / 1.75)`` = 34) and the page reads ``devicePixelRatio`` 60/34 = 1.7647: the
+    window, the screen and the work area in CSS pixels are over THAT scale (the three captures of round 14), and the chrome in device pixels is ``mozInnerScreenY`` times it (72.5333 x 1.7647 = 128, not 127
+    by 1.75). Known-bad: the same cell read at the scale the runner asked is 127 and a window 9 CSS pixels wider (1111, not 1102)."""
+    data = _committed()
+    cell = data["cells"]["1920x1080@1.75"]
+    assert formula.effective_scale(1.75) == pytest.approx(60 / 34) and cell["dpr"] == pytest.approx(60 / 34, abs=1e-12) and cell["scale"] == 1.75
+    assert (cell["border"], cell["ui"], cell["work_device"], cell["screen_css"], cell["avail_css"]) == (12, 128, [1920, 996], [1088, 612], [1088, 564])
+    assert formula.js_round(cell["observed"]["my"] * cell["dpr"]) == 128 and formula.js_round(cell["observed"]["my"] * cell["scale"]) == 127
+    assert (cell["observed"]["ow"], cell["observed"]["sx"]) == (1102, -7)
+    assert formula.expected_window_device(tuple(cell["work_device"]), 1.75, cell["border"], cell["ui"])["ow"] == cell["observed"]["ow"], "the formula is over the scale of the page"
+    assert formula.js_round((cell["work_device"][0] + 2 * cell["border"]) / cell["scale"]) == 1111 != cell["observed"]["ow"]
+    # the scales whose app units per device pixel are whole are their own: 1.0, 1.25, 1.5, 2.0, 2.5, 3.0
+    assert [formula.effective_scale(s) for s in (1.0, 1.25, 1.5, 2.0, 2.5, 3.0)] == [1.0, 1.25, 1.5, 2.0, 2.5, 3.0]
+    # every committed cell of every scale reads the dpr the formula gives
+    assert all(abs(c["dpr"] - formula.effective_scale(c["scale"])) < 1e-9 for c in data["cells"].values())
+
+
+def test_a_scale_folder_another_round_took_is_read_against_that_rounds_own_run_and_meta(tmp_path):
+    """The main round has the folders it took; ``--also`` gives the rest from another round, each against its own run: a folder of another run is refused, and so is a folder two rounds give."""
+    other_round, other_run = "2026-12-20-window-geometry-r14", RUN + "9"
+    captures = _capture(tmp_path)
+    main = captures / ex.popup.BROWSER_DIR / ROUND
+    other = captures / ex.popup.BROWSER_DIR / other_round
+    other.mkdir(parents=True)
+    main_175 = main / "dpr1.75"
+    main_175.rename(other / "dpr1.75")
+    meta = json.loads((other / "dpr1.75" / "meta.json").read_text(encoding="utf-8"))
+    meta["source_run"] = other_run
+    (other / "dpr1.75" / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    data = ex.build(captures, ROUND, RUN, "c" * 40, [(other_round, other_run, "d" * 40, ["dpr1.75"])])
+    assert "1280x1024@1.75" in data["cells"] and data["cells"]["1280x1024@1.75"]["path"] == "dpr1.75/1280x1024/m/raw.json"
+    assert data["capture"]["also"] == [{"round": other_round, "run": other_run, "retail_captures_commit": "d" * 40, "scales": ["1.75"]}]
+    assert data["capture"]["round"] == ROUND and data["capture"]["run"] == RUN
+    with pytest.raises(ex.ExtractError, match="comes from the run"):
+        ex.build(captures, ROUND, RUN, "c" * 40, [(other_round, RUN, "d" * 40, ["dpr1.75"])])
+    with pytest.raises(ex.ExtractError, match="given by two rounds"):
+        ex.build(captures, ROUND, RUN, "c" * 40, [(other_round, other_run, "d" * 40, ["dpr1.75"]), (other_round, other_run, "d" * 40, ["dpr1.75"])])
+    with pytest.raises(ex.ExtractError, match="is not one of"):
+        ex.build(captures, ROUND, RUN, "c" * 40, [(other_round, other_run, "d" * 40, ["dpr9"])])
 
 
 @pytest.mark.parametrize("what, mutate, message", [

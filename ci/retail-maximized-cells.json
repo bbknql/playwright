@@ -8,7 +8,17 @@
       "firefox_version": "159.0",
       "build_id": "20261022150525",
       "installer_sha256": "8776887b79925abbdd407fcdfe257d8382b54e24be52a6466426b95a804d6790"
-    }
+    },
+    "also": [
+      {
+        "round": "2026-12-20-window-geometry-r14",
+        "run": "https://github.com/oss-invisible/core/actions/runs/50657268605",
+        "retail_captures_commit": "33cf19ce1e2c1b064336ac15e018d3bc2c5f4298",
+        "scales": [
+          "1.75"
+        ]
+      }
+    ]
   },
   "files": [
     {
@@ -140,6 +150,22 @@
       "sha256": "ed089b8fd4b1838c7529e1e87a6622069afd2c1532dd587fcf7e5b934e91798f"
     },
     {
+      "path": "dpr1.75/meta.json",
+      "sha256": "e403eeae87164d470e99e4ca0e53f8a7047b3b223c1f04571db09b0659120f0b"
+    },
+    {
+      "path": "dpr1.75/1600x1200/m/raw.json",
+      "sha256": "82108fd1258553505762e81275e0b52c33dfd9ce013bfee8ed1e2e9ae5bb9b64"
+    },
+    {
+      "path": "dpr1.75/1680x1050/m/raw.json",
+      "sha256": "a19df587be57ad2270e4493f3f056676519fe37ddef2f3499e331f54a7aa3965"
+    },
+    {
+      "path": "dpr1.75/1920x1080/m/raw.json",
+      "sha256": "15f07877a419a48cdb3d14b5a360c7607dbe32383e30d6397cf0d9ff1858cb2c"
+    },
+    {
       "path": "dpr2/meta.json",
       "sha256": "2f79d8165f9dad62f4e6339a6cd31e5b0a0a50ff5aa128e68731a27a7c9593bb"
     },
@@ -161,14 +187,14 @@
         ],
         "proved_on": [
           1.25,
-          1.5
+          1.5,
+          1.75
         ]
       },
       "bars": {
         "compact_css": 73,
         "full_css": 85,
         "roundings": [
-          "floor",
           "half_down"
         ],
         "compact_up_to_css": 672.0,
@@ -251,6 +277,18 @@
       "640x480": "150% is outside the steps this monitor offers (relative 0..0)",
       "800x600": "150% is outside the steps this monitor offers (relative 0..0)"
     },
+    "1.75": {
+      "1024x768": "175% is outside the steps this monitor offers (relative 0..1)",
+      "1152x864": "175% is outside the steps this monitor offers (relative 0..1)",
+      "1280x1024": "175% is outside the steps this monitor offers (relative 0..2)",
+      "1280x720": "175% is outside the steps this monitor offers (relative 0..0)",
+      "1280x800": "175% is outside the steps this monitor offers (relative 0..1)",
+      "1366x768": "175% is outside the steps this monitor offers (relative 0..1)",
+      "1440x900": "175% is outside the steps this monitor offers (relative 0..2)",
+      "1600x900": "175% is outside the steps this monitor offers (relative 0..2)",
+      "640x480": "175% is outside the steps this monitor offers (relative 0..0)",
+      "800x600": "175% is outside the steps this monitor offers (relative 0..0)"
+    },
     "2.0": {
       "1024x768": "200% is outside the steps this monitor offers (relative 0..1)",
       "1152x864": "200% is outside the steps this monitor offers (relative 0..1)",
@@ -275,6 +313,7 @@
         480
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 73,
       "work_device": [
@@ -327,6 +366,7 @@
         600
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 73,
       "work_device": [
@@ -379,6 +419,7 @@
         768
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 85,
       "work_device": [
@@ -431,6 +472,7 @@
         864
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 85,
       "work_device": [
@@ -483,6 +525,7 @@
         720
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 73,
       "work_device": [
@@ -535,6 +578,7 @@
         800
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 85,
       "work_device": [
@@ -587,6 +631,7 @@
         1024
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 85,
       "work_device": [
@@ -639,6 +684,7 @@
         768
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 85,
       "work_device": [
@@ -691,6 +737,7 @@
         900
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 85,
       "work_device": [
@@ -743,6 +790,7 @@
         900
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 85,
       "work_device": [
@@ -795,6 +843,7 @@
         1200
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 85,
       "work_device": [
@@ -847,6 +896,7 @@
         1050
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 85,
       "work_device": [
@@ -899,6 +949,7 @@
         1080
       ],
       "scale": 1.0,
+      "dpr": 1,
       "border": 8,
       "ui": 85,
       "work_device": [
@@ -951,6 +1002,7 @@
         768
       ],
       "scale": 1.25,
+      "dpr": 1.25,
       "border": 9,
       "ui": 91,
       "work_device": [
@@ -1003,6 +1055,7 @@
         864
       ],
       "scale": 1.25,
+      "dpr": 1.25,
       "border": 9,
       "ui": 91,
       "work_device": [
@@ -1055,6 +1108,7 @@
         800
       ],
       "scale": 1.25,
+      "dpr": 1.25,
       "border": 9,
       "ui": 91,
       "work_device": [
@@ -1107,6 +1161,7 @@
         1024
       ],
       "scale": 1.25,
+      "dpr": 1.25,
       "border": 9,
       "ui": 106,
       "work_device": [
@@ -1159,6 +1214,7 @@
         768
       ],
       "scale": 1.25,
+      "dpr": 1.25,
       "border": 9,
       "ui": 91,
       "work_device": [
@@ -1211,6 +1267,7 @@
         900
       ],
       "scale": 1.25,
+      "dpr": 1.25,
       "border": 9,
       "ui": 91,
       "work_device": [
@@ -1263,6 +1320,7 @@
         900
       ],
       "scale": 1.25,
+      "dpr": 1.25,
       "border": 9,
       "ui": 91,
       "work_device": [
@@ -1315,6 +1373,7 @@
         1200
       ],
       "scale": 1.25,
+      "dpr": 1.25,
       "border": 9,
       "ui": 106,
       "work_device": [
@@ -1367,6 +1426,7 @@
         1050
       ],
       "scale": 1.25,
+      "dpr": 1.25,
       "border": 9,
       "ui": 106,
       "work_device": [
@@ -1419,6 +1479,7 @@
         1080
       ],
       "scale": 1.25,
+      "dpr": 1.25,
       "border": 9,
       "ui": 106,
       "work_device": [
@@ -1471,6 +1532,7 @@
         1024
       ],
       "scale": 1.5,
+      "dpr": 1.5,
       "border": 11,
       "ui": 109,
       "work_device": [
@@ -1523,6 +1585,7 @@
         900
       ],
       "scale": 1.5,
+      "dpr": 1.5,
       "border": 11,
       "ui": 109,
       "work_device": [
@@ -1575,6 +1638,7 @@
         900
       ],
       "scale": 1.5,
+      "dpr": 1.5,
       "border": 11,
       "ui": 109,
       "work_device": [
@@ -1627,6 +1691,7 @@
         1200
       ],
       "scale": 1.5,
+      "dpr": 1.5,
       "border": 11,
       "ui": 127,
       "work_device": [
@@ -1679,6 +1744,7 @@
         1050
       ],
       "scale": 1.5,
+      "dpr": 1.5,
       "border": 11,
       "ui": 109,
       "work_device": [
@@ -1731,6 +1797,7 @@
         1080
       ],
       "scale": 1.5,
+      "dpr": 1.5,
       "border": 11,
       "ui": 109,
       "work_device": [
@@ -1776,6 +1843,165 @@
       },
       "path": "dpr1.5/1920x1080/m/raw.json"
     },
+    "1600x1200@1.75": {
+      "kind": "captured",
+      "panel": [
+        1600,
+        1200
+      ],
+      "scale": 1.75,
+      "dpr": 1.7647058823529411,
+      "border": 12,
+      "ui": 128,
+      "work_device": [
+        1600,
+        1116
+      ],
+      "screen_css": [
+        907,
+        680
+      ],
+      "avail_css": [
+        907,
+        632
+      ],
+      "observed": {
+        "ow": 920,
+        "oh": 646,
+        "iw": 907,
+        "ih": 560,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.53333282470703
+      },
+      "probe": {
+        "mq_width": 906,
+        "mq_height": 559,
+        "mq_aspect_x10000": 16194,
+        "mq_resolution_x100": 176,
+        "client_w": 907,
+        "client_h": 560,
+        "vv_w": 906.6666870117188,
+        "vv_h": 559.8666381835938,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.75/1600x1200/m/raw.json"
+    },
+    "1680x1050@1.75": {
+      "kind": "captured",
+      "panel": [
+        1680,
+        1050
+      ],
+      "scale": 1.75,
+      "dpr": 1.7647058823529411,
+      "border": 12,
+      "ui": 128,
+      "work_device": [
+        1680,
+        966
+      ],
+      "screen_css": [
+        952,
+        595
+      ],
+      "avail_css": [
+        952,
+        547
+      ],
+      "observed": {
+        "ow": 966,
+        "oh": 561,
+        "iw": 952,
+        "ih": 475,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.53333282470703
+      },
+      "probe": {
+        "mq_width": 952,
+        "mq_height": 474,
+        "mq_aspect_x10000": 20047,
+        "mq_resolution_x100": 176,
+        "client_w": 952,
+        "client_h": 475,
+        "vv_w": 952,
+        "vv_h": 474.8666687011719,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.75/1680x1050/m/raw.json"
+    },
+    "1920x1080@1.75": {
+      "kind": "captured",
+      "panel": [
+        1920,
+        1080
+      ],
+      "scale": 1.75,
+      "dpr": 1.7647058823529411,
+      "border": 12,
+      "ui": 128,
+      "work_device": [
+        1920,
+        996
+      ],
+      "screen_css": [
+        1088,
+        612
+      ],
+      "avail_css": [
+        1088,
+        564
+      ],
+      "observed": {
+        "ow": 1102,
+        "oh": 578,
+        "iw": 1088,
+        "ih": 492,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.53333282470703
+      },
+      "probe": {
+        "mq_width": 1088,
+        "mq_height": 491,
+        "mq_aspect_x10000": 22119,
+        "mq_resolution_x100": 176,
+        "client_w": 1088,
+        "client_h": 492,
+        "vv_w": 1088,
+        "vv_h": 491.8666687011719,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.75/1920x1080/m/raw.json"
+    },
     "1600x1200@2.0": {
       "kind": "captured",
       "panel": [
@@ -1783,6 +2009,7 @@
         1200
       ],
       "scale": 2.0,
+      "dpr": 2,
       "border": 13,
       "ui": 146,
       "work_device": [
