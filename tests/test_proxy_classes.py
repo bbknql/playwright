@@ -916,11 +916,11 @@ def test_the_launch_of_the_cell_of_the_gateway_with_several_addresses_is_read_ag
     import _dualstack_deadlines as dl
     cell = next(c for c in m.cells_catalogue() if c.id == several.CELL_ID)
     assert cell.id in dl.DEADLINE_CELLS and cell.ref_outcome.first_startup is True, "the reference of the outcome, the run whose launch is the meter of the deadline"
-    assert m.FIRST_STARTUP_ID in cell.ref_outcome.id, "a run of its own: it never shares the reference of the same network that comes back from a model"
+    assert not cell.ref_outcome.id.endswith(m.FIRST_STARTUP_ID), "the flag is what the rule gives a run through a road, which never has a twin that comes back from a model: the id of the run is as it was (the rule: tests/test_the_retail_reference_starts_with_first_startup_whenever_ours_starts_on_a_new_profile.py)"
     case = m.build_reference_case(cell.ref_outcome, by_name_ports(), "ca.pem")
     assert case["first_startup"] is True, "the case of retail carries the flag"
     other = next(c for c in m.cells_catalogue() if c.id == "by-name-socks5-context")
-    assert not other.ref_outcome.first_startup, "the other cells of the list are not changed here"
+    assert other.ref_outcome.first_startup is True, "the same rule for every other cell of the list: ours starts on a new profile there too"
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the class of the refused CONNECT to a service of Mozilla

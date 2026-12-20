@@ -140,7 +140,8 @@ def test_the_cell_of_remote_cli46_and_its_reference_carry_the_reads_and_no_other
         assert ours.get("model_reads", True) is True
         for reference in cell.references:
             theirs = matrix.build_reference_case(reference, verdict.fake_ports(), "ca.pem")
-            assert ("model_reads" in theirs) == reference.first_startup, "%s: the case of %s has the reads exactly when the run starts with -first-startup" % (cell.id, reference.id)
+            assert ("model_reads" in theirs) == reference.reads_the_rollouts, "%s: the case of %s has the reads exactly when the run is a new profile although the rule would let it come back (remote-cli46)" % (cell.id, reference.id)
+            assert reference.reads_the_rollouts == (cell.id == "remote-cli46" and reference is cell.ref_family), "%s: no other run of the matrix makes the reads" % cell.id
             assert theirs.get("model_reads", True) is True
     cell = matrix.cell_by_id("remote-cli46")
     assert matrix.build_case(cell, verdict.fake_ports(), "ca.pem", "geo.mmdb", engine=74, platform="linux")["model_reads"] is True

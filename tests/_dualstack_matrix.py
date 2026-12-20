@@ -198,6 +198,15 @@ def road(kind: str, policy: str, udp: Optional[str] = None, where: str = WHERE_P
 FIRST_STARTUP_ID = "first-startup"
 
 
+def ours_starts_on_a_new_profile(executor: str, road: Optional["Road"], workload: str) -> bool:
+    """Whether the browser of ours that a run of ``(executor, road, workload)`` is read against starts on a profile Firefox has never started, the rule of the core: ``invisible_core/juggler/connection.py`` adds ``-first-startup`` to
+    the launch of a profile with no ``compatibility.ini`` (Firefox writes it at the end of its first start), and Firefox then runs ``FirstStartup`` before the first window (``toolkit/modules/FirstStartup.sys.mjs`` 63, 126-128, bounded by
+    ``first-startup.timeout``, ``browser/app/profile/firefox.js`` 3603). Ours has a ``compatibility.ini`` in its profile only in the runs that come back from a model (``observed_by_the_control``: the model is a browser that started once and
+    ended cleanly, ``test_dualstack_matrix_e2e.returns_cell``); every other run of ours is a new profile, and the retail it is read against must start as ours does or the two launches are not the same work. The rule is this one function:
+    no list of cells."""
+    return not observed_by_the_control(executor, road, workload)
+
+
 @dataclass(frozen=True)
 class Reference:
     """One run of retail 159: the network it runs in (a label of the plan; ``clipx`` with a ``road`` is the retail through that proxy), what it visits and the prefs it is given."""
@@ -209,9 +218,11 @@ class Reference:
     #: The type of answer the network of the run holds back for the names that have both families (``_dualstack_latency``): None is the network of the lab (nothing is held), ``AAAA`` its twin. A network that holds nothing, for a run
     #: whose client has both families, whose browser has IPv6 and that has no road and is not a race on purpose (``aaaa_first``), declares the order too: the AAAA answer arrives first (``AAAA_FIRST``, ``aaaa_first``), so the family of the first connection to such a name is declared by the network (``declared_family``), never read from the race of retail.
     held: Optional[str] = None
-    #: Retail started on a NEW profile with the command-line flag ``-first-startup`` (``FirstStartup.sys.mjs``: the first window waits for the first Nimbus update). It is part of the id: it is a run of its own, never shared with
-    #: the reference of the same network and workload that comes back from a model, and it never comes back (``test_dualstack_matrix_e2e.returns_reference``).
-    first_startup: bool = False
+    #: Retail started on a NEW profile with the command-line flag ``-first-startup`` (``FirstStartup.sys.mjs``: the first window waits for the first Nimbus update). None (the default) is the rule of the core, written once in
+    #: ``ours_starts_on_a_new_profile``: the flag goes on the run exactly when the browser of ours it is read against starts on a profile with no ``compatibility.ini``; a value written in the constructor says otherwise
+    #: (``remote-cli46``). It is part of the id only where it is not what the rule gives: the run of a reference that could come back from a model and is started on a new profile is a run of its own, never shared with the
+    #: reference of the same network and workload that comes back, and it never comes back (``test_dualstack_matrix_e2e.returns_reference``).
+    first_startup: Optional[bool] = None
     #: The prefs of the BUILD the run reads once from the browser itself and writes in its record (``build_prefs``, the case key ``read_prefs``). Not part of the id: it adds a read, not a run.
     reads: Tuple[str, ...] = ()
 
@@ -222,9 +233,19 @@ class Reference:
             parts.append(",".join("%s=%s" % pair for pair in self.prefs))
         if self.held is not None:
             parts.append("held=%s" % self.held)
-        if self.first_startup:
-            parts.append(FIRST_STARTUP_ID)
+        if self.first_startup != ours_starts_on_a_new_profile(self.executor, self.road, self.workload):
+            parts.append(FIRST_STARTUP_ID if self.first_startup else "no-" + FIRST_STARTUP_ID)
         return "/".join(parts)
+
+    @property
+    def reads_the_rollouts(self) -> bool:
+        """Whether the run makes the reads of the rollouts of Nimbus on its first visit (the case key ``model_reads``, the check ``MODEL_CHECK``): only a reference that is on a new profile although the rule would let it come back from a model
+        (``remote-cli46``, whose ours cannot come back). A run that is on a new profile by the rule (every run through a road, every run that no control observes) only starts with the flag: it makes no read it was not made for."""
+        return bool(self.first_startup) and not ours_starts_on_a_new_profile(self.executor, self.road, self.workload)
+
+    def __post_init__(self) -> None:
+        if self.first_startup is None:
+            object.__setattr__(self, "first_startup", ours_starts_on_a_new_profile(self.executor, self.road, self.workload))
 
     @property
     def aaaa_first(self) -> bool:
@@ -599,6 +620,20 @@ def reads_of(workload: str) -> List[str]:
     """The destinations of the default context a workload READS (what it visits, unless it says otherwise)."""
     spec = WORKLOADS[workload]
     return list(spec.get("reads", spec["destinations"]))
+
+
+#: The destinations whose name has both families and decides its first connection by Happy Eyeballs: the ones the control column reads (``he.control``).
+HE_DESTINATIONS = ("dual", cells.HINT_DESTINATION)
+
+
+def he_hosts(workload: str) -> List[str]:
+    """The names of ``HE_DESTINATIONS`` that ``workload`` reads, as the lab's DNS knows them."""
+    return [destination_host(d) for d in reads_of(workload) if d in HE_DESTINATIONS]
+
+
+def observed_by_the_control(executor: str, road: Optional[Road], workload: str) -> bool:
+    """Whether a run is observed by ``he.control``: its browser resolves the names itself (no road, the executor of the cells) and it reads a name of ``HE_DESTINATIONS``."""
+    return executor == EXECUTOR_CELLS and road is None and bool(he_hosts(workload))
 
 
 #: The networks of the lab whose UDP is carried: retail must reach HTTP/3 there, or the h3 columns compare two absences.
@@ -1572,6 +1607,7 @@ def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log:
         case["prefs"] = dict(ref.prefs)
     if ref.first_startup:
         case["first_startup"] = True
+    if ref.reads_the_rollouts:
         case["model_reads"] = True      # the run a cell with the check ``model`` is read against (``MODEL_CHECK``): the same reads, on the same visit
     if ref.reads:
         case["read_prefs"] = list(ref.reads)
@@ -3375,9 +3411,6 @@ def zone_reader(mmdb: Path) -> Callable[[str], Optional[str]]:
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- one cell
 
-#: The destinations whose name has both families and decides its first connection by Happy Eyeballs: the ones the control column reads (``he.control``).
-HE_DESTINATIONS = ("dual", cells.HINT_DESTINATION)
-
 
 #: The order a network that holds nothing is declared to answer in, for a run whose client has both families and whose browser has IPv6: "the AAAA answer arrives first". The lab's DNS sends the A answer of a name of ``HE_DESTINATIONS``
 #: only after it has sent the AAAA answer of the same name to the same client (``_dualstack_latency.write_network(..., aaaa_first=True)``), so the family of the first connection to the name is the lab's, never the winner of a race
@@ -3480,16 +3513,6 @@ def family_by_the_condition(reference: Optional[Reference], family_run: RunData,
         if problem not in problems:
             problems.append(problem)
     return out, problems
-
-
-def he_hosts(workload: str) -> List[str]:
-    """The names of ``HE_DESTINATIONS`` that ``workload`` reads, as the lab's DNS knows them."""
-    return [destination_host(d) for d in reads_of(workload) if d in HE_DESTINATIONS]
-
-
-def observed_by_the_control(executor: str, road: Optional[Road], workload: str) -> bool:
-    """Whether a run is observed by ``he.control``: its browser resolves the names itself (no road, the executor of the cells) and it reads a name of ``HE_DESTINATIONS``."""
-    return executor == EXECUTOR_CELLS and road is None and bool(he_hosts(workload))
 
 
 def he_control(cell: Cell, ours: RunData, family_run: Optional[RunData]) -> Tuple[List[str], Dict[str, str], Dict[str, str]]:

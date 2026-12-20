@@ -30,7 +30,6 @@ Imports only ``_dualstack_proxies`` at the top (the contract of ``_proxy_classes
 """
 from __future__ import annotations
 
-import dataclasses
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
@@ -122,9 +121,9 @@ def road():
 
 
 def cells() -> List["Cell"]:
-    """The cell of the class. Its retail reference starts as ours does, on a new profile with ``-first-startup`` (``Reference.first_startup``, as the reference of ``remote-cli46``): the cell reads how long the LAUNCH took against the launch of retail
+    """The cell of the class. Its retail reference starts as ours does, on a new profile with ``-first-startup``: the rule is the one of ``Reference`` (``_dualstack_matrix.ours_starts_on_a_new_profile``), not a line of this cell. The cell reads how long the LAUNCH took against the launch of retail
     (``_dualstack_deadlines``: ``L - R``), and the launch of ours waits for the first Nimbus update as the first window of a new profile does (``FirstStartup.sys.mjs``); a retail started without the flag does not, so the two launches would not be the same
     work (run 50635586900: 39-40 s of ours against 4-6 s of retail)."""
     import _proxy_classes
-    cell = _proxy_classes.class_cell(CELL_ID, road(), WORKLOAD)
-    return [dataclasses.replace(cell, ref_outcome=dataclasses.replace(cell.ref_outcome, first_startup=True))]
+    return [_proxy_classes.class_cell(CELL_ID, road(), WORKLOAD)]
+
