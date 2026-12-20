@@ -1035,10 +1035,8 @@ jobs:
           sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
       # The source of the entry of speak() against retail (the row wrapper.e2e.doh, one test): one utterance of two words at volume 0, on ours and on retail Firefox 159 on the same runner, the events in the order they come (start, boundary with its name, end or error). The decision of 20/12 is that speak()
-      # stays as it is, forwarded to the speech service of the host, so on Windows ours gives retail's sequence and on Linux, where the runner has no speech engine of retail's kind, ours ends with the one error and retail Windows' sequence is not ours: the declared difference is in the test (OS_NAME), red if it
-      # vanishes. The retail build is the one fetched above. Part 4 of this job, on the published engine. The limit of the step, 1 minute, is to be measured on the first run (a normal duration of about 20 seconds is an estimate, the double rounded up to a whole minute): there is no measured duration of this step
+      # stays as it is, forwarded to the speech service of the host, so on Windows ours gives retail's sequence and on Linux, where the runner has no speech engine of retail's kind, ours ends with the one error: what each system gives is read in the test (OS_NAME), red if either of them changes. The retail build is the one fetched above. Part 4 of this job, on the published engine. The limit of the step, 1 minute, is to be measured on the first run (a normal duration of about 20 seconds is an estimate, the double rounded up to a whole minute): there is no measured duration of this step
       # to take it from yet (the rule of docs/decisions/ci-release-19: about the double of its normal duration).
-      # stock-test: tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py::test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux
       - name: Run speak() of an utterance, retail and ours
         if: matrix.part == 4
         timeout-minutes: 1
@@ -1359,10 +1357,8 @@ jobs:
           sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
       # The source of the entry of speak() against retail (the row wrapper.e2e.doh, one test): one utterance of two words at volume 0, on ours and on retail Firefox 159 on the same runner, the events in the order they come (start, boundary with its name, end or error). The decision of 20/12 is that speak()
-      # stays as it is, forwarded to the speech service of the host, so on Windows ours gives retail's sequence and on Linux, where the runner has no speech engine of retail's kind, ours ends with the one error and retail Windows' sequence is not ours: the declared difference is in the test (OS_NAME), red if it
-      # vanishes. The retail build is the one fetched above. Part 4 of this job, on the published engine. The limit of the step, 1 minute, is to be measured on the first run (a normal duration of about 20 seconds is an estimate, the double rounded up to a whole minute): there is no measured duration of this step
+      # stays as it is, forwarded to the speech service of the host, so on Windows ours gives retail's sequence and on Linux, where the runner has no speech engine of retail's kind, ours ends with the one error: what each system gives is read in the test (OS_NAME), red if either of them changes. The retail build is the one fetched above. Part 4 of this job, on the published engine. The limit of the step, 1 minute, is to be measured on the first run (a normal duration of about 20 seconds is an estimate, the double rounded up to a whole minute): there is no measured duration of this step
       # to take it from yet (the rule of docs/decisions/ci-release-19: about the double of its normal duration).
-      # stock-test: tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py::test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux
       - name: Run speak() of an utterance, retail and ours
         if: matrix.part == 4
         timeout-minutes: 1
