@@ -2305,15 +2305,5 @@
   "fix": "oss-invisible/firefox_antidetect_patch@b8a786c4c377fca110627267cd7ab6aed9f4a7ff",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
- },
- {
-  "test": "tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",
-  "os": [
-   "linux"
-  ],
-  "defect": "Behind a gateway whose name has several addresses and that holds the CONNECT, the core of b2d31a1 sent the held CONNECT again to each address, so the launch took 63.1 s where retail through the same double took 3.6 s (cell gateway-several-addresses, run 50586083399 on Linux); the cell reads the launch against the deadline the core declares for the measurement of the exit (budget of measure_exit).",
-  "fix": "oss-invisible/core@660360e18538140adf114cb91277cfda0b9c1165",
-  "pr": "oss-invisible/core#430",
-  "added": "2026-12-20"
  }
 ]
