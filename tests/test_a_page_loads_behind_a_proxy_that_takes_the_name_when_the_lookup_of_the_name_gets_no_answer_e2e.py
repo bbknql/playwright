@@ -278,7 +278,12 @@ def _report(road: str, variant: str, retail_arm: Dict[str, Any], ours_arm: Dict[
 
 
 def _declared_difference(road: str, variant: str, ours_order: List[str], retail_order: List[str]) -> None:
-    """The difference FEATURE.md declares, as an order of events: ahead of the first CONNECT of ours to the page there is a CONNECT of its own lookup of the name (``other``). Red if it is gone: the sentence of FEATURE.md goes with it."""
+    """The difference FEATURE.md declares, as an order of events: ahead of the first CONNECT of ours to the page there is a CONNECT of its own lookup of the name (``other``), and ahead of the first CONNECT of retail to the page there
+    is none. Red if either is gone: the sentence of FEATURE.md goes with it."""
+    retail_pages = [index for index, kind in enumerate(retail_order) if kind.startswith("page:")]
+    assert retail_pages, "retail behind the %s proxy (%s) never sent the CONNECT of the page: the CONNECTs it sent, in order, are %s" % (road, variant, retail_order)
+    assert not any(kind.startswith("other:") for kind in retail_order[:retail_pages[0]]), (
+        "retail behind the %s proxy (%s) sent a CONNECT of a lookup ahead of the CONNECT of the page, so the difference that network/doh/FEATURE.md declares is not against retail. ours: %s; retail: %s." % (road, variant, ours_order, retail_order))
     pages = [index for index, kind in enumerate(ours_order) if kind.startswith("page:")]
     assert pages, "ours behind the %s proxy (%s) never sent the CONNECT of the page: the CONNECTs it sent, in order, are %s" % (road, variant, ours_order)
     assert any(kind.startswith("other:") for kind in ours_order[:pages[0]]), (
