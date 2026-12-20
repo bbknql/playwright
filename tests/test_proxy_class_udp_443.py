@@ -368,9 +368,9 @@ def serving(cls: type, name: str = "unit-udp-443-probe", log: Any = None, udp: s
     assert survivors == [], "threads of the proxy outlived its close: %s" % survivors
 
 
-def the_probe(proxy: Any, carried: int, dropped: int, records: List[Dict[str, Any]], guard_s: float = DEAD_MAN) -> Dict[str, Any]:
-    """What ``execute`` hands the module: the answer of the client of the probe and the records the double wrote for it."""
-    return {"client": only.probe_through(LOOP4, proxy.port, LOOP4, guard_s, carried, dropped), "records": list(records)}
+def the_probe(proxy: Any, carried: int, dropped: int, records: List[Dict[str, Any]], guard_s: float = DEAD_MAN, before_close: Any = None) -> Dict[str, Any]:
+    """What ``execute`` hands the module: the answer of the client of the probe and the records the double wrote for it (``before_close``: what the client does before it closes the association, ``probe_through``)."""
+    return {"client": only.probe_through(LOOP4, proxy.port, LOOP4, guard_s, carried, dropped, before_close=before_close), "records": list(records)}
 
 
 def test_the_probe_of_the_laboratory_passes_a_double_that_carries_443_and_drops_the_other_port(monkeypatch):
@@ -386,11 +386,14 @@ def test_the_probe_of_the_laboratory_passes_a_double_that_carries_443_and_drops_
 
 
 def test_the_probe_of_the_laboratory_is_a_lab_error_for_a_double_that_does_not_carry_port_443():
-    """A relay that drops port 443 too: the Binding to the carried port is in the log as dropped, not carried, and nothing answers. The probe looks once (guard 0: no wait for a time) and the two records are the events that say the double handled both."""
+    """A relay that drops port 443 too: the Binding to the carried port is in the log as dropped, not carried, and nothing answers. The probe looks once (guard 0: no wait for a time) and closes the association only after the two records, the events that say the double handled both
+    (``before_close``): the control connection of a client that closed first would end the association of the double before it read the datagrams."""
     with responders(1) as [stun], serving(CarriesNothing) as (proxy, records, handled):
-        probe = the_probe(proxy, stun.port, only.PROBE_DROPPED_PORT, records, guard_s=0.0)
-        for _ in range(2):
-            assert handled.acquire(timeout=DEAD_MAN), "the double did not handle the datagram"
+        def after_both_records() -> None:
+            for seen in range(2):
+                assert handled.acquire(timeout=DEAD_MAN), "blocked: the double wrote %d of the 2 UDP records of the probe in %s s, so it did not handle the datagram: %s" % (seen, DEAD_MAN, [(r.get("outcome"), r.get("port")) for r in records if r.get("command") == "UDP"])
+
+        probe = the_probe(proxy, stun.port, only.PROBE_DROPPED_PORT, records, guard_s=0.0, before_close=after_both_records)
         probe["records"] = list(records)
     problems = only.probe_problems(probe)
     assert len(problems) == 2 and "is not in the log of the double as carried" in problems[0] and "does not carry port %d" % stun.port in problems[0] and "no answer" in problems[1], problems

@@ -63,7 +63,7 @@ import socket
 import struct
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -163,11 +163,13 @@ def _udp_header(host: str, port: int) -> bytes:
     return b"\x00\x00\x00\x01" + socket.inet_aton(host) + struct.pack(">H", port)
 
 
-def probe_through(proxy_host: str, proxy_port: int, stun_host: str, guard_s: float = PROBE_GUARD_S, carried_port: Optional[int] = None, dropped_port: Optional[int] = None) -> Dict[str, Any]:
+def probe_through(proxy_host: str, proxy_port: int, stun_host: str, guard_s: float = PROBE_GUARD_S, carried_port: Optional[int] = None, dropped_port: Optional[int] = None,
+                  before_close: Optional[Callable[[], None]] = None) -> Dict[str, Any]:
     """The client of the probe of the laboratory, run in the namespace of the home of the cell (``python <this file> <proxy host> <proxy port> <stun host> <guard>``, ``probe_argv``): a SOCKS5 UDP ASSOCIATE through the proxy ``proxy_host``:``proxy_port``
     and two STUN Binding requests through the relay to ``stun_host`` (an IPv4 address of the lab's STUN), the one to ``dropped_port`` (``PROBE_DROPPED_PORT``) first and the one to ``carried_port`` (``RELAYED_PORT``) second; then it waits for the answer to the second, an event
     (``guard_s`` only bounds a relay that never answers; 0 looks once and does not wait). Nothing here is a verdict: it returns ``{"associated", "reply", "answered", "carried_port", "dropped_port", "error"}`` (``error``: None, or the text of what could not be done, a refused
-    ASSOCIATE or a socket that failed), and ``probe_problems`` judges it with the records the double wrote. The ports are read when the function is called, so a test that gives the relay another port to carry gives the probe the same one."""
+    ASSOCIATE or a socket that failed), and ``probe_problems`` judges it with the records the double wrote. The ports are read when the function is called, so a test that gives the relay another port to carry gives the probe the same one. ``before_close`` (None: nothing) is called once the two datagrams are sent and the answer was looked for, and before the sockets and the control connection are closed: a test that has to be told by an event that the relay handled
+    the datagrams waits for it there, so the association ends after the event and never after a time (the laboratory passes none)."""
     carried = RELAYED_PORT if carried_port is None else carried_port
     dropped = PROBE_DROPPED_PORT if dropped_port is None else dropped_port
     found: Dict[str, Any] = {"associated": False, "reply": None, "answered": False, "carried_port": carried, "dropped_port": dropped, "error": None}
@@ -198,6 +200,8 @@ def probe_through(proxy_host: str, proxy_port: int, stun_host: str, guard_s: flo
             if len(packet) >= 30 and packet[:4] == b"\x00\x00\x00\x01" and struct.unpack(">H", packet[8:10])[0] == carried and packet[10:12] == b"\x01\x01" and packet[18:30] == transaction:
                 found["answered"] = True
                 break
+        if before_close is not None:
+            before_close()
     except OSError as failure:
         found["error"] = "%s: %s" % (type(failure).__name__, failure)
     finally:
