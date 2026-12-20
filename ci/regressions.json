@@ -2305,5 +2305,16 @@
   "fix": "oss-invisible/playwright@9a6092aa7ffa88d8d8a5391fc701a171a0112000",
   "pr": "oss-invisible/playwright#713",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_road_follows_the_exit.py::test_an_exit_that_changes_while_a_context_is_born_is_the_road_the_context_ends_on_and_it_keeps_following",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the road of a context given a proxy of its own was sent to it while it was born: a check of another thread that moved the road of the endpoint between the decision of the birth and its last command sent the context the road of the new exit, and Browser.setContextProxy of the birth (made from the road of the exit the birth saw) overwrote it, so the context stayed on the road of the old exit; _send_road now sends a context in birth nothing and marks it, and birth_done sends the road of the exit the endpoint is at when it is not the one the command of the birth carried (red on the parent of the fix: the last road the context was sent carried the IPv6 address of the old exit)",
+  "fix": "oss-invisible/playwright@511333593f49edd02b3cba5d8299b6f24a5b51a1",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-20"
  }
 ]
