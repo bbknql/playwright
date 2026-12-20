@@ -3196,5 +3196,16 @@
   "fix": "oss-invisible/playwright@b27cfe8d9cb9378e5dc39dd7387be458d92ed1e1",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_on_windows_a_name_the_road_says_retail_asks_is_not_judged_when_the_tree_did_not_see_retail_ask_it_and_on_linux_it_still_is",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the questions of the run are those of the processes of its tree, and retail asks stun.test from a process outside the tree (in \"other\" with no image name, in five records of the run 50643700903), so four cells with an HTTP or an HTTPS proxy of Windows were red with \"retail through the same proxy did not ask it\" for a name that retail did ask; on Windows that direction is not judged, ours asking the name is still red, and Linux is unchanged (red on the parent 44f7ee30: the check returns the row for the Windows record of retail whose \"other\" holds stun.test)",
+  "fix": "oss-invisible/playwright@36eb59b1f366ad35c8063e0ac0ce916b05a595b7",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
