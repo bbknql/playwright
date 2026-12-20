@@ -68,6 +68,9 @@ class _Follower:
         #: know it yet, and what it is sent is decided when the birth ends. `resend` says that the exit moved while it was born.
         self.in_birth = True
         self.resend = False
+        #: The exit whose road the command of the birth carries (`born`), and whether the road of the endpoint moved while the context was born (`_send_road`).
+        self.road_sent: Optional[Exit] = None
+        self.resend_road = False
 
 
 class _Endpoint:
@@ -132,9 +135,11 @@ class ExitFollow:
                     decided["geolocation"] = position
             follower.zone, follower.position = decided.get("timezoneId"), decided.get("geolocation")
             # Under the same lock that registers the context, so a road that is sent to the endpoint from now on reaches it, and one that was sent before is its own.
+            follower.road_sent = endpoint.birth     # the road of the command the core made, unless the endpoint's contexts have another now
             if endpoint.road_exit is not endpoint.birth:
                 try:
                     command = dict(context_proxy_command(proxy, endpoint.road_exit))
+                    follower.road_sent = endpoint.road_exit
                 except ValueError:                  # a proxy the core cannot read was refused already: the context is born as the core decided it
                     pass
         return decided, command
@@ -149,14 +154,17 @@ class ExitFollow:
             if follower is None:
                 return                              # the context is not followed (its exit was not kept) or is gone already
             follower.in_birth = False
-            if not follower.resend:
-                return
-            follower.resend = False
+            resend, resend_road = follower.resend, follower.resend_road
+            follower.resend = follower.resend_road = False
+            road = endpoint.road_exit if resend_road and endpoint.road_exit is not follower.road_sent else None
             try:
-                zone, position = self._target(endpoint, follower)
+                zone, position = self._target(endpoint, follower) if resend else (None, None)
             except Exception:                       # noqa: BLE001 - the context stays as it was born
-                return
-        self._send(endpoint, context_id, follower, zone, position)
+                resend = False
+        if resend:
+            self._send(endpoint, context_id, follower, zone, position)
+        if road is not None:
+            self._send_road(context_id, follower, road)
 
     @staticmethod
     def _not_kept() -> Exit:
@@ -246,7 +254,15 @@ class ExitFollow:
 
     def _send_road(self, context_id: Optional[str], follower: _Follower, road: Exit) -> None:
         """``Browser.setContextProxy`` about this context, for the road of ``road``: the very command it was born with (``context_proxy_command``, the core's), made from the
-        proxy the context was given, sent again."""
+        proxy the context was given, sent again.
+
+        A context that is still being born is sent nothing and is never forgotten here: it is marked, and ``birth_done`` sends the road of the exit the endpoint is at
+        then, if it is not the one the command of the birth carried (that command is the last of the birth: a road sent before it would be overwritten by it)."""
+        with self._lock:
+            if follower.in_birth:
+                follower.resend_road = True
+                return
+            follower.road_sent = road
         try:
             self._browser._context_send("Browser.setContextProxy", {"browserContextId": context_id, **context_proxy_command(follower.proxy, road)})
         except Exception:                           # noqa: BLE001 - a context that is gone has nothing to follow
