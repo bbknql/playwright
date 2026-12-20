@@ -3506,7 +3506,9 @@ KNOWN_KEYS = ("cell", "signature", "why", "closes")
 #: ``reference`` marks a difference that exists only because the retail of the lab is not the machine declared: its one value is ``windows-below-22000`` (the retail runs on Windows Server 2022, build 20348, ``IsWin11OrLater``
 #: false; the machine declared is Windows 11), and it needs ``os`` ``windows``. ``known_problems`` admits such an entry although main lacks it, and ``judge`` makes it red on a host of build ``WINDOWS_11_BUILD`` or more
 #: (the reference moved to a newer Windows: delete the entry). It is not part of the identity (cell, signature, os).
-OPTIONAL_KEYS = ("until_engine", "os", "reference")
+#: ``may_be_absent`` (only the value true, and only with ``until_engine``) says that the difference is there or it is not, and both are fine: a run where the entry's difference is not seen is NOT "no longer seen" (the lookup of a context after the first may find its answer
+#: ready, so the page of the context reads a phase of lookup in one run and none in the next). Any other reading of the same column (another signature), another cell and another system are red as before. It is not part of the identity (cell, signature, os).
+OPTIONAL_KEYS = ("until_engine", "os", "reference", "may_be_absent")
 OS_VALUES = ("linux", "windows")
 REFERENCE_VALUES = ("windows-below-22000",)
 WINDOWS_11_BUILD = 22000
@@ -3572,6 +3574,9 @@ def known_problems(raw: Any, cell_ids: Sequence[str], main: Optional[Dict[str, A
             continue
         if "until_engine" in entry and (type(entry["until_engine"]) is not int or entry["until_engine"] < FIRST_UNTIL_ENGINE):
             problems.append("%s: until_engine must be an integer of at least %d (the number of the engine that closes the difference), not %r" % (where, FIRST_UNTIL_ENGINE, entry["until_engine"]))
+        if "may_be_absent" in entry and (entry["may_be_absent"] is not True or "until_engine" not in entry):
+            problems.append("%s: may_be_absent must be true and only on an entry that has until_engine (a difference that may or may not be seen is declared until the engine that closes it), not %r with until_engine %r: write true with until_engine, or take the key out"
+                            % (where, entry["may_be_absent"], entry.get("until_engine")))
         if "os" in entry and entry["os"] not in OS_VALUES:
             problems.append("%s: os must be one of %s (the one system the entry holds on; without it the entry holds on both), not %r" % (where, " or ".join(OS_VALUES), entry["os"]))
         if "reference" in entry:
@@ -3733,7 +3738,7 @@ def judge(results: Sequence[CellResult], known: Sequence[Dict[str, Any]], perime
         verdict.known.append({"cell": cell_id, "signature": entry["signature"], "closes": entry["closes"], "status": state})
     for entry in known:
         cell_id = entry["cell"]
-        if cell_id not in executed or (cell_id, entry["signature"]) in used or cell_id in not_launched:
+        if cell_id not in executed or (cell_id, entry["signature"]) in used or cell_id in not_launched or entry.get("may_be_absent") is True:      # ``may_be_absent``: both a run that sees it and one that does not are fine
             continue
         slot = slot_of(str(entry["signature"]).split(" ", 1)[0].split("/")[-1])
         if slot in perimeters.get(cell_id, Perimeter()).skip_slots:

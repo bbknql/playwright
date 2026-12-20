@@ -392,3 +392,69 @@ def test_the_permission_changes_nothing_for_the_cell_of_the_https_record_and_the
         dataclasses.replace(h3, ref_context_outcome=m.retail_through(h3.workload, h3.road))
     with_context = [c for c in m.cells_catalogue() if c.contexts and c.ref_outcome is None]
     assert with_context and all(dataclasses.replace(c) == c for c in with_context), "the cells with contexts that are not judged on the outcome keep their own contexts"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- a known difference that may be absent
+
+LATER = "dns.ctx:second-context/dual ours=a-lookup retail=no-lookup"
+CLOSES = "78: D1, a connection behind a proxy waits for the session's own DNS lookup"
+
+
+def known(**more: Any) -> Dict[str, Any]:
+    return {"cell": CONTEXTS, "signature": LATER, "why": "the lookup of a context after the first may find its answer ready", "closes": CLOSES, "until_engine": 78, **more}
+
+
+def found(*signatures: str, cell: str = CONTEXTS) -> m.CellResult:
+    return m.CellResult(cell, [m.Difference(s.split(" ", 1)[0], s) for s in signatures], [])
+
+
+def verdict(results: List[m.CellResult], entry: Dict[str, Any], system: str = "linux") -> m.Verdict:
+    return m.judge(results, [entry], {}, [CONTEXTS], engine=77, system=system)
+
+
+def test_an_entry_that_may_be_absent_is_valid_and_the_difference_seen_is_declared_and_green():
+    entry = known(may_be_absent=True)
+    assert m.known_problems({"differences": [entry]}, m.judged_ids(), None, "absent") == []
+    seen = verdict([found(LATER)], entry)
+    assert seen.red == [] and [row["status"] for row in seen.rows] == ["declared"]
+
+
+def test_a_run_where_the_difference_is_not_seen_is_green_with_the_key_and_no_longer_seen_without_it():
+    entry = known(may_be_absent=True)
+    assert m.known_problems({"differences": [entry]}, m.judged_ids(), None, "absent") == []
+    absent = verdict([found()], entry)
+    assert absent.red == [] and absent.rows == []
+    plain = verdict([found()], known())
+    assert len(plain.red) == 1 and "no longer seen" in plain.red[0], "without the key the entry goes on being red when the difference is gone"
+
+
+def test_a_third_reading_of_the_same_column_another_cell_and_another_system_stay_red_with_the_key():
+    entry = known(may_be_absent=True)
+    assert m.known_problems({"differences": [entry]}, m.judged_ids(), None, "absent") == []
+    other_signature = "dns.ctx:second-context/dual ours=unmeasured expected=the fetchStart, domainLookupStart and domainLookupEnd of the navigation of the page"
+    third = verdict([found(other_signature)], entry)
+    assert len(third.red) == 1 and third.rows[0]["status"] == "differs" and "Where:" in third.red[0]
+    both = verdict([found(LATER, "dns.ctx:second-context/dual ours=a-lookup retail=no-lookup-2")], entry)
+    assert len(both.red) == 1 and both.rows[0]["status"] == "declared" and both.rows[1]["status"] == "differs"
+    elsewhere = m.judge([found(LATER, cell="connect-5s-doh")], [entry], {}, [CONTEXTS, "connect-5s-doh"], engine=77, system="linux")
+    assert len(elsewhere.red) == 1 and elsewhere.rows[0]["status"] == "differs", "another cell is not declared"
+    windows_only = known(may_be_absent=True, os="windows")
+    assert m.known_problems({"differences": [windows_only]}, m.judged_ids(), None, "absent") == []
+    on_linux = verdict([found(LATER)], windows_only, system="linux")
+    assert len(on_linux.red) == 1 and on_linux.rows[0]["status"] == "differs", "an entry of the other system declares nothing"
+    assert verdict([found()], windows_only, system="linux").red == [], "and is not no longer seen there"
+
+
+@pytest.mark.parametrize("change", [{"may_be_absent": 1}, {"may_be_absent": "true"}, {"may_be_absent": False}, {"may_be_absent": None}])
+def test_the_key_must_be_true(change):
+    problems = m.known_problems({"differences": [known(**change)]}, m.judged_ids(), None, "absent")
+    assert len(problems) == 1 and "may_be_absent must be true" in problems[0] and "until_engine" in problems[0], problems
+
+
+def test_the_key_needs_until_engine_and_changes_no_identity():
+    entry = known(may_be_absent=True)
+    del entry["until_engine"]
+    problems = m.known_problems({"differences": [entry]}, m.judged_ids(), None, "absent")
+    assert len(problems) >= 1 and any("may_be_absent must be true and only on an entry that has until_engine" in p for p in problems), problems
+    twice = m.known_problems({"differences": [known(may_be_absent=True), known()]}, m.judged_ids(), None, "absent")
+    assert twice != [], "two entries of the same cell, signature and system are still one identity, with or without the key"
