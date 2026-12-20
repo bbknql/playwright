@@ -1,0 +1,249 @@
+"""Two checks that no job ran before: the test of the built wheel, and the launch matrix after a publication.
+
+THE KNOWN-BAD INPUTS. ``tests/test_build.py`` (the wheel has no duplicate entry, which PyPI rejects) is marked ``slow``, ``addopts`` of pyproject.toml
+deselects ``slow``, and no workflow passed ``-m slow``: the case never ran in any round. ``firefox-launch-matrix.yml`` started only by hand or on a push to
+main that touched it, so nothing ran it on the packages that went out. A check that no job runs cannot be told from one that passes, and nothing but this
+file would notice if either went back to that.
+
+What is held, reading the workflows as text (no YAML library is a dependency of the tests; comment lines are left out):
+
+  * the job ``wheel`` of ``tests.yml`` exists, its matrix has a Linux and a Windows leg and no ``exclude``, neither the job nor a step has
+    ``continue-on-error``, one step runs ``python -m pytest tests/test_build.py`` with exactly ``-m slow`` and ``-p no:rerunfailures`` (a rerun turns a
+    failing case into a pass) and with ``set -o pipefail`` when it pipes into ``tee``, a later step reads the report that ``tee`` wrote and counts the
+    file with ``--collect-only``, and ``gate`` has ``wheel`` in its ``needs`` and fails on its ``failure|cancelled``;
+  * ``firefox-launch-matrix.yml`` starts on the ``workflow_run`` of the publish workflow (its ``name:``, read from publish.yml), type ``completed``, and on a
+    ``pull_request`` that touches the file; every job that needs no other runs on a ``workflow_run`` only when its conclusion is ``success``; every checkout,
+    and the call of core-on-index.yml, take ``github.event.workflow_run.head_sha``, the commit that was published.
+"""
+import re
+import shlex
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+import pytest
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOWS = ROOT / ".github" / "workflows"
+TESTS = WORKFLOWS / "tests.yml"
+LAUNCH = WORKFLOWS / "firefox-launch-matrix.yml"
+PUBLISH = WORKFLOWS / "publish.yml"
+LAUNCH_PATH = ".github/workflows/firefox-launch-matrix.yml"
+BUILD_FILE = "tests/test_build.py"
+JOB = re.compile(r"^  ([\w-]+):\s*$")
+PYTEST = re.compile(r"python -m pytest\s+" + re.escape(BUILD_FILE) + r"(?=\s|$)[^\n|]*(\|[^\n]*)?")
+HEAD_SHA = "github.event.workflow_run.head_sha"
+SUCCESS = "github.event.workflow_run.conclusion == 'success'"
+
+
+def _code(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def job_spans(text: str) -> Dict[str, Tuple[int, int]]:
+    """{job name: (start, end) offsets of its lines in ``text``}, for the jobs under ``jobs:``."""
+    lines = text.splitlines(keepends=True)
+    offsets, at = [], 0
+    for line in lines:
+        offsets.append(at)
+        at += len(line)
+    start = next((n for n, line in enumerate(lines) if re.match(r"^jobs:\s*$", line)), None)
+    if start is None:
+        return {}
+    heads = [n for n in range(start + 1, len(lines)) if JOB.match(lines[n])]
+    return {JOB.match(lines[h]).group(1): (offsets[h], offsets[heads[k + 1]] if k + 1 < len(heads) else len(text))
+            for k, h in enumerate(heads)}
+
+
+def jobs_of(text: str) -> Dict[str, str]:
+    return {name: _code(text[a:b]) for name, (a, b) in job_spans(text).items()}
+
+
+def block(text: str, key: str, indent: int) -> Optional[str]:
+    """The lines under ``<indent spaces><key>:`` (the line itself included), up to the next line indented as much or less; None when absent."""
+    lines = _code(text).splitlines()
+    head = re.compile(r"^" + " " * indent + re.escape(key) + r":(\s.*)?$")
+    for n, line in enumerate(lines):
+        if head.match(line):
+            end = next((m for m in range(n + 1, len(lines))
+                        if lines[m].strip() and len(lines[m]) - len(lines[m].lstrip()) <= indent), len(lines))
+            return "\n".join(lines[n:end])
+    return None
+
+
+def values(text: Optional[str], key: str) -> Optional[List[str]]:
+    """The list of ``key:`` in a block, in the flow form ``[a, b]`` or the block form ``- a``; None when the key is absent."""
+    if text is None:
+        return None
+    lines = text.splitlines()
+    for n, line in enumerate(lines):
+        m = re.match(r"^(\s*)" + re.escape(key) + r":\s*(.*)$", line)
+        if not m:
+            continue
+        rest = m.group(2).strip()
+        if rest.startswith("["):
+            return [v.strip().strip("'\"") for v in rest.strip("[]").split(",") if v.strip()]
+        if rest:
+            return [rest.strip("'\"")]
+        out = []
+        for item in lines[n + 1:]:
+            i = re.match(r"^\s*-\s*(.+)$", item)
+            if not i:
+                break
+            out.append(i.group(1).strip().strip("'\""))
+        return out
+    return None
+
+
+def _options(args: List[str], flag: str) -> List[str]:
+    return [args[i + 1] for i, a in enumerate(args[:-1]) if a == flag]
+
+
+def wheel_problems(tests_yml: str) -> List[str]:
+    """What is wrong with the job that runs the test of the built wheel in this text of tests.yml (empty: nothing)."""
+    jobs = jobs_of(tests_yml)
+    body = jobs.get("wheel")
+    if body is None:
+        return [f"tests.yml has no job `wheel`: no job runs {BUILD_FILE}, which `addopts` deselects as slow"]
+    out = []
+    legs = values(body, "os") or []
+    for system in ("ubuntu", "windows"):
+        if not any(leg.startswith(system) for leg in legs):
+            out.append(f"the matrix of the job is {legs}: it has no {system} leg")
+    if re.search(r"^\s*exclude:", body, re.M):
+        out.append("the matrix of the job has an `exclude`: a leg could be dropped")
+    for line in body.splitlines():
+        m = re.match(r"^\s*continue-on-error:\s*(.*)$", line)
+        if m and m.group(1).strip() not in ("false", ""):
+            out.append(f"the job holds `{line.strip()}`: the test could fail without failing the job")
+    runs = list(PYTEST.finditer(body))
+    if len(runs) != 1:
+        out.append(f"the job has {len(runs)} pytest commands on {BUILD_FILE}, not one")
+        return out
+    run = runs[0]
+    args = shlex.split(run.group(0).split("|", 1)[0])
+    marks = [m for m in _options(args, "-m") if m != "pytest"]
+    if marks != ["slow"]:
+        out.append(f"the pytest command selects {marks} with -m, not exactly ['slow']: `addopts` deselects the test of the wheel")
+    if "no:rerunfailures" not in _options(args, "-p"):
+        out.append("the pytest command does not pass `-p no:rerunfailures`: a rerun would turn a failing case into a pass")
+    report = None
+    if run.group(1):
+        if "set -o pipefail" not in body[:run.start()]:
+            out.append("the pytest command pipes into another program without `set -o pipefail` before it: the step takes that program's exit code")
+        tee = re.search(r"tee\s+(\S+)", run.group(1))
+        report = tee.group(1) if tee else None
+    after = body[run.end():]
+    if report is None or report not in after or "--collect-only" not in after or BUILD_FILE not in after:
+        out.append("no step after the test reads its report and counts the file with --collect-only: a deselected or skipped test would be green")
+    gate = jobs.get("gate") or ""
+    if "wheel" not in (values(gate, "needs") or []):
+        out.append("the job `wheel` is not in the `needs` of `gate`: its verdict is not the one required")
+    if not re.search(r'case "\$\{\{ needs\.wheel\.result \}\}" in\s*\n\s*failure\|cancelled\)[^\n]*exit 1', gate):
+        out.append("`gate` has no arm that exits 1 on `failure|cancelled` of `needs.wheel.result`: it would pass with the job red")
+    return out
+
+
+def launch_matrix_problems(launch_yml: str, publish_name: str) -> List[str]:
+    """What is wrong with the events and the published commit of this text of firefox-launch-matrix.yml (empty: nothing)."""
+    out = []
+    on = block(launch_yml, "on", 0) or block(launch_yml, '"on"', 0)
+    run = block(on or "", "workflow_run", 2)
+    if run is None:
+        out.append("the matrix does not start on a `workflow_run`: nothing runs it after a publication")
+    else:
+        if publish_name not in (values(run, "workflows") or []):
+            out.append(f"the `workflow_run` names {values(run, 'workflows')}, not the publish workflow {publish_name!r}")
+        if "completed" not in (values(run, "types") or []):
+            out.append(f"the `workflow_run` has the types {values(run, 'types')}, without `completed`: it would not start when a publication ends")
+    pull = block(on or "", "pull_request", 2)
+    if pull is None:
+        out.append("the matrix does not start on a `pull_request`: a change of its own file is not proved before it lands")
+    else:
+        paths = values(pull, "paths")
+        if paths is not None and LAUNCH_PATH not in paths:
+            out.append(f"the `pull_request` paths are {paths}, without {LAUNCH_PATH}: a change of the file does not start it")
+    jobs = jobs_of(launch_yml)
+    if not jobs:
+        out.append("the matrix has no job")
+    for name, body in jobs.items():
+        if not re.search(r"^    needs:", body, re.M):
+            condition = next((line for line in body.splitlines() if line.startswith("    if:")), "")
+            if SUCCESS not in condition:
+                out.append(f"the job `{name}` needs no other and its `if` lacks `{SUCCESS}`: it would run after a publication that failed")
+        lines = body.splitlines()
+        for n, line in enumerate(lines):
+            if re.match(r"^\s*(-\s+)?uses:\s*actions/checkout@", line):
+                near = "\n".join(lines[n + 1:n + 4])
+                if not re.search(r"^\s*ref:.*" + re.escape(HEAD_SHA), near, re.M):
+                    out.append(f"a checkout of the job `{name}` does not take `{HEAD_SHA}`: after a publication it would smoke the head of main")
+            if re.match(r"^\s*uses:\s*\./\.github/workflows/core-on-index\.yml", line):
+                if not re.search(r"^\s*ref:.*" + re.escape(HEAD_SHA), body, re.M):
+                    out.append(f"the job `{name}` calls core-on-index.yml without `ref` from `{HEAD_SHA}`: it would ask the index for a later pin")
+    return out
+
+
+def _publish_name() -> str:
+    m = re.search(r"^name:\s*(\S+)\s*$", PUBLISH.read_text(encoding="utf-8"), re.M)
+    assert m, "publish.yml has no `name:`: the `workflow_run` of the matrix names it"
+    return m.group(1).strip("'\"")
+
+
+def test_the_tests_workflow_runs_the_slow_test_of_the_wheel_on_linux_and_windows_behind_the_gate():
+    problems = wheel_problems(TESTS.read_text(encoding="utf-8"))
+    assert not problems, f"tests.yml does not run {BUILD_FILE} in a round:\n  " + "\n  ".join(problems)
+
+
+def test_the_launch_matrix_starts_after_a_publication_and_on_a_change_of_its_file():
+    problems = launch_matrix_problems(LAUNCH.read_text(encoding="utf-8"), _publish_name())
+    assert not problems, "firefox-launch-matrix.yml does not run on what goes out:\n  " + "\n  ".join(problems)
+
+
+def _break(text: str, job: Optional[str], old: str, new: str) -> str:
+    a, b = job_spans(text)[job] if job else (0, len(text))
+    region = text[a:b]
+    assert region.count(old) == 1, f"the text this case breaks is no longer there once ({old!r})"
+    return text[:a] + region.replace(old, new) + text[b:]
+
+
+WHEEL_BREAKS = {
+    "the job is gone": (None, "\n  wheel:\n", "\n  wheel-gone:\n"),
+    "the matrix has no Windows leg": ("wheel", "os: [ubuntu-latest, windows-latest]", "os: [ubuntu-latest]"),
+    "the matrix has no Linux leg": ("wheel", "os: [ubuntu-latest, windows-latest]", "os: [windows-latest]"),
+    "the job may fail without failing the round": ("wheel", "    timeout-minutes: 10\n", "    timeout-minutes: 10\n    continue-on-error: true\n"),
+    "pytest runs without -m slow": ("wheel", " -m slow", ""),
+    "pytest selects what is not slow": ("wheel", " -m slow", " -m 'not slow'"),
+    "pytest reruns a failing case": ("wheel", " -p no:rerunfailures |", " |"),
+    "tee takes the exit code of pytest": ("wheel", "set -o pipefail", "true"),
+    "nothing counts the file after the test": ("wheel", '"--collect-only", ', ""),
+    "the gate does not wait for the job": ("gate", "unit, wheel, docs-api", "unit, docs-api"),
+    "the gate passes a failed job": ("gate", 'case "${{ needs.wheel.result }}" in', 'case "${{ needs.unit.result }}${{ needs.wheel.result }}x" in'),
+}
+
+
+@pytest.mark.parametrize("what", sorted(WHEEL_BREAKS))
+def test_the_wheel_check_is_red_on_each_way_to_lose_the_job(what):
+    job, old, new = WHEEL_BREAKS[what]
+    broken = _break(TESTS.read_text(encoding="utf-8"), job, old, new)
+    assert wheel_problems(broken), f"the check stays green when {what}"
+
+
+LAUNCH_BREAKS = {
+    "no workflow_run": (None, "  workflow_run:\n    workflows: [publish]\n    types: [completed]\n", ""),
+    "the workflow_run names another workflow": (None, "    workflows: [publish]\n", "    workflows: [tests]\n"),
+    "the workflow_run is not on completed": (None, "    types: [completed]\n", "    types: [requested]\n"),
+    "no pull_request": (None, "  pull_request:\n    paths:\n      - '.github/workflows/firefox-launch-matrix.yml'\n", ""),
+    "the pull_request is on another path": (None, "  pull_request:\n    paths:\n      - '.github/workflows/firefox-launch-matrix.yml'\n",
+                                            "  pull_request:\n    paths:\n      - 'README.md'\n"),
+    "the probe runs after a failed publication": ("core-on-index", "    if: github.event_name != 'workflow_run' || " + SUCCESS + "\n", ""),
+    "the smoke checks out the head of main": ("smoke", "          ref: ${{ github.event_name == 'workflow_run' && " + HEAD_SHA + " || '' }}\n", ""),
+    "the probe reads the pin of the head of main": ("core-on-index", "      ref: ${{ github.event_name == 'workflow_run' && " + HEAD_SHA + " || '' }}\n", ""),
+}
+
+
+@pytest.mark.parametrize("what", sorted(LAUNCH_BREAKS))
+def test_the_launch_matrix_check_is_red_on_each_way_to_lose_its_events(what):
+    job, old, new = LAUNCH_BREAKS[what]
+    broken = _break(LAUNCH.read_text(encoding="utf-8"), job, old, new)
+    assert launch_matrix_problems(broken, _publish_name()), f"the check stays green when {what}"

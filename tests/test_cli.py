@@ -239,8 +239,6 @@ def test_no_test_invokes_the_cli_with_arguments_it_rejects():
 
     problems = []
     for path in sorted(tests_dir.rglob("test_*.py")):
-        if "playwright-upstream" in path.parts:
-            continue
         # Comments stripped first, for the reason above.
         source = "\n".join(
             line.split("#", 1)[0]

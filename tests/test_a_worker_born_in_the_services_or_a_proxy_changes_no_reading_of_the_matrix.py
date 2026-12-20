@@ -264,7 +264,7 @@ def every_reader(rows: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Any]:
         "peer": m.peer_reading(m.accepts_before(site, False, m.REAL_VISIT) or [], road, "clipx"),
         "proxy_openings": [m.proxy_openings(proxy, port) for port in (SITE, PLAIN, ECHO)], "pre_openings": [m.pre_openings(proxy, site, plain, ports) for plain in (False, True)],
         "authority_records": m.authority_records(ours), "h2_authority_readings": m.h2_authority_readings(proxy, SITE), "check_h2_authority": [m.check_h2_authority(proxy, SITE, engine=number) for number in (73, 74)],
-        "connect_target": [m.connect_target_reading(proxy, SITE), m.check_connect_target(proxy, SITE)], "check_connect_refused": m.check_connect_refused(ours, ports), "check_connect_allowed": m.check_connect_allowed(proxy, SITE),
+        "connect_target": [m.connect_target_reading(proxy, SITE), m.check_connect_target(proxy, SITE)], "request_form": m.request_form_reading(proxy, ECHO), "check_absolute_form": m.check_absolute_form(ours, ours, ports), "check_connect_allowed": m.check_connect_allowed(proxy, SITE),
         "check_preconnect": m.check_preconnect(ours, ours), "check_preconnect_readings": m.check_preconnect_readings(cell, ours, ours, ports),
         "quic": [cells.quic_reading(site, 0, 0, host, port, n) for host, port in QUIC_READS for n in (1, 2)],
     }
@@ -516,7 +516,7 @@ def scenarios(rows: Dict[str, List[Dict[str, Any]]]) -> Dict[str, Callable[[], T
     }
     for cell_id in verdict.PRECONNECT_CELLS:
         made["preconnect-agree/" + cell_id] = preconnect(cell_id, 0, [])
-        made["preconnect-late/" + cell_id] = preconnect(cell_id, 1, ["preconnect.reuse ours=2 retail=1", "preconnect.openings ours=2 expected=1"])
+        made["preconnect-late/" + cell_id] = preconnect(cell_id, 2, ["preconnect.reuse ours=3 retail=1..2", "preconnect.openings ours=3 expected=1..2"])
     return made
 
 
@@ -543,7 +543,7 @@ def test_a_cell_is_judged_the_same_with_the_record_of_a_worker_in_the_logs_of_it
 
 
 @pytest.mark.parametrize("places", [("start",), ("middle",), ("end",), PLACES], ids=["start", "middle", "end", "everywhere"])
-def test_the_diagnosis_of_the_h2_authority_and_the_refusal_of_the_connect_are_judged_the_same_with_the_record_of_a_worker_in_the_proxy_log(places: Sequence[str], born_records: Tuple[Dict[str, Any], Dict[str, Any]],
+def test_the_diagnosis_of_the_h2_authority_and_the_absolute_form_of_the_plain_page_are_judged_the_same_with_the_record_of_a_worker_in_the_proxy_log(places: Sequence[str], born_records: Tuple[Dict[str, Any], Dict[str, Any]],
                                                                                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
     verdict.sealed_to(monkeypatch, 73)
     diagnosis = m.diagnosis_by_id("d-h2-authority-of-an-ipv6-literal")
@@ -553,7 +553,8 @@ def test_the_diagnosis_of_the_h2_authority_and_the_refusal_of_the_connect_are_ju
         expected = m.judge_diagnosis(diagnosis, ours, verdict.fake_ports())
         assert [d.signature for d in expected.differences] == signatures
         assert canon(m.judge_diagnosis(diagnosis, born_in(ours, places, services_born, proxy_born), verdict.fake_ports())) == canon(expected)
-    for outcome, columns in ((verdict.EMPTY_RESPONSE, []), ("error:NS_ERROR_PROXY_FORBIDDEN", ["connect.error ours=NS_ERROR_PROXY_FORBIDDEN expected=empty-response"])):
-        refused = verdict.refused_run((verdict.REFUSED_ROW,), outcome)
-        assert [d.signature for d in m.check_connect_refused(refused, verdict.fake_ports())] == columns
-        assert canon(m.check_connect_refused(born_in(refused, places, services_born, proxy_born), verdict.fake_ports())) == canon(m.check_connect_refused(refused, verdict.fake_ports()))
+    retail = verdict.plain_run((verdict.ABSOLUTE_ROW,))
+    for log, columns in (((verdict.CORE_TWIN_ROW, verdict.ABSOLUTE_ROW), []), ((verdict.CORE_TWIN_ROW, verdict.REFUSED_ROW), ["request.form ours=connect/connect_port_not_allowed retail=absolute"])):
+        plain = verdict.plain_run(log)
+        assert [d.signature for d in m.check_absolute_form(plain, retail, verdict.fake_ports())] == columns
+        assert canon(m.check_absolute_form(born_in(plain, places, services_born, proxy_born), born_in(retail, places, services_born, proxy_born), verdict.fake_ports())) == canon(m.check_absolute_form(plain, retail, verdict.fake_ports()))

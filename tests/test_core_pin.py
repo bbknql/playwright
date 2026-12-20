@@ -357,6 +357,59 @@ def test_pyproject_declares_the_pin_exactly_once():
         data["project"]["dependencies"], dist_name="invisible_playwright").status == "pinned"
 
 
+def extras_pin_problems(data: dict) -> list[str]:
+    """Why an extra of this pyproject names invisible-core otherwise than by the exact version of `[project].dependencies`; empty when none does.
+
+    The same rule as scripts/sync_core_pin.py of the workbench, read here too because the pre-push hook no longer runs it: an extra that asks for the core
+    with a range, bare, or at another version resolves a core the import-time assertion refuses, and only on the machine of whoever asked for that extra.
+    Every requirement is read with the shared parser, so any PEP 503 spelling of the name is the core."""
+    name = core_pin.normalise_name(core_pin.CORE_NAME)
+    parsed = [core_pin.parse_requirement(r) for r in data["project"]["dependencies"]]
+    pins = [p.pinned for p in parsed if p is not None and core_pin.normalise_name(p.name) == name and p.pinned is not None]
+    if len(pins) != 1:
+        return [f"[project].dependencies declares {len(pins)} exact core pins, expected one"]
+    out = []
+    for extra, requirements in sorted((data["project"].get("optional-dependencies") or {}).items()):
+        for raw in requirements:
+            req = core_pin.parse_requirement(raw)
+            if req is None:
+                out.append(f"[project.optional-dependencies].{extra}: {raw!r} cannot be read as a requirement")
+            elif core_pin.normalise_name(req.name) == name and req.pinned != pins[0]:
+                out.append(f"[project.optional-dependencies].{extra}: {raw!r} is not `==` {pins[0]}, the version of [project].dependencies")
+    return out
+
+
+def test_no_extra_names_the_core_otherwise_than_by_the_exact_pin_of_the_dependencies():
+    """The state of the repository: today no extra names the core at all."""
+    assert extras_pin_problems(tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))) == []
+
+
+_PIN_DATA = {"project": {"dependencies": ["pyee>=13", "invisible_core==74.88.0"],
+                         "optional-dependencies": {"remote": ["websockets>=13"]}}}
+
+
+def _with_extras(extras: dict) -> dict:
+    return {"project": {"dependencies": _PIN_DATA["project"]["dependencies"], "optional-dependencies": extras}}
+
+
+def test_the_checker_of_the_extras_catches_an_extra_that_pins_another_version_in_any_spelling():
+    for raw in ("invisible-core==74.0.0", "Invisible_Core == 74.0.0", "invisible.core[x]==74.88.1", "invisible-core==74.88.0.post1"):
+        problems = extras_pin_problems(_with_extras({"dev": [raw]}))
+        assert len(problems) == 1 and "dev" in problems[0], (raw, problems)
+
+
+def test_the_checker_of_the_extras_catches_a_bare_core_and_a_range_in_an_extra():
+    for raw in ("invisible-core", "invisible_core>=74", "invisible-core>=74,<75", "invisible-core ~= 74.88"):
+        problems = extras_pin_problems(_with_extras({"remote": ["websockets>=13", raw]}))
+        assert len(problems) == 1 and "remote" in problems[0], (raw, problems)
+
+
+def test_the_checker_of_the_extras_accepts_the_same_exact_version_in_any_spelling_and_other_requirements():
+    extras = {"dev": ["invisible-core==74.88.0", "pytest>=7"], "remote": ["Invisible_Core == 74.88.0", "websockets>=13"], "none": []}
+    assert extras_pin_problems(_with_extras(extras)) == []
+    assert extras_pin_problems(_PIN_DATA) == []
+
+
 def test_pyproject_declares_no_direct_reference_and_no_opt_in_for_one():
     """`pip check` is structurally blind to a violated direct reference: it
     carries no version specifier, so there is nothing to compare and a broken

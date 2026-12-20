@@ -7,7 +7,7 @@ The rule (no network, no browser: the workflow files are read, and the script of
   any branch but main; tests.yml passes `from-branch`) the same case is not red: the core is built from the branch of oss-invisible/core with the SAME
   NAME as this one, or from the one a `core-ref: <branch>` line of the pull request's body declares (the grammar and the checks of the core's own
   `wrapper-ref:` line), and the wheel must build EXACTLY the pin; another version, or no such core branch, is red and says which.
-* The unit job (both systems) and the five other jobs that install the package install that wheel BEFORE the package, so the pin is satisfied without
+* The unit job (both systems) and the six other jobs that install the package (the `wheel` job, which builds this package's own wheel, is one) install that wheel BEFORE the package, so the pin is satisfied without
   the index.
 * Every workflow that calls `core-on-index.yml` (tests.yml, e2e.yml, fakeweb.yml, firefox-launch-matrix.yml) passes `from-branch` and its own `caller`: a caller
   that does not is a workflow that is red, or skipped, for a whole branch round whose pin is not on the index (fakeweb.yml was: the walks of the fake web never
@@ -35,7 +35,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 ACTION = ROOT / ".github" / "actions" / "core-from-branch" / "action.yml"
 SCRIPT = ROOT / "scripts" / "ci_core_branch.py"
 USE_ACTION = "./.github/actions/core-from-branch"
-JOBS_THAT_INSTALL = ("unit", "english", "claims", "way-in", "install-job", "docs-api")
+JOBS_THAT_INSTALL = ("unit", "wheel", "english", "claims", "way-in", "install-job", "docs-api")
 
 
 def _text(name):
@@ -234,7 +234,8 @@ def test_the_installing_action_reads_the_artifact_of_the_round_and_does_nothing_
     assert "using: composite" in text
     steps = re.split(r"(?m)^    - ", text)[1:]
     assert len(steps) == 2 and all(s.startswith("if: inputs.artifact != ''\n") for s in steps), "with no artifact (the pin is on the index) the action changes nothing"
-    assert re.search(r"uses: actions/download-artifact@[0-9a-f]{40} # v4", steps[0]) and "name: ${{ inputs.artifact }}" in steps[0]
+    # the download is the script that reads the error and tries again on a dropped connection (tests/test_the_download_of_the_core_wheel_is_tried_again_only_when_the_network_dropped_it.py)
+    assert "bash scripts/ci_download_artifact.sh" in steps[0] and "ARTIFACT: ${{ inputs.artifact }}" in steps[0] and "RUN_ID: ${{ github.run_id }}" in steps[0]
     assert "python -m pip install" in steps[1] and "invisible_core-*.whl" in steps[1] and "--no-deps" not in steps[1], (
         "the wheel is installed with its dependencies, from the index: only the core itself is not there")
     assert "shell: bash" in steps[1]

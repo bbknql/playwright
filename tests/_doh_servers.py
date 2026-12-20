@@ -43,6 +43,7 @@ import base64
 import datetime
 import ipaddress
 import itertools
+import select
 import socket
 import ssl
 import struct
@@ -50,9 +51,10 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, NamedTuple, Optional, Set, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
 from urllib.parse import parse_qs, urlsplit
 
+from _lab_echo import is_destination
 from _servers import LISTEN_QUEUE
 from _socks_servers import EXIT, UNKNOWN_NAME_REASON, Gateway, WEB_NAME, WHOAMI4, WHOAMI6, _REQUEST
 from _tcp_nodelay import no_delay
@@ -84,6 +86,10 @@ DOH_TARGETS = frozenset({(DOH_BOOTSTRAP, DOH_PORT), (DOH_HOST, DOH_PORT)})
 QTYPE_A, QTYPE_AAAA, QTYPE_HTTPS = 1, 28, 65
 RCODE_OK, RCODE_SERVFAIL, RCODE_NXDOMAIN, RCODE_REFUSED = 0, 2, 3, 5
 DOH_TTL = 30
+#: How long the answer of a held name (``FakeDoh.held_names``) is kept: a day, the longest a test outlives. The hold ends with the connection, never with this time (the client resets the stream, or closes the connection, and ``cancelled`` says so).
+HELD_FOR = 24 * 3600.0
+#: How long an h2 connection with no answer held and no activity is kept before the SERVER ends it (the default of ``FakeDoh.idle_s``).
+SERVER_IDLE_S = 60.0
 
 _LAB_EVENTS = itertools.count(1)
 
@@ -161,17 +167,22 @@ def encode_query(name: str, qtype: int = QTYPE_A, ident: int = 0) -> bytes:
     return struct.pack("!6H", ident, 0x0100, 1, 0, 0, 0) + labels + b"\x00" + struct.pack("!HH", qtype, 1)
 
 
-def answer_for(names: Dict[str, str], query: Query) -> bytes:
-    """The response a zone made of ``names`` (name -> address) gives: A for an IPv4 value, AAAA for an IPv6 one,
+def addresses_of(value: Union[str, Sequence[str]]) -> Tuple[str, ...]:
+    """The addresses a name of the zone has: the one of a value that is an address (the form every caller has always used), or all of a sequence of addresses (a name with an IPv4 and an IPv6 address: both stacks)."""
+    return (value,) if isinstance(value, str) else tuple(value)
+
+
+def answer_for(names: Dict[str, Union[str, Sequence[str]]], query: Query) -> bytes:
+    """The response a zone made of ``names`` (name -> address, or name -> several addresses) gives: A for an IPv4 value, AAAA for an IPv6 one (every address of that family, in the order of the value),
     NOERROR with no answer for any other type of a known name, NXDOMAIN for an unknown name."""
     value = names.get(query.name)
     if value is None:
         return build_response(query, RCODE_NXDOMAIN)
-    address = ipaddress.ip_address(value)
-    if query.qtype == QTYPE_A and address.version == 4:
-        return build_response(query, RCODE_OK, ((QTYPE_A, address.packed),))
-    if query.qtype == QTYPE_AAAA and address.version == 6:
-        return build_response(query, RCODE_OK, ((QTYPE_AAAA, address.packed),))
+    addresses = [ipaddress.ip_address(item) for item in addresses_of(value)]
+    if query.qtype == QTYPE_A:
+        return build_response(query, RCODE_OK, tuple((QTYPE_A, a.packed) for a in addresses if a.version == 4))
+    if query.qtype == QTYPE_AAAA:
+        return build_response(query, RCODE_OK, tuple((QTYPE_AAAA, a.packed) for a in addresses if a.version == 6))
     return build_response(query, RCODE_OK)
 
 
@@ -228,6 +239,10 @@ class DohQuery(NamedTuple):
 #: ``http503`` answers an HTTP error (``TRR_SERVER_RESPONSE_ERR``); ``servfail`` answers a well-formed DNS message with
 #: rcode 2 (``TRR_RCODE_FAIL``).
 FAILURE_KINDS = ("close", "http503", "servfail")
+#: The ``outcome`` of a held answer that the client gave up before it was sent (``FakeDoh.cancelled``): an h2 stream the client reset, or a connection it closed, while the answer was held.
+CANCELLED = "reset by the client before the answer"
+#: The ``outcome`` of a held answer that was never sent because the SERVER ended the connection (``FakeDoh.drop`` or ``FakeDoh.close``) while it was held (``FakeDoh.server_closed``): not the client's doing, so never :data:`CANCELLED`.
+SERVER_CLOSED = "closed by the server before the answer"
 
 
 class DohAnswer(NamedTuple):
@@ -252,7 +267,7 @@ class _Reply(NamedTuple):
 class FakeDoh:
     """A DoH server on 127.0.0.1 (its own port, ``via`` ``"direct"``) that also serves any socket a gateway hands it.
 
-    ``names`` maps a name to the address it resolves to; it can be changed while the server runs. ``h2=False`` makes
+    ``names`` maps a name to the address it resolves to, or to a sequence of addresses (an IPv4 and an IPv6 one answer the A and the AAAA of the name); it can be changed while the server runs. ``h2=False`` makes
     it offer HTTP/1.1 only (the way to test that a client falls back), ``h2=True`` is the default when the ``h2``
     package is importable.
     """
@@ -260,8 +275,8 @@ class FakeDoh:
     def __init__(self, names: Optional[Dict[str, str]] = None, *, h2: Optional[bool] = None,
                  delay_s: float = 0.0, delay_names: Optional[Dict[str, float]] = None,
                  delay_types: Optional[Dict[int, float]] = None,
-                 fail_first: Optional[Dict[str, str]] = None):
-        self.names: Dict[str, str] = {k.lower(): v for k, v in (names or {}).items()}
+                 fail_first: Optional[Dict[str, str]] = None, held_names: Optional[Set[str]] = None):
+        self.names: Dict[str, Union[str, Sequence[str]]] = {k.lower(): v for k, v in (names or {}).items()}
         self.offers_h2 = H2_AVAILABLE if h2 is None else (h2 and H2_AVAILABLE)
         #: Latency of EVERY answer, in seconds (each response is held that long after its query arrived, not only the
         #: connection set-up); ``delay_names`` overrides it per name (a name or any name under it). Both can be changed
@@ -272,6 +287,12 @@ class FakeDoh:
         #: ``{type: seconds}``: the latency of every answer of that DNS type (65 is the HTTPS record), for every name, instead of the latency ``delay_names`` or ``delay_s`` gives it. A type not in
         #: it is held as before; empty by default. Can be changed while the server runs. The answers of the other types of the same lookup are not held by it (a record that comes late and an A that does not).
         self.delay_types: Dict[int, float] = dict(delay_types or {})
+        #: The names (or any name under one) whose answers are NEVER sent: each query for them is held until its connection ends, and then it is in ``cancelled`` (the client gave it up) or in ``server_closed`` (the server ended the
+        #: connection). A hold with no end of its own, for a test whose verdict is what the client does with a lookup it has been waiting for (a context closed under it), not how long it waited. Can be changed while the server runs.
+        self.held_names: Set[str] = {k.lower().rstrip(".") for k in (held_names or ())}
+        #: Seconds an h2 connection with no answer held and no activity is kept before the SERVER ends it (:data:`SERVER_IDLE_S`). A test whose verdict is who ends a connection, the client or the server, puts it out of
+        #: reach: a connection the server ended after this time is a connection nobody asked to end. Read at every turn of the connection, so it can be changed while the server runs.
+        self.idle_s: float = SERVER_IDLE_S
         #: ``{name: kind}`` (kind in :data:`FAILURE_KINDS`): the FIRST query of each type (A, AAAA...) for ``name`` is
         #: refused in that way; every later one is served as usual. Can be changed while the server runs.
         self.fail_first: Dict[str, str] = {k.lower().rstrip("."): v for k, v in (fail_first or {}).items()}
@@ -280,6 +301,15 @@ class FakeDoh:
                 raise ValueError("unknown failure kind %r, expected one of %s" % (kind, FAILURE_KINDS))
         #: What was done with every query, in the order it was SENT (see :class:`DohAnswer`).
         self.answers: List[DohAnswer] = []
+        #: Every held answer the client gave up before it was sent, in the order the server saw it (see :class:`DohAnswer`, ``outcome`` :data:`CANCELLED`, ``delay`` the seconds the answer had been held): over h2 a stream the
+        #: client reset, or a connection it closed with answers still held. None is in ``answers``, ``sent`` or ``answer_events``: an answer that was never sent. Only the h2 hold is read (the HTTP/1.1 hold is one sleep).
+        self.cancelled: List[DohAnswer] = []
+        #: Every held answer that was never sent because the server ended the connection while it was held (:meth:`drop`, :meth:`close`), in the order the server saw it (see :class:`DohAnswer`, ``outcome`` :data:`SERVER_CLOSED`, ``delay`` the
+        #: seconds the answer had been held). Apart from ``cancelled``: the client did not give these up. Like it, none is in ``answers``, ``sent`` or ``answer_events``, and only the h2 hold is read.
+        self.server_closed: List[DohAnswer] = []
+        #: A hook for a test that has to stop the h2 serving thread at a known point: called as ``h2_turn_hook(tls)`` in the serving thread at the start of every turn of the loop of an h2 connection, before it reads or sends anything. None by default (nothing is called).
+        #: A hook that blocks keeps that connection still, with what the client sends piling up unread on the socket, until it returns.
+        self.h2_turn_hook: Optional[Callable[[ssl.SSLSocket], None]] = None
         #: ``(name, type, outcome, time)`` of every answer, in the order it was SENT: ``time`` is ``time.perf_counter()`` at the moment the answer (or its refusal) was sent, the one clock the lab proxies and the h2
         #: site read (``sent_at`` finds one). ``answers`` keeps only the seconds an answer waited.
         self.sent: List[Tuple[str, int, str, float]] = []
@@ -293,6 +323,13 @@ class FakeDoh:
         #: socket to :meth:`serve` called it (the index of the control connection of the gateway that carried the CONNECT to this
         #: DoH; None for a socket nobody named). It says WHICH connection carried each question, exactly, with no guess from ports.
         self.question_connections: List[Tuple[str, int, Optional[int]]] = []
+        #: ``(event, name, type, via, opened)`` of every query, in the order it arrived: ``event`` is :func:`lab_event` taken when the query was read, before it is held or answered, so it orders a query against an answer
+        #: (``answer_events``), a CONNECT at a gateway (``DohGateway.connect_events``) and a moment of the test (a ``lab_event()`` it takes itself) by integers, never by a clock; ``opened`` is the :func:`lab_event` taken as
+        #: the TLS connection that carried the query entered ``open_connections``. It is a field of the query and not a list of its own, so a query is judged against the connection it arrived on with no join.
+        self.query_events: List[Tuple[int, str, int, str, int]] = []
+        #: ``(event, via)`` of every TLS connection that ended (whoever ended it), in the order it ended: ``event`` is :func:`lab_event` taken as the connection leaves ``open_connections``, after the answers it still held
+        #: were recorded as ``cancelled`` or ``server_closed``.
+        self.closed_connections: List[Tuple[int, str]] = []
         self._local = threading.local()
         #: ``{name: rdata}``: the one HTTPS record (type 65) this server answers for a name, NOERROR, whether or not the name is in
         #: ``names``; every other query is answered as ``answer_for`` does. Can be changed while the server runs.
@@ -312,7 +349,14 @@ class FakeDoh:
         #: Every HTTP request that was not a well-formed DoH query: (via, method, target, status).
         self.bad_requests: List[Tuple[str, str, str, int]] = []
         self._lock = threading.Lock()
+        #: Notified, with the lock held, at every change a test waits on: a query read, a connection opened or ended, a held answer given up (:meth:`wait_for_names`, :meth:`wait_until_closed`).
+        self._changed = threading.Condition(self._lock)
+        #: The connections the listener of this server accepted and that are still in service (counted from the accept, before the thread that serves one starts, to the end of its service): see :meth:`wait_closed`.
+        self._in_service = 0
+        self._service_ended = threading.Condition()
         self._open: List[Tuple[str, ssl.SSLSocket]] = []
+        #: The connections the server itself is ending (:meth:`drop`), marked BEFORE the socket is shut: what ends a connection of this set is the server, never the client.
+        self._dropped: Set[ssl.SSLSocket] = set()
         self._dir = tempfile.TemporaryDirectory()
         self.certificate_path, self._key_path = make_certificate(Path(self._dir.name))
         self._context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -355,7 +399,8 @@ class FakeDoh:
         """The address ``name`` has in the zone (``names``), or None. The ONE table of names of the lab: the proxies that resolve a name
         they receive resolve it with this and with nothing else (never a second table, never the system resolver)."""
         with self._lock:
-            return self.names.get(name.lower().rstrip("."))
+            value = self.names.get(name.lower().rstrip("."))
+        return None if value is None else addresses_of(value)[0]
 
     def answered_before(self, name: str, via: str, event: int) -> bool:
         """True when an A answer for ``name`` was sent by way of ``via`` with an event lower than ``event``."""
@@ -368,6 +413,21 @@ class FakeDoh:
             found = [e for e, n, t, v, o in self.answer_events
                      if n == name and t == QTYPE_A and v == via and o == "answered" and (before is None or e < before)]
         return min(found) if found else None
+
+    def cancelled_for(self, name: str, qtype: Optional[int] = None) -> List[DohAnswer]:
+        """The answers for ``name`` (of ``qtype`` when given) that the client gave up while they were held (:data:`CANCELLED`), in the order the server saw it.
+
+        What it says stays true when a later attempt for the same name is answered: the entry is the history of that held answer (the client reset it, or closed the connection with it held), not the state of the name, so a retry that gets its answer
+        leaves it there and is in ``answers_for`` besides. A connection the server ended (:meth:`drop`, :meth:`close`) is not counted here: it is in :meth:`closed_by_server_for`."""
+        name = name.lower().rstrip(".")
+        with self._lock:
+            return [a for a in self.cancelled if a.name == name and (qtype is None or a.qtype == qtype)]
+
+    def closed_by_server_for(self, name: str, qtype: Optional[int] = None) -> List[DohAnswer]:
+        """The answers for ``name`` (of ``qtype`` when given) that were held when the server ended the connection (:data:`SERVER_CLOSED`: :meth:`drop` or :meth:`close`), in the order the server saw it. Never in :meth:`cancelled_for`."""
+        name = name.lower().rstrip(".")
+        with self._lock:
+            return [a for a in self.server_closed if a.name == name and (qtype is None or a.qtype == qtype)]
 
     def answers_for(self, name: str, qtype: Optional[int] = None) -> List[DohAnswer]:
         name = name.lower().rstrip(".")
@@ -387,6 +447,19 @@ class FakeDoh:
             return [(via, error) for via, error in self.tls_failures
                     if "ALERT" in error.upper() or "CERTIFICATE" in error.upper()]
 
+    def queries_after(self, index: int) -> List[DohQuery]:
+        """The queries from the ``index``-th on (``len(queries)`` read before a browser starts is the ``index`` of the questions it asks), in the order they came."""
+        with self._lock:
+            return list(self.queries[index:])
+
+    def wait_closed(self, guard_s: float) -> bool:
+        """True when no connection the listener of this server accepted is in service any more; it waits for the end of the last one, at most ``guard_s`` seconds (the deadline of a failure, never a measure: a healthy
+        wait ends at the event, the end of the service of the last connection). False when the guard ended it first: a connection is still served and the questions it carries are not all in ``queries`` yet, so a
+        caller that counts the questions of a browser that ended says ``blocked`` and reads no count. A socket a gateway hands to :meth:`serve` is not counted (the gateway has it); the connections the listener accepts are, and a
+        proxy of the lab that ends a CONNECT at this server (``LabProxy.serve_hosts``) dials the listener."""
+        with self._service_ended:
+            return self._service_ended.wait_for(lambda: self._in_service == 0, timeout=guard_s)
+
     def seen_names(self) -> List[str]:
         with self._lock:
             return sorted({q.name for q in self.queries})
@@ -395,6 +468,37 @@ class FakeDoh:
         with self._lock:
             return {proto for v, proto in self.connections if v == via}
 
+    def open_connections(self, via: str) -> List[str]:
+        """The roads of the TLS connections that arrived by ``via`` and are still open (one entry each, ``via`` repeated): empty when every one of them has ended."""
+        with self._lock:
+            return [v for v, _s in self._open if v == via]
+
+    def _queries_under(self, via: str, name: str) -> List[Tuple[int, str, int, str, int]]:
+        """The entries of :attr:`query_events` that arrived by ``via`` for ``name`` or a name under it (the record of its HTTPS service is asked under ``_port._https.name``). The caller holds the lock."""
+        name = name.lower().rstrip(".")
+        return [q for q in self.query_events if q[3] == via and (q[1] == name or q[1].endswith("." + name))]
+
+    def queries_under(self, via: str, name: str) -> List[Tuple[int, str, int, str, int]]:
+        """What :meth:`_queries_under` lists, a copy taken under the lock."""
+        with self._lock:
+            return self._queries_under(via, name)
+
+    def wait_for_names(self, via: str, names: List[str], seconds: float) -> bool:
+        """Until a query has arrived by ``via`` for EACH of ``names`` (for the name or a name under it), notified by the arrival of each query; False when ``seconds`` pass first (a guard against a lookup that never comes, not a measure)."""
+        with self._changed:
+            return self._changed.wait_for(lambda: all(self._queries_under(via, name) for name in names), seconds)
+
+    def wait_until_closed(self, via: str, seconds: float) -> bool:
+        """Until no TLS connection that arrived by ``via`` is open, notified by the end of each one (and at once when none is open); False when ``seconds`` pass first (a guard against a connection that is never closed, not a measure)."""
+        with self._changed:
+            return self._changed.wait_for(lambda: not any(v == via for v, _s in self._open), seconds)
+
+    def last_closed_event(self, via: str) -> Optional[int]:
+        """The :func:`lab_event` of the end of the last TLS connection that arrived by ``via`` and ended (:attr:`closed_connections`); None when none has ended. After :meth:`wait_until_closed` returned True it is the end of
+        the last connection of the road."""
+        with self._lock:
+            return max((e for e, v in self.closed_connections if v == via), default=None)
+
     # --- serving ----------------------------------------------------------------------------------------------
     def _accept(self) -> None:
         while not self._closed:
@@ -402,7 +506,24 @@ class FakeDoh:
                 conn, _ = self._listener.accept()
             except OSError:
                 return
-            threading.Thread(target=self.serve, args=(conn, "direct"), daemon=True).start()
+            with self._service_ended:       # counted before the thread starts, so that a wait that begins between the accept and the thread finds it
+                self._in_service += 1
+            try:
+                threading.Thread(target=self._serve_counted, args=(conn,), daemon=True).start()
+            except BaseException:
+                self._service_over()
+                raise
+
+    def _serve_counted(self, conn: socket.socket) -> None:
+        try:
+            self.serve(conn, "direct")
+        finally:
+            self._service_over()
+
+    def _service_over(self) -> None:
+        with self._service_ended:
+            self._in_service -= 1
+            self._service_ended.notify_all()
 
     def serve(self, sock: socket.socket, via: str, connection: Optional[int] = None) -> None:
         """Serve one connection (TLS first) that arrived by ``via``, named ``connection`` by whoever hands it over (see
@@ -422,8 +543,10 @@ class FakeDoh:
             return
         protocol = tls.selected_alpn_protocol() or "http/1.1"
         with self._lock:
+            self._local.opened = lab_event()      # the event of this connection entering `_open`: every query it carries records it (`query_events`)
             self.connections.append((via, protocol))
             self._open.append((via, tls))
+            self._changed.notify_all()
         try:
             if protocol == "h2":
                 self._serve_h2(tls, via)
@@ -437,6 +560,9 @@ class FakeDoh:
         finally:
             with self._lock:
                 self._open = [(v, s) for v, s in self._open if s is not tls]
+                self._dropped.discard(tls)
+                self.closed_connections.append((lab_event(), via))
+                self._changed.notify_all()
             try:
                 tls.close()
             except OSError:
@@ -446,6 +572,7 @@ class FakeDoh:
         """Close every open connection that arrived by ``via`` (all of them when None). Returns how many."""
         with self._lock:
             victims = [s for v, s in self._open if via is None or v == via]
+            self._dropped.update(victims)
         for s in victims:
             for action in (lambda *, s=s: s.shutdown(socket.SHUT_RDWR), s.close):
                 try:
@@ -455,6 +582,8 @@ class FakeDoh:
         return len(victims)
 
     def _delay_of(self, name: str, qtype: Optional[int] = None) -> float:
+        if any(name == key or name.endswith("." + key) for key in self.held_names):
+            return HELD_FOR
         if qtype is not None and qtype in self.delay_types:
             return self.delay_types[qtype]
         for key, seconds in self.delay_names.items():
@@ -472,6 +601,22 @@ class FakeDoh:
                 self.answer_events.append((lab_event(), record[0], record[1], record[2], record[3]))
                 self.answers.append(DohAnswer(*record, now - received))
                 self.sent.append((record[0], record[1], record[3], now))
+
+    def _record_cancelled(self, reply: _Reply, received: float) -> None:
+        """Log that the answer ``reply`` was given up by the client while it was held (``received`` is the time its query arrived on ``time.perf_counter``)."""
+        if reply.record is not None:
+            name, qtype, via, _outcome = reply.record
+            with self._lock:
+                self.cancelled.append(DohAnswer(name, qtype, via, CANCELLED, time.perf_counter() - received))
+                self._changed.notify_all()
+
+    def _record_server_closed(self, reply: _Reply, received: float) -> None:
+        """Log that the answer ``reply`` was held when the server ended the connection (``received`` is the time its query arrived on ``time.perf_counter``)."""
+        if reply.record is not None:
+            name, qtype, via, _outcome = reply.record
+            with self._lock:
+                self.server_closed.append(DohAnswer(name, qtype, via, SERVER_CLOSED, time.perf_counter() - received))
+                self._changed.notify_all()
 
     def _answer(self, via: str, method: str, target: str, content_type: str, body: bytes) -> _Reply:
         """What to send for one HTTP request, recording the DNS query it carries."""
@@ -503,6 +648,8 @@ class FakeDoh:
             return bad(400)
         with self._lock:
             self.queries.append(DohQuery(query.name, query.qtype, via))
+            self.query_events.append((lab_event(), query.name, query.qtype, via, getattr(self._local, "opened", 0)))
+            self._changed.notify_all()
             self.question_connections.append((query.name, query.qtype, getattr(self._local, "connection", None)))
             names = dict(self.names)
             record_rdata = self.records.get((query.name, query.qtype))
@@ -594,23 +741,8 @@ class FakeDoh:
             except h2.exceptions.H2Error:  # the client reset the stream while its answer was held
                 pass
 
-        while True:
-            now = time.perf_counter()
-            for item in [h for h in held if h[0] <= now]:
-                held.remove(item)
-                send(item[1], item[2], item[3])
-            pending = connection.data_to_send()
-            if pending:
-                tls.sendall(pending)
-            try:
-                data = tls.recv(65536)
-            except (socket.timeout, ssl.SSLWantReadError):
-                if not held and time.perf_counter() - last_activity > 60:
-                    return
-                continue
-            if not data:
-                return
-            last_activity = time.perf_counter()
+        def take(data: bytes) -> bool:
+            """Treat what the client sent. False when the connection is over (the client ended it)."""
             for event in connection.receive_data(data):
                 if isinstance(event, h2.events.RequestReceived):
                     streams[event.stream_id] = {"headers": dict(event.headers), "body": b""}
@@ -630,9 +762,55 @@ class FakeDoh:
                         send(event.stream_id, reply, received)
                 elif isinstance(event, h2.events.StreamReset):
                     streams.pop(event.stream_id, None)
-                    held[:] = [h for h in held if h[1] != event.stream_id]
+                    for item in [h for h in held if h[1] == event.stream_id]:
+                        held.remove(item)
+                        self._record_cancelled(item[2], item[3])
                 elif isinstance(event, h2.events.ConnectionTerminated):
-                    return
+                    return False
+            return True
+
+        try:
+            while True:
+                hook = self.h2_turn_hook
+                if hook is not None:
+                    hook(tls)
+                # What the client already sent is read and treated FIRST (a reset of a held stream included), and only then is a due answer sent: the
+                # thread may have been kept off the CPU past the due time of an answer while the client reset its stream, and that answer was never
+                # sent to a client that still waited for it. The wait for more is the same 0.05 s as ever, so a held answer leaves at its due time
+                # at the latest one turn later, as it did when the due answers were sent before the read.
+                try:
+                    data = tls.recv(65536)
+                except (socket.timeout, ssl.SSLWantReadError):
+                    data = None
+                    if not held and time.perf_counter() - last_activity > self.idle_s:
+                        return
+                if data is not None:
+                    if not data:
+                        return
+                    last_activity = time.perf_counter()
+                    if not take(data):
+                        return
+                    while tls.pending() or select.select([tls], [], [], 0)[0]:      # everything that is already on the socket, not one read of it
+                        try:
+                            data = tls.recv(65536)
+                        except (socket.timeout, ssl.SSLWantReadError):
+                            break
+                        if not data:
+                            return
+                        if not take(data):
+                            return
+                now = time.perf_counter()
+                for item in [h for h in held if h[0] <= now]:
+                    held.remove(item)
+                    send(item[1], item[2], item[3])
+                pending = connection.data_to_send()
+                if pending:
+                    tls.sendall(pending)
+        finally:      # the connection ended with answers still held: the client gave them up, or the server ended the connection
+            with self._lock:
+                by_server = tls in self._dropped
+            for item in held:
+                (self._record_server_closed if by_server else self._record_cancelled)(item[2], item[3])
 
     def close(self) -> None:
         self._closed = True
@@ -950,7 +1128,7 @@ def declared_forms_problems(double: object) -> List[str]:
 
     The road the core declared for ``double.proxy`` (``_udp_line.declared_road_or_absent``) says ``forms.address`` ``accepted`` exactly
     when the lab answered the echoes of that proxy (:func:`expected_form` ``"address"``). With no road declared at all the double must have
-    carried nothing but the DoH: a CONNECT of a page to a proxy the core declared nothing for would be a road nobody measured. When the forms agree
+    carried nothing but the DoH (and the question of the exit, to an echo of the core): a CONNECT of a page to a proxy the core declared nothing for would be a road nobody measured. When the forms agree
     and the road accepts addresses, the exit of the road must say IPv4 exactly when the exit the lab declared is IPv4: the form in which the engine
     reaches the DoH server depends on it (:func:`doh_server_target`)."""
     from _udp_line import declared_road_or_absent
@@ -958,7 +1136,7 @@ def declared_forms_problems(double: object) -> List[str]:
     form = expected_form(double)
     road = declared_road_or_absent(double.proxy)
     if road is None:
-        carried = [t for t in list(double.connects) if t not in DOH_TARGETS]
+        carried = [t for t in list(double.connects) if t not in DOH_TARGETS and not is_destination(*t)]   # the question of the exit is not a road of a page
         if carried:
             return ["the core declared no road for %s, which carried CONNECTs besides the DoH: %s" % (double.server, carried[:6])]
         return []
@@ -1001,12 +1179,12 @@ def road_form_problems(double: object, doh: FakeDoh, zone: Optional[object] = No
     """What a test of the e2e files asks of the form of the road in one call: :func:`zone_name_problems` (``zone`` defaults to the zone of ``doh``,
     names added by the test included) and :func:`declared_forms_problems`, and, on a road that accepts addresses, that no CONNECT carried a name
     at all (the engine connects to what the DoH answered), but the name of the DoH server where :func:`doh_server_target` is that name (the road
-    accepts addresses and its exit has no IPv4). On a road that is not measured a name is the form, and the order is the rule."""
+    accepts addresses and its exit has no IPv4) and the CONNECTs of the question of the exit (to an echo of the core, :func:`_lab_echo.is_destination`: the lab's, not the site's). On a road that is not measured a name is the form, and the order is the rule."""
     problems = zone_name_problems(double, doh, doh.names if zone is None else zone) + declared_forms_problems(double)
     if expected_form(double) == "address":
         doh_may_be_named = doh_server_target(double)[0] == DOH_HOST
-        named = [host for _event, host, _port in list(double.connect_events)
-                 if not _is_address(host) and not (doh_may_be_named and host == DOH_HOST)]
+        named = [host for _event, host, port in list(double.connect_events)
+                 if not _is_address(host) and not (doh_may_be_named and host == DOH_HOST) and not is_destination(host, port)]   # the question of the exit is not a form of the road of the site
         if named:
             problems.append("%s was sent a NAME in a CONNECT on a road that accepts addresses: %s" % (double.name, named))
     return problems

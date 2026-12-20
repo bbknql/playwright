@@ -16,7 +16,7 @@ writes a report (JSON and Markdown, one pair for each part) in the folder ``DUAL
 * The known differences are ``tests/gates/dualstack_known_differences.json``: a difference nobody declares is red, and a declared one that is no longer seen is red.
 * Each known difference is measured against retail in the same run: stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.
 
-Windows runs the cells it can (the dual-stack adapter with the services' ``--declared-exits``) and says, with ``lab.WINDOWS_WHY_OS``, why each other one is not there; the report holds that perimeter.
+Windows runs the cells it can (the dual-stack adapter with the ``--declared-exits`` of the services, and the ones of the proxies: an address of their own for each namespace of proxies) and says, with ``lab.WINDOWS_WHY_OS``, why each other one is not there; the report holds that perimeter.
 
 Each cell runs in the lab of its home (``Perimeter.lab_home``): on Linux the one lab holds every home; on Windows the adapter is made for one home at a time (``lab.WindowsLab(label=...)``), so a part that has a cell of a home with IPv4
 only (``direct-cli4``) runs everything of the dual-stack home (models, references, cells, diagnoses), closes that lab, builds the lab of the other home and runs the references and cells that belong to it (``matrix.homes_of_part``,
@@ -163,9 +163,10 @@ def _read_ports(path: Path) -> Dict[str, Any]:
 
 
 def _proxy_places(platform: str) -> List[Tuple[str, str, List[str], str]]:
-    """``(name of the process, namespace or "", the proxies' ``where`` values, the address it listens on)`` for each process of proxies: one per namespace on Linux, one in all on Windows."""
+    """``(name of the process, namespace or "", the proxies' ``where`` values, the address it listens on)`` for each process of proxies: one per namespace on both systems (on Windows the namespaces are no namespace, and the
+    process of each one leaves from the exit of its own, ``lab.proxy_exits``)."""
     if platform == WINDOWS:
-        return [("proxies", "", [matrix.WHERE_PX, matrix.WHERE_CTX], lab.SITE4)]
+        return [("proxies-px", "", [matrix.WHERE_PX], lab.SITE4), ("proxies-pxa", "", [matrix.WHERE_CTX], lab.SITE4)]
     return [("proxies-px", lab.router("px").ns, [matrix.WHERE_PX], lab.PROXY_LAN4),
             ("proxies-pxa", lab.router(lab.CONTEXT_PROXY).ns, [matrix.WHERE_CTX], lab.context_proxy_host(4))]
 
@@ -256,6 +257,8 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
         prefix = linux.exec_prefix(namespace) if platform == LINUX else []
         argv = [sys.executable, str(PROXIES_SCRIPT), "serve", "--config", str(config), "--dns", lab.DNS4, "--dns-port", str(lab.DNS_PORT), "--log", str(log), "--allow", str(allow),
                 "--ports-file", str(listed)]
+        if platform == WINDOWS:
+            argv += ["--declared-exits", *lab.proxy_exits(wheres[0], home)]      # the proxies of a namespace leave from the exits of their own (held on the adapter), as in the namespace of Linux: a site reads the exit of the road it came by
         proxy_servers.append(_start(stack, name, prefix, argv, work, resettable=True))
         proxy_logs.append(log)
         proxy_ports.update({key: (item["host"], int(item["port"])) for key, item in _read_ports(listed)["ports"].items()})
@@ -551,10 +554,23 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     slices = matrix.slices_of(world.since(marks, world.services_log), [world.since(marks, path) for path in world.proxy_logs], names)
     data = matrix.RunData(record=record, declared=value, dns_log=world.since(marks, world.dns_log) if world.dns_log is not None else [],
                           trap_log=world.since(marks, world.trap_log) if world.trap_log is not None else None, extra=dict(record.get("extra") or {}), mozlog=carried,
-                          dns_path=lab.dns_path_of(world.description), relay_probe=relay_probe, **slices)
+                          dns_path=lab.dns_path_of(world.description), unread=unread_logs(world), relay_probe=relay_probe, **slices)
     if why or not wrote or process.returncode or not (record.get("launch") or {}).get("ok") or record.get("errors") or executor == matrix.EXECUTOR_PRECONNECT:
         _keep_servers(servers_file, data)      # a run that failed or was cut, and every run of the preconnect executor (the site's accepts and its ?v= requests, the proxy's slice, read after the run): the slices of the servers' records are kept with its record, in the folder the workflows upload
     return data
+
+
+def machine_resolver(world: World) -> Optional[matrix.MachineResolver]:
+    """The resolver of the machine of the browser in this lab and the client its questions come from: on Linux the trap (the client ``clipx``), on Windows the lab's DNS (the home the lab was built for); None where the lab has neither."""
+    if world.trap_log is not None:
+        return matrix.MachineResolver(str(world.trap_log), lab.PROXY_CLIENT)
+    return matrix.MachineResolver(str(world.dns_log), world.home) if world.dns_log is not None else None
+
+
+def unread_logs(world: World) -> Tuple[str, ...]:
+    """The logs of the machine's resolver this lab should have and has no file of (the trap on Linux, the lab's DNS on Windows): what a check that reads them cannot count as no questions (``RunData.unread``)."""
+    needed = ([("trap", world.trap_log)] if world.platform == LINUX else []) + [("dns", world.dns_log)]
+    return tuple(name for name, path in needed if path is None or not Path(path).is_file())
 
 
 def run_log(world: World, run_id: str, observed: bool) -> Optional[List[Path]]:
@@ -833,7 +849,7 @@ def _run_group(world: World, group: matrix.HomeGroup, measured: Measured) -> Non
     for ref in wanted:
         executor = ref.executor
         roads = [ref.road] if ref.road is not None else []
-        case = matrix.build_reference_case(ref, world.ports, str(world.ca_bundle), str(world.services_log), [str(path) for path in world.proxy_logs])
+        case = matrix.build_reference_case(ref, world.ports, str(world.ca_bundle), str(world.services_log), [str(path) for path in world.proxy_logs], machine_resolver(world))
         if returns_reference(ref):
             if models["retail"].problem:
                 measured.references[ref.id] = _not_launched(world, _run_name("retail-" + ref.id), "retail", models["retail"].problem)
@@ -843,7 +859,7 @@ def _run_group(world: World, group: matrix.HomeGroup, measured: Measured) -> Non
                                               observed=matrix.observed_by_the_control(executor, ref.road, ref.workload), held=ref.held, aaaa_first=ref.aaaa_first)
     for cell in group.cells:
         roads = ([cell.road] if cell.road is not None else []) + [c.road for c in cell.contexts]
-        case = matrix.build_case(cell, world.ports, str(world.ca_bundle), str(world.geoip), str(world.services_log), platform=world.platform)
+        case = matrix.build_case(cell, world.ports, str(world.ca_bundle), str(world.geoip), str(world.services_log), platform=world.platform, proxy_logs=[str(path) for path in world.proxy_logs], resolver=machine_resolver(world))
         if returns_cell(cell):
             if models["ours"].problem:
                 measured.ours[cell.id] = _not_launched(world, _run_name("ours-" + cell.id), cell.side, models["ours"].problem)

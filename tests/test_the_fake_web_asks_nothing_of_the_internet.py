@@ -72,4 +72,5 @@ def test_the_e2e_tests_of_the_fake_web_are_in_a_row_of_the_required_suites_on_bo
     assert row is not None, "the suite wrapper.e2e.fakeweb is not in ci/required-suites.json"
     assert sorted(row["os"]) == ["linux", "windows"] and row["marker"] == "e2e" and row["exact"] is True
     wanted = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").glob("test_fakeweb_*_e2e.py"))
-    assert sorted(row["tests"]) == wanted and len(wanted) == 2
+    cell = "tests/test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py"      # the fake web behind a double of a proxy: the same row, it needs Playwright's Firefox as the others
+    assert sorted(row["tests"]) == sorted(wanted + [cell]) and len(wanted) == 2

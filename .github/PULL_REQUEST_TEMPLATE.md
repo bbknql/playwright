@@ -24,10 +24,8 @@ PRs that don't follow this template may be asked for revision before review.
 ## How was this tested?
 
 <!--
-Describe what you ran:
-- `pytest` (default, unit + integration)
-- `pytest -m e2e` (against the patched binary)
-- Manual repro steps, screenshots, etc.
+Name the tests that cover the change (file and test names), and add manual repro steps, screenshots, etc. The verdict
+is the CI run of this pull request.
 -->
 
 ## Checklist
@@ -35,7 +33,7 @@ Describe what you ran:
 - [ ] I have read [CONTRIBUTING.md](../CONTRIBUTING.md).
 - [ ] My commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 - [ ] I added or updated tests covering the change.
-- [ ] `pytest` passes locally.
+- [ ] The CI run of this pull request is green (`gate` of `tests.yml`; `e2e.yml` for a change the browser sees).
 - [ ] I updated `README.md` / `docs/` if user-visible behavior changed.
 - [ ] My change is in scope for this repo (Python wrapper / sampler / CLI / packaging - not the patched Firefox C++ source).
 

@@ -62,6 +62,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   command as `(method, params)`; `connection.launch(..., proxy_command=...)` and `instance.launch(..., exit=...)` take it with no default,
   and a first command without `road`, or with another method, is a `ValueError` before any process starts. A launch that has no exit
   says so with `exit=None`; nothing is refused for it. This core speaks only to an engine that declares `road`.
+- Each seed gives another machine than before: the core draws each value of a profile once, from a table a script writes from its
+  source, and no seed gives a value that no real Windows machine has (invisible-core, issue #419). A pin that makes such a machine is
+  refused with a `ValueError` that names the pin and the invariant it breaks: for example `codec.webm_encoder_enabled: False`, an odd
+  `hardware.concurrency`, or a `screen.taskbar_px` other than `48` (the Windows 11 taskbar, in CSS pixels at every scale) or `0` (a
+  taskbar that hides). The version of Windows is drawn from the seed and is not a pin.
+- A seed is an `int` from 0 to 2**31 - 1 on every road, the profile and the hand: a seed outside that range, or of another type (`42.0`,
+  `"42"`, `True`), is refused instead of converted.
+- **For code that uses invisible-core directly:** `Profile.to_prefs_dict()` keeps the keys it had, with the values of the new generator,
+  except `intra_tier`, a label of the old generator's draw that the new one does not make. The method will be removed, with a notice
+  first.
 
 ### Fixed
 - On a new profile the engine re-pointed the entries of its startup script cache from the thread that writes the cache file, while the
@@ -85,10 +95,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   user at home on a dual-stack line races the two; and two resolvers answer for one name (the browser's and the proxy's), the proxy's
   answer chooses the server reached, and the connect time holds the proxy's lookup. No test measures these yet: the cells of a proxy
   that takes names only have an exit with IPv4 only and no UDP.
-- **Open defect.** Behind a proxy, a page loads only if the session's own DNS-over-HTTPS lookup of its name gets an answer through the
-  proxy. Where the proxy does not open a tunnel to the DNS server, or the name is one only the proxy resolves, the page does not load,
-  also on a road that carries the name to the proxy, where a retail Firefox does no lookup of its own and loads it. A proxy that opens
-  tunnels only to an allowlist of sites starts the browser, and then loads no page unless the DNS server is on its list.
+- Behind a proxy the session does its own DNS-over-HTTPS lookup of every name, through the proxy. On a road that carries the name to the
+  proxy, a lookup with no answer (the proxy opens no tunnel to the DNS server, or the name is one only the proxy resolves) does not stop
+  the page: the proxy receives the name and the page loads, later by the time the lookup takes, where a retail Firefox does no lookup of
+  its own and does not wait (cell `tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py`).
+  **Open defect.** On a road where the browser sends addresses, a lookup with no answer leaves the name unresolved and the page does not
+  load, where a retail Firefox loads it.
 - **Open defect, not measured.** Behind a proxy that gives another exit to each connection (a proxy with no fixed session), the launch
   goes on: the core marks the exit as not stable (`Exit.stable` is `False`) and the check of the exit during the session does not end
   the session for a different address. A site then sees each connection come from a different address, which a home line does not do.
@@ -99,6 +111,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Behind a proxy whose exit was one at launch (`Exit.stable` is `True`, or was not measured), when the exit changes while the session
   is open, as when a sticky session expires, the next call that opens a context or a page raises `ProxyEgressDrifted` and nothing new
   opens from the other exit; the pages already open stay, and the time zone and the locale stay those of the first exit.
+- Behind a proxy the browser sends the proxy requests that a stock Firefox does not send. It needs them to know the exit, so that what a page reads matches it: which IP families the exit has, which forms of request the proxy takes, and whether the proxy carries UDP.
+  - When a session starts, the exit is measured through the proxy: one tunnel to each of a few public address-echo services, by name and by address, over IPv4 and IPv6, on port 443 and on port 80; with a SOCKS5 proxy also one UDP association, with STUN requests through it. A shorter form of the same measure runs when the exit is checked again.
+  - While pages load, names are resolved by DNS-over-HTTPS through the proxy, so the proxy sees a tunnel to the DNS server. With a SOCKS5 proxy that carries UDP, the UDP of a page (WebRTC, HTTP/3) goes through the proxy's relay.
+  - At every start, the browser's one anonymous launch-counter request goes through the proxy too.
+
+  A proxy that counts or bills connections sees these requests. A proxy that refuses some of them does not stop the session: the form it refused is recorded as refused, and the browser sends the proxy the name, as a stock Firefox does. Two cases do stop something. When no probe at all gets through, a session that takes its time zone from the exit (`auto`) does not start, and says why; a session with an explicit time zone starts. On a road where the browser sends addresses, a proxy that refuses the tunnel to the DNS server leaves names unresolved. The list of these requests, with the reason for each, is `tests/gates/proxy_requests_beyond_stock.json`; a request that is not in it fails the tests.
+- **Open defect.** In a context with a language of its own (`new_context(locale=...)`), a request a service worker or a shared worker
+  of the context sends, and the request for the script of a service worker, carries the session's `Accept-Language`, also when a
+  service worker asks after the last page of its context has closed, while the pages of the context and their requests, the requests
+  of a dedicated worker, and `navigator.languages` and `Intl` in every worker speak the context's language: the server sees two
+  languages for one visitor. A retail Firefox has one language per profile, so a page and its workers always agree. A context with no
+  language of its own is not affected (tests in
+  `tests/test_context_locale_e2e.py`: `test_a_service_worker_of_a_context_with_its_own_language_reads_in_it_and_its_requests_carry_the_sessions`,
+  `test_the_workers_of_a_context_with_its_own_language_read_in_it_and_the_requests_of_a_shared_worker_carry_the_sessions`,
+  `test_a_service_worker_that_outlives_the_last_page_of_its_context_asks_in_the_sessions_language`).
+- The theme, touch, audio (sample rate, latency, channels), codecs, ClearType and storage quota are a constant, equal for every seed,
+  until their share among real users is measured (invisible-core issue #419): a value equal for every seed is equal across sessions.
+- Renaming a field of the generator changes the values the seeds give that field: the draw is tied to the name of the field.
+- With a pin `screen.taskbar_px: 0` (a taskbar that hides), the maximized window was not measured against a retail Firefox with the
+  taskbar hidden. Windows 11's "Show smaller taskbar buttons" is not measured either.
 
 ## [0.64.1] - 2026-12-16
 

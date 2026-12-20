@@ -245,9 +245,10 @@ def _a_unit_test_does_not_depend_on_the_seal_of_whoever_runs_it(request, monkeyp
 def _the_lab_declares_the_exit(request, tmp_path_factory):
     """Where an e2e launch leaves from is DECLARED, not asked of three services of the internet.
 
-    A launch with no proxy asks the core's ``measure_exit`` for its exit, which asks api64.ipify.org, icanhazip.com and the echoes of one family: a
+    A launch with no proxy asks the core's ``measure_exit`` for its exit, which asks api.ipify.org, icanhazip.com and the echoes of one family: a
     third party in every one of the 222 launches that name neither ``timezone=`` nor ``proxy=``. For a session in which an e2e test is selected, the
-    question with no proxy is answered the exit of the lab (``tests/_lab_egress.py``), and the GeoIP database is the lab's when no leg set one. SESSION
+    question with no proxy is answered the exit of the lab (``tests/_lab_egress.py``); the question behind a proxy is the real request through it, to the echo of the
+    lab (``tests/_lab_echo.py``), which ``REQUESTS_CA_BUNDLE`` makes trusted for the session; and the GeoIP database is the lab's when no leg set one. SESSION
     scope, because the module-scoped browsers of several files launch before any function-scoped fixture; a test that replaces the question (an exit
     behind its own gateway) does it with ``monkeypatch`` and goes back to this answer. A session with no e2e test selected is left as it is: the unit
     tests of the discovery call the real function."""
@@ -266,8 +267,8 @@ def _no_test_asks_the_world_where_it_leaves_from():
 
     The product asks "where do I leave from" through the proxy of a launch, HTTPS, to api.ipify.org and its siblings. A proxy of the tests that forwards
     for real would have carried it to the internet, and the answer is the address of the machine that runs the test: it changes on a runner, in the
-    middle of a session (``ProxyEgressDrifted``). Each such proxy declares its exit and the lab answers with it (``tests/_lab_egress.py``); one that
-    was not declared, or a test that bypassed the lab, makes the proxy REFUSE the question (``_socks_servers.asks_the_world``), and this fixture turns
+    middle of a session (``ProxyEgressDrifted``). Each such proxy declares its exit and carries the question to the echo of the lab, which answers with it
+    (``tests/_lab_echo.py``); one that was not declared, or a test that bypassed the lab, makes the proxy REFUSE the question (``_socks_servers.asks_the_world``), and this fixture turns
     that into a failure with the name of the proxy and of the service, instead of a launch that works until the network of the runner changes."""
     import _socks_servers
 
