@@ -127,7 +127,7 @@ def test_a_reference_with_other_keywords_than_the_captures_is_refused(tmp_path):
     assert "with the keywords of the captures" in str(info.value)
 
 
-def test_apply_changes_the_system_colors_alone_and_keeps_the_rest_of_the_reference(tmp_path):
+def test_apply_changes_the_system_colors_and_the_scheme_alone_and_keeps_the_rest_of_the_reference(tmp_path):
     ref = tmp_path / "reference"
     ref.mkdir()
     old = {"format": "host-gate/1", "items": {ex.ITEM: {k: "rgb(7, 7, 7)" for k in KEYWORDS}, "surface.math": {"sin": 1}, ex.MQ_ITEM: {"hover": ["hover"], ex.MQ_KEY: ["dark"], "pointer": ["fine"]}}}
