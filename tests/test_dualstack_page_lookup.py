@@ -394,7 +394,7 @@ def test_the_permission_changes_nothing_for_the_cell_of_the_https_record_and_the
     assert with_context and all(dataclasses.replace(c) == c for c in with_context), "the cells with contexts that are not judged on the outcome keep their own contexts"
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------- a known difference that may be absent
+# ---------------------------------------------------------------------------------------------------------------------------------------------- an entry that may be absent
 
 LATER = "dns.ctx:second-context/dual ours=a-lookup retail=no-lookup"
 CLOSES = "78: D1, a connection behind a proxy waits for the session's own DNS lookup"
