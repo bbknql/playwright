@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -222,7 +223,7 @@ class _Harness:
 
     def open(self, **kwargs):
         """The call that makes a context, with the interval between two checks gone by; the failure says what the call raised, if it did."""
-        self.session._ultimo_controllo_uscita = 0.0
+        self.session._ultimo_controllo_uscita = time.monotonic() - self.session._INTERVALLO_CONTROLLO_USCITA_S - 1
         try:
             if self.cls is AsyncInvisiblePlaywright:
                 return asyncio.run(self.browser.new_context(**kwargs))
@@ -373,7 +374,7 @@ def test_the_persistent_context_follows_the_road_through_its_own_channel(monkeyp
     context = (_AsyncContext if cls is AsyncInvisiblePlaywright else _Context)(h.session._default_context_kwargs())
     h.session._follow_exit_in_persistent_context(context)
     h.exit_is(DERIVATA, TOKYO_ADDRESSES)
-    h.session._ultimo_controllo_uscita = 0.0
+    h.session._ultimo_controllo_uscita = time.monotonic() - h.session._INTERVALLO_CONTROLLO_USCITA_S - 1
     try:
         if cls is AsyncInvisiblePlaywright:
             asyncio.run(context.new_page())
@@ -483,7 +484,7 @@ class _Served:
 
     def open(self):
         """A client's newContext, with the interval gone by."""
-        self.h.session._ultimo_controllo_uscita = 0.0
+        self.h.session._ultimo_controllo_uscita = time.monotonic() - self.h.session._INTERVALLO_CONTROLLO_USCITA_S - 1
         self.endpoint._prepared({"guid": self.browser.guid, "method": "newContext", "params": {}})
 
     def close(self):
