@@ -1,0 +1,38 @@
+2026-12-19 19:43:10.283020 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt ctor 7ff4d059afb0 retryWithoutTRR=0
+2026-12-19 19:43:10.283024 UTC - [Parent 11825: Socket Thread]: V/nsHttp CreateHappyEyeballs ipPref=0
+2026-12-19 19:43:10.283032 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::Transition 7ff4d059afb0 mState=0 aNext=1
+2026-12-19 19:43:10.283036 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::ProcessHappyEyeballsOutput 7ff4d059afb0
+2026-12-19 19:43:10.283049 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsEvent::Tag::SendDnsQuery id=0 hostname=dual.test
+2026-12-19 19:43:10.283052 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::SetupDnsFlags [this=7ff4d059afb0 aType=0] 
+2026-12-19 19:43:10.283068 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsEvent::Tag::SendDnsQuery id=1 hostname=dual.test
+2026-12-19 19:43:10.283071 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::SetupDnsFlags [this=7ff4d059afb0 aType=1] 
+2026-12-19 19:43:10.283081 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsEvent::Tag::SendDnsQuery id=2 hostname=dual.test
+2026-12-19 19:43:10.283084 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::SetupDnsFlags [this=7ff4d059afb0 aType=2] 
+2026-12-19 19:43:10.283105 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::OnLookupComplete
+2026-12-19 19:43:10.283109 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::OnHTTPSRecord 7ff4d059afb0 status=804b001e id=0
+2026-12-19 19:43:10.283116 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::ProcessHappyEyeballsOutput 7ff4d059afb0
+2026-12-19 19:43:10.283120 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::SetupTimer to 24ms [this=7ff4d059afb0].
+2026-12-19 19:43:10.283686 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::OnLookupComplete
+2026-12-19 19:43:10.342286 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::OnARecord: this=7ff4d059afb0 status 0 id=2
+2026-12-19 19:43:10.342644 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::ProcessHappyEyeballsOutput 7ff4d059afb0
+2026-12-19 19:43:10.342657 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsEvent::Tag::AttemptConnection id=3 protocol=1 port=39369 
+2026-12-19 19:43:10.342700 UTC - [Parent 11825: Socket Thread]: E/nsHttp HappyEyeballsTransaction ctor 7ff4a1de6880 handle=7ff494396b20
+2026-12-19 19:43:10.342739 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::SetupTimer to 49ms [this=7ff4d059afb0].
+2026-12-19 19:43:10.342759 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::OnLookupComplete
+2026-12-19 19:43:10.342762 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::OnAAAARecord: this=7ff4d059afb0 status 0 id=1
+2026-12-19 19:43:10.342795 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::ProcessHappyEyeballsOutput 7ff4d059afb0
+2026-12-19 19:43:10.342798 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::SetupTimer to 49ms [this=7ff4d059afb0].
+2026-12-19 19:43:10.353679 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsTransaction::Close 7ff4a1de6880 reason=80470002 mState=0 adopted=0 entered0RTT=0
+2026-12-19 19:43:10.353682 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsTransaction::Transition 7ff4a1de6880 mState=0 aNext=2
+2026-12-19 19:43:10.353729 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::HandleConnectionResult 7ff4d059afb0 addr=[198.51.100.65] family=[2] id=3 isUDP=0
+2026-12-19 19:43:10.353733 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::ProcessConnectionResult 7ff4d059afb0 addr=[198.51.100.65] id=3 aStatus=0
+2026-12-19 19:43:10.353737 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::Transition 7ff4d059afb0 mState=1 aNext=3
+2026-12-19 19:43:10.353748 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::ProcessHappyEyeballsOutput 7ff4d059afb0
+2026-12-19 19:43:10.353756 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::Transition 7ff4d059afb0 mState=3 aNext=4
+2026-12-19 19:43:10.353760 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::EnterSucceeded 7ff4d059afb0
+2026-12-19 19:43:10.354332 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::Abandon 7ff4d059afb0
+2026-12-19 19:43:10.354335 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::Transition 7ff4d059afb0 mState=4 aNext=9
+2026-12-19 19:43:10.354338 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::EnterDone 7ff4d059afb0
+2026-12-19 19:43:10.354357 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt::Abandon 7ff4d059afb0
+2026-12-19 19:43:10.354367 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsTransaction dtor 7ff4a1de6880
+2026-12-19 19:43:10.354376 UTC - [Parent 11825: Socket Thread]: V/nsHttp HappyEyeballsConnectionAttempt dtor 7ff4d059afb0

@@ -28,6 +28,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from unittest import mock
 
 import pytest
 
@@ -35,6 +36,7 @@ import _dualstack_cells as cells
 import _dualstack_proxies as dsp
 import _lab_pki
 import _retail_reference as retail
+from _lab_echoes import Echoes
 from _doh_servers import CONNECTIVITY_CHECK_NAME, CONNECTIVITY_CHECK_RDATA, DOH_BOOTSTRAP, DOH_HOST, QTYPE_HTTPS, FakeDoh
 from _servers import LocalServer
 from _session_end import EndingPlaywright
@@ -865,16 +867,24 @@ def seen_by_the_proxy(lab: Lab, url: str) -> List[Any]:
 
 # ------------------------------------------------------------------------------------------------------- the two browsers
 @contextlib.contextmanager
-def _retail_driver(lab: Lab, native: bool = False, prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tuple[Any, Callable[[], Any]]]:
+def _retail_driver(lab: Lab, native: bool = False, prefs: Optional[Dict[str, Any]] = None, profile_model: Optional[Path] = None) -> Iterator[Tuple[Any, Callable[[], Any]]]:
     """Retail Firefox 159, directly connected, resolving by DoH to the FakeDoh, on its first page: ``(driver, pause)``. With ``native`` it is given no TRR pref at all (``network.trr.mode`` stays at its
     default, and the provider is not named), so every lookup goes to the resolver of the machine, as it does for a retail user who has not turned DoH on. ``prefs`` are put on top of all of those (a test
     that restores a pref of a retail user's Firefox, or gives a timeout): none by default.
 
     It starts on a profile that already trusts the CA of the lab (``Lab.trust_model``), never on one that imports the CA after the start: with DoH the browser connects to the FakeDoh at start, and an import made
-    meanwhile can lose against the trust cache (see ``cells.CellRetailSession``), which leaves the CA refused for the whole session."""
+    meanwhile can lose against the trust cache (see ``cells.CellRetailSession``), which leaves the CA refused for the whole session.
+
+    ``profile_model`` (none by default: the profile is new, from the trust model of the lab) is the copy of a profile that a retail browser of this lab has already run and left by a clean quit: it is copied into the profile of
+    this launch, so the browser comes back as a user's does, with what the first run saved (a login). It holds the files that trust the CA (the first run started from the trust model), and the trust model is NOT copied over it: its
+    ``key4.db`` would replace the one whose key encrypts the saved logins."""
     given = dict(RETAIL_PREFS) if native else dict(RETAIL_PREFS, **{"network.trr.mode": 3}, **lab.provider_prefs())
     given.update(prefs or {})
-    with cells.CellRetailSession(retail.retail_executable(), given, {}, trust_model=lab.trust_model(), marionette_recommended=True) as session:
+    if profile_model is None:
+        session = cells.CellRetailSession(retail.retail_executable(), given, {}, trust_model=lab.trust_model(), marionette_recommended=True)
+    else:
+        session = cells.CellRetailSession(retail.retail_executable(), given, {}, profile_model=profile_model, marionette_recommended=True)
+    with session as session:
         driver = retail.RetailDriver(session)
 
         def pause() -> None:
@@ -913,35 +923,64 @@ def retail_tab(lab: Lab, prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tup
         yield driver.eval, pause, driver.goto
 
 
-def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH, names_only: bool = False) -> LabProxy:
+def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH, names_only: bool = False, credentials: Optional[Tuple[str, str]] = None) -> LabProxy:
     """A started lab proxy of ``kind``, which records into the log of the lab and into its own ``records``. With ``names_only`` (``http`` and ``socks5`` only) it takes a destination by name and refuses an address
-    (``ProxyConfig.names_only`` of ``_dualstack_proxies``); a caller that does not pass it gets the proxy it always got."""
+    (``ProxyConfig.names_only`` of ``_dualstack_proxies``); a caller that does not pass it gets the proxy it always got. With ``credentials`` (``(user, password)``, HTTP Basic or SOCKS5 RFC 1929) the proxy asks for them: no ``credentials``, no demand.
+    """
     config = dsp.ProxyConfig(name=name, kind=PROXY_KINDS[kind], host="127.0.0.1", udp=udp, names_only=names_only,
+                             user=credentials[0] if credentials else None, password=credentials[1] if credentials else None,
                              cert=str(lab.proxy_certificate[0]) if kind == "https" else None, key=str(lab.proxy_certificate[1]) if kind == "https" else None)
     proxy = LabProxy(config, lab.resolve, lab.proxy_log.append)
     proxy.start()
     return proxy
 
 
+def _trust_of(directory: Path, echoes: Echoes, lab: Lab) -> Path:
+    """The file the core is given to trust (``REQUESTS_CA_BUNDLE``) when the question of its exit goes through the proxy to the echoes: the authority of the echoes, which signed their certificate, and the authority of the lab, which signed
+    the certificate of an HTTPS proxy (the core verifies the proxy it talks to with the same file). Written in ``directory``."""
+    bundle = directory / "trust-of-the-exit-question.pem"
+    bundle.write_bytes(echoes.bundle.read_bytes().rstrip(b"\n") + b"\n" + Path(str(lab.ca.ca_pem)).read_bytes())
+    return bundle
+
+
+def ours_profile(directory: Path, kind: str) -> Path:
+    """The profile directory ours is launched on behind a proxy of ``kind`` (``_ours``): the files the core wrote there (``user.js``) are read from it while the session runs."""
+    return directory / ("profile-" + kind)
+
+
 @contextlib.contextmanager
-def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True, extra_prefs: Optional[Dict[str, Any]] = None,
-          before_context: Optional[Callable[[LabProxy], Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
+def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True, extra_prefs: Optional[Dict[str, Any]] = None, credentials: Optional[Tuple[str, str]] = None, echoes: Optional[Echoes] = None,
+          routes: Optional[Callable[[LabProxy], None]] = None, before_context: Optional[Callable[[LabProxy], Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
     """Ours launched as the product launches it behind the lab proxy of ``kind`` (the proxy is the core's, the provider is the FakeDoh's), with the page of the lab open in the default context
     (``own_context`` false) or in a new context made through the product with a proxy of its own, of the same kind (true): ``(evaluate, pause, launch proxy, proxy of the page, goto)``; both proxies are
-    the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended. ``extra_prefs`` are given to the core with the provider of the lab (``Lab.provider_prefs``), after it: none by default. With ``own_context``, ``before_context(proxy of the page)`` is called once the proxy of the page is started and before the context is made (None: nothing), for a test that arms the proxy from the birth of the context.
+    the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended. ``extra_prefs`` are given to the core with the provider of the lab (``Lab.provider_prefs``), after it: none by default. ``credentials`` (``(user, password)``): the launch proxy asks for them and the core is given them with the proxy (the context proxy of ``own_context`` asks for none); none by default. ``echoes`` (:class:`_lab_echoes.Echoes`): the launch proxy ends the CONNECTs to port 443 of the echo names and literals at the echoes BEFORE the launch, and the core is given
+    the authority of the echoes (and the one of the lab, which signed the certificate of an HTTPS proxy) as ``REQUESTS_CA_BUNDLE`` for the length of the session, so the question of the exit of the launch (``invisible_core._geo``) goes through the
+    proxy and is answered by an echo, and nothing of it is replaced; none by default: the launch is as it was (the question of the exit is the one the session declares, ``conftest._the_lab_declares_the_exit``). ``routes`` (called with the launch proxy before the launch, as ``echoes`` is served): what a test asks of the proxy before the browser exists, such as ``LabProxy.serve_hosts`` to end the CONNECTs to the DoH provider of the test at the FakeDoh of the lab; none by default. With ``own_context``, ``before_context(proxy of the page)`` is called once the proxy of the page is started and before the context is made (None: nothing), for a test that arms the proxy from the birth of the context.
 
     ``kind`` :data:`DIRECT` is ours with no proxy and no pref of the lab: the product's own state, which resolves with the resolver of the machine (``netwerk/dns/StealthSessionResolver.h``: a context that has no
     proxy has no TRR, the native resolver, as in retail). It has no launch proxy and no page proxy (both are None) and no context of its own."""
     direct = kind == DIRECT
     if direct and own_context:
         raise ValueError("ours with no proxy has no context of its own to give a proxy to")
-    launch_proxy = None if direct else _start_proxy(lab, kind, kind)
+    launch_proxy = None if direct else _start_proxy(lab, kind, kind, credentials=credentials)
     proxies = [] if direct else [launch_proxy]
     try:
-        profile = cells.copy_trust_model(model, directory / ("profile-" + kind))
-        session = EndingPlaywright(42, headless=True, proxy=None if direct else {"server": "%s://127.0.0.1:%d" % (kind, launch_proxy.port)}, humanize=False, show_cursor=False,
+        profile = cells.copy_trust_model(model, ours_profile(directory, kind))
+        if echoes is not None:
+            if direct:
+                raise ValueError("ours with no proxy has no launch proxy to carry the question of its exit to the echoes")
+            echoes.served_by(launch_proxy)
+            bundle = _trust_of(directory, echoes, lab)
+        if routes is not None:
+            if direct:
+                raise ValueError("ours with no proxy has no launch proxy to route")
+            routes(launch_proxy)
+        session = EndingPlaywright(42, headless=True, proxy=None if direct else dict({"server": "%s://127.0.0.1:%d" % (kind, launch_proxy.port)}, **({"username": credentials[0], "password": credentials[1]} if credentials else {})), humanize=False, show_cursor=False,
                                    extra_prefs=None if direct else lab.provider_prefs(extra_prefs), binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
-        with session as launched:
+        with contextlib.ExitStack() as stack:
+            if echoes is not None:
+                stack.enter_context(mock.patch.dict(os.environ, {cells.CA_BUNDLE_VARIABLE: str(bundle)}))
+            launched = stack.enter_context(session)
             root = launched.browser
             session._patch_new_context_defaults(root)
             if own_context:
@@ -980,9 +1019,10 @@ def ours_page(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Op
 
 
 @contextlib.contextmanager
-def ours_tab(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any], LabProxy]]:
-    """Ours as in :func:`ours_page`, on no page of the lab yet: ``(evaluate, pause, goto, proxy)``, ``goto(url)`` loads a top-level page in the one tab. ``extra_prefs`` as in :func:`ours_page`: none by default."""
-    with _ours(lab, kind, model, directory, own_context=False, start=False, extra_prefs=extra_prefs) as (evaluate, pause, proxy, _page_proxy, goto):
+def ours_tab(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Optional[Dict[str, Any]] = None, credentials: Optional[Tuple[str, str]] = None, echoes: Optional[Echoes] = None,
+             routes: Optional[Callable[[LabProxy], None]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any], LabProxy]]:
+    """Ours as in :func:`ours_page`, on no page of the lab yet: ``(evaluate, pause, goto, proxy)``, ``goto(url)`` loads a top-level page in the one tab. ``extra_prefs`` as in :func:`ours_page`: none by default. ``credentials``, ``echoes`` and ``routes`` as in :func:`_ours`: none by default."""
+    with _ours(lab, kind, model, directory, own_context=False, start=False, extra_prefs=extra_prefs, credentials=credentials, echoes=echoes, routes=routes) as (evaluate, pause, proxy, _page_proxy, goto):
         yield evaluate, pause, goto, proxy
 
 
