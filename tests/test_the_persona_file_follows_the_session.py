@@ -278,6 +278,8 @@ def test_a_new_keyboard_reaches_the_pages_that_exist_and_the_ones_made_later_and
 
 
 def test_a_context_made_after_a_change_is_given_what_the_session_declares_now(monkeypatch):
+    """The in-process client does not write the zone, the language and the position of a context while the session has a persona file: the server
+    gives the session's values at that moment, so a context made after a change has the new ones."""
     run = _Launched(monkeypatch)
     try:
         token = run.browser._persona_token
@@ -286,15 +288,127 @@ def test_a_context_made_after_a_change_is_given_what_the_session_declares_now(mo
         launcher = _Defaults()
         launcher._session_token = type("T", (), {"value": token})()
         before = {"timezone_id": "America/New_York", "locale": "en-US", "geolocation": POSITION, "viewport": {"width": 1}}
-        assert launcher._live_defaults(before) is before       # nothing changed: the defaults are the launch's
+        assert launcher._defaults_this_side_gives(before) == {"viewport": {"width": 1}}       # the persona file decides these three, not the launch's copy
+        assert before["timezone_id"] == "America/New_York"
         _watch(run)
         _edit(run, timezone="Europe/Rome", languages=("it-IT", "it"))
-        after = launcher._live_defaults(before)
-        assert (after["timezone_id"], after["locale"]) == ("Europe/Rome", "it-IT") and after["viewport"] == {"width": 1}
-        assert after["geolocation"] == POSITION and before["timezone_id"] == "America/New_York"
+        run.engine.sent.clear()
+        made = _session.merged_context_kwargs(launcher._defaults_this_side_gives(before), {})
+        assert made.pop("viewport") == {"width": 1}                                           # the rest of the defaults goes on as it was
+        run.browser.op_new_context(_protocol_options(made))
+        sent = _sent_about_a_context(run)
+        assert sent["Browser.setTimezoneOverride"]["timezoneId"] == "Europe/Rome"
+        assert sent["Browser.setLocaleOverride"]["locale"] == "it-IT, it"
+        assert sent["Browser.setGeolocationOverride"]["geolocation"] == POSITION
     finally:
         run.close()
     assert state_for(token) is None                            # the end of the session takes its state out
+    assert launcher._defaults_this_side_gives(before) is before    # no state, no persona file: the launch's defaults stay
+
+
+def _protocol_options(kwargs):
+    """The options a client puts in `newContext` for these keywords (the zone is the only one spelled differently)."""
+    return {("timezoneId" if key == "timezone_id" else key): value for key, value in kwargs.items()}
+
+
+def _sent_about_a_context(run):
+    return dict((name, params) for name, params in run.engine.sent
+                if name in ("Browser.setTimezoneOverride", "Browser.setLocaleOverride", "Browser.setGeolocationOverride"))
+
+
+def _remote_endpoint(browser, defaults, override=False):
+    from invisible_playwright._juggler.remote import RemoteEndpoint
+    endpoint = RemoteEndpoint.__new__(RemoteEndpoint)
+    endpoint.browser, endpoint.context_options_override, endpoint.context_defaults = browser, override, dict(defaults)
+    return endpoint
+
+
+def test_with_no_change_a_remote_client_and_an_in_process_one_make_the_context_the_launch_declared(monkeypatch):
+    """The first context, before any change of the file, is given what the launch declared whoever makes it: the same three commands and the same
+    values as a context that carries the launch's defaults itself, and it follows the session in all three."""
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        declared = {"timezoneId": "America/New_York", "locale": "en-US", "geolocation": POSITION}
+        run.engine.sent.clear()
+        browser.op_new_context(dict(declared))                                                  # the launch's own copy, written by the caller
+        reference = _sent_about_a_context(run)
+        assert set(reference) == {"Browser.setTimezoneOverride", "Browser.setLocaleOverride", "Browser.setGeolocationOverride"}
+        run.engine.sent.clear()
+        message = _remote_endpoint(browser, declared)._prepared({"guid": browser.guid, "method": "newContext", "params": {}})
+        assert not set(message["params"]) & {"timezoneId", "locale", "geolocation"}             # this side writes none of them: the server gives them
+        browser.op_new_context(message["params"])
+        remote = _sent_about_a_context(run)
+        run.engine.sent.clear()
+        launcher = _Defaults()
+        launcher._session_token = type("T", (), {"value": browser._persona_token})()
+        in_process = {"timezone_id": "America/New_York", "locale": "en-US", "geolocation": POSITION}
+        browser.op_new_context(_protocol_options(_session.merged_context_kwargs(launcher._defaults_this_side_gives(in_process), {})))
+        local = _sent_about_a_context(run)
+        for sent in (remote, local):
+            assert {name: {k: v for k, v in params.items() if k != "browserContextId"} for name, params in sent.items()} == {
+                name: {k: v for k, v in params.items() if k != "browserContextId"} for name, params in reference.items()}
+        assert [c.follows for c in browser.contexts[-3:]] == [frozenset({"timezone", "languages", "location"})] * 3
+    finally:
+        run.close()
+
+
+def test_a_remote_client_with_the_override_gets_the_session_s_values_over_what_it_wrote(monkeypatch):
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        endpoint = _remote_endpoint(browser, {"timezoneId": "America/New_York", "locale": "en-US", "geolocation": POSITION}, override=True)
+        written = {"timezoneId": "Asia/Tokyo", "locale": "ja-JP", "geolocation": {"latitude": 1.0, "longitude": 2.0, "accuracy": 3.0}, "colorScheme": "dark"}
+        params = endpoint._prepared({"guid": browser.guid, "method": "newContext", "params": dict(written)})["params"]
+        assert params == {"colorScheme": "dark"}                                                # the three are the session's to give; the rest is the client's
+        _watch(run)
+        assert _edit(run, timezone="Europe/Rome") is not None
+        run.engine.sent.clear()
+        browser.op_new_context(params)
+        assert _sent_about_a_context(run)["Browser.setTimezoneOverride"]["timezoneId"] == "Europe/Rome"
+        assert browser.contexts[-1].follows == {"timezone", "languages", "location"}
+    finally:
+        run.close()
+
+
+def test_a_context_with_a_proxy_of_its_own_is_given_no_value_of_the_session_and_follows_nothing(monkeypatch):
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        seen = []
+        monkeypatch.setattr(module, "own_proxy_context", lambda params, *rest: (seen.append(params) or None, params))     # the exit of that proxy decides them
+        declared = {"timezoneId": "America/New_York", "locale": "en-US", "geolocation": POSITION}
+        endpoint = _remote_endpoint(browser, declared)
+        message = endpoint._prepared({"guid": browser.guid, "method": "newContext", "params": {"proxy": {"server": "http://p:1"}}})
+        assert set(message["params"]) == {"proxy"}
+        run.engine.sent.clear()
+        browser.op_new_context(message["params"])
+        assert _sent_about_a_context(run) == {} and browser.contexts[-1].follows == frozenset()
+        assert seen == [{"proxy": {"server": "http://p:1"}}]
+    finally:
+        run.close()
+
+
+def test_a_context_that_writes_its_own_zone_keeps_it_and_the_session_gives_it_the_rest(monkeypatch):
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        message = _remote_endpoint(browser, {"timezoneId": "America/New_York", "locale": "en-US", "geolocation": POSITION})._prepared(
+            {"guid": browser.guid, "method": "newContext", "params": {"timezoneId": "Asia/Tokyo"}})
+        assert message["params"] == {"timezoneId": "Asia/Tokyo"}
+        run.engine.sent.clear()
+        browser.op_new_context(message["params"])
+        sent = _sent_about_a_context(run)
+        assert sent["Browser.setTimezoneOverride"]["timezoneId"] == "Asia/Tokyo" and sent["Browser.setLocaleOverride"]["locale"] == "en-US, en"
+        assert sent["Browser.setGeolocationOverride"]["geolocation"] == POSITION
+        own = browser.contexts[-1]
+        assert own.follows == {"languages", "location"}
+        _watch(run)
+        assert _edit(run, timezone="Europe/Rome") is not None
+        applied = run.engine.sent[0][1]
+        assert [e for e in applied["contexts"] if e.get("browserContextId") == own.context_id] == []     # its zone is its own: a change does not reach it
+    finally:
+        run.close()
 
 
 class _Defaults(_session.CommonLaunch):
