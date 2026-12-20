@@ -37,7 +37,6 @@ Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and
 """
 from __future__ import annotations
 
-import dataclasses
 import json
 import time
 from typing import Any, Dict, Optional
@@ -46,11 +45,9 @@ import pytest
 
 import _dualstack_nimbus as nimbus
 import _dualstack_proxies as dsp
-import _lab_egress
 import _proxy_lab as lab_of
+import _trr_columns as shared
 from _doh_servers import QTYPE_A
-from invisible_core import SessionGeo, decide_session_locale
-from invisible_core._exit import ACCEPTED, Forms
 from test_a_new_name_costs_dns_time_behind_a_proxy_e2e import NAME_ROAD_TIMES
 from _proxy_lab import Lab, _retail_driver, ours_page, retail_page, stock_page, visit
 from _stock_twin import BrokenControl
@@ -146,10 +143,10 @@ CLAMP_MS = 1.0
 SERIAL_RATIO = 1.5
 #: The three outcomes of a fetch that opens the connection (``_other_outcome`` of the DNS-time cell, the same numbers with ``DELAY_MS`` of this file).
 PREFETCH_TIMES, CONNECTION_TIMES, LATE_TIMES = "the prefetch's times", "the connection's times", "the times of a lookup that started late"
-#: The exit as the core measures it for a proxy that answered the exit echoes and tunnels every form: the engine takes the ADDRESS road (the common one in production, ``ADDRESS_ROAD_GEO`` of the DNS-time cell); ``shared.GEO`` has every form
-#: ``unmeasured``: the NAME road, the CONNECT carries the name.
-ADDRESS_ROAD_GEO = SessionGeo("America/New_York", dataclasses.replace(_lab_egress.an_exit(), forms=Forms(ACCEPTED, ACCEPTED, ACCEPTED)), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
-ROADS = {"address": (ADDRESS_ROAD_GEO, (dsp.ATYP_V4, dsp.ATYP_V6)), "name": (shared.GEO, (dsp.ATYP_NAME,))}
+#: The exit the proxy declares on each road of the engine, and the form of the CONNECT each road sends. ``address``: the proxy declares the exit of the lab (``_proxy_lab.EXIT``), answers the exit echoes and tunnels every form, so the core measures the exit and
+#: the engine takes the ADDRESS road (the common one in production, the CONNECT carries an address). ``name``: the proxy declares no exit (None) and refuses the echoes, so the core measures nothing, every form is ``unmeasured`` and the engine takes the NAME road
+#: (the CONNECT carries the name).
+ROADS = {"address": (lab_of.EXIT, (dsp.ATYP_V4, dsp.ATYP_V6)), "name": (None, (dsp.ATYP_NAME,))}
 
 #: What a page reads of the fetch: its Resource Timing entry (the lab sends ``Timing-Allow-Origin``), ``startTime`` (the fetch begins), the lookup and the first byte of the response.
 _ENTRY = "(() => { const e = performance.getEntriesByName(%s)[0]; return e ? {start: e.startTime, ds: e.domainLookupStart, de: e.domainLookupEnd, rs: e.responseStart} : null; })()"
@@ -221,7 +218,7 @@ def home(slow_lab):
 
 
 @pytest.mark.parametrize("road", sorted(ROADS))
-def test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3(road, slow_lab, home, tmp_path, monkeypatch, record_property):
+def test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3(road, slow_lab, home, tmp_path, record_property):
     """A fetch of a new name whose DoH answer comes ``DELAY_S`` seconds late, from a page behind a SOCKS5 proxy, reads what the same fetch reads at home (the cell ``doh.slow.home``): the page loads, the held time is in the lookup it reads, and the first byte comes after it, once.
 
     The arms. Home (``home``): retail Firefox 159 connected DIRECTLY, ``network.trr.mode`` 3 and the provider of the lab, the model of a user at the exit (the docstring of ``tests/test_a_new_name_costs_dns_time_behind_a_proxy_e2e.py``: "the model of a user at the exit"), Happy Eyeballs
@@ -263,9 +260,8 @@ def test_a_slow_doh_reads_behind_a_proxy_as_at_home_in_trr_mode_3(road, slow_lab
     if arm_home["class"] != "ok" or arm_home["doh"] != "answered" or _outcome(arm_home) is None or arm_home["ttfb"] < DELAY_MS - CLAMP_MS or arm_home["ttfb"] >= DELAY_MS * SERIAL_RATIO:
         raise BrokenControl("retail Firefox 159 connected directly in TRR mode 3 to a FakeDoh that holds every answer %.0f s, with the default timeouts, did not load the page, or the FakeDoh did not send the answer of the A question, or the page read neither the held time in its lookup "
                             "nor a first byte in [%.0f ms, %.0f ms) (one wait of the stimulus), so the lab or the reference is broken and this says nothing about ours. %s" % (DELAY_S, DELAY_MS - CLAMP_MS, DELAY_MS * SERIAL_RATIO, listing))
-    geo, atyps = ROADS[road]
-    shared.make_hermetic(monkeypatch, geo)
-    with ours_page(slow_lab, "socks5", slow_lab.trust_model(), tmp_path, extra_prefs=HAPPY_EYEBALLS) as (evaluate, pause, proxy):
+    exit_ip, atyps = ROADS[road]
+    with ours_page(slow_lab, "socks5", slow_lab.trust_model(), tmp_path, extra_prefs=HAPPY_EYEBALLS, exit_ip=exit_ip) as (evaluate, pause, proxy):
         written = nimbus.pref_value_in_prefs_js(tmp_path / "profile-socks5" / "user.js", HAPPY_EYEBALLS_PREF)
         if written is not True:
             raise BrokenControl("the user.js the core wrote in the profile of ours holds %s as %r, and the control gives it true, so this says nothing about ours. %s" % (HAPPY_EYEBALLS_PREF, written, listing))
