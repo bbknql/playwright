@@ -173,9 +173,9 @@ def test_the_columns_of_the_deadline_cannot_be_declared():
         assert any("cannot be declared" in problem and column in problem for problem in problems), problems
 
 
-def test_the_row_is_the_last_of_the_verifications_of_an_outcome_and_resolves():
-    assert m.OUTCOME_VERIFICATIONS[-1] == ("_dualstack_deadlines", "verify_launch_deadline")
-    assert m.outcome_verifications()[-1][1] is dl.verify_launch_deadline
+def test_the_row_is_the_fourth_of_the_verifications_of_an_outcome_and_resolves():
+    assert m.OUTCOME_VERIFICATIONS[3] == ("_dualstack_deadlines", "verify_launch_deadline")
+    assert m.outcome_verifications()[3][1] is dl.verify_launch_deadline
 
 
 def test_the_context_is_read_on_a_cell_whose_second_context_goes_through_another_proxy():

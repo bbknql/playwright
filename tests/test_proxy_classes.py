@@ -36,6 +36,7 @@ import _dualstack_cells as cells
 import _dualstack_deadlines as deadlines
 import _dualstack_lab as lab
 import _dualstack_matrix as m
+import _dualstack_page_lookup as page_lookup
 import _dualstack_proxies as px
 import _dualstack_services as services
 import _proxy_class_proxy_by_name as by_name
@@ -237,7 +238,8 @@ def test_a_class_covered_by_a_cell_that_is_missing_or_has_no_ref_outcome_is_an_e
 def test_every_row_of_the_verifications_of_an_outcome_resolves_to_a_function():
     rows = m.outcome_verifications()
     assert [row for row, _function in rows] == list(m.OUTCOME_VERIFICATIONS) and len(set(m.OUTCOME_VERIFICATIONS)) == len(m.OUTCOME_VERIFICATIONS)
-    assert [function for _row, function in rows] == [m.verify_outcome_loads, m.verify_outcome_checks, m.verify_class_rule_fired, deadlines.verify_launch_deadline], "today the four rows are the load of each destination, the checks of the cell, the rule of the class that fired and the deadline of the launch, in this order"
+    assert [function for _row, function in rows] == [m.verify_outcome_loads, m.verify_outcome_checks, m.verify_class_rule_fired, deadlines.verify_launch_deadline,
+                                                           page_lookup.verify_resolvers, page_lookup.verify_dns_phase], "today the six rows are the load of each destination, the checks of the cell, the rule of the class that fired, the deadline of the launch, the resolvers of the name of the page and the phase of its lookup, in this order"
     for row, function in rows:
         assert list(inspect.signature(function).parameters) == ["cell", "ours", "outcome_run", "ports", "result"], row
 

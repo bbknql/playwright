@@ -257,6 +257,9 @@ CONNECT_NAME_CHECK, DIRECT_UDP_CHECK = "connect-name", "direct-udp"
 #: context had its answers of the DoH: the state of the browser that the first answers set, the DoH of the browser tried on HTTP/3 first, is the browser's, so it is in force for the second context and not for the first) or, in a cell whose road and
 #: whose context road are both given by name, on ANOTHER road (``Cell.ref_context_outcome``: retail through that road is read beside it). A load of its own, judged by its own column.
 SECOND_CONTEXT = "second-context"
+#: The name of the third context of a cell judged on the outcome: a context of the same browser after the second one, on the road of the cell and on the same workload, only where the cell has both (``Cell.contexts`` is then ``(SECOND_CONTEXT, THIRD_CONTEXT)``,
+#: both on the road of the cell: the cell reads what a page of a context reads of the lookup of its name, one context after another, with retail through the road of the cell as the one reference).
+THIRD_CONTEXT = "third-context"
 #: The check of the cell of the class ``socks-reply-4-after-three-seconds-to-a-service-of-mozilla`` (and of no other cell): of the names the double of the road refused, how many the browser then asks the resolver of its own machine for (``check_direct_after_refusal``).
 #: It reads the records of ours AND those of retail through the same double: retail is the meter, as for ``CONNECT_START_CHECK``.
 DIRECT_AFTER_REFUSAL_CHECK = "direct-after-refusal"
@@ -366,8 +369,11 @@ class Cell:
         if other:
             raise ValueError("the cell %s has a ref_outcome and the checks %s, which are not in OUTCOME_CHECKS %s: a cell judged on the outcome reads the records of ours only" % (self.id, other, OUTCOME_CHECKS))
         if self.contexts:
-            if len(self.contexts) != 1 or (self.contexts[0].name, self.contexts[0].destinations) != (SECOND_CONTEXT, tuple(reads_of(self.workload))):
-                raise ValueError("the cell %s has a ref_outcome and contexts: a cell judged on the outcome has one road and one workload, and at most one more context of the same browser (%s) on that workload, on the road of the cell or on another road given by name like it" % (self.id, SECOND_CONTEXT))
+            names = tuple(c.name for c in self.contexts)
+            if names not in ((SECOND_CONTEXT,), (SECOND_CONTEXT, THIRD_CONTEXT)) or any(c.destinations != tuple(reads_of(self.workload)) for c in self.contexts):
+                raise ValueError("the cell %s has a ref_outcome and contexts: a cell judged on the outcome has one road and one workload, and at most one more context of the same browser (%s) on that workload, on the road of the cell or on another road given by name like it, or two more (%s and %s) on the road of the cell" % (self.id, SECOND_CONTEXT, SECOND_CONTEXT, THIRD_CONTEXT))
+            if len(self.contexts) == 2 and any(c.road != self.road for c in self.contexts):
+                raise ValueError("the cell %s has a ref_outcome and contexts: its two more contexts (%s and %s) are on the road of the cell, where retail through that road is its ref_outcome; a context on another road is judged alone, with its own ref_context_outcome" % (self.id, SECOND_CONTEXT, THIRD_CONTEXT))
             context = self.contexts[0]
             if context.road == self.road:
                 if self.ref_context_outcome is not None:
@@ -892,12 +898,14 @@ CELL_MODULES: Tuple[str, ...] = (
 #: The verifications ``judge_outcome`` runs, in this order, on every cell that has ``Cell.ref_outcome``: rows ``(module, function)``, each resolved by ``importlib`` when the cell is judged (a row that does not resolve is
 #: an error that names it: ``outcome_verifications``) and each called as ``function(cell, ours, outcome_run, ports, result) -> None``: ``ours`` and ``outcome_run`` are the ``RunData`` of ours and of the retail run through the
 #: same proxy (never None), ``result`` is the ``CellResult`` being judged, on which the verification appends its ``differences`` and ``reference_problems`` (``judge_outcome`` has already put the readings of the two runs in
-#: ``result.readings_ours`` and ``result.readings_retail``). The three rows of this module: what every destination of the workload did (``verify_outcome_loads``), the checks of the cell (``verify_outcome_checks``) and that the rule of the double of the class of the cell fired in each leg that was due (``verify_class_rule_fired``); the fourth, in ``_dualstack_deadlines``, reads how long the launch and the opening of a context took against the deadline of the core (``verify_launch_deadline``).
+#: ``result.readings_ours`` and ``result.readings_retail``). The three rows of this module: what every destination of the workload did (``verify_outcome_loads``), the checks of the cell (``verify_outcome_checks``) and that the rule of the double of the class of the cell fired in each leg that was due (``verify_class_rule_fired``); the fourth, in ``_dualstack_deadlines``, reads how long the launch and the opening of a context took against the deadline of the core (``verify_launch_deadline``); the fifth and the sixth, in ``_dualstack_page_lookup``, read who asked the lab's zone for the name of each page (``verify_resolvers``) and what the page reads of the phase of the lookup in each context (``verify_dns_phase``).
 OUTCOME_VERIFICATIONS: Tuple[Tuple[str, str], ...] = (
     ("_dualstack_matrix", "verify_outcome_loads"),
     ("_dualstack_matrix", "verify_outcome_checks"),
     ("_dualstack_matrix", "verify_class_rule_fired"),
     ("_dualstack_deadlines", "verify_launch_deadline"),
+    ("_dualstack_page_lookup", "verify_resolvers"),
+    ("_dualstack_page_lookup", "verify_dns_phase"),
 )
 
 
