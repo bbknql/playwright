@@ -25,6 +25,7 @@ only (``direct-cli4``) runs everything of the dual-stack home (models, reference
 from __future__ import annotations
 
 import contextlib
+import functools
 import gzip
 import json
 import os
@@ -45,11 +46,13 @@ import _dualstack_cells as cells
 import _dualstack_heorder as heorder
 import _dualstack_latency as latency
 import _dualstack_lab as lab
+import _dualstack_machine_resolver as machine_questions_read
 import _dualstack_matrix as matrix
 import _dualstack_mozilla as mozilla
 import _dualstack_mozlog as mozlog
 import _dualstack_services as services
 import _dualstack_structure as structure
+import _firefox_background_hosts as background_hosts
 import _dualstack_phases as phases
 import _dualstack_proxies as proxies
 import _lab_egress
@@ -219,6 +222,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
         windows = lab.WindowsLab(label=home)
         stack.callback(lambda: lab.WindowsLab.teardown(windows.nrpt_rule, dns_client=windows.dns_client))
         windows.build()
+        stack.callback(machine_questions_read.restore_channel, machine_questions_read.enable_channel())      # the event log of the DNS client, which says which process asked (``_dualstack_machine_resolver``), is on and large enough for the whole run
         description["windows"] = windows.state()
         server_prefix, server_ns = [], lab.LABEL_ON_WINDOWS
         prefix_of = lambda label: []      # noqa: E731
@@ -490,6 +494,17 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     probe: Optional[Dict[str, Any]] = None
     if probe_udp:      # inside the slice of this run, before its browser: the datagrams of the test are in the record the run is judged on (``matrix.DIRECT_UDP_CHECK``)
         probe = {"counted": send_udp_probe(world, net, marks), "guard_s": PROBE_DEADLINE_S}
+    asks = isinstance(road, dict) and road.get("kind", cells.ROAD_DIRECT) != cells.ROAD_DIRECT      # the run with a proxy at the launch: the cells that read the questions of its processes to the resolver of the machine (``matrix.judge_cell``)
+    question, question_sent, mark_id = machine_questions_read.probe_name(), None, 0
+    if asks:      # inside the slice of this run, before its browser: the question of the test for a name that exists once, which the reading of the run must find (``_dualstack_machine_resolver``)
+        try:
+            mark_id = machine_questions_read.last_record_id() if world.platform == WINDOWS else 0
+            if world.platform == LINUX and not world.prefix(net):      # a question asked from the test's own namespace is not the question of the client of the run
+                question_sent = "the network %s has no namespace to ask from" % net
+            else:
+                question_sent = machine_questions_read.send_probe(world.prefix(net), question)
+        except lab.LabError as failure:
+            question_sent = str(failure)
     env = {k: v for k, v in os.environ.items() if k != cells.core_environment.WEBRTC_NETWORK}
     log_folder = world.work / "mozlog"
     if mozlog.selected(run_id) or observed:
@@ -500,6 +515,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     why = ""
     mark_failures: List[str] = []
     relay: Optional[threading.Thread] = None
+    processes: Dict[int, str] = {}
     with open(stderr_file, "w", encoding="utf-8") as stderr:
         if channel:      # the executor asks on its standard output and is answered on its standard input (``_relay_marks``); it prints nothing else, and what its browser prints there is read and dropped
             process = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True)
@@ -510,6 +526,9 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
         watcher = DeclarationWatch(process.pid) if watch else None
         if watcher is not None:
             watcher.start()
+        tree = machine_questions_read.ProcessTree(process.pid) if asks and world.platform == WINDOWS else None
+        if tree is not None:
+            tree.start()
         try:
             if channel:
                 process.wait(timeout=CASE_DEADLINE_S)      # not ``communicate``: the thread of the channel reads the standard output
@@ -525,6 +544,8 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
         finally:
             if watcher is not None:
                 value = watcher.stop()
+            if tree is not None:
+                processes = tree.stop()
     if relay is not None:
         relay.join(MARK_RELAY_JOIN_S)      # it ends at the end of the standard output of the executor
         with contextlib.suppress(OSError, ValueError):
@@ -550,12 +571,48 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
         record["errors"] = list(record.get("errors") or []) + list(build["errors"])
     if probe is not None:      # and whether the wait for the listener to hear the probe ended by itself or by its guard
         record["udp_probe"] = probe
+    if asks:      # the questions the processes of the run put to the resolver of the machine (kept in the report with the rest of the record)
+        record["machine_resolver"] = machine_questions(world, net, marks, mark_id, question, question_sent, processes)
     names = {r.name for r in roads}
     slices = matrix.slices_of(world.since(marks, world.services_log), [world.since(marks, path) for path in world.proxy_logs], names)
     data = matrix.RunData(record=record, declared=value, extra=dict(record.get("extra") or {}), mozlog=carried, dns_path=lab.dns_path_of(world.description), relay_probe=relay_probe, **resolver_logs(world, marks), **slices)
     if why or not wrote or process.returncode or not (record.get("launch") or {}).get("ok") or record.get("errors") or executor == matrix.EXECUTOR_PRECONNECT:
         _keep_servers(servers_file, data)      # a run that failed or was cut, and every run of the preconnect executor (the site's accepts and its ?v= requests, the proxy's slice, read after the run): the slices of the servers' records are kept with its record, in the folder the workflows upload
     return data
+
+
+@functools.lru_cache(maxsize=None)
+def _background_of(binary: str) -> Dict[str, Any]:
+    return background_hosts.service_background_hosts(binary)
+
+
+def background_of_the_binary(binary: str) -> Dict[str, Any]:
+    """The hosts of the background services of the binary under test (``_firefox_background_hosts.service_background_hosts``), read once per binary: the binary of this leg, Linux or Windows."""
+    return dict(_background_of(binary))
+
+
+def machine_questions(world: World, net: str, marks: Dict[Path, int], mark_id: int, probe: str, sent: Optional[str], tree: Dict[int, str]) -> Dict[str, Any]:
+    """The record ``machine_resolver`` of a run (``_dualstack_machine_resolver``): the questions its processes put to the resolver of the machine. Never raises: a reading that fails is a record with a lab error."""
+    try:
+        if sent is not None:
+            return machine_questions_read.failed_record(probe, "the question of the test for the name %s was not put: %s" % (probe, sent))
+        if world.platform == WINDOWS:
+            def name_of(pid: int) -> Optional[str]:
+                try:
+                    return psutil.Process(pid).name()
+                except psutil.Error:
+                    return None
+            found = machine_questions_read.windows_record(machine_questions_read.read_queries(mark_id), tree, os.getpid(), probe, world.since(marks, world.dns_log) if world.dns_log is not None else [], name_of,
+                                                          machine_questions_read.read_channel())
+        else:
+            log = world.trap_log if net == lab.PROXY_CLIENT else world.dns_log
+            if log is None:
+                return machine_questions_read.failed_record(probe, "the lab has no log of the resolver of the network %s" % net)
+            found = machine_questions_read.linux_record(world.since(marks, log), net, probe)
+        found["background"] = background_of_the_binary(os.environ.get(BINARY_VARIABLE, ""))      # the names the binary under test makes Firefox ask for by itself, each with its source: the judgement reports them and never judges them
+        return found
+    except Exception as failure:      # a reading that fails is the lab's error, never the end of the run
+        return machine_questions_read.failed_record(probe, "%s: %s" % (type(failure).__name__, failure))
 
 
 def machine_resolver(world: World) -> Optional[matrix.MachineResolver]:

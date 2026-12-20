@@ -85,9 +85,10 @@ def candidate(kind: str, family: Optional[int], address_class: str, protocol: st
 
 
 def record(visits: Optional[List[Dict[str, Any]]] = None, rtc: Any = None, session: Any = None, launch_ok: bool = True) -> Dict[str, Any]:
-    """A record as the executor leaves it, with what it registers of the time: ``launch.returned_seconds`` and, for each context the visits name, ``contexts_opened`` (both quick: the deadline of the launch is read by ``_dualstack_deadlines``)."""
+    """A record as the executor leaves it, with what it registers of the time: ``launch.returned_seconds`` and, for each context the visits name, ``contexts_opened`` (both quick: the deadline of the launch is read by ``_dualstack_deadlines``), and what it registers of the questions of the run's processes to the resolver of the machine (``machine_resolver``: none, read by ``_dualstack_machine_resolver``)."""
     found = {"side": "ours", "case": "x", "launch": {"ok": launch_ok, "error": None if launch_ok else {"class": "GeoTimezoneError", "message": "refused"}, "returned_seconds": 1.0}, "visits": visits or [],
-             "webrtc": rtc, "session": session, "errors": [], "prefs_that_differ": {}}
+             "webrtc": rtc, "session": session, "errors": [], "prefs_that_differ": {},
+             "machine_resolver": {"questions": [], "probe": "p0123456789ab.machine-resolver-probe.test", "lab_error": None, "other": []}}
     contexts = sorted({str(v["context"]) for v in visits or [] if v.get("context") not in (None, "default")})
     if contexts:
         found["contexts_opened"] = {name: 0.5 for name in contexts}
@@ -760,8 +761,13 @@ def without_the_unreachable(cell: m.Cell, rec: Dict[str, Any]) -> Dict[str, Any]
 
 
 def outcome_ref(cell: m.Cell, rec: Dict[str, Any]) -> Dict[str, m.RunData]:
-    """The run of retail through the proxy of ``cell`` (``Cell.ref_outcome``), which loads what ``rec`` loads but the destinations the road cannot carry; nothing for a cell that is not judged on the outcome."""
-    return {cell.ref_outcome.id: run(without_the_unreachable(cell, rec))} if cell.ref_outcome is not None else {}
+    """The run of retail through the proxy of ``cell`` (``Cell.ref_outcome``), which loads what ``rec`` loads but the destinations the road cannot carry, and asks the resolver of the machine for the names that the road says ours does not ask; nothing for a cell that is not judged on the outcome."""
+    if cell.ref_outcome is None:
+        return {}
+    retail = without_the_unreachable(cell, rec)
+    for name in sorted(m.machine_expectation(cell, fake_ports()).not_asked):      # retail asks what the road of the cell says ours does not (``Expectation.not_asked``, from the road and no list): the questions of a run of retail through the same proxy hold them
+        retail["machine_resolver"]["questions"].append("%s/A" % name)
+    return {cell.ref_outcome.id: run(retail)}
 
 
 def refs_for(cell: m.Cell, rec: Dict[str, Any]) -> Dict[str, m.RunData]:

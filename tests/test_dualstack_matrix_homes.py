@@ -201,6 +201,8 @@ def windows_build(monkeypatch: pytest.MonkeyPatch) -> Dict[str, Any]:
     monkeypatch.setattr(e2e, "prove_the_dns", lambda windows, dns_log, description, say, flush=None: {})
     monkeypatch.setattr(e2e.services, "LabAuthority", FakeAuthority)
     monkeypatch.setattr(e2e._lab_egress, "lab_database_bytes", lambda: b"")
+    monkeypatch.setattr(e2e.machine_questions_read, "enable_channel", lambda: {"enabled": True, "max_size": 1})      # the event log of the DNS client of this machine is not touched
+    monkeypatch.setattr(e2e.machine_questions_read, "restore_channel", lambda previous: None)
     return seen
 
 

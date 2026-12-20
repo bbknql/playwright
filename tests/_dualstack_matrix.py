@@ -25,7 +25,7 @@ nsHttpTransaction.cpp:3816 ``if (mActivated)`` discards a record that arrives la
 of ours behind any proxy (http, https, socks: Juggler sets ALWAYS_TUNNEL_VIA_PROXY on the http and https proxy of the session, the browser resolves every name by the DoH of the core and the CONNECT names the address, ``network/doh/FEATURE.md`` of the series), against the reference of the families; ``n/a`` on both sides where either first visit failed; judged behind an HTTP or an HTTPS proxy too: the channel asks no record for a CONNECT in the engines before the 75 (nsHttpChannel.cpp:8334-8344, ``httpsRRAllowed`` needs ``!UsingConnect()``), declared there with ``until_engine``, and the engine 75 asks it inside the tunnel as retail does without a proxy), ``h3.<dest>`` (the family QUIC arrived by, or none), and, for the cell of the question of HTTP/3 by the families (``Cell.sync``), reported and never judged: ``won.<dest>`` and ``sync.<dest>`` (the family that won the first visit, a race between the families), ``attempt.first.<dest>`` and ``attempt.families.<dest>`` (the family of the first connection attempt that reached the site for the name and the families attempted, read from the order of the server's record; see ``ATTEMPT_FIRST``), ``webrtc.host``
 and ``webrtc.reflexive`` (candidate tokens ``type/protocol/family/role``; the role is what a page can tell: ``mdns``, ``private``, ``public``), ``webrtc.relation.host`` (the host address against the public address
 of each family, read against the reference of the families) and ``webrtc.relation.srflx`` (whether a server-reflexive candidate exists, read against the reference of the UDP), and the checks beside them: ``declaration.v6``, ``atyp.family``, ``doh.types`` (each name of the page that has an A record asked for A and AAAA, ``RESOLVED_TYPES``, whatever the exit), ``doh.home`` (where the exit has no IPv4, the resolver of the machine of the browser is never asked the name of the DoH: the trap of the lab, Linux),
-``zone.timezone``, ``order.atyp``, ``leak.site`` (a direct IPv6 connection of the home), ``zone.context``, ``connect.target`` (the preconnect cell: the target of the CONNECT is an address, not a name), ``h2.authority.<dest>`` (the diagnosis: the raw ``:authority`` is ``[address]:port`` for the IPv6 literal and for a name that resolves only to IPv6). An outcome is a class (``ok`` with its family, or ``error``: Firefox's own error page codes differ between a refused proxy and a missing
+``machine.questions`` (the questions the processes of each run put to the resolver of the machine, a proxy at the launch, judged by name: a destination or an unknown name that ours asks and retail through the same proxy does not, and the name of the proxy by count (``ours <= retail + the lookups of the measures of the exit``), the services of the background of Firefox only shown; the destinations that the road of the launch says ours does not ask (behind a SOCKS4 proxy all of them, behind an HTTP or an HTTPS proxy the STUN server) are expected from the road, never from a list, and red in both directions: when ours asks them or when retail does not; read by process on Windows from the event log of the DNS client and by client on Linux from the log of the resolver of the network; ``_dualstack_machine_resolver``), ``zone.timezone``, ``order.atyp``, ``leak.site`` (a direct IPv6 connection of the home), ``zone.context``, ``connect.target`` (the preconnect cell: the target of the CONNECT is an address, not a name), ``h2.authority.<dest>`` (the diagnosis: the raw ``:authority`` is ``[address]:port`` for the IPv6 literal and for a name that resolves only to IPv6). An outcome is a class (``ok`` with its family, or ``error``: Firefox's own error page codes differ between a refused proxy and a missing
 address, a page cannot tell and neither does this). A value that was not measured is a failure, never an agreement.
 
 THE VISITS. A destination gets the extra visits that look for HTTP/3 (``H3_VISITS``, and one QUIC wait after the first visit) only where UDP reaches the site (``quic_road``: the network of the UDP reference carries UDP and has
@@ -57,6 +57,7 @@ from unittest import mock
 import _dualstack_cells as cells
 import _dualstack_heorder as heorder
 import _dualstack_lab as lab
+import _dualstack_machine_resolver as machine_resolver
 import _dualstack_names as lab_names
 import _dualstack_proxies as proxies
 import _dualstack_services as services
@@ -2292,7 +2293,7 @@ CONNECT_START_COLUMN = "connect."
 #: The prefix of the columns that the module of a class adds to the readings of a leg (``readings`` of ``_proxy_classes``): ``judge_cell`` keeps them with the readings of a green cell. It is not ``CONNECT_START_COLUMN``, whose columns are the time of the page and are judged.
 CLASS_READINGS_COLUMN = "double."
 #: The columns of the outcome that ``judge_cell`` shows with the readings, never compared.
-SHOWN_WITH_THE_READINGS = (CONNECT_START_COLUMN, NAME_ADDRESS_COLUMN, NAME_QUESTIONS_COLUMN, CLASS_READINGS_COLUMN)
+SHOWN_WITH_THE_READINGS = (CONNECT_START_COLUMN, NAME_ADDRESS_COLUMN, NAME_QUESTIONS_COLUMN, CLASS_READINGS_COLUMN, machine_resolver.COLUMN)
 
 
 def build_pref_ms(record: Dict[str, Any], name: str) -> Optional[float]:
@@ -3429,6 +3430,48 @@ def names_control_problems(runs: Dict[str, RunData], known: Iterable[str], diagn
     return found
 
 
+def _is_address(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    return True
+
+
+def machine_expectation(cell: Cell, ports: Ports) -> "machine_resolver.Expectation":
+    """What the cell tells the judgement of ``machine.questions`` (``_dualstack_machine_resolver.check``), read from the cell and from its roads, never written by hand: the NAMES of the destinations its load reads (what its workload visits and reads, what its
+    contexts visit, the name of the STUN when a page of the cell gathers with it; an address literal is no name), and, for each host NAME with which a road of the cell gives its proxy to the browser and to the core (``_road_json``: the road given by name, whatever the lab
+    calls it), how many measures of the exit are made at a proxy given by it: one at the launch (``MEASURES_AT_LAUNCH``) and one for each endpoint of a context that is neither the endpoint of the launch nor one of an earlier context (the cache of exits of the browser
+    holds it, ``MEASURES_PER_PROXY_OF_A_CONTEXT``). A road given by an address has no name to ask and counts none. And the destinations that the road of the LAUNCH says that ours does not ask the resolver of the machine for (``not_asked``, each with the rule): every destination behind
+    a SOCKS4 proxy (retail resolves it with the resolver of the machine, ours with the DoH of the session), the STUN server behind an HTTP or an HTTPS proxy (no datagram leaves outside the proxy); none behind a SOCKS5 proxy, where both send the name to it."""
+    spec = WORKLOADS[cell.workload]
+    keys = list(spec["destinations"]) + reads_of(cell.workload) + [dest for ctx in cell.contexts for dest in ctx.destinations]
+    names = {destination_host(key).lower() for key in keys}
+    if (spec["webrtc"] is not None and "name" in spec["webrtc"]["stun"]) or any(ctx.webrtc for ctx in cell.contexts):
+        names.add(services.STUN_HOST)
+    measures: Dict[str, int] = {}
+    endpoints: Set[Tuple[str, str, int]] = set()
+    for index, r in enumerate([cell.road] + [ctx.road for ctx in cell.contexts]):
+        if r is None or r.kind not in proxies.KINDS:
+            continue
+        road = _road_json(r, ports)
+        endpoint = (road["kind"], road["host"], road["port"])
+        if endpoint in endpoints:
+            continue
+        endpoints.add(endpoint)
+        if not _is_address(road["host"]):
+            measures[road["host"].lower()] = measures.get(road["host"].lower(), 0) + (machine_resolver.MEASURES_AT_LAUNCH if index == 0 else machine_resolver.MEASURES_PER_PROXY_OF_A_CONTEXT)
+    destinations = frozenset(name for name in names if not _is_address(name))
+    kind = cell.road.kind if cell.road is not None else None      # the road of the launch only: a context has its own road and is no cell of this rule
+    if kind == "socks4":
+        not_asked = {name: machine_resolver.NOT_ASKED_BEHIND_SOCKS4 for name in destinations}
+    elif kind in ("http", "https"):
+        not_asked = {name: machine_resolver.NOT_ASKED_STUN_BEHIND_HTTP for name in destinations if name == services.STUN_HOST}
+    else:
+        not_asked = {}
+    return machine_resolver.Expectation(destinations, measures, not_asked)
+
+
 def udp_where(cell: Cell, ours: RunData) -> str:
     """Where to look when a cell with a UDP relay is red, as one text; empty for a cell whose road has no relay (not a SOCKS5 road, or ``udp`` none). Nothing is read from the network: it is the record of the run of ours and the log of the double of that leg, both already read.
     What the core measured of the UDP of its exit (``exit_udp`` of the record, ``_dualstack_cells.exit_udp_record``: the verdict, the probe, the road the engine is told, ``servers_asked``, the servers the launch asked) and how many datagrams the double carried (``forwarded``), dropped by its
@@ -3490,7 +3533,16 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     outcome: Dict[str, Dict[str, str]] = {"ours": {}, "retail": {}}
     if cell.ref_outcome is not None:      # the outcome first: what a red outcome says is all it says, the readings are compared only once the page loaded where it loads for retail through the same proxy
         judge_outcome(cell, ours, references.get(cell.ref_outcome.id), ports, result, references.get(cell.ref_context_outcome.id) if cell.ref_context_outcome is not None else None)
-        if result.differences or result.reference_problems:
+        reference_problems_of_the_outcome = bool(result.reference_problems)
+        outcome_red = bool(result.differences or result.reference_problems)      # only the outcome stops the comparison of the other columns: a difference of the questions to the resolver of the machine is one more, never the end of the cell
+        outcome_run = references.get(cell.ref_outcome.id)
+        if cell.road is not None and cell.road.kind in proxies.KINDS and outcome_run is not None:      # the questions the processes of each run put to the resolver of the machine, read against retail through the same proxy (a run of it that was not made is the problem ``judge_outcome`` says)
+            found, broken, asked_ours, asked_retail = machine_resolver.check(ours.record.get("machine_resolver"), outcome_run.record.get("machine_resolver"), machine_expectation(cell, ports), not reference_problems_of_the_outcome)
+            result.differences += found
+            result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
+            result.readings_ours.update(asked_ours)
+            result.readings_retail.update(asked_retail)
+        if outcome_red:
             return result
         outcome["ours"], outcome["retail"] = result.readings_ours, result.readings_retail
     family_run = references.get(cell.ref_family.id) if cell.ref_family is not None else None

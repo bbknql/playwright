@@ -1889,17 +1889,6 @@
   "added": "2026-12-19"
  },
  {
-  "test": "tests/test_a_click_whose_release_the_client_holds_keeps_its_activation_e2e.py::test_a_click_whose_release_the_client_holds_keeps_its_activation_and_the_chooser_comes",
-  "os": [
-   "linux",
-   "windows"
-  ],
-  "defect": "the core slept on the client until the instant of the release of a click and only then wrote it (Stroke.send called hold_until before the write), so a client thread that woke late let the release reach the page after the transient user activation of its press had run out (5 s in Gecko): the click landed, no file picker opened and no filechooser came. The mechanism is proved by this test, red LOST on the old core on Linux part 3 and Windows part 2 of run 50547660978; as the cause of the red of test_7b of test_a_file_chooser_reaches_every_client_e2e.py (run 50529768030, job 155913661767) it is plausible, the memory sampler of that runner being 7-11 s late at that time",
-  "fix": "oss-invisible/core@895372b0ecb996b6e9709c1c4503483b5c215502",
-  "pr": "oss-invisible/core#444",
-  "added": "2026-12-20"
- },
- {
   "test": "tests/test_the_names_a_browser_resolves_are_the_labs_own.py::test_a_name_the_lab_doh_answered_after_the_nxdomain_of_its_dns_is_a_name_the_lab_answered",
   "os": [
    "linux",
@@ -2315,6 +2304,171 @@
   "defect": "a lookup of a context that was removed was asked again: when a browser context is removed, nothing new may be started for it (no query on a DoH connection opened after the answer to the close, no CONNECT to the gateway of its road after it), and the engine before the correction D9 of the final 5 did not keep that (a failed lookup of the removed context was retried); the first form of this row asked for more, that the connections were closed and the held queries given up at the removal (correction b8a786c4), but that lost the beacon of pagehide, which a page sees (the 4 gtest rows TestStealthSessionClosed of D9 were red on the old engine, run 50609740570), so the correction D9 marks the removed context and cuts nothing that is out: a connection may stay open, and the row keeps only that nothing new starts; red on the old engine: not measured, read at the gate-only of the final 6",
   "fix": "oss-invisible/firefox_antidetect_patch@66c912adf8bf7e00f3f13bfd175d16776eb07c59",
   "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_question_ours_asks_the_resolver_of_the_machine_that_retail_through_the_same_proxy_does_not_is_a_difference",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows no run read the questions that ours puts to the resolver of the machine behind a proxy at the launch: the trap of the resolver exists only in the Linux root leg, and the lab's DNS of Windows is the one resolver of the machine, does not tell the processes apart and writes the client unknown for every question, so a question that ours asked and retail through the same proxy did not could not be seen",
+  "fix": "oss-invisible/playwright@0aa845f3199346bb0afbd85a91ec68b2ee6a923b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_difference_of_the_questions_to_the_resolver_of_the_machine_does_not_stop_the_comparison_of_the_other_columns_of_the_cell",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a difference of the questions of ours to the resolver of the machine behind a proxy was added to the result of a cell before the return that the outcome decides, so it stopped the judgment of every other column of the cell: a cell whose outcome was the same as retail's and whose family of the first visit also differed showed the one difference and hid the other",
+  "fix": "oss-invisible/playwright@5712500494a3b94b3e3c4cb0ecb5d0f0f6a676fd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_name_of_the_proxy_asked_beyond_retail_and_the_lookups_of_the_core_is_a_difference_in_each_cell_given_by_name_and_the_numbers_measured_stay_red",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column of the questions to the resolver of the machine compared the SET of the pairs name/type of ours with retail's, so it did not see how many times ours asked for the name of the proxy (31 A and 31 AAAA against retail's 2 and 2 in the cells given by name, 7 against 1 behind SOCKS5 with UDP, 4 against 1 with the first address dead: the same pairs, green): the name of the proxy is now counted for each type against retail plus the lookups the core declares (one for each measure of the exit)",
+  "fix": "oss-invisible/playwright@637a7695aa614bdb0e3953cf15c31cb293f256a0",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_events_as_wevtutil_writes_them_with_single_quotes_are_read_with_the_name_the_type_and_the_process",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows every run read no question of its processes to the resolver of the machine: the reading of the event log of the DNS client took off only the declaration of the namespace written with double quotes, while wevtutil qe /f:xml writes <Event xmlns='...'> with single quotes, so no event had its System element, every event was dropped and the record was empty (run 50586579546: 67 empty records of Windows, while the lab's DNS saw the name of the test 67 times in 67)",
+  "fix": "oss-invisible/playwright@a70f0b50f56e117369e848d2bb6e460b15e4621d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_of_the_load_that_ours_asks_and_retail_through_the_same_proxy_does_not_is_a_difference_and_the_types_of_one_both_ask_are_judged",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column of the questions to the resolver of the machine judged only the presence of the name of a destination that both ours and retail through the same proxy ask, so ours asking a destination with another set of types than retail (A where retail asks A and AAAA, or the other way) was green, while the authoritative DNS server of the site sees the type of a question: the set of the types of a destination that both ask is now judged",
+  "fix": "oss-invisible/playwright@bb4a2849026f9540a44ef061d6913e8c7178b530",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_name_that_the_binary_gives_as_background_and_only_ours_asks_is_reported_and_never_a_difference_and_one_with_no_source_is_judged_by_presence",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the names of the background services of Firefox that the column of the questions to the resolver of the machine reports and does not judge were a list of 19 names copied from the measure of the Linux legs of one run and applied to Windows as well, so a name of the list with no source in the binary under test (addons.mozilla.org asked by ours alone) was never a difference: each name is now read from its source in the binary under test and carried by the record of the run, and a name with no source is judged by presence",
+  "fix": "oss-invisible/playwright@4e48104939dbd978012cb81289b77b580e6b6995",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_reading_that_understood_fewer_events_than_the_channel_gave_is_a_lab_error_that_says_how_many_of_each",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the reading of the event log of the DNS client was a lab error only when it understood none of the events the channel gave: a reading that understood some and not others (read 2, parsed 1) went on as a reading, so the questions of the events it did not understand were missing in silence; it is now a lab error that says how many events the channel gave and how many were understood",
+  "fix": "oss-invisible/playwright@f3aca0afbf513d7f6321e76583d4628a09efafdf",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_that_only_retail_asks_is_a_difference_and_any_other_name_or_a_background_name_that_only_retail_asks_is_not",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column of the questions to the resolver of the machine judged only the names that ours asks, so a destination of the cell that retail through the same proxy asked and ours did not was green, while the authoritative DNS server of the site sees the question of retail and not ours (less than retail is a difference a site reads): a destination that only retail asks is now a difference of the class destination, and any other name or a background name that only retail asks stays no finding",
+  "fix": "oss-invisible/playwright@28fa22d4fd3e1dd16169977cb429f9d296ebbf21",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_row_of_a_destination_that_only_retail_asks_names_the_destination_and_nothing_that_varies_from_run_to_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the row of a destination that only retail asks the resolver of the machine for carried what ours asked and how many times each asked, which change from run to run, so no entry of the exceptions file could name it by its text: the row now names the destination alone, and the readings of the cell keep the questions and their counts",
+  "fix": "oss-invisible/playwright@9d5955a890cc97e7d8da836cdaa831944cb3776b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_destinations_that_ours_does_not_ask_the_resolver_of_the_machine_for_are_given_by_the_road_of_the_launch_of_the_cell_and_by_nothing_written_by_hand",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the 14 rows of the destinations that retail asks the resolver of the machine for and ours does not (the five names of the load behind a SOCKS4 proxy, the STUN server behind an HTTP or an HTTPS proxy) were red with no way to declare them: the file of exceptions may only shorten and does not admit the column. They follow from the rule of the route (the names are resolved by the DNS over HTTPS of the session; no datagram goes outside the proxy), so the expectation is now derived from the road of the launch of the cell, never from a list",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_name_that_the_road_says_ours_does_not_ask_and_that_ours_asks_is_a_difference_that_gives_the_rule_of_the_road",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a name that the road of the cell says ours does not ask the resolver of the machine for, and that ours asks, was not told apart from any other: the declared absence was not checked, so a browser that began to ask it would have passed; it is now a difference that gives the rule of the road",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_name_that_the_road_says_retail_asks_and_that_retail_did_not_ask_is_a_difference_that_gives_the_rule_of_the_road",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a name that the road of the cell says retail asks and that retail did not ask left the expected difference unseen: the difference was declared where it does not show; it is now a difference that gives the rule of the road",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_that_only_retail_asks_and_that_the_road_does_not_give_keeps_its_row_and_the_names_of_the_rule_have_no_row_of_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a destination that only retail asks and that the road of the cell gives as expected had the same row as one that nothing explains: the names of the rule have no row, and any other destination that only retail asks keeps it",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_retail_run_that_did_not_load_the_page_proves_nothing_about_the_names_it_asked_and_the_problem_of_the_reference_is_the_red",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a run of retail that did not load the page asks nothing, and the names that the road says retail asks were read as not asked by it: a second red on top of the problem of the reference; with a sound retail the difference is red, with one that did not load only the problem of the reference is",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_click_whose_release_the_client_holds_keeps_its_activation_e2e.py::test_a_click_whose_release_the_client_holds_keeps_its_activation_and_the_chooser_comes",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the core slept on the client until the instant of the release of a click and only then wrote it (Stroke.send called hold_until before the write), so a client thread that woke late let the release reach the page after the transient user activation of its press had run out (5 s in Gecko): the click landed, no file picker opened and no filechooser came. The mechanism is proved by this test, red LOST on the old core on Linux part 3 and Windows part 2 of run 50547660978; as the cause of the red of test_7b of test_a_file_chooser_reaches_every_client_e2e.py (run 50529768030, job 155913661767) it is plausible, the memory sampler of that runner being 7-11 s late at that time",
+  "fix": "oss-invisible/core@895372b0ecb996b6e9709c1c4503483b5c215502",
+  "pr": "oss-invisible/core#444",
   "added": "2026-12-20"
  },
  {
