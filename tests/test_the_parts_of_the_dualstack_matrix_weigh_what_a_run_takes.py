@@ -209,8 +209,12 @@ def test_the_file_of_seconds_of_windows_says_where_the_seconds_come_from():
 
 def test_the_file_of_seconds_says_where_the_seconds_come_from():
     data = json.loads((Path(__file__).resolve().parent / "gates" / "dualstack_run_seconds.json").read_text(encoding="utf-8"))
-    assert {"source", "run", "platform", "step_seconds", "seconds"} <= set(data) and data["platform"] == "linux" and data["step_seconds"] == 2
-    assert data["run"] == "50529785561" and data["run"] in data["source"], "the file carries the run its seconds come from"
+    assert {"source", "run", "runs", "after", "platform", "step_seconds", "seconds"} <= set(data) and data["platform"] == "linux" and data["step_seconds"] == 2
+    assert data["after"] == "3afc2ca8c0f4696d2d14a42f83233112884ef948", "the file names, in 40 digits, the commit that corrected the WebRTC probe of the control: every run it comes from contains it (the script that makes the file refuses a run that does not)"
+    runs = data["runs"]
+    assert {r["run"] for r in runs} == {"50596823482", "50598983373", "50592152099"} and len(runs) == 3, "the longest seconds of each name are taken from these three runs, each once, and from no other"
+    assert data["run"] == ", ".join(r["run"] for r in runs) and all(r["run"].isdigit() and r["run"] in data["source"] for r in runs), "every run of the file is in its provenance and in its source"
+    assert all(len(r["head"]) == 40 and set(r["head"]) <= set("0123456789abcdef") for r in runs), "every run says the commit it was made on"
     assert all(isinstance(v, (int, float)) and v >= 0 and v % data["step_seconds"] == 0 for v in data["seconds"].values()), "a time read from a zip is a multiple of the step of the zip"
 
 
