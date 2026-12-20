@@ -14,6 +14,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+import threading
 
 import pytest
 from invisible_core import decide_session_locale
@@ -163,6 +164,41 @@ def test_a_change_of_the_file_reaches_the_default_context_and_a_context_with_its
         assert applied["prefs"] == {"intl.accept_languages": "it-IT, it, en-US, en", "juggler.locale.override": "it-IT, it, en-US, en",
                                     "juggler.timezone.override": "Europe/Rome"}
         assert default is not None and own is not None
+    finally:
+        run.close()
+
+
+@pytest.mark.parametrize("make", ["op_new_context", "op_default_context"])
+def test_a_change_that_comes_while_a_context_is_made_waits_for_it_and_then_reaches_it(monkeypatch, make):
+    """The fixed interleaving: the change is looked at (its own thread) after the context's options went to the engine and before the context is
+    in the list a change is sent to. The change is applied after the context is made and the context has the new zone: with no lock the change
+    went over the contexts of the list, the new one was not in it, and it kept the zone of its options for good."""
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        _watch(run)
+        options_sent, threads, over_inside = browser._apply_context_options, [], []
+        path = run.profile / "persona.json"
+
+        def options_then_the_change(context_id, params):
+            options_sent(context_id, params)
+            path.write_bytes((json.dumps(dataclasses.replace(parse_persona(path.read_bytes()), timezone="Europe/Rome").to_json()) + "\n").encode())
+            thread = threading.Thread(target=browser._persona_watcher.poll)
+            thread.start()
+            threads.append(thread)
+            thread.join(0.3)                      # long enough for a change that nothing holds back to be over
+            over_inside.append(not thread.is_alive())
+
+        monkeypatch.setattr(browser, "_apply_context_options", options_then_the_change)
+        reply = getattr(browser, make)({"timezoneId": "America/New_York", "locale": "en-US"})
+        threads[0].join(10)
+        assert not threads[0].is_alive() and over_inside == [False], "the change was applied while the context was being made"
+        made = browser.contexts[-1]
+        assert reply["context"]["guid"] == made.guid and "timezone" in made.follows
+        applied = [params for name, params in run.engine.sent if name == APPLY_PERSONA_LIVE]
+        assert len(applied) == 1
+        assert [e for e in applied[0]["contexts"] if e.get("browserContextId") == made.context_id and e.get("timezoneId") == "Europe/Rome"]
+        assert browser.live.values.timezone == "Europe/Rome"
     finally:
         run.close()
 
