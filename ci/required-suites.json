@@ -120,7 +120,8 @@
    "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py",
    "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py",
    "tests/test_the_zone_follows_the_exit_against_retail_e2e.py",
-   "tests/test_the_road_follows_the_exit_against_retail_e2e.py"
+   "tests/test_the_road_follows_the_exit_against_retail_e2e.py",
+   "tests/test_an_exit_change_and_a_persona_file_change_in_one_session_are_read_by_every_surface_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": [
