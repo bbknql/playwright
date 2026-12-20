@@ -528,7 +528,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
         watcher = DeclarationWatch(process.pid) if watch else None
         if watcher is not None:
             watcher.start()
-        tree = machine_questions_read.ProcessTree(process.pid) if asks else None      # on both systems: the processes of the pings and of the generator are counted from it (``process_counts``), and on Windows each question is read by the process that asked
+        tree = machine_questions_read.tree_for_run(process.pid, world.platform == LINUX) if asks else None      # on both systems: the processes of the pings and of the generator are counted from it (``process_counts``), and on Windows each question is read by the process that asked; on Linux the test is the subreaper of the tree, so a ping process whose parent ended before it was read stays in it
         if tree is not None:
             tree.start()
         try:
@@ -548,7 +548,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
                 value = watcher.stop()
             if tree is not None:
                 processes = tree.stop()
-                roles, process_counts = tree.roles(), tree.processes()
+                roles, process_counts = tree.roles(), tree.process_counts()
     if relay is not None:
         relay.join(MARK_RELAY_JOIN_S)      # it ends at the end of the standard output of the executor
         with contextlib.suppress(OSError, ValueError):

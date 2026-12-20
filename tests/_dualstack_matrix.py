@@ -2267,11 +2267,15 @@ def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], ret
     if declared is not None:
         ours_readings[column + ".declared"], retail_readings[column + ".declared"] = machine_resolver.declared_text(declared), "none"
     if mine and theirs:
+        judged = [] if declared is None else machine_resolver.name_question_judgement(_types_of_questions(mine, counted), _types_of_questions(theirs, counted), declared, counted)
         if declared is None:
             different = ours_readings[column] != retail_readings[column]
         else:
-            different = bool(machine_resolver.name_question_findings(_types_of_questions(mine, counted), _types_of_questions(theirs, counted), declared, counted))
-        if different:
+            different = bool(judged)
+        if different and declared is not None and declared.unread and all(excess for excess, _text in judged):      # only an excess, and the tree of ours holds processes of the browser whose command line was not read (a ping process that ended first): not told from a ping that was not counted
+            differences.append(_unmeasured(column, "the questions of ours beyond retail and the declared groups (%s) cannot be told from those of %d process%s of the browser whose command line was not read (it ended first)" % (
+                "; ".join(text for _excess, text in judged), declared.unread, "" if declared.unread == 1 else "es")))
+        elif different:
             differences.append(Difference(column, "%s ours=%s retail=%s" % (column, ours_readings[column], retail_readings[column])))
     return differences, problems, ours_readings, retail_readings
 
@@ -2286,12 +2290,12 @@ def _types_of_questions(questions: Sequence[Dict[str, Any]], counted: bool) -> D
 
 
 def declared_name_questions(ours_runs: Sequence["RunData"], measures: int) -> Optional["machine_resolver.DeclaredNameQuestions"]:
-    """The groups of questions of ours for the name of the proxy that retail has no counterpart of (``check_name_questions``): ``measures`` from the cell and the ping processes the trees of the runs of ours had, summed (``machine_resolver``'s ``processes``). None when a run of ours has no
+    """The groups of questions of ours for the name of the proxy that retail has no counterpart of (``check_name_questions``): ``measures`` from the cell and the ping processes the trees of the runs of ours had, and the processes of the browser whose command line was not read (``machine_resolver.UNREAD``), summed (``machine_resolver``'s ``processes``). None when a run of ours has no
     reading of its processes: the groups are not told apart there, and the column is then read strictly."""
     counts = [(run.record.get("machine_resolver") or {}).get("processes") for run in ours_runs]
     if not counts or any(not isinstance(found, dict) for found in counts):
         return None
-    return machine_resolver.DeclaredNameQuestions(measures, sum(int(found.get(machine_resolver.ROLE_PING, 0)) for found in counts))
+    return machine_resolver.DeclaredNameQuestions(measures, sum(int(found.get(machine_resolver.ROLE_PING, 0)) for found in counts), sum(int(found.get(machine_resolver.UNREAD, 0)) for found in counts))
 
 
 def record_name_questions(result: "CellResult", ours_runs: Sequence["RunData"], retail_runs: Sequence["RunData"], client: str, suffix: str = "", measures: int = 0) -> None:
