@@ -730,3 +730,44 @@ def test_a_closed_context_is_sent_no_road(world):
     world.page(first)
     assert world.proxy_commands(mark, first) == [world.road_of(first, SOCKS, TOKYO_ADDRESSES)], "the control: the live context was sent %r" % (world.proxy_commands(mark, first),)
     assert world.proxy_commands(mark, second) == [], "a closed context was sent %r" % (world.proxy_commands(mark, second),)
+
+
+def test_an_exit_that_changes_while_a_context_is_born_is_the_road_the_context_ends_on_and_it_keeps_following(world):
+    """The check of ANOTHER thread changes the exit between the decision of the birth and the commands of the birth (the birth decided the road of the exit it saw): the
+    context is in birth, so it is sent no road meanwhile, and the end of the birth sends the road of the exit the endpoint is at. The last ``Browser.setContextProxy`` the
+    context receives is the road of the new exit, and the context is still followed. The two threads are bound by events, never by time."""
+    import threading
+    live = world.context()
+    follow = world.browser.exit_follow
+    real_born = follow.born
+    decided, checked, errors = threading.Event(), threading.Event(), []
+
+    def other_check():
+        try:
+            assert decided.wait(10), "the birth did not decide"
+            follow.check_context(live.context_id)
+        except BaseException as exc:                # noqa: BLE001 - reported by the test, not lost in a thread
+            errors.append(exc)
+        finally:
+            checked.set()
+
+    def born(context_id, params, options, command):
+        result = real_born(context_id, params, options, command)
+        decided.set()
+        world.advance(INTERVAL_S + 1)
+        world.exit_is(SOCKS, DERIVATA, TOKYO_ADDRESSES)
+        thread = threading.Thread(target=other_check, name="the-other-check")
+        thread.start()
+        assert checked.wait(10), "the check of the other thread did not end"
+        thread.join(10)
+        return result
+
+    follow.born = born
+    mark = world.mark()
+    born_context = world.context()
+    assert errors == [], "the check of the other thread raised %r" % (errors,)
+    assert world.proxy_commands(mark, live) == [world.road_of(live, SOCKS, TOKYO_ADDRESSES)], "the control: the live context was sent the road of the new exit: %r" % (world.proxy_commands(mark, live),)
+    roads = world.proxy_commands(mark, born_context)
+    assert roads and roads[-1] == world.road_of(born_context, SOCKS, TOKYO_ADDRESSES), (
+        "the last road the context born while the exit changed was sent is the last of %r: the exit it is at is Tokyo's" % (roads,))
+    assert born_context.context_id in follow._of_context, "the context born while the exit changed is not followed any more"
