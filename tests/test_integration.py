@@ -156,6 +156,7 @@ def test_multiple_pins_all_visible_in_prefs():
     pin = {
         "screen.width": 3840,
         "screen.height": 2160,
+        "screen.dpr": 1.0,
         "hardware.concurrency": 16,
         "audio.sample_rate": 48000,
     }

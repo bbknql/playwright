@@ -73,9 +73,9 @@ def test_pin_key_without_dot_raises():
 
 
 def test_pin_of_a_field_no_pref_reads_is_refused():
-    """The GPU class is a label the core derives from the renderer: a pin of it could move nothing a page reads."""
+    """The core declares screen.panel as read by no pref (its three parts are the pins): a pin of it could move nothing a page reads."""
     with pytest.raises(ValueError, match="no pref reads this field"):
-        generate_profile(seed=42, pin={"gpu.class_tier": "low_end"})
+        generate_profile(seed=42, pin={"screen.panel": "1920x1080@1.0"})
 
 
 def test_pin_top_level_dark_theme_accepted():
