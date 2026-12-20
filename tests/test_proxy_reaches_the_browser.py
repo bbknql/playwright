@@ -226,7 +226,7 @@ def _geo_declared(monkeypatch):
     geo = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060,
                      locale=decide_session_locale("en-US"))
     monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: geo)
-    monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None)
+    monkeypatch.setattr(InvisiblePlaywright, "_segui_uscita", lambda self: None)
     monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(geo.exit.v4))
 
 

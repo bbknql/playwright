@@ -2624,5 +2624,49 @@
   "fix": "oss-invisible/playwright@752fa453f9608cdcf417e1f2817c6f9680f7afbb",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_zone_follows_the_exit.py::test_an_exit_that_changed_moves_the_zone_and_the_position_of_the_session_and_of_the_contexts_that_took_them",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "when the exit of a session behind a proxy changed while the session was open (a sticky session that expires), the call that opened a context or a page raised ProxyEgressDrifted and the session ended, where a stock browser behind the same proxy keeps loading; the exit check now makes the session declare the zone and the position the core decides for the new exit (session_geo_of, the function that decided the launch's), every live context that took them from the session is told by setSessionGeo, and the language stays the launch's (red on the parent of 2e756afc: opening a context after the exit changed raised ProxyEgressDrifted)",
+  "fix": "oss-invisible/playwright@2e756afcb65f14b1d53f03beee50d328e4395d31",
+  "pr": "oss-invisible/playwright#711",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_context_with_its_own_proxy_follows_its_exit_mid_session.py::test_a_new_page_after_the_exit_changed_moves_the_zone_and_the_position_of_the_context_and_of_the_others_of_its_endpoint",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a context given a proxy of its own was decided its zone and its position once, at its birth, from the exit of that proxy, and nothing looked at that exit again: when it changed while the session was open (a sticky session of that proxy that expires) the context kept declaring the place of the old exit; ExitFollow now measures the exit of each endpoint again at most every 120 s, on a new page of a context behind it or a new context given it, and tells every live context of the endpoint the zone and the position the core decides for the exit now, for the fields its caller did not write (red on the parent of cfadce67: the contexts were sent no command after the exit changed)",
+  "fix": "oss-invisible/playwright@cfadce67c712fbf34a6a8f1f73c9ba9f645def2d",
+  "pr": "oss-invisible/playwright#713",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_context_with_its_own_proxy_follows_its_exit_mid_session.py::test_an_exit_that_changes_while_a_context_is_born_is_the_exit_the_context_declares_when_it_is_born",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "ExitFollow.born registered a context given a proxy of its own only after it had decided its zone and position: a check of another thread that moved the exit between that decision and the options of the birth sent the context the new zone, the options of the birth put the old one back, and the follower (already holding the new zone) never sent it again, so a page saw the old zone with the new exit; a command that failed because the context was not born yet made the check forget the context for good. The context is now registered before its check and marked while it is born, nothing is sent to it until the last command of the birth, and BrowserDispatcher calls birth_done to send what the exit it is at decides (red on the parent of the fix: the last zone sent was Europe/Rome while the exit was at Tokyo)",
+  "fix": "oss-invisible/playwright@9a6092aa7ffa88d8d8a5391fc701a171a0112000",
+  "pr": "oss-invisible/playwright#713",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_persistent_context_measures_the_exit_once_per_change.py::test_one_change_of_the_exit_is_followed_once_in_a_persistent_context_with_a_proxy",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a persistent context launched with a proxy had its exit followed by two parties: the server (the default context is born with the proxy of the launch, as a context given a proxy of its own, and ExitFollow measures its exit on every page) and the client (_follow_exit_in_persistent_context registered it and measured the same exit again before each page, then sent setSessionGeo), so one change of the exit was measured twice through the proxy and the default context was sent the same zone and position twice; the client now leaves a persistent context that has a proxy to the server, the only owner of its exit (red on the parent of the fix: two checks of the exit through the proxy and two zone and two position commands for one change)",
+  "fix": "oss-invisible/playwright@3b615c5f40e12ca0923e12bc1d136f5ef4077873",
+  "pr": "oss-invisible/playwright#713",
+  "added": "2026-12-20"
  }
 ]

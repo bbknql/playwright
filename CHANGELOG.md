@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - Pins invisible-core 76.90.0 on the engine firefox-76 (Firefox 159.0).
+- When the exit of a session behind a proxy changes while the session is open, the session goes on: the time zone and the position follow
+  the new exit (the language does not), for the contexts opened from then on and for the contexts that took the zone or the position of the
+  session, also in a browser served by `launch_server`. `ProxyEgressDrifted` and `ProxyEgressNonVerificabile`, which refused the next context or page, are gone: they lived in
+  `invisible_playwright._session` and were never exported by `invisible_playwright`, so no code that imports the package by its public names
+  can have used them. Three unmeasurable checks in a row no longer end the session either: the zone and the position stay what they were.
 - On Windows the browser starts only on a host of build 26100 (Windows 11 24H2) or later, the oldest version a seed declares. On an older
   host the launch is refused.
 - The version of Windows comes from the seed, not from the host. Each seed declares one (`10.0.<build>.<revision>`), and every process of
@@ -109,8 +114,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `tests/test_the_exit_check_compares_the_exit_the_core_measures.py`); no cell compares a retail Firefox behind the same rotating
   proxy yet.
 - Behind a proxy whose exit was one at launch (`Exit.stable` is `True`, or was not measured), when the exit changes while the session
-  is open, as when a sticky session expires, the next call that opens a context or a page raises `ProxyEgressDrifted` and nothing new
-  opens from the other exit; the pages already open stay, and the time zone and the locale stay those of the first exit.
+  is open, as when a sticky session expires, the session goes on and the time zone and the position follow the new exit: at most
+  every 120 seconds the call that opens a context or a page measures the exit again, and the zone and the position the core decides for it
+  go to the contexts you open from then on and to every context you made with no `timezone_id`, no `geolocation` and no `proxy` of your own.
+  A zone written with `timezone=` stays, a context with its own zone, position or proxy is not touched, and the exit coming back gives back
+  the zone and the position of the launch. The language does not change. The served browser (`launch_server`) does the same before a
+  `newContext` or a `newPage`; the measurement holds the worker of the transport up to 20 seconds every 120. Before, the next call raised `ProxyEgressDrifted` and nothing new
+  opened from the other exit. **Known limit:** the network WebRTC declares (the /64 of the IPv6 exit) stays the one of the launch.
+- A context made with a proxy of its own (`new_context(proxy=...)`, `browser.new_page(proxy=...)`) follows the exit of that proxy while the session
+  is open, the way the session follows its own: the session goes on, and the time zone and the position follow. At most every 120 seconds per
+  proxy, a new page of a context behind it, or a new context given it, measures its exit again; when the exit changed, the zone and the position
+  the core decides for it (the function that decides them when the context is born) go to every context behind that proxy, and to the contexts
+  opened from then on; when it comes back, they go back to those of the birth. What you wrote for the context (`timezone_id`, `geolocation`)
+  stays, and the language does not change. Before, nothing looked at that exit again after the context was born. The page that triggers the
+  check waits for the measurement (up to 20 seconds, once per 120 seconds per proxy). **Known limit:** the road the engine was told when the
+  context was born (the forms the proxy accepts, the families of the exit, the UDP road, the IPv6) stays the one of the birth.
 - Behind a proxy the browser sends the proxy requests that a stock Firefox does not send. It needs them to know the exit, so that what a page reads matches it: which IP families the exit has, which forms of request the proxy takes, and whether the proxy carries UDP.
   - When a session starts, the exit is measured through the proxy: one tunnel to each of a few public address-echo services, by name and by address, over IPv4 and IPv6, on port 443 and on port 80; with a SOCKS5 proxy also one UDP association, with STUN requests through it. A shorter form of the same measure runs when the exit is checked again.
   - While pages load, names are resolved by DNS-over-HTTPS through the proxy, so the proxy sees a tunnel to the DNS server. With a SOCKS5 proxy that carries UDP, the UDP of a page (WebRTC, HTTP/3) goes through the proxy's relay.
