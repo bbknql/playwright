@@ -6749,13 +6749,16 @@ class BrowserDispatcher(Dispatcher):
         # exit's: the core decides them ONCE, here, before the first command about the context and so before its first page
         # (`own_proxy_context`: the exit of THAT proxy is measured once per endpoint in this browser, `Browser.setContextProxy` is
         # declared with it, and the zone, the language and the position the caller did not write are the exit's, decided by the
-        # function the launch decides them with). What the caller wrote for the context wins; nothing is borrowed from the launch's
-        # exit, and nothing is decided here a second time. The options below are the ones it hands back (a copy).
+        # function the launch decides them with). What the caller wrote for the context wins; nothing is decided here a second time. The DEFAULT
+        # context (`context_id is None`) is the launch's own, in the same instant behind the same proxy: it has the exit the launch measured,
+        # even one that saw no address, and does not measure it again; a context created later reuses that exit only when it saw an address,
+        # and one given another proxy has the exit of that proxy. The options below are the ones it hands back (a copy).
         own_proxy = None
         options = params
         if params.get("proxy"):
             try:
-                own_proxy, options = own_proxy_context(params, self.udp_stun_servers, self.exit_cache, self.geo_seed)
+                own_proxy, options = own_proxy_context(params, self.udp_stun_servers, self.exit_cache, self.geo_seed,
+                                                       launch_context=context_id is None)
             except (ValueError, GeoTimezoneError) as exc:
                 raise ProtocolException(
                     "new_context(proxy=...) cannot be applied: %s" % exc)

@@ -48,6 +48,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   example) no longer stops the launch when a time zone is written: the launch goes on and the exit stays unmeasured, and the browser sends
   such a proxy names. Only the time zone `auto`, which needs the exit, is refused, and its message says that a written zone goes on.
   A 502 to every probe follows the same rule.
+- A launch behind a proxy whose exit shows no address (one that answers 525 after 10 s, for example) measures the exit once. Before, the
+  launch measured it in its geo step and again for its default context, two measurements in a row, each up to its budget of 15 s. The
+  default context takes the exit the launch measured; a context created later measures when no exit with an address is kept.
 - An exit nobody measured declares IPv4 only, forms unmeasured, and no UDP behind a proxy; on the direct line, every form accepted and UDP
   whole.
 - The periodic check of the exit asks again only by the form the proxy accepted.
