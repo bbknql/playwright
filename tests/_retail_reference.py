@@ -350,7 +350,7 @@ class RetailSession:
             self._marionette.close()
         stuck: List[int] = []
         if self._process is not None:
-            stuck = end_session_processes(self._process.pid if self._process.poll() is None else None, self._profile)
+            stuck = end_session_processes(self._process.pid if self._process.poll() is None else None, self._profile, SESSION_END_DEADLINE_S)
             try:
                 self._process.wait(SESSION_END_DEADLINE_S)
             except Exception:

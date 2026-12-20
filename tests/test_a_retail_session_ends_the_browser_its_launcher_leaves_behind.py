@@ -142,3 +142,22 @@ def test_a_process_that_does_not_end_makes_the_run_red_blocked_after_the_profile
     with pytest.raises(RuntimeError, match=r"^blocked: .*\[4242\]"):
         _session(ended, profile).__exit__(None, None, None)
     assert not profile.exists(), "the profile of the session is removed even when a process does not end"
+
+
+def test_a_browser_that_is_still_alive_after_the_bound_is_given_back_and_makes_the_run_red_blocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The return of the live pids is the real one here (no stand-in for ``end_session_processes``): with the kill made ineffective the orphan browser is alive when the bound ends, so it must be in the answer and ``__exit__`` must say blocked.
+    A function that always answered "nothing alive" would hide a live browser and pass every other test of this file."""
+    profile = tmp_path / "invpw-retail-profile"
+    profile.mkdir()
+    launcher, browser = _orphan_of_a_launcher_that_ended(tmp_path, profile)
+    try:
+        with monkeypatch.context() as ineffective:
+            ineffective.setattr(psutil.Process, "kill", lambda self: None)
+            ineffective.setattr(retail, "SESSION_END_DEADLINE_S", 0.5)
+            assert retail.end_session_processes(None, str(profile), 0.5) == [browser], "the browser that was not ended (pid %d) must be in the answer" % browser
+            with pytest.raises(RuntimeError, match=r"^blocked: .*\[%d\]" % browser):
+                _session(launcher, profile).__exit__(None, None, None)
+            assert not profile.exists(), "the profile of the session is removed even when a process does not end"
+        assert _running(browser), "the test is not the case: the browser must still be alive while the kill was ineffective"
+    finally:
+        _kill([browser])
