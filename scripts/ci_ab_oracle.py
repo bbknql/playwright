@@ -6,7 +6,7 @@ release. This runs the host gate's dump (scripts/ci_host_gate.py dump: the page 
 scripts/host_gate, whole APIs) twice on the SAME machine, each engine with ITS OWN core and wrapper
 (the published engine with the published set, the candidate with core_ref and wrapper_ref), over the persona seeds (ci/persona-seeds.json, computed by scripts/persona_cover.py
 from the prefs the core emits: the `candidate` set, 5 seeds that reach every webgl renderer
-and every DPR, or the `final` set, 20 seeds that reach every value of every dimension). Each
+and every DPR, or the `final` set, 25 seeds that reach every value of every dimension). Each
 seed runs at its OWN DPR (nothing is pinned):
 
   1. with the published engine: the one the PUBLISHED SET carries (scripts/ci_published_set.py:
