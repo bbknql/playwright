@@ -166,18 +166,17 @@ one crawl.
 
 Scrapy's proxy middleware does not reach the browser, since the browser makes the
 requests. On route one, pass `proxy` in `PLAYWRIGHT_LAUNCH_OPTIONS` as this package's
-own argument: `socks5://` and `socks4://` are written into the engine's own
-`network.proxy.*` prefs, credentials included, and `http(s)://` is handed to
-Playwright.
+own argument: `socks5://`, `socks4://`, `http://` and `https://` all go to the engine in
+one command, credentials included. The package writes no `network.proxy.*` preference
+to route the traffic or to authenticate.
 
-**Route two cannot do authenticated SOCKS at all**, and this page said it could
-until 2026-08-02. Playwright's own `proxy=` reaches Firefox as a browser-level
-proxy whose filter answers with host and port only: the username and password it
-carries are used for an HTTP 407 challenge, and the SOCKS handshake reads its
-credentials from the proxy prefs, which nothing on that route writes. So on route
-two an authenticated SOCKS endpoint fails to connect while an unauthenticated one
-works. Use `http(s)://` there, or take route one.
-[The full account of where the credentials get dropped](playwright-socks5-proxy-authentication.md)
+**Route two cannot carry a proxy.** The proxy reaches the engine only with the command
+`Browser.setBrowserProxy`, which carries the road of the exit the launch measured, and
+the engine refuses a proxy command without it. This package sends it; Playwright's own
+`proxy=` does not. `get_default_stealth_prefs(proxy=...)` writes no routing or
+authentication preference either: it validates the endpoint and sets
+`network.proxy.allow_bypass` to false. For a proxy, take route one.
+[The full account of how the credentials reach the engine](playwright-socks5-proxy-authentication.md)
 is worth reading before assuming a working proxy is a broken one.
 
 On route one, leave locale and timezone on `auto` so they follow the exit. On route

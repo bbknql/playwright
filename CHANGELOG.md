@@ -32,15 +32,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   road is not measured, the browser sends the proxy the name of the site, as Firefox does: a SOCKS5 connect to a name, or a
   `CONNECT name:port`. SOCKS4 never receives a name. The name is sent after the browser has done its own lookup of it, so the DNS
   record, the HTTPS record and the timings of that lookup stay the browser's.
-- Behind an HTTP or HTTPS proxy every request goes through a tunnel, a plain `http://` one too (a tunnel to port 80). Where the proxy
-  accepts addresses the proxy receives a CONNECT to the address the browser resolved; where it accepts only names, or the road is not
-  measured, it receives a CONNECT to the name (`CONNECT name:443`, and `CONNECT name:80` for a plain `http://` request), as a retail
-  Firefox names the host. Before, a plain `http://` request carried the name to the proxy.
+- Behind an HTTP or HTTPS proxy a request to an `https://` site goes through a tunnel. Where the proxy accepts addresses the proxy
+  receives a CONNECT to the address the browser resolved; where it accepts only names, or the road is not measured, it receives a
+  CONNECT to the name (`CONNECT name:443`), as a retail Firefox names the host.
+- Behind an HTTP or HTTPS proxy a plain `http://` request goes through a tunnel (a CONNECT to port 80, to the address or to the name by
+  the same rule) only where the measure of the exit found that the proxy accepts a CONNECT to port 80. Where the proxy refused that
+  CONNECT, or the road is not measured, the request goes to the proxy in the absolute form, as a retail Firefox sends it, so a proxy
+  that opens tunnels only to port 443 serves the page.
 - Behind an HTTP or HTTPS proxy a `<link rel=preconnect>` reaches the site before the first request: the CONNECT is sent ahead of time,
   as Firefox connects ahead with no proxy. This was a known limit of 0.64.0.
 - Inside a tunnel of the proxy the browser asks for the HTTPS record of a name and follows it, as Firefox does with no proxy.
 - Behind a SOCKS5 proxy that accepts addresses, a name with both families is connected to as Firefox connects on a dual-stack network:
-  the two families race (Happy Eyeballs).
+  the two families race (Happy Eyeballs), where `network.http.happy_eyeballs_enabled` is on. Behind an HTTP, HTTPS or SOCKS4 proxy
+  there is no Happy Eyeballs, as in Mozilla's code with a proxy.
+- Behind a SOCKS5 proxy HTTP/3 depends only on the UDP of the road. Where the road carries UDP (`exit.udp` is `whole`), HTTP/3 goes
+  through the relay of the proxy, and its datagrams go to an address the browser resolved, also on a road that takes names only. Where
+  the road has no UDP, HTTP/3 is not tried: no QUIC datagram leaves, the DNS-over-HTTPS channel does not try it either, and a page reads
+  h2 from the first request, as on a home line whose UDP is blocked. Behind an HTTP or HTTPS proxy Mozilla's rule stands.
+- ICE (WebRTC) reads the road of the session: a SOCKS5 proxy is the route of the UDP of a PeerConnection only where `exit.udp` is
+  `whole`; behind any other proxy the UDP of a PeerConnection is blocked, never sent direct.
+- The DNS-over-HTTPS connection of a context behind a proxy is open when the road of the context is born, before its first lookup, and
+  nothing waits for it: for a context with a proxy of its own, when the proxy is set; for a context under the proxy of the launch, when
+  its first page is made (cell `tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py`, against a retail Firefox
+  behind the same proxy). A context with no proxy at all opens none.
 - When the exit has no IPv6, a lookup asks for both families (A and AAAA), as Firefox does on a host with no IPv6, and the connection
   uses the family the exit has. This was a known limit of 0.64.0.
 - When the exit has no IPv6, an IPv6 address behind a SOCKS proxy fails as it fails on a host with no IPv6 route.
@@ -87,13 +101,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Known limits
 - **Open defect.** Behind an HTTP or HTTPS proxy, and behind a SOCKS5 proxy on a road that takes names only or was not measured, a connection waits for the session's own DNS lookup; when Firefox does not copy the timings of its DNS prefetch, a page reads a DNS phase of almost zero right before `connectStart`. The fix is in the next version.
-- Behind an HTTP or HTTPS proxy that does not open a tunnel to port 80, a plain `http://` request does not load: it always goes in a
-  tunnel, and the browser does not fall back to the absolute form a retail Firefox sends to such a proxy.
-- Happy Eyeballs, HTTP/3 and ICE (WebRTC) do not ask the road of the session yet: they read the proxy and the families of the exit.
-  Behind an HTTP or HTTPS proxy there is no Happy Eyeballs, even where the proxy accepts addresses; behind a SOCKS5 proxy that carries
-  UDP, HTTP/3 sends its datagrams to an address the browser resolved, also on a road that takes names only.
-- The DNS-over-HTTPS resolver of a context behind a proxy is not warm when the road is born: each context opens its own tunnel to the
-  DNS server, and its first lookup waits for it. A driver that opens a new context for every page meets it on every page.
 - **Open defect.** Behind a proxy that takes names only, a resource written as an IP address does not load, where a user at home loads
   it; a retail Firefox through the same proxy does not load it either (cell `names-only-literal` of `tests/test_dualstack_matrix_e2e.py`).
 - **Open defect, not measured.** Behind a proxy that receives names, the proxy chooses the family of a name with both families, where a
@@ -133,6 +140,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - When a session starts, the exit is measured through the proxy: one tunnel to each of a few public address-echo services, by name and by address, over IPv4 and IPv6, on port 443 and on port 80; with a SOCKS5 proxy also one UDP association, with STUN requests through it. A shorter form of the same measure runs when the exit is checked again.
   - While pages load, names are resolved by DNS-over-HTTPS through the proxy, so the proxy sees a tunnel to the DNS server. With a SOCKS5 proxy that carries UDP, the UDP of a page (WebRTC, HTTP/3) goes through the proxy's relay.
   - At every start, the browser's one anonymous launch-counter request goes through the proxy too.
+  - Behind an HTTP proxy that accepts a tunnel to port 80, the request of a plain `http://` page goes through a tunnel (a CONNECT
+    to port 80), where a stock Firefox sends it to the proxy in the absolute form; the site then reads the request as the browser
+    wrote it, not as the proxy rewrites it.
 
   A proxy that counts or bills connections sees these requests. A proxy that refuses some of them does not stop the session: the form it refused is recorded as refused, and the browser sends the proxy the name, as a stock Firefox does. Two cases do stop something. When no probe at all gets through, a session that takes its time zone from the exit (`auto`) does not start, and says why; a session with an explicit time zone starts. On a road where the browser sends addresses, a proxy that refuses the tunnel to the DNS server leaves names unresolved. The list of these requests, with the reason for each, is `tests/gates/proxy_requests_beyond_stock.json`; a request that is not in it fails the tests.
 - **Open defect.** In a context with a language of its own (`new_context(locale=...)`), a request a service worker or a shared worker
