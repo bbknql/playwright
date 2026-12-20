@@ -135,7 +135,7 @@ def _raw(scale: float, panel: str, *, border: int, ui: int, work, avail, screen,
 
 
 def _capture(tmp_path: Path, *, mutate=None, wrong_sha: bool = False, other_run: bool = False, other_browser: bool = False) -> Path:
-    """Four scales, each with the panel 1280x1024 (work area 1280 x 976 device pixels, a taskbar of 48, the border and the bar of each scale) and one more panel at scale 1.25."""
+    """Four scales, each with the panel 1280x1024 (a taskbar of 48 CSS pixels, the border and the bar of each scale) and one more panel at scale 1.25."""
     captures = tmp_path / "captures"
     root = captures / ex.popup.BROWSER_DIR / ROUND
     frame = {1.0: (8, 85), 1.25: (9, 106), 1.5: (11, 109), 2.0: (13, 146)}
@@ -144,7 +144,7 @@ def _capture(tmp_path: Path, *, mutate=None, wrong_sha: bool = False, other_run:
         panels = ["1280x1024"] + (["1152x864"] if scale == 1.25 else [])
         for panel in panels:
             width, height = (int(n) for n in panel.split("x"))
-            work = (width, height - 48)
+            work = (width, height - formula.js_round(ex.TASKBAR_CSS * scale))
             border, ui = frame[scale]
             avail = [formula.js_round(work[0] / scale), formula.js_round(work[1] / scale)]
             screen = [formula.js_round(width / scale), formula.js_round(height / scale)]
@@ -168,7 +168,7 @@ def test_the_extraction_gives_the_cell_of_every_m_launch_with_the_sha256_of_ever
     assert sorted(data["cells"]) == ["1152x864@1.25", "1280x1024@1.0", "1280x1024@1.25", "1280x1024@1.5", "1280x1024@2.0"]
     assert len(data["files"]) == 4 + 5 and all(re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) for f in data["files"])
     cell = data["cells"]["1280x1024@1.25"]
-    assert (cell["border"], cell["ui"], cell["work_device"], cell["panel"], cell["scale"]) == (9, 106, [1280, 976], [1280, 1024], 1.25)
+    assert (cell["border"], cell["ui"], cell["work_device"], cell["panel"], cell["scale"]) == (9, 106, [1280, 964], [1280, 1024], 1.25)
     assert data["offered_resolutions"] == OFFERED and data["skipped"]["1.5"] == {"640x480": "150% is outside the steps this monitor offers"}
 
 
@@ -191,17 +191,56 @@ def test_a_capture_the_formula_does_not_reproduce_is_refused_not_filled_in(tmp_p
 def test_a_row_with_no_cell_is_red_with_the_reason_and_a_row_with_one_is_its_cell():
     data = _committed()
     row = (1366, 768, 1.0)
-    assert cells.cell_of(row, data) is data["cells"][cells.key_of(row)]
-    for row, words in (((3440, 1440, 1.0), "offers no such resolution"), ((1366, 768, 1.5), "the capture could not set it (150% is outside the steps"),
-                       ((1920, 1200, 1.0), "offers no such resolution")):
-        with pytest.raises(AssertionError, match=re.escape(words)):
-            cells.cell_of(row, data)
+    assert cells.cell_of(row, data) is data["cells"][cells.key_of(row)] and data["cells"][cells.key_of(row)]["kind"] == "captured"
+    with pytest.raises(AssertionError, match=re.escape("the capture could not set it (150% is outside the steps")):
+        cells.cell_of((1366, 768, 1.5), data)
     only_offered = copy.deepcopy(data)
     del only_offered["cells"][cells.key_of((1366, 768, 1.0))]
     with pytest.raises(AssertionError, match="not taken yet"):
         cells.cell_of((1366, 768, 1.0), only_offered)
     with pytest.raises(AssertionError, match=re.escape("1366x768 at scale 1.0 of the core's table has no retail cell")):
         cells.cell_of((1366, 768, 1.0), only_offered)
+
+
+def test_a_screen_no_runner_can_capture_has_a_formula_cell_kept_apart_from_the_captured_ones():
+    """1920x1200 and every size above are not offered by the display driver of the runners: their cell is the formula, with the border and the full bar of the same scale."""
+    data = _committed()
+    out = cells.cell_of((2560, 1440, 1.0), data)
+    assert out["kind"] == "formula" and out["probe"] is None and (out["border"], out["ui"], out["work_device"]) == (8, 85, [2560, 1392])
+    assert (out["observed"]["ow"], out["observed"]["oh"], out["observed"]["iw"], out["observed"]["ih"], out["observed"]["sx"], out["observed"]["my"]) == (2576, 1408, 2560, 1307, -8, 85)
+    assert (out["screen_css"], out["avail_css"]) == ([2560, 1440], [2560, 1392])
+    at_125 = cells.cell_of((2560, 1440, 1.25), data)
+    assert (at_125["border"], at_125["ui"], at_125["work_device"], at_125["avail_css"]) == (9, 106, [2560, 1380], [2048, 1104])
+    assert all(cell["kind"] == "captured" for cell in data["cells"].values())
+    # the format of BIG_CASES of the e2e tests
+    assert cells.big_cases([(2560, 1440, 1.0), (2560, 1440, 1.25), (1920, 1080, 1.0)], data) == formula.BIG_CASES
+
+
+def test_a_big_screen_at_a_scale_with_no_full_bar_captured_is_red_and_says_why():
+    data = _committed()
+    with pytest.raises(AssertionError, match="only the compact bar was captured at this scale"):
+        cells.cell_of((2560, 1440, 2.0), data)
+    with pytest.raises(AssertionError, match="no capture at this scale"):
+        cells.cell_of((3440, 1440, 1.75), data)
+    with pytest.raises(AssertionError, match=re.escape("3440x1440 at scale 1.75 of the core's table is larger than any runner")):
+        cells.cell_of((3440, 1440, 1.75), data)
+
+
+def test_the_formula_cell_of_a_captured_screen_with_the_full_bar_is_its_captured_cell():
+    """The proof of the formula cells on the captures: where a captured cell has the full bar of its scale, the formula on the same panel gives its window, its work area and its screen exactly."""
+    data = _committed()
+    checked = 0
+    for key, cell in data["cells"].items():
+        frame = data["formula"]["frames"][str(cell["scale"])]
+        if cell["ui"] != frame["ui_full"]:
+            continue
+        got = cells.formula_cell((cell["panel"][0], cell["panel"][1], cell["scale"]), data)
+        for name in ("border", "ui", "work_device", "screen_css", "avail_css"):
+            assert got[name] == cell[name], "%s: the formula gives %s %r, the capture %r" % (key, name, got[name], cell[name])
+        for name, want in cell["observed"].items():
+            assert got["observed"][name] == pytest.approx(want, abs=0.001), "%s: the formula gives %s %r, the capture %r" % (key, name, got["observed"][name], want)
+        checked += 1
+    assert checked >= 15, "the formula was proven on %d captured full-bar cells" % checked
 
 
 def test_every_row_of_the_installed_cores_table_has_a_cell_or_is_red_by_name():
@@ -214,7 +253,8 @@ def test_every_row_of_the_installed_cores_table_has_a_cell_or_is_red_by_name():
         except AssertionError as exc:
             assert "%dx%d at scale %s" % row in str(exc)
         else:
-            assert got["panel"] == [row[0], row[1]] and got["scale"] == row[2]
+            assert got["panel"] == [row[0], row[1]] and got["scale"] == row[2] and got["kind"] in ("captured", "formula")
+            assert (got["kind"] == "formula") == cells.is_big(row, cells.load())
 
 
 # ---- the e2e test

@@ -148,6 +148,43 @@
       "sha256": "a1908c7bf151eb7d9fcedb50e4ec82024dadbdac4700b696866bebaa5dbb1c37"
     }
   ],
+  "formula": {
+    "taskbar_css": 48,
+    "frames": {
+      "1.0": {
+        "border": 8,
+        "bars": [
+          73,
+          85
+        ],
+        "ui_full": 85
+      },
+      "1.25": {
+        "border": 9,
+        "bars": [
+          91,
+          106
+        ],
+        "ui_full": 106
+      },
+      "1.5": {
+        "border": 11,
+        "bars": [
+          109,
+          127
+        ],
+        "ui_full": 127
+      },
+      "2.0": {
+        "border": 13,
+        "bars": [
+          146
+        ],
+        "ui_full": null
+      }
+    },
+    "about": "The cells of a screen no runner can capture (a resolution the display driver does not offer) are `formula` cells: tests/_retail_window_formula.py applied to the work area (the panel less the taskbar) with the border and the full bar of the SAME scale, read from the captured cells here; a scale with no full bar captured has none."
+  },
   "offered_resolutions": [
     [
       640,
@@ -240,6 +277,7 @@
   },
   "cells": {
     "640x480@1.0": {
+      "kind": "captured",
       "panel": [
         640,
         480
@@ -291,6 +329,7 @@
       "path": "dpr1/640x480/m/raw.json"
     },
     "800x600@1.0": {
+      "kind": "captured",
       "panel": [
         800,
         600
@@ -342,6 +381,7 @@
       "path": "dpr1/800x600/m/raw.json"
     },
     "1024x768@1.0": {
+      "kind": "captured",
       "panel": [
         1024,
         768
@@ -393,6 +433,7 @@
       "path": "dpr1/1024x768/m/raw.json"
     },
     "1152x864@1.0": {
+      "kind": "captured",
       "panel": [
         1152,
         864
@@ -444,6 +485,7 @@
       "path": "dpr1/1152x864/m/raw.json"
     },
     "1280x720@1.0": {
+      "kind": "captured",
       "panel": [
         1280,
         720
@@ -495,6 +537,7 @@
       "path": "dpr1/1280x720/m/raw.json"
     },
     "1280x800@1.0": {
+      "kind": "captured",
       "panel": [
         1280,
         800
@@ -546,6 +589,7 @@
       "path": "dpr1/1280x800/m/raw.json"
     },
     "1280x1024@1.0": {
+      "kind": "captured",
       "panel": [
         1280,
         1024
@@ -597,6 +641,7 @@
       "path": "dpr1/1280x1024/m/raw.json"
     },
     "1366x768@1.0": {
+      "kind": "captured",
       "panel": [
         1366,
         768
@@ -648,6 +693,7 @@
       "path": "dpr1/1366x768/m/raw.json"
     },
     "1440x900@1.0": {
+      "kind": "captured",
       "panel": [
         1440,
         900
@@ -699,6 +745,7 @@
       "path": "dpr1/1440x900/m/raw.json"
     },
     "1600x900@1.0": {
+      "kind": "captured",
       "panel": [
         1600,
         900
@@ -750,6 +797,7 @@
       "path": "dpr1/1600x900/m/raw.json"
     },
     "1600x1200@1.0": {
+      "kind": "captured",
       "panel": [
         1600,
         1200
@@ -801,6 +849,7 @@
       "path": "dpr1/1600x1200/m/raw.json"
     },
     "1680x1050@1.0": {
+      "kind": "captured",
       "panel": [
         1680,
         1050
@@ -852,6 +901,7 @@
       "path": "dpr1/1680x1050/m/raw.json"
     },
     "1920x1080@1.0": {
+      "kind": "captured",
       "panel": [
         1920,
         1080
@@ -903,6 +953,7 @@
       "path": "dpr1/1920x1080/m/raw.json"
     },
     "1024x768@1.25": {
+      "kind": "captured",
       "panel": [
         1024,
         768
@@ -954,6 +1005,7 @@
       "path": "dpr1.25/1024x768/m/raw.json"
     },
     "1152x864@1.25": {
+      "kind": "captured",
       "panel": [
         1152,
         864
@@ -1005,6 +1057,7 @@
       "path": "dpr1.25/1152x864/m/raw.json"
     },
     "1280x800@1.25": {
+      "kind": "captured",
       "panel": [
         1280,
         800
@@ -1056,6 +1109,7 @@
       "path": "dpr1.25/1280x800/m/raw.json"
     },
     "1280x1024@1.25": {
+      "kind": "captured",
       "panel": [
         1280,
         1024
@@ -1107,6 +1161,7 @@
       "path": "dpr1.25/1280x1024/m/raw.json"
     },
     "1366x768@1.25": {
+      "kind": "captured",
       "panel": [
         1366,
         768
@@ -1158,6 +1213,7 @@
       "path": "dpr1.25/1366x768/m/raw.json"
     },
     "1440x900@1.25": {
+      "kind": "captured",
       "panel": [
         1440,
         900
@@ -1209,6 +1265,7 @@
       "path": "dpr1.25/1440x900/m/raw.json"
     },
     "1600x900@1.25": {
+      "kind": "captured",
       "panel": [
         1600,
         900
@@ -1260,6 +1317,7 @@
       "path": "dpr1.25/1600x900/m/raw.json"
     },
     "1600x1200@1.25": {
+      "kind": "captured",
       "panel": [
         1600,
         1200
@@ -1311,6 +1369,7 @@
       "path": "dpr1.25/1600x1200/m/raw.json"
     },
     "1680x1050@1.25": {
+      "kind": "captured",
       "panel": [
         1680,
         1050
@@ -1362,6 +1421,7 @@
       "path": "dpr1.25/1680x1050/m/raw.json"
     },
     "1920x1080@1.25": {
+      "kind": "captured",
       "panel": [
         1920,
         1080
@@ -1413,6 +1473,7 @@
       "path": "dpr1.25/1920x1080/m/raw.json"
     },
     "1280x1024@1.5": {
+      "kind": "captured",
       "panel": [
         1280,
         1024
@@ -1464,6 +1525,7 @@
       "path": "dpr1.5/1280x1024/m/raw.json"
     },
     "1440x900@1.5": {
+      "kind": "captured",
       "panel": [
         1440,
         900
@@ -1515,6 +1577,7 @@
       "path": "dpr1.5/1440x900/m/raw.json"
     },
     "1600x900@1.5": {
+      "kind": "captured",
       "panel": [
         1600,
         900
@@ -1566,6 +1629,7 @@
       "path": "dpr1.5/1600x900/m/raw.json"
     },
     "1600x1200@1.5": {
+      "kind": "captured",
       "panel": [
         1600,
         1200
@@ -1617,6 +1681,7 @@
       "path": "dpr1.5/1600x1200/m/raw.json"
     },
     "1680x1050@1.5": {
+      "kind": "captured",
       "panel": [
         1680,
         1050
@@ -1668,6 +1733,7 @@
       "path": "dpr1.5/1680x1050/m/raw.json"
     },
     "1920x1080@1.5": {
+      "kind": "captured",
       "panel": [
         1920,
         1080
@@ -1719,6 +1785,7 @@
       "path": "dpr1.5/1920x1080/m/raw.json"
     },
     "1600x1200@2.0": {
+      "kind": "captured",
       "panel": [
         1600,
         1200

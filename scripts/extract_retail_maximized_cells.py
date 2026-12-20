@@ -36,6 +36,8 @@ import extract_retail_popup_sizes as popup  # noqa: E402
 DATA_PATH = ROOT / "ci" / "retail-maximized-cells.json"
 #: The folders of the scales the capture has, and the scale each one asks.
 SCALE_DIRS = (("dpr1", 1.0), ("dpr1.25", 1.25), ("dpr1.5", 1.5), ("dpr2", 2.0))
+#: The taskbar of the runners' desktop, in CSS pixels: every captured cell's work area is its panel less this times the scale, rounded.
+TASKBAR_CSS = 48
 #: The one launch that is a cell: the window maximized and nothing else.
 LAUNCH = "m"
 PANEL = re.compile(r"^(\d+)x(\d+)$")
@@ -97,7 +99,10 @@ def read_cell(path: Path, scale: float, panel: str, listed_sha256: Optional[str]
     work = [work_rect[2], work_rect[3]]
     if work_rect[:2] != [0, 0] or [formula.js_round(work[0] / scale), formula.js_round(work[1] / scale)] != seen["avail_css"]:
         raise ExtractError("%s: the work area of the page %r at scale %r is not the work rect %r the host gave" % (where, seen["avail_css"], scale, work_rect))
-    cell = {"panel": list(device), "scale": scale, "border": border, "ui": ui, "work_device": work, "screen_css": seen["screen_css"], "avail_css": seen["avail_css"],
+    taskbar = formula.js_round(TASKBAR_CSS * scale)
+    if device[1] - work[1] != taskbar or work[0] != device[0]:
+        raise ExtractError("%s: the work area %r is not the panel %r less a taskbar of %d CSS pixels (%d device pixels)" % (where, work, device, TASKBAR_CSS, taskbar))
+    cell = {"kind": "captured", "panel": list(device), "scale": scale, "border": border, "ui": ui, "work_device": work, "screen_css": seen["screen_css"], "avail_css": seen["avail_css"],
             "observed": observed, "probe": seen["values"], "capture": settled}
     prove(cell, where)
     return cell
@@ -109,6 +114,19 @@ def prove(cell: Dict[str, Any], where: str) -> None:
     for key, want in cell["observed"].items():
         if abs(got[key] - want) > 0.001:
             raise ExtractError("%s: the formula gives %s %r, the capture reads %r: not a formula of the frame" % (where, key, got[key], want))
+
+
+def frames_of(cells: Dict[str, Any]) -> Dict[str, Any]:
+    """Per scale: the border (the same in every cell of the scale) and the full bar, which is the largest chrome there, only when two bars were captured (the compact one and the full one)."""
+    out: Dict[str, Any] = {}
+    for scale in sorted({cell["scale"] for cell in cells.values()}):
+        at = [cell for cell in cells.values() if cell["scale"] == scale]
+        borders = {cell["border"] for cell in at}
+        if len(borders) != 1:
+            raise ExtractError("scale %r: the cells read the borders %r, not one" % (scale, sorted(borders)))
+        bars = sorted({cell["ui"] for cell in at})
+        out[str(scale)] = {"border": borders.pop(), "bars": bars, "ui_full": bars[-1] if len(bars) > 1 else None}
+    return out
 
 
 def build(captures: Path, round_name: str, run_url: str, commit: str) -> Dict[str, Any]:
@@ -153,11 +171,15 @@ def build(captures: Path, round_name: str, run_url: str, commit: str) -> Dict[st
             files.append({"path": cell["path"], "sha256": popup.sha256_of(path)})
     if not cells:
         raise ExtractError("%s has no %s launch" % (capture, LAUNCH))
+    frames = frames_of(cells)
     return {
         "about": "The maximized window of retail Firefox 159.0 on Windows at every (resolution, scale) the window-geometry capture could set, read from the launches `m` by "
                  "scripts/extract_retail_maximized_cells.py; the formula of tests/_retail_window_formula.py reproduces each of them exactly. `offered_resolutions` are the modes the runners' display driver offers and `skipped` what the capture could not set. Never edited by hand.",
         "capture": {"round": round_name, "run": run_url, "retail_captures_commit": commit, "browser": browser},
         "files": files,
+        "formula": {"taskbar_css": TASKBAR_CSS, "frames": frames,
+                    "about": "The cells of a screen no runner can capture (a resolution the display driver does not offer) are `formula` cells: tests/_retail_window_formula.py applied to the work area "
+                             "(the panel less the taskbar) with the border and the full bar of the SAME scale, read from the captured cells here; a scale with no full bar captured has none."},
         "offered_resolutions": offered,
         "skipped": skipped,
         "cells": dict(sorted(cells.items(), key=lambda item: (item[1]["scale"], item[1]["panel"][0], item[1]["panel"][1]))),
