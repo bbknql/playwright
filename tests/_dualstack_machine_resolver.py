@@ -131,6 +131,11 @@ def _tells_the_processes_apart(record: Dict[str, Any]) -> bool:
     """The record is one of Windows (the counts have the groups ``browser`` and ``core``), not one of Linux (the one group ``all``)."""
     return bool({"browser", "core"} & set(record.get("counts") or {}))
 
+#: The cell of the page of ``http`` at port 80 behind a proxy that accepts a CONNECT to port 80 (``connect-port-80-http-page``): ours sends the page in a tunnel (``request.form ours=connect retail=absolute``, the entry of the exceptions file that this rule
+#: stands on) and a channel that goes through a CONNECT does not ask for the HTTPS record of its origin (``!mConnectionInfo->UsingConnect()`` in ``httpsRRAllowed``, netwerk/protocol/http/nsHttpChannel.cpp:8334-8344), where retail sends the page in the absolute form to the proxy and asks the resolver of the machine for the record.
+NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT = ("ours sends the http page of the cell in a tunnel, a CONNECT to port 80 (request.form of the cell), and a channel in a CONNECT does not ask for the HTTPS record of its origin (nsHttpChannel.cpp:8334-8344), "
+                                       "which retail asks when it sends the page in the absolute form")
+
 PROBE_SUFFIX = ".machine-resolver-probe.test"
 _PROBE = re.compile(r"p[0-9a-f]{12}" + re.escape(PROBE_SUFFIX))
 #: The mnemonic of each type of question a browser puts; any other is ``TYPE<n>``.

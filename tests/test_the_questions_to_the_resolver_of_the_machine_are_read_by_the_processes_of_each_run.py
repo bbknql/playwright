@@ -683,15 +683,17 @@ def test_the_destinations_that_ours_does_not_ask_the_resolver_of_the_machine_for
             assert set(expected.not_asked) == set(expected.destinations), "behind a SOCKS4 proxy every destination of the load: %s" % cell.id
             assert set(expected.not_asked.values()) <= {found.NOT_ASKED_BEHIND_SOCKS4}, cell.id
         elif kind in ("http", "https"):
-            assert set(expected.not_asked) == expected.destinations & {services.STUN_HOST}, "behind an HTTP or an HTTPS proxy the STUN server alone, when the load gathers with it: %s" % cell.id
-            assert set(expected.not_asked.values()) <= {found.NOT_ASKED_STUN_BEHIND_HTTP}, cell.id
+            by_cell = expected.destinations if m.connect_for_absolute_is_declared(cell) else set()      # the one cell of the page of http at port 80, on the one system where its entry says the page goes in a tunnel (its own test below)
+            assert set(expected.not_asked) == (expected.destinations & {services.STUN_HOST}) | by_cell, "behind an HTTP or an HTTPS proxy the STUN server alone, when the load gathers with it, and the destinations of the one cell of the tunnel to port 80: %s" % cell.id
+            assert set(expected.not_asked.values()) <= {found.NOT_ASKED_STUN_BEHIND_HTTP, found.NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT}, cell.id
         else:
             assert dict(expected.not_asked) == {}, "behind a SOCKS5 proxy both send the name to the proxy, and with no proxy or a proxy of a context only there is no road to say it: %s" % cell.id
         if kind in seen and cell.ref_outcome is not None:
             retail = counted(all=dict([(pair, 1) for name in expected.not_asked for pair in (name + "/A", name + "/AAAA")] + [("x.test/A", 1)]))
             seen[kind] += len(expected.not_asked)
             assert findings(counted(all={"x.test/A": 1}), retail, expected.expectation) == [], "retail asks the names of the rule and ours none: the difference the road gives, no row: %s" % cell.id
-    assert seen == {"socks4": 10, "http": 2, "https": 2}, "the cells with a reference of the outcome that the rule reaches: the two SOCKS4 cells with the five names of their load, the two HTTP and the two HTTPS cells with the STUN server (%s)" % seen
+    page = m.cell_by_id("connect-port-80-http-page")
+    assert seen == {"socks4": 10, "http": 2 + (len(expected_not_asked(page).destinations) if m.connect_for_absolute_is_declared(page) else 0), "https": 2}, "the cells with a reference of the outcome that the rule reaches: the two SOCKS4 cells with the five names of their load, the two HTTP and the two HTTPS cells with the STUN server, and the destination of the cell of the tunnel to port 80 where its rule stands (%s)" % seen
     assert dict(expected_not_asked(m.cell_by_id("context-a")).not_asked) == {}, "the road of a context is no road of the launch"
     assert dict(expected_not_asked(m.cell_by_id("socks5-names-only")).not_asked) == {}
 
@@ -764,3 +766,59 @@ def test_a_retail_run_that_did_not_load_the_page_proves_nothing_about_the_names_
     refs[cell.ref_outcome.id] = verdict.run(verdict.standard_record())
     silent = m.judge_cell(cell, verdict.run(rec, verdict.declared(1)), refs, fake_ports(), lambda a: None)
     assert [d.signature for d in silent.differences if d.column == COLUMN] == [NOT_ASKED_BY_RETAIL_MESSAGE % ("stun.test", machine_resolver().NOT_ASKED_STUN_BEHIND_HTTP)] and silent.reference_problems == [], "a sound retail that did not ask it: the difference is declared where it does not show"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the HTTPS record of a page that goes in a tunnel
+
+PAGE_CELL = "connect-port-80-http-page"
+CONNECT_FOR_ABSOLUTE = "request.form ours=connect retail=absolute"
+
+
+def on(system: str, monkeypatch: Any, entries: Optional[List[Dict[str, Any]]] = None) -> None:
+    """The judgement as it runs on ``system``, with the file of exceptions as it is or as ``entries`` say."""
+    monkeypatch.setattr(m, "system_name", lambda: system)
+    if entries is not None:
+        monkeypatch.setattr(m, "read_known", lambda *args: {"differences": entries})
+
+
+def test_the_cell_of_the_page_at_port_80_in_a_tunnel_says_that_the_https_record_of_its_destination_is_asked_by_retail_only_on_linux_and_no_other_cell_says_it(monkeypatch):
+    """Behind the proxy that accepts a CONNECT to port 80, ours sends the http page in a tunnel and a channel in a CONNECT does not ask for the HTTPS record of its origin (nsHttpChannel.cpp:8334-8344), where retail sends the absolute form and asks it:
+    ``machine.questions destination dual.test: ours did not ask it and retail through the same proxy did`` (run 50643700903, Linux). The cell says it from its road and from its entry ``request.form``, on Linux, for its destinations, and says nothing in any other cell."""
+    found = machine_resolver()
+    on("linux", monkeypatch)
+    cell = m.cell_by_id(PAGE_CELL)
+    expected = m.machine_expectation(cell, fake_ports())
+    assert expected.destinations == {"dual.test"} and dict(expected.not_asked) == {"dual.test": found.NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT}
+    assert dict(m.machine_expectation(cell, fake_ports(), "windows").not_asked) == {}, "no rule on Windows: the Windows leg read no such row"
+    for other in m.cells_catalogue():
+        if other.id != PAGE_CELL:
+            assert not m.connect_for_absolute_is_declared(other, "linux"), other.id
+    assert not m.connect_for_absolute_is_declared(m.cell_by_id("rewrites-headers-page"), "linux"), "the other cell of the pages at port 80 is not this cell"
+
+
+def test_a_destination_that_only_retail_asks_in_the_cell_of_the_tunnel_to_port_80_is_no_row_on_linux_while_ours_asking_it_or_retail_not_asking_it_is(monkeypatch):
+    found = machine_resolver()
+    on("linux", monkeypatch)
+    cell = m.cell_by_id(PAGE_CELL)
+    ours_none, retail_asks = counted(all={"x.test/A": 1}), counted(all={"dual.test/HTTPS": 1, "x.test/A": 1})
+    expected = m.machine_expectation(cell, fake_ports())
+    assert findings(ours_none, retail_asks, expected) == [], "retail asks the HTTPS record, ours none: the entry request.form gives it, no row"
+    rule = found.NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT
+    assert findings(counted(all={"dual.test/A": 1, "x.test/A": 1}), retail_asks, expected) == [ASKED_BEYOND_THE_ROAD_MESSAGE % ("dual.test", rule)], "ours asked it: the road says it does not"
+    assert findings(ours_none, counted(all={"x.test/A": 1}), expected) == [NOT_ASKED_BY_RETAIL_MESSAGE % ("dual.test", rule)], "retail did not ask it: the rule is no longer true"
+
+
+def test_the_row_of_the_https_record_of_a_page_in_a_tunnel_is_a_row_again_when_its_entry_request_form_is_gone_or_is_another_cell_s_or_another_system_s(monkeypatch):
+    on("linux", monkeypatch, [{"cell": "rewrites-headers-page", "signature": CONNECT_FOR_ABSOLUTE, "why": "w", "closes": "c"}])
+    cell = m.cell_by_id(PAGE_CELL)
+    assert dict(m.machine_expectation(cell, fake_ports()).not_asked) == {}, "the entry is another cell's"
+    on("linux", monkeypatch, [{"cell": PAGE_CELL, "signature": "request.site ours=Connection:keep-alive retail=Connection:close", "why": "w", "closes": "c"}])
+    assert dict(m.machine_expectation(cell, fake_ports()).not_asked) == {}, "the entry is another reading's"
+    on("linux", monkeypatch, [{"cell": PAGE_CELL, "signature": CONNECT_FOR_ABSOLUTE, "why": "w", "closes": "c", "os": "windows"}])
+    assert dict(m.machine_expectation(cell, fake_ports()).not_asked) == {}, "the entry is the one of Windows"
+    on("linux", monkeypatch, [])
+    expected = m.machine_expectation(cell, fake_ports())
+    assert findings(counted(all={"x.test/A": 1}), counted(all={"dual.test/HTTPS": 1, "x.test/A": 1}), expected) == [ONLY_RETAIL_MESSAGE % "dual.test"], "with no entry the question that only retail asks is a row"
+    on("linux", monkeypatch, [{"cell": PAGE_CELL, "signature": CONNECT_FOR_ABSOLUTE, "why": "w", "closes": "c", "os": "linux"}])
+    assert set(m.machine_expectation(cell, fake_ports()).not_asked) == {"dual.test"}, "the entry of Linux holds the rule"
+
