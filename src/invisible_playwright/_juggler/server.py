@@ -7013,7 +7013,7 @@ class BrowserDispatcher(Dispatcher):
 
     def watch_persona(self, profile_dir: Any, values: Any, token: str = "", default_location: Any = None,
                       interval: float = 1.0) -> None:
-        """Look at the persona file of `profile_dir` from now on (`invisible_core.persona_file`): a valid change of the five values reaches
+        """Look at the persona file of `profile_dir` from now on (`invisible_core.persona_file`): a valid change of the changeable values reaches
         the browser at once. The thread is this process's own and ends with the browser. The state is published under the session's
         token, so the launcher that made the session gives the contexts it makes later the values the session declares now."""
         self.live = LiveState(values, default_location)
@@ -7030,7 +7030,7 @@ class BrowserDispatcher(Dispatcher):
         unregister_state(self._persona_token)
 
     def apply_persona_change(self, change: Any) -> None:
-        """Carry a change of the five values to the engine, and the keyboard to the pages: one message for the zone and the languages, the
+        """Carry a change to the engine, and the keyboard to the pages: one message for the contexts' zone and languages and the prefs, the
         existing position command for the position, and for the keyboard the layout this server types on (no pref)."""
         contexts = [LiveContext(c.context_id, c.follows) for c in list(self.contexts)]
         for command, params in live_commands(change, contexts):
