@@ -338,6 +338,23 @@ def session_udp_stun_servers(prefs: Dict) -> Optional[list]:
     return [server_text(server) for server in stun_servers(str(value).split(","))]
 
 
+def launch_values_of(prefs: Dict, declared: Optional[Dict]) -> Dict[str, Any]:
+    """The zone, the language and the position a launch declares, in the names of a context's options (`EXIT_DEFAULTS`): the zone is the pref the engine reads
+    (`juggler.timezone.override`), the language is the first of the list `navigator.language` reports (`intl.accept_languages`, whose first tag is
+    `SessionLocale.primary`), and the position is the one the launcher declared for the persona (`PERSONA_PREF`). A value the launch did not declare is not in the result."""
+    values: Dict[str, Any] = {}
+    zone = prefs.get("juggler.timezone.override")
+    if zone:
+        values["timezoneId"] = str(zone)
+    languages = [tag.strip() for tag in str(prefs.get("intl.accept_languages") or "").split(",") if tag.strip()]
+    if languages:
+        values["locale"] = languages[0]
+    location = (declared or {}).get("location")
+    if location:
+        values["geolocation"] = dict(location)
+    return values
+
+
 def session_geo_seed(prefs: Dict) -> Optional[int]:
     """The seed of the session the launcher named for the position of a context's exit (`GEO_SEED_PREF`), or None when it named none.
     Read BEFORE `take_session_motion` takes the key out."""
@@ -5979,6 +5996,11 @@ class BrowserDispatcher(Dispatcher):
     #: with this proxy (`op_set_session_road`), and the client never sends a proxy, credentials included, for it. None for a launch with no proxy.
     launch_proxy: Optional[Dict] = None
 
+    #: The zone, the language and the position the LAUNCH declared (`launch_values_of`, set by `BrowserTypeDispatcher.op_launch`), in the names of a context's options. A session
+    #: with a persona file has them in `LiveState` and they change with the file; a session whose file was not written (prefs a caller wrote by hand, a machine the file refuses)
+    #: has no `LiveState`, and the default context of a persistent launch is given THESE, as the client gave them before the server decided (`_given_the_session_s_values`).
+    launch_values: Dict[str, Any] = {}
+
     def op_set_session_road(self, params: Dict) -> Any:
         """The road of the SESSION moved (its exit changed with the same families, `_session.road_to_follow`): `{"exit": <the wire form of an Exit>}`. A name of this
         package alone (no Playwright client has it), sent by the client the way it sends `setSessionGeo`. It is the very first command of the session
@@ -7272,10 +7294,17 @@ class BrowserDispatcher(Dispatcher):
         (`EXIT_DEFAULTS`): the one place that decides them for a context, whoever makes it (the in-process client, a client of a served browser,
         the launch). A context with a proxy of its own is left as it is: the exit of that proxy decides them (`own_proxy_context`). The default context of a persistent
         launch (`session`) has the proxy of the launch, which is the session's own: it is given them whatever its params say about a proxy. Without a persona file
-        the session has no values of its own to give."""
-        if self.live is None or (params.get("proxy") and not session):
+        the session has no values that change: the default context of a persistent launch is given the ones of the launch (`launch_values`), the others none."""
+        if self.live is None:
+            # No persona file: no values that change. The default context of a persistent launch (`session`) is given the ones the launch declared, the same the client wrote into
+            # its params before the server decided them; every other context is as its caller made it.
+            if not session:
+                return params
+            now = self.launch_values
+        elif params.get("proxy") and not session:
             return params
-        now = self.live.defaults()
+        else:
+            now = self.live.defaults()
         given = dict(params)
         if now.get("timezoneId") and not (params.get("timezoneId") or params.get("timezone_id")):
             given["timezoneId"] = now["timezoneId"]
@@ -7373,6 +7402,8 @@ class BrowserDispatcher(Dispatcher):
         file the client writes none of its own, `_session.CommonLaunch._persistent_context_kwargs`) and is the user's; each one that is absent follows the session (the exit,
         `op_set_session_geo`, and the file, `apply_persona_change`) and is given here, as the session declares it now. The proxy in its params is the launch's, not a proxy of
         its own: it must not take the context out of what the session follows (`persona_file.follows` reads a proxy as "this context has the exit of ANOTHER proxy").
+        A session with no persona file (prefs a caller wrote by hand, a machine the file refuses) has no `LiveState` and follows nothing: the three that are absent are given the
+        values of the launch (`launch_values`), as the client wrote them before the server decided.
         """
         with self._values_held():
             session = session_context and self.live is not None
@@ -7380,7 +7411,7 @@ class BrowserDispatcher(Dispatcher):
             # with a persona file, `_session.CommonLaunch._persistent_context_kwargs`); one that is absent follows the session. Only the proxy of the launch is not the caller's.
             follow = self._follows({key: value for key, value in params.items() if key != "proxy"} if session else params)
             written = params
-            params = self._given_the_session_s_values(params, session=session)
+            params = self._given_the_session_s_values(params, session=session_context)
             self.exit_follow.default_written = written if session else None
             self._apply_context_options(None, params)
             context = BrowserContextDispatcher(self.server, self, params, None)
@@ -7619,6 +7650,7 @@ class BrowserTypeDispatcher(Dispatcher):
             raise
         # The proxy of the launch stays with the browser: the road of the session follows its exit with it (`BrowserDispatcher.op_set_session_road`).
         browser.launch_proxy = params.get("proxy")
+        browser.launch_values = launch_values_of(prefs, persona_declared)
         # The exit the launch's geo step measured for the session's proxy is the browser's first one, as the core's `launch` keeps it
         # (`launch(exit=)`): a context given the same endpoint does not measure it again and shows the same exit.
         if params.get("proxy") and launch_exit is not None:
