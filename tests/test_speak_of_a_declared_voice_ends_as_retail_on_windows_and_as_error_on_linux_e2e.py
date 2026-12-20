@@ -8,11 +8,14 @@ build that ``INVPW_RETAIL_FIREFOX`` names, and compares ours with it.
 What is read, on both sides, is the order of the events of one utterance of two words at ``volume = 0``: ``start``, ``end``, ``error`` and ``boundary`` (with its ``name``). The wait is
 the final event (``end`` or ``error``), delivered on the same channel as the others, never a time; the only clock is the deadline of 30 s of ``wait_until``.
 
-WHAT EACH RUNNER CAN MEASURE (``OS_NAME``). The retail read on a runner is the retail of THAT runner's system (``_retail_reference.py``: on Linux Mozilla's own Linux 159 build, not
-retail Windows). On Windows the host has the speech service retail uses (SAPI), so ours and retail give the same sequence: red when they differ. On Linux the runner has no speech
-engine (speech-dispatcher is not installed) for either browser, so the declared difference from retail Windows (the voice and the times are the host's; with no engine ours ends with
-``error``) cannot be measured against a Windows build there. What is measured on Linux is that ours does what retail Linux does on the same runner, in the same run: red when the two
-sequences differ. The sequence of retail Windows stays the one of the Windows leg.
+WHAT EACH RUNNER MEASURES (``OS_NAME``). The retail read on a runner is the retail of THAT runner's system (``_retail_reference.py``: on Linux Mozilla's own Linux 159 build, not
+retail Windows). Two things are measured, and each has its own name in the assertions.
+(a) THE SAME OUTCOME AS THE STOCK FIREFOX OF THE SAME RUNNER: on Windows ours == retail Windows (the host has the speech service retail uses, SAPI); on Linux ours == retail Linux (no
+speech engine for either browser: speech-dispatcher is not installed). Red when the two differ, on either system.
+(b) THE DECLARED DIFFERENCE OF A LINUX HOST FROM A REAL WINDOWS: with no engine, ours ends with ``error`` alone (``DECLARED_LINUX``), while the retail capture of Windows
+(``RETAIL_WINDOWS_SERIES``, built from the order the capture records) is ``start``, the ``boundary`` of the sentence, one ``boundary`` of a word for each word, ``end``. The Linux leg
+is red when ours is not the one ``error`` (the declared value changed) and when ours equals the series of Windows (the difference vanished and the declaration has to go).
+The capture is not copied as a table: the series is built from its documented order and the words of the text this test speaks; the Windows leg reads the live retail every run.
 
 A missing retail build is red (``MissingReference``), never a skip.
 
@@ -36,6 +39,12 @@ pytestmark = pytest.mark.e2e
 
 #: THE ONE PLACE where the runner's system decides what is measured: on Windows ours is compared with retail Windows, on Linux with retail Linux (the retail of the runner, both without an engine).
 OS_NAME = "windows" if sys.platform == "win32" else "linux"
+TEXT = "hello world"  # the text SPEAK_JS speaks
+#: THE DECLARED DIFFERENCE of a Linux host, the one place: with no speech engine the request of the page ends with ``error`` alone.
+DECLARED_LINUX = ["error"]
+#: The series retail Firefox 159.0.1 on Windows gives for this text (RetailCaptures ``captures/speech-voices/20261220`` L7, ``notes/speech-voices.md`` "speak()"): ``start``, the
+#: ``boundary`` of the sentence, a ``boundary`` of a word for each word, ``end``. Built from that order and the words of ``TEXT``, not typed as a list.
+RETAIL_WINDOWS_SERIES = ["start", "boundary:sentence"] + ["boundary:word"] * len(TEXT.split()) + ["end"]
 SPEAK_JS = r"""
 window.__seq = []; window.__done = false;
 const u = new SpeechSynthesisUtterance('hello world'); u.volume = 0;
@@ -64,4 +73,6 @@ def test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_lin
     if OS_NAME == "windows":
         assert ours == retail, ("ours and retail differ on Windows", ours, retail)
     else:
-        assert ours == retail, ("ours and retail Linux (the retail of this runner) differ on Linux", ours, retail)
+        assert ours == retail, ("(a) ours and retail Linux (the retail of this runner, the stock Firefox of the same runner) differ", ours, retail)
+        assert ours == DECLARED_LINUX, ("(b) ours is not the declared sequence of a host with no speech engine", ours, DECLARED_LINUX)
+        assert ours != RETAIL_WINDOWS_SERIES, ("(b) the declared difference from retail Windows is gone: ours gives the series of Windows", ours, RETAIL_WINDOWS_SERIES)
