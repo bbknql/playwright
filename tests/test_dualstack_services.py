@@ -691,6 +691,32 @@ def _held_tls(address: str, port: int, server_name: str, context: ssl.SSLContext
         raise
 
 
+def _pump() -> None:
+    """What a wait on a service does between two looks (the waits that end a test; a test of those waits puts its own in its place)."""
+    time.sleep(0.05)
+
+
+def _live_ends(group: services.Services) -> List[socket.socket]:
+    """Every socket a TCP service of ``group`` still holds for a connection it has not finished with (a connection leaves this set after its record of an error, if it has one, is written)."""
+    found: List[socket.socket] = []
+    for service in [s for part in group._parts for s in getattr(part, "_services", [])] + list(group._doh_services):
+        with service._lock:
+            found += list(service._live)
+    return found
+
+
+def _open_ends_of(server: Any) -> List[ssl.SSLSocket]:
+    """The TLS sockets of the connections a DoH server (``FakeDoh``, ``LabDoh``) has not finished with."""
+    with server._lock:
+        return [tls for _via, tls in server._open]
+
+
+def _wait_until_ended(ends: Callable[[], List[Any]], what: str) -> None:
+    """The wait that closes a test which left a connection to a service of the lab: until ``ends()`` is empty, that is until the service has finished with the connection (and written its record, an error with no host or
+    name when the client closed it before the request; the record stays in the log). The condition is the end, ``DEAD_MAN`` only bounds a service that never ends it, as a red that names ``what`` has to be ended."""
+    assert wait_until(lambda: not ends(), DEAD_MAN, lambda: _pump()), "blocked: %s still held by the services %.0f s after the test closed its end; the test must not return before the service has ended it" % (what, DEAD_MAN)
+
+
 @pytest.mark.parametrize("road", ["lab-service", "its-own-listener"])
 def test_a_connection_the_doh_accepts_has_tcp_nodelay_on_the_socket_that_serves_it(running, road):
     """The DoH is ours only (retail in the matrix resolves by the system resolver, the lab's DNS, never by a DoH): its server end must not keep Nagle's algorithm, as the Go and nginx servers it imitates do not (see ``_tcp_nodelay``).
