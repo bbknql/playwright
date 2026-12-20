@@ -78,6 +78,17 @@ def _profile(served) -> Path:
     return Path(watcher.path).parent
 
 
+def _held(served) -> str:
+    """What the served browser holds now, for the message of an assertion that fails: the zone and the languages of its values (`live.values`), the fields of
+    the session that still follow the exit (`_exit_follows`: `op_set_session_geo` puts the exit's zone back while "timezone" is in it) and what each context
+    it has made follows (`follows`)."""
+    browser = served._browser
+    live = browser.live
+    values = "no live state" if live is None else "zone=%s languages=%s" % (live.values.timezone, live.values.languages)
+    return "server holds [%s; exit_follows=%s; contexts=%s]" % (
+        values, sorted(browser._exit_follows), [(c.context_id, sorted(c.follows)) for c in browser.contexts])
+
+
 def _page(browser, base, **options):
     page = browser.new_context(**options).new_page()
     page.goto(base + "/", timeout=30_000)
@@ -101,9 +112,10 @@ def test_a_context_a_remote_client_makes_after_a_change_has_the_zone_the_languag
     expected = {"zone": "America/Chicago", "languages": list(LISTS[0]), "language": LISTS[0][0]}
     assert wait_until(lambda: existing.evaluate(READ) == expected, DEADLINE_S, pump), "a context that existed reads %r, the file says %r" % (existing.evaluate(READ), expected)
 
+    held_before = _held(served)                                      # after the change of the file, before the context is made
     fresh = _page(client, pages, permissions=["geolocation"])       # the client writes no zone, no language and no position of its own
-    assert fresh.evaluate(READ) == expected, "a context a remote client made after the change reads what the session had at its launch"
-    assert fresh.evaluate(POSITION) == {"lat": 41.9, "lon": 12.5}, "a context a remote client made after the change reads another position than the file's"
+    assert fresh.evaluate(READ) == expected, "a context a remote client made after the change reads what the session had at its launch; before newContext %s; after %s" % (held_before, _held(served))
+    assert fresh.evaluate(POSITION) == {"lat": 41.9, "lon": 12.5}, "a context a remote client made after the change reads another position than the file's; before newContext %s; after %s" % (held_before, _held(served))
 
 
 def test_a_context_in_which_the_remote_client_wrote_its_zone_keeps_it_across_a_change(served, client, pages):
@@ -114,16 +126,17 @@ def test_a_context_in_which_the_remote_client_wrote_its_zone_keeps_it_across_a_c
 
 
     edit(profile, timezone="America/Chicago")
-    assert wait_until(lambda: existing.evaluate(ZONE) == "America/Chicago", DEADLINE_S, pump), "a context that existed read %s after the file named America/Chicago" % existing.evaluate(ZONE)
+    assert wait_until(lambda: existing.evaluate(ZONE) == "America/Chicago", DEADLINE_S, pump), "a context that existed read %s after the file named America/Chicago; %s" % (existing.evaluate(ZONE), _held(served))
+    held_before = _held(served)                                      # after the change of the file, before the contexts are made
     own = _page(client, pages, timezone_id="Asia/Tokyo")
-    assert own.evaluate(ZONE) == "Asia/Tokyo", "the zone the client wrote for its context is not the one the page reads"
+    assert own.evaluate(ZONE) == "Asia/Tokyo", "the zone the client wrote for its context is not the one the page reads; before newContext %s; after %s" % (held_before, _held(served))
     followed = _page(client, pages)
-    assert followed.evaluate(ZONE) == "America/Chicago"
+    assert followed.evaluate(ZONE) == "America/Chicago", "a context made after the first change reads %s; before newContext %s; after %s" % (followed.evaluate(ZONE), held_before, _held(served))
 
     edit(profile, timezone="Pacific/Auckland")
-    assert wait_until(lambda: existing.evaluate(ZONE) == "Pacific/Auckland", DEADLINE_S, pump), "a context that existed read %s after the file named Pacific/Auckland" % existing.evaluate(ZONE)
-    assert wait_until(lambda: followed.evaluate(ZONE) == "Pacific/Auckland", DEADLINE_S, pump), "a context made after the first change did not follow the second: %s" % followed.evaluate(ZONE)
-    assert own.evaluate(ZONE) == "Asia/Tokyo", "a change of the file took the zone away from a context whose zone the client wrote"
+    assert wait_until(lambda: existing.evaluate(ZONE) == "Pacific/Auckland", DEADLINE_S, pump), "a context that existed read %s after the file named Pacific/Auckland; %s" % (existing.evaluate(ZONE), _held(served))
+    assert wait_until(lambda: followed.evaluate(ZONE) == "Pacific/Auckland", DEADLINE_S, pump), "a context made after the first change did not follow the second: %s; %s" % (followed.evaluate(ZONE), _held(served))
+    assert own.evaluate(ZONE) == "Asia/Tokyo", "a change of the file took the zone away from a context whose zone the client wrote; %s" % _held(served)
 
 
 # --- 2. nothing of ours in the page ----------------------------------------------------------------------------------------------------------------------
@@ -176,7 +189,7 @@ def run(firefox_binary, tmp_path_factory):
     for change in CHANGES:
         phases[change + "_settled"], phases[change] = False, {}
     with serving({"/": ("text/html", TRACE_PAGE)}) as base:
-        with InvisiblePlaywright(seed=SEED, binary_path=firefox_binary, headless=True, humanize=False, locale="en-US", timezone="Europe/Rome",
+        with InvisiblePlaywright(seed=SEED, binary_path=firefox_binary, headless=True, humanize=False,
                                  profile_dir=profile) as context:
             page = context.new_page()
             page.goto(base + "/", wait_until="load", timeout=30_000)
