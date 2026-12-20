@@ -240,8 +240,11 @@ await safe('surface.audio', async () => { const c = new AudioContext(); const o 
   os.connect(dc); dc.connect(an); dc.connect(oc.destination); os.start(0); const buf = await oc.startRendering();
   const ch = buf.getChannelData(0); let s = 0; for (let i = 4500; i < 5000; i++) s += Math.abs(ch[i]);
   o.offline_sum = s; o.offline_reduction = dc.reduction; o.offline_head = Array.from(ch.subarray(4500, 4520)); return o; });
-await safe('surface.voices', () => new Promise(res => { const get = () => speechSynthesis.getVoices().map(v => [v.name, v.lang, v.localService, v.default, v.voiceURI]);
-  const now = get(); if (now.length) return res(now); speechSynthesis.onvoiceschanged = () => res(get()); setTimeout(() => res(get()), 3000); }));
+await safe('surface.voices', () => new Promise((res, rej) => { const get = () => speechSynthesis.getVoices().map(v => [v.name, v.lang, v.localService, v.default, v.voiceURI]);
+  // retail Firefox 159: the first call in a content process that has not asked yet gives 0 voices, and `voiceschanged` brings the list (capture speech-voices/20261220, cases 1, 2a, 2b);
+  // a list at the first call is an answer retail does not give. The timer is only the deadline of the wait for the event, not a verdict.
+  const now = get(); if (now.length) return rej(new Error('the first getVoices() of the page gave ' + now.length + ' voices, retail gives 0'));
+  speechSynthesis.onvoiceschanged = () => res(get()); setTimeout(() => res(get()), 3000); }));
 await safe('surface.permissions', async () => { const P = {}; for (const n of ['geolocation', 'notifications', 'push', 'persistent-storage', 'camera', 'microphone', 'midi',
   'clipboard-read', 'clipboard-write', 'screen-wake-lock', 'storage-access', 'background-sync', 'accelerometer', 'gyroscope', 'magnetometer', 'local-fonts', 'payment-handler']) {
   try { P[n] = (await navigator.permissions.query({name: n})).state; } catch (e) { P[n] = errs(e); } } return P; });
