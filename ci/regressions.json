@@ -2305,5 +2305,16 @@
   "fix": "oss-invisible/firefox_antidetect_patch@b8a786c4c377fca110627267cd7ab6aed9f4a7ff",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_question_ours_asks_the_resolver_of_the_machine_that_retail_through_the_same_proxy_does_not_is_a_difference",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows no run read the questions that ours puts to the resolver of the machine behind a proxy at the launch: the trap of the resolver exists only in the Linux root leg, and the lab's DNS of Windows is the one resolver of the machine, does not tell the processes apart and writes the client unknown for every question, so a question that ours asked and retail through the same proxy did not could not be seen",
+  "fix": "oss-invisible/playwright@0aa845f3199346bb0afbd85a91ec68b2ee6a923b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
