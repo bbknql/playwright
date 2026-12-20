@@ -666,7 +666,7 @@ def test_the_e2e_workflow_runs_the_step_on_a_pull_request_in_the_jobs_that_run_t
             '        run: python scripts/ci_ab_pr_seeds.py "$BASE_SHA" >> "$GITHUB_ENV"\n')
     assert [name for name, body in legs.items() if step in body] == ["e2e-linux", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows"], "the jobs that run the oracles' tests, and only those (the network cells run no oracle)"
     for name in ("e2e-linux", "e2e-windows", "e2e-network", "e2e-network-windows", "e2e-host", "e2e-host-windows", "e2e-page", "e2e-page-windows"):
-        assert legs[name].index("actions/setup-python") < legs[name].index(step) < legs[name].index("Fetch the published firefox binary")
+        assert legs[name].index("actions/setup-python") < legs[name].index(step) < legs[name].index("The engine of the round")
     assert text.count("run: python scripts/ci_ab_pr_seeds.py") == 8 and "uses:" not in step
     for variable, source in (("AB_ORACLE_PR_SEEDS", "test_ab_oracle_e2e.py"), ("AB_NETWORK_PR_SEEDS", "test_ab_network_e2e.py"), ("AB_HOST_PR_SEEDS", "test_ab_host_e2e.py")):
         assert 'pr_seed_count("%s"' % variable in (root / "tests" / source).read_text(encoding="utf-8")
@@ -700,7 +700,7 @@ def test_the_network_oracle_has_a_job_of_its_own_on_each_system_and_the_shared_j
     assert not [t for t in suite_entries if t.split("::")[0] in (network, host_file, page_file, "tests/test_ab_host_crash_linux_e2e.py")]
     assert network not in _job(text, "e2e-windows-control-a")
     # the budget of the test itself fits the job with room for a slow runner: 5 seeds, two engine runs, the worker's 120 s after it and the job's own steps (48 s before the
-    # test and 6 s after it in run 45153612447, Windows), in the minutes of the job (the job has 50, the bound below: the cells of the network are in jobs of their own, so the limits of the steps of this job add up to 32)
+    # test and 6 s after it in run 45153612447, Windows), in the minutes of the job (the job has 50, the bound below: the cells of the network are in jobs of their own, so the limits of the steps of this job add up to 35 and 2 for the steps that have none, 37: the 5 of the published set's step are inside the 10 minutes of the setup counted below, see tests/test_the_ab_jobs_build_the_published_set.py)
     import test_ab_network_e2e as network_e2e
 
     assert network_e2e.budget_s(5, 2) == 2197 and network_e2e.budget_s(5, 2) + 120 + 60 + 10 * 60 <= 50 * 60
@@ -812,7 +812,7 @@ def test_the_linux_jobs_of_the_three_oracles_install_gdb_and_elfutils_and_point_
         step = step[:step.index("      - name: The security state")]
         assert "apt-get install" not in step and 'sysctl -w kernel.core_pattern="$RUNNER_TEMP/cores/core.%e.%p.%t"' in step, name
         assert 'INVPW_CORE_DIR=$RUNNER_TEMP/cores' in step, name
-        assert body.index("System deps (xvfb") < body.index("Cores of a browser") < body.index("Fetch the published firefox binary"), "after the apt update, before any launch"
+        assert body.index("System deps (xvfb") < body.index("Cores of a browser") < body.index("The engine of the round"), "after the apt update, before any launch"
         assert "MOZ_CRASHREPORTER" not in body and "extra_prefs" not in step, "no environment variable of the browser, no pref, no crash reporter option"
     for name in ("e2e-network-windows", "e2e-network-cells-windows", "e2e-host-windows", "e2e-page-windows", "e2e-page-final-windows"):
         assert "Cores of a browser" not in _job(text, name), "Windows reads the `.extra` and the minidump names: no core, no gdb"
