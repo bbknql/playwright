@@ -1742,6 +1742,20 @@ def test_the_column_reads_only_the_connects_of_the_road_of_the_cell_at_the_port_
     assert m.connect_form_reading(_by_name(NAME_DUAL.upper() + ".") + _by_address("[%s]" % lab.SITE6), FORM_SITE_PORT, ["dual", "lit4", "v4only"]) == {"dual": "name", "lit4": "address", "v4only": "address"}, "case and the final dot of a name do not matter, nor the brackets of an IPv6 literal"
 
 
+#: The CONNECT of the IPv4 literal as retail sends it (run 50550104384, ``socks5-takes-addresses-form``): a SOCKS5 domain name (ATYP 3) whose text is the address, which the double records as a ``name`` whose target is the address.
+RETAIL_LITERAL_AS_DOMAIN = dict(_form_connect(lab.SITE4, "name"), atyp=3)
+
+
+def test_the_literal_that_retail_sends_to_the_proxy_as_a_domain_name_with_the_text_of_the_address_is_read_as_an_address():
+    """Red when the reading takes the kind of the record for the form: the literal read ``none`` in retail (``connect.form retail=unmeasured ... (none: lit4)``, Linux 1/8 and Windows 3/3 of the run), a leg with no CONNECT to the site."""
+    retail = _by_name(NAME_DUAL, NAME_V4ONLY) + [RETAIL_LITERAL_AS_DOMAIN]
+    assert m.connect_form_reading(retail, FORM_SITE_PORT, ["dual", "lit4", "v4only"]) == {"dual": "name", "lit4": "address", "v4only": "name"}
+    result = _form_judged(OURS_FORM, retail)
+    assert result.readings_retail[m.CONNECT_FORM_COLUMN] == FORM_RETAIL and not result.reference_problems
+    assert _form_differences(result) == [(m.CONNECT_FORM_COLUMN, FORM_SIGNATURE, False)], "the one signature of the class, read in both legs"
+    assert m.connect_form_reading([dict(RETAIL_LITERAL_AS_DOMAIN, port=443), _form_connect("203.0.113.9", "name")], FORM_SITE_PORT, ["dual", "lit4", "v4only"]) == {"dual": "none", "lit4": "none", "v4only": "none"}, "another port and an address that is not the site's are not read"
+
+
 def test_a_browser_of_ours_that_sends_the_name_as_retail_does_agrees_and_is_green_and_an_entry_for_the_signature_is_no_longer_seen():
     result = _form_judged(RETAIL_FORM, RETAIL_FORM)
     assert result.readings_ours[m.CONNECT_FORM_COLUMN] == result.readings_retail[m.CONNECT_FORM_COLUMN] == FORM_RETAIL

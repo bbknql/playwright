@@ -2162,10 +2162,14 @@ def connect_form_reading(proxy_log: Sequence[Dict[str, Any]], port: int, dests: 
 
     WHAT THE RECORDS CAN TELL APART. A name is its own: a CONNECT by name to ``dual.test`` is the site ``dual``. An address is not: ``dual``, ``v4only`` and ``lit4`` lead to the same address of the site (``lab.SITE4``), so a CONNECT to it does not say which of the three
     asked it. The reading is therefore made by what cannot be confused: a destination that is a literal (``lit4``, ``lit6``) reads ``address`` when a CONNECT to an address of the site was received (a literal is never sent as a name); a destination that is a name reads ``name``
-    when a CONNECT by its name was received, else ``address`` when a CONNECT to an address of the site was received, else ``none``. A name that was sent both by its name and by an address reads ``name``: the address of the other destinations cannot be told from the address of this one."""
+    when a CONNECT by its name was received, else ``address`` when a CONNECT to an address of the site was received, else ``none``. A name that was sent both by its name and by an address reads ``name``: the address of the other destinations cannot be told from the address of this one.
+
+    AN ADDRESS IS READ BY ITS TEXT, NOT BY THE KIND OF THE RECORD. Retail Firefox with ``network.proxy.socks5_remote_dns`` true hands the proxy the host of an IP literal as a SOCKS5 domain name (ATYP 3: the text ``198.51.100.65``), which the double records as ``target_kind`` ``name``
+    whose target is the address (run 50550104384, cell ``socks5-takes-addresses-form``: retail's CONNECT of the literal was ``target=198.51.100.65 target_kind=name``); ours sends it as an IPv4 address (ATYP 1, ``lit4``). Both are a CONNECT to an address of the site: a record whose target is an address of the site is
+    an ``address`` whatever its kind, and a name of the zone is never one (``lab.NAMES`` are host names)."""
     site_addresses = {lab.SITE4, lab.SITE6}
     names = {str(r.get("target") or "").lower().rstrip(".") for r in proxy_log if r.get("command") == "CONNECT" and r.get("port") == port and r.get("target_kind") == proxies.KIND_NAME}
-    address = any(r.get("command") == "CONNECT" and r.get("port") == port and r.get("target_kind") != proxies.KIND_NAME and str(r.get("target") or "").strip("[]") in site_addresses for r in proxy_log)
+    address = any(r.get("command") == "CONNECT" and r.get("port") == port and str(r.get("target") or "").strip("[]") in site_addresses for r in proxy_log)
     found: Dict[str, str] = {}
     for dest in dests:
         if dest in lab.NAMES and lab.NAMES[dest].lower() in names:
