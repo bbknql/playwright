@@ -490,8 +490,8 @@ def test_an_import_of_a_name_that_replaces_nothing_and_the_declaration_of_the_la
     """The positives beside the negatives: a fixture of another test file that replaces nothing, a function marked ``unit`` of a file that is not e2e, and ``_lab_egress.install`` (the declaration of the
     lab, which wraps the real function in a counter and passes every question on) are no source of a replacement."""
     files = {
-        "test_other_e2e.py": "import pytest\npytestmark = pytest.mark.e2e\n@pytest.fixture\ndef quiet():\n    return 1\n",
-        "test_a_unit.py": "import pytest\npytestmark = pytest.mark.unit\n@pytest.mark.unit\ndef loud(monkeypatch):\n    monkeypatch.setattr('invisible_core._geo._http_get', None)\n",
+        "test_other_e2e.py": ("import pytest\n" "pytestmark = pytest.mark.e2e\n" "@pytest.fixture\n" "def quiet():\n" "    return 1\n"),
+        "test_a_unit.py": ("import pytest\n" "pytestmark = pytest.mark.unit\n" "@pytest.mark.unit\n" "def loud(monkeypatch):\n" "    monkeypatch.setattr('invisible_core._geo._http_get', None)\n"),
         "_lab_egress.py": "def install(patch):\n    patch.setattr('invisible_core._geo._http_get', None)\n",
         "test_importer_e2e.py": ("import pytest\nfrom test_other_e2e import quiet\nfrom test_a_unit import loud\nfrom _lab_egress import install\n"
                                  "pytestmark = pytest.mark.e2e\ndef test_a(monkeypatch):\n    install(monkeypatch)\n    quiet()\n"),
