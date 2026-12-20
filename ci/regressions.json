@@ -2833,5 +2833,27 @@
   "fix": "oss-invisible/playwright@b5e221447d26f9622f1dc4a285fd8d1c024a8163",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_road_of_the_exit_udp_record_carries_the_class_of_the_ipv6_the_core_puts_on_the_road_and_never_the_address",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the exit_udp record of the cells copied the exit field of Exit.to_road as the core gave it, and the core (ba6fb9d, _exit.py to_road) writes its v6 as the IPv6 address measured for the exit, not a boolean, so the record held an address against its rule that no address is written, and the three tests that read road v6 as a boolean were red on all six unit jobs of the core of the line (road v6 None instead of False, an address instead of True); the v6 of the road is written as its class",
+  "fix": "oss-invisible/playwright@1eaef2a7fbb914ba26350a13f0720bdd233015fd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_host_gate_system_colors_are_extracted_from_the_retail_captures_not_typed.py::test_the_committed_reference_holds_the_scheme_the_script_wrote_from_the_captures_at_every_dpr",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host gate's retail reference held items[\"surface.mq\"][\"prefers-color-scheme\"] = [\"dark\"] at both DPR, present since the root commit and written by no script, while the two retail captures of the system colors (RetailCaptures d5f8e27) read media.prefersLight true and prefersDark false (matchMedia('(prefers-color-scheme: light|dark)').matches, the reading of host_gate_page.html): the gate was red on 4 leaves, \"retail surface.mq.prefers-color-scheme\"; scripts/extract_retail_syscolors.py now writes that key from the captures (red on the parent of the fix: ['dark'] against the captures' ['light'])",
+  "fix": "oss-invisible/playwright@9df5b3e2a45070fee687bc390a09d280c379cc49",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]

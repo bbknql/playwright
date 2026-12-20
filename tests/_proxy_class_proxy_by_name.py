@@ -12,8 +12,22 @@ WHAT THE CLASS IS. Real proxies are given to the browser as a host name, and the
   that proxy is not already in the cache of the browser: the core measures the exit of a context only for the first context with an endpoint, and the proxy of the launch is already there. A second context on the road of the launch is therefore never asked
   anything and proves nothing of how the proxy of a context is given; on another road the core must ask it, and the cell reads it (``_dualstack_matrix.verify_context_road``): the page of the context loads where retail loads it through that road
   (``Cell.ref_context_outcome``), the proxy of the context served a CONNECT to port 443 (the question of the exit) and one to the name of the page.
+* ``gateway-several-addresses-context`` (``CELL_GATEWAY_CONTEXT``): the case of the field, in the second context. See THE FIELD CASE below.
 * ``by-name-http``: HTTP (an HTTP proxy, exit ``v4``), the road of the CONNECT through a proxy given by name.
 
+
+THE FIELD CASE (``gateway-several-addresses-context``). The browser is launched through the HTTP road given by name, which answers at once, and its second context (``SECOND_CONTEXT``) goes through ANOTHER proxy given by name: the double of the class
+``gateway-name-has-several-addresses`` (``_proxy_class_several_addresses.road()``, read from that module and not copied): a SOCKS5 gateway whose name has ``ADDRESSES`` (ten) addresses and which HOLDS the CONNECT towards the family its exit lacks, the one the
+core sends to measure the exit. On a field session the opening of such a context took about 62 s: the core of b2d31a1 sent the same held CONNECT again at each address of the name, once per address, and only then gave up. The core measures the exit of a context
+only when the endpoint of its proxy is not already in the cache of the browser, so the context has to be on ANOTHER proxy than the launch, and the launch road is the one that answers at once (the cell proves nothing of a launch that waits: that is
+``gateway-several-addresses``). The cell is judged on the outcome and on the columns of the second context as ``by-name-socks5-context`` is (``Cell.ref_context_outcome`` is retail through the road of the context); the opening of the context is read
+against the deadline the core declares for the measurement of the exit (``_dualstack_deadlines``, the column ``context.deadline.second-context``). On the field, with the core of b2d31a1, the opening of a context behind such a gateway took about 62 s. The cell has NO red on that old core:
+b2d31a1 runs only on engine 76, where the second context of the cells given by name is a lab error of the base (the page of the context does not go through its proxy), so the cell reads the opening against ``T`` on the engine where the context is measured.
+That deadline is the decision P6, the one the core declares (the default of ``budget`` of ``invisible_core._geo.measure_exit``, read from the installed core and never written here), never that number multiplied by the addresses. The module has this cell because it is the
+module of the cells with a second context on another proxy given by name, and the launch road is its own (``roads()``); the double of the gateway stays in its module and is only asked for its road.
+WHAT IT PROVES: the opening of a context behind a gateway with several addresses that holds the CONNECT takes less than the declared deadline, and the page of the context loads where retail loads it through that gateway. WHAT IT DOES NOT PROVE: that the gateway held
+the CONNECT in the leg of ours (the matrix reads the rule of the class of the road of a context only in the leg of retail, ``verify_context_rule_fired``, and the gateway does not hold anything retail sends), nor how long the core waited inside the opening: only the time the
+cell took to open the context, as the cells read it.
 
 THE DOUBLE. It has no rule of its own: it is the plain proxy of the road (``PROXY`` overrides nothing). The class is the road: ``Road.by_name`` makes both browsers, ours and retail Firefox, be given ``GATEWAY_HOST`` and never an address (``_dualstack_matrix._road_json``),
 asks it of the resolver of the browser's machine (the trap of ``_dualstack_trap`` answers it) and has the proxy listen at all its addresses. Retail goes through the same double, and the cell is judged on the outcome (``_proxy_classes.class_cell``): the page loads where retail loads it. In the cell of the second context retail goes through the double of the road of the context too
@@ -53,8 +67,12 @@ if TYPE_CHECKING:
 
 #: The id of the class this module is the double of.
 KLASS = "proxy-given-by-name"
-#: The cells of the class, in the order of the risk (the comparison of the addresses of the relay, the proxy of a context, the plain HTTP proxy, the name whose first address is dead).
+#: The cells of the class, in the order of the risk (the comparison of the addresses of the relay, the proxy of a context, the plain HTTP proxy, the second context behind the gateway whose name has several addresses).
 CELL_UDP, CELL_CONTEXT, CELL_HTTP = "by-name-socks5-udp", "by-name-socks5-context", "by-name-http"
+#: The cell of the field case: the second context behind the gateway whose name has several addresses and which holds the CONNECT (THE FIELD CASE).
+CELL_GATEWAY_CONTEXT = "gateway-several-addresses-context"
+#: The cells whose second context is on ANOTHER proxy given by name (``context_rule_fired``).
+CONTEXT_CELLS = (CELL_CONTEXT, CELL_GATEWAY_CONTEXT)
 #: The checks every cell of the class reads beside the outcome (``_dualstack_matrix.NAME_ADDRESS_CHECK`` and ``CONNECT_FORM_CHECK``, written here as they are in ``OUTCOME_CHECKS``: this module imports the matrix only inside its functions): the addresses of the name the browser connected at and the
 #: questions it put for it, and the form the page was sent to the proxy in (its name or an address of its site).
 CHECKS = ("exit-asked", "name-address", "connect-form")
@@ -90,8 +108,8 @@ def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Opt
     The browser is given the name of the gateway and no address, so a request that reached the double came by an address of that name. ``by-name-socks5-udp``: an association accepted and a datagram carried to the site, and the CONNECT of the page; the other cells: the CONNECT of the page."""
     if leg not in ("ours", "retail"):
         raise ValueError("a leg is ours or retail, got %r" % (leg,))
-    if cell.id not in (CELL_UDP, CELL_CONTEXT, CELL_HTTP):
-        raise ValueError("rule_fired is the rule of the cells %s, not of %s" % (", ".join((CELL_UDP, CELL_CONTEXT, CELL_HTTP)), cell.id))
+    if cell.id not in (CELL_UDP, CELL_HTTP) + CONTEXT_CELLS:
+        raise ValueError("rule_fired is the rule of the cells %s, not of %s" % (", ".join((CELL_UDP, CELL_HTTP) + CONTEXT_CELLS), cell.id))
     missing: List[str] = []
     if cell.id == CELL_UDP:
         if not any(r.get("command") == "UDP_ASSOCIATE" and r.get("outcome") == proxies.OK for r in records):
@@ -110,8 +128,8 @@ def context_rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]
     that proxy only (``proxy`` equal to the road of the context). The matrix reads it for the retail run through the road of the context (``_dualstack_matrix.verify_context_rule_fired``); ours is read by the columns of the context, as a difference."""
     if leg not in ("ours", "retail"):
         raise ValueError("a leg is ours or retail, got %r" % (leg,))
-    if cell.id != CELL_CONTEXT:
-        raise ValueError("context_rule_fired is the rule of the second context of the cell %s, not of %s" % (CELL_CONTEXT, cell.id))
+    if cell.id not in CONTEXT_CELLS:
+        raise ValueError("context_rule_fired is the rule of the second context of the cells %s, not of %s" % (", ".join(CONTEXT_CELLS), cell.id))
     if _page_connect(records):
         return None
     return "the double of the road of the second context received, in the %s leg, no CONNECT served (outcome %s) to the name of the page %s (%d records)" % (leg, proxies.OK, proxies.lab.NAMES["dual"], len(records))
@@ -133,11 +151,11 @@ def context_road() -> "Road":
 
 
 def cells() -> List["Cell"]:    # noqa: F821
-    """The three cells of the class, each judged on the outcome against retail through the same double (``_proxy_classes.class_cell``). The first measures the UDP of the exit of ours at the lab's STUN (``exit_stun_ports``, so that Windows
+    """The four cells of the class, each judged on the outcome against retail through the same double (``_proxy_classes.class_cell``). The first measures the UDP of the exit of ours at the lab's STUN (``exit_stun_ports``, so that Windows
     asks it too); the second is launched through the HTTP road and loads the page again in a second context of the same browser (``SECOND_CONTEXT``) through ANOTHER proxy, the SOCKS5 road (``context_road``), both given by name: the core
     measures the exit of a context only when its endpoint is not already in the cache of the browser, so the same road would ask the proxy of the context nothing. Retail through the road of the context is ``Cell.ref_context_outcome``; the page of
     the context is judged by columns of its own (``load.ctx:second-context/dual``, ``exit.asked.ctx:second-context``, ``connect.page.ctx:second-context``). Every cell reads, beside the outcome, the addresses of the name each browser connected at
-    (``CHECKS``; the context cell reads those of its second context too)."""
+    (``CHECKS``; the context cell reads those of its second context too); the cell of the field case is launched through the same HTTP road and its second context goes through the gateway of ``_proxy_class_several_addresses`` (THE FIELD CASE)."""
     import _dualstack_matrix as m
     import _dualstack_services as services
     from _proxy_classes import class_cell
@@ -146,4 +164,8 @@ def cells() -> List["Cell"]:    # noqa: F821
     second = context_road()
     context = dataclasses.replace(class_cell(CELL_CONTEXT, by_cell[CELL_CONTEXT], WORKLOAD, CHECKS), contexts=(m.Context(m.SECOND_CONTEXT, second, tuple(m.reads_of(WORKLOAD))),),
                                   ref_context_outcome=m.retail_through(WORKLOAD, second))
-    return [udp, context, class_cell(CELL_HTTP, by_cell[CELL_HTTP], WORKLOAD, CHECKS)]
+    import _proxy_class_several_addresses as several_addresses      # the road of the gateway is the module's own, never copied here
+    gateway = several_addresses.road()
+    in_the_field = dataclasses.replace(class_cell(CELL_GATEWAY_CONTEXT, by_cell[CELL_CONTEXT], WORKLOAD, CHECKS), contexts=(m.Context(m.SECOND_CONTEXT, gateway, tuple(m.reads_of(WORKLOAD))),),
+                                       ref_context_outcome=m.retail_through(WORKLOAD, gateway))
+    return [udp, context, class_cell(CELL_HTTP, by_cell[CELL_HTTP], WORKLOAD, CHECKS), in_the_field]

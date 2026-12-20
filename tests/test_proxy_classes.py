@@ -33,8 +33,10 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 import pytest
 
 import _dualstack_cells as cells
+import _dualstack_deadlines as deadlines
 import _dualstack_lab as lab
 import _dualstack_matrix as m
+import _dualstack_page_lookup as page_lookup
 import _dualstack_proxies as px
 import _dualstack_services as services
 import _proxy_class_proxy_by_name as by_name
@@ -239,7 +241,8 @@ def test_a_class_covered_by_a_cell_that_is_missing_or_has_no_ref_outcome_is_an_e
 def test_every_row_of_the_verifications_of_an_outcome_resolves_to_a_function():
     rows = m.outcome_verifications()
     assert [row for row, _function in rows] == list(m.OUTCOME_VERIFICATIONS) and len(set(m.OUTCOME_VERIFICATIONS)) == len(m.OUTCOME_VERIFICATIONS)
-    assert [function for _row, function in rows] == [m.verify_outcome_loads, m.verify_outcome_checks, m.verify_class_rule_fired], "today the three rows are the load of each destination, the checks of the cell and the rule of the class that fired, in this order"
+    assert [function for _row, function in rows] == [m.verify_outcome_loads, m.verify_outcome_checks, m.verify_class_rule_fired, deadlines.verify_launch_deadline,
+                                                           page_lookup.verify_resolvers, page_lookup.verify_dns_phase], "today the six rows are the load of each destination, the checks of the cell, the rule of the class that fired, the deadline of the launch, the resolvers of the name of the page and the phase of its lookup, in this order"
     for row, function in rows:
         assert list(inspect.signature(function).parameters) == ["cell", "ours", "outcome_run", "ports", "result"], row
 
@@ -1097,14 +1100,15 @@ def by_name_ports() -> Any:
     return dataclasses.replace(BY_NAME_PORTS, proxies={r.name: (lab.PROXY_LAN4, 41000 + n) for n, r in enumerate(m.all_roads())})
 
 
-def test_the_class_given_by_name_has_three_cells_on_the_roads_of_a_relay_a_context_and_an_http_proxy_each_given_by_name_and_judged_on_the_outcome_against_retail_through_the_same_double():
+def test_the_class_given_by_name_has_four_cells_on_the_roads_of_a_relay_a_context_an_http_proxy_and_a_context_behind_the_gateway_with_several_addresses_each_given_by_name_and_judged_on_the_outcome_against_retail_through_the_same_double():
     assert pc.CLASSES[by_name.KLASS].module == "_proxy_class_proxy_by_name" and not pc.CLASSES[by_name.KLASS].pending and not pc.CLASSES[by_name.KLASS].path
     found = {c.id: c for c in by_name.cells()}
-    assert list(found) == [by_name.CELL_UDP, by_name.CELL_CONTEXT, by_name.CELL_HTTP] == ["by-name-socks5-udp", "by-name-socks5-context", "by-name-http"]
+    assert list(found) == [by_name.CELL_UDP, by_name.CELL_CONTEXT, by_name.CELL_HTTP, by_name.CELL_GATEWAY_CONTEXT] == ["by-name-socks5-udp", "by-name-socks5-context", "by-name-http", "gateway-several-addresses-context"]
     shape = {cell_id: (c.road.kind, c.road.policy, c.road.udp, c.road.names_only, c.road.by_name, c.road.first_dead, c.road.klass, c.road.where, c.workload) for cell_id, c in found.items()}
     assert shape == {"by-name-socks5-udp": ("socks5", "v4", "both", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only"),
                      "by-name-socks5-context": ("http", "v4", "none", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only"),
-                     "by-name-http": ("http", "v4", "none", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only")}
+                     "by-name-http": ("http", "v4", "none", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only"),
+                     "gateway-several-addresses-context": ("http", "v4", "none", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only")}
     for c in found.values():
         assert c.ref_outcome == m.Reference("clipx", "dual-only", road=c.road) and c.checks == ("exit-asked", m.NAME_ADDRESS_CHECK, m.CONNECT_FORM_CHECK) == by_name.CHECKS and c.unreachable == (), "every cell reads the addresses of the name and the form of the page beside the outcome"
     assert len({c.road.name for c in found.values()}) == 2 and found["by-name-http"].road.name == "http-v4-by-name-proxy-given-by-name", "the cell of the context is launched through the HTTP road of the cell of HTTP: the same double"
@@ -1116,6 +1120,8 @@ def test_the_class_given_by_name_has_three_cells_on_the_roads_of_a_relay_a_conte
     assert found["by-name-socks5-context"].ref_context_outcome == m.retail_through("dual-only", second) == m.Reference("clipx", "dual-only", road=second) and found["by-name-socks5-context"].ref_context_outcome in found["by-name-socks5-context"].references
     assert all(c.ref_context_outcome is None for c in (found["by-name-socks5-udp"], found["by-name-http"]))
     assert found["by-name-socks5-udp"].contexts == () and found["by-name-http"].contexts == () and found["by-name-http"].exit_stun_ports == ()
+    in_the_field = found[by_name.CELL_GATEWAY_CONTEXT]
+    assert in_the_field.road == found["by-name-http"].road and in_the_field.contexts == (m.Context(m.SECOND_CONTEXT, several.road(), ("dual",)),) and in_the_field.ref_context_outcome == m.retail_through("dual-only", several.road()), "the second context is on the gateway of the other class"
     assert pc.proxy_class(by_name.KLASS) is by_name.PROXY and pc.check_cells("_proxy_class_proxy_by_name", list(found.values())) == list(found.values())
     assert [c.id for c in m.cells_catalogue() if c.road is not None and c.road.klass == by_name.KLASS] == list(found)
 
