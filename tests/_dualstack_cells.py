@@ -22,7 +22,7 @@ THE CASE (a JSON object; ``parse_case`` is the one place that reads it and refus
   the ``extra_prefs`` of ours) and recorded in the output; ``declaration``: a value of ``STEALTHFOX_WEBRTC_NETWORK`` for the launch of ours; ``contexts``: more contexts of ours, each with a road of
   its own, its destinations and, when it asks one, a ``webrtc`` gathering on the page of its own road; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process); ``first_startup`` (retail only, never with a ``profile_model``): the run is retail on a NEW profile started with the command-line flag ``-first-startup`` (see below).; ``model_reads``: the reads of what the rollouts of Nimbus change for a page, made once on the document of the first visit of the first destination (``measure_model``; the output has the key ``model`` only for a case that asked).
 
-THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok`` and, when it failed, the class and message of the error: no visit is made), ``visits`` (context, destination,
+THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok``; ``returned_seconds``, the seconds from the start of the launch to its return, the one reading of the wall clock on each side of it, failed or not; and, when it failed, the class and message of the error: no visit is made), ``contexts_opened`` (``{context name: seconds}``, only when the case has ``contexts``: the seconds ``Opened.new_tab`` took to give the page of that context, read the same way), ``visits`` (context, destination,
 n, outcome ``ok`` | ``error:<code of the error page>`` | ``unmeasured``, family, protocol, next hop), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for), ``exit_udp`` (what the core reports of the UDP of the exit of ours in process, ``exit_udp_record``; None for retail and ours-remote: retail has no core, and the served browser measures in the process of the server, which the run cannot read); ``context_webrtc`` (``{context name: the webrtc of that context}``) only when a context asked for a gathering (its ``webrtc``). A candidate of
 WebRTC is written as type, protocol, family, port, related port and the CLASS of its address: ``mdns`` (a ``.local`` name), ``<client>.lan4`` / ``<client>.lan6`` and ``<router>.wan4`` / ``<router>.wan6`` (the
 addresses of the plan of ``_dualstack_lab``), ``private`` (any other private address), ``other``. The address itself is never written, in the record or in an error (``redact``).
@@ -1787,7 +1787,9 @@ def measure_tabs(opened: "Opened", case: Dict[str, Any], record: Dict[str, Any])
         reads = (lambda: measure_model(opened.default, case, record)) if case["model_reads"] and index == 0 else None
         visit_destination(opened.default, case, record, DEFAULT_CONTEXT, dest, after_first=reads)
     for context in case["contexts"]:
+        opening = WALL()      # registration only: the seconds the page of a context with a road of its own took (``contexts_opened``); the judgement is ``_dualstack_deadlines``
         tab = opened.new_tab(context["road"])
+        record.setdefault("contexts_opened", {})[context["name"]] = round(WALL() - opening, 3)
         for dest in context["destinations"]:
             visit_destination(tab, case, record, context["name"], dest)
         if context.get("webrtc") is not None:
@@ -1916,8 +1918,8 @@ def ours_browser(session: Any, entered: Any, profile: Optional[Path]) -> Any:
 def exit_udp_record(exit: Any, udp_stun: Optional[Sequence[str]], proxy: Optional[Dict[str, str]]) -> Optional[Dict[str, Any]]:
     """What the core reports of the UDP of the exit of a launch, as the record of the run holds it (``record["exit_udp"]``; reported, never judged): None for no exit (a session that measured none), else
     ``verdict`` (``Exit.udp_verdict``: ``coherent``, ``no``, ``unmeasured`` or None for a road with no relay), ``probe`` (None, or ``{"outcome", "v4", "v6"}`` of ``Exit.udp``, the exchange through the relay), ``exit`` (``{"v4", "v6"}``,
-    what the core measured for the exit), ``road`` (the ``exit`` field of ``Exit.to_road`` on the road of ``proxy``, built as the launch builds it, ``road_of(parse_proxy(proxy))``: the families and the ``udp``, ``whole`` or ``none``, that
-    the engine is told) and ``servers_asked`` (the STUN servers the launch ASKED, not the ones the session used: rebuilt from the launch, ``stun_servers(udp_stun or None)``, the list of the launch or ``DEFAULT_STUN_SERVERS`` of the core installed when the launch names none, each as
+    what the core measured for the exit), ``road`` (the ``exit`` field of ``Exit.to_road`` on the road of ``proxy``, built as the launch builds it, ``road_of(parse_proxy(proxy))``: the ``v4`` family and the ``udp``, ``whole`` or ``none``, that
+    the engine is told, and the ``v6`` of the road, which the core writes as the IPv6 address it measured for the exit or None (``_exit.py`` ``to_road``, core ba6fb9d), written here as its class like the addresses of ``exit``) and ``servers_asked`` (the STUN servers the launch ASKED, not the ones the session used: rebuilt from the launch, ``stun_servers(udp_stun or None)``, the list of the launch or ``DEFAULT_STUN_SERVERS`` of the core installed when the launch names none, each as
     ``<who>/<family>/<port>``: ``lab-stun`` for the lab's STUN, else the class of its address, the family 4 or 6, the port as the core asked it; the session does not keep the list it measured with). No address is written, in the record or in an error: the addresses of the exit and of the probe
     are written as their class (``address_class``; None stays None), as a WebRTC candidate is."""
     if exit is None:
@@ -1928,12 +1930,16 @@ def exit_udp_record(exit: Any, udp_stun: Optional[Sequence[str]], proxy: Optiona
     def classed(address: Optional[str]) -> Optional[str]:
         return None if address is None else address_class(address)
 
+    def road_classed(road: Dict[str, Any]) -> Dict[str, Any]:
+        """The ``exit`` field of the road the core builds, with its ``v6`` (the address of the exit, or None: ``_exit.py`` ``to_road``, core ba6fb9d) as its class: an address never enters the record."""
+        return {**road, "v6": classed(road["v6"])}
+
     def server_text(host: str, port: int) -> str:
         ours = host in (str(ipaddress.ip_address(services.STUN4)), str(ipaddress.ip_address(services.STUN6)))
         return "%s/%d/%d" % ("lab-stun" if ours else address_class(host), 6 if ":" in host else 4, port)
 
     probe = None if exit.udp is None else {"outcome": exit.udp.outcome, "v4": classed(exit.udp.v4), "v6": classed(exit.udp.v6)}
-    return {"verdict": exit.udp_verdict, "probe": probe, "exit": {"v4": classed(exit.v4), "v6": classed(exit.v6)}, "road": exit.to_road(road_of(parse_proxy(proxy)))["exit"],
+    return {"verdict": exit.udp_verdict, "probe": probe, "exit": {"v4": classed(exit.v4), "v6": classed(exit.v6)}, "road": road_classed(exit.to_road(road_of(parse_proxy(proxy)))["exit"]),
             "servers_asked": [server_text(host, port) for host, port in stun_servers(udp_stun or None)]}
 
 
@@ -1990,7 +1996,7 @@ OPENERS = {"retail": open_retail, "ours": open_ours, "ours-remote": open_ours_re
 
 
 def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
-    """Launches the browser of ``side`` and measures; everything it opened is closed when this returns. A launch that fails is ``launch.ok = false`` with the class and message, and no visit."""
+    """Launches the browser of ``side`` and measures; everything it opened is closed when this returns. A launch that fails is ``launch.ok = false`` with the class and message, and no visit. Either way ``launch.returned_seconds`` is the seconds from the start of the launch to its return, and ``measure_tabs`` writes ``contexts_opened`` (judged by ``_dualstack_deadlines``, never here)."""
     record["prefs_that_differ"] = side_prefs(side, case)
     record["road"] = road_record(case["road"])
     record["declaration"] = case["declaration"]
@@ -2009,16 +2015,17 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
             try:
                 opened = OPENERS[side](stack, case)
             except Exception as failure:      # noqa: BLE001  a refusal of the core, a missing binary, a road the side cannot be given: the cell says so and measures nothing
-                record["launch"] = {"ok": False, "error": error_of(failure)}
+                record["launch"] = {"ok": False, "error": error_of(failure), "returned_seconds": round(WALL() - started, 3)}
                 return
-            record["launch"] = {"ok": True, "error": None}
+            returned = WALL()      # the one reading of the end of the launch: ``returned_seconds`` and the timeline have it
+            record["launch"] = {"ok": True, "error": None, "returned_seconds": round(returned - started, 3)}
             record["exit_udp"] = opened.exit_udp
             if side == "retail" and case["read_prefs"]:
                 record["build_prefs"] = read_retail_prefs(opened.default.session, case["read_prefs"], record["errors"])
             if case["profile_model"] is not None:
-                record["timeline"] = start_timeline(started, WALL(), opened)
+                record["timeline"] = start_timeline(started, returned, opened)
             elif case["first_startup"]:
-                record["timeline"] = first_startup_timeline(started, WALL(), opened)
+                record["timeline"] = first_startup_timeline(started, returned, opened)
             measure_tabs(opened, case, record)
             if waiting:      # the request the double's rule acts on may come from the browser's own background after the page was read: the browser stays open until the double has recorded it (an event; the guard only ends a hang)
                 phases.phase("waiting")
