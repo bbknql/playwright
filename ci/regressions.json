@@ -2305,5 +2305,16 @@
   "fix": "oss-invisible/firefox_antidetect_patch@b8a786c4c377fca110627267cd7ab6aed9f4a7ff",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_h3_line_helpers.py::test_an_answer_that_meets_the_end_of_its_association_is_dropped_and_recorded_not_a_send_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the HTTP/3 e2e of the proxy (Linux) failed on 'assert not gateway.send_errors' with 'the answer to the client: OSError [Errno 9] Bad file descriptor': the gateway of the lab closed the relay and exit sockets of an association in the finally of _associate when its control connection ended, while its outbound thread had just received a datagram and sent the answer through the closed relay (EBADF on Linux, WinError 10038 on Windows); the send looked only at the closed mark of the gateway, not at the end of the association; now each association has a lock and a finished mark, the end sets the mark under the lock before it closes the sockets, and a send that meets the mark is dropped and recorded in dropped_after_end, while the OSError of a live association stays in send_errors",
+  "fix": "oss-invisible/playwright@f5acdbb76e03e64a4fed3c0b3f4b0c27739d53a0",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
