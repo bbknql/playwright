@@ -11,6 +11,7 @@ time of another. The seconds of every run of the Linux legs of one run of the ma
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -78,9 +79,9 @@ def test_the_division_by_visits_is_over_that_quota_so_the_quota_can_be_red():
 
 
 def test_no_part_of_the_windows_division_takes_more_than_the_mean_plus_the_longest_run():
-    """The seconds are those of the Windows legs of run 50541882455 (``tests/gates/dualstack_run_seconds_windows.json``): there the longest runs are two of ours, 96 s and 98 s, and a division that counts visits puts 494 s of browser
-    in one part (the part 4, over the quota of 428 s), where the division by seconds puts 332 to 334 s in each of the four. In the earlier run 50532641522 seven retail references behind a SOCKS5 proxy took 94 to 98 s each, and the
-    division by visits put four of them in one part, 950 s of browser, over the 15 minutes of the job."""
+    """The seconds are those of the Windows legs of the runs named in ``tests/gates/dualstack_run_seconds_windows.json`` (the longest of each name): there the longest runs are two of ours, 96 s and 98 s, and a division
+    that counts visits puts more browser in one part than the quota allows, where the division by seconds keeps every part within it. In the earlier run 50532641522, made before the WebRTC probe of the control was corrected,
+    seven retail references behind a SOCKS5 proxy took 94 to 98 s each, and the division by visits put four of them in one part, 950 s of browser, over the 15 minutes of the job."""
     everything = m.cells_catalogue()
     parts = m.plan_parts(everything, PARTS_WINDOWS, "windows")
     longest = max(parts, key=lambda p: measured_seconds(p, "windows"))
@@ -93,6 +94,40 @@ def test_the_division_by_visits_is_over_that_quota_on_windows_so_the_quota_can_b
     everything = m.cells_catalogue()
     parts = m.plan_parts(everything, PARTS_WINDOWS, "windows", weigh=m.weigh_visits)
     assert max(measured_seconds(p, "windows") for p in parts) > quota(everything, "windows", PARTS_WINDOWS), "the quota does not tell the division by visits from the division by seconds on Windows"
+
+
+#: What the Windows job spends besides the browser runs of its part, in seconds: the steps before the matrix (65 s in the job of part 5 of run 50583121783: 04:55:10 to 04:56:15), the lab that the matrix builds (22 s before its first
+#: test reads its first line) and the steps after (20 to 30 s).
+JOB_AROUND_THE_RUNS_S = 120
+
+
+def windows_job_limit_seconds() -> int:
+    """The ``timeout-minutes`` of the job ``e2e-dualstack-windows`` in .github/workflows/e2e.yml, in seconds: the time its part has to be done in, whatever the part."""
+    text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
+    job = text[text.index("\n  e2e-dualstack-windows:"):]
+    return 60 * int(re.search(r"\n    timeout-minutes: (\d+)", job).group(1))
+
+
+def test_the_windows_job_runs_as_many_parts_as_its_rows_and_each_part_of_that_division_fits_the_limit_of_the_job():
+    """The parts the job runs are the rows ``wrapper.e2e.dualstack.windows.*`` of ci/required-suites.json (``PARTS_WINDOWS``) and the matrix of the job names each of them once; the seconds of the longest part of the division
+    in that many parts (a run with no measure at the seconds of the longest measured run, as the division counts it) and what the job does around them are within the ``timeout-minutes`` of the job."""
+    text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
+    job = text[text.index("\n  e2e-dualstack-windows:"):]
+    assert json.loads("[" + re.search(r"\n        part: \[([0-9, ]+)\]", job).group(1) + "]") == list(range(1, PARTS_WINDOWS + 1)), "the matrix of the job is the parts of the rows"
+    everything = m.cells_catalogue()
+    parts = m.plan_parts(everything, PARTS_WINDOWS, "windows")
+    assert all(part.cells for part in parts)
+    longest = max(part.seconds for part in parts)
+    assert longest + JOB_AROUND_THE_RUNS_S <= windows_job_limit_seconds(), "the longest part takes %.0f s of browser by the seconds of the file, and the job has %d s in all" % (longest, windows_job_limit_seconds())
+
+
+def test_the_division_the_windows_job_ran_before_is_over_the_limit_of_the_job_so_the_limit_can_be_red():
+    """With the seconds measured after the correction of the WebRTC probe, four parts of Windows take about 866 s of browser each, with the 98 s that a run with no measure costs: more than the job has."""
+    everything = m.cells_catalogue()
+    four = max(part.seconds for part in m.plan_parts(everything, 4, "windows"))
+    assert four + JOB_AROUND_THE_RUNS_S > windows_job_limit_seconds(), "the limit of the job does not tell four parts from the parts of the job"
+    six = max(part.seconds for part in m.plan_parts(everything, 6, "windows"))
+    assert six < four and six + JOB_AROUND_THE_RUNS_S <= windows_job_limit_seconds()
 
 
 @pytest.mark.parametrize("total", range(1, 13))
