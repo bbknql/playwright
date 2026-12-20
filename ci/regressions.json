@@ -2351,7 +2351,7 @@
   "added": "2026-12-20"
  },
  {
-  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_of_the_load_that_one_side_asks_and_the_other_does_not_is_a_difference_and_the_types_of_one_both_ask_are_judged",
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_of_the_load_that_ours_asks_and_retail_through_the_same_proxy_does_not_is_a_difference_and_the_types_of_one_both_ask_are_judged",
   "os": [
    "linux",
    "windows"

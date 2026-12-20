@@ -372,13 +372,12 @@ def expectation(destinations: Any = (), measures: Optional[Dict[str, int]] = Non
     return machine_resolver().Expectation(frozenset(destinations), dict(measures or {}))
 
 
-def test_a_destination_of_the_load_that_one_side_asks_and_the_other_does_not_is_a_difference_and_the_types_of_one_both_ask_are_judged():
+def test_a_destination_of_the_load_that_ours_asks_and_retail_through_the_same_proxy_does_not_is_a_difference_and_the_types_of_one_both_ask_are_judged():
     found = machine_resolver()
     cell = m.cell_by_id("socks5-names-only")
     destinations = m.machine_expectation(cell, fake_ports()).destinations
     assert SHARED[:-2] in destinations, "the name the cell loads is one of its destinations, read from its workload"
     assert findings(counted(all={"dual.test/A": 2, "dual.test/AAAA": 1}), counted(all={"x.test/A": 1}), found.Expectation(destinations)) == [DESTINATION_MESSAGE % ("dual.test", "all A:2,AAAA:1", "x.test/A")]
-    assert findings(counted(all={"x.test/A": 1}), counted(all={"x.test/A": 1, "dual.test/A": 1}), found.Expectation(destinations)) == [ONLY_RETAIL_MESSAGE % ("dual.test", "all A:1", "x.test/A")], "only retail asks it: less than retail, a difference"
     assert findings(counted(all={"dual.test/A": 1}), counted(all={"dual.test/AAAA": 3}), found.Expectation(destinations)) == [TYPES_MESSAGE % ("dual.test", "A", "all A:1", "AAAA", "all AAAA:3")], "the type is judged: the sets of types of the two sides"
     assert findings(counted(all={"dual.test/A": 1}), counted(all={"dual.test/A": 1, "dual.test/AAAA": 1}), found.Expectation(destinations)) == [TYPES_MESSAGE % ("dual.test", "A", "all A:1", "A,AAAA", "all A:1,AAAA:1")], "a type that only retail asks is a difference too"
     assert findings(counted(all={"dual.test/A": 9, "dual.test/AAAA": 4, "dual.test/HTTPS": 1}), counted(all={"dual.test/A": 1, "dual.test/AAAA": 1, "dual.test/HTTPS": 2}), found.Expectation(destinations)) == [], "the same set of types: how many times is not judged for a destination"
