@@ -263,6 +263,9 @@ CONNECT_NAME_CHECK, DIRECT_UDP_CHECK = "connect-name", "direct-udp"
 #: context had its answers of the DoH: the state of the browser that the first answers set, the DoH of the browser tried on HTTP/3 first, is the browser's, so it is in force for the second context and not for the first) or, in a cell whose road and
 #: whose context road are both given by name, on ANOTHER road (``Cell.ref_context_outcome``: retail through that road is read beside it). A load of its own, judged by its own column.
 SECOND_CONTEXT = "second-context"
+#: The name of the third context of a cell judged on the outcome: a context of the same browser after the second one, on the road of the cell and on the same workload, only where the cell has both (``Cell.contexts`` is then ``(SECOND_CONTEXT, THIRD_CONTEXT)``,
+#: both on the road of the cell: the cell reads what a page of a context reads of the lookup of its name, one context after another, with retail through the road of the cell as the one reference).
+THIRD_CONTEXT = "third-context"
 #: The check of the cell of the class ``socks-reply-4-after-three-seconds-to-a-service-of-mozilla`` (and of no other cell): of the names the double of the road refused, how many the browser then asks the resolver of its own machine for (``check_direct_after_refusal``).
 #: It reads the records of ours AND those of retail through the same double: retail is the meter, as for ``CONNECT_START_CHECK``.
 DIRECT_AFTER_REFUSAL_CHECK = "direct-after-refusal"
@@ -383,8 +386,11 @@ class Cell:
         if other:
             raise ValueError("the cell %s has a ref_outcome and the checks %s, which are not in OUTCOME_CHECKS %s: a cell judged on the outcome reads the records of ours only" % (self.id, other, OUTCOME_CHECKS))
         if self.contexts:
-            if len(self.contexts) != 1 or (self.contexts[0].name, self.contexts[0].destinations) != (SECOND_CONTEXT, tuple(reads_of(self.workload))):
-                raise ValueError("the cell %s has a ref_outcome and contexts: a cell judged on the outcome has one road and one workload, and at most one more context of the same browser (%s) on that workload, on the road of the cell or on another road given by name like it" % (self.id, SECOND_CONTEXT))
+            names = tuple(c.name for c in self.contexts)
+            if names not in ((SECOND_CONTEXT,), (SECOND_CONTEXT, THIRD_CONTEXT)) or any(c.destinations != tuple(reads_of(self.workload)) for c in self.contexts):
+                raise ValueError("the cell %s has a ref_outcome and contexts: a cell judged on the outcome has one road and one workload, and at most one more context of the same browser (%s) on that workload, on the road of the cell or on another road given by name like it, or two more (%s and %s) on the road of the cell" % (self.id, SECOND_CONTEXT, SECOND_CONTEXT, THIRD_CONTEXT))
+            if len(self.contexts) == 2 and any(c.road != self.road for c in self.contexts):
+                raise ValueError("the cell %s has a ref_outcome and contexts: its two more contexts (%s and %s) are on the road of the cell, where retail through that road is its ref_outcome; a context on another road is judged alone, with its own ref_context_outcome" % (self.id, SECOND_CONTEXT, THIRD_CONTEXT))
             context = self.contexts[0]
             if context.road == self.road:
                 if self.ref_context_outcome is not None:
@@ -915,11 +921,14 @@ CELL_MODULES: Tuple[str, ...] = (
 #: The verifications ``judge_outcome`` runs, in this order, on every cell that has ``Cell.ref_outcome``: rows ``(module, function)``, each resolved by ``importlib`` when the cell is judged (a row that does not resolve is
 #: an error that names it: ``outcome_verifications``) and each called as ``function(cell, ours, outcome_run, ports, result) -> None``: ``ours`` and ``outcome_run`` are the ``RunData`` of ours and of the retail run through the
 #: same proxy (never None), ``result`` is the ``CellResult`` being judged, on which the verification appends its ``differences`` and ``reference_problems`` (``judge_outcome`` has already put the readings of the two runs in
-#: ``result.readings_ours`` and ``result.readings_retail``). The three rows of this module: what every destination of the workload did (``verify_outcome_loads``), the checks of the cell (``verify_outcome_checks``) and that the rule of the double of the class of the cell fired in each leg that was due (``verify_class_rule_fired``).
+#: ``result.readings_ours`` and ``result.readings_retail``). The three rows of this module: what every destination of the workload did (``verify_outcome_loads``), the checks of the cell (``verify_outcome_checks``) and that the rule of the double of the class of the cell fired in each leg that was due (``verify_class_rule_fired``); the fourth, in ``_dualstack_deadlines``, reads how long the launch and the opening of a context took against the deadline of the core (``verify_launch_deadline``); the fifth and the sixth, in ``_dualstack_page_lookup``, read who asked the lab's zone for the name of each page (``verify_resolvers``) and what the page reads of the phase of the lookup in each context (``verify_dns_phase``).
 OUTCOME_VERIFICATIONS: Tuple[Tuple[str, str], ...] = (
     ("_dualstack_matrix", "verify_outcome_loads"),
     ("_dualstack_matrix", "verify_outcome_checks"),
     ("_dualstack_matrix", "verify_class_rule_fired"),
+    ("_dualstack_deadlines", "verify_launch_deadline"),
+    ("_dualstack_page_lookup", "verify_resolvers"),
+    ("_dualstack_page_lookup", "verify_dns_phase"),
 )
 
 
@@ -2168,10 +2177,19 @@ def time_columns() -> frozenset:
     return frozenset(connect_start_column(prefix, dest) for cell in cells_catalogue() if CONNECT_START_CHECK in cell.checks for _, prefix, dest in connect_start_pages(cell, reads_of(cell.workload)))
 
 
+#: The columns of the deadline of the launch and of the opening of a context (``_dualstack_deadlines.verify_launch_deadline``): ``launch.deadline`` and ``context.deadline.<name>``. Like the columns of the time of a page they are never declared.
+LAUNCH_DEADLINE_COLUMN, CONTEXT_DEADLINE_PREFIX = "launch.deadline", "context.deadline."
+
+
+def is_deadline_column(column: str) -> bool:
+    """Whether ``column`` is ``launch.deadline`` or ``context.deadline.<name>``: the deadline of the launch or of the opening of a context, a defect to correct and never a difference to wait for (``is_time_column``)."""
+    return column == LAUNCH_DEADLINE_COLUMN or column.startswith(CONTEXT_DEADLINE_PREFIX)
+
+
 def is_time_column(column: str) -> bool:
-    """Whether ``column`` is a column of the time of a page, one of ``time_columns`` (``connect.<dest>``, ``connect.ctx:<name>/<dest>`` of a cell with ``CONNECT_START_CHECK``). Not the other columns that begin with ``connect.``
+    """Whether ``column`` is a column of the time of a page, one of ``time_columns`` (``connect.<dest>``, ``connect.ctx:<name>/<dest>`` of a cell with ``CONNECT_START_CHECK``) or a column of a deadline (``is_deadline_column``: ``launch.deadline``, ``context.deadline.<name>``). Not the other columns that begin with ``connect.``
     (``connect.name``, ``connect.target``, ``connect.allowed``): those are the CONNECT of the proxy, and a difference there can be declared (``request.form``, the form of the request of the page, begins with another word)."""
-    return column in time_columns()
+    return column in time_columns() or is_deadline_column(column)
 
 
 def check_connect_start(ours: Dict[str, Any], retail: Dict[str, Any], context: str, dest: str, prefix: str = "") -> Tuple[List[Difference], List[str]]:
@@ -3005,12 +3023,13 @@ def dns_answers_text(dns_log: Sequence[Dict[str, Any]], host: str) -> str:
     return "; ".join(parts)
 
 
-def family_by_the_condition(cell: Cell, family_run: RunData, family_ref: Dict[str, str]) -> Tuple[Dict[str, str], List[str]]:
+def family_by_the_condition(reference: Optional[Reference], family_run: RunData, family_ref: Dict[str, str], judged: Callable[[str], bool] = lambda column: True) -> Tuple[Dict[str, str], List[str]]:
     """``(the readings of the reference of the families as the condition of its network declares them, the problems of the reference)``. Ours is read against the family the condition declares for a name of ``HE_DESTINATIONS``
-    (``declared_family`` of ``Cell.ref_family``: ``ok/<declared>/<protocol>``, the protocol the one retail read), never against the family retail won, which is a race of its own when the lab's order is not what its machine does. A reading
+    (``declared_family`` of ``reference``: ``ok/<declared>/<protocol>``, the protocol the one retail read), never against the family retail won, which is a race of its own when the lab's order is not what its machine does. A reading
     of retail on another family is a problem of the REFERENCE, ``lab error: retail was outside the conditions of the lab``, with the answers of the lab's DNS for the name, the family it won and the one declared: never a difference of ours.
-    A reading that is not ``ok`` (an error, not measured) and a cell that judges no family of the first visit (``without_the_race``, the cells of the HTTP/3 question) are left as they are."""
-    reference = cell.ref_family
+    A reading that is not ``ok`` (an error, not measured) and a cell that judges no family of the first visit (``without_the_race``, the cells of the HTTP/3 question) are left as they are. Every column is judged against the reference
+    it is read from: ``judged`` says which columns of ``family_ref`` are read from ``reference`` and ``family_run`` is its run (the ``tcp.<dest>`` of a context that reads its own road is read from the home line of that road, not from the
+    reference of the cell)."""
     declared = declared_family(reference) if reference is not None else None
     if declared is None:
         return family_ref, []
@@ -3020,7 +3039,7 @@ def family_by_the_condition(cell: Cell, family_run: RunData, family_ref: Dict[st
         bare = column.rpartition("/")[2]
         dest = bare[len("tcp."):]
         parts = value.split("/")
-        if not bare.startswith("tcp.") or dest not in HE_DESTINATIONS or parts[0] != "ok" or len(parts) < 2 or parts[1] == str(declared):
+        if not judged(column) or not bare.startswith("tcp.") or dest not in HE_DESTINATIONS or parts[0] != "ok" or len(parts) < 2 or parts[1] == str(declared):
             continue
         out[column] = "/".join([parts[0], str(declared)] + parts[2:])
         problem = ("lab error: retail was outside the conditions of the lab: the retail run %s read %s over IPv%s and the lab declared IPv%d for it (%s); the lab's DNS for %s: %s"
@@ -3238,8 +3257,15 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             family_ref.update(asked_retail)
     declared_ref: Dict[str, str] = family_ref
     if family_run is not None and cell.executor != EXECUTOR_CONTEXT:
-        declared_ref, wrong_network = family_by_the_condition(cell, family_run, family_ref)      # ours is read against the family the condition of the network declares, retail against the condition
+        own_roads = tuple("ctx:%s/" % ctx.name for ctx in cell.contexts if ctx.tcp_of_its_road)
+        declared_ref, wrong_network = family_by_the_condition(cell.ref_family, family_run, family_ref, lambda column: not column.startswith(own_roads))      # ours is read against the family the condition of the network declares, retail against the condition
         result.reference_problems += wrong_network
+        for ctx in (c for c in cell.contexts if c.tcp_of_its_road):      # the columns of a context that reads its own road: against the condition of the home line of that road, the reference they are read from
+            road_ref = road_references(ctx.road)[0]
+            road_run = references.get(road_ref.id)
+            if road_run is not None:      # a retail run that was not made is already a problem of the reference
+                declared_ref, wrong_road = family_by_the_condition(road_ref, road_run, declared_ref, lambda column, prefix="ctx:%s/" % ctx.name: column.startswith(prefix))
+                result.reference_problems += [problem for problem in wrong_road if problem not in result.reference_problems]
     differences, broken = compare(mine, declared_ref, udp_ref, skip)
     result.differences += differences
     result.reference_problems += ["the retail reading %s was not measured" % column for column in broken]
@@ -3715,7 +3741,9 @@ KNOWN_KEYS = ("cell", "signature", "why", "closes")
 #: ``reference`` marks a difference that exists only because the retail of the lab is not the machine declared: its one value is ``windows-below-22000`` (the retail runs on Windows Server 2022, build 20348, ``IsWin11OrLater``
 #: false; the machine declared is Windows 11), and it needs ``os`` ``windows``. ``known_problems`` admits such an entry although main lacks it, and ``judge`` makes it red on a host of build ``WINDOWS_11_BUILD`` or more
 #: (the reference moved to a newer Windows: delete the entry). It is not part of the identity (cell, signature, os).
-OPTIONAL_KEYS = ("until_engine", "os", "reference")
+#: ``may_be_absent`` (only the value true, and only with ``until_engine``) says that the difference is there or it is not, and both are fine: a run where the entry's difference is not seen is NOT "no longer seen" (the lookup of a context after the first may find its answer
+#: ready, so the page of the context reads a phase of lookup in one run and none in the next). Any other reading of the same column (another signature), another cell and another system are red as before. It is not part of the identity (cell, signature, os).
+OPTIONAL_KEYS = ("until_engine", "os", "reference", "may_be_absent")
 OS_VALUES = ("linux", "windows")
 REFERENCE_VALUES = ("windows-below-22000",)
 WINDOWS_11_BUILD = 22000
@@ -3781,6 +3809,9 @@ def known_problems(raw: Any, cell_ids: Sequence[str], main: Optional[Dict[str, A
             continue
         if "until_engine" in entry and (type(entry["until_engine"]) is not int or entry["until_engine"] < FIRST_UNTIL_ENGINE):
             problems.append("%s: until_engine must be an integer of at least %d (the number of the engine that closes the difference), not %r" % (where, FIRST_UNTIL_ENGINE, entry["until_engine"]))
+        if "may_be_absent" in entry and (entry["may_be_absent"] is not True or "until_engine" not in entry):
+            problems.append("%s: may_be_absent must be true and only on an entry that has until_engine (a difference that may or may not be seen is declared until the engine that closes it), not %r with until_engine %r: write true with until_engine, or take the key out"
+                            % (where, entry["may_be_absent"], entry.get("until_engine")))
         if "os" in entry and entry["os"] not in OS_VALUES:
             problems.append("%s: os must be one of %s (the one system the entry holds on; without it the entry holds on both), not %r" % (where, " or ".join(OS_VALUES), entry["os"]))
         if "reference" in entry:
@@ -3942,7 +3973,7 @@ def judge(results: Sequence[CellResult], known: Sequence[Dict[str, Any]], perime
         verdict.known.append({"cell": cell_id, "signature": entry["signature"], "closes": entry["closes"], "status": state})
     for entry in known:
         cell_id = entry["cell"]
-        if cell_id not in executed or (cell_id, entry["signature"]) in used or cell_id in not_launched:
+        if cell_id not in executed or (cell_id, entry["signature"]) in used or cell_id in not_launched or entry.get("may_be_absent") is True:      # ``may_be_absent``: both a run that sees it and one that does not are fine
             continue
         slot = slot_of(str(entry["signature"]).split(" ", 1)[0].split("/")[-1])
         if slot in perimeters.get(cell_id, Perimeter()).skip_slots:
