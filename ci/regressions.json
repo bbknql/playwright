@@ -2316,5 +2316,16 @@
   "fix": "oss-invisible/playwright@0aa845f3199346bb0afbd85a91ec68b2ee6a923b",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_difference_of_the_questions_to_the_resolver_of_the_machine_does_not_stop_the_comparison_of_the_other_columns_of_the_cell",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a difference of the questions of ours to the resolver of the machine behind a proxy was added to the result of a cell before the return that the outcome decides, so it stopped the judgment of every other column of the cell: a cell whose outcome was the same as retail's and whose family of the first visit also differed showed the one difference and hid the other",
+  "fix": "oss-invisible/playwright@5712500494a3b94b3e3c4cb0ecb5d0f0f6a676fd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
