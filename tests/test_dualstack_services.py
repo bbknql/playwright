@@ -552,6 +552,7 @@ def test_the_doh_of_the_lab_listens_at_both_families_with_one_certificate(runnin
             certificates.append(client.getpeercert(binary_form=True))
         finally:
             client.close()
+    _wait_until_ended(lambda: _open_ends_of(running.services.doh), "the connections the test held to the DoH")
     assert certificates[0] == certificates[1], "the DoH presents one certificate at both of its addresses"
     status, _headers, body = h2_request(LOOP6, port, running.bundle, "POST", DOH_PATH, _dns_wire(DOH_HOST, QTYPE_AAAA), headers=(("content-type", "application/dns-message"),), server_name=DOH_HOST)
     assert status == 200 and read_message(body) == (0, [(QTYPE_AAAA, socket.inet_pton(socket.AF_INET6, doh6))]), "the DoH answers the AAAA of its own name at its IPv6 address: %s %r" % (status, body)
@@ -691,6 +692,32 @@ def _held_tls(address: str, port: int, server_name: str, context: ssl.SSLContext
         raise
 
 
+def _pump() -> None:
+    """What a wait on a service does between two looks (the waits that end a test; a test of those waits puts its own in its place)."""
+    time.sleep(0.05)
+
+
+def _live_ends(group: services.Services) -> List[socket.socket]:
+    """Every socket a TCP service of ``group`` still holds for a connection it has not finished with (a connection leaves this set after its record of an error, if it has one, is written)."""
+    found: List[socket.socket] = []
+    for service in [s for part in group._parts for s in getattr(part, "_services", [])] + list(group._doh_services):
+        with service._lock:
+            found += list(service._live)
+    return found
+
+
+def _open_ends_of(server: Any) -> List[ssl.SSLSocket]:
+    """The TLS sockets of the connections a DoH server (``FakeDoh``, ``LabDoh``) has not finished with."""
+    with server._lock:
+        return [tls for _via, tls in server._open]
+
+
+def _wait_until_ended(ends: Callable[[], List[Any]], what: str) -> None:
+    """The wait that closes a test which left a connection to a service of the lab: until ``ends()`` is empty, that is until the service has finished with the connection (and written its record, an error with no host or
+    name when the client closed it before the request; the record stays in the log). The condition is the end, ``DEAD_MAN`` only bounds a service that never ends it, as a red that names ``what`` has to be ended."""
+    assert wait_until(lambda: not ends(), DEAD_MAN, lambda: _pump()), "blocked: %s still held by the services %.0f s after the test closed its end; the test must not return before the service has ended it" % (what, DEAD_MAN)
+
+
 @pytest.mark.parametrize("road", ["lab-service", "its-own-listener"])
 def test_a_connection_the_doh_accepts_has_tcp_nodelay_on_the_socket_that_serves_it(running, road):
     """The DoH is ours only (retail in the matrix resolves by the system resolver, the lab's DNS, never by a DoH): its server end must not keep Nagle's algorithm, as the Go and nginx servers it imitates do not (see ``_tcp_nodelay``).
@@ -707,8 +734,7 @@ def test_a_connection_the_doh_accepts_has_tcp_nodelay_on_the_socket_that_serves_
         address, port = LOOP4, running.ports["doh"]
 
     def ends() -> List[socket.socket]:
-        with server._lock:
-            return [tls for _via, tls in server._open]
+        return _open_ends_of(server)
 
     try:
         client = _held_tls(address, port, DOH_HOST, context)
@@ -716,6 +742,7 @@ def test_a_connection_the_doh_accepts_has_tcp_nodelay_on_the_socket_that_serves_
             value, what = _nodelay_of_the_server_end(client, ends)
         finally:
             client.close()
+        _wait_until_ended(ends, "the connection the test held to the DoH (%s)" % road)
     finally:
         if own is not None:
             own.close()
@@ -740,6 +767,7 @@ def test_a_connection_the_echo_accepts_has_tcp_nodelay_on_the_socket_that_serves
         value, what = _nodelay_of_the_server_end(client, ends)
     finally:
         client.close()
+    _wait_until_ended(ends, "the connection the test held to the echo")      # the echo records the end of a connection closed before its request, and the test that runs next reads the records
     assert value != 0, "the echo serves on %s with TCP_NODELAY %d (0 is Nagle's algorithm on)" % (what, value)
 
 
@@ -755,7 +783,11 @@ def test_every_host_the_core_asks_is_answered_with_the_address_of_the_asker(runn
             asked.append((host, FAMILY_OF[address]))
     body, source = _echo_ask(running, LOOP6, sorted(named)[0], services.TRACE_PATH)
     assert body == "ip=%s\n" % source, "the path of a trace answers ip= lines: %r" % body
-    seen = [(r["host"], r["family"], r["path"]) for r in new_records(running, before) if r["service"] == "echo"]
+    window = [r for r in new_records(running, before) if r["service"] == "echo"]
+    ended = [r for r in window if "error" in r]
+    assert not ended, "%d record(s) of the echo in the window of this test are the end of a connection with an error, not a request (%s): a connection that a test run before this one left open ended while this one asked; " \
+        "that test must wait, before it returns, until the services hold none (_wait_until_ended)" % (len(ended), ", ".join(str(r["error"]) for r in ended))
+    seen = [(r["host"], r["family"], r["path"]) for r in window]
     assert seen[:-1] == [(h, f, "/") for h, f in asked] and seen[-1] == (sorted(named)[0], 6, services.TRACE_PATH), "the record of the echoes: %s" % seen
 
 
@@ -1159,6 +1191,7 @@ def test_a_connection_to_pre_test_with_no_request_is_in_the_record_with_its_orde
         with _context(running.bundle).wrap_socket(raw, server_hostname=services.PRE_HOST):
             # The client holds the connection and says nothing until the server has recorded the handshake (a client that closes at once can abort it, which is not what is measured here).
             assert wait_until(handshaken, DEAD_MAN, lambda: time.sleep(0.05)), "no handshake for %s in the record: %s" % (services.PRE_HOST, new_records(running, before))
+    _wait_until_ended(lambda: _live_ends(running.services), "the connection the test held to pre.test")
     mine = _connection_records(running, before, port)
     assert [r["event"] for r in mine] == ["accept", "handshake"], "a connection that sends no request is an accept and a handshake and no request: %s" % mine
     accept, handshake = mine
@@ -1176,6 +1209,7 @@ def test_a_bare_tcp_connection_is_recorded_when_it_is_accepted(running):
             "a connection that sends nothing must be recorded when accepted: %s" % new_records(running, before)
     finally:
         bare.close()
+    _wait_until_ended(lambda: _live_ends(running.services), "the bare connection the test held to the site")
     mine = _connection_records(running, before, port)
     assert [(r["event"], r["family"]) for r in mine] == [("accept", 4)], "accepted, no handshake, no request: %s" % mine
 
@@ -1258,6 +1292,7 @@ def test_a_connection_to_the_plain_site_that_sends_no_request_is_an_accept_and_n
             "a connection that sends nothing must be recorded when accepted: %s" % new_records(running, before)
     finally:
         bare.close()
+    _wait_until_ended(lambda: _live_ends(running.services), "the bare connection the test held to the plain site")
     mine = _plain_records(running, before)
     assert [(r["event"], r["family"], r["source"]) for r in mine] == [("accept", 4, LOOP4)], "accepted, no request: %s" % mine
     assert not [r for r in new_records(running, before) if r["service"] in ("site", "hint", "echo", "doh")], "no other service records it"
@@ -1287,6 +1322,7 @@ def test_an_accept_of_the_site_carries_the_address_the_connection_came_from(runn
         assert wait_until(lambda: any(r.get("event") == "accept" for r in new_records(running, before)), DEAD_MAN, lambda: time.sleep(0.05))
     finally:
         bare.close()
+    _wait_until_ended(lambda: _live_ends(running.services), "the bare connection the test held to the site")
     accept = [r for r in _connection_records(running, before, port) if r["event"] == "accept"][0]
     assert (accept["family"], accept["source"], accept["client"]) == (6, LOOP6, lab.client_of_source(LOOP6)), accept
 

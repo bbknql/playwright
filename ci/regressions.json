@@ -2580,5 +2580,38 @@
   "fix": "oss-invisible/playwright@fd9824bbc3dc2b08b1b7572357b909058391d90f",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_test_that_holds_a_connection_to_the_echo_waits_for_its_end.py::test_a_connection_a_test_holds_to_the_echo_has_ended_with_its_record_when_the_test_returns",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a test that held a connection to the echo and closed it returned before the echo ended it: the echo writes {\"service\": \"echo\", \"error\": ...} (no host) from its own thread when it ends a connection its client closed before the request, and that record fell in the window of the test of the echoes that runs next, which read r[\"host\"] of every echo record in its window (KeyError: 'host', test_dualstack_services.py:758, ubuntu py3.12, run 50554630916 job 155991340465 and run 50562806673 job 156017488259, each right after test_a_connection_the_echo_accepts_has_tcp_nodelay_on_the_socket_that_serves_it[::1])",
+  "fix": "oss-invisible/playwright@a5a95dd5fea040056f5bc7c2806d3e75fef1c3cd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_test_that_holds_a_connection_to_the_echo_waits_for_its_end.py::test_the_test_that_reads_the_echo_records_is_not_met_by_the_end_of_the_connection_the_one_before_held",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a test that held a connection to the echo and closed it returned before the echo ended it: the echo writes {\"service\": \"echo\", \"error\": ...} (no host) from its own thread when it ends a connection its client closed before the request, and that record fell in the window of the test of the echoes that runs next, which read r[\"host\"] of every echo record in its window (KeyError: 'host', test_dualstack_services.py:758, ubuntu py3.12, run 50554630916 job 155991340465 and run 50562806673 job 156017488259, each right after test_a_connection_the_echo_accepts_has_tcp_nodelay_on_the_socket_that_serves_it[::1])",
+  "fix": "oss-invisible/playwright@a5a95dd5fea040056f5bc7c2806d3e75fef1c3cd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_test_that_holds_a_connection_to_the_echo_waits_for_its_end.py::test_an_error_record_of_the_echo_in_the_window_of_the_test_of_the_echoes_is_named_not_read_as_a_request",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a test that held a connection to the echo and closed it returned before the echo ended it: the echo writes {\"service\": \"echo\", \"error\": ...} (no host) from its own thread when it ends a connection its client closed before the request, and that record fell in the window of the test of the echoes that runs next, which read r[\"host\"] of every echo record in its window (KeyError: 'host', test_dualstack_services.py:758, ubuntu py3.12, run 50554630916 job 155991340465 and run 50562806673 job 156017488259, each right after test_a_connection_the_echo_accepts_has_tcp_nodelay_on_the_socket_that_serves_it[::1])",
+  "fix": "oss-invisible/playwright@a5a95dd5fea040056f5bc7c2806d3e75fef1c3cd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
