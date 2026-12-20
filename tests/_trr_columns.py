@@ -31,7 +31,7 @@ RETAIL_USER_PREFS: Dict[str, Any] = dict(cells.RETAIL_RESTORED_PREFS)
 def make_hermetic(monkeypatch: Any, geo: SessionGeo = GEO) -> None:
     """No egress lookup on the internet and no egress drift check through the proxy: the exit is declared (``geo``, ``GEO`` by default; a file whose exit carries another UDP verdict gives its own)."""
     monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: geo)
-    monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None)
+    monkeypatch.setattr(InvisiblePlaywright, "_segui_uscita", lambda self: None)
     monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(geo.exit.v4))
 
 

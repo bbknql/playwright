@@ -49,6 +49,7 @@ from invisible_core.juggler.actions import Actions
 from invisible_core.juggler.deadline import Deadline
 from . import _bindings, dialogs, perimeter
 from ._reaped import SessionRemoval
+from .exit_follow import ExitFollow
 from ._threads import ThreadStarterLease
 from .pointer import Pointer
 from .dispatcher import (Dispatcher, ExpectNotMet, ProtocolException,
@@ -5452,6 +5453,7 @@ class BrowserContextDispatcher(Dispatcher):
         "grantPermissions": "op_grant_permissions",
         "clearPermissions": "op_clear_permissions",
         "setGeolocation": "op_set_geolocation",
+        "setSessionGeo": "op_set_session_geo",
         "setOffline": "op_set_offline",
         "setExtraHTTPHeaders": "op_set_extra_headers",
         "storageState": "op_storage_state",
@@ -5569,6 +5571,9 @@ class BrowserContextDispatcher(Dispatcher):
             self.browser.contexts.remove(self)
         except ValueError:
             pass
+        follow = getattr(self.browser, "exit_follow", None)
+        if follow is not None:
+            follow.forget(self.context_id)
         forget = getattr(self.browser, "_forget_downloads_of", None)
         if forget is not None:
             forget(self.context_id)
@@ -5717,6 +5722,12 @@ class BrowserContextDispatcher(Dispatcher):
     def op_noop(self, params: Dict) -> Any:
         return None
 
+    def answers_later(self, method: str, params: Dict) -> bool:
+        """A page of a context behind a proxy of its own whose exit is due to be measured again (`exit_follow.py`) waits for that measurement, up to
+        20 s every 120 s per endpoint, so it is answered from a thread of its own (`Deferred`), never by the transport worker that took it."""
+        follow = getattr(self.browser, "exit_follow", None)
+        return method == "newPage" and follow is not None and follow.is_due(self.context_id)
+
     def op_new_page(self, params: Dict) -> Any:
         """Ask the engine for a page, then wait for its adoption.
 
@@ -5740,6 +5751,9 @@ class BrowserContextDispatcher(Dispatcher):
                 "(pageNumber), reserved by the client at the call; got %r"
                 % (number,))
         browser = self.browser
+        follow = getattr(browser, "exit_follow", None)
+        if follow is not None:
+            follow.check_context(self.context_id)       # the exit of this context's proxy, measured again when due, BEFORE the page is asked for
         # ⛔ NO BOUND OF ITS OWN on the engine's reply (issue #321). Playwright's
         # newPage carries no timeout, so the only bound that means anything is
         # the caller's: a navigation that opens the page, an MCP tool call. A
@@ -5813,6 +5827,20 @@ class BrowserContextDispatcher(Dispatcher):
         page that reads it gets a fix instead of a refusal."""
         self._browser_send("Browser.setGeolocationOverride",
                            {"geolocation": params.get("geolocation")})
+        return None
+
+    def op_set_session_geo(self, params: Dict) -> Any:
+        """The zone and the position of the SESSION moved (its exit changed, `_session.follow_exit`): `{"timezoneId"?, "geolocation"?}`, only the
+        fields that moved, for a context that took them from the session. A name of this package alone (no Playwright client has it), sent by the
+        client the way it sends `mouseMove` with `humanise`. It is the very command `_apply_context_options` sends when the context is born, sent again:
+        `Browser.setTimezoneOverride` and `Browser.setGeolocationOverride` on this context (the default one is addressed by absence).
+
+        ⛔ A POSITION OF NONE IS NOT SENT: the client does not send a field it has no value for, and a null here would clear the override
+        (`op_set_geolocation`), which is not what "the new exit has no point" means: the position stays what it was."""
+        if params.get("timezoneId"):
+            self._browser_send("Browser.setTimezoneOverride", {"timezoneId": params["timezoneId"]})
+        if params.get("geolocation"):
+            self._browser_send("Browser.setGeolocationOverride", {"geolocation": params["geolocation"]})
         return None
 
     def op_set_offline(self, params: Dict) -> Any:
@@ -5906,6 +5934,9 @@ class BrowserDispatcher(Dispatcher):
         except ValueError:
             return False              # a proxy that cannot be read is refused at once, by the command itself
 
+    #: The clock of the exit check (`exit_follow.py`): seconds, monotonic. A name of the browser so that a test moves it.
+    exit_clock = staticmethod(time.monotonic)
+
     #: How long the engine's reader waits for the gate of the events before it delivers the event anyway (see `events_gate`).
     GATE_WAIT_S = 5.0
     #: How long a page that is being built waits for the gate before it is built without it.
@@ -5984,6 +6015,8 @@ class BrowserDispatcher(Dispatcher):
         #: it, and every fact the context shows a page (IPv6, zone, language, position, UDP road) comes from that one exit.
         #: ONE per browser, never shared with another one, and it dies with it.
         self.exit_cache = ExitCache()
+        #: The exits the contexts given a proxy of their own are behind, followed while the session is open (`exit_follow.py`); dies with the browser.
+        self.exit_follow = ExitFollow(self)
         #: Chosen for this browser: the prefix of the native names of its exposed functions (see `_bindings`), and the
         #: directory of its engine (set by `launch`), which says whether the engine has what they need.
         self.binding_token = secrets.token_hex(6)
@@ -6721,6 +6754,8 @@ class BrowserDispatcher(Dispatcher):
         try:
             self._apply_context_options(context_id, params)
         except BaseException:
+            # A context whose birth failed is not followed (`exit_follow.py`): it would stay "in birth" for the life of the browser.
+            self.exit_follow.forget(context_id)
             self.conn.send("Browser.removeBrowserContext",
                            {"browserContextId": context_id}, timeout=None)
             raise
@@ -6762,6 +6797,7 @@ class BrowserDispatcher(Dispatcher):
             except (ValueError, GeoTimezoneError) as exc:
                 raise ProtocolException(
                     "new_context(proxy=...) cannot be applied: %s" % exc)
+            options = self.exit_follow.born(context_id, params, options)  # the exit of that proxy is followed from now on (exit_follow.py)
         # `service_workers="block"` is the ENGINE's switch for this context
         # (`Browser.setServiceWorkersBlocked`, firefox-37). Playwright's own
         # server honours it with an init script that replaces
@@ -6922,6 +6958,9 @@ class BrowserDispatcher(Dispatcher):
             # what the caller wrote is not read.
             self._context_send("Browser.setContextProxy",
                            dict(own_proxy, browserContextId=context_id))
+        if params.get("proxy"):
+            # The birth is over: the exit that moved while it went on is sent now (`exit_follow.py`), after the last command of the birth.
+            self.exit_follow.birth_done(context_id)
 
     def _downloads_dir(self, context_id: Optional[str]) -> str:
         """The directory this context's downloads land in, under one root that
