@@ -414,7 +414,7 @@ def _a_check_is_due(served):
 
 
 def test_a_served_browser_with_a_persona_file_hears_a_changed_exit_once_with_the_target_and_sends_the_contexts_nothing_itself(served, monkeypatch):
-    """G5 (design of the union of the wrapper): with a `LiveState` the endpoint does not follow the contexts one by one, it tells the browser the zone and the position of the exit
+    """G5 (decision wrapper-18): with a `LiveState` the endpoint does not follow the contexts one by one, it tells the browser the zone and the position of the exit
     now, ONCE (`op_set_session_geo`, the one place that holds the values and the contexts that follow them)."""
     heard = []
     served.open()

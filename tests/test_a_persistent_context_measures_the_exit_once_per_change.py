@@ -222,7 +222,7 @@ def persistent_with_the_zone_of_the_user(request, monkeypatch, tmp_path, declare
 def test_the_product_launches_a_persistent_context_that_carries_none_of_its_zone_its_language_and_its_position(persistent):
     """The control of the tests below: what the product writes for the default context of a persistent launch. A test that handed the server the proxy alone (as this file did)
     made no claim about the launch that exists: this one says what the launch carries. With a persona file (every launch has one) the client writes none of the three of its own
-    initiative (rule 2 and I3 of the design of the union: a field present in the params of a context is its caller's, whatever its value), so the server gives them
+    initiative (decision wrapper-18: a field present in the params of a context is its caller's, whatever its value), so the server gives them
     to the default context as the session declares them, and each one follows the exit and the file."""
     carried = persistent.sent_by_the_client
     assert carried["proxy"] == PROXY and not {"timezone_id", "locale", "geolocation"} & set(carried), sorted(carried)
@@ -249,7 +249,7 @@ def test_the_zone_the_user_wrote_for_a_persistent_launch_stays_and_the_position_
 
 
 def test_the_zone_and_the_position_of_the_default_context_of_a_persistent_launch_behind_a_proxy_follow_the_exit(persistent):
-    """T0 (persona-live, design of the union of the wrapper, rule 4): the default context of a persistent launch behind the proxy of the launch is a context of the
+    """T0 (persona-live, decision wrapper-18): the default context of a persistent launch behind the proxy of the launch is a context of the
     session. When the exit moves, the page opened in it declares the zone and the position of the new exit, and the engine is sent no other zone and no other position
     for it than those of the new exit.
 

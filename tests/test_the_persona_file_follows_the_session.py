@@ -14,16 +14,18 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+import sys
 import threading
+from unittest import mock
 
 import pytest
-from invisible_core import decide_session_locale
+from invisible_core import decide_session_locale, generate_profile
 from invisible_core.juggler.connection import EventListeners
 from invisible_core.juggler.keyboard import Keyboard
 from invisible_core._webgl_personas import WEBGL_PERSONA_PREF
 from invisible_core.process import SessionToken
 from invisible_core.persona_file import (APPLY_PERSONA_LIVE, PERSONA_PREF, SET_GEOLOCATION, LiveState, Location, parse_persona, state_for,
-                                         values_of_launch)
+                                         take_persona, values_from_declaration, values_of_launch)
 
 from _browser_census import closes_with_the_test
 from _lab_egress import an_exit
@@ -152,7 +154,7 @@ def test_a_change_of_the_file_reaches_the_default_context_and_a_context_with_its
     try:
         browser = run.browser
         own = browser.op_new_context({"timezoneId": "Asia/Tokyo"})      # the zone is the one thing this caller wrote: the language and the position are the session's
-        default = browser.op_default_context({})                         # a launch with a persona file writes none of the three: the session's are the context's (design rule 2)
+        default = browser.op_default_context({})                         # a launch with a persona file writes none of the three: the session's are the context's (decision wrapper-18)
         contexts = {c.context_id: c for c in browser.contexts}
         assert contexts[None].follows == {"timezone", "languages", "location"}
         assert [c.follows for c in browser.contexts if c.context_id][0] == {"languages", "location"}
@@ -193,7 +195,7 @@ def test_a_change_that_comes_while_a_context_is_made_waits_for_it_and_then_reach
             over_inside.append(not thread.is_alive())
 
         monkeypatch.setattr(browser, "_apply_context_options", options_then_the_change)
-        reply = getattr(browser, make)({})                                        # the caller writes none of the three: the session's are the context's (design rule 2)
+        reply = getattr(browser, make)({})                                        # the caller writes none of the three: the session's are the context's (decision wrapper-18)
         threads[0].join(10)
         assert not threads[0].is_alive() and over_inside == [False], "the change was applied while the context was being made"
         made = browser.contexts[-1]
@@ -214,7 +216,7 @@ def test_a_context_a_remote_client_makes_after_a_change_is_given_what_the_sessio
     run = _Launched(monkeypatch)
     try:
         browser = run.browser
-        browser.op_default_context({})                                            # the caller writes none of the three: the session's are the context's (design rule 2)
+        browser.op_default_context({})                                            # the caller writes none of the three: the session's are the context's (decision wrapper-18)
         _watch(run)
         assert _edit(run, timezone="Europe/Rome", languages=("it-IT", "it", "en-US", "en"), location=Location(41.9, 12.5, 4000.0)) is not None
         endpoint = RemoteEndpoint.__new__(RemoteEndpoint)
@@ -234,7 +236,7 @@ def test_a_context_a_remote_client_makes_after_a_change_is_given_what_the_sessio
 def test_a_new_position_goes_to_each_context_that_follows_by_the_command_that_exists(monkeypatch):
     run = _Launched(monkeypatch)
     try:
-        run.browser.op_default_context({})                                        # the caller writes none of the three: the session's are the context's (design rule 2)
+        run.browser.op_default_context({})                                        # the caller writes none of the three: the session's are the context's (decision wrapper-18)
         _watch(run)
         assert _edit(run, location=Location(35.0, 139.0, 2000.0)) is not None
         assert run.engine.sent == [(SET_GEOLOCATION, {"geolocation": {"latitude": 35.0, "longitude": 139.0, "accuracy": 2000.0}})]
@@ -496,7 +498,7 @@ def test_the_next_start_of_a_profile_makes_the_machine_its_persona_file_describe
 # file, `LiveState` and the browser say the same thing at every instant. The server is the one place that holds the values (`LiveState`): the client's command carries the
 # TARGET (the zone and the position of the exit now, as `setSessionGeo` has always carried them) and the server decides what moved, sends the engine the two commands
 # the engine already had for this (`Browser.setTimezoneOverride`, `Browser.setGeolocationOverride`, per context: never `applyPersonaLive`, never a locale), takes the
-# values in and writes the file back. The source of the rules is the design of the union (rules 1 to 6): one value per field; a field present in the options of a
+# values in and writes the file back. The source of the rules is decision wrapper-18: one value per field; a field present in the options of a
 # context is its caller's, and one absent follows the session; the zone written in the file is the person's until the next start, and `location: null` gives the position
 # back to the exit; the language never follows the exit.
 TOKYO, BERLIN, ROME = "Asia/Tokyo", "Europe/Berlin", "Europe/Rome"
@@ -705,7 +707,7 @@ def test_the_birth_of_a_context_with_a_proxy_of_its_own_does_not_hold_the_lock_o
 @pytest.mark.parametrize("override", [False, True], ids=["client-options-kept", "session-wins"])
 def test_the_zone_the_owner_of_a_served_browser_wrote_stays_the_owners_with_the_file_and_the_other_two_follow_the_session(monkeypatch, override):
     """T9. `launch_server(timezone_id=...)`: the options the owner wrote (`RemoteEndpoint.owner_options`) are the owner's to every context of the served browser, with a
-    persona file too, even over what a client wrote when the server's options win (`context_options_override`). The zone is not taken from the session (`TAKEN_FROM_SESSION`),
+    persona file too, even over what a client wrote when the server's options win (`context_options_override`). The zone is not the session's (the endpoint gives the context neither the language nor the position, and the owner's zone stays in its params),
     the context does not follow the zone, and a change of the zone in the file does not reach it; the language and the position are the session's."""
     from invisible_playwright._juggler import remote
     run = _Launched(monkeypatch)
@@ -717,7 +719,6 @@ def test_the_zone_the_owner_of_a_served_browser_wrote_stays_the_owners_with_the_
         message = endpoint._prepared({"guid": browser.guid, "method": "newContext", "params": params})
         assert message["params"]["timezoneId"] == "Asia/Seoul", "the zone the owner wrote was not the context's: %r" % (message["params"],)
         assert "locale" not in message["params"] and "geolocation" not in message["params"]      # the server gives the session's
-        assert remote.TAKEN_FROM_SESSION.get() is None or "timezoneId" not in remote.TAKEN_FROM_SESSION.get()
         run.engine.sent.clear()
         browser.op_new_context(message["params"])
         assert _sent_about_a_context(run)[ZONE]["timezoneId"] == "Asia/Seoul"
@@ -803,3 +804,16 @@ def test_a_persistent_launch_whose_file_is_not_written_gives_the_default_context
         assert now == before and any(name == "Browser.setTimezoneOverride" for name, _ in now) and any(name == "Browser.setGeolocationOverride" for name, _ in now), now
     finally:
         run.close()
+
+
+@pytest.mark.parametrize("platform", ["win32", "linux"])
+@pytest.mark.parametrize("seed", [3, 42, 777])
+def test_the_prefs_the_launcher_composes_are_a_machine_the_persona_file_takes_on_windows_and_on_linux(platform, seed, capsys):
+    """A refusal of the declaration is silent (`values_from_declaration` gives None: no file, no error), so a legitimate composition of the launcher that were
+    refused would switch the persona file off with no round noticing. The prefs the launcher composes for a real machine, with what it declares for the file, give values."""
+    with mock.patch.object(sys, "platform", platform):
+        prefs = _session.build_prefs(profile=generate_profile(seed=seed), locale=decide_session_locale("en-US"), timezone="Europe/Rome", extra_prefs=None,
+                                     virtual_display=False, cursor_engine="python", humanize=False, session_seed=seed, geolocation=POSITION)
+    rest, carried = take_persona(prefs)
+    assert values_from_declaration(rest, carried, seed=seed) is not None, (platform, seed)
+    assert "no persona file is written" not in capsys.readouterr().err

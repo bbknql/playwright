@@ -298,7 +298,7 @@ def test_teardown_closes_persistent_context(tmp_path, monkeypatch, no_geo_lookup
 @pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
 def test_a_persistent_launch_writes_the_zone_the_language_and_the_position_only_when_the_user_wrote_them(asynchronous):
     """With a persona file (every launch composes one) the client writes none of the three for the default context of its own initiative: a field present in the params of a
-    context is its caller's (rule 2 of the design of the union of the wrapper), so what the session declares reaches the context from the server and follows the exit and the
+    context is its caller's (decision wrapper-18), so what the session declares reaches the context from the server and follows the exit and the
     file. The zone and the language the user gave stay; the launch has no option for a position."""
     from invisible_core import decide_session_locale
     if asynchronous:
