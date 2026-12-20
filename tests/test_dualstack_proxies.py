@@ -18,6 +18,7 @@ Needs the IPv6 loopback: without it the tests FAIL and say so (a machine without
 """
 from __future__ import annotations
 
+import errno
 import json
 import os
 import queue
@@ -1536,6 +1537,44 @@ def test_a_proxy_listens_at_every_address_of_also_listen_at_the_one_port_and_ser
     assert [r["outcome"] for r in connects] == [px.OK] * 3 and {r["target"] for r in connects} == {V4ONLY} and {r["port"] for r in connects} == {sites.tcp_port}
 
 
+PORT_PROBE_ATTEMPTS = 20
+
+
+def _a_port_free_at_the_first_address_and_held_at_the_second() -> Tuple[socket.socket, socket.socket, int]:
+    """Return (probe, holder, port): the port is held at LOOP4_B by the listening holder and kept free at LOOP4 by the probe.
+
+    The port must be free at the first address and taken at the second one when the proxy starts, or the first bind fails
+    for another reason than the one the test is about. The system picks the port at LOOP4 and the probe holds it there;
+    if another socket already has that port at LOOP4_B (the bind there fails with EADDRINUSE) the probe is closed and a
+    new one is tried, a counted number of times. Any other error, and a failure to bind the probe, is raised at once.
+    The caller closes the probe right before it starts the proxy, and the holder when it is done. A minimal window remains between that close and the bind of the proxy: a port given by the system can in principle be taken
+    by another process in it, and the test then fails with the bind error and not silently.
+    """
+    last: Optional[OSError] = None
+    for _attempt in range(PORT_PROBE_ATTEMPTS):
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            probe.bind((LOOP4, 0))
+        except OSError:
+            probe.close()
+            holder.close()
+            raise
+        port = probe.getsockname()[1]
+        try:
+            holder.bind((LOOP4_B, port))
+            holder.listen(1)
+        except OSError as error:
+            probe.close()
+            holder.close()
+            if error.errno != errno.EADDRINUSE:
+                raise
+            last = error
+            continue
+        return probe, holder, port
+    pytest.fail("no port was free at %s and free to take at %s in %d tries, the last error was [%s] %s" % (LOOP4, LOOP4_B, PORT_PROBE_ATTEMPTS, last.errno if last else None, last))
+
+
 def test_a_port_taken_at_another_address_binds_the_whole_set_again_and_a_port_that_was_given_is_never_chosen_again(monkeypatch):
     real = px.Proxy._bind_one
     calls: List[Tuple[str, int]] = []
@@ -1544,8 +1583,14 @@ def test_a_port_taken_at_another_address_binds_the_whole_set_again_and_a_port_th
         calls.append((host, port))
         if len(calls) == 2:
             raise OSError(98, "the port the first socket got is taken at the second address")
+        if len(calls) == 3:
+            return real(host, second_pick)      # the pick of the system, a port known to be free at both addresses: the call is recorded with the port 0 it asked for
         return real(host, port)
 
+    # The port the second pick gets is chosen here, free at both addresses (a pick of the system can be a port another socket holds at the second one, and the bind of the whole set would then be repeated a third time).
+    probe_pick, holder_pick, second_pick = _a_port_free_at_the_first_address_and_held_at_the_second()
+    probe_pick.close()
+    holder_pick.close()
     monkeypatch.setattr(px.Proxy, "_bind_one", staticmethod(taken_once))
     proxy = px.Proxy(px.ProxyConfig(name="n", kind=px.SOCKS5, host=LOOP4, port=0, also_listen=(LOOP4_B,)), resolve, None)
     proxy.start()
@@ -1555,18 +1600,17 @@ def test_a_port_taken_at_another_address_binds_the_whole_set_again_and_a_port_th
         socket.create_connection((LOOP4_B, proxy.port), timeout=DEAD_MAN).close()
     finally:
         assert proxy.stop() == []
-    holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe, holder, taken = _a_port_free_at_the_first_address_and_held_at_the_second()
     try:
-        holder.bind((LOOP4_B, 0))
-        holder.listen(1)
-        taken = holder.getsockname()[1]
         calls.clear()
         monkeypatch.setattr(px.Proxy, "_bind_one", staticmethod(lambda host, port: (calls.append((host, port)), real(host, port))[1]))
+        probe.close()
         with pytest.raises(OSError):
             px.Proxy(px.ProxyConfig(name="n", kind=px.SOCKS5, host=LOOP4, port=taken, also_listen=(LOOP4_B,)), resolve, None).start()
         assert calls == [(LOOP4, taken), (LOOP4_B, taken)], "a port the configuration gave is bound once and its failure is the error"
         real(LOOP4, taken).close()      # the socket the first bind made is closed: the port is free at the first address again
     finally:
+        probe.close()
         holder.close()
 
 
