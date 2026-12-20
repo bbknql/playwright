@@ -1916,8 +1916,8 @@ def ours_browser(session: Any, entered: Any, profile: Optional[Path]) -> Any:
 def exit_udp_record(exit: Any, udp_stun: Optional[Sequence[str]], proxy: Optional[Dict[str, str]]) -> Optional[Dict[str, Any]]:
     """What the core reports of the UDP of the exit of a launch, as the record of the run holds it (``record["exit_udp"]``; reported, never judged): None for no exit (a session that measured none), else
     ``verdict`` (``Exit.udp_verdict``: ``coherent``, ``no``, ``unmeasured`` or None for a road with no relay), ``probe`` (None, or ``{"outcome", "v4", "v6"}`` of ``Exit.udp``, the exchange through the relay), ``exit`` (``{"v4", "v6"}``,
-    what the core measured for the exit), ``road`` (the ``exit`` field of ``Exit.to_road`` on the road of ``proxy``, built as the launch builds it, ``road_of(parse_proxy(proxy))``: the families and the ``udp``, ``whole`` or ``none``, that
-    the engine is told) and ``servers_asked`` (the STUN servers the launch ASKED, not the ones the session used: rebuilt from the launch, ``stun_servers(udp_stun or None)``, the list of the launch or ``DEFAULT_STUN_SERVERS`` of the core installed when the launch names none, each as
+    what the core measured for the exit), ``road`` (the ``exit`` field of ``Exit.to_road`` on the road of ``proxy``, built as the launch builds it, ``road_of(parse_proxy(proxy))``: the ``v4`` family and the ``udp``, ``whole`` or ``none``, that
+    the engine is told, and the ``v6`` of the road, which the core writes as the IPv6 address it measured for the exit or None (``_exit.py`` ``to_road``, core ba6fb9d), written here as its class like the addresses of ``exit``) and ``servers_asked`` (the STUN servers the launch ASKED, not the ones the session used: rebuilt from the launch, ``stun_servers(udp_stun or None)``, the list of the launch or ``DEFAULT_STUN_SERVERS`` of the core installed when the launch names none, each as
     ``<who>/<family>/<port>``: ``lab-stun`` for the lab's STUN, else the class of its address, the family 4 or 6, the port as the core asked it; the session does not keep the list it measured with). No address is written, in the record or in an error: the addresses of the exit and of the probe
     are written as their class (``address_class``; None stays None), as a WebRTC candidate is."""
     if exit is None:
@@ -1928,12 +1928,16 @@ def exit_udp_record(exit: Any, udp_stun: Optional[Sequence[str]], proxy: Optiona
     def classed(address: Optional[str]) -> Optional[str]:
         return None if address is None else address_class(address)
 
+    def road_classed(road: Dict[str, Any]) -> Dict[str, Any]:
+        """The ``exit`` field of the road the core builds, with its ``v6`` (the address of the exit, or None: ``_exit.py`` ``to_road``, core ba6fb9d) as its class: an address never enters the record."""
+        return {**road, "v6": classed(road["v6"])}
+
     def server_text(host: str, port: int) -> str:
         ours = host in (str(ipaddress.ip_address(services.STUN4)), str(ipaddress.ip_address(services.STUN6)))
         return "%s/%d/%d" % ("lab-stun" if ours else address_class(host), 6 if ":" in host else 4, port)
 
     probe = None if exit.udp is None else {"outcome": exit.udp.outcome, "v4": classed(exit.udp.v4), "v6": classed(exit.udp.v6)}
-    return {"verdict": exit.udp_verdict, "probe": probe, "exit": {"v4": classed(exit.v4), "v6": classed(exit.v6)}, "road": exit.to_road(road_of(parse_proxy(proxy)))["exit"],
+    return {"verdict": exit.udp_verdict, "probe": probe, "exit": {"v4": classed(exit.v4), "v6": classed(exit.v6)}, "road": road_classed(exit.to_road(road_of(parse_proxy(proxy)))["exit"]),
             "servers_asked": [server_text(host, port) for host, port in stun_servers(udp_stun or None)]}
 
 

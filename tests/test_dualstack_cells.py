@@ -664,7 +664,7 @@ def test_the_exit_udp_of_a_silent_probe_is_unmeasured_and_the_road_the_engine_is
     exit = _lab_egress.an_exit(verdict="unmeasured")
     found = cells.exit_udp_record(exit, [], {"server": "socks5://px.test:1080"})
     assert found["verdict"] == "unmeasured" and found["probe"] == {"outcome": "silent", "v4": None, "v6": None}
-    assert found["exit"] == {"v4": cells.address_class(exit.v4), "v6": None} and found["road"] == {"v4": True, "v6": False, "udp": "none"}
+    assert found["exit"] == {"v4": cells.address_class(exit.v4), "v6": None} and found["road"] == {"v4": True, "v6": None, "udp": "none"}, "the road carries the IPv6 address of the exit or None (core ba6fb9d, _exit.py to_road): an exit with no IPv6 is None, read as no class"
     assert found["servers_asked"] == ["%s/%d/%d" % (cells.address_class(host), 6 if ":" in host else 4, port) for host, port in stun_servers(None)] and found["servers_asked"], "the list of the core, each as who/family/port"
     assert "servers" not in found, "the key says what it holds: the servers the launch asked, not the ones the session used"
     json.dumps(found)
@@ -680,11 +680,30 @@ def test_the_exit_udp_of_a_coherent_mapped_probe_is_coherent_and_the_road_carrie
     asked = ["%s:3478" % v4, "[%s]:19302" % v6, "[%s]:443" % elsewhere]
     found = cells.exit_udp_record(exit, asked, {"server": "socks5://px.test:1080", "username": "u", "password": "p"})
     assert found["verdict"] == "coherent" and found["probe"] == {"outcome": "mapped", "v4": cells.address_class(v4), "v6": cells.address_class(v6)}
-    assert found["exit"] == {"v4": cells.address_class(v4), "v6": cells.address_class(v6)} and found["road"] == {"v4": True, "v6": True, "udp": "whole"}
+    assert found["exit"] == {"v4": cells.address_class(v4), "v6": cells.address_class(v6)} and found["road"] == {"v4": True, "v6": cells.address_class(v6), "udp": "whole"}, "the road carries the IPv6 address of the exit (core ba6fb9d, _exit.py to_road), written as its class"
     assert found["servers_asked"] == ["lab-stun/4/3478", "lab-stun/6/19302", "%s/6/443" % cells.address_class(elsewhere)], "the list the core measured with, the ports included, the lab's STUN by its name"
     assert not any(address in json.dumps(found) for address in (v4, v6, elsewhere)), "no address is written"
     assert cells.exit_udp_record(exit, asked[:1], {"server": "http://px.test:8080"})["road"]["udp"] == "none", "a road without a UDP relay carries none whatever the verdict"
     assert cells.exit_udp_record(exit, None, None)["road"]["udp"] == "whole", "the direct line is whole"
+
+
+def test_the_road_of_the_exit_udp_record_carries_the_class_of_the_ipv6_the_core_puts_on_the_road_and_never_the_address():
+    import _lab_egress
+    from invisible_core._proxy import parse_proxy, road_of
+
+    v6 = str(ipaddress.ip_address(int(ipaddress.ip_address(services.STUN6)) + 1))      # the next address of the lab's network: an IPv6 exit that is not the lab's STUN (no address is written in this file)
+    exit = _lab_egress.an_exit(verdict="coherent", v6=v6)
+    proxy = {"server": "socks5://px.test:1080"}
+    assert exit.to_road(road_of(parse_proxy(proxy)))["exit"]["v6"] == v6, "the core installed puts the IPv6 address of the exit on its road, not only the family (core ba6fb9d, _exit.py to_road): the cell has to turn it into a class"
+    found = cells.exit_udp_record(exit, None, proxy)
+    text = json.dumps(found)
+    assert found["road"] == {"v4": True, "v6": cells.address_class(v6), "udp": "whole"} and found["exit"]["v6"] == found["road"]["v6"]
+    addresses = []
+    for token in re.findall(r"[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*", text):
+        with contextlib.suppress(ValueError):
+            addresses.append(ipaddress.ip_address(token))
+    assert v6 not in text and not addresses, "no address, of either family, is written in the record"
+    assert cells.exit_udp_record(_lab_egress.an_exit(verdict="coherent"), None, proxy)["road"]["v6"] is None, "an exit with no IPv6 has no class either"
 
 
 def test_the_exit_udp_of_a_road_without_a_relay_has_no_probe_and_no_verdict_and_a_launch_that_measured_no_exit_has_none():
@@ -733,7 +752,7 @@ def test_the_exit_udp_of_the_session_of_ours_is_in_its_record_and_the_other_side
     record = cells.new_record("ours", "unit")
     cells.run_side("ours", case, record)
     assert record["launch"]["ok"] is True and record["exit_udp"]["verdict"] == "unmeasured" and record["exit_udp"]["servers_asked"] == ["lab-stun/4/3478"]
-    assert record["exit_udp"]["road"] == {"v4": True, "v6": False, "udp": "none"}
+    assert record["exit_udp"]["road"] == {"v4": True, "v6": None, "udp": "none"}, "no IPv6 on the exit: the road of the core (ba6fb9d, _exit.py to_road) carries None"
     monkeypatch.setitem(cells.OPENERS, "ours-remote", lambda stack, case: cells.Opened(object()))
     remote = cells.new_record("ours-remote", "unit")
     cells.run_side("ours-remote", parsed("ours-remote"), remote)
