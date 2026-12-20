@@ -24,7 +24,7 @@ import pytest
 from invisible_core._fpforge import generate_profile
 from invisible_core.juggler.connection import EventListeners
 from invisible_playwright import InvisiblePlaywright, _session
-from invisible_playwright._juggler import perimeter
+from invisible_playwright._juggler import perimeter, remote
 from invisible_playwright._juggler.dispatcher import ProtocolException
 from invisible_playwright._juggler.pointer import Pointer, ViewportUnknown, _Hand
 from invisible_playwright._juggler.server import (DECLARED_SCREEN_PREF, DECLARED_VIEWPORT_KEY, BrowserDispatcher, PageDispatcher, Server,
@@ -228,6 +228,35 @@ def test_the_context_defaults_of_a_launch_with_a_viewport_carry_it_unmarked_and_
     browser = BrowserDispatcher(Server(), None, _Connection(), "151.0", declared_screen=declared)
     assert browser.declared_viewport() == {"width": 1300, "height": 600}
     assert browser.usable_area() == {"width": 1366, "height": 635}, "the area a viewport is held to is the screen's, not the launch's"
+
+
+def test_a_stock_client_that_names_no_viewport_is_given_the_declared_one_and_is_not_refused(monkeypatch):
+    """What a stock Playwright client sends to a served browser for `new_context()` with no argument is NO `viewport`: its 1280x720 is the
+    default of Playwright's own server (`validateBrowserContextOptions`), which this server replaces. The server fills the key from the
+    session (the usable area of the screen, marked as the core's), so the default case of a stock client is never refused, on any seed.
+    A client that WRITES 1280x720 is held to the area, as in-process (`test_a_viewport_taller_than_the_area_is_refused...`)."""
+    monkeypatch.setattr(_session, "generate_profile", lambda seed, pin=None, viewport=None: generate_profile(seed, pin=SMALL))
+    session = InvisiblePlaywright(seed=7, timezone="America/New_York", locale="en-US")
+
+    class _Browser:
+        guid = "browser"
+
+    endpoint = remote.RemoteEndpoint.__new__(remote.RemoteEndpoint)
+    endpoint.context_defaults = remote._context_defaults(session, None)
+    endpoint.context_options_override = False
+    endpoint.owner_options = {}
+    endpoint.browser = _Browser()
+    endpoint._pages = iter(range(10))
+    endpoint._follow_exit = lambda: None
+    prepared = endpoint._prepared({"guid": "browser", "method": "newContext", "params": {}})
+    viewport = prepared["params"]["viewport"]
+    assert viewport.get(DECLARED_VIEWPORT_KEY) is True
+    assert (viewport["width"], viewport["height"]) == (1366, 635)
+    browser, _conn = _browser()
+    assert browser.viewport_outside_the_screen(viewport) is None
+    stock_written = endpoint._prepared({"guid": "browser", "method": "newContext", "params": {"viewport": {"width": 1280, "height": 720}}})
+    assert DECLARED_VIEWPORT_KEY not in stock_written["params"]["viewport"], "a viewport the client wrote is its choice, and is held to the area"
+    assert "1280x720" in _refusal(browser._apply_context_options, "CTX", stock_written["params"])
 
 
 def test_with_no_launch_viewport_the_declared_viewport_is_the_usable_area():
