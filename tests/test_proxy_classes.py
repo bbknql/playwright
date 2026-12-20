@@ -83,7 +83,8 @@ def cell_ids_without_classes() -> set:
 
 def test_the_registry_has_the_ids_of_the_catalogue_and_no_other():
     assert len(EXPECTED_IDS) == 33 and len(set(EXPECTED_IDS)) == 33
-    assert sorted(pc.CLASSES) == sorted(EXPECTED_IDS), "an id in the registry that the catalogue has not, or one of the catalogue the registry has not"
+    assert sorted(k for k in pc.CLASSES if k not in pc.CLASSES_OF_THE_DECLARED_LIST) == sorted(EXPECTED_IDS), "an id in the registry that the catalogue has not, or one of the catalogue the registry has not"
+    assert not set(EXPECTED_IDS) & pc.CLASSES_OF_THE_DECLARED_LIST, "a class of the declared list is not a class of the catalogue"
     assert all(entry.id == klass for klass, entry in pc.CLASSES.items())
 
 
@@ -934,6 +935,31 @@ def test_the_classes_with_no_cell_are_exactly_the_declared_ones_and_a_class_in_e
     again = list(m.cells_catalogue()) + [pc.load_module("_proxy_class_refuses_service").the_cell_out_of_the_matrix()]
     found = pc.cellless_problems(cells=again)
     assert len(found) == 1 and REFUSES in found[0] and "has one again" in found[0], "a declared class that has a cell again"
+
+
+def test_the_classes_of_the_declared_list_are_exactly_the_declared_ones_and_each_names_an_entry_of_the_list_that_names_its_cells():
+    """RED before: ``declared_list_problems``, ``CLASSES_OF_THE_DECLARED_LIST`` and ``ClassEntry.declared_list`` did not exist, so a class that is no class seen on a real proxy could enter the registry among the ones of the catalogue. The two directions, and the entry of the list, on copies."""
+    variant = "socks-reply-4-to-every-name-but-the-document"
+    assert pc.CLASSES_OF_THE_DECLARED_LIST == {variant} and pc.declared_list_problems() == []
+    assert [k for k, e in pc.CLASSES.items() if e.declared_list] == [variant] and pc.CLASSES[variant].declared_list == "engine-doh-tunnel" and not pc.CLASSES[variant].sometimes and not pc.CLASSES[variant].path
+    more = dict(pc.CLASSES, **{"http-522-after-three-seconds-to-connect-by-name": dataclasses.replace(pc.CLASSES["http-522-after-three-seconds-to-connect-by-name"], declared_list="engine-doh-tunnel")})
+    found = pc.declared_list_problems(classes=more)
+    assert len(found) == 1 and "http-522-after-three-seconds-to-connect-by-name" in found[0] and "is not one of the classes declared" in found[0], "a class that names an entry of the list and is not declared"
+    plain = dict(pc.CLASSES, **{variant: dataclasses.replace(pc.CLASSES[variant], declared_list="")})
+    found = pc.declared_list_problems(classes=plain)
+    assert len(found) == 1 and variant in found[0] and "names no entry" in found[0], "a declared class whose entry names nothing"
+    elsewhere = dict(pc.CLASSES, **{variant: dataclasses.replace(pc.CLASSES[variant], declared_list="no-such-entry")})
+    found = pc.declared_list_problems(classes=elsewhere)
+    assert len(found) == 1 and "no-such-entry" in found[0] and "does not have" in found[0], "an entry the list does not have"
+    import _proxy_requests_beyond_stock as listed
+    without = [dict(e, cells=[c for c in e["cells"] if c != "socks5-reply4-every-name-but-the-document-names-only"]) for e in listed.load_declared()]
+    found = pc.declared_list_problems(entries=without)
+    assert len(found) == 1 and "engine-doh-tunnel" in found[0] and "does not name the cells" in found[0], "an entry of the list that does not name the cell of the class"
+    no_cell = [c for c in m.cells_catalogue() if c.road is None or c.road.klass != variant]
+    found = pc.declared_list_problems(cells=no_cell)
+    assert len(found) == 1 and variant in found[0] and "no cell in the matrix" in found[0], "a declared class with no cell"
+    with pytest.raises(ValueError, match="stands for an entry of the declared list"):
+        pc.ClassEntry("a-class", module="_proxy_class_a", declared_list="engine-doh-tunnel", path="seen[]")
 
 
 def test_the_double_of_the_refused_service_refuses_every_connect_by_name_to_the_two_hosts_of_mozilla_at_443_with_reply_4_and_serves_the_rest():

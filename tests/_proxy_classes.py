@@ -32,6 +32,9 @@ class's own entry here (with its ``sometimes``, the one place that text lives: t
 * ``rule_fired(cell, leg, records) -> Optional[str]``: whether the rule of the class fired in a run. ``leg`` is ``"ours"`` or ``"retail"``; ``records`` are the records of the log of the double of that leg, on the road of the cell. It returns None when the
   rule of the class fired (the double did what the class does: it held, refused or delayed the request it is made for), and otherwise a text that says what was missing. The verification of the matrix that calls it
   (``_dualstack_matrix.verify_class_rule_fired``, the third row of ``OUTCOME_VERIFICATIONS``) makes a rule that did not fire where it is due, or that fired where it is declared absent, an error of the lab (``reference_problems``), never a difference of the product.
+* ``readings(cell, leg, records) -> Dict[str, str]`` (optional): columns that the module adds to the readings of a leg, from the records of its double (``leg`` ``"ours"`` or ``"retail"``, the records of the road of the cell). The matrix calls it
+  (``_dualstack_matrix.verify_class_rule_fired``) on each leg beside ``rule_fired`` and puts the columns in ``readings_ours`` and ``readings_retail``. They are shown, never compared, and a column that is to be shown also when the outcome is
+  green starts with ``_dualstack_matrix.CLASS_READINGS_COLUMN`` (``judge_cell`` keeps those; the time of the page has its own prefix, ``connect.``, and is judged). An event of the log, never a time.
 * ``context_rule_fired(cell, leg, records) -> Optional[str]`` (optional; required, in practice, by a module that has a cell whose second context is on ANOTHER road than the cell's, ``Cell.ref_context_outcome``): the rule of ``rule_fired`` for the road of that
   context, with the records of that road only. The matrix calls it (``_dualstack_matrix.verify_context_rule_fired``) on the retail run through the road of the context, with ``leg`` ``"retail"``; a module that has such a cell and no ``context_rule_fired`` is an error of the lab
   (``reference_problems``): nothing proves that the double of the road of the context received the page. The leg of ours is read by columns of the cell, as a difference of the product.
@@ -126,6 +129,9 @@ class ClassEntry:
     path: str = ""
     #: For a class with a ``module``: why the matrix has NO cell of it although its double is written (the cell was taken out; the double and its unit tests stay). Empty: the class has a cell, as ``check_cells`` requires.
     cellless: str = ""
+    #: For a class of a closed set that is not a class seen on a real proxy (``CLASSES_OF_THE_DECLARED_LIST``): the id of the entry of the list of the requests beyond retail (``tests/gates/proxy_requests_beyond_stock.json``) whose request its proxy refuses. The rule it stands for
+    #: is the one of ``CLASSES_OF_THE_DECLARED_LIST``.
+    declared_list: str = ""
     #: For a pending class: the day its double is due (``YYYY-MM-DD``; ``test_proxy_classes`` holds the date). Only a pending class has one.
     due: str = ""
 
@@ -143,6 +149,8 @@ class ClassEntry:
             given = [name for name, value in (("module", self.module), ("reason", self.reason), ("covered_by", self.covered_by)) if value]
             if len(given) != 1:
                 raise ValueError("the class %s must have exactly one of module, reason and covered_by (or be pending), it has %s" % (self.id, ", ".join(given) or "none"))
+        if self.declared_list and (self.module is None or self.pending or self.path or self.cellless):
+            raise ValueError("the class %s stands for an entry of the declared list: it has a written module, a cell and no path (it is not a class seen on a real proxy)" % self.id)
         if self.cellless and (self.module is None or self.pending):
             raise ValueError("the class %s says why it has no cell and has no written module: only a class with a double can be without a cell" % self.id)
         if self.module is not None and not self.module.startswith("_proxy_class_"):
@@ -252,6 +260,7 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                sometimes="The real entries answered 4 for only some of their CONNECTs by name (14 of 24 in one measure, 1 of 26 in the other) and tunnelled the rest, the page included; which names failed was not the same on the two entries. "
                          "The double fixes the choice by name instead of drawing it: always the same names get reply 4 after the wait (Firefox's own hosts of the lab and the first name the core asks at its start), and every other name, "
                          "the page's included, is tunnelled at once."),
+    ClassEntry("socks-reply-4-to-every-name-but-the-document", module="_proxy_class_reply4_late", declared_list="engine-doh-tunnel"),
     ClassEntry("socks-reply-unanswered-within-three-seconds", path=_seen("P5 over SOCKS5"), module="_proxy_class_unanswered",
                sometimes="On the real entries a share of the attempts got no answer, in every form and with no run in which every attempt was lost (143 of 634 attempts on one entry), so the same destination was answered on another attempt. "
                          "The double holds the first CONNECT to each port of the session, in whatever form (name, IPv4 literal, IPv6 literal), and the greeting of the second connection, and serves every other attempt: no attempt is unanswered twice, and nothing is random. "
@@ -294,6 +303,42 @@ def cellless_problems(classes: Optional[Dict[str, ClassEntry]] = None, cells: Op
             problems.append("the class %s is declared without a cell and its entry has no cellless: the reason is to be written, or the class is no longer declared" % klass)
         elif any(cell.road is not None and cell.road.klass == klass for cell in found):
             problems.append("the class %s is declared without a cell and has one again in the matrix: it is taken out of CLASSES_WITHOUT_A_CELL and loses its cellless" % klass)
+    return problems
+
+
+#: The classes of the lab that are NOT classes seen on a real proxy: each is the variant, by a rule of the lab, of a class that was seen (its double is the one of that class), and it exists because of this rule of the list of the requests beyond retail
+#: (``tests/gates/proxy_requests_beyond_stock.json``): for every entry of the list, the DoH tunnel included, there is a cell in which the proxy refuses the request; where retail loads the page, ours loads it, and the DoH through the proxy does not decide whether the
+#: page loads. They are a closed set: the ids of the catalogue of the classes seen (``tests/test_proxy_classes.py``) do not include them. ``ClassEntry.declared_list`` names the entry of the list of each, and ``declared_list_problems`` holds the two to it.
+CLASSES_OF_THE_DECLARED_LIST = frozenset({"socks-reply-4-to-every-name-but-the-document"})
+
+
+def declared_list_problems(classes: Optional[Dict[str, ClassEntry]] = None, cells: Optional[Iterable["Cell"]] = None, declared: Iterable[str] = CLASSES_OF_THE_DECLARED_LIST,
+                           entries: Optional[List[Dict[str, Any]]] = None) -> List[str]:
+    """The reasons why the classes of the declared list are not exactly ``declared``, in both directions: a class that names an entry of the list (``ClassEntry.declared_list``) and is not declared; a declared class that names none, or an entry that the list does not have, or whose
+    entry does not name every cell of the class in the matrix (``entries``: the list of the file, the default is the file; ``cells``: the catalogue of cells of the matrix)."""
+    import _dualstack_matrix as m
+    import _proxy_requests_beyond_stock as listed
+    known = CLASSES if classes is None else classes
+    found = list(m.cells_catalogue() if cells is None else cells)
+    by_id = {entry["id"]: entry for entry in (listed.load_declared() if entries is None else entries)}
+    declared = set(declared)
+    problems = ["the class %s names an entry of the declared list (declared_list) and is not one of the classes declared for it: it is declared in CLASSES_OF_THE_DECLARED_LIST, or it is a class of the catalogue" % entry.id
+                for entry in known.values() if entry.declared_list and entry.id not in declared]
+    for klass in sorted(declared):
+        entry = known.get(klass)
+        if entry is None or not entry.declared_list:
+            problems.append("the class %s is declared for the declared list and its entry names no entry of it (declared_list): the entry is to be written, or the class is no longer declared" % klass)
+            continue
+        listed_entry = by_id.get(entry.declared_list)
+        mine = sorted(cell.id for cell in found if cell.road is not None and cell.road.klass == klass)
+        if listed_entry is None:
+            problems.append("the class %s names the entry %s, which the declared list does not have" % (klass, entry.declared_list))
+        elif not mine:
+            problems.append("the class %s is declared for the entry %s and has no cell in the matrix: the cell that proves the entry is the reason of the class" % (klass, entry.declared_list))
+        else:
+            missing = [cell_id for cell_id in mine if cell_id not in listed_entry["cells"]]
+            if missing:
+                problems.append("the entry %s of the declared list does not name the cells %s of the class %s: the entry names the cells that prove it" % (entry.declared_list, missing, klass))
     return problems
 
 
@@ -375,6 +420,8 @@ def check_rule_contract(name: str, module: Any, found: List["Cell"], ids: Tuple[
         raise ValueError("%s has no callable rule_fired(cell, leg, records): the module says when the rule of its class fired" % name)
     if list(inspect.signature(rule).parameters) != ["cell", "leg", "records"]:
         raise ValueError("rule_fired of %s takes (cell, leg, records), it takes %s" % (name, list(inspect.signature(rule).parameters)))
+    if hasattr(module, "readings") and (not callable(module.readings) or list(inspect.signature(module.readings).parameters) != ["cell", "leg", "records"]):
+        raise ValueError("readings of %s takes (cell, leg, records): the columns the module adds to the readings of a leg" % name)
     if hasattr(module, "context_rule_fired") and (not callable(module.context_rule_fired) or list(inspect.signature(module.context_rule_fired).parameters) != ["cell", "leg", "records"]):
         raise ValueError("context_rule_fired of %s takes (cell, leg, records): the rule of the road of the second context of a cell" % name)
     without = getattr(module, "LEGS_WITHOUT_THE_REQUEST", {})
