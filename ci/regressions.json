@@ -2613,5 +2613,16 @@
   "fix": "oss-invisible/playwright@a5a95dd5fea040056f5bc7c2806d3e75fef1c3cd",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_tcp_of_a_context_that_reads_its_own_road_is_judged_by_the_condition_of_the_home_line_of_that_road_not_by_the_one_of_the_cell",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the judge of the dual-stack matrix rewrote every tcp.<dest> column to the family declared for the network of the cell, including the ctx:<name>/tcp.<dest> columns of a context that reads the home line of its own road, so ours on IPv4 in a context on the home with IPv4 only was a difference against the IPv6 of the cell (ctx:v4/tcp.dual ours=ok/4/h2 retail=ok/6/h2) and a retail reading of that home line outside its own condition was never named a lab error; each column is now judged by the condition of the reference it is read from",
+  "fix": "oss-invisible/playwright@752fa453f9608cdcf417e1f2817c6f9680f7afbb",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
