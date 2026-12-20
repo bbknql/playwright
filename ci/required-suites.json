@@ -122,7 +122,8 @@
    "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py",
    "tests/test_the_zone_follows_the_exit_against_retail_e2e.py",
    "tests/test_the_road_follows_the_exit_against_retail_e2e.py",
-   "tests/test_an_exit_change_and_a_persona_file_change_in_one_session_are_read_by_every_surface_e2e.py"
+   "tests/test_an_exit_change_and_a_persona_file_change_in_one_session_are_read_by_every_surface_e2e.py",
+   "tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": [
@@ -1471,6 +1472,7 @@
    "tests/test_trial_does_not_act.py",
    "tests/test_turn_over_tcp_is_tried_for_real_e2e.py",
    "tests/test_ua_widget_not_selectable.py",
+   "tests/test_voices_as_retail_e2e.py",
    "tests/test_voices_e2e.py",
    "tests/test_wait_for_function.py",
    "tests/test_webgl_draws_on_the_engine_s_own_gl_e2e.py",
@@ -1829,6 +1831,7 @@
    "tests/test_the_scheme_is_the_personas_e2e.py",
    "tests/test_the_whole_udp_chain_by_name_e2e.py::test_a_turn_srflx_by_name_arrives_through_the_relay_when_the_exit_of_the_lab_is_loopback",
    "tests/test_turn_over_tcp_is_tried_for_real_e2e.py",
+   "tests/test_voices_as_retail_e2e.py",
    "tests/test_voices_e2e.py",
    "tests/test_wait_for_function.py",
    "tests/test_wait_for_timeout.py",
