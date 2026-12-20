@@ -288,3 +288,42 @@ def test_a_picture_of_a_page_that_cannot_be_measured_and_has_no_declared_size_is
     page.viewport_size = None
     assert "no viewport" in _refusal(page.op_screenshot, {})
     page.send.assert_not_called()
+
+
+# ── the persistent context goes the same road: the launch's viewport is a constraint of the launch, as `pin=` ──────────
+
+
+def test_a_persistent_launch_takes_the_viewport_of_the_launch_through_the_same_function(monkeypatch, tmp_path):
+    from invisible_playwright.async_api import InvisiblePlaywright as AsyncInvisiblePlaywright
+
+    drawn = []
+
+    def spy(seed, pin=None, **kw):
+        drawn.append(kw)
+        return generate_profile(seed, pin=SMALL)
+
+    monkeypatch.setattr(_session, "generate_profile", spy)
+    for cls in (InvisiblePlaywright, AsyncInvisiblePlaywright):
+        drawn.clear()
+        session = cls(seed=7, profile_dir=tmp_path / "profile", viewport={"width": 1300, "height": 600},
+                      timezone="America/New_York", locale="en-US")
+        assert drawn == [{"viewport": {"width": 1300, "height": 600}}], cls
+        # the sync launcher hands `_persistent_context_kwargs` to `launch_persistent_context`, the async one `_default_context_kwargs`
+        # (the sync one is a pass-through of it): the persistent context takes the defaults of every other context
+        persistent = (session._persistent_context_kwargs() if hasattr(session, "_persistent_context_kwargs")
+                      else session._default_context_kwargs())
+        assert persistent["viewport"] == {"width": 1300, "height": 600} and DECLARED_VIEWPORT_KEY not in persistent["viewport"], cls
+        assert persistent == session._default_context_kwargs(), "the persistent context and the others do not take the same defaults"
+        assert session_declared_screen(session._build_prefs())["viewport"] == {"width": 1300, "height": 600}, cls
+    with pytest.raises(ValueError):
+        InvisiblePlaywright(seed=7, profile_dir=tmp_path / "profile", viewport={"width": 0, "height": 600})
+    with pytest.raises(ValueError):
+        AsyncInvisiblePlaywright(seed=7, profile_dir=tmp_path / "profile", viewport=(1300, 600))
+
+
+def test_the_default_context_of_a_persistent_launch_is_held_to_the_screen_too():
+    browser, conn = _browser()
+    sentence = _refusal(browser._apply_context_options, None, {"viewport": {"width": 1280, "height": 720}})
+    assert "new_context(viewport=1280x720)" in sentence and conn.sent == []
+    browser._apply_context_options(None, {"viewport": {"width": 1366, "height": 635}})
+    assert [m for m, _p in conn.sent].count("Browser.setDefaultViewport") == 1

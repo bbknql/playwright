@@ -34,14 +34,14 @@ A pin is an **intervention**: it sets its field before the fields that are drawn
 
 The generator draws each field knowing the ones it depends on:
 
-- the GPU persona, vendor and renderer in one draw, decides the real device behind it and the GPU class;
+- the GPU persona, vendor and renderer in one draw, decides the real device behind it;
 - the device decides the processor: an integrated GPU comes with the family of processors that carry it, and a card with a family drawn on its own. `hardware.concurrency` is a thread count of the processors of that family, weighed by the physical cores Firefox's hardware report counts;
-- the GPU class decides which screens are drawn.
+- the screen is drawn on its own, from the screens Windows machines have and the scales Windows offers on each: no GPU decides it.
 
 When you pin a field:
 
 1. The pinned value is written as it is given, when the machine it makes is one a real Windows machine can be (see below); otherwise it is refused.
-2. **The fields drawn for it read it.** Pin `gpu.renderer`, and the device, the screen and the thread count are drawn for that renderer.
+2. **The fields drawn for it read it.** Pin `gpu.renderer`, and the device and the thread count are drawn for that renderer.
 3. **Fields drawn together stay one fact.** The screen is one draw of width, height and scale, and the GPU one draw of vendor and renderer. A pin of one part keeps the options of the core's table that agree with it and draws among them. When none agrees, the `ValueError` names the keys to pin together, and with all of them pinned any value is taken.
 
 A value you write is never drawn again, so a pin can be a rare machine: a small disk, a taskbar that hides, an unusual screen. What it cannot be is a machine no real Windows machine is. That is checked when the session is built: the core holds a list of invariants, each with its source in `invisible_core/_invariants.py` (the vendor is its renderer's, the renderer is a GPU's and not a software rasterizer, the device is one Firefox shows for that renderer, the thread count is even and one of the processors of the GPU's family, the scale is one Windows offers on that screen, the work area ends at the taskbar of Windows 11 or is the whole screen, the four codecs are on, WebGL asks for 4 MSAA samples, touch points, touch events and `any-pointer` tell one story, the render-noise seed is one measured as clean, no site is in the history twice). A pin that breaks one is refused with a `ValueError` that names the pin and the invariant: `hardware.concurrency: 32` beside an integrated GPU whose processors stop at 8 threads is refused as breaking `family`.
@@ -78,18 +78,16 @@ Two consequences:
   `InvisiblePlaywright(pin={"gpu.renderer": ...})` returned a profile that
   disagreed with the page. Do not hard-code the valid strings from this page -
   read them off the exception, which is generated from the pool itself.
-- **A GPU pin conditions the rest of the profile.** The device, the screen and
+- **A GPU pin conditions the rest of the profile.** The device and
   the thread count are drawn for the pinned persona, so you cannot end up with
   an integrated GPU behind a thread count none of its processors has. The
   [storage quota](hardware-concurrency-device-memory.md) is the same constant
   for every persona.
-- **`gpu.class_tier` is not a pin.** It is the label the core derives from the
-  renderer, no preference carries it, and pinning it raises. Pin the renderer.
 
 ### `screen.*`
 
 `screen.avail_width` and `screen.avail_height` left this table on 2026-09-15
-for the same reason as the tier: the engine derives the available rect from
+because the engine derives the available rect from
 `width`, `height` and `taskbar_px`, and none of the three avail values is
 emitted, so pinning one moved a label on the profile and nothing a page can
 read. Pin `screen.width`, `screen.height` and `screen.taskbar_px`; availWidth
@@ -122,7 +120,9 @@ profile disagree with the browser, on about 12% of seeds.
 
 ### The viewport and a pinned screen
 
-The viewport chooses the screen, and a pinned screen is one the viewport has to fit. The
+`viewport=` is a constraint of the launch, as `pin=` is: `InvisiblePlaywright(viewport={"width": 1280, "height": 720})`
+(and the same with `profile_dir=`, whose persistent context takes it too). The core uses it to choose the screen, and a
+pinned screen is one the viewport has to fit. The
 usable area of a screen is its work area (the height minus the taskbar) minus the
 browser's own interface, in CSS pixels: a pinned 1366x768 screen at 100% has 1366x635.
 
@@ -313,8 +313,8 @@ pin = {
     "gpu.renderer": "ANGLE (Intel, Intel(R) HD Graphics 400 Direct3D11 vs_5_0 ps_5_0, D3D11)",
     "gpu.device": "uhd630_2145",
 }
-# the vendor comes with the renderer; the screen is drawn for that GPU's class
-# and the thread count among those of the processors with a UHD 630.
+# the vendor comes with the renderer; the thread count is drawn among those of the
+# processors with a UHD 630; the screen is drawn on its own.
 ```
 
 ## Short answers to the questions that lead here
@@ -326,8 +326,8 @@ while everything else stays derived from the seed.
 Pinning lets you hold one attribute steady, a GPU model or a screen size for example,
 while the rest still varies.
 
-**Can I pin anything I like?** No. A field that no preference carries, such as the
-GPU class, is refused, and so is a GPU the pool cannot present. What you can pin is
+**Can I pin anything I like?** No. A field that no preference carries, such as
+`screen.avail_width`, is refused, and so is a GPU the pool cannot present. What you can pin is
 taken as you give it, so a combination that does not occur on real hardware is yours
 to avoid.
 

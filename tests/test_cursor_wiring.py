@@ -1024,9 +1024,9 @@ _EXPECTED_SIGNATURE = [
     # Added 2026-11-12 on the owner's decision: the New Tab page a retail Firefox keeps preloaded is turned off only on request
     # (False); None leaves the engine's default. Passed to the core, a choice of the session; both entry points get it.
     ("preload_newtab", inspect.Parameter.KEYWORD_ONLY),
-    # Added 2026-12-20 on the owner's decision "the viewport chooses the screen": the size of the pages the launch will open, in CSS
-    # pixels. The core draws a screen whose usable area holds it (`_session.profile_for_launch`), the session's contexts take it as their
-    # viewport, and a viewport asked for later that does not fit the screen of the seed is refused. Both entry points get it.
+    # Added 2026-12-20 on the owner's decision "the viewport chooses the screen": the viewport is a constraint of the launch, as `pin=` is;
+    # the core uses it to choose the screen (`_session.profile_for_launch`), the session's contexts take it as their viewport, and a viewport
+    # asked for later that does not fit the screen of the seed is refused. Both entry points get it.
     ("viewport", inspect.Parameter.KEYWORD_ONLY),
 ]
 
