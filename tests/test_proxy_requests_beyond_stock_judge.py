@@ -1087,6 +1087,55 @@ def test_the_background_services_retail_sends_through_a_proxy_are_declared_with_
     assert "connect" not in judge._as_list(portal["what"].get("form")), "the form connect is not in the entry of the portal"
 
 
+PAGE_CELLS = ("connect-port-80-http-page", "rewrites-headers-page")
+REFUSED_CELL = "e2-plain-http-connect-refused"
+
+
+def _the_page_connect_to_port_80(entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The entries that declare a CONNECT in the form connect to port 80 (the request of an http:// page that goes in a tunnel), found by what they say and not by their id."""
+    return [e for e in entries if e["what"].get("command") == ["CONNECT"] and e["what"].get("form") == ["connect"] and e["what"].get("ports") == [80]]
+
+
+def test_the_page_connect_to_port_80_is_declared_with_its_decision_in_the_two_cells_that_read_it_against_retail_and_nowhere_else():
+    """The session sets the tunnel flag of an http:// page behind an http or https proxy only where the exit measurement of the core found that the proxy accepts a CONNECT to port 80 (``tunnelFlagFor`` in ``SessionRoute.js``), and sends the request
+    in the absolute form, as retail does, anywhere else. The request is beyond retail and decided, so the file declares it, in the two cells that measure it against retail through the same double and no other; the measure of the difference is the known
+    differences of those cells, which are red when ours stops sending the CONNECT."""
+    found = _the_page_connect_to_port_80(judge.load_declared())
+    assert len(found) == 1, "the file declares no CONNECT of the form connect to port 80 for the page of http:// (or declares it twice): %s" % [e["id"] for e in found]
+    declared = found[0]
+    assert declared["only_in_cells"] == list(PAGE_CELLS) and set(PAGE_CELLS) <= set(declared["cells"]) and REFUSED_CELL in declared["cells"], declared["cells"]
+    assert "must_appear" not in declared, "the CONNECT to port 80 of the exit probes of the core is also beyond the control in these cells, so the page's own cannot be told from it: the known differences of the cells are the measure"
+    assert declared["decided_by"].startswith("project decision of 2026-12-19") and "port 80" in declared["decided_by"] and "absolute" in declared["decided_by"], declared["decided_by"]
+    assert declared["source"].startswith("firefox_antidetect_patch ") and "SessionRoute.js" in declared["source"] and "tunnelFlagFor" in declared["source"], declared["source"]
+    for word in (REFUSED_CELL, "absolute form", "accepts", "Connection"):
+        assert word in declared["why"], word
+    assert not re.search(r"C:\\\\|C:/|D:/", " ".join(str(v) for v in declared.values())), "no path of a PC in a declaration"
+    known = json.loads((Path(__file__).resolve().parent / "gates" / "dualstack_known_differences.json").read_text(encoding="utf-8"))["differences"]
+    for cell_id in PAGE_CELLS:
+        assert [k for k in known if k["cell"] == cell_id and k["signature"] == "request.form ours=connect retail=absolute"], "the cell %s measures the difference against retail and declares it" % cell_id
+    entries = judge.load_declared()
+    tunnel, absolute = record("CONNECT", "name", "dual.test", 80, form="connect"), record("GET", "name", "dual.test", 80, form="absolute")
+    for cell_id in PAGE_CELLS:
+        assert judge.check_requests_declared(run([tunnel]), [absolute], entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=cell_id, tokens=TOKENS) is None, cell_id
+    for cell_id in (REFUSED_CELL, CELL, None):
+        found_red = judge.check_requests_declared(run([tunnel]), [absolute], entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=cell_id, tokens=TOKENS)
+        assert found_red is not None and "dual.test" in found_red.signature, "the CONNECT to port 80 of a page stays undeclared in %r" % cell_id
+    port_443 = judge.check_requests_declared(run([record("CONNECT", "name", "dual.test", 443, form="connect")]), [], entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=PAGE_CELLS[0], tokens=TOKENS)
+    assert port_443 is not None, "only the port 80 is declared for the page"
+    assert judge.check_requests_declared(run([absolute]), [absolute], entries, run=OURS_RUN, retail_run=RETAIL_RUN, cell_id=REFUSED_CELL, tokens=TOKENS) is None, "the absolute form is what retail sends: nothing beyond it"
+
+
+def test_the_row_of_the_captive_portal_does_not_say_that_a_connect_to_port_80_is_declared_nowhere_while_the_page_one_is_declared():
+    """The row of the captive portal says what is true: it declares no CONNECT of the form connect (a cell of the fake web stays red if ours sends one to the host of the detection), and it names the entry that declares the CONNECT of a page, in
+    its two cells, so that the two sentences of the file do not contradict each other."""
+    by_id = {e["id"]: e for e in judge.load_declared()}
+    portal = by_id["firefox-captive-portal-detection-retail-sends-through-a-proxy"]
+    page = _the_page_connect_to_port_80(list(by_id.values()))
+    assert len(page) == 1 and page[0]["id"] in portal["why"], "the row of the portal names the entry that declares the CONNECT to port 80 of a page"
+    assert "A CONNECT in the form of the HTTP protocol to port 80 is NOT declared" not in portal["why"], portal["why"]
+    assert "the cell stays red" in portal["why"] and "absolute form" in portal["why"]
+
+
 def test_the_decision_of_an_entry_that_is_not_beyond_retail_says_so_and_where_the_hosts_are_written():
     """The entries of the requests that retail sends through a proxy by name need no decision: their ``decided_by`` says so, what retail did and where the measurement and the hosts are written in the repository (a file and the functions that read the hosts)."""
     import re
