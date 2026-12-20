@@ -120,6 +120,20 @@ profile disagree with the browser, on about 12% of seeds.
 | `screen.color_depth` | int | `24` | `screen.colorDepth` and `screen.pixelDepth`. Declared rather than read off the panel: the engine only returned a fixed 24 when resistFingerprinting was on, which we do not turn on because it is itself a tell, so before this it reported the real display - 30 on a wide-gamut monitor, and a persona claiming an office laptop with a 30-bit panel is a contradiction a page can read. |
 | `screen.refresh_hz` | int | `60`, `144` | The monitor's refresh rate, which is the cadence of `requestAnimationFrame`: a page reads it from the gap between two frame timestamps. Without it the engine follows the host's display, so one persona answered about 120 on one machine and 58 on another. Not sampled: 60 is what an office laptop or monitor runs at, and a 144 Hz persona is one pin away. |
 
+### The viewport and a pinned screen
+
+The viewport chooses the screen, and a pinned screen is one the viewport has to fit. The
+usable area of a screen is its work area (the height minus the taskbar) minus the
+browser's own interface, in CSS pixels: a pinned 1366x768 screen at 100% has 1366x635.
+
+- `InvisiblePlaywright(viewport=..., pin={"screen.width": ..., ...})` is refused when the
+  pinned screen cannot hold that viewport, the same way a pin that breaks an invariant is.
+- Without a launch viewport, `new_context(viewport=...)`, `new_page(viewport=...)` and
+  `page.set_viewport_size(...)` are refused when the size does not fit the usable area of
+  the screen the seed (or the pin) declares. The error names that screen and the area.
+  Pin a larger screen (`screen.width`, `screen.height`, `screen.dpr` together) to hold a
+  larger viewport.
+
 ### `hardware.*`
 
 | Key | Type | Example | Notes |

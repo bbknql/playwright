@@ -28,6 +28,7 @@ import pytest
 
 from invisible_playwright import _cursor
 from invisible_playwright._juggler import pointer as pointer_mod
+from invisible_playwright._juggler.pointer import ViewportUnknown
 from invisible_playwright.launcher import InvisiblePlaywright
 from invisible_playwright.async_api import InvisiblePlaywright as AsyncInvisiblePlaywright
 
@@ -484,16 +485,27 @@ def test_a_page_with_no_viewport_still_does_not_start_at_the_origin(stub_motion)
     ``start_point`` used to return exactly (0, 0) whenever the page would not
     report a size, so every session of every install departed from the same
     corner - and said nothing about it.
+
+    ⛔ THE SIZE IT FALLS BACK ON IS THE SESSION'S, NOT A NOMINAL 1280x720 (owner's decision 2026-12-20: the fallbacks take the viewport the
+    session declares, never a constant): the hand is given the viewport the session declares (`Pointer(declared_viewport=)`), and a page
+    that reports no size is planned inside that. With no declared viewport either, there is nothing to start from and the hand says so
+    (`ViewportUnknown`), where it used to warn and invent 1280x720. This test said "no viewport size" and a start inside 1280x720: the
+    constant the decision removes.
     """
+    declared = {"width": 1366, "height": 635}
     page, pointer = make_pointer(seed=31337, max_seconds=1.0)
+    pointer._declared_viewport = declared
     page.viewport_size = None
-    with pytest.warns(RuntimeWarning, match="no viewport size"):
-        start = pointer.hand.start_point(None, None)
+    start = pointer.hand.start_point(*pointer._viewport())
     assert start != (0.0, 0.0)
-    assert 0 < start[0] < 1280 and 0 < start[1] < 720
+    assert 0 < start[0] < 1366 and 0 < start[1] < 635
     # ...seeded, so two installs still do not agree
-    assert make_pointer(seed=4242, max_seconds=1.0)[1].hand.start_point(
-        None, None) != start
+    other = make_pointer(seed=4242, max_seconds=1.0)[1]
+    other._declared_viewport = declared
+    assert other.hand.start_point(*other._viewport()) != start
+    # ...and with no size at all there is no invented one
+    with pytest.raises(ViewportUnknown):
+        pointer.hand.start_point(None, None)
 
 
 @pytest.mark.unit
@@ -1012,6 +1024,10 @@ _EXPECTED_SIGNATURE = [
     # Added 2026-11-12 on the owner's decision: the New Tab page a retail Firefox keeps preloaded is turned off only on request
     # (False); None leaves the engine's default. Passed to the core, a choice of the session; both entry points get it.
     ("preload_newtab", inspect.Parameter.KEYWORD_ONLY),
+    # Added 2026-12-20 on the owner's decision "the viewport chooses the screen": the size of the pages the launch will open, in CSS
+    # pixels. The core draws a screen whose usable area holds it (`_session.profile_for_launch`), the session's contexts take it as their
+    # viewport, and a viewport asked for later that does not fit the screen of the seed is refused. Both entry points get it.
+    ("viewport", inspect.Parameter.KEYWORD_ONLY),
 ]
 
 

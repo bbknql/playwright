@@ -9,7 +9,7 @@ from invisible_playwright._pw.sync_api import Browser, BrowserContext, Playwrigh
 
 from . import _session
 from ._cursor import resolve_cursor_engine
-from invisible_core._fpforge import Profile, generate_profile
+from invisible_core._fpforge import Profile
 from invisible_core import SessionLocale, persona_cookies, prepare_session_geo, record_session_seed, resolve_session_seed
 from ._engine import assert_wire_version, resolve_executable
 from invisible_core import configure_proxy as _configure_proxy_shared
@@ -104,6 +104,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
         show_cursor: Optional[bool] = None,
         udp_stun_servers: Optional[Sequence[str]] = None,
         preload_newtab: Optional[bool] = None,
+        viewport: Optional[Dict[str, int]] = None,
     ) -> None:
         """
         Args:
@@ -170,6 +171,12 @@ class InvisiblePlaywright(_session.CommonLaunch):
                 the core writes ``browser.newtab.preload`` false and neither
                 process is born. ``True`` says the retail's value aloud. A
                 ``browser.newtab.preload`` in ``extra_prefs`` wins over it.
+            viewport: The size of the pages you will open, ``{"width": 1280, "height": 720}`` (CSS pixels): it
+                chooses the screen. The screen of the seed is drawn among the Windows screens whose usable
+                area holds it, so a ``new_context(viewport=...)`` or ``page.set_viewport_size(...)`` of the
+                same size is never refused. Without it the screen is the seed's draw, and a viewport
+                asked for after the launch that does not fit that screen's usable area is refused
+                (see docs/screen-size-headless-tells.md).
             show_cursor: Draw the pointer where the automation is, so a
                 person watching the screen can follow the session - the
                 Windows arrow, with the package logo's green halo around it.
@@ -243,7 +250,9 @@ class InvisiblePlaywright(_session.CommonLaunch):
         # No GPU class is passed here: `generate_profile` derives it from the
         # persona it draws, so which GPU a session presents is decided in
         # `invisible_core`, once, and a `pin` reaches it there.
-        self._profile: Profile = generate_profile(self.seed, pin=self._pin)
+        #: What the caller gave for the size of its pages: it chooses the screen (`_session.profile_for_launch`).
+        self._viewport = _session.launch_viewport(viewport)
+        self._profile: Profile = _session.profile_for_launch(self.seed, self._pin, self._viewport)
         self._pw: Optional[Playwright] = None
         self._browser: Optional[Browser] = None
         self._persistent_context: Optional[BrowserContext] = None
