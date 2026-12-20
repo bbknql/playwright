@@ -3033,13 +3033,68 @@
   "added": "2026-12-20"
  },
  {
-  "test": "tests/test_dualstack_matrix_verdict.py::test_the_token_of_the_ports_is_left_out_of_the_comparison_of_one_cell_on_linux_and_of_no_other_token_cell_or_system",
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_token_of_the_ports_is_left_out_of_the_comparison_of_two_cells_on_linux_and_of_no_other_token_cell_or_system",
   "os": [
    "linux",
    "windows"
   ],
-  "defect": "the token of the host UDP ports of ours (consecutive, as on Windows) was compared on Linux with the retail that runs there (the ports of the kernel, apart), which does not measure the product; it is left out for the cell of the exit with IPv6 and no UDP on Linux only, and the test is red if it leaves out another token, another column, another cell or another system, the ports being read by direct-cli46 on Windows and e1-permission",
+  "defect": "the token of the host UDP ports of ours (consecutive, as on Windows) was compared on Linux with the retail that runs there (the ports of the kernel, apart), which does not measure the product; it is left out for the cell of the exit with IPv6 and no UDP and for the WebRTC cell of the relay that carries 443, on Linux only, and the test is red if it leaves out another token, another column, another cell or another system, the ports being read by direct-cli46 on Windows and e1-permission",
   "fix": "oss-invisible/playwright@d73232aa862f2f74ef48ba9c71352a792b036db2",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_ports_of_the_webrtc_cell_of_the_relay_that_carries_443_are_not_compared_on_linux_and_are_on_any_other_system",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the WebRTC cell of the relay that carries 443 wrote webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True on Linux (run 50635586900), because the token of the host ports of ours, consecutive as on Windows, was compared with the ports the kernel chooses in the retail that runs there; the token is now left out of the comparison of that cell on Linux, and on any other system it is still compared",
+  "fix": "oss-invisible/playwright@b8a539df99f35d72121d35b3948b6249d879b8fd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_udp_columns_of_the_webrtc_cell_of_the_relay_that_carries_443_are_read_against_the_network_that_has_no_udp",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the WebRTC cell of the relay that carries 443 read webrtc.reflexive and webrtc.relation.srflx against the home line that carries every port (run 50635586900: ours none against srflx/udp/4/public, srflx4=no against srflx4=yes), although the page gathers at a port the relay drops and has no server-reflexive candidate; the lab reads a road with no UDP on the port the page uses against the network that has none (cli46u), and the host columns stay on the home line",
+  "fix": "oss-invisible/playwright@b8a539df99f35d72121d35b3948b6249d879b8fd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_udp_columns_of_the_webrtc_cell_write_a_difference_when_ours_shows_a_server_reflexive_candidate",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "with the UDP columns of the WebRTC cell of the relay that carries 443 read against the network that has no UDP, a server-reflexive candidate that ours shows (the page's datagrams went through a relay that drops them) is a difference of webrtc.reflexive and webrtc.relation.srflx; against the home line that carries every port it was read as retail's own",
+  "fix": "oss-invisible/playwright@b8a539df99f35d72121d35b3948b6249d879b8fd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_class_udp_443.py::test_the_webrtc_cell_reads_its_udp_columns_against_the_network_that_carries_no_udp_on_the_port_the_page_uses",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell of the class udp-only-to-port-443 that gathers WebRTC had no reference of the UDP of its own, so its candidates were read against the home line cli46; its reference of the UDP is now cli46u with the workload permission, as the lab says of a road with no UDP on the port the page uses, and ref_family stays cli46",
+  "fix": "oss-invisible/playwright@b8a539df99f35d72121d35b3948b6249d879b8fd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_class_udp_443.py::test_the_webrtc_cell_is_off_windows_for_the_reason_of_e1_permission",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the WebRTC cell of the class udp-only-to-port-443 ran on Windows against a retail that lists every address of the adapter of the lab as a host candidate (job 156244487313: host/tcp and host/udp candidates missing in ours, and the srflx ones); it takes the key of e1-permission, a machine whose host addresses are only its own, and does not run there",
+  "fix": "oss-invisible/playwright@b8a539df99f35d72121d35b3948b6249d879b8fd",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
  }
