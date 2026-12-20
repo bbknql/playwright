@@ -2338,5 +2338,16 @@
   "fix": "oss-invisible/playwright@637a7695aa614bdb0e3953cf15c31cb293f256a0",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_events_as_wevtutil_writes_them_with_single_quotes_are_read_with_the_name_the_type_and_the_process",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows every run read no question of its processes to the resolver of the machine: the reading of the event log of the DNS client took off only the declaration of the namespace written with double quotes, while wevtutil qe /f:xml writes <Event xmlns='...'> with single quotes, so no event had its System element, every event was dropped and the record was empty (run 50586579546: 67 empty records of Windows, while the lab's DNS saw the name of the test 67 times in 67); a channel that gave events and none was parsed was told as a channel that is off, and the channel that was turned on was never read back",
+  "fix": "oss-invisible/playwright@a70f0b50f56e117369e848d2bb6e460b15e4621d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
