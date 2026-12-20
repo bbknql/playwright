@@ -20,6 +20,7 @@ answers the test chooses (the exits are of the documentation ranges). The source
 from __future__ import annotations
 
 import asyncio
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -127,7 +128,7 @@ class _Harness:
 
     def open(self, **kwargs):
         """The call that makes a context, with the interval between two checks gone by; the failure says what the call raised, if it did."""
-        self.session._ultimo_controllo_uscita = 0.0
+        self.session._ultimo_controllo_uscita = time.monotonic() - self.session._INTERVALLO_CONTROLLO_USCITA_S - 1
         try:
             if self.cls is AsyncInvisiblePlaywright:
                 return asyncio.run(self.browser.new_context(**kwargs))
@@ -230,7 +231,7 @@ def test_the_client_sends_nothing_to_the_persistent_context_of_a_launch_behind_a
     h = _Harness(monkeypatch, cls)
     persistent = _persistent(h)
     h.exit_is(DERIVATA, TOKYO_EXIT)
-    h.session._ultimo_controllo_uscita = 0.0
+    h.session._ultimo_controllo_uscita = time.monotonic() - h.session._INTERVALLO_CONTROLLO_USCITA_S - 1
     if cls is AsyncInvisiblePlaywright:
         asyncio.run(persistent.new_page())
     else:
@@ -383,7 +384,7 @@ class _Served:
 
     def open(self, **options):
         """A client's newContext: the options the endpoint prepares, and the context the server makes of them; returns its id at the engine."""
-        self.h.session._ultimo_controllo_uscita = 0.0
+        self.h.session._ultimo_controllo_uscita = time.monotonic() - self.h.session._INTERVALLO_CONTROLLO_USCITA_S - 1
         prepared = self.endpoint._prepared({"guid": self.browser.guid, "method": "newContext", "params": dict(options)})["params"]
         before = len(self.engine.sent)
         context = self.browser.op_new_context(prepared)["context"]["guid"]
