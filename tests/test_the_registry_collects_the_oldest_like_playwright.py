@@ -70,6 +70,7 @@ class FakeContext(Dispatcher):
 class FakeBrowser(Dispatcher):
     TYPE = "Browser"
     METHODS = {"newContext": "op_new_context"}
+    live = None     # the real dispatcher always has it (`BrowserDispatcher.live`): None is a launch with no persona file
 
     def op_new_context(self, params):
         return {"context": FakeContext(self.server, self).channel}

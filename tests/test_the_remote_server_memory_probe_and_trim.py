@@ -48,6 +48,7 @@ class FakeContext(Dispatcher):
 class FakeBrowser(Dispatcher):
     TYPE = "Browser"
     METHODS = {"newContext": "op_new_context"}
+    live = None     # the real dispatcher always has it (`BrowserDispatcher.live`): None is a launch with no persona file
 
     def __init__(self, server, parent):
         super().__init__(server, parent, {"version": "firefox/1", "name": "firefox",

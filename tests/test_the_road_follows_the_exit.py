@@ -530,7 +530,8 @@ def test_a_served_browser_whose_exit_changes_family_is_sent_no_road(served):
     served.open()
     assert len(_proxy_commands(served.engine)) == 1 and len(served.h.relay.started) == 1, (
         "an exit that changed family sent %r and measured %r" % (_proxy_commands(served.engine)[1:], served.h.relay.started[1:]))
-    assert served.endpoint.context_defaults["timezoneId"] == BERLIN, "the zone did not follow: %r" % (served.endpoint.context_defaults,)
+    # The launch has a persona file: the server holds the zone of the session (`LiveState`) and gives it to the contexts that follow (wrapper-18), so the zone a new context gets is read there.
+    assert served.browser.live.defaults()["timezoneId"] == BERLIN, "the zone did not follow: %r" % (served.browser.live.defaults(),)
 
 
 # -- the contexts given a proxy of their own ---------------------------------------------------------------------------------------------------
