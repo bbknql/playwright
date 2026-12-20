@@ -44,7 +44,10 @@ is the expectation, and a popup that speaks the session's language while its ope
 from __future__ import annotations
 
 import http.server
+import json
+import queue
 import threading
+import urllib.parse
 
 import pytest
 
@@ -119,6 +122,72 @@ SW_READ_JS = """async () => {
                      number: new Intl.NumberFormat().resolvedOptions().locale, header}};
 }"""
 
+# One script for the dedicated worker and the shared worker of the language cell: on a message (a dedicated worker's `onmessage`, or the
+# message on the port of a shared worker's `onconnect`) it reads what its own realm says of the language, asks `/echo-header` (the server prints
+# the Accept-Language of the request it got) and answers. Every step is a promise: no timer.
+WK_LANG = b"""
+const shared = typeof SharedWorkerGlobalScope !== 'undefined' && self instanceof SharedWorkerGlobalScope;
+const read = async () => {
+  const header = await (await fetch('/echo-header?from=' + (shared ? 'shared' : 'dedicated'), {cache: 'no-store'})).text();
+  return {languages: [...navigator.languages], language: navigator.language,
+          intl: Intl.DateTimeFormat().resolvedOptions().locale,
+          number: new Intl.NumberFormat().resolvedOptions().locale, header};
+};
+onmessage = (e) => { read().then((answer) => postMessage(answer)); };
+onconnect = (e) => {
+  const port = e.ports[0];
+  port.onmessage = () => { read().then((answer) => port.postMessage(answer)); };
+};
+"""
+
+# The page of that cell: starts a dedicated worker and a shared worker of the same script, asks each, then reads the same four properties of
+# its own realm and asks `/echo-header` itself. A worker that fails to load rejects, so a broken script is a red with its message.
+WK_READ_JS = """async () => {
+  const ask = (send) => new Promise((ok, fail) => send(ok, (e) => fail(new Error('a worker failed: ' + (e.message || e)))));
+  const dedicated = await ask((ok, fail) => {
+    const w = new Worker('/wk-lang.js'); w.onmessage = (e) => ok(e.data); w.onerror = fail; w.postMessage(0);
+  });
+  const shared = await ask((ok, fail) => {
+    const s = new SharedWorker('/wk-lang.js'); s.onerror = fail; s.port.onmessage = (e) => ok(e.data); s.port.postMessage(0);
+  });
+  const header = await (await fetch('/echo-header?from=page', {cache: 'no-store'})).text();
+  return {dedicated, shared, page: {languages: [...navigator.languages], language: navigator.language,
+                                    intl: Intl.DateTimeFormat().resolvedOptions().locale,
+                                    number: new Intl.NumberFormat().resolvedOptions().locale, header}};
+}"""
+
+# The service worker that asks after the last page of its context has closed. On a message it confirms on the port the page sent, waits until
+# no window is left (it repeats the same question to `clients`, a step of a wait on a condition, not a time that decides the verdict), and then
+# asks `/echo-header` with what its own realm says of the language in the query.
+SW_AFTER = b"""
+self.addEventListener('install', (e) => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('message', (e) => {
+  const port = e.ports[0];
+  e.waitUntil((async () => {
+    port.postMessage('received');
+    for (;;) {
+      const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
+      if (windows.length === 0) break;
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+    await fetch('/echo-header?from=sw-after-close&languages=' + encodeURIComponent(JSON.stringify([...navigator.languages])) +
+                '&intl=' + encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().locale), {cache: 'no-store'});
+  })());
+});
+"""
+
+# The page of that cell: registers the service worker, waits for it to be active, sends it a message on a MessageChannel and waits for its
+# confirmation, which arrives before the page is closed.
+SW_AFTER_JS = """async () => {
+  await navigator.serviceWorker.register('/sw-after.js');
+  const reg = await navigator.serviceWorker.ready;
+  const channel = new MessageChannel();
+  const received = new Promise((ok) => { channel.port1.onmessage = (e) => ok(e.data); });
+  reg.active.postMessage(0, [channel.port2]);
+  return await received;
+}"""
+
 WORKERS_JS = """async () => {
   const dedicated = await new Promise((ok) => {
     const w = new Worker('/w.js'); w.onmessage = (e) => ok(e.data); w.postMessage(0);
@@ -138,7 +207,9 @@ WORKERS_JS = """async () => {
 }"""
 
 
-def _serve():
+def _serve(arrivals=None):
+    """The server of the cells. With ``arrivals`` (a ``queue.Queue``) it also puts there what a request of ``from=sw-after-close`` to
+    `/echo-header` carried: its Accept-Language and the ``languages`` and ``intl`` its worker put in the query."""
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path.startswith("/opener"):
@@ -153,8 +224,18 @@ def _serve():
             elif self.path.startswith("/sw-lang.js"):
                 self._send(SW_LANG, "text/javascript")
                 return
+            elif self.path.startswith("/wk-lang.js"):
+                self._send(WK_LANG, "text/javascript")
+                return
+            elif self.path.startswith("/sw-after.js"):
+                self._send(SW_AFTER, "text/javascript")
+                return
             elif self.path.startswith("/echo-header"):
-                self._send(self.headers.get("Accept-Language", "").encode(), "text/plain; charset=utf-8")
+                header = self.headers.get("Accept-Language", "")
+                if arrivals is not None and "from=sw-after-close" in self.path:
+                    query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                    arrivals.put({"header": header, "languages": json.loads(query["languages"][0]), "intl": query["intl"][0]})
+                self._send(header.encode(), "text/plain; charset=utf-8")
                 return
             else:
                 lang = self.headers.get("Accept-Language", "")
@@ -686,3 +767,126 @@ def test_a_service_worker_of_a_context_with_no_language_of_its_own_speaks_the_se
     """
     seen = _read_a_service_worker(firefox_binary)
     _assert_page_and_service_worker_speak(seen, "it-IT", "a context with no locale in an it-IT session")
+
+
+def _read_the_workers_of_a_context(firefox_binary, **context_options):
+    """In an it-IT session, a context made with ``context_options`` starts a dedicated worker and a shared worker of one script; the page and
+    each worker read the language of their own realm and ask the server for the Accept-Language they send. Returns
+    ``{"dedicated": ..., "shared": ..., "page": ...}``."""
+    from invisible_playwright import InvisiblePlaywright
+
+    srv, base = _serve()
+    try:
+        with InvisiblePlaywright(seed=5150, binary_path=firefox_binary, headless=True, locale="it-IT",
+                                 timezone="Europe/Rome") as browser:
+            ctx = browser.new_context(**context_options)
+            try:
+                page = ctx.new_page()
+                page.goto(base + "/sw-page", wait_until="load", timeout=30_000)
+                return page.evaluate(WK_READ_JS)
+            finally:
+                ctx.close()
+    finally:
+        srv.shutdown()
+
+
+def _assert_the_workers_speak(seen, locale, session_locale, whose):
+    """Every reading of the page and of its two workers is ``locale``'s, except the header of the shared worker, which is expected in
+    ``session_locale``. ALL the differences are collected, by road, and reported in one assertion with the whole readings. The run is red
+    with a message of its own if the header of the shared worker becomes the one of ``locale``."""
+    expected = _expected(locale)
+    session_header = _expected(session_locale)["header"]
+    want = {"languages": expected["languages"], "language": expected["language"], "intl": locale, "number": locale}
+    roads = (("page", "page", expected["header"]), ("dedicated worker", "dedicated", expected["header"]),
+             ("shared worker", "shared", session_header))
+    mismatches = {}
+    for who, key, wanted_header in roads:
+        got = seen[key]
+        reads = {name: {"seen": got[name], "wanted": value} for name, value in want.items() if got[name] != value}
+        if reads:
+            mismatches["%s navigator and Intl" % who] = reads
+        if _tags(got["header"]) != wanted_header:
+            mismatches["%s Accept-Language" % who] = {"seen": got["header"], "wanted": wanted_header}
+    if _tags(seen["shared"]["header"]) == expected["header"]:
+        mismatches.pop("shared worker Accept-Language", None)
+        assert False, (
+            "the open defect is gone for the shared worker: remove it from the known limit of CHANGELOG 0.65.0 and make this test assert "
+            "that it agrees. Other differences, if any: %r. Whole readings: page %r, dedicated worker %r, shared worker %r"
+            % (mismatches, seen["page"], seen["dedicated"], seen["shared"]))
+    assert not mismatches, (
+        "the page and the workers of %s do not speak %s alike (the header of the shared worker is expected in %s). Differences: %r. "
+        "Whole readings: page %r, dedicated worker %r, shared worker %r"
+        % (whose, locale, session_locale, mismatches, seen["page"], seen["dedicated"], seen["shared"]))
+
+
+@pytest.mark.e2e
+def test_the_workers_of_a_context_with_its_own_language_read_in_it_and_the_requests_of_a_shared_worker_carry_the_sessions(firefox_binary):
+    """⛔ OPEN DEFECT OF 0.65.0, PINNED. At retail the language is one per profile, so a page and every worker it starts agree, in what they
+    read and in what they ask for. Here a dedicated worker has the browsing context of its window, and a shared worker has none: the engine
+    takes the language of a request from the browsing context of the request, so a request of a shared worker carries the Accept-Language
+    of the session. In an it-IT session, a context with ``locale="de-DE"`` starts a dedicated worker and a shared worker of one script; each
+    worker, and the page, read ``navigator.languages``, ``navigator.language``, ``Intl.DateTimeFormat`` and ``Intl.NumberFormat`` of their
+    own realm and each ``fetch`` a path that prints the Accept-Language of the request the server got.
+    Expected: the page is de-DE everywhere (readings and header); the dedicated worker reads de-DE and asks in de-DE; the shared worker
+    reads de-DE and its header is it-IT and its list (compared by their tags). The navigator and Intl of both workers are already
+    measured by ``test_a_context_locale_reaches_navigator_intl_and_the_header``; what this adds is their requests. The test pins the defect:
+    it is red if the header of the shared worker becomes de-DE (then the known limit is removed and the test goes back to asserting that it
+    agrees), or if any other reading differs where none is declared. One assertion collects every difference, so a red run names the road.
+    """
+    seen = _read_the_workers_of_a_context(firefox_binary, locale="de-DE")
+    _assert_the_workers_speak(seen, "de-DE", "it-IT", "a de-DE context in an it-IT session")
+
+
+@pytest.mark.e2e
+def test_a_service_worker_that_outlives_the_last_page_of_its_context_asks_in_the_sessions_language(firefox_binary):
+    """⛔ OPEN DEFECT OF 0.65.0, PINNED, AND THE ONE THAT STAYS. A service worker asks after the last page of its context has closed. In an
+    it-IT session, a context with ``locale="de-DE"`` registers a service worker and sends it a message on a MessageChannel; the worker
+    confirms at once, then waits until ``clients.matchAll({type: 'window', includeUncontrolled: true})`` lists no window, and only then
+    ``fetch``es a path that prints the Accept-Language of the request, with its own ``navigator.languages`` and ``Intl`` locale in the query.
+    The test closes the page after the confirmation and waits for that request.
+
+    Why the order is certain, not a race: in the parent process the browsing context of the closed page is detached in the same task that
+    asks the process of the page to destroy it (``nsFrameLoader::DestroyDocShell``); the window leaves ``clients.matchAll`` only after that
+    process has destroyed it, and the request of the worker is made after that, on the main thread of the parent. So the request is made
+    when the context has no browsing context left to take a language from, and it carries the language of the session.
+
+    Expected: the worker reads de-DE (``navigator.languages`` and ``Intl``), and the header of its request is it-IT and its list (compared by
+    their tags). If the header becomes de-DE the test is red with a message of its own. If the worker never asks, the test is red with
+    ``blocked``, never with an outcome of the comparison. This test stays after the engine takes the language of a service worker's request
+    from its context: this is the one case that remains there.
+    """
+    from invisible_playwright import InvisiblePlaywright
+
+    arrivals = queue.Queue()
+    srv, base = _serve(arrivals)
+    try:
+        with InvisiblePlaywright(seed=5150, binary_path=firefox_binary, headless=True, locale="it-IT",
+                                 timezone="Europe/Rome") as browser:
+            ctx = browser.new_context(locale="de-DE")
+            try:
+                page = ctx.new_page()
+                page.goto(base + "/sw-page", wait_until="load", timeout=30_000)
+                assert page.evaluate(SW_AFTER_JS) == "received", "the service worker did not confirm the message"
+                page.close()
+                try:
+                    asked = arrivals.get(timeout=60)
+                except queue.Empty:
+                    pytest.fail("blocked: the service worker never asked after the last page closed")
+            finally:
+                ctx.close()
+    finally:
+        srv.shutdown()
+    de = _expected("de-DE")
+    session_header = _expected("it-IT")["header"]
+    reads = {"languages": {"seen": asked["languages"], "wanted": de["languages"]}, "intl": {"seen": asked["intl"], "wanted": "de-DE"}}
+    mismatches = {name: read for name, read in reads.items() if read["seen"] != read["wanted"]}
+    if _tags(asked["header"]) == de["header"]:
+        assert False, (
+            "the service worker that outlives the last page of its context now asks in the language of its context: remove this from the "
+            "known limit of CHANGELOG 0.65.0 and make this test assert that it agrees. Other differences, if any: %r. Whole request: %r"
+            % (mismatches, asked))
+    if _tags(asked["header"]) != session_header:
+        mismatches["Accept-Language"] = {"seen": asked["header"], "wanted": session_header}
+    assert not mismatches, (
+        "the service worker that asked after the last page of its de-DE context in an it-IT session differs. Differences: %r. "
+        "Whole request: %r" % (mismatches, asked))
