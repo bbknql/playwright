@@ -1985,15 +1985,15 @@ def names_refused(proxy_log: Sequence[Dict[str, Any]]) -> List[str]:
 
 
 def names_asked_of_the_machine(run: "RunData", client: str) -> Optional[Set[str]]:
-    """The names the resolver of the browser's own machine was asked by the browser of the run, every type, within the window of its wait (``cells.wait_for_refusal``), or None when its log could not be read (``RunData.unread``, or a trap
-    that Linux has and the run has no log of): on Linux the trap (``trap_log``: the one resolver of ``clipx``), where the lab has no trap (Windows: ``trap_log`` is None) the lab's DNS (``dns_log``: the one resolver of the machine, shared by
+    """The names the resolver of the browser's own machine was asked by the browser of the run, every type, within the window of its wait (``cells.wait_for_refusal``), or None when its log could not be read (``RunData.unread``: the file of
+    the trap on Linux, or of the lab's DNS on Windows, is missing): on Linux the trap (``trap_log``: the one resolver of ``clipx``), where the lab has no trap (Windows: ``trap_log`` is None) the lab's DNS (``dns_log``: the one resolver of the machine, shared by
     every run, so only the questions of the client of the run count, ``records_of_the_client``). The log has no time, so the window is a count: the run says how many questions of its client the resolver had been asked when the lab saw the
     request of the mark arrive (``refusal_wait["questions"]``), and the questions beyond that count came after the window and are not read, on either side; a run with no such count reads the whole log. Behind a SOCKS5 proxy that
     resolves names the browser asks its own machine for none of the names it sends to the proxy."""
+    if "trap" in run.unread:      # a log with no file reads as no record, so a trap that is missing on Linux has an empty list here and not None: what was not read is looked for first, never counted as no questions
+        return None
     if run.trap_log is not None:
         records = records_of_the_client(run.trap_log, lab.PROXY_CLIENT)
-    elif "trap" in run.unread:
-        return None
     elif "dns" in run.unread:
         return None
     else:

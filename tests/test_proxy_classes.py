@@ -1919,3 +1919,47 @@ def test_a_page_that_ours_sent_by_an_address_of_its_site_where_retail_sent_its_n
     same = m.CellResult(cell.id, [])
     m.verify_outcome_checks(cell, _run(sent(page_by_name), _gateway_asked()), _run(sent(page_by_name), _gateway_asked()), by_name_ports(), same)
     assert not [d for d in same.differences if d.column == m.CONNECT_FORM_COLUMN] and same.readings_ours[m.CONNECT_FORM_COLUMN] == same.readings_retail[m.CONNECT_FORM_COLUMN] == "dual:name"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- a log of the resolver that has no file
+
+def _lab_logs(platform: str, tmp_path: Path, trap: str, dns: str) -> Dict[str, Any]:
+    """What ``execute`` gives a run of the logs of the resolver of its machine (``e2e.resolver_logs``) in a lab of ``platform`` whose files are as the lab leaves them: ``"missing"`` (no file: the server never wrote one) or ``"empty"`` (a file, no question)."""
+    import test_dualstack_matrix_e2e as e2e
+    paths = {}
+    for name, state in (("trap", trap), ("dns", dns)):
+        paths[name] = tmp_path / ("%s-log.jsonl" % name)
+        if state == "empty":
+            paths[name].write_text("", encoding="utf-8")
+    services_log = tmp_path / "services.jsonl"
+    services_log.write_text("", encoding="utf-8")
+    world = e2e.World(platform=platform, work=tmp_path / "work", ports=m.Ports(site=1, hint=2, stun=3, echo=4, proxies={}), ca_bundle=tmp_path / "ca.pem", geoip=tmp_path / "geoip.mmdb", prefix=lambda net: [],
+                      services_log=services_log, proxy_logs=[], trap_log=paths["trap"] if platform == "linux" else None, description={}, dns_log=paths["dns"])
+    return e2e.resolver_logs(world, world.marks())
+
+
+@pytest.mark.parametrize("platform, trap, dns", [("linux", "missing", "empty"), ("windows", "missing", "missing")])
+def test_a_log_of_the_resolver_with_no_file_in_the_lab_as_it_is_built_is_unmeasured_and_never_zero_questions(platform, trap, dns, tmp_path):
+    """RED before: on Linux ``execute`` gives the run an EMPTY list for a trap whose file is missing (a log with no file reads as no record), and ``names_asked_of_the_machine`` read it as ``0 of 1`` and never looked at ``unread``; the tests built the
+    state by hand, with a trap that is None, which no Linux lab has."""
+    names = _mozilla_names()
+    logs = _lab_logs(platform, tmp_path, trap, dns)
+    assert logs["unread"] == (("trap",) if platform == "linux" else ("dns",)) and (logs["trap_log"] == [] if platform == "linux" else logs["trap_log"] is None), "the state the lab leaves a run with"
+    asked = {"linux": dict(trap=[_asked(names[0])]), "windows": dict(trap=None, dns=[_asked(names[0], client=WINDOWS_CLIENT)])}[platform]
+    unread_run = _run([_refusal(names[0])], logs["trap_log"], dns=logs["dns_log"], unread=logs["unread"])
+    ours_missing = _judged(unread_run, _run([_refusal(names[0])], **asked))
+    found = [d for d in ours_missing.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN]
+    assert ours_missing.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == m.UNMEASURED and len(found) == 1 and found[0].unmeasured and "ours=unmeasured" in found[0].signature
+    retail_missing = _judged(_run([_refusal(names[0])], **asked), _run([_refusal(names[0])], logs["trap_log"], dns=logs["dns_log"], unread=logs["unread"]))
+    assert retail_missing.readings_retail[m.DIRECT_AFTER_REFUSAL_COLUMN] == m.UNMEASURED and [p for p in retail_missing.reference_problems if m.DIRECT_AFTER_REFUSAL_COLUMN in p and "no reading" in p]
+
+
+@pytest.mark.parametrize("platform", ["linux", "windows"])
+def test_a_log_of_the_resolver_that_is_there_and_empty_is_zero_questions_and_not_unmeasured(platform, tmp_path):
+    """The other side of the distinction: a file that exists with no question in it is a resolver that was asked nothing."""
+    names = _mozilla_names()
+    logs = _lab_logs(platform, tmp_path, "empty", "empty")
+    assert logs["unread"] == ()
+    asked = {"linux": dict(trap=[_asked(names[0])]), "windows": dict(trap=None, dns=[_asked(names[0], client=WINDOWS_CLIENT)])}[platform]
+    result = _judged(_run([_refusal(names[0])], logs["trap_log"], dns=logs["dns_log"], unread=logs["unread"]), _run([_refusal(names[0])], **asked))
+    assert result.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1" and [d.signature for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] == ["direct.after_refusal ours=0 retail=at least 1"]
