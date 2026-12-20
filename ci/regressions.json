@@ -3320,5 +3320,115 @@
   "fix": "oss-invisible/playwright@9b431b45700873636ab50b2337d47ca95562716c",
   "pr": "oss-invisible/playwright#0",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_ab_jobs_build_the_published_set.py::test_an_ab_job_builds_the_published_set_after_the_core_and_the_package_and_before_the_oracle[e2e-network]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B oracles of a branch round died with \"INVPW_PUBLISHED_PYTHON names no python\": the round has no py-deps job (py-deps.yml reads its resolver from the repository that calls it, and this repository has no platform/ci/src/), so no job of e2e.yml built the published set the control side of an A/B reads; the job e2e-network uses .github/actions/published-set once, after core-from-branch and the install of .[dev] and before the oracle, with a limit of 5 minutes",
+  "fix": "oss-invisible/playwright@7bdecba3308506dd9bdbf178a8963ddc26d4e079",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_ab_jobs_build_the_published_set.py::test_an_ab_job_builds_the_published_set_after_the_core_and_the_package_and_before_the_oracle[e2e-network-windows]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B oracles of a branch round died with \"INVPW_PUBLISHED_PYTHON names no python\": the round has no py-deps job (py-deps.yml reads its resolver from the repository that calls it, and this repository has no platform/ci/src/), so no job of e2e.yml built the published set the control side of an A/B reads; the job e2e-network-windows uses .github/actions/published-set once, after core-from-branch and the install of .[dev] and before the oracle, with a limit of 5 minutes",
+  "fix": "oss-invisible/playwright@7bdecba3308506dd9bdbf178a8963ddc26d4e079",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_ab_jobs_build_the_published_set.py::test_an_ab_job_builds_the_published_set_after_the_core_and_the_package_and_before_the_oracle[e2e-host]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B oracles of a branch round died with \"INVPW_PUBLISHED_PYTHON names no python\": the round has no py-deps job (py-deps.yml reads its resolver from the repository that calls it, and this repository has no platform/ci/src/), so no job of e2e.yml built the published set the control side of an A/B reads; the job e2e-host uses .github/actions/published-set once, after core-from-branch and the install of .[dev] and before the oracle, with a limit of 5 minutes",
+  "fix": "oss-invisible/playwright@7bdecba3308506dd9bdbf178a8963ddc26d4e079",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_ab_jobs_build_the_published_set.py::test_an_ab_job_builds_the_published_set_after_the_core_and_the_package_and_before_the_oracle[e2e-host-windows]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B oracles of a branch round died with \"INVPW_PUBLISHED_PYTHON names no python\": the round has no py-deps job (py-deps.yml reads its resolver from the repository that calls it, and this repository has no platform/ci/src/), so no job of e2e.yml built the published set the control side of an A/B reads; the job e2e-host-windows uses .github/actions/published-set once, after core-from-branch and the install of .[dev] and before the oracle, with a limit of 5 minutes",
+  "fix": "oss-invisible/playwright@7bdecba3308506dd9bdbf178a8963ddc26d4e079",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_ab_jobs_build_the_published_set.py::test_an_ab_job_builds_the_published_set_after_the_core_and_the_package_and_before_the_oracle[e2e-page]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B oracles of a branch round died with \"INVPW_PUBLISHED_PYTHON names no python\": the round has no py-deps job (py-deps.yml reads its resolver from the repository that calls it, and this repository has no platform/ci/src/), so no job of e2e.yml built the published set the control side of an A/B reads; the job e2e-page uses .github/actions/published-set once, after core-from-branch and the install of .[dev] and before the oracle, with a limit of 5 minutes",
+  "fix": "oss-invisible/playwright@7bdecba3308506dd9bdbf178a8963ddc26d4e079",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_ab_jobs_build_the_published_set.py::test_an_ab_job_builds_the_published_set_after_the_core_and_the_package_and_before_the_oracle[e2e-page-windows]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B oracles of a branch round died with \"INVPW_PUBLISHED_PYTHON names no python\": the round has no py-deps job (py-deps.yml reads its resolver from the repository that calls it, and this repository has no platform/ci/src/), so no job of e2e.yml built the published set the control side of an A/B reads; the job e2e-page-windows uses .github/actions/published-set once, after core-from-branch and the install of .[dev] and before the oracle, with a limit of 5 minutes",
+  "fix": "oss-invisible/playwright@7bdecba3308506dd9bdbf178a8963ddc26d4e079",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_ab_jobs_build_the_published_set.py::test_an_ab_job_builds_the_published_set_after_the_core_and_the_package_and_before_the_oracle[e2e-page-final]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B oracles of a branch round died with \"INVPW_PUBLISHED_PYTHON names no python\": the round has no py-deps job (py-deps.yml reads its resolver from the repository that calls it, and this repository has no platform/ci/src/), so no job of e2e.yml built the published set the control side of an A/B reads; the job e2e-page-final uses .github/actions/published-set once, after core-from-branch and the install of .[dev] and before the oracle, with a limit of 5 minutes",
+  "fix": "oss-invisible/playwright@7bdecba3308506dd9bdbf178a8963ddc26d4e079",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_ab_jobs_build_the_published_set.py::test_an_ab_job_builds_the_published_set_after_the_core_and_the_package_and_before_the_oracle[e2e-page-final-windows]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B oracles of a branch round died with \"INVPW_PUBLISHED_PYTHON names no python\": the round has no py-deps job (py-deps.yml reads its resolver from the repository that calls it, and this repository has no platform/ci/src/), so no job of e2e.yml built the published set the control side of an A/B reads; the job e2e-page-final-windows uses .github/actions/published-set once, after core-from-branch and the install of .[dev] and before the oracle, with a limit of 5 minutes",
+  "fix": "oss-invisible/playwright@7bdecba3308506dd9bdbf178a8963ddc26d4e079",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_ab_jobs_build_the_published_set.py::test_the_action_builds_the_house_installs_the_set_from_it_and_exports_its_python",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B oracles of a branch round died with \"INVPW_PUBLISHED_PYTHON names no python\": the round has no py-deps job (py-deps.yml reads its resolver from the repository that calls it, and this repository has no platform/ci/src/), so no job of e2e.yml built the published set the control side of an A/B reads; the action .github/actions/published-set builds the house with scripts/ci_branch_house.py in $RUNNER_TEMP/py-deps, installs the set with ci_published_set.py install and exports INVPW_PUBLISHED_PYTHON, each command red with an ::error::",
+  "fix": "oss-invisible/playwright@7bdecba3308506dd9bdbf178a8963ddc26d4e079",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_ab_jobs_build_the_published_set.py::test_an_ab_job_without_the_action_is_red_by_its_name",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the A/B oracles of a branch round died with \"INVPW_PUBLISHED_PYTHON names no python\": the round has no py-deps job (py-deps.yml reads its resolver from the repository that calls it, and this repository has no platform/ci/src/), so no job of e2e.yml built the published set the control side of an A/B reads; a job of e2e.yml that runs a tests/test_ab_*_e2e.py without the action is named as missing it",
+  "fix": "oss-invisible/playwright@7bdecba3308506dd9bdbf178a8963ddc26d4e079",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-20"
  }
 ]
