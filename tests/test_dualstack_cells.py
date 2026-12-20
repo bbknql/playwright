@@ -831,7 +831,7 @@ def test_a_reading_of_the_exit_udp_that_fails_is_a_record_of_the_failure_and_the
     monkeypatch.setattr(cells, "exit_udp_record", refusing)
     record = cells.new_record("ours", "unit")
     cells.run_side("ours", parsed(road={"kind": "socks5", "host": "px.test", "port": 7}), record)
-    assert record["launch"] == {"ok": True, "error": None}
+    assert record["launch"] == {"ok": True, "error": None, "returned_seconds": record["launch"]["returned_seconds"]} and isinstance(record["launch"]["returned_seconds"], (int, float)) and record["launch"]["returned_seconds"] >= 0, record["launch"]
     assert set(record["exit_udp"]) == {"error"} and record["exit_udp"]["error"]["class"] == "ValueError" and "udp_stun_servers" in record["exit_udp"]["error"]["message"]
     assert services.STUN4 not in json.dumps(record["exit_udp"]), "the message of the failure is redacted as every error of the record"
     json.dumps(record)
