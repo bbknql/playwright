@@ -2250,5 +2250,93 @@
   "fix": "oss-invisible/playwright@af58a3a650b88eebe5eeca0cb4b41121447e3546",
   "pr": "oss-invisible/playwright#709",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_lab_proxy_and_a_doh_gateway_that_declared_their_exit_carry_the_question_of_the_exit_to_the_echo.py::test_the_form_of_the_road_of_a_gateway_that_was_killed_is_the_one_the_core_measured_while_it_was_alive",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a gateway, a proxy of the lab or a SOCKS5 server of the tests that a test killed gave back its declared exit when it was closed, so a lab asked for the form of the road after the kill (a dead proxy that does not fall back accounts for the connections of the gateway it killed) was told the name for a road the core had measured as accepting addresses; the doubles now keep the exit they had when they were closed",
+  "fix": "oss-invisible/playwright@05e675e1b0cdbebb6bfc8c7a26928a3dc80bd098",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_a_server_given_a_client_writes_it_in_every_record_and_the_source_the_socket_gave",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_a_server_given_no_client_names_one_from_the_source_and_a_source_of_no_client_is_unknown",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_the_questions_for_the_name_of_the_gateway_are_read_from_the_log_of_the_lab_of_windows_and_a_log_without_the_client_reads_none",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_the_serve_command_given_a_client_writes_it_in_the_records_of_the_file",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_the_dns_of_the_lab_of_windows_is_started_with_the_home_it_was_built_for_and_that_of_a_lab_of_linux_without",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_side_that_names_the_failure_and_shows_the_page_after_it_reads_the_code_of_the_page_as_the_side_whose_answer_holds_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a visit that failed was read by the code of the error page on the retail side and by the name of the failure on ours, and the address of the tab was read before the page of the error was in it, so the two sides of the matrix compared two different data (error:NS_ERROR_NET_EMPTY_RESPONSE against error:httpErrorPage) for the same refusal with no body; both sides now write the code of the page",
+  "fix": "oss-invisible/playwright@56656ca86ee9a3d9ffcd22c7241a7150c2ce5691",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_failure_with_no_page_in_the_tab_is_written_by_its_name_and_the_row_has_no_code",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a visit that failed was read by the code of the error page on the retail side and by the name of the failure on ours, and the address of the tab was read before the page of the error was in it, so the two sides of the matrix compared two different data (error:NS_ERROR_NET_EMPTY_RESPONSE against error:httpErrorPage) for the same refusal with no body; both sides now write the code of the page",
+  "fix": "oss-invisible/playwright@56656ca86ee9a3d9ffcd22c7241a7150c2ce5691",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
