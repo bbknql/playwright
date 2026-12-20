@@ -203,6 +203,32 @@ def test_a_change_that_comes_while_a_context_is_made_waits_for_it_and_then_reach
         run.close()
 
 
+def test_a_context_a_remote_client_makes_after_a_change_is_given_what_the_session_declares_now(monkeypatch):
+    """`launch_server` + `connect`: the client process has no `state_for` (the state is in the server's process) and the server fills what a
+    standard client leaves out from the defaults it took ONCE at launch (`RemoteEndpoint._prepared`). A context made after a change must have
+    the zone, the language and the position of the session now, and follow the session in them, as a context of the in-process client does."""
+    from invisible_core.persona_file import Location
+    from invisible_playwright._juggler.remote import RemoteEndpoint
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        browser.op_default_context({"timezoneId": "America/New_York", "locale": "en-US", "geolocation": POSITION})
+        _watch(run)
+        assert _edit(run, timezone="Europe/Rome", languages=("it-IT", "it", "en-US", "en"), location=Location(41.9, 12.5, 4000.0)) is not None
+        endpoint = RemoteEndpoint.__new__(RemoteEndpoint)
+        endpoint.browser, endpoint.context_options_override = browser, False
+        endpoint.context_defaults = {"timezoneId": "America/New_York", "locale": "en-US", "geolocation": POSITION}      # taken once, at the launch
+        message = endpoint._prepared({"guid": browser.guid, "method": "newContext", "params": {}})
+        run.engine.sent.clear()
+        browser.op_new_context(message["params"])
+        sent = dict((name, params) for name, params in run.engine.sent if name in ("Browser.setTimezoneOverride", "Browser.setGeolocationOverride"))
+        assert sent["Browser.setTimezoneOverride"]["timezoneId"] == "Europe/Rome", "a remote client's context got the zone the session had at its launch"
+        assert sent["Browser.setGeolocationOverride"]["geolocation"]["latitude"] == 41.9
+        assert browser.contexts[-1].follows == {"timezone", "languages", "location"}
+    finally:
+        run.close()
+
+
 def test_a_new_position_goes_to_each_context_that_follows_by_the_command_that_exists(monkeypatch):
     run = _Launched(monkeypatch)
     try:
