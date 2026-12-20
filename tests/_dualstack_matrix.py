@@ -334,6 +334,10 @@ class Cell:
     #: is cli4) run on a lab with IPv4 only (``lab.WindowsLab(label="cli4")``), the same client as on Linux, so the network of this cell and of its references is not read as the home with NAT44 that Windows cannot make.
     windows_home: Optional[str] = None
     sync: bool = False
+    #: The retail reference of this cell runs on Linux, where its host UDP ports are the ones the kernel chooses (apart), and ours has the ports of Windows on every system (consecutive, ``windows_ports_reading``); the Windows retail
+    #: is the reference of that reading and cannot be read here (this cell runs on Linux only), so on Linux the retail reading of ``rel:ports_consecutive`` is the one the Windows retail has (``retail_ports_as_windows``) and ours is judged against it.
+    #: Only a cell that has no declared difference for that reading sets it (``direct-cli46`` reads the ports in ``host-ports``, ``e1-permission`` declares them with ``os`` linux).
+    windows_ports: bool = False
     #: The product promises to refuse this launch (direct, on an exit with no IPv4): the cell asserts the refusal, nothing is compared.
     refusal: bool = False
     #: On Windows, a cell that sets this is launched with ``udp_stun_servers`` naming the lab's STUN over IPv4 and over IPv6, so that the engine observes the IPv6 of the exit; the retail browser is given nothing. On Linux every cell is (``build_case``).
@@ -780,7 +784,7 @@ def _extra_cells() -> List[Cell]:
         Cell("e1-permission", "e1", "cli46", workload="permission", ref_family=Reference("cli46", "permission"), expect_v6=True, checks=("declaration",), exit_stun=True,
              windows_key="a machine whose host addresses are only its own"),
         Cell("e1e-permission-no-udp", "e1", "clipx", road=NO_UDP_V6_ROAD, workload="permission", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46u", "permission"), expect_v6=True,
-             checks=("declaration",), exit_stun=True),
+             checks=("declaration",), exit_stun=True, windows_ports=True),
         Cell("e2-plain-http", "e2", "clipx", road=PLAIN_ROAD, workload="plain", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "plain", executor=EXECUTOR_PLAIN),
              executor=EXECUTOR_PLAIN),
         Cell("e2-plain-http-connect-refused", "e2", "clipx", road=SSL_PORTS_ROAD, workload="plain", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "plain", executor=EXECUTOR_PLAIN),
@@ -1715,7 +1719,34 @@ def relation_reading(relations: Dict[str, Any]) -> Dict[str, str]:
             "webrtc.relation.srflx": "|".join("srflx%s=%s" % (family, "yes" if srflx["v" + family] else "no") for family in ("4", "6"))}
 
 
-def webrtc_columns(webrtc: Any) -> Dict[str, str]:
+def exit_addresses(road: Optional["Road"]) -> Tuple[str, ...]:
+    """The addresses a site sees of a connection that left the proxy of ``road``, which a page compares a host candidate with: ``exit_sources`` of the road, none for a browser with no road."""
+    return () if road is None else exit_sources(road)
+
+
+def public_with_the_exit(road: Optional["Road"]) -> Dict[int, Any]:
+    """``cells.public_addresses()`` and the addresses the sites see of the road of the cell: the host candidate of a browser behind a proxy is at the address of the exit (as it is for a user at home, whose
+    public address is the one its candidate has), and that address is not one of a client of the lab."""
+    public = cells.public_addresses()
+    for address in exit_addresses(road):
+        parsed = ipaddress.ip_address(address)
+        public[parsed.version].add(parsed)
+    return public
+
+
+def host_is_public_at(webrtc: Dict[str, Any], road: Optional["Road"]) -> Dict[str, Optional[bool]]:
+    """``relations["host_is_public"]`` of a record's WebRTC read against the public addresses of ``public_with_the_exit(road)``, from the class each host candidate carries (the address is never in the record): per
+    family True when every host candidate of that family is at a public address, False when one is not, None when none has an address (a name has none), as ``cells.relations_of`` reads it."""
+    public = public_with_the_exit(road)
+    by_class = {name: address for address, name in cells.plan_names().items()}
+    out: Dict[str, Optional[bool]] = {}
+    for family in (4, 6):
+        classes = [c.get("address_class") for c in webrtc.get("candidates") or [] if c.get("type") == "host" and c.get("family") == family]
+        out["v%d" % family] = all(by_class.get(k) in public[family] for k in classes) if classes else None
+    return out
+
+
+def webrtc_columns(webrtc: Any, road: Optional["Road"] = None) -> Dict[str, str]:
     """``webrtc.host``, ``webrtc.reflexive``, ``webrtc.relation.host`` and ``webrtc.relation.srflx`` of the record's WebRTC: the sorted tokens of the candidates (``type/protocol/family/role``) and of their
     relations, joined with ``|``; the two relation columns are ``relation_reading`` (the host address against the public address of the family, which the role cannot tell); unmeasured when the gathering did
     not complete; nothing when the case did not ask for WebRTC."""
@@ -1728,17 +1759,33 @@ def webrtc_columns(webrtc: Any) -> Dict[str, str]:
     for candidate in webrtc.get("candidates") or []:
         token = "%s/%s/%s/%s" % (candidate.get("type"), candidate.get("protocol"), candidate.get("family") or "-", role_of(str(candidate.get("address_class"))))
         (host if candidate.get("type") == "host" else reflexive).append(token)
-    relations = webrtc.get("relations") or {}
+    relations = dict(webrtc.get("relations") or {})
+    if road is not None:      # the address a page compares a host candidate with is the one the site sees: behind a proxy, the address of its exit
+        relations["host_is_public"] = host_is_public_at(webrtc, road)
     host.append("rel:ports_consecutive=%s" % relations.get("host_udp_ports_consecutive"))
     for item in relations.get("srflx_matches_host") or []:
         reflexive.append("rel:srflx/%s/%s/matches_host=%s" % (item.get("family"), item.get("protocol"), item.get("matches_host")))
     return {"webrtc.host": "|".join(sorted(host)), "webrtc.reflexive": "|".join(sorted(reflexive)) or "none", **relation_reading(relations)}
 
 
-def context_webrtc_columns(record: Dict[str, Any], context: str) -> Dict[str, str]:
+PORTS_APART, PORTS_CONSECUTIVE = "rel:ports_consecutive=False", "rel:ports_consecutive=True"
+
+
+def retail_ports_as_windows(columns: Dict[str, str]) -> Dict[str, str]:
+    """``columns`` (the readings of the retail reference of a cell) with the reading of the host UDP ports as retail on WINDOWS has it: consecutive. Retail on Linux takes the ports the kernel chooses, which are apart (False), and
+    ours has the ports of Windows on every system (consecutive), so on Linux retail is not the reference of that one token of ``webrtc.host``; retail on Windows is, and its ports were consecutive in every run read (run 49106034642:
+    63248 and 63249, 64495 and 64496, 58323 and 58324; the run with the permission, 25 ports from 61378 to 61402; the same source as the entry of ``direct-cli46`` in ``dualstack_known_differences.json``). Only the value False is read as
+    Windows reads it: a reference with no pair to compare (None: one family) stays None, and ours is still judged against it, so a run of ours with ports apart, or with one family, is a difference as before."""
+    host = columns.get("webrtc.host")
+    if host is None or PORTS_APART not in host.split("|"):
+        return columns
+    return {**columns, "webrtc.host": "|".join(sorted(PORTS_CONSECUTIVE if token == PORTS_APART else token for token in host.split("|")))}
+
+
+def context_webrtc_columns(record: Dict[str, Any], context: str, road: Optional["Road"] = None) -> Dict[str, str]:
     """The WebRTC columns (``webrtc_columns``) of the page of ``context``: a context that asked for a gathering and has none in the record (``record["context_webrtc"]``) reads unmeasured, never nothing."""
     found = (record.get("context_webrtc") or {}).get(context)
-    return webrtc_columns(found if isinstance(found, dict) else {})
+    return webrtc_columns(found if isinstance(found, dict) else {}, road)
 
 
 def host_ports_reading(webrtc: Any) -> str:
@@ -1753,7 +1800,7 @@ def host_ports_reading(webrtc: Any) -> str:
 
 
 def readings(record: Dict[str, Any], context: str = cells.DEFAULT_CONTEXT, dests: Optional[Sequence[str]] = None, prefix: str = "", kinds: Sequence[str] = FIRST_COMPARED,
-             webrtc: bool = True, sync: bool = False) -> Dict[str, str]:
+             webrtc: bool = True, sync: bool = False, road: Optional["Road"] = None) -> Dict[str, str]:
     """The columns of one run: for each destination of ``dests`` (all the context visited when None) ``tcp.<dest>`` and ``h3.<dest>``, ``h3.sync.<dest>`` when ``sync``, and the WebRTC columns of the default
     context. ``prefix`` goes before each column name. A destination asked for and not visited is unmeasured."""
     by_dest: Dict[str, List[Dict[str, Any]]] = {}
@@ -1770,7 +1817,7 @@ def readings(record: Dict[str, Any], context: str = cells.DEFAULT_CONTEXT, dests
             if sync:
                 out["%sh3.sync.%s" % (prefix, dest)] = _sync_reading(rows)
     if webrtc and context == cells.DEFAULT_CONTEXT:
-        out.update({prefix + column: value for column, value in webrtc_columns(record.get("webrtc")).items()})
+        out.update({prefix + column: value for column, value in webrtc_columns(record.get("webrtc"), road).items()})
     return out
 
 
@@ -3504,7 +3551,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
         if family_run is None or udp_run is None:
             return result
         dests = [d for d in reads_of(cell.workload) if d not in cell.unreachable]      # a destination the road cannot reach is not read against a home line that reaches it
-        mine = readings(ours.record, dests=dests, sync=cell.sync)
+        mine = readings(ours.record, dests=dests, sync=cell.sync, road=cell.road)      # a host candidate behind a proxy is at the address of its exit (``public_with_the_exit``)
         family_ref = readings(family_run.record, dests=dests, sync=cell.sync)
         udp_ref = readings(udp_run.record, dests=dests, sync=cell.sync)
         udp_tcp = {k: v for k, v in udp_ref.items() if k.startswith("tcp.")}
@@ -3530,7 +3577,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
                 mine.update(readings(ours.record, ctx.name, ctx.destinations, prefix, kinds=("tcp",), webrtc=False))
                 family_ref.update(road_tcp)
             if ctx.webrtc:
-                mine.update({prefix + column: value for column, value in context_webrtc_columns(ours.record, ctx.name).items()})
+                mine.update({prefix + column: value for column, value in context_webrtc_columns(ours.record, ctx.name, ctx.road).items()})
                 family_ref.update({prefix + column: value for column, value in webrtc_columns(ctx_family_run.record.get("webrtc")).items()})
                 udp_ref.update({prefix + column: value for column, value in webrtc_columns(ctx_udp_run.record.get("webrtc")).items()})
         if cell.sync:      # the first visit is a race between the families: what is judged is the family of the HTTP/3 visits (see ``without_the_race``)
@@ -3557,6 +3604,8 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             if road_run is not None:      # a retail run that was not made is already a problem of the reference
                 declared_ref, wrong_road = family_by_the_condition(road_ref, road_run, declared_ref, lambda column, prefix="ctx:%s/" % ctx.name: column.startswith(prefix))
                 result.reference_problems += [problem for problem in wrong_road if problem not in result.reference_problems]
+    if cell.windows_ports and system_name() == "linux":      # the retail of Linux is not the reference of the ports of ours, the retail of Windows is (``Cell.windows_ports``)
+        declared_ref = retail_ports_as_windows(declared_ref)
     differences, broken = compare(mine, declared_ref, udp_ref, skip)
     result.differences += differences
     result.reference_problems += ["the retail reading %s was not measured" % column for column in broken]

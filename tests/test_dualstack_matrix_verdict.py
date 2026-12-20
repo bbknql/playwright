@@ -5262,3 +5262,102 @@ def test_the_cell_of_the_second_context_does_not_read_the_questions_of_the_name_
     assert "name.questions" not in result.readings_ours and not [d for d in result.differences if d.column == "name.questions"]
 
 
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the cell of the exit with IPv6 and no UDP: two readings the lab got wrong
+
+def ice(address: str, port: int, protocol: str = "UDP") -> str:
+    return "candidate:%d 1 %s 2122252543 %s %d typ host generation 0" % (len(address) + port, protocol, address, port)
+
+
+def gathered(*lines: str) -> Dict[str, Any]:
+    """The WebRTC of a record as ``cells.webrtc_result`` writes it from the candidate lines a page kept (the relations are the ones the executor writes, against the clients of the plan)."""
+    return cells.webrtc_result({"gathering": "complete", "ice_connection": "completed", "connection": "connected", "candidates": list(lines), "gum": "granted"}, True, [])
+
+
+def exit6_of(cell: m.Cell) -> str:
+    return next(a for a in m.exit_sources(cell.road) if ":" in a)
+
+
+def e1e_ours(exit6: str, ports: Tuple[int, int] = (5001, 5002)) -> Dict[str, Any]:
+    """Ours behind the proxy of the cell: the IPv4 host candidate private, the IPv6 one at the address the site sees of the exit (the declared one), the two ports consecutive as Windows gives them."""
+    v4 = lab.v4(192, 168, 1, 2)
+    return gathered(ice(v4, ports[0]), ice(exit6, ports[1]), ice(v4, 9, "TCP"), ice(exit6, 9, "TCP"))
+
+
+def e1e_retail(ports: Tuple[int, int] = (41000, 52000)) -> Dict[str, Any]:
+    """Retail on Linux on the network that filters UDP: its own two addresses, the ports the kernel chose, far apart."""
+    home = lab.client("cli46u")
+    return gathered(ice(home.v4.client, ports[0]), ice(home.v6.client, ports[1]), ice(home.v4.client, 9, "TCP"), ice(home.v6.client, 9, "TCP"))
+
+
+def judged_e1e(ours_webrtc: Dict[str, Any], retail_webrtc: Dict[str, Any], monkeypatch, system: str = "linux") -> m.CellResult:
+    cell = m.cell_by_id("e1e-permission-no-udp")
+    monkeypatch.setattr(m, "system_name", lambda: system)
+    mine, theirs = standard_record(), standard_record()
+    mine["webrtc"], theirs["webrtc"] = ours_webrtc, retail_webrtc
+    return m.judge_cell(cell, run(mine, declared(1)), refs_for(cell, theirs), fake_ports(), lambda a: "Europe/Lisbon")
+
+
+def test_the_host_candidate_of_a_browser_behind_a_proxy_is_public_at_the_address_of_the_exit_of_its_road():
+    """What a site compares a host candidate with is the address it sees of the connection: behind a proxy that is the address of the exit, which is no client of the lab (``public_addresses``)."""
+    cell = m.cell_by_id("e1e-permission-no-udp")
+    exit6 = exit6_of(cell)
+    assert ipaddress_of(exit6) not in {ipaddress_of(c.exit_address(6)) for c in lab.CLIENTS if c.exit_address(6)}, "the exit of the road is no client: the old set did not hold it"
+    ours = e1e_ours(exit6)
+    assert ours["relations"]["host_is_public"]["v6"] is False, "the executor writes the relation against the clients of the lab"
+    old = m.webrtc_columns(ours)["webrtc.relation.host"]
+    assert old == "host4=other|host6=other", "without the road the exit is a host that is not public"
+    assert m.webrtc_columns(ours, cell.road)["webrtc.relation.host"] == "host4=other|host6=public", "with the road of the cell the host at its exit is public, the private IPv4 one is not"
+    built = gathered(ice(lab.v4(192, 168, 1, 2), 5001), ice(beside(exit6), 5002))
+    assert m.webrtc_columns(built, cell.road)["webrtc.relation.host"].endswith("host6=other"), "an address of the same prefix that is not the exit is not public"
+    mixed = gathered(ice(exit6, 5002), ice(beside(exit6), 5003))
+    assert m.webrtc_columns(mixed, cell.road)["webrtc.relation.host"].endswith("host6=other"), "one host that is not public is the reading, as before"
+    assert m.webrtc_columns(ours, None) == m.webrtc_columns(ours), "a browser with no road reads what it read"
+    hidden = gathered(ice("a1b2.local", 5001))
+    assert m.webrtc_columns(hidden, cell.road)["webrtc.relation.host"] == "host4=none|host6=none", "a name has no address to compare"
+    home = lab.client("cli46")
+    direct = gathered(ice(home.v4.client, 5001), ice(home.v6.client, 5002))
+    assert m.webrtc_columns(direct, cell.road)["webrtc.relation.host"] == "host4=other|host6=public", "a client of the lab stays public at the address a server sees of it"
+
+
+def ipaddress_of(address: str) -> Any:
+    import ipaddress
+
+    return ipaddress.ip_address(address)
+
+
+def beside(address: str) -> str:
+    """Another address of the same /64 (what a declared prefix and a random identifier give)."""
+    found = ipaddress_of(address)
+    return str(type(found)(int(found) ^ 0xABCD))
+
+
+def test_the_exit_with_ipv6_and_no_udp_reads_as_retail_where_ours_has_the_exit_as_its_host_and_the_ports_of_windows(monkeypatch):
+    cell = m.cell_by_id("e1e-permission-no-udp")
+    result = judged_e1e(e1e_ours(exit6_of(cell)), e1e_retail(), monkeypatch)
+    assert result.reference_problems == [] and [d for d in result.differences if d.column.startswith("webrtc.")] == [], [d.signature for d in result.differences]
+    assert result.readings_retail["webrtc.host"].count("rel:ports_consecutive=False") == 1, "the reading of retail is shown as it was measured"
+    assert "rel:ports_consecutive=True" in result.readings_ours["webrtc.host"]
+
+
+def test_the_two_readings_of_the_exit_without_udp_each_write_a_difference_when_ours_does_not_read_as_retail_would(monkeypatch):
+    cell = m.cell_by_id("e1e-permission-no-udp")
+    exit6 = exit6_of(cell)
+    apart = judged_e1e(e1e_ours(exit6, (5001, 5009)), e1e_retail(), monkeypatch)
+    assert [d.signature for d in apart.differences if d.column == "webrtc.host"] == ["webrtc.host +rel:ports_consecutive=False -rel:ports_consecutive=True"], "ours with its ports apart is not what retail on Windows reads"
+    one_family = judged_e1e(gathered(ice(lab.v4(192, 168, 1, 2), 5001), ice(lab.v4(192, 168, 1, 2), 9, "TCP")), e1e_retail(), monkeypatch)
+    assert "webrtc.relation.host +host6=none -host6=public" in [d.signature for d in one_family.differences], "ours with no IPv6 host is a difference as before"
+    other = judged_e1e(e1e_ours(beside(exit6)), e1e_retail(), monkeypatch)
+    assert [d.signature for d in other.differences if d.column == "webrtc.relation.host"] == ["webrtc.relation.host +host6=other -host6=public"], "a host6 that is not the exit of the road is a difference"
+
+
+def test_the_ports_of_retail_are_read_as_windows_reads_them_only_where_the_cell_says_so_and_only_on_linux(monkeypatch):
+    cell = m.cell_by_id("e1e-permission-no-udp")
+    assert [c.id for c in m.cells_catalogue() if c.windows_ports] == [cell.id], "one cell: direct-cli46 reads its ports in host-ports and e1-permission declares them"
+    on_windows = judged_e1e(e1e_ours(exit6_of(cell)), e1e_retail(), monkeypatch, system="windows")
+    assert "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True" in [d.signature for d in on_windows.differences], "on any other system the reading of retail is the one measured"
+    assert m.retail_ports_as_windows({"webrtc.host": "host/udp/4/private|rel:ports_consecutive=None"}) == {"webrtc.host": "host/udp/4/private|rel:ports_consecutive=None"}
+    assert m.retail_ports_as_windows({"webrtc.host": "host/udp/4/private|rel:ports_consecutive=True"}) == {"webrtc.host": "host/udp/4/private|rel:ports_consecutive=True"}
+    assert m.retail_ports_as_windows({"webrtc.host": "rel:ports_consecutive=False|a"}) == {"webrtc.host": "a|rel:ports_consecutive=True"}
+    assert m.retail_ports_as_windows({"tcp.dual": "ok/6/h2"}) == {"tcp.dual": "ok/6/h2"} and m.retail_ports_as_windows({"webrtc.host": m.UNMEASURED}) == {"webrtc.host": m.UNMEASURED}
