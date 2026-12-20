@@ -81,8 +81,8 @@ def session(firefox_binary, tmp_path):
     from invisible_playwright import InvisiblePlaywright
     profile = tmp_path / "profile"
     routes = {"/": ("text/html", PAGE), "/language-worker.js": ("application/javascript", WORKER)}
-    with serving(routes) as base, InvisiblePlaywright(seed=SEED, binary_path=firefox_binary, headless=True, humanize=False, locale="en-US",
-                                                     timezone="Europe/Rome", profile_dir=profile) as context:
+    with serving(routes) as base, InvisiblePlaywright(seed=SEED, binary_path=firefox_binary, headless=True, humanize=False,
+                                                     profile_dir=profile) as context:
         page = context.new_page()
         page.goto(base + "/", timeout=30_000)
         run = _Session(page, profile)

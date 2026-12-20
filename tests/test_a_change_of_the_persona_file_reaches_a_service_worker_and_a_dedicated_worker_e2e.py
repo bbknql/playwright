@@ -66,7 +66,7 @@ ZONE = "() => Intl.DateTimeFormat().resolvedOptions().timeZone"
 
 def _persona(launch_dir, firefox_binary):
     from invisible_playwright import InvisiblePlaywright
-    return InvisiblePlaywright(seed=SEED, binary_path=firefox_binary, headless=True, humanize=False, locale="en-US", timezone="Europe/Rome",
+    return InvisiblePlaywright(seed=SEED, binary_path=firefox_binary, headless=True, humanize=False,
                                profile_dir=launch_dir)
 
 

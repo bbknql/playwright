@@ -43,11 +43,15 @@ is the expectation, and a popup that speaks the session's language while its ope
 """
 from __future__ import annotations
 
+import glob
 import http.server
 import json
+import os
 import queue
+import tempfile
 import threading
 import urllib.parse
+from pathlib import Path
 
 import pytest
 
@@ -351,69 +355,73 @@ def _wait_for(condition, page):
 
 
 @pytest.mark.e2e
-def test_a_worker_with_its_own_language_ignores_the_accept_languages_pref(firefox_binary, monkeypatch):
-    """⛔ ``intl.accept_languages`` IS THE LANGUAGE OF A BROWSER THAT DECLARED NONE. When the pref changes Firefox tells every worker, and
-    a worker that has no language of its own takes the new list. A worker whose context declares a language reads that list from its
-    owner and has to ignore the broadcast (WorkerPrivate::UpdateLanguagesInternal): a site cannot see two languages move apart in
-    one browser because a pref moved. The engine's own refusal is what is pinned here.
+def test_a_worker_with_its_own_language_ignores_the_accept_languages_pref(firefox_binary):
+    """⛔ A LANGUAGE THE PERSON CHANGES IN THE PERSONA FILE IS THE LANGUAGE OF A BROWSER THAT DECLARED NONE. When the list of languages changes
+    (``intl.accept_languages``) Firefox tells every worker, and a worker that has no language of its own takes the new list. A worker whose context
+    declares a language reads that list from its owner and has to ignore the broadcast (WorkerPrivate::UpdateLanguagesInternal): a site cannot see two
+    languages move apart in one browser because the list of the session moved. The engine's own refusal is what is pinned here.
 
-    One session with nothing declared at launch (``juggler.locale.override`` empty: no language falls back to the session) and two
-    contexts: one asks for de-DE, the other for nothing (``locale=None``). The pref goes to "ja, en-US" from the chrome scope. The worker
-    of the context with nothing declared takes it (the control: the broadcast reaches workers, so the other worker's silence is
-    its own); the worker with de-DE keeps de-DE and its four entries. The two contexts are in different content processes, so the change of
-    the other worker proves nothing about the process of the silent one: before the silent worker is read, the test waits on the
-    CONDITION "the content process of each of the two tabs reports ``intl.accept_languages`` = "ja, en-US"" (a process script reads the pref
-    in each process). A process that reports it has applied the change and queued the broadcast to its workers before it answered, so the
-    answer of the worker with de-DE comes after the broadcast was handled in its own process.
+    One session and two contexts: one asks for de-DE, the other for nothing (``locale=None``: its language is the session's, wrapper-18,
+    ``BrowserDispatcher._given_the_session_s_values``). The list in the persona file of the profile goes to "fr-FR, fr, en-US, en", as an editor saves it.
+    The worker of the context with nothing declared takes it (the control: the change reaches workers, so the other worker's silence is its own);
+    the worker with de-DE keeps de-DE and its four entries. The two contexts are in different content processes, so the change of the other worker
+    proves nothing about the process of the silent one: after the list, the file is saved once more with another zone, and the test waits on the CONDITION
+    "the page of the de-DE context reads the new zone" (that context follows the zone, it wrote only its language). The zone comes after the list, in the
+    same order, in the same process: a page that reads it has handled the change of the list before it answered, so the worker with de-DE is read after
+    the change reached its own process.
     """
-    import webfont_probe
+    from _persona_live import DEADLINE_S, edit, launched_values
+    from _waits import wait_until
+    from invisible_core.juggler._profile import PROFILE_PREFIX
     from invisible_playwright import InvisiblePlaywright
 
-    monkeypatch.setenv("MOZ_REMOTE_ALLOW_SYSTEM_ACCESS", "1")   # the chrome-scope write below
+    def profile_dirs():
+        return set(glob.glob(os.path.join(tempfile.gettempdir(), "%s%d_*" % (PROFILE_PREFIX, os.getpid()))))
+
+    new_list = ("fr-FR", "fr", "en-US", "en")
     srv, base = probe.serve(SITE)
-    marionette = None
     try:
-        with InvisiblePlaywright(seed=5150, binary_path=firefox_binary, headless=True, locale="it-IT", timezone="Europe/Rome",
-                                 extra_args=probe.MARIONETTE_ARGS,
-                                 extra_prefs={"marionette.port": 0, "juggler.locale.override": ""}) as browser:
+        before_launch = profile_dirs()
+        with InvisiblePlaywright(seed=5150, binary_path=firefox_binary, headless=True, humanize=False, locale="it-IT",
+                                 timezone="Europe/Rome") as browser:
+            made = profile_dirs() - before_launch
+            assert len(made) == 1, "the launch made %d profile folders (%r), expected one" % (len(made), sorted(made))
+            profile = Path(next(iter(made)))
             own = browser.new_context(locale="de-DE").new_page()
             none = browser.new_context(locale=None).new_page()
             for name, page in (("own", own), ("none", none)):
                 page.goto("%s/page?%s" % (base, name), wait_until="load", timeout=30_000)
                 page.evaluate(probe.START_LANG_WORKER_JS)
+
+            def pump():
+                none.wait_for_timeout(50)
+
             kept = {"languages": DE_LIST, "intl": "de-DE"}
-            assert own.evaluate(probe.ASK_LANG_WORKER_JS) == kept, "the worker with its own language before the pref moves"
+            assert own.evaluate(probe.ASK_LANG_WORKER_JS) == kept, "the worker with its own language before the file moves"
+            launched = list(launched_values(profile).languages)
             before = none.evaluate(probe.ASK_LANG_WORKER_JS)["languages"]
-            assert before != ["ja", "en-US"], "the control worker already speaks the list the pref is about to take: %r" % (before,)
+            assert before == launched != list(new_list), (
+                "the control worker does not speak the list of the launch (%r, the file says %r) or already speaks the list the file is about to take" % (before, launched))
 
-            marionette = probe.open_chrome(webfont_probe.marionette_active_port())
-            assert probe.set_pref(marionette, "intl.accept_languages", "ja, en-US") == "ja, en-US"
-
-            # The barrier: the content process of EACH tab holds the new value (read in that process), so the worker with de-DE is read after its
-            # own process handled the change.
-            processes = []
-
-            def every_process_has_it():
-                processes.append(probe.content_process_prefs(marionette, "intl.accept_languages", ("own", "none")))
-                return processes[-1].get("prefs") == {"own": "ja, en-US", "none": "ja, en-US"}
-
-            assert _wait_for(every_process_has_it, none), (
-                "a content process never reported the new intl.accept_languages (last answers: %r)" % (processes[-3:],))
-
+            edit(profile, languages=new_list)
             seen = []
 
             def follows():
                 seen.append(none.evaluate(probe.ASK_LANG_WORKER_JS)["languages"])
-                return seen[-1] == ["ja", "en-US"]
+                return seen[-1] == list(new_list)
 
-            assert _wait_for(follows, none), (
-                "the worker with no language of its own never took the pref (it answered %r): the broadcast does not reach workers, "
+            assert wait_until(follows, DEADLINE_S, pump), (
+                "the worker with no language of its own never took the list of the file (it answered %r): the change does not reach workers, "
                 "so the silence of the other worker proves nothing" % (seen[-3:],))
+
+            # The barrier: the zone is saved after the list; the de-DE context follows the zone, and its page reads it once its process handled both.
+            edit(profile, timezone="Asia/Tokyo")
+            zone = "() => Intl.DateTimeFormat().resolvedOptions().timeZone"
+            assert wait_until(lambda: own.evaluate(zone) == "Asia/Tokyo", DEADLINE_S, pump), (
+                "the page of the de-DE context never read the zone of the file: %s" % own.evaluate(zone))
             assert own.evaluate(probe.ASK_LANG_WORKER_JS) == kept, (
-                "the worker with its own language followed intl.accept_languages instead of its context")
+                "the worker with its own language followed the list of the session instead of its context")
     finally:
-        if marionette is not None:
-            marionette.close()
         probe.stop(srv)
 
 
