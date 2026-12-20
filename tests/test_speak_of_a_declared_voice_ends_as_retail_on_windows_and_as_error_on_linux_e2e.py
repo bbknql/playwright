@@ -1,4 +1,4 @@
-"""``speak()`` of an utterance under the voices a launch declares ends as retail Firefox 159 does on Windows, and ends with ``error`` on Linux (the declared difference of Linux).
+"""``speak()`` of an utterance under the voices a launch declares ends as retail Firefox 159 does on Windows, and ends with ``error`` on Linux (the declared difference of Linux). stock-test: tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py::test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux
 
 The decision (20/12, "``speak()`` stays as it is today"): the request of the page goes to the speech service of the host, as in retail, and the page reads what that service
 answers. The source of the expected sequence is the retail capture ``RetailCaptures`` ``captures/speech-voices/20261220`` (``notes/speech-voices.md``, section "speak()"): ``start``,
@@ -15,7 +15,7 @@ speech engine for either browser: speech-dispatcher is not installed). Red when 
 (b) THE DECLARED DIFFERENCE OF A LINUX HOST FROM A REAL WINDOWS, one statement that can be false: on a Linux host ours does not produce the ``start`` event that the retail capture of
 Windows has. The capture is read from the files copied byte for byte from RetailCaptures into ``tests/data/retail_speech_voices_20261220`` (provenance and sha256 in its ``SOURCES.md``; the
 sha256 is checked, the three launches must agree); no sequence is typed here. Red when ours speaks on Linux (the difference is gone and the declaration has to go). On Windows nothing is
-asserted from the capture: the Windows leg reads the live retail every run. Nothing is asserted about what ours gives on Linux besides that: with no engine it can be ``error`` or no event.
+asserted from the capture: the Windows leg reads the live retail every run. Nothing is asserted about what ours gives on Linux besides that: with no engine it can be ``error`` or no event. stock-test: tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py::test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux
 
 A missing retail build is red (``MissingReference``), never a skip.
 
@@ -95,4 +95,5 @@ def test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_lin
         assert ours == retail, ("(a) ours and retail Linux (the retail of this runner, the stock Firefox of the same runner) differ", ours, retail)
         windows = retail_windows_series()
         assert "start" in windows, ("the retail capture of Windows has no start event: the declared difference has no source", windows)
+        # stock-test: tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py::test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux
         assert "start" not in ours, ("(b) the declared difference from retail Windows is gone: ours speaks on this Linux host (the capture of Windows has start)", ours, windows)
