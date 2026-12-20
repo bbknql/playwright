@@ -2019,5 +2019,16 @@
   "fix": "oss-invisible/playwright@57e734aa2d466f205c38ceaac83d481d82c13e13",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_class_udp_associate.py::test_the_datagrams_the_relay_already_holds_when_the_control_connection_ends_are_read_and_recorded_before_the_association_closes",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the loop of a UDP association of the lab's double looked at the control connection before the relay and returned at its EOF, and the relay was closed with the datagrams it had received and not yet read; a client that sends and closes at once (the probe of the laboratory, guard 0) lost the datagrams that arrived while the association was alive, by the order in which the kernel made the EOF and the datagrams readable (pytest ubuntu py3.13, one job of six: the double did not handle the datagram); at the EOF the loop now reads what the relay holds, with the same records",
+  "fix": "oss-invisible/playwright@e56a533040ae3f0129e7c145fff0e89282f0463b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
