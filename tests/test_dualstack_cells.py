@@ -562,6 +562,49 @@ def test_the_contexts_of_a_case_are_visited_with_their_own_tab():
     assert len(default.visited) == 1 and len(second.visited) == 2
 
 
+def test_the_seconds_a_context_took_to_open_are_recorded_for_each_context_and_nothing_judges_them(monkeypatch):
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(cells, "WALL", lambda: clock["now"])
+    default = FakeTab(lambda url: {"family": 6, "protocol": "h2"})
+    seconds = {"first.test": 7.25, "second.test": 0.5}
+    tabs = {host: FakeTab(lambda url: {"family": 4, "protocol": "h2"}) for host in seconds}
+
+    def new_tab(road):      # the clock moves while the page of the context is made: what ``measure_tabs`` reads before and after
+        clock["now"] += seconds[road["host"]]
+        return tabs[road["host"]]
+
+    road = lambda host: {"kind": "socks5", "host": host, "port": 7}      # noqa: E731
+    case = parsed(destinations=["dual"], contexts=[{"name": "first", "road": road("first.test"), "destinations": ["dual"]}, {"name": "second", "road": road("second.test"), "destinations": ["dual"]}])
+    record = cells.new_record("ours", "unit")
+    cells.measure_tabs(cells.Opened(default, new_tab), case, record)
+    assert record["contexts_opened"] == {"first": 7.25, "second": 0.5}
+    plain = cells.new_record("ours", "unit")
+    cells.measure_tabs(cells.Opened(default, new_tab), parsed(destinations=["dual"]), plain)
+    assert "contexts_opened" not in plain, "a case with no context records none"
+
+
+def test_the_seconds_the_launch_took_to_return_are_recorded_whether_it_succeeded_or_failed(tmp_path, monkeypatch):
+    clock = {"now": 50.0}
+    monkeypatch.setattr(cells, "WALL", lambda: clock["now"])
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
+    case = cells.parse_case({"name": "unit", "destinations": ["dual"], "site_port": 40001}, "ours")
+
+    def opener(fails):
+        def open_it(stack, case):
+            clock["now"] += 3.4567
+            if fails:
+                raise RuntimeError("no binary")
+            return cells.Opened(object())
+        return open_it
+
+    for fails in (False, True):
+        cells.phases.start(tmp_path / ("%s.out.json" % fails))
+        monkeypatch.setitem(cells.OPENERS, "ours", opener(fails))
+        record = cells.new_record("ours", "unit")
+        cells.run_side("ours", case, record)
+        assert record["launch"]["ok"] is (not fails) and record["launch"]["returned_seconds"] == 3.457, record["launch"]
+
+
 def test_a_context_that_asks_a_webrtc_gathers_on_its_own_tab_and_its_own_destination_and_the_default_context_does_not():
     home = lab.client("cli46")
     default = FakeTab(lambda url: {"family": 6, "protocol": "h2"})
@@ -621,7 +664,7 @@ def test_a_launch_of_ours_that_fails_is_a_record_and_not_an_exception(monkeypatc
     case = parsed(road={"kind": "socks5", "host": "px.test", "port": 7}, prefs={"a.b": True})
     record = cells.new_record("ours", "unit")
     cells.run_side("ours", case, record)
-    assert record["launch"] == {"ok": False, "error": {"class": "RuntimeError", "message": "the core refuses a proxy whose exit is <address>"}}
+    assert record["launch"] == {"ok": False, "error": {"class": "RuntimeError", "message": "the core refuses a proxy whose exit is <address>"}, "returned_seconds": record["launch"]["returned_seconds"]}
     assert record["visits"] == [] and record["webrtc"] is None
     assert record["prefs_that_differ"] == {"a.b": True, HTTP3_PREF: False} and record["road"] == {"kind": "socks5", "host": "px.test", "port": 7}
 
@@ -1011,7 +1054,7 @@ def test_ours_starts_on_a_profile_whose_database_of_roots_the_retail_function_pr
     trusting_fakes(monkeypatch, tmp_path, seen)
     record = cells.new_record("ours", "unit")
     cells.run_side("ours", parsed(ca_bundle=str(bundle), seed=7), record)
-    assert record["launch"] == {"ok": True, "error": None}, record["launch"]
+    assert record["launch"] == {"ok": True, "error": None, "returned_seconds": record["launch"]["returned_seconds"]}, record["launch"]
     assert "retail_started_with" in seen, "ours was started with no retail browser to prepare a profile that trusts the CA of the case (it has no profile_dir: %s)" % seen["kwargs"].get("profile_dir")
     assert seen["retail_started_with"][:2] == ("firefox", str(bundle)), "the model is made by the retail executable, from the bundle of the case"
     assert seen["cert9"] == b"roots:QUJD;REVG;", "the database ours starts with holds each root the retail function imported, in order"
@@ -1096,7 +1139,7 @@ def test_ours_remote_starts_on_the_profile_that_ours_starts_on(monkeypatch, tmp_
     original = remote._launch_params
     record = cells.new_record("ours-remote", "unit")
     cells.run_side("ours-remote", parsed("ours-remote", **case), record)
-    assert record["launch"] == {"ok": True, "error": None}, record["launch"]
+    assert record["launch"] == {"ok": True, "error": None, "returned_seconds": record["launch"]["returned_seconds"]}, record["launch"]
     assert "profile_files" in served, "ours-remote was launched with no userDataDir: %s" % sorted(served.get("params", {}))
     assert served["profile_files"] == in_process["profile_files"] == ["cert9.db", "key4.db"], "the same files, and nothing else"
     assert served["cert9"] == in_process["cert9"] == b"roots:QUJD;REVG;", "the same roots, imported by the retail function, in the same order"

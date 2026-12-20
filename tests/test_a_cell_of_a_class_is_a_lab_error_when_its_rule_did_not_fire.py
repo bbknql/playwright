@@ -324,4 +324,4 @@ def test_525_late_fired_when_a_connect_was_answered_with_a_code_of_the_class_aft
 
 
 def test_the_cell_of_525_declares_retail_without_the_request_and_ours_is_due():
-    assert list(http525.LEGS_WITHOUT_THE_REQUEST) == [http525.CELL_ID] and set(http525.LEGS_WITHOUT_THE_REQUEST[http525.CELL_ID]) == {"retail"}
+    assert list(http525.LEGS_WITHOUT_THE_REQUEST) == [http525.CELL_ID, http525.CONTEXT_CELL_ID] and all(set(legs) == {"retail"} for legs in http525.LEGS_WITHOUT_THE_REQUEST.values())

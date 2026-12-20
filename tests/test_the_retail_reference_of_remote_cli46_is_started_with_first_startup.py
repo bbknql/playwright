@@ -191,7 +191,7 @@ def retail_stand_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Dict[str
 def test_a_first_startup_run_is_a_new_profile_with_the_trust_model_no_model_and_no_wait(retail_stand_in: Dict[str, Any]) -> None:
     record = cells.new_record("retail", "unit")
     cells.run_side("retail", cells.parse_case({"name": "unit", "ca_bundle": "ca.pem", "first_startup": True}, "retail"), record)
-    assert record["launch"] == {"ok": True, "error": None}, record["launch"]
+    assert record["launch"] == {"ok": True, "error": None, "returned_seconds": record["launch"]["returned_seconds"]}, record["launch"]
     (session,) = FakeRetail.made
     assert session.first_startup is True and session.profile_model is None and session.trusted_ca is None and session.trust_model is not None, "a new profile that trusts the CA through files, as every retail run with no model"
     assert retail_stand_in["prepared"] == ["ca.pem"]

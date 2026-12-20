@@ -892,11 +892,12 @@ CELL_MODULES: Tuple[str, ...] = (
 #: The verifications ``judge_outcome`` runs, in this order, on every cell that has ``Cell.ref_outcome``: rows ``(module, function)``, each resolved by ``importlib`` when the cell is judged (a row that does not resolve is
 #: an error that names it: ``outcome_verifications``) and each called as ``function(cell, ours, outcome_run, ports, result) -> None``: ``ours`` and ``outcome_run`` are the ``RunData`` of ours and of the retail run through the
 #: same proxy (never None), ``result`` is the ``CellResult`` being judged, on which the verification appends its ``differences`` and ``reference_problems`` (``judge_outcome`` has already put the readings of the two runs in
-#: ``result.readings_ours`` and ``result.readings_retail``). The three rows of this module: what every destination of the workload did (``verify_outcome_loads``), the checks of the cell (``verify_outcome_checks``) and that the rule of the double of the class of the cell fired in each leg that was due (``verify_class_rule_fired``).
+#: ``result.readings_ours`` and ``result.readings_retail``). The three rows of this module: what every destination of the workload did (``verify_outcome_loads``), the checks of the cell (``verify_outcome_checks``) and that the rule of the double of the class of the cell fired in each leg that was due (``verify_class_rule_fired``); the fourth, in ``_dualstack_deadlines``, reads how long the launch and the opening of a context took against the deadline of the core (``verify_launch_deadline``).
 OUTCOME_VERIFICATIONS: Tuple[Tuple[str, str], ...] = (
     ("_dualstack_matrix", "verify_outcome_loads"),
     ("_dualstack_matrix", "verify_outcome_checks"),
     ("_dualstack_matrix", "verify_class_rule_fired"),
+    ("_dualstack_deadlines", "verify_launch_deadline"),
 )
 
 
@@ -2116,10 +2117,19 @@ def time_columns() -> frozenset:
     return frozenset(connect_start_column(prefix, dest) for cell in cells_catalogue() if CONNECT_START_CHECK in cell.checks for _, prefix, dest in connect_start_pages(cell, reads_of(cell.workload)))
 
 
+#: The columns of the deadline of the launch and of the opening of a context (``_dualstack_deadlines.verify_launch_deadline``): ``launch.deadline`` and ``context.deadline.<name>``. Like the columns of the time of a page they are never declared.
+LAUNCH_DEADLINE_COLUMN, CONTEXT_DEADLINE_PREFIX = "launch.deadline", "context.deadline."
+
+
+def is_deadline_column(column: str) -> bool:
+    """Whether ``column`` is ``launch.deadline`` or ``context.deadline.<name>``: the deadline of the launch or of the opening of a context, a defect to correct and never a difference to wait for (``is_time_column``)."""
+    return column == LAUNCH_DEADLINE_COLUMN or column.startswith(CONTEXT_DEADLINE_PREFIX)
+
+
 def is_time_column(column: str) -> bool:
-    """Whether ``column`` is a column of the time of a page, one of ``time_columns`` (``connect.<dest>``, ``connect.ctx:<name>/<dest>`` of a cell with ``CONNECT_START_CHECK``). Not the other columns that begin with ``connect.``
+    """Whether ``column`` is a column of the time of a page, one of ``time_columns`` (``connect.<dest>``, ``connect.ctx:<name>/<dest>`` of a cell with ``CONNECT_START_CHECK``) or a column of a deadline (``is_deadline_column``: ``launch.deadline``, ``context.deadline.<name>``). Not the other columns that begin with ``connect.``
     (``connect.name``, ``connect.target``, ``connect.allowed``): those are the CONNECT of the proxy, and a difference there can be declared (``request.form``, the form of the request of the page, begins with another word)."""
-    return column in time_columns()
+    return column in time_columns() or is_deadline_column(column)
 
 
 def check_connect_start(ours: Dict[str, Any], retail: Dict[str, Any], context: str, dest: str, prefix: str = "") -> Tuple[List[Difference], List[str]]:
