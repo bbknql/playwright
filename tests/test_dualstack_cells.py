@@ -803,8 +803,8 @@ def test_a_navigation_that_failed_with_no_error_page_is_an_outcome_with_the_name
     rows = {r["dest"]: r for r in record["visits"] if r["n"] == 1}
     assert rows["v6only"]["outcome"] == "error:NS_ERROR_UNKNOWN_HOST" and rows["v6only"]["family"] is None
     assert len([r for r in record["visits"] if r["dest"] == "v6only"]) == 1
-    # a failure that has a name is followed by the page of the error (juggler/tests/navigation_refused_before_a_channel.test.mjs: the docshell shows it, and the code is in its ``document.documentURI``): a tab that never shows it
-    # within the guard is a blocked error that names the failure, and the row keeps the name
+    # NS_ERROR_UNKNOWN_HOST is in the list of the failures of the top level that bring the page of the error (nsDocShell.cpp:6178, ``FilterStatusForErrorPage``; shown when the status is filtered as an error, :6359-6366): a tab that
+    # never shows it within the guard is a blocked error that names the failure, and the row keeps the name
     assert len(record["errors"]) == 1 and record["errors"][0].startswith("blocked:") and "NS_ERROR_UNKNOWN_HOST" in record["errors"][0] and "default/v6only/1" in record["errors"][0], record["errors"]
     # the error page, when there is one, is read first: it is what the retail browser says too
     assert cells.read_visit(FakeTab(lambda url: {"error": "dnsNotFound"}), "default", "dual", 1, "x", [])["outcome"] == "error:dnsNotFound"
@@ -2036,8 +2036,8 @@ def test_a_navigation_that_named_the_error_page_and_never_showed_it_is_a_blocked
 
 
 def test_a_navigation_that_named_a_failure_and_left_no_page_of_the_error_is_a_blocked_error_and_the_row_keeps_the_name():
-    """A failure with a name is followed by the page of the error (juggler/tests/navigation_refused_before_a_channel.test.mjs: the docshell shows it, and its ``document.documentURI`` holds the code), so a tab that shows none
-    within the guard is a blocked error that names the failure; the row keeps the name Mozilla gave."""
+    """NS_ERROR_CONNECTION_REFUSED is in the list of the failures of the top level that bring the page of the error (nsDocShell.cpp:6178-6180, ``FilterStatusForErrorPage``; shown when the status is filtered as an error, :6359-6366,
+    and its ``document.documentURI`` holds the code: juggler/tests/navigation_refused_before_a_channel.test.mjs), so a tab that shows none within the guard is a blocked error that names the failure; the row keeps the name Mozilla gave."""
     errors: List[str] = []
     row = cells.read_visit(UrlTab("Page.goto: NS_ERROR_CONNECTION_REFUSED", "about:blank"), "default", "dual", 1, "https://dual.test/family?v=1", errors)
     assert row["outcome"] == "error:NS_ERROR_CONNECTION_REFUSED" and (row["error_page"], row["error_name"]) == (None, "NS_ERROR_CONNECTION_REFUSED")
@@ -2150,6 +2150,31 @@ def test_a_visit_that_failed_by_a_name_and_whose_document_never_shows_the_page_i
     assert row["outcome"] == "error:NS_ERROR_NET_EMPTY_RESPONSE" and (row["error_page"], row["error_name"]) == (None, "NS_ERROR_NET_EMPTY_RESPONSE"), row
     assert len(errors) == 1 and errors[0].startswith("blocked:"), errors
     assert "NS_ERROR_NET_EMPTY_RESPONSE" in errors[0] and "default/dual/1" in errors[0] and "the guard of %d s" % cells.SETTLE_DEADLINE_S in errors[0], errors
+
+
+def test_a_visit_that_failed_by_a_name_that_brings_no_page_of_the_error_is_read_by_the_name_with_no_wait_and_no_error(fake_clock_of_the_wait):
+    """RED on the code that waited for the page of the error after every name: for a status the docshell filters to NS_OK (``FilterStatusForErrorPage``, nsDocShell.cpp:6252: the tab is left where it was, and
+    ``DisplayLoadError`` is only called for a filtered error, :6359-6366) the wait ended at the guard and the record had a blocked error for a page that was never to come."""
+    name = "NS_ERROR_ABORT"      # in no list of the filter: the test below holds it out of ERROR_PAGE_NAMES
+    page = PlaywrightPage(REFUSED, name)
+    errors: List[str] = []
+    row = cells.read_visit(fake_clock_of_the_wait(page), "default", "dual", 1, REFUSED, errors)
+    assert row["outcome"] == "error:" + name and (row["error_page"], row["error_name"]) == (None, name), row
+    assert errors == [], errors
+    assert page.clock.now == 0.0, "the wait never paused: the fake clock did not move (the old code waited the whole guard, %d s)" % cells.SETTLE_DEADLINE_S
+    assert page.reads == 1, "the document was read once, before the answer of the visit, and never again"
+
+
+def test_the_names_that_bring_the_page_of_the_error_are_those_of_the_filter_of_the_docshell():
+    """The set is bound to the source (nsDocShell.cpp:6178-6217 and :3605/:9028 of the build 159) as far as a runner with no Mozilla can: the four names the run 50582651340 and its neighbours showed are in it (each is in a list
+    of ``FilterStatusForErrorPage``: UNKNOWN_HOST and CONNECTION_REFUSED :6179-6180, NET_ERROR_RESPONSE and NET_EMPTY_RESPONSE :6196-6197), the name Juggler reports for a navigation the browser itself interrupted
+    (NS_BINDING_ABORTED, FrameTree.js:517-551) is not, and neither is a name that the filter returns as NS_OK, nor the unknown protocol of a page-triggered load (:6221-6237). The count is that of the extraction (41 + 1)."""
+    names = getattr(cells, "ERROR_PAGE_NAMES", frozenset())
+    for shown in ("NS_ERROR_UNKNOWN_HOST", "NS_ERROR_CONNECTION_REFUSED", "NS_ERROR_NET_ERROR_RESPONSE", "NS_ERROR_NET_EMPTY_RESPONSE", "NS_ERROR_PORT_ACCESS_NOT_ALLOWED"):
+        assert shown in names, shown
+    for left in ("NS_BINDING_ABORTED", "NS_ERROR_ABORT", "NS_ERROR_UNKNOWN_PROTOCOL", "NS_ERROR_DOCUMENT_NOT_CACHED", "NS_OK"):
+        assert left not in names, left
+    assert len(names) == 42 and all(re.fullmatch(r"NS_ERROR_[A-Z0-9_]+", n) for n in names), sorted(names)
 
 
 def test_a_visit_that_came_reads_the_page_after_the_address_of_the_document_as_before(fake_clock_of_the_wait):

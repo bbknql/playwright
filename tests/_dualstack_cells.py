@@ -115,6 +115,57 @@ PAUSE_MS = 200
 #: How a reading says that a guard of time ended a wait before the event that decides it came: ``blocked: <what was seen, and which event did not come within the guard>``. It is never a classification of the page: the
 #: matrix reads it as a reading that was not measured (ours: a difference no entry can declare; retail: a broken control), and a run that has it never agrees with a reading of retail.
 BLOCKED = "blocked:"
+#: The names Mozilla gives a navigation of the top level that ends with the page of the error in the tab (``about:neterror``): the only names after which ``read_visit`` waits for that page. Taken from the build 159
+#: (the branch port/159-phase4 of the source of the engine), ``nsDocShell::FilterStatusForErrorPage`` (docshell/base/nsDocShell.cpp:6173-6252): the list of the frames of the top level (:6178-6193, a lab navigation is one) and the
+#: list of every frame (:6195-6217); any other status is ``return NS_OK`` (:6252), and ``DisplayLoadError`` is only called when the filtered status is an error (:6359-6366), so the tab is left where it was and no page comes.
+#: ``NS_ERROR_PORT_ACCESS_NOT_ALLOWED`` brings its page by the other road, the refusal of ``DoURILoad`` shown by ``DisplayLoadError`` (:9028; juggler/tests/navigation_refused_before_a_channel.test.mjs:5-11). Left out on purpose:
+#: the codes of the module security (``NS_ERROR_GET_MODULE(aStatus) == NS_ERROR_MODULE_SECURITY``, :6216) are no ``NS_ERROR_*`` name for ``error_name`` (it reads them as no name), ``NS_ERROR_UNKNOWN_PROTOCOL`` (a page only for a load
+#: that the browser itself or an add-on triggers, :6221-6237) and ``NS_ERROR_DOCUMENT_NOT_CACHED`` (a history load, :6240-6249). Extracted, none by memory, with
+#: ``sed -n 6178,6217p docshell/base/nsDocShell.cpp | grep -o "NS_ERROR_[A-Z0-9_]*" | grep -v "^NS_ERROR_GET_MODULE$\|^NS_ERROR_MODULE_SECURITY$" | sort -u`` (41 names), and the one of :9028 (42).
+ERROR_PAGE_NAMES = frozenset({
+    "NS_ERROR_BASIC_HTTP_AUTH_DISABLED",
+    "NS_ERROR_BLOCKED_BY_POLICY",
+    "NS_ERROR_CONNECTION_REFUSED",
+    "NS_ERROR_CORRUPTED_CONTENT",
+    "NS_ERROR_DOM_BAD_URI",
+    "NS_ERROR_DOM_COEP_FAILED",
+    "NS_ERROR_DOM_COOP_FAILED",
+    "NS_ERROR_DOM_INVALID_HEADER_VALUE",
+    "NS_ERROR_FILE_ACCESS_DENIED",
+    "NS_ERROR_FILE_NOT_FOUND",
+    "NS_ERROR_HARMFULADDON_URI",
+    "NS_ERROR_HARMFUL_URI",
+    "NS_ERROR_INTERCEPTION_FAILED",
+    "NS_ERROR_MALFORMED_URI",
+    "NS_ERROR_MALWARE_URI",
+    "NS_ERROR_NET_EMPTY_RESPONSE",
+    "NS_ERROR_NET_ERROR_RESPONSE",
+    "NS_ERROR_NET_HTTP2_SENT_GOAWAY",
+    "NS_ERROR_NET_HTTP3_PROTOCOL_ERROR",
+    "NS_ERROR_NET_INADEQUATE_SECURITY",
+    "NS_ERROR_NET_INTERRUPT",
+    "NS_ERROR_NET_RESET",
+    "NS_ERROR_NET_TIMEOUT",
+    "NS_ERROR_NET_TIMEOUT_EXTERNAL",
+    "NS_ERROR_NET_UNCLEAN_SHUTDOWN",
+    "NS_ERROR_OFFLINE",
+    "NS_ERROR_OS_LOCAL_NETWORK_ACCESS_DENIED",
+    "NS_ERROR_PHISHING_URI",
+    "NS_ERROR_PORT_ACCESS_NOT_ALLOWED",
+    "NS_ERROR_PROXY_AUTHENTICATION_FAILED",
+    "NS_ERROR_PROXY_BAD_GATEWAY",
+    "NS_ERROR_PROXY_CONNECTION_REFUSED",
+    "NS_ERROR_PROXY_FORBIDDEN",
+    "NS_ERROR_PROXY_GATEWAY_TIMEOUT",
+    "NS_ERROR_PROXY_NOT_IMPLEMENTED",
+    "NS_ERROR_PROXY_TOO_MANY_REQUESTS",
+    "NS_ERROR_REDIRECT_LOOP",
+    "NS_ERROR_UNKNOWN_HOST",
+    "NS_ERROR_UNKNOWN_PROXY_HOST",
+    "NS_ERROR_UNKNOWN_SOCKET_TYPE",
+    "NS_ERROR_UNSAFE_CONTENT_TYPE",
+    "NS_ERROR_UNWANTED_URI",
+})
 #: The query of the document the WebRTC read runs on: the visit number 0, never a visit of the output.
 WEBRTC_VISIT = 0
 
@@ -1193,8 +1244,8 @@ def blocked_quic_error(dest: str, visits: int, handshake: bool) -> str:
 
 def settle(tab: Tab) -> bool:
     """After a navigation that failed, until the browser has put the page of the error in the tab (the event the next navigation must not interrupt: it is "interrupted by another navigation" and ends
-    in NS_BINDING_ABORTED), or the deadline. True when the page of the error is there. A navigation that ended with a name, or that named the page (``read_visit``), is followed by that page (juggler/tests/navigation_refused_before_a_channel.test.mjs), so for both the
-    absence at the deadline is a guard that ended, written as a blocked error; a navigation that hit its limit has none, and nothing there tells by an event that one was to come."""
+    in NS_BINDING_ABORTED), or the deadline. True when the page of the error is there. A navigation that named the page, or ended with a name of ``ERROR_PAGE_NAMES`` (``read_visit``), is followed by that page (nsDocShell.cpp:6173-6252), so for both the
+    absence at the deadline is a guard that ended, written as a blocked error; a navigation that ended with another name, or that hit its limit, has none (:6252), and it is never waited for."""
     return wait_until(lambda: error_code(tab.current_url()) is not None, SETTLE_DEADLINE_S, tab.pause)
 
 
@@ -1209,8 +1260,11 @@ def read_visit(tab: Tab, context: str, dest: str, n: int, url: str, errors: List
             errors.append("%s visit %s/%s/%d: the navigation ended on the error page %s and the tab did not show it within the guard of %d s" % (BLOCKED, context, dest, n, code, SETTLE_DEADLINE_S))
         return visit_row(context, dest, n, "error:" + code, error=(code, name))
     if name is not None:
-        # The engine reports the failure by its name first and puts the page of the error in the tab after it, so the address of the tab is read once the page is there (the event ``settle`` waits for), not before:
-        # a side that answers with the name alone reads the same code of the page as the one whose answer holds the address of the page. No page in the tab (a refused navigation that left it where it was) leaves the name.
+        # The engine reports the failure by its name first and puts the page of the error in the tab after it, so for a name that brings the page (``ERROR_PAGE_NAMES``, from ``FilterStatusForErrorPage``) the address of the tab is read
+        # once the page is there (the event ``settle`` waits for), not before: a side that answers with the name alone reads the same code of the page as the one whose answer holds the address of the page. A name that brings no
+        # page (the filter returns NS_OK, nsDocShell.cpp:6252, and the tab is left where it was) is the reading itself: no wait, and the row has the name.
+        if name not in ERROR_PAGE_NAMES:
+            return visit_row(context, dest, n, "error:" + name, error=(None, name))
         if settle(tab):
             code = error_code(tab.current_url())
         else:      # the name says the navigation failed, and the page of the error is what follows a failure: the document never showed it within the guard (or could not be read), which is a guard that ended and not a reading
