@@ -29,11 +29,14 @@ from ._cursor import (ENGINE_PYTHON,
                       enable_for as _enable_cursor_engine,
                       max_seconds_for as _cursor_max_seconds)
 from ._engine import resolve_executable
-from ._juggler.server import (COMPOSED_PREF, GEO_SEED_PREF, MOTION_BUDGET_PREF, POINTER_PREF, SESSION_SEED_PREF, EXIT_PREF, UDP_STUN_PREF,
-                              declared_viewport, merged_context_kwargs)
+from ._juggler.server import (COMPOSED_PREF, DECLARED_SCREEN_PREF, GEO_SEED_PREF, MOTION_BUDGET_PREF, POINTER_PREF, SESSION_SEED_PREF, EXIT_PREF,
+                              UDP_STUN_PREF, declared_viewport, merged_context_kwargs, EXIT_DEFAULTS)
 from typing import Any, Dict, Optional
 
 from invisible_core import Exit, compose_session_prefs, context_geometry, make_virtual_display, windows_version_to_declare
+from invisible_core._fpforge import generate_profile
+from invisible_core._udp_exit import _written as _user_wrote
+from invisible_core.persona_file import PERSONA_PREF, persona_pref, state_for
 from invisible_core.launch import (FontManifestMismatch,
                                    build_launch_env,
                                    cached_font_manifest_path,
@@ -226,6 +229,54 @@ def build_env(
                             display_env=display_env)
 
 
+def profile_for_launch(seed: int, pin: Optional[Dict[str, Any]], viewport: Optional[Dict[str, Any]]) -> Any:
+    """⛔ THE ONE PLACE A LAUNCH'S VIEWPORT REACHES THE CORE: the profile of the session, drawn for the viewport the caller gave at launch.
+
+    The viewport chooses the screen: the core draws the screen of the seed among the ones that hold it (and refuses a pin of the screen that
+    cannot), so a session launched with `viewport=` has a screen whose usable area holds it, and the contexts that ask for the same size
+    are never refused (`BrowserDispatcher.viewport_outside_the_screen`). With no viewport it is the draw of the seed, as before.
+
+    ⛔ WHAT IT CALLS: the core's `generate_profile(seed, pin=None, viewport=None)`, where `viewport` is `{"width": int, "height": int}` in CSS
+    pixels, the size the page will read as `innerWidth` and `innerHeight`. The core raises `ValueError` for a viewport no screen of Windows
+    can hold, or one the pin of the screen cannot hold, and the launch passes that on. This function is the only caller, so the day the core
+    names it another way it changes here and nowhere else."""
+    if viewport is None:
+        return generate_profile(seed, pin=pin)
+    return generate_profile(seed, pin=pin, viewport={"width": int(viewport["width"]), "height": int(viewport["height"])})
+
+
+def launch_viewport(viewport: Optional[Dict[str, Any]]) -> Optional[Dict[str, int]]:
+    """The `viewport=` of a launch, validated: None, or `{"width", "height"}` of positive integers (CSS pixels). Anything else is a
+    `ValueError` at construction, never a session drawn for a size nobody meant."""
+    if viewport is None:
+        return None
+    try:
+        width, height = viewport["width"], viewport["height"]
+    except (TypeError, KeyError):
+        raise ValueError("viewport must be a dict with 'width' and 'height' (CSS pixels), got %r" % (viewport,)) from None
+    if (isinstance(width, bool) or isinstance(height, bool) or not isinstance(width, int) or not isinstance(height, int)
+            or width <= 0 or height <= 0):
+        raise ValueError("viewport width and height must be positive integers (CSS pixels), got %r" % (viewport,))
+    return {"width": width, "height": height}
+
+
+def declared_screen_wire(profile: Any, viewport: Optional[Dict[str, int]] = None) -> str:
+    """The screen the session declares, as the JSON the server reads (`DECLARED_SCREEN_PREF`): the screen in CSS pixels and in device
+    pixels, its scale, and the usable area of the maximized window, all from the core's one derivation (`context_geometry` and the
+    profile's screen), none computed here. `viewport` is the size the launch was given (`launch_viewport`), when it was given one: it
+    is the viewport of the session's pages, and the size the server falls back on (`BrowserDispatcher.declared_viewport`)."""
+    geometry = context_geometry(profile)
+    wire = {
+        "screen": geometry["screen"],
+        "device": {"width": profile.screen.device_width, "height": profile.screen.device_height},
+        "scale": profile.screen.dpr,
+        "area": geometry["viewport"],
+    }
+    if viewport is not None:
+        wire["viewport"] = dict(viewport)
+    return json.dumps(wire)
+
+
 def build_prefs(
     *,
     profile: Any,
@@ -240,6 +291,9 @@ def build_prefs(
     udp_stun_servers: Optional[Any] = None,
     exit: Optional[Exit] = None,
     preload_newtab: Optional[bool] = None,
+    pin: Optional[Dict[str, Any]] = None,
+    geolocation: Optional[Dict[str, float]] = None,
+    viewport: Optional[Dict[str, int]] = None,
 ) -> Dict[str, Any]:
     """Fingerprint prefs plus the humanize toggle, which is always set explicitly.
 
@@ -339,6 +393,16 @@ def build_prefs(
     prefs.pop(GEO_SEED_PREF, None)
     if session_seed is not None:
         prefs[GEO_SEED_PREF] = int(session_seed)
+    # ⛔ AND WHAT THE PERSONA FILE CANNOT READ FROM THE PREFS (`PERSONA_PREF`): the seed, the pin and the position the session declares. The server
+    # writes `persona.json` into the profile it makes, from these and from the prefs, and takes the key out before `user.js`. Never what a
+    # caller wrote among its own prefs.
+    prefs.pop(PERSONA_PREF, None)
+    if session_seed is not None:
+        prefs[PERSONA_PREF] = persona_pref(session_seed, pin, geolocation, viewport)
+    # ⛔ AND THE SCREEN THE SESSION DECLARES (`DECLARED_SCREEN_PREF`), always: the server holds a viewport asked for after the launch to the
+    # usable area of this screen, and takes the area as the size of a page that has none of its own. Taken out in `op_launch`, as the keys above.
+    prefs.pop(DECLARED_SCREEN_PREF, None)
+    prefs[DECLARED_SCREEN_PREF] = declared_screen_wire(profile, viewport)
     if session_seed is not None and humanize:
         prefs[SESSION_SEED_PREF] = int(session_seed)
         prefs[POINTER_PREF] = cursor_engine == ENGINE_PYTHON
@@ -499,6 +563,24 @@ def follow_exit(session: Any, outcome: str, current: Optional[Exit]) -> Dict[str
     return changes
 
 
+def exit_target(session: Any, outcome: str, current: Optional[Exit]) -> Dict[str, Any]:
+    """The TARGET a session with a persona file tells the server after a check of the exit: the zone and the position the session declares for the exit it
+    is at (`geo_of_exit`), whole, as the fields of ``setSessionGeo`` (``timezoneId``, ``geolocation``; a field the core cannot decide is not in it).
+
+    The server holds the values (`LiveState`) and computes what moved from them (`BrowserDispatcher.op_set_session_geo`), so a command that failed is repeated by the next
+    check with the same target. The copy of the session (`_timezone`, `_geolocation`) is only the entry of the next measurement (`geo_of_exit` reads it when the
+    exit cannot be measured): it is taken to the target here, as `follow_exit` does."""
+    timezone, geolocation = geo_of_exit(session, outcome, current)
+    target: Dict[str, Any] = {}
+    if timezone:
+        session._timezone = timezone
+        target["timezoneId"] = timezone
+    if geolocation is not None:
+        session._geolocation = dict(geolocation)
+        target["geolocation"] = dict(geolocation)
+    return target
+
+
 def exit_with_udp(proxy: Dict[str, Any], current: Exit, udp_stun_servers: Optional[Any]) -> Exit:
     """`current` (the exit the check measured, with no UDP exchange asked: `measure_exit(proxy, ())`) with the UDP of THAT exit measured now, by the core.
 
@@ -595,6 +677,9 @@ class CommonLaunch:
     #: (``SessionGeo.geolocation_override()``: latitude, longitude, accuracy),
     #: or None. Set by `__enter__` from the egress, like `_timezone`.
     _geolocation: Optional[Dict[str, float]] = None
+
+    #: The ``pin=`` of the launch (the persona file records it); both subclasses set it in `__init__`.
+    _pin: Optional[Dict[str, Any]] = None
 
     #: Where this session measures a SOCKS5 proxy's UDP exit from: the ``udp_stun_servers=`` of the launch, as
     #: "ip:port" or "[ipv6]:port" strings (validated by the core), or None for the defaults of the core (DEFAULT_STUN_SERVERS). Kept on the session so the
@@ -759,7 +844,10 @@ class CommonLaunch:
             # ⛔ THE VIEWPORT IS MARKED AS THE CORE'S, not the user's: a viewport the user passes to `new_context` / `new_page` replaces
             # this one whole, mark included, so what reaches the server without the mark is a choice. A popup that names no size is
             # pinned to a chosen viewport as in Playwright and left to its own window under this one (`declared_viewport`).
-            "viewport": declared_viewport(geometry["viewport"]),
+            "viewport": (dict(self._viewport) if self._viewport is not None
+                         # ⛔ THE VIEWPORT THE LAUNCH WAS GIVEN IS THE USER'S CHOICE, so it carries no mark: the pages of the session are pinned to
+                         # it as in Playwright, and the screen of the seed was drawn to hold it (`profile_for_launch`).
+                         else declared_viewport(geometry["viewport"])),
             # ⛔ device_scale_factor and color_scheme are NO LONGER passed.
             # They were a second source for two facts invisible_core already
             # declares (layout.css.devPixelsPerPx and, since 2026-08-24,
@@ -792,6 +880,37 @@ class CommonLaunch:
         if self._geolocation is not None:
             kwargs["geolocation"] = dict(self._geolocation)
         return kwargs
+
+    def _persistent_context_kwargs(self) -> Dict[str, Any]:
+        """Context-level kwargs of `launch_persistent_context`: the defaults of every other context (`_default_context_kwargs`: viewport, screen and the rest), but the zone,
+        the language and the position only when the USER of the launch wrote them (`timezone=`, `locale=`; the launch has no option for a position).
+
+        The client knows at the launch that the session has a persona file: the composition of the prefs always carries `PERSONA_PREF` (`build_prefs`, `session_seed=self.seed`).
+        With it the server is the one place that holds the zone, the language and the position of the session, and it gives them to the default context
+        (`BrowserDispatcher.op_default_context(session_context=True)`), which follows the exit and the file for each of the three the launch did not write
+        (`docs/decisions/wrapper-18`: a field present in the params of a context is its caller's, whatever its value, so the client never writes one of its own initiative). The zone and the
+        language the user wrote stay in the params, and the exit does not move them."""
+        kwargs = self._default_context_kwargs()
+        if not _user_wrote(self._timezone_requested):
+            kwargs.pop("timezone_id", None)
+        if not _user_wrote(self._locale_requested):
+            kwargs.pop("locale", None)
+        kwargs.pop("geolocation", None)
+        return kwargs
+
+    def _defaults_this_side_gives(self, defaults: Dict[str, Any]) -> Dict[str, Any]:
+        """`defaults` (the declared context defaults, taken once) for a context made now. With a persona file the browser's server decides the
+        zone, the language and the position of a context (`BrowserDispatcher._given_the_session_s_values`: the ones the session declares at that
+        moment, a change of the file included), so they are not given here and a context the caller wrote none for is left to it. Without one
+        (no session state) the defaults of the launch stay."""
+        if self._live_state() is None:
+            return defaults
+        return {key: value for key, value in defaults.items() if key not in EXIT_DEFAULTS}
+
+    def _live_state(self) -> Any:
+        """The `LiveState` of this session (the values the server declares now, published by the server that watches the persona file under this
+        session's token), or None: a session with no persona file, or whose server has not started."""
+        return state_for(self._session_token.value)
 
     def _build_env(self, prefs: Dict[str, Any]) -> Dict[str, str]:
         """Env for the Firefox subprocess, then stamped with this session's token.
@@ -834,6 +953,9 @@ class CommonLaunch:
             udp_stun_servers=self._udp_stun_servers,
             exit=self._exit,
             preload_newtab=self._preload_newtab,
+            pin=self._pin,
+            geolocation=self._geolocation,
+            viewport=self._viewport,
         )
 
     def _arm_cursor_engine(self, owner: Any) -> None:

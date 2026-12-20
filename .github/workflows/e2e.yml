@@ -2188,11 +2188,11 @@ jobs:
   # telemetry notification flow that decides whether the pingsender is spawned at shutdown) raced with a loaded machine. One test, serial; 45 minutes for the job,
   # 35 for the test.
 
-  # ``The page oracle, final seeds``: the A/A of the 20 seeds of the `final` set of ci/persona-seeds.json (every value of every dimension the core declares), split in four
+  # ``The page oracle, final seeds``: the A/A of the 25 seeds of the `final` set of ci/persona-seeds.json (every value of every dimension the core declares), split in five
   # shards of five seeds, on a pull request that changes a file of the page oracle (scripts/ci_ab_pr_seeds.py holds the list; `ci_ab_oracle.py touched` reads it). The
   # shared jobs run the first seeds of the `candidate` set, or the five of it when the oracle is touched; they do not grow. This one is the control the final candidate's
   # gate leg rests on: the published engine against itself on every seed, zero differences, before any A/B of the final set is accepted. Each shard is one test
-  # (tests/test_ab_oracle_e2e.py with AB_ORACLE_SEED_SET=final and AB_ORACLE_SHARD=i/4: its hang guard is sized from the shard's seeds) and the job refuses anything but that one test, passed.
+  # (tests/test_ab_oracle_e2e.py with AB_ORACLE_SEED_SET=final and AB_ORACLE_SHARD=i/5: its hang guard is sized from the shard's seeds) and the job refuses anything but that one test, passed.
   # Seed 0 is in shard 1, and its second launch on a reused profile is part of that shard's A/A.
   e2e-page-final-touched:
     name: e2e (page oracle, is it touched)
@@ -2215,7 +2215,7 @@ jobs:
         run: python scripts/ci_ab_oracle.py touched "$BASE_SHA" | tee -a "$GITHUB_OUTPUT"
 
   e2e-page-final:
-    name: e2e (page oracle, final seeds ${{ matrix.shard }}/4, linux)
+    name: e2e (page oracle, final seeds ${{ matrix.shard }}/5, linux)
     needs: [core-on-index, e2e-page-final-touched, linux-deps-e2e]
     if: needs.core-on-index.outputs.available == 'true' && needs.e2e-page-final-touched.outputs.touched == 'true' && inputs.only != 'dualstack'
     runs-on: ubuntu-24.04
@@ -2223,7 +2223,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: { fetch-depth: 1 }
@@ -2286,7 +2286,7 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           AB_ORACLE_SEED_SET: final
-          AB_ORACLE_SHARD: ${{ matrix.shard }}/4
+          AB_ORACLE_SHARD: ${{ matrix.shard }}/5
         run: |
           xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" env -u PYTEST_ADDOPTS INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_ab_oracle_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/page-final-e2e.xml"
           python - "$RUNNER_TEMP/page-final-e2e.xml" <<'PY'
@@ -2315,7 +2315,7 @@ jobs:
           retention-days: 14
 
   e2e-page-final-windows:
-    name: e2e (page oracle, final seeds ${{ matrix.shard }}/4, windows)
+    name: e2e (page oracle, final seeds ${{ matrix.shard }}/5, windows)
     needs: [core-on-index, e2e-page-final-touched]
     if: needs.core-on-index.outputs.available == 'true' && needs.e2e-page-final-touched.outputs.touched == 'true' && inputs.only != 'dualstack'
     runs-on: windows-latest
@@ -2327,7 +2327,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     defaults:
       run:
         shell: bash
@@ -2398,7 +2398,7 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
           AB_ORACLE_SEED_SET: final
-          AB_ORACLE_SHARD: ${{ matrix.shard }}/4
+          AB_ORACLE_SHARD: ${{ matrix.shard }}/5
         run: |
           INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_ab_oracle_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/page-final-e2e.xml"
           python - "$RUNNER_TEMP/page-final-e2e.xml" <<'PY'

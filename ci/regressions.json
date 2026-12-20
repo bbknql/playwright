@@ -3606,5 +3606,203 @@
   "fix": "oss-invisible/playwright@8728d2023ca52d8c398be37d37d19815cb18ebf2",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_persona_file_follows_the_session.py::test_a_context_a_remote_client_makes_after_a_change_is_given_what_the_session_declares_now",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a context a client of a served browser (launch_server + connect) made after a change of the persona file was given the zone, the language and the position the endpoint took once at the launch, and the server took them for written by the caller: the context had the old values and did not follow the session; the in-process client replaced them in a second place (_live_defaults). Now the browser that holds the persona file gives them (BrowserDispatcher._given_the_session_s_values) and neither client writes them",
+  "fix": "oss-invisible/playwright@6adaee3011b010b4c7b637aab66ba70f1b652976",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_a_viewport_taller_than_the_area_is_refused_and_nothing_reaches_the_engine",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a viewport asked for after the launch (new_context, new_page, set_viewport_size) that is larger than the usable area of the screen the seed declares reached the engine unchecked: 1280x720 on a 1366x768 screen (usable area 1366x635) gave a page an innerHeight of 720 beside an outerHeight of 736, which no retail Firefox gives; the fixed 1280x720 fallbacks of the server and of the hand were a screen no seed is bound to have (red on the parent bf5485d2^: _apply_context_options sent Browser.setDefaultViewport for 1280x720 on a declared 1366x768 screen and raised nothing)",
+  "fix": "oss-invisible/playwright@ad28376df3ff678d1133bd93f96f413808629554",
+  "pr": "oss-invisible/playwright#716",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_set_viewport_size_beyond_the_area_is_refused_before_the_engine_is_asked",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a viewport asked for after the launch (new_context, new_page, set_viewport_size) that is larger than the usable area of the screen the seed declares reached the engine unchecked: 1280x720 on a 1366x768 screen (usable area 1366x635) gave a page an innerHeight of 720 beside an outerHeight of 736, which no retail Firefox gives; the fixed 1280x720 fallbacks of the server and of the hand were a screen no seed is bound to have (red on the parent bf5485d2^: _apply_context_options sent Browser.setDefaultViewport for 1280x720 on a declared 1366x768 screen and raised nothing)",
+  "fix": "oss-invisible/playwright@ad28376df3ff678d1133bd93f96f413808629554",
+  "pr": "oss-invisible/playwright#716",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_the_hand_plans_inside_the_declared_viewport_when_the_page_gives_none",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a viewport asked for after the launch (new_context, new_page, set_viewport_size) that is larger than the usable area of the screen the seed declares reached the engine unchecked: 1280x720 on a 1366x768 screen (usable area 1366x635) gave a page an innerHeight of 720 beside an outerHeight of 736, which no retail Firefox gives; the fixed 1280x720 fallbacks of the server and of the hand were a screen no seed is bound to have (red on the parent bf5485d2^: _apply_context_options sent Browser.setDefaultViewport for 1280x720 on a declared 1366x768 screen and raised nothing)",
+  "fix": "oss-invisible/playwright@ad28376df3ff678d1133bd93f96f413808629554",
+  "pr": "oss-invisible/playwright#716",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_a_picture_of_a_page_that_cannot_be_measured_is_the_size_the_session_declares",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a viewport asked for after the launch (new_context, new_page, set_viewport_size) that is larger than the usable area of the screen the seed declares reached the engine unchecked: 1280x720 on a 1366x768 screen (usable area 1366x635) gave a page an innerHeight of 720 beside an outerHeight of 736, which no retail Firefox gives; the fixed 1280x720 fallbacks of the server and of the hand were a screen no seed is bound to have (red on the parent bf5485d2^: _apply_context_options sent Browser.setDefaultViewport for 1280x720 on a declared 1366x768 screen and raised nothing)",
+  "fix": "oss-invisible/playwright@ad28376df3ff678d1133bd93f96f413808629554",
+  "pr": "oss-invisible/playwright#716",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_a_persistent_launch_takes_the_viewport_of_the_launch_through_the_same_function",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a launch with profile_dir= had no way to be given the viewport that chooses the screen of the seed: the constructor refused the argument (red on the parent: TypeError), so the persistent context could not be held to a screen drawn for its viewport",
+  "fix": "oss-invisible/playwright@3f054b8a224fd4a50b44049e4f48512bd7ac890b",
+  "pr": "oss-invisible/playwright#716",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_persona_file_follows_the_session.py::test_a_change_of_the_exit_with_the_file_is_said_the_same_by_the_file_the_state_and_the_next_look_and_the_engine_is_sent_only_the_two_commands_it_has",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "after a change of the exit of a session with a persona file, the file, the state of the session and the next look of the watcher must say the same zone and position, and the engine must be sent only the two commands it has (Browser.setTimezoneOverride, Browser.setGeolocationOverride) (red on the merge of the exit that moves with the persona file, 79be4577, where the entry in the server for the exit was missing)",
+  "fix": "oss-invisible/playwright@0d184de4f6b03a00524753b6ba22267ccb1532a5",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_persona_file_follows_the_session.py::test_a_context_made_after_the_exit_moved_takes_the_new_zone_and_position_from_the_server_in_process_and_through_a_remote_client",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a context made after the exit of a session with a persona file moved must take the new zone and position from the server (the values the session declares at that moment), in process and through a remote client (red on the merge of the exit that moves with the persona file, 79be4577, where the entry in the server for the exit was missing)",
+  "fix": "oss-invisible/playwright@0d184de4f6b03a00524753b6ba22267ccb1532a5",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_persona_file_follows_the_session.py::test_a_zone_the_person_wrote_in_the_file_stays_when_the_exit_moves_and_the_position_moves",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a zone a person wrote in the persona file must stay when the exit moves, while the position keeps following the exit (red on the merge of the exit that moves with the persona file, 79be4577, where the entry in the server for the exit was missing)",
+  "fix": "oss-invisible/playwright@0d184de4f6b03a00524753b6ba22267ccb1532a5",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_persona_file_follows_the_session.py::test_a_position_the_person_wrote_stays_when_the_exit_moves_and_location_null_gives_it_back_to_the_exit",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a position a person wrote in the persona file must stay when the exit moves, and location: null must give it back to the exit (red on the merge of the exit that moves with the persona file, 79be4577, where the entry in the server for the exit was missing)",
+  "fix": "oss-invisible/playwright@0d184de4f6b03a00524753b6ba22267ccb1532a5",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_persona_file_follows_the_session.py::test_an_exit_that_moved_and_then_a_change_of_the_languages_alone_sends_no_zone",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "after an exit change, a change of the languages alone in the persona file must send no zone: the message carries only what the file changed, on the values the session holds now (red on the merge of the exit that moves with the persona file, 79be4577, where the entry in the server for the exit was missing)",
+  "fix": "oss-invisible/playwright@0d184de4f6b03a00524753b6ba22267ccb1532a5",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_persona_file_follows_the_session.py::test_a_zone_the_caller_wrote_equal_to_the_session_s_is_the_callers_and_a_change_of_the_file_does_not_reach_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a context whose caller wrote the zone equal to the session's must stay the caller's: a field present in the options of a context is its caller's whatever its value, and follows is decided from the options as the caller wrote them, not from a comparison with the session (red on the merge of the exit that moves with the persona file, 79be4577, where the entry in the server for the exit was missing)",
+  "fix": "oss-invisible/playwright@0d184de4f6b03a00524753b6ba22267ccb1532a5",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_persistent_context_measures_the_exit_once_per_change.py::test_the_zone_and_the_position_of_the_default_context_of_a_persistent_launch_behind_a_proxy_follow_the_exit",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the default context of a persistent launch behind the proxy of the launch did not follow the exit: the client wrote the zone and the position into its params (the product's call), so the server took them for the caller's and sent nothing. With a persona file the client writes none of the three of its own initiative and the server gives them",
+  "fix": "oss-invisible/playwright@3dc5dff1cc31b0c7493447145b06b211017e9f45",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_persistent_context_measures_the_exit_once_per_change.py::test_a_change_of_the_zone_in_the_persona_file_reaches_the_default_context_of_a_persistent_launch_behind_a_proxy",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a change of the zone in the persona file did not reach the default context of a persistent launch behind the proxy of the launch (the client's three values made it the caller's, and a proxy in its params read as the exit of another proxy): the context follows the file for each field the user did not write",
+  "fix": "oss-invisible/playwright@3dc5dff1cc31b0c7493447145b06b211017e9f45",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_persistent_context_measures_the_exit_once_per_change.py::test_the_product_launches_a_persistent_context_that_carries_none_of_its_zone_its_language_and_its_position",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the product's persistent launch wrote the zone, the language and the position into the params of the default context although the user wrote none of them: with a persona file the server decides them, and the client writes only timezone= and locale= when the user wrote them",
+  "fix": "oss-invisible/playwright@3dc5dff1cc31b0c7493447145b06b211017e9f45",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_persistent_context_measures_the_exit_once_per_change.py::test_the_zone_the_user_wrote_for_a_persistent_launch_stays_and_the_position_follows_the_exit",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a zone the user wrote for a persistent launch was compared with the zone of the exit (_written_by_the_user) and a zone equal to the exit's was taken for the session's: a zone the user wrote is the user's, equal or not, and the position follows the exit",
+  "fix": "oss-invisible/playwright@3dc5dff1cc31b0c7493447145b06b211017e9f45",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_launcher_config.py::test_a_persistent_launch_writes_the_zone_the_language_and_the_position_only_when_the_user_wrote_them",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the persistent launch of both clients (sync and async) wrote the zone, the language and the position of the session into the default context: _persistent_context_kwargs is common to both now and keeps only what the user wrote",
+  "fix": "oss-invisible/playwright@3dc5dff1cc31b0c7493447145b06b211017e9f45",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_persona_file_follows_the_session.py::test_a_persistent_launch_whose_file_is_not_written_gives_the_default_context_the_zone_the_language_and_the_position_the_client_wrote_before",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "with the client no longer writing the three, a persistent launch whose persona file is not written (prefs written by hand, a machine the reader refuses) had no LiveState and the default context was born with no zone, no language and no position: the server gives it the values the launch declared",
+  "fix": "oss-invisible/playwright@da7246b45a6d6dda8656c460ffeb39fe69c15589",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
  }
 ]

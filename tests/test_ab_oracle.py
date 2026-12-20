@@ -375,7 +375,8 @@ def test_the_default_visits_are_the_candidate_persona_seeds_each_at_its_own_dpr(
     asked = ab.select_visits()
     assert [seed for _, seed in asked] == stored["candidate"] and len(asked) == len(stored["candidate"])
     assert all(dpr == stored["dpr"][str(seed)] for dpr, seed in asked)
-    assert {dpr for dpr, _ in asked} == {1.0, 1.25, 1.5}, "the candidate must reach every DPR of the personas"
+    every_dpr = {stored["dpr"][str(seed)] for seed in stored["final"]}
+    assert {dpr for dpr, _ in asked} == every_dpr and len(every_dpr) > 3, "the candidate must reach every DPR of the personas, and the table of the core has more than 1.0, 1.25 and 1.5"
 
 
 def test_the_final_set_split_in_shards_is_the_final_set_once():
@@ -396,8 +397,11 @@ def test_a_bad_shard_is_refused(text):
 
 
 def test_a_shard_with_no_seed_and_an_unknown_set_are_refused():
+    import persona_cover as personas
+
+    n = len(personas.load()["candidate"]) + 1
     with pytest.raises(SystemExit):
-        ab.select_visits("candidate", "6/6")  # the candidate set has fewer than 6 seeds: the 6th of 6 shards has none
+        ab.select_visits("candidate", "%d/%d" % (n, n))  # the candidate set has fewer seeds than shards: the last shard has none
     with pytest.raises(SystemExit):
         ab.select_visits("everything")
 
@@ -1118,14 +1122,14 @@ def test_the_plan_reads_the_shard_the_set_and_whether_there_is_a_candidate_from_
     assert e2e.plan({"AB_ORACLE_PR_SEEDS": str(every)}) == (every, 2, True) and e2e.plan({"AB_ORACLE_PR_SEEDS": "99"}) == (every, 2, True)
     seal = tmp_path / "seal.json"
     assert e2e.plan({"INVISIBLE_SEAL_FILE": str(seal), "AB_ORACLE_PR_SEEDS": "1"}) == (every, 3, True), "with a candidate every seed, whatever the limit"
-    sizes = [e2e.plan({"AB_ORACLE_SEED_SET": "final", "AB_ORACLE_SHARD": "%d/4" % i}) for i in (1, 2, 3, 4)]
-    assert sizes == [(5, 2, True), (5, 2, False), (5, 2, False), (5, 2, False)], "20 seeds in four shards of five; seed 0 is in the first"
-    assert e2e.plan({"AB_ORACLE_SEED_SET": "final", "AB_ORACLE_SHARD": "1/4", "AB_ORACLE_PR_SEEDS": "2"})[0] == 5, "the final set's A/A has no limit"
-    assert e2e.plan({"AB_ORACLE_SEED_SET": "final"})[0] == 20 and e2e.plan({"AB_ORACLE_SEED_SET": "final", "INVISIBLE_SEAL_FILE": "x"}) == (20, 3, True)
+    sizes = [e2e.plan({"AB_ORACLE_SEED_SET": "final", "AB_ORACLE_SHARD": "%d/5" % i}) for i in (1, 2, 3, 4, 5)]
+    assert sizes == [(5, 2, True), (5, 2, False), (5, 2, False), (5, 2, False), (5, 2, False)], "25 seeds in five shards of five; seed 0 is in the first"
+    assert e2e.plan({"AB_ORACLE_SEED_SET": "final", "AB_ORACLE_SHARD": "1/5", "AB_ORACLE_PR_SEEDS": "2"})[0] == 5, "the final set's A/A has no limit"
+    assert e2e.plan({"AB_ORACLE_SEED_SET": "final"})[0] == 25 and e2e.plan({"AB_ORACLE_SEED_SET": "final", "INVISIBLE_SEAL_FILE": "x"}) == (25, 3, True)
     with pytest.raises(SystemExit):
         e2e.plan({"AB_ORACLE_SEED_SET": "everything"})
     with pytest.raises(SystemExit):
-        e2e.plan({"AB_ORACLE_SEED_SET": "final", "AB_ORACLE_SHARD": "5/4"})
+        e2e.plan({"AB_ORACLE_SEED_SET": "final", "AB_ORACLE_SHARD": "6/5"})
 
 
 def test_the_hang_guard_of_the_test_is_the_budget_of_this_run_and_the_subprocess_ends_before_the_worker_is_killed():
@@ -1148,26 +1152,26 @@ def test_the_touched_step_prints_one_line_with_a_unix_end_for_the_output_file(mo
     assert ab.main(["touched", "base2"]) == 0 and capsys.readouterr().out == "touched=false\n"
 
 
-def test_the_final_set_has_jobs_of_its_own_in_four_shards_on_each_system_and_the_shared_jobs_do_not_grow():
+def test_the_final_set_has_jobs_of_its_own_in_five_shards_on_each_system_and_the_shared_jobs_do_not_grow():
     root = Path(__file__).resolve().parents[1]
     text = (root / ".github" / "workflows" / "e2e.yml").read_text(encoding="utf-8")
     page = "tests/test_ab_oracle_e2e.py"
     linux, windows, touched = _job(text, "e2e-page-final"), _job(text, "e2e-page-final-windows"), _job(text, "e2e-page-final-touched")
     assert "runs-on: ubuntu-24.04" in linux and "runs-on: windows-latest" in windows and "xvfb-run -a" in linux
     for body in (linux, windows):
-        assert "shard: [1, 2, 3, 4]" in body and "AB_ORACLE_SEED_SET: final" in body and "AB_ORACLE_SHARD: ${{ matrix.shard }}/4" in body
+        assert "shard: [1, 2, 3, 4, 5]" in body and "AB_ORACLE_SEED_SET: final" in body and "AB_ORACLE_SHARD: ${{ matrix.shard }}/5" in body
         assert body.count(page) == 1 and "scripts/run_e2e.py" not in body and "timeout-minutes: 40" in body and "fail-fast: false" in body
         assert ("needs: [core-on-index, e2e-page-final-touched, linux-deps-e2e]" if body is linux else "needs: [core-on-index, e2e-page-final-touched]") in body and "needs.e2e-page-final-touched.outputs.touched == 'true'" in body
         assert "skipped\": 0" in body and '{"tests": 1, "failures": 0, "errors": 0, "skipped": 0}' in body, "one test, passed: a skipped one is red"
-        assert "matrix.shard" in body.split("name: invpw-evidence-page-final", 1)[1].split("path:", 1)[0], "four shards, four artifact names"
+        assert "matrix.shard" in body.split("name: invpw-evidence-page-final", 1)[1].split("path:", 1)[0], "five shards, five artifact names"
     assert "scripts/ci_ab_oracle.py touched" in touched and "pull_request" in touched and "outputs:" in touched
     shared_linux, shared_windows = _job(text, "e2e-linux"), _job(text, "e2e-windows")
     assert "AB_ORACLE_SEED_SET" not in shared_linux + shared_windows + _job(text, "e2e-windows-control-a"), "the shared jobs run the candidate set and do not grow"
 
 
-def test_the_final_set_is_four_shards_of_five_that_reach_every_seed_once_and_seed_0_is_in_the_first():
-    parts = [ab.select_visits("final", "%d/4" % i) for i in (1, 2, 3, 4)]
-    assert [len(p) for p in parts] == [5, 5, 5, 5] and [seed for _, seed in parts[0]][0] == 0
+def test_the_final_set_is_five_shards_of_five_that_reach_every_seed_once_and_seed_0_is_in_the_first():
+    parts = [ab.select_visits("final", "%d/5" % i) for i in (1, 2, 3, 4, 5)]
+    assert [len(p) for p in parts] == [5, 5, 5, 5, 5] and [seed for _, seed in parts[0]][0] == 0
     assert [i + 1 for i, p in enumerate(parts) if ab.relaunch_visits(p)] == [1]
 
 

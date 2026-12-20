@@ -6,7 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.65.0] - 2026-12-19
 
+### Added
+- `InvisiblePlaywright(viewport={"width": 1280, "height": 720})`, sync and async, also with `profile_dir=`: the size of the pages the launch
+  will open, in CSS pixels. It is a constraint of the launch, as `pin=` is: the core uses it to choose the screen of the seed among the
+  screens whose usable area holds it, and the contexts and pages of the session take it as their viewport.
+
 ### Changed
+- A viewport asked for after the launch (`new_context(viewport=...)`, `new_page(viewport=...)`, `page.set_viewport_size(...)`) that does not fit
+  the usable area of the screen the seed declares is refused with an error that names the screen, the area and the ways out (the viewport at
+  launch, another seed, a pin of the screen); it used to reach the page as an `innerHeight` no retail Firefox gives on that screen. A viewport
+  that fits is served as before. A page whose size cannot be read, and a picture of it, take the viewport the session declares, not 1280x720.
 - Pins invisible-core 76.90.0 on the engine firefox-76 (Firefox 159.0).
 - When the exit of a session behind a proxy changes while the session is open, the session goes on: the time zone and the position follow
   the new exit (the language does not), for the contexts opened from then on and for the contexts that took the zone or the position of the

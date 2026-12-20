@@ -10,10 +10,11 @@ from invisible_playwright._pw._impl._browser_context import page_number_reserved
 
 from . import _session
 from ._cursor import resolve_cursor_engine
-from invisible_core._fpforge import Profile, generate_profile
+from invisible_core._fpforge import Profile
 from invisible_core import SessionLocale, persona_cookies, prepare_session_geo, record_session_seed, resolve_session_seed
 from ._engine import assert_wire_version, resolve_executable
 from invisible_core import configure_proxy as _configure_proxy_shared
+from invisible_core.persona_file import pin_of_profile
 from invisible_core._offloop import off_the_loop
 from invisible_core.process import SessionToken, guard_for
 from ._juggler._reaped import final_reap
@@ -40,12 +41,15 @@ class InvisiblePlaywright(_session.CommonLaunch):
         show_cursor: Optional[bool] = None,
         udp_stun_servers: Optional[Sequence[str]] = None,
         preload_newtab: Optional[bool] = None,
+        viewport: Optional[Dict[str, int]] = None,
     ) -> None:
         # See sync launcher: `zoom.stealth.fpp.hw_seed` is int32_t - clamp.
         # One place decides the seed, and a profile directory remembers it
         # (invisible_core.resolve_session_seed, B314).
         self.seed: int = resolve_session_seed(seed, profile_dir)
-        self._pin = pin
+        # ⛔ THE PROFILE'S PERSONA FILE IS READ HERE, before the machine is made: the machine's values it holds (and a person's edit of them while the
+        # browser was closed) are the pin of this start, under the caller's own (`invisible_core.persona_file.pin_of_profile`).
+        self._pin = pin_of_profile(profile_dir, pin, seed=self.seed)
         self._headless = headless
         self._proxy = proxy
         # See the sync launcher: validated now, kept for the launch and for every context proxy.
@@ -83,7 +87,9 @@ class InvisiblePlaywright(_session.CommonLaunch):
         self._prep_recaptcha = bool(prep_recaptcha) and self._profile_dir is None
         # No `fixed_gpu_class=` - see the note on the same call in `launcher.py`.
         # The GPU class is derived from the persona `invisible_core` chooses.
-        self._profile: Profile = generate_profile(self.seed, pin=self._pin)
+        #: What the caller gave for the size of its pages: it chooses the screen (`_session.profile_for_launch`).
+        self._viewport = _session.launch_viewport(viewport)
+        self._profile: Profile = _session.profile_for_launch(self.seed, self._pin, self._viewport)
         self._pw: Optional[Playwright] = None
         self._browser: Optional[Browser] = None
         self._persistent_context: Optional[BrowserContext] = None
@@ -150,7 +156,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
                     proxy=playwright_proxy,
                     args=self._extra_args,
                     env=env,
-                    **self._default_context_kwargs(),
+                    **self._persistent_context_kwargs(),
                 )
                 self._arm_cursor_engine(self._persistent_context)
                 self._follow_exit_in_persistent_context(self._persistent_context)
@@ -189,7 +195,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
         and sends the zone and the position); a second follower here would measure the same exit twice per change."""
         if self._proxy:
             return
-        self._take_session_geo(context, self._default_context_kwargs(), {})
+        self._take_session_geo(context, self._persistent_context_kwargs(), {})
         self._road_owner = context              # see the sync twin: the persistent launch has no browser object, the road goes through its context
         original = context.new_page
 
@@ -210,13 +216,21 @@ class InvisiblePlaywright(_session.CommonLaunch):
         outcome, current = await loop.run_in_executor(
             None, _session.egress_ancora_valido, self._proxy, self._exit)
         failure = None
-        for context, fields in self._session_geo_commands(_session.follow_exit(self, outcome, current)):
+        if self._live_state() is not None:
+            # A session with a persona file: ONE command carries the TARGET to the browser, which holds the values and decides what moved (see the sync twin).
+            owner = self._road_owner
             try:
-                await context._impl_obj._channel.send("setSessionGeo", None, fields)
-            except TargetClosedError:
-                pass                         # the context closed under us: it has nothing to follow
-            except Exception as error:       # noqa: BLE001 - every other context still gets its turn, then the first failure is raised
-                failure = failure or error
+                await owner._impl_obj._channel.send("setSessionGeo", None, _session.exit_target(self, outcome, current))
+            except Exception as error:       # noqa: BLE001 - the road still goes, then the failure is raised; the next check carries the same target again
+                failure = error
+        else:
+            for context, fields in self._session_geo_commands(_session.follow_exit(self, outcome, current)):
+                try:
+                    await context._impl_obj._channel.send("setSessionGeo", None, fields)
+                except TargetClosedError:
+                    pass                         # the context closed under us: it has nothing to follow
+                except Exception as error:       # noqa: BLE001 - every other context still gets its turn, then the first failure is raised
+                    failure = failure or error
         # The UDP of a new exit is measured on the network too (up to the end of nICEr's schedule): off the loop, like the discovery.
         road = await loop.run_in_executor(None, self._road_to_follow, outcome, current)
         if road is not None:
@@ -257,7 +271,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
         async def patched(**kw):
             await self._segui_uscita()
             # The defaults are read at every call, not once: the zone and the position of the session follow its exit (`_segui_uscita`).
-            merged = _session.merged_context_kwargs(self._default_context_kwargs(), kw)
+            merged = _session.merged_context_kwargs(self._defaults_this_side_gives(self._default_context_kwargs()), kw)
             ctx = await original(**merged)
             self._take_session_geo(ctx, merged, kw)
             if prep:
@@ -295,7 +309,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
             # Reserved before the check, for `_new_page_guarded`'s reason.
             with page_number_reserved(browser._impl_obj):
                 await self._segui_uscita()
-                merged = _session.merged_context_kwargs(self._default_context_kwargs(), kw)
+                merged = _session.merged_context_kwargs(self._defaults_this_side_gives(self._default_context_kwargs()), kw)
                 page = await original_page(**merged)
             ctx = page.context
             self._take_session_geo(ctx, merged, kw)

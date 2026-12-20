@@ -121,7 +121,8 @@
    "tests/test_the_proxy_sees_one_request_without_credentials_for_the_captive_portal_e2e.py",
    "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py",
    "tests/test_the_zone_follows_the_exit_against_retail_e2e.py",
-   "tests/test_the_road_follows_the_exit_against_retail_e2e.py"
+   "tests/test_the_road_follows_the_exit_against_retail_e2e.py",
+   "tests/test_an_exit_change_and_a_persona_file_change_in_one_session_are_read_by_every_surface_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": [
@@ -527,6 +528,7 @@
    "tests/test_a_test_that_holds_a_connection_to_the_echo_waits_for_its_end.py",
    "tests/test_a_test_that_is_not_e2e_never_leaves_the_machine.py",
    "tests/test_a_unit_test_does_not_read_the_seal_of_the_job.py",
+   "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py",
    "tests/test_a_worker_born_in_the_services_or_a_proxy_changes_no_reading_of_the_matrix.py",
    "tests/test_ab_host.py",
    "tests/test_ab_host_aa_stable.py",
@@ -804,6 +806,7 @@
    "tests/test_the_p2_open_requests_history.py",
    "tests/test_the_page_bytes_reference_compares_decoded_pixels.py",
    "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py",
+   "tests/test_the_persona_file_follows_the_session.py",
    "tests/test_the_pinned_nimbus_record_is_the_one_that_was_signed.py",
    "tests/test_the_playwright_browsers_pin_follows_the_pin.py",
    "tests/test_the_popups_test_helpers.py",
@@ -980,6 +983,7 @@
    "tests/test_a_test_that_holds_a_connection_to_the_echo_waits_for_its_end.py",
    "tests/test_a_test_that_is_not_e2e_never_leaves_the_machine.py",
    "tests/test_a_unit_test_does_not_read_the_seal_of_the_job.py",
+   "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py",
    "tests/test_a_worker_born_in_the_services_or_a_proxy_changes_no_reading_of_the_matrix.py",
    "tests/test_ab_host.py",
    "tests/test_ab_host_aa_stable.py",
@@ -1259,6 +1263,7 @@
    "tests/test_the_p2_open_requests_history.py",
    "tests/test_the_page_bytes_reference_compares_decoded_pixels.py",
    "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py",
+   "tests/test_the_persona_file_follows_the_session.py",
    "tests/test_the_pinned_nimbus_record_is_the_one_that_was_signed.py",
    "tests/test_the_playwright_browsers_pin_follows_the_pin.py",
    "tests/test_the_popups_test_helpers.py",
@@ -1386,6 +1391,8 @@
   "min_tests": 447,
   "exact": true,
   "tests": [
+   "tests/test_a_change_of_the_language_in_the_persona_file_is_one_languagechange_in_a_window_and_a_dedicated_worker_e2e.py",
+   "tests/test_a_change_of_the_persona_file_reaches_a_service_worker_and_a_dedicated_worker_e2e.py",
    "tests/test_a_closed_browser_leaves_the_others_alone_e2e.py",
    "tests/test_a_context_closed_while_its_popup_is_built_leaves_the_client_whole_e2e.py",
    "tests/test_a_context_that_ends_leaves_no_process_e2e.py",
@@ -1599,6 +1606,7 @@
   "min_tests": 405,
   "exact": true,
   "tests": [
+   "tests/test_a_change_of_the_persona_file_reaches_a_remote_clients_new_contexts_and_leaves_no_trace_in_the_page_e2e.py",
    "tests/test_a_click_in_an_iframe_lands_at_the_frames_own_screen_origin_e2e.py",
    "tests/test_a_click_whose_release_the_client_holds_keeps_its_activation_e2e.py",
    "tests/test_a_context_language_is_the_accept_language_of_every_request_e2e.py",
@@ -1681,6 +1689,8 @@
   "min_tests": 430,
   "exact": true,
   "tests": [
+   "tests/test_a_change_of_the_language_in_the_persona_file_is_one_languagechange_in_a_window_and_a_dedicated_worker_e2e.py",
+   "tests/test_a_change_of_the_persona_file_reaches_a_service_worker_and_a_dedicated_worker_e2e.py",
    "tests/test_a_click_waits_for_the_navigation_it_plans_e2e.py",
    "tests/test_a_closed_browser_leaves_the_others_alone_e2e.py",
    "tests/test_a_context_init_script_runs_once_e2e.py",
@@ -1771,6 +1781,7 @@
   "min_tests": 249,
   "exact": true,
   "tests": [
+   "tests/test_a_change_of_the_persona_file_reaches_a_remote_clients_new_contexts_and_leaves_no_trace_in_the_page_e2e.py",
    "tests/test_a_click_under_the_login_autocomplete_list_reaches_the_page_e2e.py",
    "tests/test_a_click_whose_release_the_client_holds_keeps_its_activation_e2e.py",
    "tests/test_a_context_route_leaves_the_cache_on_e2e.py",

@@ -135,12 +135,8 @@ def test_both_apis_declare_the_same_lifetime_machinery():
     #
     # Sync-only members, each with its reason. Anything not listed must exist
     # on both - that is the whole mechanism.
-    sync_only = {
-        # A pass-through returning self._default_context_kwargs(), kept because
-        # three tests pin the persistent-context surface through it. The async
-        # class calls _default_context_kwargs directly, i.e. the same values.
-        "_persistent_context_kwargs",
-    }
+    # None today: `_persistent_context_kwargs` is in `_session.CommonLaunch` and both classes hand it to `launch_persistent_context`.
+    sync_only: set = set()
     sync = {n for n in dir(launcher.InvisiblePlaywright(seed=1))
             if not n.startswith("__")}
     asyn = {n for n in dir(async_api.InvisiblePlaywright(seed=1))

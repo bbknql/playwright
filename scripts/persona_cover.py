@@ -51,11 +51,14 @@ LOCALE = "en-US"
 ZONE = "America/New_York"
 
 P = "zoom.stealth."
+#: The one pref that carries the GPU a page reads (renderer, vendor and int_params, three lines): the core writes it, never the
+#: three prefs of its persona's record.
+WEBGL_PERSONA = P + "webgl.persona"
 #: dimension -> the prefs that are read together. A pref may be in more than one dimension (the DPR is in the panel and
-#: in the scale). "webgl_renderer" is every webgl.* pref: they must be a function of the renderer (checked). A dimension
+#: in the scale). "webgl_renderer" is the GPU pref (webgl.persona); the other webgl.* prefs must be a function of the renderer (checked). A dimension
 #: the core declares as a constant (the audio output, the codecs and the theme, until they are measured) has one value.
 DIMENSIONS = {
-    "webgl_renderer": (P + "webgl.renderer",),
+    "webgl_renderer": (WEBGL_PERSONA,),
     "gfx_feature_status": (P + "gfx.feature_status",),
     "screen_panel": (P + "screen.width", P + "screen.height", P + "screen.avail_device_width",
                      P + "screen.avail_device_height", "layout.css.devPixelsPerPx"),
@@ -116,12 +119,13 @@ def _dimension_value(prefs: dict, keys: tuple) -> str:
 def seed_features(seed: int) -> tuple:
     """(features of the seed, {pref: its value as JSON}). The features are {dimension: value}."""
     from invisible_core import generate_profile
+    from invisible_core._webgl_personas import parse_webgl_persona
     from invisible_core.prefs import translate_profile_to_prefs
 
     profile = generate_profile(seed)
     prefs = translate_profile_to_prefs(profile, locale=LOCALE, timezone=ZONE)
     features = {dim: _dimension_value(prefs, keys) for dim, keys in DIMENSIONS.items()}
-    features["webgl_renderer"] = prefs[P + "webgl.renderer"]  # readable: the whole string
+    features["webgl_renderer"] = parse_webgl_persona(prefs[WEBGL_PERSONA])["renderer"]  # readable: the whole string
     features["gfx_device"] = profile.gpu.device or "<none>"
     webgl = {k: json.dumps(v, sort_keys=True) for k, v in prefs.items() if k.startswith(WEBGL)}
     features["_webgl"] = hashlib.sha256(json.dumps(webgl, sort_keys=True).encode()).hexdigest()[:12]

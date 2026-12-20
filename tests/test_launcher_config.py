@@ -292,3 +292,26 @@ def test_teardown_closes_persistent_context(tmp_path, monkeypatch, no_geo_lookup
     obj.__enter__()
     obj.__exit__(None, None, None)
     fake_ctx.close.assert_called_once()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+def test_a_persistent_launch_writes_the_zone_the_language_and_the_position_only_when_the_user_wrote_them(asynchronous):
+    """With a persona file (every launch composes one) the client writes none of the three for the default context of its own initiative: a field present in the params of a
+    context is its caller's (decision wrapper-18), so what the session declares reaches the context from the server and follows the exit and the
+    file. The zone and the language the user gave stay; the launch has no option for a position."""
+    from invisible_core import decide_session_locale
+    if asynchronous:
+        from invisible_playwright.async_api import InvisiblePlaywright as Session
+    else:
+        Session = InvisiblePlaywright
+    declared = {"latitude": 41.9, "longitude": 12.5, "accuracy": 50.0}
+    own = Session(seed=42, profile_dir="/tmp/x")
+    own._timezone, own._locale, own._geolocation = "Europe/Rome", decide_session_locale("it-IT"), dict(declared)
+    kw = own._persistent_context_kwargs()
+    assert not {"timezone_id", "locale", "geolocation"} & set(kw), sorted(kw)
+    assert own._default_context_kwargs()["geolocation"] == declared and "viewport" in kw
+    written = Session(seed=42, profile_dir="/tmp/x", timezone="Europe/London", locale="en-GB")
+    written._locale, written._geolocation = decide_session_locale("en-GB"), dict(declared)
+    kw = written._persistent_context_kwargs()
+    assert kw["timezone_id"] == "Europe/London" and kw["locale"] == "en-GB" and "geolocation" not in kw, kw

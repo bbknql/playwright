@@ -208,7 +208,17 @@ def equal_to_retail(leaf, prefs):
 @pytest.fixture(scope="module")
 def declared_prefs():
     """The prefs the core declares for each seed, in the gate's own session (en-US)."""
-    return [translate_profile_to_prefs(core_profile.generate_profile(seed), locale="en-US", timezone="UTC") for seed in SEEDS]
+    return [_as_the_page_reads_them(translate_profile_to_prefs(core_profile.generate_profile(seed), locale="en-US", timezone="UTC"))
+            for seed in SEEDS]
+
+
+def _as_the_page_reads_them(prefs):
+    """The prefs with the three values of the GPU a page reads (the renderer, the vendor, the integer parameters) taken out of the ONE pref that carries
+    them (`zoom.stealth.webgl.persona`) under the names the gate's readings use."""
+    from invisible_core._webgl_personas import WEBGL_PERSONA_PREF, parse_webgl_persona
+    gpu = parse_webgl_persona(prefs[WEBGL_PERSONA_PREF])
+    return {**prefs, "zoom.stealth.webgl.renderer": gpu["renderer"], "zoom.stealth.webgl.vendor": gpu["vendor"],
+            "zoom.stealth.webgl.int_params": gpu["int_params"]}
 
 
 @functools.lru_cache(maxsize=None)

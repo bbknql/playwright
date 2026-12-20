@@ -37,8 +37,10 @@ keeps them on the client record (`RemoteClient.handshake`); none of them
 changes the launch. There is no version check, no 428 and no limit of ours: any
 client is accepted, whatever it says it is. What a client can still choose is
 what Playwright lets a client choose per context (`newContext` options); the
-server fills the ones it omitted from the session's profile (viewport, screen,
-locale, timezone), and `context_options_override=True` makes the server's win.
+server fills the ones it omitted from the session's profile (viewport, screen;
+the locale, the timezone and the position are the session's at that moment, given
+by the browser that holds the persona file), and `context_options_override=True`
+makes the server's win.
 
 THE ZONE AND THE POSITION FOLLOW THE EXIT, as in the in-process client. Before a context or a page is made (`RemoteEndpoint._prepared`) the
 exit of the session is measured again, at most every 120 s (`_follow_exit`: the same rule, detector and function as `InvisiblePlaywright`), and
@@ -79,7 +81,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import memprobe, wire
 from .dispatcher import Deferred, ProtocolException
 from .server import (BrowserDispatcher, BrowserTypeDispatcher, JugglerServer,
-                     LocalUtilsDispatcher, RefusingDispatcher, _target_is_gone, context_defaults_for)
+                     EXIT_DEFAULTS, LocalUtilsDispatcher, RefusingDispatcher, _target_is_gone, context_defaults_for)
 from .transport import Turns, _error_payload
 
 #: The client whose call a worker thread is answering.
@@ -555,8 +557,20 @@ class RemoteEndpoint:
         if method == "newPage" and "pageNumber" not in params:
             params["pageNumber"] = next(self._pages)
         if message.get("guid") == self.browser.guid:
+            # The zone, the language and the position of a context are the session's NOW, and the browser that holds the persona file gives them
+            # (`BrowserDispatcher._given_the_session_s_values`): what this endpoint took at the launch is not written into the context. The ones the
+            # owner of the server wrote (`owner_options`) are the owner's and stay. With `context_options_override` the session wins over what the
+            # client wrote for them too, so the client's own are taken out.
             taken = set()
-            for key, value in context_defaults_for(self.context_defaults, params.get("noDefaultViewport"), params.get("proxy")).items():
+            session_decides = self.browser.live is not None and not params.get("proxy")
+            defaults = context_defaults_for(self.context_defaults, params.get("noDefaultViewport"), params.get("proxy"))
+            if session_decides:
+                given = tuple(key for key in EXIT_DEFAULTS if key not in self.owner_options)
+                defaults = {key: value for key, value in defaults.items() if key not in given}
+                if self.context_options_override:
+                    for key in given:
+                        params.pop(key, None)
+            for key, value in defaults.items():
                 if self.context_options_override or key not in params:
                     params[key] = value
                     if key in ("timezoneId", "geolocation") and key not in self.owner_options:
@@ -582,7 +596,10 @@ class RemoteEndpoint:
             if not session._exit_check_is_due():
                 return
             outcome, current = _session.egress_ancora_valido(session._proxy, session._exit)
-            changes = _session.follow_exit(session, outcome, current)
+            live = self.browser.live is not None
+            # With a persona file the browser holds the values and the contexts that follow them: ONE command with the target (`op_set_session_geo`, as the in-process
+            # client sends it); without one, the fields that moved go to the contexts that took them.
+            changes = _session.exit_target(session, outcome, current) if live else _session.follow_exit(session, outcome, current)
             # The browser of this server is the one the road goes to, so it is the owner of the road for `_road_to_follow` (which sends nothing when it has none).
             session._road_owner = self.browser
             road = session._road_to_follow(outcome, current)
@@ -592,6 +609,9 @@ class RemoteEndpoint:
                     session._road_exit = road
                 except Exception:                   # noqa: BLE001 - a command that fails leaves the road as it was, and the page opens (no new refusal)
                     pass
+            if live:
+                self.browser.op_set_session_geo(changes)        # an error rises: the next check carries the same target again
+                return
             if not changes:
                 return
             if self.rebuild_defaults is not None:

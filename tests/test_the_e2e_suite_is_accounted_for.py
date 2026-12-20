@@ -100,6 +100,8 @@ EXCLUDED = {
         (_BOTH, "wrapper.e2e.doh: the same surfaces read on retail Firefox 159 behind the same SOCKS5 lab gateway before and after its exit changes (the control: it goes on and reads the same) and on ours, and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_the_road_follows_the_exit_against_retail_e2e.py":
         (_BOTH, "wrapper.e2e.doh: the same pages loaded on retail Firefox 159 behind the same SOCKS5 lab gateway before and after its exit changes, with the same families, with a gained IPv6 and with a second UDP ASSOCIATE that the gateway refuses, holds or drops (the control: it goes on), and on ours, and only the legs of that row install retail; the whole-suite rows have no reference"),
+    "tests/test_an_exit_change_and_a_persona_file_change_in_one_session_are_read_by_every_surface_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: the surfaces of the zone test read on ours behind the same SOCKS5 lab gateway while the exit moves and the persona file is saved, in both orders; it takes its surfaces and its double from the zone test of the same row, whose retail run is its stock-test, so it runs in that row once and not in a whole-suite row"),
     "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py":
         (_BOTH, "wrapper.e2e.doh: the same visit on retail Firefox 159 behind a lab proxy that asks for credentials (HTTP and HTTPS, the control) and on ours behind the same double, and only the legs of that row and the network cells jobs (e2e-network-cells-* in e2e.yml, part 1) install retail; the whole-suite rows have no reference"),
     "tests/test_the_proxy_sees_one_request_without_credentials_for_the_captive_portal_e2e.py":

@@ -43,6 +43,10 @@ DELIBERATE_VS_PUBLIC_API = {
     # and composes a session for a launch that does not carry it; the public API
     # returns prefs for a caller's own launch, which has no such server.
     "invisible.server.composed",
+    # Not a pref of the browser either: the screen the session declares as the server reads it (server.DECLARED_SCREEN_PREF), the
+    # usable area a viewport asked for after the launch is held to. `op_launch` takes it out before `user.js`; the public API returns
+    # prefs for a caller's own launch, which has no server to hold a viewport to anything.
+    "invisible.server.declared_screen",
 }
 
 

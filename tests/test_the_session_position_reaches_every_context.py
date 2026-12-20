@@ -228,6 +228,7 @@ def test_a_remote_clients_context_gets_the_declared_position_and_its_own_wins():
 
     class _Browser:
         guid = "browser"
+        live = None     # the real dispatcher always has it (`BrowserDispatcher.live`): None is a launch with no persona file
 
     endpoint = remote.RemoteEndpoint.__new__(remote.RemoteEndpoint)
     endpoint.context_defaults = dict(defaults)

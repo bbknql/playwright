@@ -9,10 +9,11 @@ from invisible_playwright._pw.sync_api import Browser, BrowserContext, Playwrigh
 
 from . import _session
 from ._cursor import resolve_cursor_engine
-from invisible_core._fpforge import Profile, generate_profile
+from invisible_core._fpforge import Profile
 from invisible_core import SessionLocale, persona_cookies, prepare_session_geo, record_session_seed, resolve_session_seed
 from ._engine import assert_wire_version, resolve_executable
 from invisible_core import configure_proxy as _configure_proxy_shared
+from invisible_core.persona_file import pin_of_profile
 from invisible_core.process import SessionToken, guard_for
 from ._juggler._reaped import final_reap
 
@@ -104,6 +105,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
         show_cursor: Optional[bool] = None,
         udp_stun_servers: Optional[Sequence[str]] = None,
         preload_newtab: Optional[bool] = None,
+        viewport: Optional[Dict[str, int]] = None,
     ) -> None:
         """
         Args:
@@ -170,6 +172,12 @@ class InvisiblePlaywright(_session.CommonLaunch):
                 the core writes ``browser.newtab.preload`` false and neither
                 process is born. ``True`` says the retail's value aloud. A
                 ``browser.newtab.preload`` in ``extra_prefs`` wins over it.
+            viewport: The size of the pages you will open, ``{"width": 1280, "height": 720}`` (CSS pixels): it
+                chooses the screen. The screen of the seed is drawn among the Windows screens whose usable
+                area holds it, so a ``new_context(viewport=...)`` or ``page.set_viewport_size(...)`` of the
+                same size is never refused. Without it the screen is the seed's draw, and a viewport
+                asked for after the launch that does not fit that screen's usable area is refused
+                (see docs/screen-size-headless-tells.md).
             show_cursor: Draw the pointer where the automation is, so a
                 person watching the screen can follow the session - the
                 Windows arrow, with the package logo's green halo around it.
@@ -195,7 +203,9 @@ class InvisiblePlaywright(_session.CommonLaunch):
         # One place decides the seed, and a profile directory remembers it
         # (invisible_core.resolve_session_seed, B314).
         self.seed: int = resolve_session_seed(seed, profile_dir)
-        self._pin = pin
+        # ⛔ THE PROFILE'S PERSONA FILE IS READ HERE, before the machine is made: the machine's values it holds (and a person's edit of them while the
+        # browser was closed) are the pin of this start, under the caller's own (`invisible_core.persona_file.pin_of_profile`).
+        self._pin = pin_of_profile(profile_dir, pin, seed=self.seed)
         self._headless = headless
         self._proxy = proxy
         # Where a SOCKS5 proxy's UDP exit is measured from ("ip:port" for IPv4, "[ipv6]:port" for IPv6; None = the defaults of the
@@ -243,7 +253,9 @@ class InvisiblePlaywright(_session.CommonLaunch):
         # No GPU class is passed here: `generate_profile` derives it from the
         # persona it draws, so which GPU a session presents is decided in
         # `invisible_core`, once, and a `pin` reaches it there.
-        self._profile: Profile = generate_profile(self.seed, pin=self._pin)
+        #: What the caller gave for the size of its pages: it chooses the screen (`_session.profile_for_launch`).
+        self._viewport = _session.launch_viewport(viewport)
+        self._profile: Profile = _session.profile_for_launch(self.seed, self._pin, self._viewport)
         self._pw: Optional[Playwright] = None
         self._browser: Optional[Browser] = None
         self._persistent_context: Optional[BrowserContext] = None
@@ -384,22 +396,6 @@ class InvisiblePlaywright(_session.CommonLaunch):
 
 
 
-    def _persistent_context_kwargs(self) -> Dict[str, Any]:
-        """Context-level kwargs accepted by launch_persistent_context.
-
-        Identical to ``_default_context_kwargs``: viewport / screen / DPR /
-        color-scheme / locale / timezone_id. Up to firefox-4 we had to drop
-        locale and timezone_id because Playwright's per-realm overrides
-        called IDL methods (``docShell.languageOverride``,
-        ``docShell.overrideTimezone``) that weren't exposed by our patched
-        build, causing launch_persistent_context to hang for 180s. From
-        firefox-5 (C7 chiusura), the C++ ``overrideTimezone`` method is
-        present and ``languageOverride`` was already there, so the
-        per-realm overrides land and the persistent context starts in
-        ~20s like the non-persistent path.
-        """
-        return self._default_context_kwargs()
-
     #: At most how often the egress is rechecked. The check costs one
     #: request THROUGH the proxy, i.e. the user's bandwidth: doing it on
     #: every page of a scraper would be noisier than the problem it guards.
@@ -451,13 +447,22 @@ class InvisiblePlaywright(_session.CommonLaunch):
             return
         outcome, current = _session.egress_ancora_valido(self._proxy, self._exit)
         failure = None
-        for context, fields in self._session_geo_commands(_session.follow_exit(self, outcome, current)):
+        if self._live_state() is not None:
+            # A session with a persona file: the server holds the values and the contexts that follow them, so ONE command carries the TARGET (the zone and the
+            # position of the exit now) to the browser, and the server decides what moved (`BrowserDispatcher.op_set_session_geo`).
+            owner = self._road_owner
             try:
-                context._sync(context._impl_obj._channel.send("setSessionGeo", None, fields))
-            except TargetClosedError:
-                pass                         # the context closed under us: it has nothing to follow
-            except Exception as error:       # noqa: BLE001 - every other context still gets its turn, then the first failure is raised
-                failure = failure or error
+                owner._sync(owner._impl_obj._channel.send("setSessionGeo", None, _session.exit_target(self, outcome, current)))
+            except Exception as error:       # noqa: BLE001 - the road still goes, then the failure is raised; the next check carries the same target again
+                failure = error
+        else:
+            for context, fields in self._session_geo_commands(_session.follow_exit(self, outcome, current)):
+                try:
+                    context._sync(context._impl_obj._channel.send("setSessionGeo", None, fields))
+                except TargetClosedError:
+                    pass                         # the context closed under us: it has nothing to follow
+                except Exception as error:       # noqa: BLE001 - every other context still gets its turn, then the first failure is raised
+                    failure = failure or error
         road = self._road_to_follow(outcome, current)
         if road is not None:
             owner = self._road_owner
@@ -514,7 +519,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
         def patched(**kw):
             self._segui_uscita()
             # The defaults are read at every call, not once: the zone and the position of the session follow its exit (`_segui_uscita`).
-            merged = _session.merged_context_kwargs(self._default_context_kwargs(), kw)
+            merged = _session.merged_context_kwargs(self._defaults_this_side_gives(self._default_context_kwargs()), kw)
             ctx = original(**merged)
             self._take_session_geo(ctx, merged, kw)
             if prep:
@@ -549,7 +554,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
 
         def patched_page(**kw):
             self._segui_uscita()
-            merged = _session.merged_context_kwargs(self._default_context_kwargs(), kw)
+            merged = _session.merged_context_kwargs(self._defaults_this_side_gives(self._default_context_kwargs()), kw)
             page = original_page(**merged)
             ctx = page.context
             self._take_session_geo(ctx, merged, kw)

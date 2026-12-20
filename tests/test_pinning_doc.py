@@ -54,9 +54,6 @@ _NOT_PINNABLE_FIELDS = {
     "hardware.cpu_family": ("The family of the processor, which the core draws for the GPU device and "
                             "the thread count for. No pref reads it. Pin gpu.device: the family and "
                             "a thread count of it follow."),
-    "gpu.class_tier": ("The class the core derives from the renderer ('mid_range'), "
-                       "for which it draws the screen and the browsing history. "
-                       "Pin gpu.renderer: the class follows it."),
     "screen.tier": ("The core's own label for the screen it drew ('1440p'), "
                     "derived from the width and the height. Pin those."),
     "screen.avail_width": ("Derived, not chosen. The engine computes the "
