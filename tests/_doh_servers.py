@@ -1068,6 +1068,24 @@ def expected_form(double: object) -> str:
     return "address" if declared_exit_of(double.server) is not None else "name"
 
 
+def declared_port_80(double: object) -> Optional[str]:
+    """``forms.port_80`` of the road the core put on the wire for ``double.proxy`` (``accepted``, ``refused`` or ``unmeasured``), or None when it declared no road
+    for it or the road carries no such form: what the engine reads to choose the road of a plain-text ``http://`` request (:func:`plain_http_road`)."""
+    from _udp_line import declared_road_or_absent
+
+    road = declared_road_or_absent(double.proxy)
+    return None if road is None else road.get("forms", {}).get("port_80")
+
+
+def plain_http_road(double: object) -> str:
+    """The road of a plain-text ``http://`` request through ``double`` (an ``HttpProxy``), read from what the core put on the wire for that proxy
+    (:func:`declared_port_80`), the way the engine chooses it (``juggler/SessionRoute.js`` ``tunnelFlagFor``): ``"tunnel"`` when ``forms.port_80`` is
+    ``accepted`` (the proxy accepts the CONNECT to port 80, so the request is a CONNECT, named in the form of the road, :func:`expected_form`), ``"absolute"``
+    anywhere else (refused, not measured, no ``forms``, no road): the GET goes in the absolute form of Mozilla (``netwerk/protocol/http/nsHttpConnectionInfo.cpp``),
+    which names ``host:port`` to the proxy and leaves the name to it, as a retail Firefox does. A request to an ``https://`` URL is a tunnel on both."""
+    return "tunnel" if declared_port_80(double) == "accepted" else "absolute"
+
+
 def page_target(double: object, doh: FakeDoh, host: str, port: int) -> Tuple[str, int]:
     """The CONNECT target a page ``host:port`` of the zone has at ``double``, in the form of its road (:func:`expected_form`): the address the zone
     gives ``host`` on a road that accepts addresses, ``host`` itself where the road is not measured; an IP literal is itself on both, there is no other form for it.
@@ -1195,5 +1213,5 @@ __all__ = [
     "QTYPE_AAAA", "QTYPE_HTTPS", "RCODE_NXDOMAIN", "RCODE_OK", "RCODE_REFUSED", "RCODE_SERVFAIL", "DohAnswer", "DohGateway", "DohQuery",
     "FAILURE_KINDS", "FakeDoh", "Query",
     "answer_for", "build_response", "encode_query", "is_loopback", "make_certificate", "parse_query", "pump",
-    "relay", "wait_until", "declared_forms_problems", "doh_server_problems", "doh_server_target", "expected_form", "lab_event", "page_target", "road_form_problems", "zone_name_problems",
+    "relay", "wait_until", "declared_forms_problems", "declared_port_80", "doh_server_problems", "doh_server_target", "expected_form", "lab_event", "page_target", "plain_http_road", "road_form_problems", "zone_name_problems",
 ]
