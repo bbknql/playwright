@@ -3196,5 +3196,49 @@
   "fix": "oss-invisible/playwright@b27cfe8d9cb9378e5dc39dd7387be458d92ed1e1",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_a_viewport_taller_than_the_area_is_refused_and_nothing_reaches_the_engine",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a viewport asked for after the launch (new_context, new_page, set_viewport_size) that is larger than the usable area of the screen the seed declares reached the engine unchecked: 1280x720 on a 1366x768 screen (usable area 1366x635) gave a page an innerHeight of 720 beside an outerHeight of 736, which no retail Firefox gives; the fixed 1280x720 fallbacks of the server and of the hand were a screen no seed is bound to have (red on the parent bf5485d2^: _apply_context_options sent Browser.setDefaultViewport for 1280x720 on a declared 1366x768 screen and raised nothing)",
+  "fix": "oss-invisible/playwright@bf5485d28555b29774eb943cafd694c399ec0e01",
+  "pr": "oss-invisible/playwright#TBD",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_set_viewport_size_beyond_the_area_is_refused_before_the_engine_is_asked",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a viewport asked for after the launch (new_context, new_page, set_viewport_size) that is larger than the usable area of the screen the seed declares reached the engine unchecked: 1280x720 on a 1366x768 screen (usable area 1366x635) gave a page an innerHeight of 720 beside an outerHeight of 736, which no retail Firefox gives; the fixed 1280x720 fallbacks of the server and of the hand were a screen no seed is bound to have (red on the parent bf5485d2^: _apply_context_options sent Browser.setDefaultViewport for 1280x720 on a declared 1366x768 screen and raised nothing)",
+  "fix": "oss-invisible/playwright@bf5485d28555b29774eb943cafd694c399ec0e01",
+  "pr": "oss-invisible/playwright#TBD",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_the_hand_plans_inside_the_declared_viewport_when_the_page_gives_none",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a viewport asked for after the launch (new_context, new_page, set_viewport_size) that is larger than the usable area of the screen the seed declares reached the engine unchecked: 1280x720 on a 1366x768 screen (usable area 1366x635) gave a page an innerHeight of 720 beside an outerHeight of 736, which no retail Firefox gives; the fixed 1280x720 fallbacks of the server and of the hand were a screen no seed is bound to have (red on the parent bf5485d2^: _apply_context_options sent Browser.setDefaultViewport for 1280x720 on a declared 1366x768 screen and raised nothing)",
+  "fix": "oss-invisible/playwright@bf5485d28555b29774eb943cafd694c399ec0e01",
+  "pr": "oss-invisible/playwright#TBD",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_a_picture_of_a_page_that_cannot_be_measured_is_the_size_the_session_declares",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a viewport asked for after the launch (new_context, new_page, set_viewport_size) that is larger than the usable area of the screen the seed declares reached the engine unchecked: 1280x720 on a 1366x768 screen (usable area 1366x635) gave a page an innerHeight of 720 beside an outerHeight of 736, which no retail Firefox gives; the fixed 1280x720 fallbacks of the server and of the hand were a screen no seed is bound to have (red on the parent bf5485d2^: _apply_context_options sent Browser.setDefaultViewport for 1280x720 on a declared 1366x768 screen and raised nothing)",
+  "fix": "oss-invisible/playwright@bf5485d28555b29774eb943cafd694c399ec0e01",
+  "pr": "oss-invisible/playwright#TBD",
+  "added": "2026-12-20"
  }
 ]
