@@ -228,7 +228,7 @@ def build_world(stack: contextlib.ExitStack, work: Path, say: Callable[[str], No
     dns_log = work / "dns-log.jsonl"
     network = work / latency.PROFILE_FILE
     latency.write_network(network, None, [matrix.destination_host(d) for d in matrix.HE_DESTINATIONS])
-    dns_server = _start(stack, "dns", server_prefix, lab.dns_argv(server_ns, dns_log, network, families) + ["--zone", str(zone)], work, flushable=True)
+    dns_server = _start(stack, "dns", server_prefix, lab.dns_argv(server_ns, dns_log, network, families, home if platform == WINDOWS else None) + ["--zone", str(zone)], work, flushable=True)
     flushers: Dict[Path, Callable[[], None]] = {dns_log: dns_server.flush}
     diagnostic = prove_the_dns(windows, dns_log, description["windows"], say, dns_server.flush) if platform == WINDOWS else {}
     out, ports_file = work / "services", work / "services-ports.json"
