@@ -162,15 +162,15 @@ identity and observable behaviour disagree.
 
 ## Proxies
 
-Pass them the way Crawlee already expects, through the launch options the plugin
-receives. A SOCKS5 endpoint has to reach `get_default_stealth_prefs` through its
-`proxy=` argument, which writes the `network.proxy.*` preferences the patched
-engine reads, and it must not also reach Playwright: Playwright configures the
-proxy itself, without the SOCKS credentials, and that configuration wins over the
-preferences. HTTP and HTTPS are the other way round and go through Playwright's
-own `proxy=` argument. That asymmetry is not a Crawlee quirk:
-[why SOCKS5 credentials have to arrive as preferences](playwright-socks5-proxy-authentication.md)
-explains where Playwright drops them, and it applies to every route on this list.
+This plugin does not carry a proxy. The package gives a proxy to the engine only with
+the command `Browser.setBrowserProxy`, which carries the road of the exit the launch
+measured, and the engine refuses a proxy command without it. The plugin above launches
+through Playwright, which does not send that road, and
+`get_default_stealth_prefs(proxy=...)` writes no routing or authentication preference:
+it validates the endpoint and sets `network.proxy.allow_bypass` to false. For a crawl
+behind a proxy, launch with `InvisiblePlaywright(proxy=...)`.
+[How the proxy and its credentials reach the engine](playwright-socks5-proxy-authentication.md)
+is explained on its own page.
 
 If you use one, leave locale and timezone on their defaults. They resolve from the
 exit IP and not from the host machine, which is what keeps the JS timezone, the

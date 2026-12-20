@@ -67,9 +67,11 @@ exist.
 
 **The wrong SOCKS version.** SOCKS4 and SOCKS5 are different protocols on the wire, not
 a version flag inside one. A proxy provisioned for SOCKS4 or SOCKS4a does not
-understand a SOCKS5 greeting, and the reverse fails too. The
-[Firefox SOCKS5 auth page](playwright-socks5-proxy-authentication.md) covers the
-`network.proxy.socks_version` preference this project sets to `5`.
+understand a SOCKS5 greeting, and the reverse fails too. In this project the scheme of the
+`server` you pass decides the version (`socks5://` or `socks4://`); it sets no
+`network.proxy.socks_version` preference. The
+[Firefox SOCKS5 auth page](playwright-socks5-proxy-authentication.md) covers how the
+proxy reaches the engine.
 
 **An HTTP-only proxy handed a `socks5://` URL.** A server that only speaks HTTP CONNECT
 does not parse SOCKS5's binary greeting as anything meaningful, and hangs, resets, or
