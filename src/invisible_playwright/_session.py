@@ -29,11 +29,12 @@ from ._cursor import (ENGINE_PYTHON,
                       enable_for as _enable_cursor_engine,
                       max_seconds_for as _cursor_max_seconds)
 from ._engine import resolve_executable
-from ._juggler.server import (COMPOSED_PREF, GEO_SEED_PREF, MOTION_BUDGET_PREF, POINTER_PREF, SESSION_SEED_PREF, EXIT_PREF, UDP_STUN_PREF,
-                              declared_viewport, merged_context_kwargs)
+from ._juggler.server import (COMPOSED_PREF, DECLARED_SCREEN_PREF, GEO_SEED_PREF, MOTION_BUDGET_PREF, POINTER_PREF, SESSION_SEED_PREF, EXIT_PREF,
+                              UDP_STUN_PREF, declared_viewport, merged_context_kwargs)
 from typing import Any, Dict, Optional
 
 from invisible_core import Exit, compose_session_prefs, context_geometry, make_virtual_display, windows_version_to_declare
+from invisible_core._fpforge import generate_profile
 from invisible_core.launch import (FontManifestMismatch,
                                    build_launch_env,
                                    cached_font_manifest_path,
@@ -226,6 +227,54 @@ def build_env(
                             display_env=display_env)
 
 
+def profile_for_launch(seed: int, pin: Optional[Dict[str, Any]], viewport: Optional[Dict[str, Any]]) -> Any:
+    """⛔ THE ONE PLACE A LAUNCH'S VIEWPORT REACHES THE CORE: the profile of the session, drawn for the viewport the caller gave at launch.
+
+    The viewport chooses the screen: the core draws the screen of the seed among the ones that hold it (and refuses a pin of the screen that
+    cannot), so a session launched with `viewport=` has a screen whose usable area holds it, and the contexts that ask for the same size
+    are never refused (`BrowserDispatcher.viewport_outside_the_screen`). With no viewport it is the draw of the seed, as before.
+
+    ⛔ WHAT IT CALLS: the core's `generate_profile(seed, pin=None, viewport=None)`, where `viewport` is `{"width": int, "height": int}` in CSS
+    pixels, the size the page will read as `innerWidth` and `innerHeight`. The core raises `ValueError` for a viewport no screen of Windows
+    can hold, or one the pin of the screen cannot hold, and the launch passes that on. This function is the only caller, so the day the core
+    names it another way it changes here and nowhere else."""
+    if viewport is None:
+        return generate_profile(seed, pin=pin)
+    return generate_profile(seed, pin=pin, viewport={"width": int(viewport["width"]), "height": int(viewport["height"])})
+
+
+def launch_viewport(viewport: Optional[Dict[str, Any]]) -> Optional[Dict[str, int]]:
+    """The `viewport=` of a launch, validated: None, or `{"width", "height"}` of positive integers (CSS pixels). Anything else is a
+    `ValueError` at construction, never a session drawn for a size nobody meant."""
+    if viewport is None:
+        return None
+    try:
+        width, height = viewport["width"], viewport["height"]
+    except (TypeError, KeyError):
+        raise ValueError("viewport must be a dict with 'width' and 'height' (CSS pixels), got %r" % (viewport,)) from None
+    if (isinstance(width, bool) or isinstance(height, bool) or not isinstance(width, int) or not isinstance(height, int)
+            or width <= 0 or height <= 0):
+        raise ValueError("viewport width and height must be positive integers (CSS pixels), got %r" % (viewport,))
+    return {"width": width, "height": height}
+
+
+def declared_screen_wire(profile: Any, viewport: Optional[Dict[str, int]] = None) -> str:
+    """The screen the session declares, as the JSON the server reads (`DECLARED_SCREEN_PREF`): the screen in CSS pixels and in device
+    pixels, its scale, and the usable area of the maximized window, all from the core's one derivation (`context_geometry` and the
+    profile's screen), none computed here. `viewport` is the size the launch was given (`launch_viewport`), when it was given one: it
+    is the viewport of the session's pages, and the size the server falls back on (`BrowserDispatcher.declared_viewport`)."""
+    geometry = context_geometry(profile)
+    wire = {
+        "screen": geometry["screen"],
+        "device": {"width": profile.screen.device_width, "height": profile.screen.device_height},
+        "scale": profile.screen.dpr,
+        "area": geometry["viewport"],
+    }
+    if viewport is not None:
+        wire["viewport"] = dict(viewport)
+    return json.dumps(wire)
+
+
 def build_prefs(
     *,
     profile: Any,
@@ -240,6 +289,7 @@ def build_prefs(
     udp_stun_servers: Optional[Any] = None,
     exit: Optional[Exit] = None,
     preload_newtab: Optional[bool] = None,
+    viewport: Optional[Dict[str, int]] = None,
 ) -> Dict[str, Any]:
     """Fingerprint prefs plus the humanize toggle, which is always set explicitly.
 
@@ -339,6 +389,10 @@ def build_prefs(
     prefs.pop(GEO_SEED_PREF, None)
     if session_seed is not None:
         prefs[GEO_SEED_PREF] = int(session_seed)
+    # ⛔ AND THE SCREEN THE SESSION DECLARES (`DECLARED_SCREEN_PREF`), always: the server holds a viewport asked for after the launch to the
+    # usable area of this screen, and takes the area as the size of a page that has none of its own. Taken out in `op_launch`, as the keys above.
+    prefs.pop(DECLARED_SCREEN_PREF, None)
+    prefs[DECLARED_SCREEN_PREF] = declared_screen_wire(profile, viewport)
     if session_seed is not None and humanize:
         prefs[SESSION_SEED_PREF] = int(session_seed)
         prefs[POINTER_PREF] = cursor_engine == ENGINE_PYTHON
@@ -759,7 +813,10 @@ class CommonLaunch:
             # ⛔ THE VIEWPORT IS MARKED AS THE CORE'S, not the user's: a viewport the user passes to `new_context` / `new_page` replaces
             # this one whole, mark included, so what reaches the server without the mark is a choice. A popup that names no size is
             # pinned to a chosen viewport as in Playwright and left to its own window under this one (`declared_viewport`).
-            "viewport": declared_viewport(geometry["viewport"]),
+            "viewport": (dict(self._viewport) if self._viewport is not None
+                         # ⛔ THE VIEWPORT THE LAUNCH WAS GIVEN IS THE USER'S CHOICE, so it carries no mark: the pages of the session are pinned to
+                         # it as in Playwright, and the screen of the seed was drawn to hold it (`profile_for_launch`).
+                         else declared_viewport(geometry["viewport"])),
             # ⛔ device_scale_factor and color_scheme are NO LONGER passed.
             # They were a second source for two facts invisible_core already
             # declares (layout.css.devPixelsPerPx and, since 2026-08-24,
@@ -834,6 +891,7 @@ class CommonLaunch:
             udp_stun_servers=self._udp_stun_servers,
             exit=self._exit,
             preload_newtab=self._preload_newtab,
+            viewport=self._viewport,
         )
 
     def _arm_cursor_engine(self, owner: Any) -> None:

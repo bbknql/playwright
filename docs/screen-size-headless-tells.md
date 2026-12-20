@@ -75,6 +75,28 @@ through both. It is not derived from anything you asked for, and it is the same 
 resolution in every stock headless session. A detector does not need the taskbar
 comparison when the value itself never moves.
 
+## What the viewport can be
+
+A page's viewport is the content area of a window, and a window is never bigger than the
+work area of the screen. The usable area is the work area minus the browser's own
+interface: on a 1366x768 screen at 100% it is 1366x635. A viewport bigger than that gives
+a page an `innerHeight` beside an `outerHeight` that no Windows Firefox gives on that
+screen (1280x720 there read 720 beside 736), so the session holds the viewport to the
+screen the seed declares:
+
+- **At launch**, `InvisiblePlaywright(viewport={"width": 1280, "height": 720})` chooses the
+  screen: it is drawn among the screens whose usable area holds that size, and the
+  contexts and pages the session opens take it as their viewport. A pin of the screen
+  that cannot hold it is refused when the session is built.
+- **After the launch**, `new_context(viewport=...)`, `new_page(viewport=...)` and
+  `page.set_viewport_size(...)` of a size that does not fit the usable area of the screen
+  the seed declares are refused with an error before anything is made. The error names the
+  screen (its size in device pixels and its scale), the usable area, and the ways out: give
+  the viewport at launch, use another seed, or pin the screen (`screen.width`,
+  `screen.height`, `screen.dpr`; see [pinning](pinning.md)). A size inside the area, up to
+  the last pixel, is served.
+- With `no_viewport=True` nothing is pinned and nothing is held.
+
 One sharp edge worth stating, because it is ours: with the patched engine, **an
 explicit `viewport` leaves `outerWidth` reporting the declared window while
 `innerWidth` follows what you asked for.** Measured at viewport 430x200 the pair reads
@@ -88,7 +110,9 @@ If the identity matters more than the exact page size, do not pin the viewport.
 **The viewport cannot be bigger than the screen.** `innerWidth` greater than
 `screen.width` is impossible on real hardware, and it is exactly what happens when a
 headless browser is told to use a large viewport while reporting a small display. This
-is a documented, widely used check.
+is a documented, widely used check. The session never lets a page see it: a viewport that
+does not fit the usable area of the declared screen is refused (see
+[what the viewport can be](#what-the-viewport-can-be)).
 
 **[`outerHeight`](https://developer.mozilla.org/en-US/docs/Web/API/Window/outerHeight) should exceed `innerHeight`.** The difference is the browser's own
 chrome: tab strip, address bar. A window where they are equal is a browser with no

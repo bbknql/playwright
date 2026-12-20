@@ -10,7 +10,7 @@ from invisible_playwright._pw._impl._browser_context import page_number_reserved
 
 from . import _session
 from ._cursor import resolve_cursor_engine
-from invisible_core._fpforge import Profile, generate_profile
+from invisible_core._fpforge import Profile
 from invisible_core import SessionLocale, persona_cookies, prepare_session_geo, record_session_seed, resolve_session_seed
 from ._engine import assert_wire_version, resolve_executable
 from invisible_core import configure_proxy as _configure_proxy_shared
@@ -40,6 +40,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
         show_cursor: Optional[bool] = None,
         udp_stun_servers: Optional[Sequence[str]] = None,
         preload_newtab: Optional[bool] = None,
+        viewport: Optional[Dict[str, int]] = None,
     ) -> None:
         # See sync launcher: `zoom.stealth.fpp.hw_seed` is int32_t - clamp.
         # One place decides the seed, and a profile directory remembers it
@@ -83,7 +84,9 @@ class InvisiblePlaywright(_session.CommonLaunch):
         self._prep_recaptcha = bool(prep_recaptcha) and self._profile_dir is None
         # No `fixed_gpu_class=` - see the note on the same call in `launcher.py`.
         # The GPU class is derived from the persona `invisible_core` chooses.
-        self._profile: Profile = generate_profile(self.seed, pin=self._pin)
+        #: What the caller gave for the size of its pages: it chooses the screen (`_session.profile_for_launch`).
+        self._viewport = _session.launch_viewport(viewport)
+        self._profile: Profile = _session.profile_for_launch(self.seed, self._pin, self._viewport)
         self._pw: Optional[Playwright] = None
         self._browser: Optional[Browser] = None
         self._persistent_context: Optional[BrowserContext] = None
