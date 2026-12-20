@@ -2679,5 +2679,16 @@
   "fix": "oss-invisible/playwright@1eaef2a7fbb914ba26350a13f0720bdd233015fd",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_host_gate_system_colors_are_extracted_from_the_retail_captures_not_typed.py::test_the_committed_reference_holds_the_scheme_the_script_wrote_from_the_captures_at_every_dpr",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host gate's retail reference held items[\"surface.mq\"][\"prefers-color-scheme\"] = [\"dark\"] at both DPR, present since the root commit and written by no script, while the two retail captures of the system colors (RetailCaptures d5f8e27) read media.prefersLight true and prefersDark false (matchMedia('(prefers-color-scheme: light|dark)').matches, the reading of host_gate_page.html): the gate was red on 4 leaves, \"retail surface.mq.prefers-color-scheme\"; scripts/extract_retail_syscolors.py now writes that key from the captures (red on the parent of the fix: ['dark'] against the captures' ['light'])",
+  "fix": "oss-invisible/playwright@9df5b3e2a45070fee687bc390a09d280c379cc49",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
