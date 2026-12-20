@@ -1054,15 +1054,16 @@ def by_name_ports() -> Any:
     return dataclasses.replace(BY_NAME_PORTS, proxies={r.name: (lab.PROXY_LAN4, 41000 + n) for n, r in enumerate(m.all_roads())})
 
 
-def test_the_class_given_by_name_has_four_cells_on_the_roads_of_a_relay_a_context_an_http_proxy_and_a_name_whose_first_address_is_dead_each_given_by_name_and_judged_on_the_outcome_against_retail_through_the_same_double():
+def test_the_class_given_by_name_has_five_cells_on_the_roads_of_a_relay_a_context_an_http_proxy_a_name_whose_first_address_is_dead_and_a_context_behind_the_gateway_with_several_addresses_each_given_by_name_and_judged_on_the_outcome_against_retail_through_the_same_double():
     assert pc.CLASSES[by_name.KLASS].module == "_proxy_class_proxy_by_name" and not pc.CLASSES[by_name.KLASS].pending and not pc.CLASSES[by_name.KLASS].path
     found = {c.id: c for c in by_name.cells()}
-    assert list(found) == [by_name.CELL_UDP, by_name.CELL_CONTEXT, by_name.CELL_HTTP, by_name.CELL_FIRST_DEAD] == ["by-name-socks5-udp", "by-name-socks5-context", "by-name-http", "by-name-socks5-first-dead"]
+    assert list(found) == [by_name.CELL_UDP, by_name.CELL_CONTEXT, by_name.CELL_HTTP, by_name.CELL_FIRST_DEAD, by_name.CELL_GATEWAY_CONTEXT] == ["by-name-socks5-udp", "by-name-socks5-context", "by-name-http", "by-name-socks5-first-dead", "gateway-several-addresses-context"]
     shape = {cell_id: (c.road.kind, c.road.policy, c.road.udp, c.road.names_only, c.road.by_name, c.road.first_dead, c.road.klass, c.road.where, c.workload) for cell_id, c in found.items()}
     assert shape == {"by-name-socks5-udp": ("socks5", "v4", "both", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only"),
                      "by-name-socks5-context": ("http", "v4", "none", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only"),
                      "by-name-http": ("http", "v4", "none", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only"),
-                     "by-name-socks5-first-dead": ("socks5", "v4", "none", False, True, True, by_name.KLASS, m.WHERE_PX, "dual-only")}
+                     "by-name-socks5-first-dead": ("socks5", "v4", "none", False, True, True, by_name.KLASS, m.WHERE_PX, "dual-only"),
+                     "gateway-several-addresses-context": ("http", "v4", "none", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only")}
     for c in found.values():
         assert c.ref_outcome == m.Reference("clipx", "dual-only", road=c.road) and c.checks == ("exit-asked", m.NAME_ADDRESS_CHECK) == by_name.CHECKS and c.unreachable == (), "every cell reads the addresses of the name beside the outcome"
     assert found["by-name-socks5-first-dead"].road.name == "socks5-none-v4-by-name-first-dead-proxy-given-by-name" and len({c.road.name for c in found.values()}) == 3 and found["by-name-http"].road.name == "http-v4-by-name-proxy-given-by-name", "the cell of the context is launched through the HTTP road of the cell of HTTP: the same double"
@@ -1074,6 +1075,8 @@ def test_the_class_given_by_name_has_four_cells_on_the_roads_of_a_relay_a_contex
     assert found["by-name-socks5-context"].ref_context_outcome == m.retail_through("dual-only", second) == m.Reference("clipx", "dual-only", road=second) and found["by-name-socks5-context"].ref_context_outcome in found["by-name-socks5-context"].references
     assert all(c.ref_context_outcome is None for c in (found["by-name-socks5-udp"], found["by-name-http"]))
     assert found["by-name-socks5-udp"].contexts == () and found["by-name-http"].contexts == () and found["by-name-http"].exit_stun_ports == ()
+    in_the_field = found[by_name.CELL_GATEWAY_CONTEXT]
+    assert in_the_field.road == found["by-name-http"].road and in_the_field.contexts == (m.Context(m.SECOND_CONTEXT, several.road(), ("dual",)),) and in_the_field.ref_context_outcome == m.retail_through("dual-only", several.road()), "the second context is on the gateway of the other class"
     assert pc.proxy_class(by_name.KLASS) is by_name.PROXY and pc.check_cells("_proxy_class_proxy_by_name", list(found.values())) == list(found.values())
     assert [c.id for c in m.cells_catalogue() if c.road is not None and c.road.klass == by_name.KLASS] == list(found)
 

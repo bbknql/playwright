@@ -6,6 +6,8 @@ WHAT IT PROVES. Two cases of the field, each a defect of the core of b2d31a1 tha
 * the case of 62 seconds (cell ``gateway-several-addresses``): the gateway's name had several addresses and b2d31a1 sent the same held CONNECT again to each of them. The value expected on b2d31a1 comes from that retry on each of the
   ten addresses of the double (``_proxy_class_several_addresses.ADDRESSES``), not from a measured number; as an example of the calculation, ``L`` 34, ``R`` 3, ``T`` 15 is red (``L - R`` = 31 s, over ``T``);
 * the case 525 (cell ``http-525-late``): the gateway answers 525 after about ten seconds, and b2d31a1 read the reply at five seconds.
+The third case of the field, the 62 seconds PER CONTEXT, is read on the opening of a context (``context.deadline.<name>``): the cell ``gateway-several-addresses-context`` launches the browser through a road that answers at once and opens its second context through the gateway
+of ``several_addresses`` (ten addresses, it holds the CONNECT towards the family the exit lacks), and on b2d31a1 the opening is over ``T`` (the same held CONNECT sent again at each of the ten addresses) where on the core of today it is below.
 The context is read on ``by-name-socks5-context``: its second context (``SECOND_CONTEXT``, in ``cell.contexts``) goes through ANOTHER proxy, given by name, so the core measures the exit of that proxy for real (``_proxy_class_proxy_by_name``,
 its docstring on that cell). The cells say how long the launch of ours took (``record["launch"]["returned_seconds"]``, ``run_side``) and how long the page of each context with a road of its own took to open (``record["contexts_opened"]``,
 ``measure_tabs``); this module judges them. The cells only register.
@@ -24,7 +26,8 @@ number alone. ``L`` is the launch of ours, ``C`` each opening of a context of ou
 * otherwise nothing.
 The columns ``launch.deadline`` and ``context.deadline.*`` can never be entered in tests/gates/dualstack_known_differences.json (``_dualstack_matrix.is_deadline_column``, read by ``is_time_column``): a deadline missed is a defect to correct.
 
-WHAT IT DOES NOT PROVE. A context behind a gateway that holds (the case of the launch of ``gateway-several-addresses`` or of the 525 for a context): no cell has one, so the opening of a context is read only against a proxy that answers.
+WHAT IT DOES NOT PROVE. A context behind a 525 gateway (the case of the 525 for a context): no cell has one. The opening of a context is read against a proxy that answers (``by-name-socks5-context``) and against the gateway with ten addresses that holds (``gateway-several-addresses-context``).
+THE CLOCK. The comparisons with ``T`` here read two numbers the cells wrote, never the clock, and ``T`` is the deadline the core declares for the measurement of the exit (decision P6: the deadline of the core, deterministic behind a double that holds, read from the installed core and never written here, never ``T`` times a number of addresses); the guard of the clocks of the e2e tests (``_e2e_clocks``) does not read these comparisons (they are not an ``assert``, not a ``sleep``, no ``timeout=``), so no exception is listed for them.
 A context on the road of the launch would prove nothing: the core measures the exit of a context only when the endpoint of its proxy is not already in the cache of the browser. It reads the time between two readings of the wall clock made
 by the cell, with the resolution of those readings; it does not say where the time was spent. The module reads no clock, waits for nothing and imports no network.
 """
@@ -44,7 +47,7 @@ import _proxy_class_proxy_by_name as proxy_by_name  # noqa: E402
 import _proxy_class_several_addresses as several_addresses  # noqa: E402
 
 #: The cells this verification acts on: the ids are those of the modules of the classes, never written again here.
-DEADLINE_CELLS: Tuple[str, ...] = (http525.CELL_ID, several_addresses.CELL_ID, proxy_by_name.CELL_CONTEXT)
+DEADLINE_CELLS: Tuple[str, ...] = (http525.CELL_ID, several_addresses.CELL_ID, proxy_by_name.CELL_CONTEXT, proxy_by_name.CELL_GATEWAY_CONTEXT)
 
 #: What the record of a run holds that this module reads: ``record["launch"]["returned_seconds"]`` and ``record["contexts_opened"]`` (``_dualstack_cells.run_side``, ``measure_tabs``).
 RETURNED_KEY, OPENED_KEY = "returned_seconds", "contexts_opened"

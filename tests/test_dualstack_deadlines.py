@@ -6,6 +6,7 @@ not in the list, the deadline read from the installed core, the case of 62 secon
 """
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import types
 from typing import Any, Dict, List, Optional
@@ -47,7 +48,8 @@ def columns(result: m.CellResult) -> List[str]:
 
 
 def test_the_cells_of_the_list_are_read_from_the_modules_of_the_classes():
-    assert dl.DEADLINE_CELLS == (http525.CELL_ID, several_addresses.CELL_ID, proxy_by_name.CELL_CONTEXT) == ("http-525-late", "gateway-several-addresses", "by-name-socks5-context")
+    assert dl.DEADLINE_CELLS == (http525.CELL_ID, several_addresses.CELL_ID, proxy_by_name.CELL_CONTEXT, proxy_by_name.CELL_GATEWAY_CONTEXT)
+    assert dl.DEADLINE_CELLS == ("http-525-late", "gateway-several-addresses", "by-name-socks5-context", "gateway-several-addresses-context")
 
 
 def test_the_deadline_is_the_default_of_the_budget_of_measure_exit_of_the_installed_core():
@@ -193,3 +195,33 @@ def test_the_context_is_read_on_a_cell_whose_second_context_goes_through_another
     cell = m.cell_by_id(proxy_by_name.CELL_CONTEXT)
     assert [c.name for c in cell.contexts] == [CTX] and cell.contexts[0].road != cell.road, "the core measures the exit of the proxy of that context"
     assert cell.ref_context_outcome is not None
+
+
+def test_the_cell_of_the_field_case_has_its_second_context_on_the_gateway_with_several_addresses_given_by_name_and_retail_through_it():
+    cell = m.cell_by_id(proxy_by_name.CELL_GATEWAY_CONTEXT)
+    gateway = several_addresses.road()
+    assert cell.id == "gateway-several-addresses-context" and cell.road == m.cell_by_id(proxy_by_name.CELL_CONTEXT).road
+    assert cell.road.klass == proxy_by_name.KLASS and cell.road.by_name and not cell.road.names_only, "the launch goes through the road given by name that answers at once"
+    assert cell.contexts == (m.Context(CTX, gateway, tuple(m.reads_of(cell.workload))),) and cell.contexts[0].road != cell.road
+    assert gateway.klass == several_addresses.KLASS and gateway.by_name and gateway == several_addresses.road(), "the road of the context is the one the module of the gateway builds"
+    assert cell.ref_context_outcome == m.retail_through(cell.workload, gateway) and cell.ref_outcome == m.retail_through(cell.workload, cell.road)
+    assert [c.id for c in proxy_by_name.cells()][-1] == proxy_by_name.CELL_GATEWAY_CONTEXT and dataclasses.replace(cell) == cell
+
+
+def test_the_62_seconds_of_a_context_behind_the_gateway_are_red_with_the_deadline_of_the_core_and_the_opening_below_it_is_green():
+    # b2d31a1 sent the held CONNECT again at each of the ten addresses: about 62 s for the opening of the context, against the deadline of 15 s
+    assert T == 15.0
+    old = judge(proxy_by_name.CELL_GATEWAY_CONTEXT, record(3.4, opened={CTX: 62.0}), record(3.0), (CTX,))
+    assert columns(old) == ["context.deadline." + CTX] and not old.differences[0].unmeasured and old.differences[0].signature.startswith("context.deadline.%s ours=62 s: " % CTX)
+    today = judge(proxy_by_name.CELL_GATEWAY_CONTEXT, record(3.4, opened={CTX: 3.6}), record(3.0), (CTX,))
+    assert today.differences == [] and today.reference_problems == []
+
+
+def test_the_rule_of_the_double_of_the_launch_and_of_the_road_of_the_context_is_read_for_the_cell_of_the_field_case():
+    cell = m.cell_by_id(proxy_by_name.CELL_GATEWAY_CONTEXT)
+    served = [{"command": "CONNECT", "outcome": "ok", "target_kind": "name", "target": "dual.test"}]
+    for leg in ("ours", "retail"):
+        assert proxy_by_name.rule_fired(cell, leg, served) is None and proxy_by_name.context_rule_fired(cell, leg, served) is None
+        assert "no CONNECT served" in proxy_by_name.rule_fired(cell, leg, []) and "no CONNECT served" in proxy_by_name.context_rule_fired(cell, leg, [])
+    assert m.class_module_of(cell)[1] is proxy_by_name and m.other_road_context(cell) is cell.contexts[0]
+    assert proxy_by_name.LEGS_WITHOUT_THE_REQUEST.get(cell.id) is None, "both legs send the page through the double of the launch and retail sends it through the gateway"
