@@ -199,26 +199,23 @@ def restore_channel(previous: Dict[str, Any]) -> None:
     _configure(bool(previous["enabled"]), int(previous["max_size"]))
 
 
-EVENT_NAMESPACE = "http://schemas.microsoft.com/win/2004/08/events/event"
-_NS = {"e": EVENT_NAMESPACE}
-
-
 def count_raw_events(text: str) -> int:
     """How many ``<Event`` elements the output of ``wevtutil qe ... /f:xml`` holds, whatever the quotes of its attributes and whether they are understood: the number the reading is checked against."""
     return len(re.findall(r"<Event[\s>/]", text))
 
 
+def _wild(path: str) -> str:
+    """``path`` (names separated by ``/``) with each name in any namespace or none (``{*}name``, ElementTree since Python 3.8): the events of ``wevtutil`` are in the namespace of the log, and the same names with no namespace are read as well."""
+    return "/".join("{*}" + name for name in path.split("/"))
+
+
 def _one(parent: Any, path: str) -> Any:
-    """The element at ``path`` (names separated by ``/``) under ``parent``, in the namespace of the events and, failing that, with no namespace."""
-    for names in ("/".join("e:" + name for name in path.split("/")), path):
-        found = parent.find(names, _NS)
-        if found is not None:
-            return found
-    return None
+    """The element at ``path`` (names separated by ``/``) under ``parent``, in any namespace or none."""
+    return parent.find(_wild(path))
 
 
 def _all(parent: Any, path: str) -> List[Any]:
-    return parent.findall("/".join("e:" + name for name in path.split("/")), _NS) or parent.findall(path)
+    return parent.findall(_wild(path))
 
 
 def parse_events(text: str) -> List[Dict[str, Any]]:
