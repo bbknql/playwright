@@ -6,9 +6,9 @@ put that record in its window (``KeyError: 'host'`` on a runner). Each case here
 """
 from __future__ import annotations
 
+import builtins
 import ssl
 import threading
-import time
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 import pytest
@@ -31,6 +31,14 @@ def running(tmp_path_factory: pytest.TempPathFactory):
     finally:
         leftovers = group.stop()
         assert leftovers == [], "threads of the services outlived their close: %s" % leftovers
+
+def _is_a_connection_error(name: Any) -> bool:
+    """Whether the record names the end of a connection its peer closed: the exceptions of that end are the subclasses of ``ConnectionError`` (``ConnectionResetError`` when the read meets the reset of data it had not read,
+    ``ConnectionAbortedError`` on Windows, ``BrokenPipeError`` when the service writes to the connection, the tickets of TLS 1.3, after the client has closed it); which of them it is depends on where in the handshake the
+    service was when the client closed, which is not what the test holds."""
+    kind = getattr(builtins, name, None) if isinstance(name, str) else None
+    return isinstance(kind, type) and issubclass(kind, ConnectionError)
+
 
 class _LateReset(NamedTuple):
     gate: threading.Event
@@ -57,9 +65,11 @@ def late_reset_of_the_held_echo(running, monkeypatch):
             entry = dict(entry, error="the gate of the test never opened")
         real_record(entry)
 
+    real_pump = served._pump
+
     def release() -> None:
         gate.set()
-        time.sleep(0.05)
+        real_pump()
 
     monkeypatch.setattr(services, "_read_head", read_head)
     monkeypatch.setattr(running.services, "_record", record)
@@ -77,7 +87,7 @@ def test_a_connection_a_test_holds_to_the_echo_has_ended_with_its_record_when_th
     start = len(running.records())
     served.test_a_connection_the_echo_accepts_has_tcp_nodelay_on_the_socket_that_serves_it(running, LOOP6)
     ended = [(r["service"], r.get("error"), "host" in r) for r in served.new_records(running, start) if r["service"] == "echo"]
-    assert [(service, error in ("ConnectionResetError", "ConnectionAbortedError"), has_host) for service, error, has_host in ended] == [("echo", True, False)], \
+    assert [(service, _is_a_connection_error(error), has_host) for service, error, has_host in ended] == [("echo", True, False)], \
         "the test that held a connection to the echo returned before the echo ended it: its record of the end (an error and no host) is not written yet and will be in the window of the next test: %s" % ended
 
 
@@ -119,3 +129,10 @@ def test_an_error_record_of_the_echo_in_the_window_of_the_test_of_the_echoes_is_
         raised = failure
     assert isinstance(raised, AssertionError) and "ConnectionResetError" in str(raised), \
         "an error record of the echo in the window of the test must fail it with a message that names the error, not with a %r" % raised
+
+
+def test_the_end_of_a_connection_is_any_error_of_a_connection_its_peer_closed_and_nothing_else():
+    """The record of the end of a held connection names a ``ConnectionError`` (reset, abort or broken pipe, by where the service was when the client closed), not any error: a ``KeyError`` or the name the gate gives to a test
+    that never opened it is not the end of a connection."""
+    assert [_is_a_connection_error(name) for name in ("ConnectionResetError", "ConnectionAbortedError", "BrokenPipeError")] == [True, True, True]
+    assert [_is_a_connection_error(name) for name in ("KeyError", "the gate of the test never opened", "ssl.SSLError", "", None)] == [False] * 5
