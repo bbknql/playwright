@@ -263,9 +263,11 @@ class _Proxy:
     ``HttpProxy.server``), unique per instance and on a name no real double listens on (``.invalid``), so the exit one test declares for its
     proxy is never the exit of another double, of this test or of another."""
 
-    def __init__(self, name="http1", seen=()):
+    def __init__(self, name="http1", seen=(), tunnels_port_80=True):
         self.name, self.seen = name, list(seen)
         self.server = "http://proxy-double-%d.invalid:3128" % next(_DOUBLES)
+        self.proxy = {"server": self.server}        # what the lab reads the road of a proxy by (``ds.declared_port_80``)
+        self.tunnels_port_80 = tunnels_port_80
 
     @property
     def connects(self):
@@ -282,6 +284,16 @@ def _on_the_address_road(*proxies):
     finally:
         for proxy in proxies:
             socks.forget_exit(proxy.server)
+
+
+def _road_of(monkeypatch, proxy, port_80):
+    """What the core put on the wire for ``proxy``: a road whose ``forms.port_80`` is ``port_80`` (None: no road at all), as ``_udp_line`` records it."""
+    import _udp_line
+    from invisible_core import parse_proxy
+
+    endpoint = parse_proxy(proxy.proxy)
+    if port_80 is not None:
+        monkeypatch.setitem(_udp_line.DECLARED_ROADS, (endpoint.host, endpoint.port), [{"forms": {"port_80": port_80}}])
 
 
 def _answer(name, via, outcome="answered"):
@@ -304,42 +316,150 @@ def _doh_for(host, via="http1", outcome="answered"):
     return _Doh([_answer(host, via, outcome)], {host: ADDRESS})
 
 
-def test_a_fetch_behind_an_http_proxy_is_handed_when_the_proxy_got_a_connect_to_the_address_the_doh_answered():
-    """Engine 75: behind an http proxy of the session a plain-text ``http://`` fetch is a CONNECT to the address the browser resolved. The proxy of the
+def test_a_fetch_behind_an_http_proxy_whose_road_accepts_port_80_is_handed_when_the_proxy_got_a_connect_to_the_address_the_doh_answered(monkeypatch):
+    """Where the core declared ``forms.port_80`` ``accepted`` a plain-text ``http://`` fetch is a CONNECT to the address the browser resolved. The proxy of the
     lab refuses a non-loopback target (403), and ``seen`` lists it: the road was the proxy's whatever the status."""
     proxy = _Proxy(seen=[_request("CONNECT", ADDRESS, WITNESS_PORT, 403)])
+    _road_of(monkeypatch, proxy, "accepted")
     with _on_the_address_road(proxy):
         assert e2e._was_handed(FETCH_HTTP, proxy, _doh_for(FETCH_HOST), FETCH_HOST, WITNESS_PORT) is True
     assert proxy.connects == []        # the accepted 200s are not what says it: the message must not print only those
 
 
-def test_a_fetch_that_left_without_the_http_proxy_is_not_handed():
-    """The defect the test guards: the fetch went direct, the proxy saw nothing of it (or only other targets, or another port of the address)."""
+@pytest.mark.parametrize("road", ["accepted", "refused", "unmeasured", None])
+def test_a_fetch_that_left_without_the_http_proxy_is_not_handed(monkeypatch, road):
+    """The defect the test guards: the fetch went direct, the proxy saw nothing of it (or only other targets, or another port of the address), on every road."""
     doh = _doh_for(FETCH_HOST)
     nothing = _Proxy()
     other = _Proxy(seen=[_request("CONNECT", "198.51.100.1", WITNESS_PORT, 403), _request("CONNECT", ADDRESS, WITNESS_PORT + 1, 403),
-                         _request("CONNECT", "doh.lab.test", 443, 200)])
+                         _request("CONNECT", "doh.lab.test", 443, 200), _request("GET", "elsewhere.test", WITNESS_PORT, 502),
+                         _request("GET", FETCH_HOST, WITNESS_PORT + 1, 502)])
+    _road_of(monkeypatch, nothing, road)
+    _road_of(monkeypatch, other, road)
     with _on_the_address_road(nothing, other):
         assert e2e._was_handed(FETCH_HTTP, nothing, doh, FETCH_HOST, WITNESS_PORT) is False
         assert e2e._was_handed(FETCH_HTTP, other, doh, FETCH_HOST, WITNESS_PORT) is False
 
 
-def test_a_fetch_whose_name_the_doh_answered_by_another_road_is_not_handed():
-    """The CONNECT to the address is no proof when the DoH answered the name through another proxy, direct, not at all, or failed."""
+def test_a_fetch_whose_name_the_doh_answered_by_another_road_is_not_handed(monkeypatch):
+    """On the road that tunnels the CONNECT to the address is no proof when the DoH answered the name through another proxy, direct, not at all, or failed."""
     proxy = _Proxy(seen=[_request("CONNECT", ADDRESS, WITNESS_PORT, 403)])
+    _road_of(monkeypatch, proxy, "accepted")
     for doh in (_doh_for(FETCH_HOST, via="http2"), _doh_for(FETCH_HOST, via="direct"), _doh_for(FETCH_HOST, outcome="servfail"), _Doh()):
         assert e2e._was_handed(FETCH_HTTP, proxy, doh, FETCH_HOST, WITNESS_PORT) is False
 
 
-def test_the_74_form_of_a_plain_text_fetch_is_not_the_road_of_the_75_engine():
-    """An absolute-URI GET that carries the NAME is the engine-74 road; engine 75 tunnels it, so a proxy that only saw that form was not handed it."""
-    proxy = _Proxy(seen=[_request("GET", FETCH_HOST, WITNESS_PORT, 502)])
-    # on the name road (the exit of the proxy is not declared) the GET that carries the name names the target too: only a CONNECT is a tunnel
-    assert e2e._was_handed(FETCH_HTTP, proxy, _doh_for(FETCH_HOST), FETCH_HOST, WITNESS_PORT) is False
-    assert e2e._was_handed(FETCH_HTTP, proxy, _Doh(), FETCH_HOST, WITNESS_PORT) is False
-    with _on_the_address_road(proxy):
-        assert e2e._was_handed(FETCH_HTTP, proxy, _doh_for(FETCH_HOST), FETCH_HOST, WITNESS_PORT) is False
-        assert e2e._was_handed(FETCH_HTTP, proxy, _Doh(), FETCH_HOST, WITNESS_PORT) is False
+def test_a_fetch_behind_an_http_proxy_whose_road_does_not_accept_port_80_is_handed_when_the_proxy_got_the_get_in_absolute_form_that_names_the_target(monkeypatch):
+    """Where the core declared ``forms.port_80`` ``refused`` or ``unmeasured``, or no road, the engine sends the plain-text request in the absolute form of Mozilla
+    (``tunnelFlagFor``: no tunnel flag): the proxy was handed it when it got a GET that names ``host:port``, whatever the status (the proxy of the lab answers 502 for a
+    witness it does not forward to), and the DoH owes nothing for it."""
+    for road in ("refused", "unmeasured", None):
+        proxy = _Proxy(seen=[_request("GET", FETCH_HOST, WITNESS_PORT, 502)])
+        _road_of(monkeypatch, proxy, road)
+        assert e2e._was_handed(FETCH_HTTP, proxy, _Doh(), FETCH_HOST, WITNESS_PORT) is True, road
+        with _on_the_address_road(proxy):
+            assert e2e._was_handed(FETCH_HTTP, proxy, _doh_for(FETCH_HOST), FETCH_HOST, WITNESS_PORT) is True, road
+
+
+def test_a_fetch_whose_road_is_not_a_tunnel_is_not_handed_by_a_connect_and_one_whose_road_is_a_tunnel_is_not_handed_by_a_get(monkeypatch):
+    """The road of the proxy decides the form that counts: a CONNECT to the address is not the absolute form, and a GET that names the target is not a tunnel."""
+    connected = _Proxy(seen=[_request("CONNECT", ADDRESS, WITNESS_PORT, 403), _request("CONNECT", FETCH_HOST, WITNESS_PORT, 403)])
+    got = _Proxy(seen=[_request("GET", FETCH_HOST, WITNESS_PORT, 502)])
+    _road_of(monkeypatch, connected, "refused")
+    _road_of(monkeypatch, got, "accepted")
+    with _on_the_address_road(connected, got):
+        assert e2e._was_handed(FETCH_HTTP, connected, _doh_for(FETCH_HOST), FETCH_HOST, WITNESS_PORT) is False
+        assert e2e._was_handed(FETCH_HTTP, got, _doh_for(FETCH_HOST), FETCH_HOST, WITNESS_PORT) is False
+
+
+def test_a_probe_by_address_on_the_absolute_road_is_a_get_that_names_the_address(monkeypatch):
+    proxy = _Proxy(seen=[_request("GET", ADDRESS, WITNESS_PORT, 502)])
+    _road_of(monkeypatch, proxy, "refused")
+    assert e2e._was_handed(e2e.Case("fetch", "ip", "http", port_80="refused"), proxy, _Doh(), ADDRESS, WITNESS_PORT) is True
+    assert e2e._was_handed(e2e.Case("fetch", "ip", "http", port_80="refused"), _Proxy(), _Doh(), ADDRESS, WITNESS_PORT) is False
+
+
+def test_a_tunnel_on_the_absolute_road_is_a_problem_and_one_on_the_other_road_is_not(monkeypatch):
+    """On the road that is not a tunnel a CONNECT that names the host or its address at the port of the probe is the engine ignoring the form the core declared; it is the
+    road of a proxy that accepted port 80 that carries it, and no problem there. The CONNECTs to other ports (the DoH) and other hosts are nobody's problem here."""
+    doh = _doh_for(FETCH_HOST)
+    clean = _Proxy(seen=[_request("GET", FETCH_HOST, WITNESS_PORT, 502), _request("CONNECT", "doh.lab.test", 443, 200),
+                         _request("CONNECT", ADDRESS, 443, 403), _request("CONNECT", "198.51.100.1", WITNESS_PORT, 403)])
+    by_name = _Proxy(seen=[_request("GET", FETCH_HOST, WITNESS_PORT, 502), _request("CONNECT", FETCH_HOST, WITNESS_PORT, 403)])
+    by_address = _Proxy(seen=[_request("GET", FETCH_HOST, WITNESS_PORT, 502), _request("CONNECT", ADDRESS, WITNESS_PORT, 403)])
+    for proxy in (clean, by_name, by_address):
+        _road_of(monkeypatch, proxy, "refused")
+    assert e2e._absolute_road_problems(FETCH_HTTP, clean, doh, FETCH_HOST, WITNESS_PORT) == []
+    for proxy in (by_name, by_address):
+        problems = e2e._absolute_road_problems(FETCH_HTTP, proxy, doh, FETCH_HOST, WITNESS_PORT)
+        assert len(problems) == 1 and "tunnelled" in problems[0] and "'refused'" in problems[0], problems
+    tunnels = _Proxy(seen=by_address.seen)
+    _road_of(monkeypatch, tunnels, "accepted")
+    assert e2e._absolute_road_problems(FETCH_HTTP, tunnels, doh, FETCH_HOST, WITNESS_PORT) == []
+    assert e2e._absolute_road_problems(TURN_HTTP, by_address, _doh_for(TURN_HOST), TURN_HOST, WITNESS_PORT) == []     # a TURN server is a CONNECT on every road
+
+
+def test_the_road_of_a_plain_text_request_is_read_from_the_forms_the_core_put_on_the_wire(monkeypatch):
+    """A tunnel only where ``forms.port_80`` is ``accepted`` (``tunnelFlagFor``); refused, not measured, no ``port_80`` in the forms, no ``forms`` and no road are the
+    absolute form."""
+    import _udp_line
+    from invisible_core import parse_proxy
+
+    seen = {}
+    for road, expected in (({"forms": {"port_80": "accepted"}}, "tunnel"), ({"forms": {"port_80": "refused"}}, "absolute"),
+                           ({"forms": {"port_80": "unmeasured"}}, "absolute"), ({"forms": {"name": "accepted", "address": "accepted"}}, "absolute"),
+                           ({"exit": {}}, "absolute"), (None, "absolute")):
+        proxy = _Proxy()
+        if road is not None:
+            endpoint = parse_proxy(proxy.proxy)
+            monkeypatch.setitem(_udp_line.DECLARED_ROADS, (endpoint.host, endpoint.port), [road])
+        seen[str(road)] = (ds.plain_http_road(proxy), ds.declared_port_80(proxy))
+        assert ds.plain_http_road(proxy) == expected, (road, ds.plain_http_road(proxy))
+    assert seen["{'forms': {'port_80': 'accepted'}}"] == ("tunnel", "accepted") and seen["None"] == ("absolute", None)
+
+
+def test_the_last_road_the_core_declared_for_a_proxy_is_the_one_that_counts(monkeypatch):
+    import _udp_line
+    from invisible_core import parse_proxy
+
+    proxy = _Proxy()
+    endpoint = parse_proxy(proxy.proxy)
+    monkeypatch.setitem(_udp_line.DECLARED_ROADS, (endpoint.host, endpoint.port), [{"forms": {"port_80": "accepted"}}, {"forms": {"port_80": "refused"}}])
+    assert ds.plain_http_road(proxy) == "absolute"
+
+
+def test_a_case_that_names_its_road_is_held_to_the_road_the_core_declared(monkeypatch):
+    """The lab must PRODUCE the road a case names: ``forms.port_80`` on the wire is read back, and a case with another one (or none) is a problem that says what the proxy did."""
+    case = e2e.Case("fetch", "local", "http", port_80="refused")
+    refusing, tunnelling = _Proxy(tunnels_port_80=False), _Proxy()
+    _road_of(monkeypatch, refusing, "refused")
+    _road_of(monkeypatch, tunnelling, "accepted")
+    assert e2e._the_lab_made_the_road(case, refusing) == []
+    problems = e2e._the_lab_made_the_road(case, tunnelling)
+    assert len(problems) == 1 and "did not produce" in problems[0] and "'accepted'" in problems[0] and "tunnels port 80" in problems[0] and "'refused'" in problems[0], problems
+    silent = _Proxy(tunnels_port_80=False)
+    assert "None" in e2e._the_lab_made_the_road(case, silent)[0]
+    assert e2e._the_lab_made_the_road(e2e.Case("fetch", "local", "http", port_80="accepted"), tunnelling) == []
+    assert e2e._the_lab_made_the_road(TURN_HTTP, silent) == []        # a case that names no road has nothing to produce
+
+
+def test_every_plain_text_probe_behind_an_http_proxy_names_the_road_of_its_proxy_and_both_roads_are_there():
+    """``Case.port_80`` is set exactly for the probes that are an ``http://`` request behind an HTTP proxy, the id says it, and each of those probes has a case for the road
+    that tunnels and one for the road that does not."""
+    plain = [c for c in e2e.CASES if c.proxy == "http" and c.plain_http]
+    assert plain and all(c.port_80 in ("accepted", "refused") and c.id.endswith("-port80-" + c.port_80) for c in plain), [c.id for c in plain]
+    assert all(c.port_80 == "" and "port80" not in c.id for c in e2e.CASES if c not in plain)
+    assert {(c.kind, c.by, c.he) for c in plain} == {("fetch", "local", False), ("fetch", "name", True)}
+    for key in {(c.kind, c.by, c.he) for c in plain}:
+        assert {c.port_80 for c in plain if (c.kind, c.by, c.he) == key} == {"accepted", "refused"}, key
+    assert {c.id for c in plain} == {"fetch-local-http-port80-accepted", "fetch-local-http-port80-refused",
+                                     "fetch-name-http-he-port80-accepted", "fetch-name-http-he-port80-refused"}
+    for case in plain:         # the proxy of a case that names the road refused really refuses the CONNECT to port 80; the others carry it
+        proxy = e2e._the_proxy_of(case, None, None)
+        try:
+            assert proxy.tunnels_port_80 is (case.port_80 != "refused"), case.id
+        finally:
+            proxy.close()
 
 
 def test_a_probe_by_address_behind_an_http_proxy_needs_no_doh():
