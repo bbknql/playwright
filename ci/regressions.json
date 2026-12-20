@@ -2406,13 +2406,57 @@
   "added": "2026-12-20"
  },
  {
-  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_destinations_that_ours_does_not_ask_the_resolver_of_the_machine_for_are_declared_cell_by_cell_with_the_text_the_judgement_writes",
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_destinations_that_ours_does_not_ask_the_resolver_of_the_machine_for_are_given_by_the_road_of_the_launch_of_the_cell_and_by_nothing_written_by_hand",
   "os": [
    "linux",
    "windows"
   ],
-  "defect": "the 14 rows of the destinations that retail asks the resolver of the machine for and ours does not (the five names of the load behind a SOCKS4 proxy, the STUN server behind an HTTP or an HTTPS proxy) were red with no declaration, though they follow from the rule of the route (the names are resolved by the DNS over HTTPS of the session; no datagram goes outside the proxy): they are declared on Linux, cell by cell, with the rule and its lines",
-  "fix": "oss-invisible/playwright@9d5955a890cc97e7d8da836cdaa831944cb3776b",
+  "defect": "the 14 rows of the destinations that retail asks the resolver of the machine for and ours does not (the five names of the load behind a SOCKS4 proxy, the STUN server behind an HTTP or an HTTPS proxy) were red with no way to declare them: the file of known differences may only shorten and does not admit the column. They follow from the rule of the route (the names are resolved by the DNS over HTTPS of the session; no datagram goes outside the proxy), so the expectation is now derived from the road of the launch of the cell, never from a list",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_name_that_the_road_says_ours_does_not_ask_and_that_ours_asks_is_a_difference_that_gives_the_rule_of_the_road",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a name that the road of the cell says ours does not ask the resolver of the machine for, and that ours asks, was not told apart from any other: the declared absence was not checked, so a browser that began to ask it would have passed; it is now a difference that gives the rule of the road",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_name_that_the_road_says_retail_asks_and_that_retail_did_not_ask_is_a_difference_that_gives_the_rule_of_the_road",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a name that the road of the cell says retail asks and that retail did not ask left the expected difference unseen: the difference was declared where it does not show; it is now a difference that gives the rule of the road",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_that_only_retail_asks_and_that_the_road_does_not_give_keeps_its_row_and_the_names_of_the_rule_have_no_row_of_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a destination that only retail asks and that the road of the cell gives as expected had the same row as one that nothing explains: the names of the rule have no row, and any other destination that only retail asks keeps it",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_retail_run_that_did_not_load_the_page_proves_nothing_about_the_names_it_asked_and_the_problem_of_the_reference_is_the_red",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a run of retail that did not load the page asks nothing, and the names that the road says retail asks were read as not asked by it: a second red on top of the problem of the reference; with a sound retail the difference is red, with one that did not load only the problem of the reference is",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
  }
