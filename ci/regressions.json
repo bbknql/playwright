@@ -3196,5 +3196,38 @@
   "fix": "oss-invisible/playwright@b27cfe8d9cb9378e5dc39dd7387be458d92ed1e1",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_host_candidate_of_a_browser_behind_a_proxy_is_public_at_the_address_of_the_exit_of_its_road",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the matrix read the host candidates of a browser behind a proxy against the addresses of the clients of the lab only, so the IPv6 host of ours, which is the address of the exit of its road (the address a site sees of the connection), read as not public where retail reads its own public address: the cell of the exit with IPv6 and no UDP wrote host6=other against host6=public; the relation is now read against those addresses and the exit of the road of the cell, and a host that is not the exit stays other",
+  "fix": "oss-invisible/playwright@86b066397340418c89505ccce067d4306c480e31",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_exit_with_ipv6_and_no_udp_reads_as_retail_where_ours_has_the_exit_as_its_host_and_the_ports_are_not_compared_on_linux",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell of the exit with IPv6 and no UDP wrote two readings that came from the lab: the host of ours against the public addresses of the clients (host6=other against host6=public) and the token of the host ports, consecutive in ours as on Windows and apart in the retail that runs on Linux; the host is now read against the exit of the road and the token is left out of the comparison of that cell on Linux, so the judge writes nothing for either",
+  "fix": "oss-invisible/playwright@d73232aa862f2f74ef48ba9c71352a792b036db2",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_token_of_the_ports_is_left_out_of_the_comparison_of_one_cell_on_linux_and_of_no_other_token_cell_or_system",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the token of the host UDP ports of ours (consecutive, as on Windows) was compared on Linux with the retail that runs there (the ports of the kernel, apart), which does not measure the product; it is left out for the cell of the exit with IPv6 and no UDP on Linux only, and the test is red if it leaves out another token, another column, another cell or another system, the ports being read by direct-cli46 on Windows and e1-permission",
+  "fix": "oss-invisible/playwright@d73232aa862f2f74ef48ba9c71352a792b036db2",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
