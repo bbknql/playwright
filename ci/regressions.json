@@ -2272,5 +2272,16 @@
   "fix": "oss-invisible/playwright@cfadce67c712fbf34a6a8f1f73c9ba9f645def2d",
   "pr": "oss-invisible/playwright#713",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_context_with_its_own_proxy_follows_its_exit_mid_session.py::test_an_exit_that_changes_while_a_context_is_born_is_the_exit_the_context_declares_when_it_is_born",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "ExitFollow.born registered a context given a proxy of its own only after it had decided its zone and position: a check of another thread that moved the exit between that decision and the options of the birth sent the context the new zone, the options of the birth put the old one back, and the follower (already holding the new zone) never sent it again, so a page saw the old zone with the new exit; a command that failed because the context was not born yet made the check forget the context for good. The context is now registered before its check and marked while it is born, nothing is sent to it until the last command of the birth, and BrowserDispatcher calls birth_done to send what the exit it is at decides (red on the parent of the fix: the last zone sent was Europe/Rome while the exit was at Tokyo)",
+  "fix": "oss-invisible/playwright@9a6092aa7ffa88d8d8a5391fc701a171a0112000",
+  "pr": "oss-invisible/playwright#713",
+  "added": "2026-12-20"
  }
 ]
