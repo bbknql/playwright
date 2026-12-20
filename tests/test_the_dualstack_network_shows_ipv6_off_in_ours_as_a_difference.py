@@ -1,9 +1,9 @@
 """Wrapper#651 in the network of the lab: with IPv6 off in ours (``network.dns.disableIPv6``) and on in retail, the cell is red, ``tcp.dual ours=ok/4 retail=ok/6``.
 
-The control of the lab (``he.control``) must not hide that class of defect, and the network of the lab must not make the two browsers agree on a family that only the lab chose. Ours with IPv6 off asks the lab's DNS for the
-A of the names and never for the AAAA; retail, with IPv6, is given the AAAA at once and the A held, and connects over IPv6. The control of each run is green (ours has no second answer to order, retail's were given the
-network); the difference is what the column ``tcp.<dest>`` reads, and the verdict is red for it. A matrix that read ok/4 for both because the lab held the AAAA of the names would have lost the defect: the twin cell
-(AAAA held) reads ok/4 for both browsers when both ask for both types, and ok/4 against ok/6 here, where one of them asks for the A alone.
+The control of the lab (``he.control``) must not hide that class of defect, and the network of the lab must not make the two browsers agree on a family that only the lab chose. The cell declares IPv6 on, so its network sends the
+AAAA answer first (``AAAA_FIRST``): the A answer of a name leaves after its AAAA. Ours with IPv6 off asks the lab's DNS for the A of the names and never for the AAAA, so its A goes out at the guard and its record says so: the control
+of ours is a lab blocked, which is red as well, and retail, with IPv6, is given the AAAA first and connects over IPv6. The difference is what the column ``tcp.<dest>`` reads, and the verdict is red for it. A matrix that read ok/4 for
+both because the lab held the AAAA of the names would have lost the defect: the twin cell (AAAA held) reads ok/4 for both browsers when both ask for both types, and ok/4 against ok/6 here, where one of them asks for the A alone.
 """
 from __future__ import annotations
 
@@ -25,9 +25,10 @@ STARTED = 1_800_000_000.0
 ZONE = {m.address_seen("cli46", 6): "Europe/Lisbon"}
 
 
-def lab_input(types: List[str]) -> List[Dict[str, Any]]:
-    """The questions of the lab on the network of the cell (nothing is held) for the types the browser asked."""
-    return [row for row in unheld_log(STARTED) if row["type"] in types]
+def lab_input(types: List[str], guard_expired: bool = False) -> List[Dict[str, Any]]:
+    """The questions of the lab on the network of the cell (nothing is held, the AAAA is first) for the types the browser asked: the A answer says it was sent after the AAAA answer, or, when no AAAA came to be waited for
+    (``guard_expired``), at its guard."""
+    return [dict(row, order="after-aaaa", order_guard_expired=guard_expired) if row["type"] == "A" else row for row in unheld_log(STARTED) if row["type"] in types]
 
 
 def folder(tmp_path: Path, name: str) -> Path:
@@ -43,11 +44,11 @@ def test_ours_with_ipv6_off_reads_ipv4_where_retail_reads_ipv6_and_the_cell_is_r
     cell = m.cell_by_id("direct-cli46")
     retail_record = standard_record()
     ours_record = record(standard_visits(dual=4, h3hint=4), standard_record()["webrtc"], standard_record()["session"])
-    ours = run_with(ours_record, lab_input(["A"]), served(folder(tmp_path, "ours"), STARTED, {"A": 0.003}), flag=True)      # IPv6 off: the A alone was asked
+    ours = run_with(ours_record, lab_input(["A"], guard_expired=True), served(folder(tmp_path, "ours"), STARTED, {"A": 0.003}), flag=True)      # IPv6 off: the A alone was asked, and went at the guard
     retail_log = served(folder(tmp_path, "retail"), STARTED, {"AAAA": 0.003})
     retail = run_with(retail_record, lab_input(["A", "AAAA"]), retail_log)
     result = m.judge_cell(cell, ours, {cell.ref_family.id: retail}, fake_ports(), ZONE.get)
-    assert result.reference_problems == [], "the network of both runs is the lab's: the control has nothing to say, the browsers differ"
+    assert len(result.reference_problems) == 1 and result.reference_problems[0].startswith("he.control ours %s: blocked: " % HOST), "retail was given the network of the lab; ours asked no AAAA to order the A by, a lab blocked: %s" % result.reference_problems
     assert [d.signature for d in result.differences if d.column == "tcp.dual"] == ["tcp.dual ours=ok/4/h2 retail=ok/6/h2"]
     verdict = m.judge([result], [], {cell.id: m.Perimeter()}, [cell.id], system="linux")
     assert verdict.red and any("tcp.dual ours=ok/4/h2 retail=ok/6/h2" in line for line in verdict.red), "an undeclared difference is red: the old lab read ok/6 for both only by chance, the new one cannot hide it"

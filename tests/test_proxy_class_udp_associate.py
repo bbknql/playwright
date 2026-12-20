@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import inspect
+import select
 import socket
 import struct
 import threading
@@ -280,3 +281,50 @@ def test_the_configuration_of_each_road_carries_its_class_and_its_udp_mode_and_n
         parsed = px.ProxyConfig.from_dict(config)
         assert (parsed.kind, parsed.policy, parsed.udp, parsed.klass, parsed.names_only, parsed.also_listen) == ("socks5", "v4first", mode, klass, False, ()), klass
         assert px.proxy_type(klass) is udp.PROXY
+
+
+class HoldsTheFirstDatagram(px.Proxy):
+    """A relay that drops every datagram (each is one record, ``dropped_class``) and holds the first one, before it reads it, until the control connection of its client has ended and the EOF is readable on the side of the double. The wait is for that event, with a dead-man bound that is
+    never a pace (``blocked`` keeps what it saw when the bound ran out)."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.control: Optional[socket.socket] = None
+        self.held = False
+        self.blocked: Optional[str] = None
+
+    def _udp_loop(self, control: socket.socket, association: Any) -> None:
+        self.control = control
+        super()._udp_loop(control, association)
+
+    def udp_forwards(self, host: str, port: int, family: Any) -> bool:
+        return False
+
+    def _udp_out(self, association: Any) -> None:
+        if not self.held:
+            self.held = True
+            if not select.select([self.control], [], [], DEAD_MAN)[0]:
+                self.blocked = "the control connection of the client did not end in %s s" % DEAD_MAN
+        super()._udp_out(association)
+
+
+def test_the_datagrams_the_relay_already_holds_when_the_control_connection_ends_are_read_and_recorded_before_the_association_closes():
+    """RFC 1928 section 7: a datagram that arrived while the association was alive belongs to it. The client sends 4 datagrams and closes the control connection at once; the double is made to be reading the first when the EOF arrives, so that the next turn of its loop finds the EOF and
+    the 3 others readable together. A loop that looks at the control connection first and returns at its EOF closes the relay with the 3 unread (it records 1 of the 4); the loop that reads what the relay holds before it returns records all 4. The hold is an event (the EOF readable on the side of
+    the double), not a time, so the old loop loses the 3 every run."""
+    ports = [1001, 1002, 1003, 1004]
+    closed = threading.Event()
+    on_record = lambda r: closed.set() if r["command"] == "UDP_ASSOCIATE" and r["outcome"] == px.CLOSED else None
+    with running(HoldsTheFirstDatagram, on_record=on_record, udp=px.UDP_BOTH) as (proxy, records):
+        client, answer = associate(proxy)
+        assert len(answer) == 10 and answer[1] == 0, answer.hex()
+        sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        with contextlib.closing(sender):
+            sender.bind((LOOP4, 0))
+            for port in ports:
+                sender.sendto(b"\x00\x00\x00\x01" + socket.inet_aton(LOOP4) + struct.pack(">H", port) + b"datagram", (socket.inet_ntoa(answer[4:8]), struct.unpack(">H", answer[8:10])[0]))
+            client.close()
+            assert closed.wait(DEAD_MAN), "blocked: the association was not closed in %s s; the double saw %s" % (DEAD_MAN, proxy.blocked)
+    assert proxy.blocked is None, proxy.blocked
+    seen = sorted(r["port"] for r in records if r["command"] == "UDP" and r["direction"] == "out" and r["outcome"] == px.DROPPED_CLASS)
+    assert seen == ports, "the double recorded the datagrams to %s of the 4 sent to %s before it closed the association" % (seen, ports)

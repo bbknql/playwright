@@ -117,6 +117,9 @@ def test_the_jobs_that_run_a_test_of_the_retail_are_found_in_the_workflow_and_th
     assert "tests/test_software_compositing_is_declared_e2e.py" in asking.get("e2e-windows", []), "the Windows parts no longer run the compositing test, or its mark of the retail moved: %s" % asking
     assert "tests/test_software_compositing_is_declared_e2e.py" not in asking.get("e2e-linux", []), "a file that asks for the retail on Windows only is asked of a Linux job"
     assert asking.get("e2e-network"), "the network job no longer runs a test of the retail: %s" % asking
+    # the two tests of the network cells take the retail build through ``_proxy_lab._retail_driver``, not by a mark of their own, so the detection above does not name them: their jobs set the variable all the same
+    for cells in ("e2e-network-cells", "e2e-network-cells-windows"):
+        assert any(mark in jobs[cells] for mark in SETS), "the job %s runs the two tests that compare with the retail and does not set %s" % (cells, VARIABLE)
 
 
 WINDOWS_JOB = """\

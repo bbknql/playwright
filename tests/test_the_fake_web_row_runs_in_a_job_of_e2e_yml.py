@@ -161,6 +161,13 @@ def test_the_row_runs_on_both_systems_and_both_jobs_exist():
         assert re.search(r"^  %s:\n" % re.escape(name), text, re.M), name
 
 
+@pytest.mark.parametrize("system, cells", [("linux", "e2e-network-cells"), ("windows", "e2e-network-cells-windows")])
+def test_the_jobs_of_the_network_cells_have_the_same_if_as_the_job_of_the_network_oracle_that_the_fake_web_copies(system, cells):
+    """The cells of the network (their own jobs, one part for each cell) run when the network oracle's job of their system runs: the `if:` the fake web copies is theirs too."""
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert _job_if(_job(text, cells)) and _job_if(_job(text, cells)) == _job_if(_job(text, JOBS[system][2]))
+
+
 def test_the_effective_minimum_of_the_row_is_the_list_plus_its_fragments():
     row = _row()
     assert row["min_tests"] > 0 and len(row["tests"]) == 3
