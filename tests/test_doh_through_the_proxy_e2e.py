@@ -84,6 +84,7 @@ import _doh_servers as ds
 import _trap_policy
 from _doh_servers import DOH_BOOTSTRAP, DOH_PROVIDER_PREFS, QTYPE_A, DohGateway, FakeDoh
 from _http_proxy import HttpProxy, basic
+from _lab_echo import is_destination
 from _lab_pki import LabCa, add_ca_to_profile
 from _leaks import ResolverTrap, Watcher
 from _socks_servers import EXIT, declare_exit, forget_exit
@@ -104,21 +105,13 @@ TIMEZONE, LOCALE = "America/New_York", "en-US"
 
 # ------------------------------------------------------------------------------------------------------- fixtures
 # `doh`, `gateway`, `trap`, `watcher` and `pages` are in conftest.py: the sibling files use them without importing them.
-@pytest.fixture
-def gateway(gateway):
-    """The gateway of ``conftest.py``, with its exit declared: the question "where do I leave from" that a launch (and a context with a proxy of its own) puts to it crosses it to the echo of the lab, which answers ``EXIT``, and the core
-    measures the road of the gateway for real (``_doh_servers.expected_form``: it accepts addresses). The measurement is not replaced."""
-    def make(name, **kwargs):
-        gw = gateway(name, **kwargs)
-        declare_exit(gw.server, EXIT)
-        return gw
-
-    return make
-
-
 @pytest.fixture(autouse=True)
-def _the_context_proxies_forget_their_exit():
-    """The proxies of the contexts of the test whose exit ``declare_context_proxy`` declared are forgotten when it ends."""
+def _hermetic_session(request):
+    """The exit of every gateway of the test is declared, and the core measures it for real. The question "where do I leave from" that a launch (and a context with a proxy of its own) puts to a gateway crosses it to the echo of the lab, which
+    answers ``EXIT``, so the road of the gateway is measured (``_doh_servers.expected_form``: it accepts addresses) and nothing of the measurement is replaced. The files that borrow the fixtures of this one import it by name. The proxies of
+    the contexts of the test that ``declare_context_proxy`` declared are forgotten when it ends."""
+    if "gateway" in request.fixturenames:
+        request.getfixturevalue("gateway").exit_ip = EXIT
     yield
     for server in _CONTEXT_PROXIES_DECLARED:
         forget_exit(server)
@@ -272,7 +265,7 @@ def test_names_resolve_through_doh_by_the_proxy(firefox_binary, doh, pages, gate
     problems = ds.zone_name_problems(gw1, doh, ZONE) + ds.declared_forms_problems(gw1)
     assert problems == [], "the form of the road of gw1 is not the one of its declaration: %s" % problems + why
     if ds.expected_form(gw1) == "address":
-        assert [h for h, _p in gw1.connects if not _is_address(h) and h != ds.doh_server_target(gw1)[0]] == [], (
+        assert [h for h, p in gw1.connects if not _is_address(h) and h != ds.doh_server_target(gw1)[0] and not is_destination(h, p)] == [], (       # the question of the exit is asked by name too
             "a CONNECT carried a name: on a road that accepts addresses the browser must connect by address" + why)
         assert ("127.0.0.1", pages.port) in gw1.connects, "the page was not reached by address through gw1" + why
     else:
