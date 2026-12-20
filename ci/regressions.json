@@ -2659,6 +2659,182 @@
   "added": "2026-12-20"
  },
  {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_tcp_of_a_context_that_reads_its_own_road_is_judged_by_the_condition_of_the_home_line_of_that_road_not_by_the_one_of_the_cell",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the judge of the dual-stack matrix rewrote every tcp.<dest> column to the family declared for the network of the cell, including the ctx:<name>/tcp.<dest> columns of a context that reads the home line of its own road, so ours on IPv4 in a context on the home with IPv4 only was a difference against the IPv6 of the cell (ctx:v4/tcp.dual ours=ok/4/h2 retail=ok/6/h2) and a retail reading of that home line outside its own condition was never named a lab error; each column is now judged by the condition of the reference it is read from",
+  "fix": "oss-invisible/playwright@752fa453f9608cdcf417e1f2817c6f9680f7afbb",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_lab_proxy_and_a_doh_gateway_that_declared_their_exit_carry_the_question_of_the_exit_to_the_echo.py::test_the_form_of_the_road_of_a_gateway_that_was_killed_is_the_one_the_core_measured_while_it_was_alive",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a gateway, a proxy of the lab or a SOCKS5 server of the tests that a test killed gave back its declared exit when it was closed, so a lab asked for the form of the road after the kill (a dead proxy that does not fall back accounts for the connections of the gateway it killed) was told the name for a road the core had measured as accepting addresses; the doubles now keep the exit they had when they were closed",
+  "fix": "oss-invisible/playwright@05e675e1b0cdbebb6bfc8c7a26928a3dc80bd098",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_a_server_given_a_client_writes_it_in_every_record_and_the_source_the_socket_gave",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_a_server_given_no_client_names_one_from_the_source_and_a_source_of_no_client_is_unknown",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_the_questions_for_the_name_of_the_gateway_are_read_from_the_log_of_the_lab_of_windows_and_a_log_without_the_client_reads_none",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_the_serve_command_given_a_client_writes_it_in_the_records_of_the_file",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_the_dns_of_the_lab_of_windows_is_started_with_the_home_it_was_built_for_and_that_of_a_lab_of_linux_without",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_side_that_names_the_failure_and_shows_the_page_after_it_reads_the_code_of_the_page_as_the_side_whose_answer_holds_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a visit that failed was read by the code of the error page on the retail side and by the name of the failure on ours, and the address of the tab was read before the page of the error was in it, so the two sides of the matrix compared two different data (error:NS_ERROR_NET_EMPTY_RESPONSE against error:httpErrorPage) for the same refusal with no body; both sides now write the code of the page",
+  "fix": "oss-invisible/playwright@56656ca86ee9a3d9ffcd22c7241a7150c2ce5691",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_failure_with_no_page_in_the_tab_is_written_by_its_name_and_the_row_has_no_code",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a visit that failed was read by the code of the error page on the retail side and by the name of the failure on ours, and the address of the tab was read before the page of the error was in it, so the two sides of the matrix compared two different data (error:NS_ERROR_NET_EMPTY_RESPONSE against error:httpErrorPage) for the same refusal with no body; both sides now write the code of the page",
+  "fix": "oss-invisible/playwright@56656ca86ee9a3d9ffcd22c7241a7150c2ce5691",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_classes.py::test_on_windows_the_questions_for_the_name_are_read_as_the_pairs_name_and_type_put_and_not_counted_because_the_resolver_of_the_machine_sends_them_again",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the questions a browser put for the name of the gateway were compared by their exact count, but the resolver of the machine there (Dnscache) sends a question again when its answer is late, so two retail runs through the same double differ in the count (A:12 in run 50582651340, A:8 in run 50583121783, cell by-name-socks5-context) and the cell was red for a difference that is not the browser's; Windows now reads the pairs (name, type) that were put, Linux still counts",
+  "fix": "oss-invisible/playwright@f772e7d5f5951d7bb5ea86b352a64a3c4a33f354",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_questions_for_the_name_in_the_cell_of_the_second_context_are_read_for_the_whole_run_of_ours_against_the_two_retail_runs_summed",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the questions a browser put for the name of the gateway were compared by their exact count, but the resolver of the machine there (Dnscache) sends a question again when its answer is late, so two retail runs through the same double differ in the count (A:12 in run 50582651340, A:8 in run 50583121783, cell by-name-socks5-context) and the cell was red for a difference that is not the browser's; Windows now reads the pairs (name, type) that were put, Linux still counts",
+  "fix": "oss-invisible/playwright@f772e7d5f5951d7bb5ea86b352a64a3c4a33f354",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_leg_of_ours_reads_the_code_of_the_error_page_from_the_document_when_the_tab_keeps_the_refused_address",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the leg of ours read the code of the error page from page.url, which is the address Juggler committed (the refused one, juggler/content/FrameTree.js:459) and never holds about:neterror, so the wait for the page ended at its guard on every refused visit and the row had the name of the failure with no code (error_page null in 50 of 50 visits of run 50582651340) where retail reads document.documentURI; ours reads document.documentURI, and a failure with a name whose page never shows within the guard is a blocked error",
+  "fix": "oss-invisible/playwright@251f68329efff2db4bca338a205b00373f2a166e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_visit_that_failed_by_a_name_and_whose_document_never_shows_the_page_is_a_blocked_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the leg of ours read the code of the error page from page.url, which is the address Juggler committed (the refused one, juggler/content/FrameTree.js:459) and never holds about:neterror, so the wait for the page ended at its guard on every refused visit and the row had the name of the failure with no code (error_page null in 50 of 50 visits of run 50582651340) where retail reads document.documentURI; ours reads document.documentURI, and a failure with a name whose page never shows within the guard is a blocked error",
+  "fix": "oss-invisible/playwright@251f68329efff2db4bca338a205b00373f2a166e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_visit_that_failed_by_a_name_that_brings_no_page_of_the_error_is_read_by_the_name_with_no_wait_and_no_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "read_visit waited for the page of the error after every NS_ERROR_* name, and wrote a blocked error when it did not come, also for a status that nsDocShell::FilterStatusForErrorPage returns as NS_OK (nsDocShell.cpp:6252: the tab is left where it was and DisplayLoadError is not called, :6359-6366); the wait is now decided by the name, from the names of that filter (ERROR_PAGE_NAMES, 43), and a name outside them is read at once with no wait and no error",
+  "fix": "oss-invisible/playwright@4b36ce033ca7f2981e75492a70310164ac14d8e8",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_page_connect_to_port_80_is_declared_with_its_decision_in_the_two_cells_that_read_it_against_retail_and_nowhere_else",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the list of the requests ours sends a proxy beyond retail had no entry for the CONNECT to port 80 that an http:// page goes in where the road accepts it (the session sets the tunnel flag only there, and sends the absolute form as retail anywhere else), and the entry of the captive portal said a CONNECT to port 80 is declared nowhere; the request is now declared with its decision, its source and the two cells that read it against retail, and the portal entry names it",
+  "fix": "oss-invisible/playwright@b5e221447d26f9622f1dc4a285fd8d1c024a8163",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_row_of_the_captive_portal_does_not_say_that_a_connect_to_port_80_is_declared_nowhere_while_the_page_one_is_declared",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the list of the requests ours sends a proxy beyond retail had no entry for the CONNECT to port 80 that an http:// page goes in where the road accepts it (the session sets the tunnel flag only there, and sends the absolute form as retail anywhere else), and the entry of the captive portal said a CONNECT to port 80 is declared nowhere; the request is now declared with its decision, its source and the two cells that read it against retail, and the portal entry names it",
+  "fix": "oss-invisible/playwright@b5e221447d26f9622f1dc4a285fd8d1c024a8163",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
   "test": "tests/test_the_http_proxy_helper_asks_for_credentials.py::test_a_page_got_by_the_get_in_absolute_form_on_a_road_that_does_not_accept_port_80_has_no_problem[refused-name]",
   "os": [
    "linux",

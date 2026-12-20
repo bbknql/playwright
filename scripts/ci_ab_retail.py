@@ -41,7 +41,7 @@ import ci_ab_host as host  # noqa: E402
 REASON = "real window, decided 01/12"
 #: The reason of a row whose source is the retail capture made on the HIDDEN DESKTOP the core creates (`--hidden-desktop`): the difference is the desktop's, not the window's.
 REASON_HIDDEN = "hidden desktop"
-#: The capture of retail on the core's hidden desktop says so in its `mode` (the recorder of RetailCaptures); a capture made without it is the real window's.
+#: The capture of retail on the core's hidden desktop says so in its `mode` (the recorder of the retail captures); a capture made without it is the real window's.
 HIDDEN_MODE = "hidden desktop"
 RETAIL_LABEL = "retail"
 #: What a fresh profile of a retail Firefox does that a user's does not repeat and that is no trace of a window: the welcome page and the default-browser question. They are written in the
@@ -447,7 +447,7 @@ def main(argv=None) -> int:
     d = sub.add_parser("derive")
     d.add_argument("--diff", type=Path, required=True)
     d.add_argument("--retail", type=Path, required=True)
-    d.add_argument("--capture", required=True, help="the path of the capture in RetailCaptures")
+    d.add_argument("--capture", required=True, help="the path of the capture in the captures repository")
     d.add_argument("--expected", type=Path, default=host.EXPECTED_FILE)
     d.add_argument("--user-root", default=None, help="the folder that holds the profile folders on the machine of the A/B run, when its diff.json does not say (user_root)")
     d.add_argument("--hidden-desktop", action="store_true", help="the capture is retail on the core's hidden desktop (its mode says so): the rows carry the reason %r" % REASON_HIDDEN)

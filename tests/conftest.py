@@ -605,15 +605,22 @@ def doh():
 
 @pytest.fixture
 def gateway(doh):
+    """The factory of the SOCKS5 gateway of the DoH e2e. A gateway declares no exit and refuses the question "where do I leave from" unless ``make.exit_ip`` is set (a file that measures the exit of its
+    launches and contexts through the gateways sets it, ``test_doh_through_the_proxy_e2e._hermetic_session``): each gateway then declares that exit (``_socks_servers.declare_exit``) and carries the question
+    to the echo of the lab."""
     from _doh_servers import DohGateway
+    from _socks_servers import declare_exit
 
     made = []
 
     def make(name, **kwargs):
         gw = DohGateway(name, doh, **kwargs)
+        if make.exit_ip is not None:
+            declare_exit(gw.server, make.exit_ip)
         made.append(gw)
         return gw
 
+    make.exit_ip = None
     yield make
     for gw in made:
         gw.close()

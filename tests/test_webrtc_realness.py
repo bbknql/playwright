@@ -1212,7 +1212,7 @@ def _gather_where_the_udp_is_dropped(gateway, measured):
     assert "srflx" not in typ and "relay" not in typ, f"a candidate that nothing allocated: {res['candidates']}"
     assert "host" in typ, f"no host candidate at all: {res['candidates']}"
     assert [e["code"] for e in res["errors"]] == [701], f"a network that blocks UDP ends the STUN request in 701: {res['errors']}"
-    # The shape of a retail Firefox on a network that drops UDP (notes/retail-udp-blocked-reference.md): udp and tcp host
+    # The shape of a retail Firefox on a network that drops UDP: udp and tcp host
     # candidates, and the 701 of the UDP request at nICEr's own time, 11.1-11.3 s, together with the end of the gather: never
     # an immediate error, never a candidate that nothing allocated.
     protocols = sorted({c["proto"].upper() for c in candidates(res["candidates"]) if c["typ"] == "host"})

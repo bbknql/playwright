@@ -23,7 +23,7 @@ THE CASE (a JSON object; ``parse_case`` is the one place that reads it and refus
   its own, its destinations and, when it asks one, a ``webrtc`` gathering on the page of its own road; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process); ``first_startup`` (retail only, never with a ``profile_model``): the run is retail on a NEW profile started with the command-line flag ``-first-startup`` (see below).; ``model_reads``: the reads of what the rollouts of Nimbus change for a page, made once on the document of the first visit of the first destination (``measure_model``; the output has the key ``model`` only for a case that asked).
 
 THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok`` and, when it failed, the class and message of the error: no visit is made), ``visits`` (context, destination,
-n, outcome ``ok`` | ``error:<code of the error page>`` | ``unmeasured``, family, protocol, next hop), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for), ``exit_udp`` (what the core reports of the UDP of the exit of ours in process, ``exit_udp_record``; None for retail and ours-remote: retail has no core, and the served browser measures in the process of the server, which the run cannot read); ``context_webrtc`` (``{context name: the webrtc of that context}``) only when a context asked for a gathering (its ``webrtc``). A candidate of
+n, outcome ``ok`` | ``error:<code of the error page>`` (``error:<name of the failure>`` where the tab showed no page) | ``unmeasured``, family, protocol, next hop; and, for a navigation that failed, ``error_page`` (the code) and ``error_name`` (the name), None where the side did not read it), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for), ``exit_udp`` (what the core reports of the UDP of the exit of ours in process, ``exit_udp_record``; None for retail and ours-remote: retail has no core, and the served browser measures in the process of the server, which the run cannot read); ``context_webrtc`` (``{context name: the webrtc of that context}``) only when a context asked for a gathering (its ``webrtc``). A candidate of
 WebRTC is written as type, protocol, family, port, related port and the CLASS of its address: ``mdns`` (a ``.local`` name), ``<client>.lan4`` / ``<client>.lan6`` and ``<router>.wan4`` / ``<router>.wan6`` (the
 addresses of the plan of ``_dualstack_lab``), ``private`` (any other private address), ``other``. The address itself is never written, in the record or in an error (``redact``).
 
@@ -115,6 +115,59 @@ PAUSE_MS = 200
 #: How a reading says that a guard of time ended a wait before the event that decides it came: ``blocked: <what was seen, and which event did not come within the guard>``. It is never a classification of the page: the
 #: matrix reads it as a reading that was not measured (ours: a difference no entry can declare; retail: a broken control), and a run that has it never agrees with a reading of retail.
 BLOCKED = "blocked:"
+#: The names Mozilla gives a navigation of the top level that ends with the page of the error in the tab (``about:neterror``): the only names after which ``read_visit`` waits for that page. Taken from the build 159
+#: (the branch port/159-phase4 of the source of the engine), ``nsDocShell::FilterStatusForErrorPage`` (docshell/base/nsDocShell.cpp:6173-6253): the list of the errors shown only on the top level (:6178-6191, 14 names, with the
+#: condition ``aIsTopFrame || aUseErrorPages`` at :6192; a lab navigation is one) and the list of the errors shown for any frame (:6196-6219, 28 names, the last one ``NS_ERROR_INVALID_CONTENT_ENCODING`` at :6218); any other status is
+#: ``return NS_OK`` (:6252), and ``DisplayLoadError`` is only called when the filtered status is an error (:6359-6366), so the tab is left where it was and no page comes.
+#: ``NS_ERROR_PORT_ACCESS_NOT_ALLOWED`` brings its page by the other road, the refusal of ``DoURILoad`` shown by ``DisplayLoadError`` (:9028; juggler/tests/navigation_refused_before_a_channel.test.mjs:5-11). Left out on purpose:
+#: the codes of the module security (``NS_ERROR_GET_MODULE(aStatus) == NS_ERROR_MODULE_SECURITY``, :6219) are no ``NS_ERROR_*`` name for ``error_name`` (it reads them as no name), ``NS_ERROR_UNKNOWN_PROTOCOL`` (a page only for a load
+#: that the browser itself or an add-on triggers, :6224-6240) and ``NS_ERROR_DOCUMENT_NOT_CACHED`` (a history load, :6242-6250). Extracted, none by memory, with
+#: ``git -C D:/ff/source show 0a66b542bfc:docshell/base/nsDocShell.cpp | sed -n 6178,6219p | grep -o "NS_ERROR_[A-Z0-9_]*" | grep -v "^NS_ERROR_GET_MODULE$\|^NS_ERROR_MODULE_SECURITY$" | sort -u`` (42 names: 14 + 28), and the one of :9028 (43).
+ERROR_PAGE_NAMES = frozenset({
+    "NS_ERROR_BASIC_HTTP_AUTH_DISABLED",
+    "NS_ERROR_BLOCKED_BY_POLICY",
+    "NS_ERROR_CONNECTION_REFUSED",
+    "NS_ERROR_CORRUPTED_CONTENT",
+    "NS_ERROR_DOM_BAD_URI",
+    "NS_ERROR_DOM_COEP_FAILED",
+    "NS_ERROR_DOM_COOP_FAILED",
+    "NS_ERROR_DOM_INVALID_HEADER_VALUE",
+    "NS_ERROR_FILE_ACCESS_DENIED",
+    "NS_ERROR_FILE_NOT_FOUND",
+    "NS_ERROR_HARMFULADDON_URI",
+    "NS_ERROR_HARMFUL_URI",
+    "NS_ERROR_INTERCEPTION_FAILED",
+    "NS_ERROR_INVALID_CONTENT_ENCODING",
+    "NS_ERROR_MALFORMED_URI",
+    "NS_ERROR_MALWARE_URI",
+    "NS_ERROR_NET_EMPTY_RESPONSE",
+    "NS_ERROR_NET_ERROR_RESPONSE",
+    "NS_ERROR_NET_HTTP2_SENT_GOAWAY",
+    "NS_ERROR_NET_HTTP3_PROTOCOL_ERROR",
+    "NS_ERROR_NET_INADEQUATE_SECURITY",
+    "NS_ERROR_NET_INTERRUPT",
+    "NS_ERROR_NET_RESET",
+    "NS_ERROR_NET_TIMEOUT",
+    "NS_ERROR_NET_TIMEOUT_EXTERNAL",
+    "NS_ERROR_NET_UNCLEAN_SHUTDOWN",
+    "NS_ERROR_OFFLINE",
+    "NS_ERROR_OS_LOCAL_NETWORK_ACCESS_DENIED",
+    "NS_ERROR_PHISHING_URI",
+    "NS_ERROR_PORT_ACCESS_NOT_ALLOWED",
+    "NS_ERROR_PROXY_AUTHENTICATION_FAILED",
+    "NS_ERROR_PROXY_BAD_GATEWAY",
+    "NS_ERROR_PROXY_CONNECTION_REFUSED",
+    "NS_ERROR_PROXY_FORBIDDEN",
+    "NS_ERROR_PROXY_GATEWAY_TIMEOUT",
+    "NS_ERROR_PROXY_NOT_IMPLEMENTED",
+    "NS_ERROR_PROXY_TOO_MANY_REQUESTS",
+    "NS_ERROR_REDIRECT_LOOP",
+    "NS_ERROR_UNKNOWN_HOST",
+    "NS_ERROR_UNKNOWN_PROXY_HOST",
+    "NS_ERROR_UNKNOWN_SOCKET_TYPE",
+    "NS_ERROR_UNSAFE_CONTENT_TYPE",
+    "NS_ERROR_UNWANTED_URI",
+})
 #: The query of the document the WebRTC read runs on: the visit number 0, never a visit of the output.
 WEBRTC_VISIT = 0
 
@@ -240,7 +293,8 @@ CA_BUNDLE_VARIABLE = "REQUESTS_CA_BUNDLE"
 
 CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model", "first_startup", "model_reads", "mark_channel", "read_prefs", "wait_for_record", "wait_for_refusal")
 WAIT_FOR_RECORD_KEYS = ("logs", "match")
-WAIT_FOR_REFUSAL_KEYS = ("refused", "asked", "load")
+WAIT_FOR_REFUSAL_KEYS = ("refused", "mark", "questions")
+MARK_KEYS = ("load", "logs", "match")
 WEBRTC_KEYS = ("permission", "stun", "stun_port")
 CONTEXT_KEYS = ("name", "road", "destinations", "webrtc")
 ROAD_KEYS = ("kind", "host", "port", "user", "password")
@@ -374,21 +428,18 @@ def _parse_logs_and_match(where: str, raw: Any) -> Dict[str, Any]:
     return {"logs": list(logs), "match": dict(match)}
 
 
-def parse_wait_for_refusal(raw: Any, side: str) -> Dict[str, Any]:
-    """``wait_for_refusal``: how the run of a cell that reads what the browser does after a proxy refused it closes (``wait_for_refusal``). ``refused`` is the record of the double's log that says the refusal was ANSWERED; then
-    retail (``asked``: ``logs`` and ``match`` of the record of the resolver of the machine that holds the question for the refused name) waits for that question, and ours (``load``: the address of a page) loads that page and waits for
-    its end. Retail has ``asked`` and no ``load``, ours has ``load`` and no ``asked``."""
+def parse_wait_for_refusal(raw: Any) -> Dict[str, Any]:
+    """``wait_for_refusal``: how the run of a cell that reads what the browser does after a proxy refused it closes (``wait_for_refusal``), the same for every side. ``refused`` is the record of the double's log that says the refusal was ANSWERED;
+    ``mark`` is the request the lab builds to end the window: ``load`` (the address of a page the browser loads once the refusal was answered) with ``logs`` and ``match`` of the record the lab's server writes when that request arrives;
+    ``questions`` (``logs`` and ``match``) is what the run reads inside the window: the questions to the resolver of the machine that come from the browser."""
     wait = _keys("wait_for_refusal", raw, WAIT_FOR_REFUSAL_KEYS)
-    out: Dict[str, Any] = {"refused": _parse_logs_and_match("wait_for_refusal.refused", wait.get("refused")), "asked": None, "load": None}
-    if side == "retail":
-        if wait.get("load") is not None or wait.get("asked") is None:
-            raise _refuse("wait_for_refusal", "is %r" % (wait,), "retail waits for the question to the resolver (``asked``) and loads nothing")
-        out["asked"] = _parse_logs_and_match("wait_for_refusal.asked", wait["asked"])
-    else:
-        if wait.get("asked") is not None or not isinstance(wait.get("load"), str) or not wait.get("load"):
-            raise _refuse("wait_for_refusal", "is %r" % (wait,), "ours waits for the end of the load of a page (``load``) and has no question to wait for")
-        out["load"] = wait["load"]
-    return out
+    mark = _keys("wait_for_refusal.mark", wait.get("mark"), MARK_KEYS)
+    load = mark.get("load")
+    if not isinstance(load, str) or not load:
+        raise _refuse("wait_for_refusal.mark.load", "is %r" % (load,), "write the address of the page that carries the mark")
+    arrival = _parse_logs_and_match("wait_for_refusal.mark", {key: mark.get(key) for key in WAIT_FOR_RECORD_KEYS})
+    return {"refused": _parse_logs_and_match("wait_for_refusal.refused", wait.get("refused")), "mark": dict(arrival, load=load),
+            "questions": _parse_logs_and_match("wait_for_refusal.questions", wait.get("questions"))}
 
 
 def parse_case(raw: Any, side: str) -> Dict[str, Any]:
@@ -475,7 +526,7 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
     if case.get("wait_for_record") is not None:
         out["wait_for_record"] = parse_wait_for_record(case["wait_for_record"], side)
     if case.get("wait_for_refusal") is not None:
-        out["wait_for_refusal"] = parse_wait_for_refusal(case["wait_for_refusal"], side)
+        out["wait_for_refusal"] = parse_wait_for_refusal(case["wait_for_refusal"])
     if side == "retail" and out["declaration"] is not None:
         raise _refuse("declaration", "is for ours only (retail has no declaration)", "leave it out of the retail case")
     if side == "retail" and out["udp_stun"]:
@@ -793,6 +844,7 @@ class Tab:
         raise NotImplementedError
 
     def current_url(self) -> Optional[str]:
+        """The address of the DOCUMENT the tab shows (``document.documentURI``), on every side: on a page of Firefox's error it is ``about:neterror?e=<code>``, and it is the only place that holds the code. None when it could not be read."""
         raise NotImplementedError
 
     def page_eval(self, code: str) -> Any:
@@ -818,9 +870,11 @@ class OursTab(Tab):
         return None
 
     def current_url(self) -> Optional[str]:
+        # Not ``page.url``: that is ``docShell.currentURI``, which Juggler commits (juggler/content/FrameTree.js:459) and which on a page of Firefox's error stays the REFUSED address, so it never holds the code. The code
+        # is only in ``document.documentURI``, which is what the retail side reads through Marionette (``RetailTab.current_url``) and what the Juggler test navigation_refused_before_a_channel.test.mjs records.
         try:
-            return self.page.url
-        except Exception:      # noqa: BLE001  the address of a page that could not be read is a missing reading
+            return self.page.evaluate("document.documentURI")
+        except Exception:      # noqa: BLE001  a document that could not be read (no context yet, a page that went away) is a missing reading, which the wait for the page of the error ends on by its guard
             return None
 
     def page_eval(self, code: str) -> Any:
@@ -1175,12 +1229,15 @@ def read_page(state: Any) -> Dict[str, Any]:
     return read
 
 
-def visit_row(context: str, dest: str, n: int, outcome: str, read: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """A visit of the output. ``quic`` is None unless the visit was made by ``visit_until_quic``: then what the log of the sites says of it (``quic_reading``)."""
+def visit_row(context: str, dest: str, n: int, outcome: str, read: Optional[Dict[str, Any]] = None, error: Optional[Tuple[Optional[str], Optional[str]]] = None) -> Dict[str, Any]:
+    """A visit of the output. ``quic`` is None unless the visit was made by ``visit_until_quic``: then what the log of the sites says of it (``quic_reading``). ``error``, for a navigation that failed, is
+    ``(the code of the error page the tab shows, the name Mozilla gave the failure)``, either None where the side did not read it: both are written in the row as ``error_page`` and ``error_name``, whatever the side."""
     read = read or {}
     row = {"context": context, "dest": dest, "n": n, "outcome": outcome, "family": read.get("family"), "protocol": read.get("protocol"), "next_hop": read.get("next_hop"), "quic": None}
     if "timing" in read:
         row["timing"] = read["timing"]
+    if error is not None:
+        row["error_page"], row["error_name"] = error
     return row
 
 
@@ -1201,8 +1258,9 @@ def blocked_quic_error(dest: str, visits: int, handshake: bool) -> str:
 
 def settle(tab: Tab) -> bool:
     """After a navigation that failed, until the browser has put the page of the error in the tab (the event the next navigation must not interrupt: it is "interrupted by another navigation" and ends
-    in NS_BINDING_ABORTED), or the deadline. True when the page of the error is there. The page may also have none (a refused navigation that left the page where it was, a navigation that hit its limit): only
-    a caller whose navigation named the page of the error (``read_visit``) can say that its absence is a guard that ended, and none can tell the other cases apart by an event."""
+    in NS_BINDING_ABORTED), or the deadline. True when the page of the error is there. A navigation that named the page, or ended with a name of ``ERROR_PAGE_NAMES`` (``read_visit``), is followed by that page (nsDocShell.cpp:6173-6252), so for both the
+    absence at the deadline is a guard that ended, written as a blocked error; the result is read only there. A navigation that ended with another name has none (:6252) and is never waited for; one that hit its limit, or failed with no
+    name, is still followed by a call of ``settle`` (``read_visit``), but its result is dropped: the absence is no error there."""
     return wait_until(lambda: error_code(tab.current_url()) is not None, SETTLE_DEADLINE_S, tab.pause)
 
 
@@ -1210,15 +1268,24 @@ def read_visit(tab: Tab, context: str, dest: str, n: int, url: str, errors: List
     """One visit: the navigation, and then either the code of the error page or what the document says."""
     phases.phase("visit %s/%s/%d" % (context, dest, n))
     problem = tab.goto(url)
+    name = error_name(problem)
     code = error_code(tab.current_url()) or error_code(problem)
     if code is not None:
         if not settle(tab):      # the navigation named the page of the error, so it is the event that was expected: the tab never showed it
             errors.append("%s visit %s/%s/%d: the navigation ended on the error page %s and the tab did not show it within the guard of %d s" % (BLOCKED, context, dest, n, code, SETTLE_DEADLINE_S))
-        return visit_row(context, dest, n, "error:" + code)
-    name = error_name(problem)
+        return visit_row(context, dest, n, "error:" + code, error=(code, name))
     if name is not None:
-        settle(tab)
-        return visit_row(context, dest, n, "error:" + name)
+        # The engine reports the failure by its name first and puts the page of the error in the tab after it, so for a name that brings the page (``ERROR_PAGE_NAMES``, from ``FilterStatusForErrorPage``) the address of the tab is read
+        # once the page is there (the event ``settle`` waits for), not before: a side that answers with the name alone reads the same code of the page as the one whose answer holds the address of the page. A name that brings no
+        # page (the filter returns NS_OK, nsDocShell.cpp:6252, and the tab is left where it was) is the reading itself: no wait, and the row has the name.
+        if name not in ERROR_PAGE_NAMES:
+            return visit_row(context, dest, n, "error:" + name, error=(None, name))
+        if settle(tab):
+            code = error_code(tab.current_url())
+        else:      # the name says the navigation failed, and the page of the error is what follows a failure: the document never showed it within the guard (or could not be read), which is a guard that ended and not a reading
+            code = None
+            errors.append("%s visit %s/%s/%d: the navigation failed with %s and the tab did not show the error page within the guard of %d s" % (BLOCKED, context, dest, n, name, SETTLE_DEADLINE_S))
+        return visit_row(context, dest, n, "error:" + (code or name), error=(code, name))
     limit = navigation_timeout(problem)
     if limit is not None:
         errors.append("visit %s/%s/%d: the navigation did not end within its limit of %d ms" % (context, dest, n, limit))
@@ -1277,27 +1344,53 @@ def wait_for_record(tab: Tab, wait: Dict[str, Any], before: int, clock: Callable
     return wait_until(lambda: records_waited_for(wait) > before, SETTLE_DEADLINE_S, tab.pause, clock)
 
 
-#: How a wait after a refusal ended (``wait_for_refusal``): by the question to the resolver of the machine (retail), by the end of the load of the page (ours), or by its guard (``BLOCKED``: nothing ended it).
-ENDED_BY_QUESTION, ENDED_BY_LOAD, ENDED_BLOCKED = "question", "load", "blocked"
+#: How a wait after a refusal ended (``wait_for_refusal``): by the arrival of the mark at a server of the lab (``ENDED_BY_MARK``), or by its guard (``ENDED_BLOCKED``: nothing ended it).
+ENDED_BY_MARK, ENDED_BLOCKED = "mark", "blocked"
+#: The seconds between two looks of the watch for the mark: the look is at a record of the lab, this only paces how often the file is read.
+MARK_LOOK_S = 0.05
 
 
-def wait_for_refusal(tab: Tab, wait: Dict[str, Any], before: Tuple[int, int], clock: Callable[[], float] = time.monotonic) -> Dict[str, Any]:
-    """The wait of a run after the double answered a refusal, ended by an EVENT and never by a time: the answered refusal is in the log of the double (``wait["refused"]``), and then
-    * retail: the question for the refused name is in the log of the resolver of the machine (``wait["asked"]``): retail goes direct after the refusal, and the question is what it does next;
-    * ours: the load of the page ``wait["load"]``, started after the refusal was answered, has ended (the ``load`` event, or the error page of the navigation). The page goes through the same proxy and the browser handles the reply
-      of the refusal before it connects for the page, and the lookup of a failover to direct starts in that handling, so it is asked before a load that began after the reply. That is an order the browser keeps, not one the
-      lab builds: a question that came later than the end of the load would read as "not asked" (the limit of this reading, said in the cell). ``before`` is how many records each log held before the browser started (the logs are shared by every run).
-    ``SETTLE_DEADLINE_S`` is the guard that only ends a hang: the answer then says ``blocked`` and why, and the check turns it into a red ``blocked:`` of its own, never into a reading of the question."""
+def watch_for_the_mark(wait: Dict[str, Any], before: Tuple[int, int, int], clock: Callable[[], float] = time.monotonic, look: Optional[Callable[[], None]] = None) -> Dict[str, Any]:
+    """Until the record of the arrival of the mark (``wait["mark"]``) is in the logs beyond the ``before[1]`` the run counted at its start, and then, at that look, how many questions of the browser the resolver of the machine had
+    been asked since the run began (``wait["questions"]``, beyond ``before[2]``): ``{"arrived": True, "questions": <count>}``, or ``{"arrived": False}`` when ``SETTLE_DEADLINE_S`` ended the wait (a guard that only ends a hang). It is the
+    lab that sees the arrival, in the record of the server that received the request, so the window it closes is the same for every browser whatever the browser does with the page afterwards."""
+    pause = look if look is not None else (lambda: time.sleep(MARK_LOOK_S))
+    if not wait_until(lambda: records_waited_for(wait["mark"]) > before[1], SETTLE_DEADLINE_S, pause, clock):
+        return {"arrived": False}
+    return {"arrived": True, "questions": records_waited_for(wait["questions"]) - before[2]}
+
+
+def wait_for_refusal(tab: Tab, wait: Dict[str, Any], before: Tuple[int, int, int], clock: Callable[[], float] = time.monotonic, look: Optional[Callable[[], None]] = None) -> Dict[str, Any]:
+    """The wait of a run, the same for every side, after the double answered a refusal. It ends by an EVENT of the lab and never by a time, and never by what the browser does:
+    * the answered refusal is in the log of the double (``wait["refused"]``);
+    * then the browser loads the page of the mark (``wait["mark"]["load"]``, an address of the lab with a visit number no visit uses) and the window ends when the lab's server records the request of that page (``wait["mark"]``
+      ``logs`` and ``match``). A thread of its own watches for that record while the page loads (``watch_for_the_mark``), so the end of the window is the arrival of the request and not the end of the load of the browser;
+    * what the run reads inside the window is the questions of the browser to the resolver of the machine (``wait["questions"]``): their number at the arrival of the mark is in the answer (``questions``), and the check
+      reads no question beyond it. A question of the browser to the resolver ends nothing: a browser that asks it after the mark arrived is read as one that did not ask it.
+    ``before`` is how many records each log held before the browser started (the logs are shared by every run): the refusal, the mark and the questions. ``SETTLE_DEADLINE_S`` is the guard that only ends a hang: a refusal never
+    answered, or a mark that arrived at no server, says ``blocked`` and what it waited for, and the check turns it into a red ``blocked:`` of its own, never into a reading of the questions."""
     if not wait_until(lambda: records_waited_for(wait["refused"]) > before[0], SETTLE_DEADLINE_S, tab.pause, clock):
         return {"ended_by": ENDED_BLOCKED, "why": "the double answered no refusal that matches %s within the guard of %d s" % (wait["refused"]["match"], SETTLE_DEADLINE_S)}
-    if wait["asked"] is not None:
-        if wait_until(lambda: records_waited_for(wait["asked"]) > before[1], SETTLE_DEADLINE_S, tab.pause, clock):
-            return {"ended_by": ENDED_BY_QUESTION, "why": None}
-        return {"ended_by": ENDED_BLOCKED, "why": "the resolver of the machine was asked no question that matches %s within the guard of %d s after the refusal" % (wait["asked"]["match"], SETTLE_DEADLINE_S)}
-    problem = tab.goto(wait["load"])
-    if problem is not None and "timeout" in problem.lower():
-        return {"ended_by": ENDED_BLOCKED, "why": "the page after the refusal did not finish loading within the guard of the navigation: %s" % redact(problem)}
-    return {"ended_by": ENDED_BY_LOAD, "why": None}
+    seen: Dict[str, Any] = {}
+
+    def watch() -> None:
+        try:
+            seen.update(watch_for_the_mark(wait, before, clock, look))
+        except Exception as failure:      # noqa: BLE001  a log that could not be read is a wait that did not end, with its words
+            seen["error"] = "%s: %s" % (type(failure).__name__, redact(str(failure)))
+
+    watcher = threading.Thread(target=watch, name="mark-watch", daemon=True)
+    watcher.start()
+    try:
+        problem = tab.goto(wait["mark"]["load"])      # the stimulus: its end (the load, or its error page) is not the event
+    finally:
+        watcher.join()
+    if "error" in seen:
+        return {"ended_by": ENDED_BLOCKED, "why": "the watch for the request of the mark failed: %s" % seen["error"]}
+    if not seen.get("arrived"):
+        return {"ended_by": ENDED_BLOCKED, "why": "the request of the mark %s reached no server of the lab (nothing matches %s) within the guard of %d s after the refusal was answered; the load of the page ended with %s"
+                % (wait["mark"]["load"], wait["mark"]["match"], SETTLE_DEADLINE_S, redact(problem) if problem else "no error")}
+    return {"ended_by": ENDED_BY_MARK, "why": None, "questions": seen["questions"]}
 
 
 def quic_target(case: Dict[str, Any], dest: str) -> Tuple[Optional[str], int]:
@@ -2004,7 +2097,7 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
             waiting = case["wait_for_record"]
             before = records_waited_for(waiting) if waiting else 0      # counted before the browser starts: only a record that arrives after counts
             refusing = case["wait_for_refusal"]
-            refusal_before = (records_waited_for(refusing["refused"]), records_waited_for(refusing["asked"]) if refusing["asked"] is not None else 0) if refusing else (0, 0)
+            refusal_before = (records_waited_for(refusing["refused"]), records_waited_for(refusing["mark"]), records_waited_for(refusing["questions"])) if refusing else (0, 0, 0)
             started = WALL()
             try:
                 opened = OPENERS[side](stack, case)
@@ -2024,7 +2117,7 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
                 phases.phase("waiting")
                 wait_for_record(opened.default, waiting, before)
             refusal = case["wait_for_refusal"]
-            if refusal:      # the browser stays open until the refusal was answered and what it does next is an event of a log or the end of a load (``wait_for_refusal``); the guard only ends a hang
+            if refusal:      # the browser stays open until the refusal was answered and the request of the mark reached a server of the lab (``wait_for_refusal``); the guard only ends a hang
                 phases.phase("waiting")
                 record["refusal_wait"] = wait_for_refusal(opened.default, refusal, refusal_before)
         finally:
