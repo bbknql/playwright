@@ -3353,5 +3353,16 @@
   "fix": "oss-invisible/playwright@6ca93bb675a20081742501b1b48acf75d1df21cc",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_captive_portal_cell_reads_the_connect_for_the_page_at_the_address_of_its_name.py::test_a_connect_to_the_address_the_lab_gives_the_name_is_a_record_of_the_page_for_ours",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell of the captive portal 407 kept the records of the site by the NAME of the page, but ours behind an HTTP or HTTPS proxy sends the CONNECT to the ADDRESS (StealthRoute.cpp:308-310, StealthConnectTarget.cpp:1053-1066) and the lab proxy writes that address as the target: the cell failed for ours with \"LAB FAILURE: the proxy recorded no CONNECT for the page ...dns-timing.test\" before it judged anything (candidate of the final 8, run 50659789826); the destination of the site for ours is now the name or an address Lab.resolve gives it, on the port of the site, and the LAB FAILUREs print the records of the proxy. Red on the filter as it was: the 13 tests of the file (the old filter takes no address)",
+  "fix": "oss-invisible/playwright@8728d2023ca52d8c398be37d37d19815cb18ebf2",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
