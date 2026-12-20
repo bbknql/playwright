@@ -23,10 +23,10 @@ A scale folder the main round did not take comes from another round given with `
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import re
 import sys
-from fractions import Fraction
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -125,10 +125,9 @@ def fit_frame_functions(cells: Dict[str, Any]) -> Dict[str, Any]:
     """The frame as a function of the scale, read from the captured cells: the border, and the two bars above the page. The functions must reproduce EVERY captured cell, or the extraction fails.
 
     * Border: ``round(P x scale) + C`` device pixels, with P and C solved from the captures at scale 1.0 and 2.0 (``P + C`` and ``2P + C``); the captures at the other scales (1.25, 1.5) are the proof.
-    * Bars: the two bars captured at scale 1.0 (a device pixel is a CSS pixel there) are the heights in CSS pixels, the compact one and the full one; at any scale the bar is that height times the scale,
-      rounded by a rule (``_retail_window_formula.RULES``: the display's scale or the page's, then a rounding); the rules that reproduce every captured bar stay in the file (more than one may: the captures do not tell them apart, and
-      ``bar_of_scale`` refuses a size where they differ). Which bar a window has is a function of the work area's height in CSS pixels: the compact one up to the tallest captured with it, the full one from the
-      shortest captured with it; the sizes between are not decided (``bar_kind`` refuses them). Above scale 1.5 the full bar is not captured: no runner offers a screen that large (BACKLOG: capture it on a real Windows with a large screen)."""
+    * Bars: the bar above the page is NOT fitted: it is derived from Firefox 159's code (``_retail_window_formula.bar_of_scale``: the layout parts in app units, the content border snapped to the device pixel, one
+      rounding of the sum) and the captured cells are its proof: every cell must read the bar the rule gives (compact if the work area the page reads is under 720 CSS pixels, else full), or the extraction fails.
+      Above scale 1.5 the full bar is not captured (no runner offers a screen that large): there the cell is the rule, not a capture (BACKLOG: capture it on a real Windows with a large screen)."""
     for need in (1.0, 2.0):
         if not any(cell["scale"] == need for cell in cells.values()):
             raise ExtractError("no cell at scale %r: the border function is solved from the scales 1.0 and 2.0" % need)
@@ -142,25 +141,15 @@ def fit_frame_functions(cells: Dict[str, Any]) -> Dict[str, Any]:
         if formula.border_of_scale(border, scale) != seen:
             raise ExtractError("the border is %d device pixels at scale %r, the function round(%d x scale) + %d gives %d: not a function of the scale"
                                % (seen, scale, per_scale, constant, formula.border_of_scale(border, scale)))
-    at_one = sorted({cell["ui"] for cell in cells.values() if cell["scale"] == 1.0})
-    if len(at_one) != 2:
-        raise ExtractError("the bars captured at scale 1.0 are %r: the compact and the full bar are two" % at_one)
-    bars: Dict[str, Any] = {"compact_css": at_one[0], "full_css": at_one[1]}
-    rules = [rule for rule in formula.RULES if all(cell["ui"] in (formula.device_of_css(bars["compact_css"], cell["scale"], rule), formula.device_of_css(bars["full_css"], cell["scale"], rule))
-                                                       for cell in cells.values())]
-    if not rules:
-        raise ExtractError("no rounding of the two bars (%r CSS pixels) reproduces the bars the cells read: not a function of the scale" % at_one)
-    bars["roundings"] = rules
-    compact, full = [], []
+    bars = copy.deepcopy(formula.BARS)
+    wrong = []
     for key, cell in cells.items():
-        work_css = Fraction(cell["work_device"][1]) / Fraction(cell["dpr"]).limit_denominator(1000)
-        kinds = {("compact" if cell["ui"] == formula.device_of_css(bars["compact_css"], cell["scale"], rule) else "full") for rule in rules}
-        if len(kinds) != 1:
-            raise ExtractError("%s: the bar %d is the compact one by one rounding and the full one by another" % (key, cell["ui"]))
-        (compact if kinds.pop() == "compact" else full).append(work_css)
-    if not compact or not full or max(compact) >= min(full):
-        raise ExtractError("the bar is not a function of the work area's height in CSS pixels: the compact ones reach %s, the full ones start at %s" % (max(compact, default=None), min(full, default=None)))
-    bars["compact_up_to_css"], bars["full_from_css"] = float(max(compact)), float(min(full))
+        kind = formula.bar_kind(cell["avail_css"][1], bars)
+        want = formula.bar_of_scale(bars, kind, cell["scale"])
+        if cell["ui"] != want:
+            wrong.append("%s: the capture reads the bar %d, the derived rule gives %d (the %s bar at scale %r, work area %d CSS pixels)" % (key, cell["ui"], want, kind, cell["scale"], cell["avail_css"][1]))
+    if wrong:
+        raise ExtractError("the bar the cells read is not the one derived from Firefox's code (tests/_retail_window_formula.py bar_of_scale): not a function of the scale and the work area\n  " + "\n  ".join(wrong))
     return {"border": border, "bars": bars}
 
 
@@ -224,8 +213,9 @@ def build(captures: Path, round_name: str, run_url: str, commit: str, also: Sequ
         "files": files,
         "formula": {"taskbar_css": TASKBAR_CSS, "functions": functions,
                     "about": "The cells of a screen no runner can capture (a resolution the display driver does not offer) are `formula` cells: tests/_retail_window_formula.py applied to the work area "
-                             "(the panel less the taskbar) with the border and the bar of the scale given by the functions of the scale fitted to the captured cells here (scripts/extract_retail_maximized_cells.py "
-                             "fit_frame_functions), which reproduce every captured cell. LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen), so there it is the function, not a capture."},
+                             "(the panel less the taskbar) with the border given by the function of the scale fitted to the captured cells here (scripts/extract_retail_maximized_cells.py fit_frame_functions) and the bar "
+                             "derived from Firefox's code (tests/_retail_window_formula.py bar_of_scale), which together reproduce every captured cell. LIMIT: above scale 1.5 the full bar is not captured "
+                             "(no runner offers such a screen), so there it is the derived rule, not a capture."},
         "offered_resolutions": offered,
         "skipped": skipped,
         "cells": dict(sorted(cells.items(), key=lambda item: (item[1]["scale"], item[1]["panel"][0], item[1]["panel"][1]))),

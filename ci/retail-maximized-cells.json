@@ -192,17 +192,20 @@
         ]
       },
       "bars": {
-        "compact_css": 73,
-        "full_css": 85,
-        "roundings": [
-          "display/half_down",
-          "page/floor"
-        ],
-        "compact_up_to_css": 672.0,
-        "full_from_css": 720.0
+        "tabstrip_css": {
+          "full": 44,
+          "compact": 36
+        },
+        "toolbar_css": {
+          "full": 40,
+          "compact": 36
+        },
+        "bookmarks_css": 0,
+        "content_border_css": 1,
+        "compact_below_available_css": 720
       }
     },
-    "about": "The cells of a screen no runner can capture (a resolution the display driver does not offer) are `formula` cells: tests/_retail_window_formula.py applied to the work area (the panel less the taskbar) with the border and the bar of the scale given by the functions of the scale fitted to the captured cells here (scripts/extract_retail_maximized_cells.py fit_frame_functions), which reproduce every captured cell. LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen), so there it is the function, not a capture."
+    "about": "The cells of a screen no runner can capture (a resolution the display driver does not offer) are `formula` cells: tests/_retail_window_formula.py applied to the work area (the panel less the taskbar) with the border given by the function of the scale fitted to the captured cells here (scripts/extract_retail_maximized_cells.py fit_frame_functions) and the bar derived from Firefox's code (tests/_retail_window_formula.py bar_of_scale), which together reproduce every captured cell. LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen), so there it is the derived rule, not a capture."
   },
   "offered_resolutions": [
     [

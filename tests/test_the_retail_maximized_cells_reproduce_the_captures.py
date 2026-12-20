@@ -9,10 +9,12 @@
 3. the four captured cases the e2e test also has frame tables for (1920x1080 at 1.0, 1.25 and 1.5, 1600x1200 at 2.0) read in the cells what those tables hold for the same window;
 4. the extraction, run on a small capture made here, gives the cell of every ``m`` launch with the sha256 of every file read; a window the formula does not reproduce, a file whose sha256 is not the
    one the capture's own meta.json lists, a capture of another run, a page whose work area is not the host's and two browsers are refused, never filled in;
-5. a row of the core's table with no cell is red with the reason (one the capture could not set, one not taken yet, a size the captures do not decide): never a skip. A screen no runner can capture has a FORMULA
-   cell: the border and the bar are functions of the scale fitted to the captured cells (border = round(5 x scale) + 3; bar = 73 or 85 CSS pixels by the work area's height, times a scale, rounded by a rule),
-   which reproduce all 33 captures (30 of round 12 and the 3 of 175% of round 14). The rules the captures keep are two, the display's scale rounded half down and the page's scale (60 over whole app units per
-   device pixel) rounded down: equal at every scale whose app units are whole, different at 1.75 (full bar) and 2.25, where the cell is red and says so. LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen), so there the cell is the function, not a capture;
+5. a row of the core's table with no cell is red with the reason (one the capture could not set, one not taken yet): never a skip. A screen no runner can capture has a FORMULA
+   cell: the border is a function of the scale fitted to the captured cells (border = round(5 x scale) + 3) and the bar is DERIVED from Firefox 159's code, not fitted: the layout parts
+   in app units (tab strip 44 or 36, toolbar 40 or 36 CSS pixels), the 1 CSS pixel border of the content snapped to the device pixel, one rounding of the sum
+   (``lround((box_au + border_au) / apd)``, ``apd = max(1, lround(60 / scale))``), compact if the work area a page reads is under 720 CSS pixels. It reproduces all 33 captures (30 of round 12 and
+   the 3 of 175% of round 14) and the two captures of a layout scale of 0.5 and 0.75 (round 14, launch ``m_dppx``). Every size has a bar, at every scale: 189 (full) and 162 (compact) at 2.25, 149 and 128 at 1.75.
+   LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen), so there the cell is the derived rule, not a capture;
 6. the e2e test reads its rows from the installed core and types none of the numbers of a cell.
 
 Known-bad: a formula that rebuilds the work area from the page's rounded CSS size (922 x 1.25 is 1153, the host's work area is 1152) is one pixel off in 4 of the 30 cells of round 12. Green: the state of the repository.
@@ -23,8 +25,10 @@ import copy
 import hashlib
 import importlib.util
 import json
+import math
 import re
 import sys
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Dict
 
@@ -155,9 +159,9 @@ def _capture(tmp_path: Path, *, mutate=None, wrong_sha: bool = False, other_run:
             width, height = (int(n) for n in panel.split("x"))
             work = (width, height - formula.js_round(ex.TASKBAR_CSS * scale))
             border = border_of[scale]
-            ui = bar_of[(scale, "compact" if work[1] / scale <= 672 else "full")]
             page = formula.effective_scale(scale)
             avail = [formula.js_round(work[0] / page), formula.js_round(work[1] / page)]
+            ui = bar_of[(scale, "compact" if avail[1] < 720 else "full")]
             screen = [formula.js_round(width / page), formula.js_round(height / page)]
             raw = _raw(scale, panel, border=border, ui=ui, work=work, avail=avail, screen=screen, mutate=(mutate if (scale, panel) == (1.25, "1280x1024") else None))
             if other_browser and (scale, panel) == (1.5, "1280x1024"):
@@ -228,9 +232,9 @@ def test_a_screen_no_runner_can_capture_has_a_formula_cell_kept_apart_from_the_c
 
 
 def test_the_frame_functions_of_the_file_are_what_the_script_fits_to_the_committed_cells_and_reproduce_every_capture():
-    """The border and the two bars as functions of the scale (and of the work area's height for the bar), fitted by the script to the 33 captured cells: the file holds what the fit gives, and the
-    functions applied to a panel and a scale (nothing else of the cell) give the captured border, bar, work area, screen and window of EVERY captured cell, the compact bar of the short ones too.
-    The scale 1.75 (round 14) is a cell of three captures: its compact bar is 128 device pixels (73 CSS pixels at 1.75 rounded half down, or at the page's 1.7647 rounded down: the captures keep both rules)."""
+    """The border as a function of the scale (fitted by the script to the 33 captured cells) and the bar derived from Firefox's code (``_retail_window_formula.BARS``, ``bar_of_scale``): the file holds what
+    the script gives, and the functions applied to a panel and a scale (nothing else of the cell) give the captured border, bar, work area, screen and window of EVERY captured cell, the compact bar of the short ones too.
+    The scale 1.75 (round 14) is a cell of three captures: its compact bar is 128 device pixels (apd 34: (4320 + 34) / 34 = 128.06) and its full bar 149 (5074 / 34 = 149.2)."""
     data = _committed()
     assert ex.fit_frame_functions(data["cells"]) == data["formula"]["functions"]
     assert len(data["cells"]) == 33
@@ -242,39 +246,56 @@ def test_the_frame_functions_of_the_file_are_what_the_script_fits_to_the_committ
             assert got["observed"][name] == pytest.approx(want, abs=0.001), "%s: the functions give %s %r, the capture %r" % (key, name, got["observed"][name], want)
 
 
-def test_the_rows_no_runner_can_capture_are_formula_cells_where_the_captures_decide_the_frame_and_red_where_they_do_not():
-    """2560x1440 at 2.0, 2880x1800 at 2.0, 3840x2160 at 2.0, 2.5 and 3.0 were red for want of a capture of the bar there. By the functions: the border is round(5 x scale) + 3 (13, 14, 16, 18);
-    the bar is 85 CSS pixels (full, from a work area of 720 CSS pixels) or 73 (compact, up to 672) times the scale: at these scales the display's scale and the page's are the same (60 / whole app
-    units), so every rule the captures keep gives one bar. 2560x1440 at 2.0 and 3840x2160 at 3.0 have a work area of exactly 672 CSS pixels (the compact bar, as 1280x720 at 1.0, 1600x900 at 1.25 and
-    1920x1080 at 1.5 captured), the other three a tall one (the full bar). 2880x1800 at 2.25 is NOT decided: the page's scale there is 2.2222 and the three captures of 175% keep two rules (the display's
-    scale rounded half down, the page's rounded down), which give a full bar of 191 and of 188 device pixels. LIMIT: above scale 1.5 the full bar is not captured, it is the function."""
+def test_the_rows_no_runner_can_capture_are_formula_cells_with_the_bar_the_rule_derived_from_firefox_gives():
+    """2560x1440 at 2.0, 2880x1800 at 2.0 and at 2.25, 3840x2160 at 2.0, 2.5 and 3.0 have a formula cell. The border is round(5 x scale) + 3 (13, 14, 14, 16, 18, 13 at 2.25: 11.25 rounds to 11, plus 3); the bar is
+    the derived rule: ``lround((box_au + border_au) / apd)`` with the layout parts of the full bar (44 + 40 CSS pixels = 5040 au) or of the compact one (36 + 36 = 4320 au), the content border snapped to the device pixel
+    (``max(apd, floor(60 / apd) x apd)``) and ``apd = max(1, lround(60 / scale))``. 2560x1440 at 2.0 and 3840x2160 at 3.0 have a work area of exactly 672 CSS pixels (the compact bar), the other
+    four a tall one (the full bar). 2880x1800 at 2.25 has the work area 1692 device pixels = 761.4 CSS pixels (apd 27, the page's scale 2.2222): the full bar, (5040 + 54) / 27 = 188.67, 189 (the old rules, the
+    display's scale rounded half down and the page's rounded down, gave 191 and 188 and the cell was red by name). LIMIT: above scale 1.5 the full bar is not captured, it is the rule."""
     data = _committed()
-    want = {(2560, 1440, 2.0): (13, 146, [2560, 1344]), (2880, 1800, 2.0): (13, 170, [2880, 1704]),
+    want = {(2560, 1440, 2.0): (13, 146, [2560, 1344]), (2880, 1800, 2.0): (13, 170, [2880, 1704]), (2880, 1800, 2.25): (14, 189, [2880, 1692]),
             (3840, 2160, 2.0): (13, 170, [3840, 2064]), (3840, 2160, 2.5): (16, 212, [3840, 2040]), (3840, 2160, 3.0): (18, 219, [3840, 2016])}
     for row, (border, ui, work) in want.items():
         cell = cells.cell_of(row, data)
         assert cell["kind"] == "formula" and cell["probe"] is None and (cell["border"], cell["ui"], cell["work_device"]) == (border, ui, work), row
-    undecided = (2880, 1800, 2.25)
-    with pytest.raises(AssertionError, match=re.escape("the full bar of 85 CSS pixels at scale 2.25 is {'display/half_down': 191, 'page/floor': 188} device pixels by the rules the captures cannot tell apart")):
-        cells.cell_of(undecided, data)
-    assert set(want) | {undecided} <= set(cells.table_rows()), "the core's table has these six rows (the core of this change)"
+    assert set(want) <= set(cells.table_rows()), "the core's table has these six rows (the core of this change)"
+    # the two rules the old extraction kept (the captures of 175% did not tell them apart) give 191 and 188 at 2.25: neither is the derived 189
+    assert (math.ceil(85 * Fraction("2.25") - Fraction(1, 2)), math.floor(85 * Fraction(60, 27))) == (191, 188)
 
 
-def test_a_size_the_captures_do_not_decide_is_red_and_says_why():
+def test_the_bar_is_compact_exactly_below_720_css_pixels_and_every_size_has_one():
+    """The bar is compact if and only if ``36 / screen.availHeight > 0.05`` (``browser.js`` 3347-3351, 3434-3439): the work area a page reads under 720 CSS pixels, 720 itself is the full bar. No size is
+    undecided and none is red: a work area of 696 CSS pixels at 1.0 (between the tallest captured with the compact bar, 672, and the shortest with the full one, 720) is compact. The bars at 1.75 and 2.25 are
+    the derived rule's: the compact 128 and 162, the full 149 and 189."""
     data = _committed()
-    # the three captures of 175% (the compact bar, 73 CSS pixels: 127.75 at the display's scale, 128.8 at the page's, read 128) keep two rules: the display's scale rounded half down and the page's
-    # rounded down. They give the compact bar at 1.75 alike (128) and the full bar of 85 CSS pixels differently (148.75 -> 149, 149.99 -> 150): that size is red.
-    assert data["formula"]["functions"]["bars"]["roundings"] == ["display/half_down", "page/floor"]
-    assert formula.device_of_css(73, 1.75, "display/half_down") == formula.device_of_css(73, 1.75, "page/floor") == 128
-    with pytest.raises(AssertionError, match=re.escape("{'display/half_down': 149, 'page/floor': 150} device pixels by the rules the captures cannot tell apart")):
-        cells.cell_of((3440, 1440, 1.75), data)
-    with pytest.raises(AssertionError, match=re.escape("3440x1440 at scale 1.75 of the core's table is larger than any runner")):
-        cells.cell_of((3440, 1440, 1.75), data)
-    # the rules agree at every scale whose app units per device pixel are whole, so there the bar is decided
-    assert {formula.bar_of_scale(data["formula"]["functions"]["bars"], kind, scale) for kind in ("compact", "full") for scale in (1.0, 1.25, 1.5, 2.0, 2.5, 3.0)}
-    # a work area of 696 CSS pixels at 1.0: between the tallest captured with the compact bar (672) and the shortest with the full one (720)
-    with pytest.raises(AssertionError, match=re.escape("a work area of 696.0 CSS pixels is between the tallest one captured with the compact bar (672.0) and the shortest with the full bar (720.0)")):
-        cells.formula_cell((3000, 744, 1.0), data)
+    bars = data["formula"]["functions"]["bars"]
+    for avail, kind, ui in ((671, "compact", 73), (672, "compact", 73), (696, "compact", 73), (719, "compact", 73), (720, "full", 85), (721, "full", 85)):
+        got = cells.formula_cell((3000, avail + 48, 1.0), data)  # a panel whose work area (the panel less the taskbar of 48 CSS pixels) is ``avail`` CSS pixels tall at 1.0
+        assert (got["avail_css"][1], got["ui"]) == (avail, ui), avail
+        assert formula.bar_kind(avail, bars) == kind, avail
+    assert formula.bar_kind(719, bars) == "compact" and formula.bar_kind(720, bars) == "full"
+    assert [formula.bar_of_scale(bars, kind, 1.75) for kind in ("compact", "full")] == [128, 149]
+    assert [formula.bar_of_scale(bars, kind, 2.25) for kind in ("compact", "full")] == [162, 189]
+    # 2560x1440 at 1.75 (a work area of 768.4 CSS pixels): the full bar, 149, as the three captures of 175% (full bar at 1.75) are not enough to tell by themselves
+    assert cells.formula_cell((2560, 1440, 1.75), data)["ui"] == 149 and cells.formula_cell((3440, 1440, 1.75), data)["ui"] == 149
+    # a short screen at 2.25 has the compact bar of 162
+    short = cells.formula_cell((2560, 1080, 2.25), data)
+    assert (short["ui"], short["avail_css"][1]) == (162, 437)
+    # the scale enters the bar only through the whole app units per device pixel: apd, and the snapped border of the content
+    assert [formula.app_units_per_device_pixel(s) for s in (0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0)] == [120, 80, 60, 48, 40, 34, 30, 27, 24, 20]
+    assert [formula.snapped_border_au(apd, 1) for apd in (120, 80, 60, 48, 40, 34, 30, 27, 24, 20)] == [120, 80, 60, 48, 40, 34, 60, 54, 48, 60]
+
+
+@pytest.mark.parametrize("scale, my, ui", [(0.5, 86, 43), (0.75, 85.33333587646484, 64)], ids=["layout-scale-0.5", "layout-scale-0.75"])
+def test_the_bar_of_a_layout_scale_the_runner_set_by_pref_is_the_derived_rule(scale, my, ui):
+    """Round 14 of the window-geometry capture (``2026-12-20-window-geometry-r14``, run 50657268605, retail captures commit 33cf19ce1e2c1b064336ac15e018d3bc2c5f4298, Firefox 159.0 build 20261022150525) launched
+    ``m`` at 1366x768 with the display at 100% and ``layout.css.devPixelsPerPx`` 0.5 and 0.75 (``dpr1/1366x768/m_dppx0.5/raw.json`` and ``m_dppx0.75``; sha256 d0f6970aaff677b9155c37b71b6f8631628181e31799ff8a56db50c24eb0339c and 0416164b5959ee30cbcae72a7c2752c131967eda8addf13119061e8019f06434): the page reads ``mozInnerScreenY`` 86 and 85.3333 at
+    ``devicePixelRatio`` 0.5 and 0.75, so the bar is 43 and 64 device pixels. The cell file keeps no cell of them (a cell is keyed by the display scale, and its page reads the scale of the display), so they are cases of the
+    formula: the work area is 720 device pixels = 1440 and 960 CSS pixels (the full bar), apd 120 and 80, and the content border cannot be snapped under one device pixel: it is one device pixel (120 and 80 au). The old rules gave 42 (both) at 0.5 and 64 and 63 at 0.75."""
+    assert formula.js_round(my * scale) == ui
+    bars = _committed()["formula"]["functions"]["bars"]
+    work_css = formula.js_round(Fraction(720 * formula.app_units_per_device_pixel(scale), formula.AU_PER_CSS))
+    assert formula.bar_kind(work_css, bars) == "full" and formula.bar_of_scale(bars, "full", scale) == ui
 
 
 def test_at_175_percent_the_page_reads_the_scale_firefox_makes_of_it_in_whole_app_units_per_device_pixel():
@@ -321,8 +342,8 @@ def test_a_scale_folder_another_round_took_is_read_against_that_rounds_own_run_a
 
 @pytest.mark.parametrize("what, mutate, message", [
     ("a border that is not a function of the scale", lambda cs: cs["1920x1080@1.25"].__setitem__("border", 10), "not a function of the scale|more than one border"),
-    ("a bar that no rounding of the two heights gives", lambda cs: [c.__setitem__("ui", 108) for c in cs.values() if c["scale"] == 1.5 and c["ui"] == 109], "no rounding of the two bars"),
-    ("a short window with the full bar", lambda cs: cs["1280x720@1.0"].__setitem__("ui", 85), "the bars captured at scale 1.0|not a function of the work area"),
+    ("a bar the derived rule does not give", lambda cs: [c.__setitem__("ui", 108) for c in cs.values() if c["scale"] == 1.5 and c["ui"] == 109], "the bar the cells read is not the one derived"),
+    ("a short window with the full bar", lambda cs: cs["1280x720@1.0"].__setitem__("ui", 85), "the bar the cells read is not the one derived"),
     ("no capture at scale 2.0", lambda cs: [cs.pop(k) for k in [k for k, c in cs.items() if c["scale"] == 2.0]], "the border function is solved from the scales 1.0 and 2.0"),
 ])
 def test_a_set_of_cells_the_functions_do_not_reproduce_is_refused_not_filled_in(what, mutate, message):

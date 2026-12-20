@@ -117,29 +117,45 @@ def expected_popup(features: str, window: Dict[str, Any], frame: Tuple[int, int]
     raise KeyError(features)
 
 
-# ---- the frame as a function of the scale, from the captured cells (``ci/retail-maximized-cells.json``, ``formula.functions``)
+# ---- the frame as a function of the scale, derived from Firefox 159's code and reproduced by every captured cell (``ci/retail-maximized-cells.json``, ``formula.functions``)
 
-#: How a size in CSS pixels becomes device pixels is a RULE: the scale it is multiplied by and the rounding that follows. The two scales are the display's (what Windows gives: 1.75) and the page's (what
-#: ``effective_scale`` gives: 60 / 34 = 1.7647); a rule stays in ``formula.functions`` only if it reproduces EVERY captured bar. The three captures of 175% (the compact bar, 128) keep two rules and
-#: no more: the display scale rounded half down (73 x 1.75 = 127.75) and the page's scale rounded down (73 x 1.7647 = 128.8). They give the same bar at 1.0, 1.25, 1.5, 2.0, 2.5 and 3.0, and
-#: differ at 1.75 (the full bar: 149 and 150) and at 2.25 (the compact bar 164 and 162, the full bar 191 and 188): no capture decides there.
-ROUNDINGS = {
-    "floor": lambda x: math.floor(x),
-    "half_down": lambda x: math.ceil(x - Fraction(1, 2)),
-    "half_up": lambda x: math.floor(x + Fraction(1, 2)),
-    "ceil": lambda x: math.ceil(x),
+#: The parts of the chrome above the page, in CSS pixels, read in the Firefox 159 source: the tab strip 44 (36 compact: ``browser/themes/shared/tabbrowser/tabs.css`` 9, 16, 50, 84, 189 and
+#: ``tab.tokens.css`` 145), the toolbar 40 (36 compact: ``browser/themes/shared/urlbar/variables.css`` 14, 31, ``urlbar.tokens.css`` 26, ``urlbar.css`` 197, 220), the bookmarks bar 0 (``browser/app/profile/firefox.js``
+#: 3151), the 1 CSS pixel border of the content (``.browserContainer``: ``content-area.css`` 70, ``tokens-shared.css`` 34). The title bar is not here: a maximized window has no caption above the page (``nsWindow.cpp`` 2813,
+#: 6060-6063, 4936-4937). The window is COMPACT if and only if ``36 / max(screen.availHeight, innerHeight) > 0.05`` (``browser/base/content/browser.js`` 3226, 3347-3351, 3370-3378, 3434-3439; ``firefox.js`` 264, 282,
+#: 2265): the work area is under 720 CSS pixels (720 is the full bar). ``ci/retail-maximized-cells.json`` holds this table (written by the script, which refuses it if a captured cell is not reproduced).
+BARS: Dict[str, Any] = {
+    "tabstrip_css": {"full": 44, "compact": 36},
+    "toolbar_css": {"full": 40, "compact": 36},
+    "bookmarks_css": 0,
+    "content_border_css": 1,
+    "compact_below_available_css": 720,
 }
-SCALES = {
-    "display": lambda scale: Fraction(str(scale)),
-    "page": lambda scale: Fraction(AU_PER_CSS, max(1, int(math.floor(AU_PER_CSS / scale + 0.5)))),
-}
-RULES = ["%s/%s" % (scale, rounding) for scale in SCALES for rounding in ROUNDINGS]
 
 
-def device_of_css(css: int, scale: float, rule: str) -> int:
-    """``css`` CSS pixels at the display scale ``scale`` in device pixels by the named rule, ``<scale>/<rounding>`` (``display/half_down``, ``page/floor``); exact fractions."""
-    which, rounding = rule.split("/")
-    return int(ROUNDINGS[rounding](css * SCALES[which](scale)))
+def app_units_per_device_pixel(scale: float) -> int:
+    """``max(1, lround(60 / scale))``: the whole app units a device pixel is (``nsDeviceContext.cpp`` 52-55, 94-98; ``nsIWidget.cpp`` 615-623; ``WinUtils.cpp`` 265-276). The scale enters the bar HERE and nowhere else."""
+    return max(1, js_round(Fraction(AU_PER_CSS) / Fraction(str(scale))))
+
+
+def snapped_border_au(apd: int, border_css: int) -> int:
+    """The border of the content (``border_css`` CSS pixels, 1) in app units: Servo snaps a border width down to a whole device pixel, with a minimum of one (``servo/components/style/values/specified/border.rs``
+    235-246): ``max(apd, floor(60 / apd) * apd)`` for 1 CSS pixel."""
+    return max(apd, ((border_css * AU_PER_CSS) // apd) * apd)
+
+
+def bar_kind(available_height_css: int, bars: Dict[str, Any]) -> str:
+    """``compact`` if and only if the work area a page reads (``screen.availHeight``, a whole number of CSS pixels) is under ``compact_below_available_css`` (720, which is the full bar): 36 / H > 0.05."""
+    return "compact" if available_height_css < bars["compact_below_available_css"] else "full"
+
+
+def bar_of_scale(bars: Dict[str, Any], kind: str, scale: float) -> int:
+    """``ui``, the chrome above the page in device pixels, of the bar ``kind`` at the display scale ``scale``: the layout parts in app units (no snap) plus the content border snapped to the device pixel, summed, and
+    rounded ONCE to the nearest device pixel (``BrowserParent.cpp`` 2752-2758, ``nsLayoutUtils.cpp`` 2542-2553, ``nsIFrame.cpp`` 8287-8311, ``Units.h`` 454-458 and 489-494, ``nsCoord.h`` 334-337, ``nsMathUtils.h`` 31-33):
+    ``lround((box_au + border_au) / apd)``."""
+    apd = app_units_per_device_pixel(scale)
+    box_au = (bars["tabstrip_css"][kind] + bars["toolbar_css"][kind] + bars["bookmarks_css"]) * AU_PER_CSS
+    return js_round(Fraction(box_au + snapped_border_au(apd, bars["content_border_css"]), apd))
 
 
 def border_of_scale(border: Dict[str, Any], scale: float) -> int:
@@ -152,28 +168,10 @@ def work_area_device(panel: Tuple[int, int], scale: float, taskbar_css: int) -> 
     return panel[0], panel[1] - js_round(taskbar_css * scale)
 
 
-def bar_kind(work_height_css: Fraction, bars: Dict[str, Any]) -> str:
-    """``compact`` or ``full`` by the work area's height in CSS pixels (the bar is a function of it, the same at every captured scale), or an assertion where the captures do not decide."""
-    if work_height_css <= Fraction(str(bars["compact_up_to_css"])):
-        return "compact"
-    if work_height_css >= Fraction(str(bars["full_from_css"])):
-        return "full"
-    raise AssertionError("a work area of %s CSS pixels is between the tallest one captured with the compact bar (%s) and the shortest with the full bar (%s): the captures do not say which bar it has"
-                         % (float(work_height_css), bars["compact_up_to_css"], bars["full_from_css"]))
-
-
-def bar_of_scale(bars: Dict[str, Any], kind: str, scale: float) -> int:
-    """The bar above the page in device pixels: its height in CSS pixels at the scale. Every rule that reproduces the captures must agree, or an assertion says the captures do not tell them apart."""
-    sizes = {rule: device_of_css(bars["%s_css" % kind], scale, rule) for rule in bars["roundings"]}
-    if len(set(sizes.values())) != 1:
-        raise AssertionError("the %s bar of %s CSS pixels at scale %s is %s device pixels by the rules the captures cannot tell apart: no capture decides" % (kind, bars["%s_css" % kind], scale, sizes))
-    return next(iter(sizes.values()))
-
-
 def frame_of_scale(functions: Dict[str, Any], panel: Tuple[int, int], scale: float, taskbar_css: int) -> Dict[str, Any]:
-    """The border, the bar and the work area of a maximized window on ``panel`` at ``scale``, from the functions read from the captured cells."""
+    """The border, the bar and the work area of a maximized window on ``panel`` at ``scale``: the border is the function fitted to the captured cells, the bar the one derived from Firefox's code."""
     work = work_area_device(panel, scale, taskbar_css)
-    kind = bar_kind(Fraction(work[1]) / Fraction(effective_scale(scale)).limit_denominator(1000), functions["bars"])
+    kind = bar_kind(js_round(Fraction(work[1] * app_units_per_device_pixel(scale), AU_PER_CSS)), functions["bars"])
     return {"border": border_of_scale(functions["border"], scale), "kind": kind, "ui": bar_of_scale(functions["bars"], kind, scale), "work_device": work}
 
 

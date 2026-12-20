@@ -4,8 +4,9 @@
 ``scripts/extract_retail_maximized_cells.py`` from the ``m`` launches (nothing typed). The rows to compare are the core's own: ``invisible_core._fpforge.generate.TABLES["screens"]``
 read from the installed core, never a list copied here. A row of the table with no cell is red, never skipped: ``cell_of`` raises an assertion that names the row and says whether
 the capture could not set it (``skipped``: a scale Windows does not offer at it) or has not been taken yet. A screen no runner can capture (its resolution is not offered by the display driver of the runners) has a FORMULA cell (``kind`` ``formula``), kept apart from the captured ones (``kind`` ``captured``):
-the formula of the window on the work area, with the border and the bar that FUNCTIONS of the scale give, fitted by the extraction to every captured cell (``formula.functions``). LIMIT: above scale 1.5 the full bar
-is not captured (no runner offers such a screen), so there the cell is the function, not a capture; BACKLOG: capture it on a real Windows with a large screen.
+the formula of the window on the work area, with the border that a function of the scale gives (fitted by the extraction to every captured cell, ``formula.functions``) and the bar derived from Firefox's code
+(``_retail_window_formula.bar_of_scale``), which every captured cell reproduces. LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen), so there the cell is the derived rule, not a capture;
+BACKLOG: capture it on a real Windows with a large screen.
 """
 from __future__ import annotations
 
@@ -53,20 +54,15 @@ def big_cases(rows: List[Row], data: Optional[Dict[str, Any]] = None) -> Dict[st
 
 
 def formula_cell(row: Row, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """The cell of a row by the formula: ``_retail_window_formula.expected_window_device`` on the work area of the panel (less the taskbar), with the border and the bar that the FUNCTIONS of the scale give
-    (``formula.functions``, fitted by the extraction to every captured cell: the border from the scales 1.0 and 2.0, the two bars from scale 1.0, the bar of a window by its work area's height in CSS pixels).
-    LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen), so there the cell is the function, not a capture. A size the captures do not decide (a work area between the
-    tallest captured with the compact bar and the shortest with the full one, or a size two rounding rules that fit the captures give differently) is an assertion that says so, never a guess.
+    """The cell of a row by the formula: ``_retail_window_formula.expected_window_device`` on the work area of the panel (less the taskbar), with the border that the function of the scale gives and the bar derived from
+    Firefox's code (``formula.functions``: the border fitted by the extraction to the captured cells from the scales 1.0 and 2.0, the bar by ``bar_of_scale``, compact if the work area a page reads is under 720 CSS
+    pixels). LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen), so there the cell is the rule, not a capture. Every size has a bar: nothing is undecided.
     ``kind`` is ``formula``, ``probe`` is None (the formula gives the window, not the media queries or the visual viewport)."""
     import _retail_window_formula as window_formula
 
     data = load() if data is None else data
     width, height, scale = row
-    try:
-        frame = window_formula.frame_of_scale(data["formula"]["functions"], (width, height), scale, data["formula"]["taskbar_css"])
-    except AssertionError as exc:
-        raise AssertionError("the screen %dx%d at scale %s of the core's table is larger than any runner and the retail captures do not decide its frame: %s. A row with no retail cell is red; there is no skip."
-                             % (width, height, scale, exc)) from None
+    frame = window_formula.frame_of_scale(data["formula"]["functions"], (width, height), scale, data["formula"]["taskbar_css"])
     work = frame["work_device"]
     page = window_formula.effective_scale(scale)
     return {"kind": "formula", "panel": [width, height], "scale": scale, "dpr": page, "border": frame["border"], "ui": frame["ui"], "work_device": list(work),
