@@ -20,6 +20,7 @@ import pytest
 from invisible_core import decide_session_locale
 from invisible_core.juggler.connection import EventListeners
 from invisible_core.juggler.keyboard import Keyboard
+from invisible_core._webgl_personas import WEBGL_PERSONA_PREF
 from invisible_core.process import SessionToken
 from invisible_core.persona_file import (APPLY_PERSONA_LIVE, PERSONA_PREF, SET_GEOLOCATION, LiveState, Location, parse_persona, state_for,
                                          values_of_launch)
@@ -66,7 +67,7 @@ class _Launched:
     """A launch through `op_launch`, with the engine's process replaced: the browser dispatcher, the engine, and what the profile held when the
     engine was started."""
 
-    def __init__(self, monkeypatch, *, pin=None, position=POSITION, seed=SEED):
+    def __init__(self, monkeypatch, *, pin=None, position=POSITION, seed=SEED, hand_written=None):
         monkeypatch.setattr(_session, "resolve_executable", lambda path: pathlib.Path("firefox"))
         from invisible_playwright.launcher import InvisiblePlaywright
 
@@ -76,6 +77,7 @@ class _Launched:
         session._session_token = SessionToken.mint()
         self.session = session
         self.prefs = session._build_prefs()
+        self.prefs.update(hand_written or {})                                   # prefs a caller wrote by hand, as `extra_prefs` lands in the composition
         env = session._build_env(self.prefs)
         self.engine = _Engine()
         self.profile_held = {}
@@ -772,3 +774,32 @@ class _ClientContext:
 
     def new_page(self, **kwargs):
         raise AssertionError("not used")
+
+
+#: Two launches whose persona file is not written: prefs that hold no machine (the GPU pref a caller removed by hand), and a machine the file refuses (a thread count no
+#: processor has). The session has no `LiveState`: nothing in it changes, and it follows nothing of a file.
+NO_FILE = {"hand-written-prefs-hold-no-machine": {WEBGL_PERSONA_PREF: ""},
+           "a-machine-the-file-refuses": {"hardware.concurrency": 3, "zoom.stealth.hw_concurrency": 3}}
+
+
+@pytest.mark.parametrize("hand_written", list(NO_FILE.values()), ids=list(NO_FILE))
+def test_a_persistent_launch_whose_file_is_not_written_gives_the_default_context_the_zone_the_language_and_the_position_the_client_wrote_before(monkeypatch, hand_written):
+    """The client of a persistent launch writes none of the three of its own initiative (`_persistent_context_kwargs`: a persona file in the session is the server's to
+    say), so a launch whose file the server does not write (no `LiveState`) must still give the default context the three the launch declared. Known-bad: the context
+    born with no zone, no language and no position (a page reads the zone of the host's engine floor, and `navigator.language` apart from the launch's)."""
+    run = _Launched(monkeypatch, hand_written=hand_written)
+    try:
+        browser = run.browser
+        assert browser.live is None and "persona.json" not in run.profile_held, "the file was written: this is no launch without a file"
+        wrote_before = run.session._default_context_kwargs()          # what the client put in the params of the default context before the server decided
+        assert wrote_before["timezone_id"] == "America/New_York" and wrote_before["locale"] == "en-US" and wrote_before["geolocation"] == POSITION
+        run.engine.sent.clear()
+        browser.op_default_context({}, session_context=True)          # what the client sends now: none of the three
+        now = list(run.engine.sent)
+        run.engine.sent.clear()
+        browser.op_default_context({"timezoneId": wrote_before["timezone_id"], "locale": wrote_before["locale"], "geolocation": wrote_before["geolocation"]},
+                                   session_context=True)
+        before = list(run.engine.sent)
+        assert now == before and any(name == "Browser.setTimezoneOverride" for name, _ in now) and any(name == "Browser.setGeolocationOverride" for name, _ in now), now
+    finally:
+        run.close()
