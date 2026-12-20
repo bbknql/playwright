@@ -921,8 +921,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # THE CELLS OF THE NETWORK, Linux: the two tests that compare ours with retail Firefox 159 behind a lab proxy, each in a part of its own (part 1: the CONNECTs to a proxy that asks for credentials, part 2: the DoH questions of a visit
-  # behind a proxy), with the same setup as the network oracle's job (the security state, the engine, the GeoIP database made by the repository, the retail build) and without its A/A, so that the oracle's job holds the oracle and the
+  # THE CELLS OF THE NETWORK, Linux: the tests that compare ours with retail Firefox 159 behind a lab proxy, each in a part of its own (part 1: the CONNECTs to a proxy that asks for credentials, part 2: the DoH questions of a visit
+  # behind a proxy, part 3: the slow DoH against the user at home, part 4: an http page in a CONNECT to its origin that has an HTTPS record), with the same setup as the network oracle's job (the security state, the engine, the GeoIP database made by the repository, the retail build) and without its A/A, so that the oracle's job holds the oracle and the
   # channel's HTTPS question only.
   e2e-network-cells:
     name: e2e (network cells, linux, part ${{ matrix.part }})
@@ -930,14 +930,14 @@ jobs:
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
     runs-on: ubuntu-24.04
     # 15 minutes: the most a part needs, the retail fetch (limit 10) + the longest step of the parts (3, part 2) + 2 minutes for the steps that have no limit. Part 1 (the CONNECTs to a proxy that asks for credentials) is 10 + 1 + 2 = 13, part 2 (the DoH
-    # questions of a visit) is 10 + 3 + 2 = 15, part 3 (the slow DoH against the user at home) is 10 + 1 + 2 = 13 (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py reads the limits of each part: a step held to `matrix.part == N` counts in that part only). The 1 minute of part 1 is the double of its
+    # questions of a visit) is 10 + 3 + 2 = 15, part 3 (the slow DoH against the user at home) is 10 + 1 + 2 = 13, part 4 (an http page in a CONNECT to its origin) is 10 + 3 + 2 = 15 (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py reads the limits of each part: a step held to `matrix.part == N` counts in that part only). The 1 minute of part 1 is the double of its
     # longest measured duration (25 s on Windows, 20 s on Linux in run 50554311024; 21 s and 18 s in run 50555952004, so 50 s) rounded up to a whole minute; the 3 minutes of part 2 are the double of its longest measured duration (51 s on Linux,
     # 64 s on Windows in run 50549935938, so 128 s) rounded up to a whole minute. The 1 minute of part 3 is the double of its longest measured duration (26 s on Linux, 28 s on Windows in run 50555919487, so 56 s) rounded up to a whole minute; part 2 decides the limit of the job. A job that hangs is ended by this limit with its evidence uploaded (if: always()).
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: { fetch-depth: 1 }
@@ -1053,6 +1053,24 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      # The source of the entry of an http page in a CONNECT to its origin (the row wrapper.e2e.doh, one file, one test): a page of an http origin that has an HTTPS record, loaded behind an HTTP lab proxy that accepts a CONNECT to the origin's port, reads what retail Firefox 159
+      # reads when it sends the same request to the same proxy in the absolute form (location.protocol and the servers that answered), with retail connected directly in TRR mode 3 as the control of the lab. The retail build is the one fetched above. Part 4 of this job.
+      # The limit of the step, 3 minutes, is the most the job leaves it (the retail fetch 10 + 3 + 2 = 15) and it is provisional: the step has not run yet, and the limit is derived again from the first measured run (the double of its longest duration, rounded up to a whole minute).
+      - name: Run an http page in a CONNECT to its origin, retail in the absolute form and ours behind an HTTP proxy
+        if: matrix.part == 4
+        timeout-minutes: 3
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" env -u PYTEST_ADDOPTS INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_an_http_page_in_a_connect_to_the_origin_reads_as_retail_in_the_absolute_form_when_the_origin_has_an_https_record_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/connect-https-rr-e2e.xml"
+          python - "$RUNNER_TEMP/connect-https-rr-e2e.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print(counts)
+          sys.exit(0 if counts == {"tests": 1, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          PY
       - name: The leg ran with the pinned GeoIP database
         if: always()
         shell: bash
@@ -1069,6 +1087,7 @@ jobs:
             ${{ runner.temp }}/proxy-credentials-e2e.xml
             ${{ runner.temp }}/doh-questions-e2e.xml
             ${{ runner.temp }}/slow-doh-e2e.xml
+            ${{ runner.temp }}/connect-https-rr-e2e.xml
           if-no-files-found: ignore
           retention-days: 14
 
@@ -1221,8 +1240,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # THE CELLS OF THE NETWORK, Windows: the two tests that compare ours with retail Firefox 159 behind a lab proxy, each in a part of its own (part 1: the CONNECTs to a proxy that asks for credentials, part 2: the DoH questions of a visit
-  # behind a proxy), with the same setup as the network oracle's job (the security state, the engine, the GeoIP database made by the repository, the retail build) and without its A/A, so that the oracle's job holds the oracle and the
+  # THE CELLS OF THE NETWORK, Windows: the tests that compare ours with retail Firefox 159 behind a lab proxy, each in a part of its own (part 1: the CONNECTs to a proxy that asks for credentials, part 2: the DoH questions of a visit
+  # behind a proxy, part 3: the slow DoH against the user at home, part 4: an http page in a CONNECT to its origin that has an HTTPS record), with the same setup as the network oracle's job (the security state, the engine, the GeoIP database made by the repository, the retail build) and without its A/A, so that the oracle's job holds the oracle and the
   # channel's HTTPS question only.
   e2e-network-cells-windows:
     name: e2e (network cells, windows, part ${{ matrix.part }})
@@ -1230,14 +1249,14 @@ jobs:
     if: needs.core-on-index.outputs.available == 'true' && inputs.only != 'windows-control-a' && inputs.only != 'dualstack'
     runs-on: windows-latest
     # 15 minutes: the most a part needs, the retail fetch (limit 10) + the longest step of the parts (3, part 2) + 2 minutes for the steps that have no limit. Part 1 (the CONNECTs to a proxy that asks for credentials) is 10 + 1 + 2 = 13, part 2 (the DoH
-    # questions of a visit) is 10 + 3 + 2 = 15, part 3 (the slow DoH against the user at home) is 10 + 1 + 2 = 13 (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py reads the limits of each part: a step held to `matrix.part == N` counts in that part only). The 1 minute of part 1 is the double of its
+    # questions of a visit) is 10 + 3 + 2 = 15, part 3 (the slow DoH against the user at home) is 10 + 1 + 2 = 13, part 4 (an http page in a CONNECT to its origin) is 10 + 3 + 2 = 15 (tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py reads the limits of each part: a step held to `matrix.part == N` counts in that part only). The 1 minute of part 1 is the double of its
     # longest measured duration (25 s on Windows, 20 s on Linux in run 50554311024; 21 s and 18 s in run 50555952004, so 50 s) rounded up to a whole minute; the 3 minutes of part 2 are the double of its longest measured duration (51 s on Linux,
     # 64 s on Windows in run 50549935938, so 128 s) rounded up to a whole minute. The 1 minute of part 3 is the double of its longest measured duration (26 s on Linux, 28 s on Windows in run 50555919487, so 56 s) rounded up to a whole minute; part 2 decides the limit of the job. A job that hangs is ended by this limit with its evidence uploaded (if: always()).
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     # TEMP and TMP on D:\a\_temp, as every Windows job that launches a browser (see e2e-windows): on C: the profiles saturate the disk.
     env:
       TEMP: 'D:\a\_temp'
@@ -1365,6 +1384,24 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      # The source of the entry of an http page in a CONNECT to its origin (the row wrapper.e2e.doh, one file, one test): a page of an http origin that has an HTTPS record, loaded behind an HTTP lab proxy that accepts a CONNECT to the origin's port, reads what retail Firefox 159
+      # reads when it sends the same request to the same proxy in the absolute form (location.protocol and the servers that answered), with retail connected directly in TRR mode 3 as the control of the lab. The retail build is the one fetched above. Part 4 of this job.
+      # The limit of the step, 3 minutes, is the most the job leaves it (the retail fetch 10 + 3 + 2 = 15) and it is provisional: the step has not run yet, and the limit is derived again from the first measured run (the double of its longest duration, rounded up to a whole minute).
+      - name: Run an http page in a CONNECT to its origin, retail in the absolute form and ours behind an HTTP proxy
+        if: matrix.part == 4
+        timeout-minutes: 3
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_an_http_page_in_a_connect_to_the_origin_reads_as_retail_in_the_absolute_form_when_the_origin_has_an_https_record_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/connect-https-rr-e2e.xml"
+          python - "$RUNNER_TEMP/connect-https-rr-e2e.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print(counts)
+          sys.exit(0 if counts == {"tests": 1, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          PY
       - name: The leg ran with the pinned GeoIP database
         if: always()
         run: |
@@ -1390,6 +1427,7 @@ jobs:
             ${{ runner.temp }}/proxy-credentials-e2e.xml
             ${{ runner.temp }}/doh-questions-e2e.xml
             ${{ runner.temp }}/slow-doh-e2e.xml
+            ${{ runner.temp }}/connect-https-rr-e2e.xml
           if-no-files-found: ignore
           retention-days: 14
 
