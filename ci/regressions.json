@@ -2294,5 +2294,16 @@
   "fix": "oss-invisible/playwright@af58a3a650b88eebe5eeca0cb4b41121447e3546",
   "pr": "oss-invisible/playwright#709",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py::test_closing_a_context_ends_its_doh_lookups_closes_its_connections_and_starts_nothing",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "closing a browser context did not end the DoH lookups it had in flight: the resolver and the sockets did not hear the removal of the context, so the DoH connection of the road of the context stayed open with its queries held until the time of a lookup (network.trr.request_timeout_mode_trronly_ms), and nothing kept a lookup of a removed context from going on (engine 76, run 50549807773: red as blocked on linux pair 1, job 155976433963, and windows part 2, job 155976348148)",
+  "fix": "oss-invisible/firefox_antidetect_patch@b8a786c4c377fca110627267cd7ab6aed9f4a7ff",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
