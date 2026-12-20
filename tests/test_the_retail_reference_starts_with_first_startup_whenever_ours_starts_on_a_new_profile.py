@@ -66,7 +66,7 @@ def test_the_outcome_reference_of_every_cell_through_a_road_starts_as_ours_does_
 
 
 #: The one cell whose ``ref_family`` is not read against the run of ours of the cell: its workload (``contexts``) is no workload the control observes, so ours is on a new profile, while its home-line reference is the run of another
-#: workload (``dual-only``) that every cell of the family shares and that comes back from a model. A known difference of the pairing, named here and nowhere else: a second such cell is red.
+#: workload (``dual-only``) that every cell of the family shares and that comes back from a model. The pairing of this cell is no pair of its run, named here and nowhere else: a second such cell is red.
 FAMILY_NOT_A_PAIR = {"context-a"}
 
 
