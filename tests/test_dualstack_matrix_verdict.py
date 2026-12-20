@@ -85,7 +85,8 @@ def candidate(kind: str, family: Optional[int], address_class: str, protocol: st
 
 def record(visits: Optional[List[Dict[str, Any]]] = None, rtc: Any = None, session: Any = None, launch_ok: bool = True) -> Dict[str, Any]:
     return {"side": "ours", "case": "x", "launch": {"ok": launch_ok, "error": None if launch_ok else {"class": "GeoTimezoneError", "message": "refused"}}, "visits": visits or [],
-            "webrtc": rtc, "session": session, "errors": [], "prefs_that_differ": {}}
+            "webrtc": rtc, "session": session, "errors": [], "prefs_that_differ": {},
+            "machine_resolver": {"questions": [], "probe": "p0123456789ab.machine-resolver-probe.test", "lab_error": None, "other": []}}      # no question of the run's processes to the resolver of the machine, read (``_dualstack_machine_resolver``)
 
 
 def lab_rows(rec: Dict[str, Any], types: Sequence[str] = ("A", "AAAA")) -> List[Dict[str, Any]]:

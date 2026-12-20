@@ -25,7 +25,7 @@ nsHttpTransaction.cpp:3816 ``if (mActivated)`` discards a record that arrives la
 of ours behind any proxy (http, https, socks: Juggler sets ALWAYS_TUNNEL_VIA_PROXY on the http and https proxy of the session, the browser resolves every name by the DoH of the core and the CONNECT names the address, ``network/doh/FEATURE.md`` of the series), against the reference of the families; ``n/a`` on both sides where either first visit failed; judged behind an HTTP or an HTTPS proxy too: the channel asks no record for a CONNECT in the engines before the 75 (nsHttpChannel.cpp:8334-8344, ``httpsRRAllowed`` needs ``!UsingConnect()``), declared there with ``until_engine``, and the engine 75 asks it inside the tunnel as retail does without a proxy), ``h3.<dest>`` (the family QUIC arrived by, or none), and, for the cell of the question of HTTP/3 by the families (``Cell.sync``), reported and never judged: ``won.<dest>`` and ``sync.<dest>`` (the family that won the first visit, a race between the families), ``attempt.first.<dest>`` and ``attempt.families.<dest>`` (the family of the first connection attempt that reached the site for the name and the families attempted, read from the order of the server's record; see ``ATTEMPT_FIRST``), ``webrtc.host``
 and ``webrtc.reflexive`` (candidate tokens ``type/protocol/family/role``; the role is what a page can tell: ``mdns``, ``private``, ``public``), ``webrtc.relation.host`` (the host address against the public address
 of each family, read against the reference of the families) and ``webrtc.relation.srflx`` (whether a server-reflexive candidate exists, read against the reference of the UDP), and the checks beside them: ``declaration.v6``, ``atyp.family``, ``doh.types`` (each name of the page that has an A record asked for A and AAAA, ``RESOLVED_TYPES``, whatever the exit), ``doh.home`` (where the exit has no IPv4, the resolver of the machine of the browser is never asked the name of the DoH: the trap of the lab, Linux),
-``zone.timezone``, ``order.atyp``, ``leak.site`` (a direct IPv6 connection of the home), ``zone.context``, ``connect.target`` (the preconnect cell: the target of the CONNECT is an address, not a name), ``h2.authority.<dest>`` (the diagnosis: the raw ``:authority`` is ``[address]:port`` for the IPv6 literal and for a name that resolves only to IPv6). An outcome is a class (``ok`` with its family, or ``error``: Firefox's own error page codes differ between a refused proxy and a missing
+``machine.questions`` (the questions the processes of each run put to the resolver of the machine, a proxy at the launch: the pairs name/type that ours asks and retail through the same proxy does not, read by process on Windows from the event log of the DNS client and by client on Linux from the log of the resolver of the network; ``_dualstack_machine_resolver``), ``zone.timezone``, ``order.atyp``, ``leak.site`` (a direct IPv6 connection of the home), ``zone.context``, ``connect.target`` (the preconnect cell: the target of the CONNECT is an address, not a name), ``h2.authority.<dest>`` (the diagnosis: the raw ``:authority`` is ``[address]:port`` for the IPv6 literal and for a name that resolves only to IPv6). An outcome is a class (``ok`` with its family, or ``error``: Firefox's own error page codes differ between a refused proxy and a missing
 address, a page cannot tell and neither does this). A value that was not measured is a failure, never an agreement.
 
 THE VISITS. A destination gets the extra visits that look for HTTP/3 (``H3_VISITS``, and one QUIC wait after the first visit) only where UDP reaches the site (``quic_road``: the network of the UDP reference carries UDP and has
@@ -57,6 +57,7 @@ from unittest import mock
 import _dualstack_cells as cells
 import _dualstack_heorder as heorder
 import _dualstack_lab as lab
+import _dualstack_machine_resolver as machine_resolver
 import _dualstack_names as lab_names
 import _dualstack_proxies as proxies
 import _dualstack_services as services
@@ -2995,6 +2996,13 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     outcome: Dict[str, Dict[str, str]] = {"ours": {}, "retail": {}}
     if cell.ref_outcome is not None:      # the outcome first: what a red outcome says is all it says, the readings are compared only once the page loaded where it loads for retail through the same proxy
         judge_outcome(cell, ours, references.get(cell.ref_outcome.id), ports, result, references.get(cell.ref_context_outcome.id) if cell.ref_context_outcome is not None else None)
+        outcome_run = references.get(cell.ref_outcome.id)
+        if cell.road is not None and cell.road.kind in proxies.KINDS and outcome_run is not None:      # the questions the processes of each run put to the resolver of the machine, read against retail through the same proxy (a run of it that was not made is the problem ``judge_outcome`` says)
+            found, broken, asked_ours, asked_retail = machine_resolver.check(ours.record.get("machine_resolver"), outcome_run.record.get("machine_resolver"))
+            result.differences += found
+            result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
+            result.readings_ours.update(asked_ours)
+            result.readings_retail.update(asked_retail)
         if result.differences or result.reference_problems:
             return result
         outcome["ours"], outcome["retail"] = result.readings_ours, result.readings_retail
@@ -3057,7 +3065,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     result.readings_ours = dict(mine)
     result.readings_retail = {**{k: v for k, v in udp_ref.items() if slot_of(k.split("/")[-1]) == UDP}, **{k: v for k, v in family_ref.items() if slot_of(k.split("/")[-1]) in (FAMILY, RESOLVER)}}
     for side, shown in (("ours", result.readings_ours), ("retail", result.readings_retail)):      # the time of the page, shown with the readings (``check_connect_start`` judged it)
-        shown.update({column: value for column, value in outcome[side].items() if column.startswith((CONNECT_START_COLUMN, NAME_ADDRESS_COLUMN))})
+        shown.update({column: value for column, value in outcome[side].items() if column.startswith((CONNECT_START_COLUMN, NAME_ADDRESS_COLUMN, machine_resolver.COLUMN))})
     problems, he_ours, he_retail = he_control(cell, ours, family_run)      # the network each browser was given (the control of ``tcp.<dest>``), shown and never compared
     result.reference_problems += problems
     result.readings_ours.update(he_ours)

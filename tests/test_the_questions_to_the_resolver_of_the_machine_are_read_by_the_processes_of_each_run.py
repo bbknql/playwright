@@ -1,0 +1,269 @@
+"""The questions the processes of a run put to the resolver of the machine are read by process, behind a proxy at the launch, and ours is judged against retail through the same proxy (``_dualstack_machine_resolver``, the column ``machine.questions``).
+
+What is held, with no browser, no lab and no event log of Windows:
+
+* THE VERDICT of a cell: a question that ours puts and retail through the same proxy does not is the difference of the column; a question that only retail puts is not; a run of ours that could not be read is not measured; a run of retail
+  that could not be read is a problem of the reference; a cell with no proxy at its launch, or with no retail through the same proxy, reads nothing;
+* THE READING on Windows: the events of the DNS client (the name, the type, the process in the header), the processes of the run (a child whose parent ended stays in it) and the record of a run, whose guard turns a reading that could
+  not see a question at all into a lab error and never into an empty list;
+* THE READING on Linux: the questions of the client of the run in the log of the resolver of its network, the probe left out.
+"""
+from __future__ import annotations
+
+import dataclasses
+from typing import Any, Dict, List, Optional
+
+import pytest
+
+import _dualstack_matrix as m
+import _dualstack_services as services
+
+pytestmark = pytest.mark.unit
+
+SITE_PORT, HINT_PORT, STUN_PORT, ECHO_PORT, PLAIN_PORT, PLAIN_PAGE_PORT = 40001, 443, 40002, 40003, 40004, 40005
+COLUMN = "machine.questions"
+EXTRA = "aus5.mozilla.org/A"
+SHARED = "dual.test/A"
+HARNESS = 4000
+
+
+def machine_resolver():
+    import _dualstack_machine_resolver as found
+    return found
+
+
+def fake_ports() -> m.Ports:
+    return m.Ports(SITE_PORT, HINT_PORT, STUN_PORT, ECHO_PORT, {r.name: ("192.0.2.1", 41000 + n) for n, r in enumerate(m.all_roads())}, PLAIN_PORT, PLAIN_PAGE_PORT)
+
+
+def reading(questions: List[str], lab_error: Optional[str] = None) -> Dict[str, Any]:
+    return {"questions": questions, "probe": "p0123456789ab.machine-resolver-probe.test", "lab_error": lab_error, "other": []}
+
+
+def record(machine: Any = None) -> Dict[str, Any]:
+    """The record of a run that loaded the dual name over IPv4 and HTTP/2, with the reading of its questions to the resolver of the machine when there is one."""
+    found = {"side": "ours", "case": "x", "launch": {"ok": True, "error": None}, "webrtc": None, "session": None, "errors": [], "prefs_that_differ": {},
+             "visits": [{"context": "default", "dest": "dual", "n": 1, "outcome": "ok", "family": 4, "protocol": "h2", "next_hop": "h2"}]}
+    if machine is not None:
+        found["machine_resolver"] = machine
+    return found
+
+
+def run(machine: Any = None, **logs: Any) -> m.RunData:
+    return m.RunData(record(machine), proxy_log=logs.pop("proxy_log", []), **logs)
+
+
+def names_only_ours(machine: Any) -> m.RunData:
+    """Ours behind the proxy that takes names only: the dual name loaded and the exit asked through the proxy, as the outcome of the cell reads it."""
+    rows = [{"proxy": "x", "type": "http", "command": "CONNECT", "target_kind": "name", "target": "echo.test", "port": services.HTTPS_PORT, "outcome": "ok"},
+            {"proxy": "x", "type": "http", "command": "CONNECT", "target_kind": "name", "target": "dual.test", "port": SITE_PORT, "outcome": "ok"}]
+    return run(machine, proxy_log=rows, echo_log=[{"service": "echo", "family": 4}])
+
+
+def judged(cell: m.Cell, ours: m.RunData, retail: Optional[m.RunData]) -> m.CellResult:
+    references = {cell.ref_outcome.id: retail} if retail is not None and cell.ref_outcome is not None else {}
+    return m.judge_cell(cell, ours, references, fake_ports(), lambda address: None)
+
+
+def asked_by(result: m.CellResult) -> List[str]:
+    return [d.signature for d in result.differences if d.column == COLUMN]
+
+
+def test_a_question_ours_asks_the_resolver_of_the_machine_that_retail_through_the_same_proxy_does_not_is_a_difference():
+    cell = m.cell_by_id("socks5-names-only")
+    assert cell.road is not None and cell.ref_outcome is not None
+    result = judged(cell, names_only_ours(reading([SHARED, EXTRA])), run(reading([SHARED])))
+    assert asked_by(result) == ["machine.questions ours asked %s that retail through the same proxy did not (retail asked: %s)" % (EXTRA, SHARED)], result
+    assert result.readings_ours[COLUMN] == "%s,%s" % (SHARED, EXTRA) and result.readings_retail[COLUMN] == SHARED
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the verdict of a cell
+
+def test_a_question_only_retail_asks_and_the_same_questions_are_no_difference():
+    cell = m.cell_by_id("socks5-names-only")
+    assert asked_by(judged(cell, names_only_ours(reading([SHARED])), run(reading([SHARED, EXTRA])))) == []
+    assert asked_by(judged(cell, names_only_ours(reading([SHARED])), run(reading([SHARED])))) == []
+    none = judged(cell, names_only_ours(reading([])), run(reading([])))
+    assert asked_by(none) == [] and none.readings_ours[COLUMN] == none.readings_retail[COLUMN] == "none"
+
+
+def test_a_run_of_ours_whose_questions_were_not_read_is_not_measured_and_one_of_retail_is_a_problem_of_the_reference():
+    cell = m.cell_by_id("socks5-names-only")
+    cut = judged(cell, names_only_ours(reading([], "no event carries the name")), run(reading([SHARED])))
+    assert [(d.column, d.unmeasured) for d in cut.differences if d.column == COLUMN] == [(COLUMN, True)] and "no event carries the name" in cut.differences[-1].signature
+    absent = judged(cell, names_only_ours(None), run(reading([SHARED])))
+    assert [d.unmeasured for d in absent.differences if d.column == COLUMN] == [True]
+    broken = judged(cell, names_only_ours(reading([SHARED])), run(reading([], "the tree holds only its root")))
+    assert asked_by(broken) == [] and [p for p in broken.reference_problems if "lab error, no finding about ours" in p and "the tree holds only its root" in p] != []
+    never = judged(cell, names_only_ours(reading([SHARED])), run(None))
+    assert [p for p in never.reference_problems if "lab error, no finding about ours" in p] != [] and asked_by(never) == []
+
+
+def test_a_cell_with_no_proxy_at_its_launch_or_no_retail_through_the_same_proxy_reads_no_question_of_the_machine():
+    direct = m.cell_by_id("direct-cli46")
+    assert direct.road is None
+    result = m.judge_cell(direct, run(reading([EXTRA])), {}, fake_ports(), lambda address: None)
+    assert asked_by(result) == [] and COLUMN not in result.readings_ours and COLUMN not in result.readings_retail
+    cell = m.cell_by_id("socks5-names-only")
+    without = dataclasses.replace(cell, ref_outcome=None, unreachable=())
+    result = m.judge_cell(without, names_only_ours(reading([EXTRA])), {}, fake_ports(), lambda address: None)
+    assert asked_by(result) == [] and COLUMN not in result.readings_ours
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the event log of Windows
+
+EVENT = ('<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event"><System><Provider Name="Microsoft-Windows-DNS-Client"/><EventID>%d</EventID><EventRecordID>%d</EventRecordID>'
+         '<Execution ProcessID="%d" ThreadID="9"/><Channel>Microsoft-Windows-DNS-Client/Operational</Channel></System><EventData><Data Name="QueryName">%s</Data><Data Name="QueryType">%d</Data></EventData></Event>')
+
+
+def test_the_events_of_the_dns_client_are_read_as_the_name_the_type_and_the_process_in_the_header():
+    found = machine_resolver()
+    text = EVENT % (3006, 17, 812, "Dual.Test.", 1) + EVENT % (3006, 18, 4242, "aus5.mozilla.org", 28) + EVENT % (3008, 19, 812, "dual.test", 1) + EVENT % (3006, 20, 4242, "h.test", 65) + EVENT % (3006, 21, 4242, "x.test", 99)
+    assert found.queries_of(found.parse_events(text)) == [{"name": "dual.test", "type": "A", "pid": 812, "record": 17}, {"name": "aus5.mozilla.org", "type": "AAAA", "pid": 4242, "record": 18},
+                                                          {"name": "h.test", "type": "HTTPS", "pid": 4242, "record": 20}, {"name": "x.test", "type": "TYPE99", "pid": 4242, "record": 21}]
+    assert found.parse_events("") == [] and found.parse_events("<?xml version='1.0'?>\n") == []
+
+
+def test_the_state_of_the_channel_is_read_from_wevtutil():
+    found = machine_resolver()
+    assert found.channel_state("name: x\nenabled: true\nretention: false\nmaxSize: 1052672\n") == {"enabled": True, "max_size": 1052672}
+    assert found.channel_state("enabled: false\nmaxSize: 5") == {"enabled": False, "max_size": 5}
+    with pytest.raises(found.lab.LabError, match="maxSize"):
+        found.channel_state("name: x\n")
+
+
+def test_the_name_of_the_probe_exists_once_and_is_told_from_any_other():
+    found = machine_resolver()
+    names = {found.probe_name() for _ in range(20)}
+    assert len(names) == 20 and all(found.is_probe(n) and found.is_probe(n.upper() + ".") for n in names)
+    assert not found.is_probe("dual.test") and not found.is_probe("p0123456789ab.other.test") and not found.is_probe("x" + found.probe_name())
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the processes of a run
+
+def snapshot(*rows):
+    return list(rows)
+
+
+def test_the_processes_of_a_run_are_its_root_and_every_descendant_even_when_a_parent_ended():
+    found = machine_resolver()
+    reading_now = [snapshot((100, 1, "python.exe", 10.0), (200, 100, "firefox.exe", 11.0), (777, 1, "svchost.exe", 5.0))]      # the launcher, still alive
+    tree = found.ProcessTree(100, read=lambda: reading_now[0])
+    tree.observe()
+    reading_now[0] = snapshot((100, 1, "python.exe", 10.0), (300, 200, "firefox.exe", 12.0), (777, 1, "svchost.exe", 5.0))      # the launcher has ended: its child is an orphan of it
+    tree.observe()
+    reading_now[0] = snapshot((100, 1, "python.exe", 10.0), (400, 300, "firefox.exe", 13.0), (500, 400, "firefox.exe", 13.5), (777, 1, "svchost.exe", 5.0), (900, 800, "other.exe", 14.0))
+    assert tree.stop() == {100: "python.exe", 200: "firefox.exe", 300: "firefox.exe", 400: "firefox.exe", 500: "firefox.exe"}, "a process that is not below the root is not of the run"
+
+
+def test_a_process_that_reuses_the_pid_of_an_ended_parent_but_is_older_than_it_is_not_taken_for_its_child():
+    found = machine_resolver()
+    reading_now = [snapshot((100, 1, "python.exe", 10.0), (200, 100, "launcher.exe", 11.0))]
+    tree = found.ProcessTree(100, read=lambda: reading_now[0])
+    tree.observe()
+    reading_now[0] = snapshot((600, 200, "unrelated.exe", 3.0))
+    assert 600 not in tree.stop()
+
+
+def test_the_reader_runs_in_a_thread_and_stop_gives_the_pid_and_the_name_of_each_process():
+    found = machine_resolver()
+    tree = found.ProcessTree(100, read=lambda: snapshot((100, 1, "python.exe", 10.0), (200, 100, "firefox.exe", 11.0), (300, 200, "firefox.exe", 12.0), (777, 1, "svchost.exe", 5.0)))
+    tree.start()
+    assert tree.stop() == {100: "python.exe", 200: "firefox.exe", 300: "firefox.exe"}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the record of a run on Windows
+
+PROBE = "p0123456789ab.machine-resolver-probe.test"
+TREE = {100: "python.exe", 200: "firefox.exe", 300: "firefox.exe"}
+
+
+def question(name: str, kind: str, pid: int, record_id: int = 1) -> Dict[str, Any]:
+    return {"name": name, "type": kind, "pid": pid, "record": record_id}
+
+
+def events(*more: Dict[str, Any], probe_pid: int = HARNESS) -> List[Dict[str, Any]]:
+    return [question(PROBE, "A", probe_pid), question(PROBE, "AAAA", probe_pid)] + list(more)
+
+
+def lab_dns(*names: str) -> List[Dict[str, Any]]:
+    return [{"name": name, "type": "A", "client": "unknown"} for name in names]
+
+
+def windows(found_events, tree=TREE, probe_slice=None):
+    return machine_resolver().windows_record(found_events, tree, HARNESS, PROBE, lab_dns(PROBE) if probe_slice is None else probe_slice)
+
+
+def test_the_questions_of_the_processes_of_the_run_are_counted_the_others_are_only_reported_and_the_probe_is_left_out():
+    sought = windows(events(question("dual.test", "A", 300), question("dual.test", "AAAA", 300), question("dual.test", "A", 200), question("aus5.mozilla.org", "A", 888), question("dual.test", "A", 4)))
+    assert sought["lab_error"] is None and sought["probe"] == PROBE
+    assert sought["questions"] == ["dual.test/A", "dual.test/AAAA"], "once each, sorted, no probe"
+    assert sought["other"] == ["aus5.mozilla.org/A 888", "dual.test/A 4"]
+
+
+def test_the_name_of_a_process_outside_the_run_is_told_when_it_is_known():
+    found = machine_resolver()
+    sought = found.windows_record(events(question("aus5.mozilla.org", "A", 888)), TREE, HARNESS, PROBE, lab_dns(PROBE), lambda pid: "svchost.exe" if pid == 888 else None)
+    assert sought["other"] == ["aus5.mozilla.org/A 888 svchost.exe"] and sought["questions"] == []
+
+
+def test_a_reading_that_could_not_see_the_question_of_the_test_is_a_lab_error_and_never_an_empty_list():
+    nothing = windows([question("dual.test", "A", 300)])
+    assert nothing["lab_error"] is not None and "no event 3006" in nothing["lab_error"] and PROBE in nothing["lab_error"]
+    service = windows([question(PROBE, "A", 1288), question("dual.test", "A", 300)])
+    assert service["lab_error"] is not None and "1288" in service["lab_error"] and str(HARNESS) in service["lab_error"], "it says which process id the events carry"
+    unseen = windows(events(question("dual.test", "A", 300)), probe_slice=lab_dns("dual.test"))
+    assert unseen["lab_error"] is not None and "lab's DNS" in unseen["lab_error"]
+    root_only = windows(events(question("dual.test", "A", 100)), tree={100: "python.exe"})
+    assert root_only["lab_error"] is not None and "only its root" in root_only["lab_error"]
+    empty = windows(events(), tree={})
+    assert empty["lab_error"] is not None
+
+
+def test_a_probe_found_in_the_lab_dns_with_a_dot_or_a_case_is_the_same_name():
+    sought = windows(events(), probe_slice=[{"name": PROBE.upper() + ".", "type": "A", "client": "unknown"}])
+    assert sought["lab_error"] is None and sought["questions"] == []
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the record of a run on Linux
+
+def row(name: str, kind: str, client: str = "clipx") -> Dict[str, Any]:
+    return {"name": name, "type": kind, "client": client}
+
+
+def test_the_questions_of_a_run_on_linux_are_those_of_its_client_at_the_resolver_of_its_network_and_the_probe_is_left_out():
+    found = machine_resolver()
+    trap = [row(PROBE, "A"), row(PROBE, "AAAA"), row("dual.test", "A"), row("Dual.Test.", "A"), row("aus5.mozilla.org", "AAAA"), row("elsewhere.test", "A", "cli46")]
+    sought = found.linux_record(trap, "clipx", PROBE)
+    assert sought == {"questions": ["aus5.mozilla.org/AAAA", "dual.test/A"], "probe": PROBE, "lab_error": None, "other": []}
+    on_lab_dns = found.linux_record([row(PROBE, "A", "cli46"), row("dual.test", "A", "cli46"), row("x.test", "A", "clipx")], "cli46", PROBE)
+    assert on_lab_dns["questions"] == ["dual.test/A"] and on_lab_dns["lab_error"] is None
+
+
+def test_a_run_on_linux_whose_probe_is_not_in_the_log_of_its_client_is_a_lab_error():
+    found = machine_resolver()
+    for log in ([], [row("dual.test", "A")], [row(PROBE, "A", "cli46"), row("dual.test", "A")]):
+        sought = found.linux_record(log, "clipx", PROBE)
+        assert sought["lab_error"] is not None and PROBE in sought["lab_error"] and sought["questions"] == [], log
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the check
+
+def test_the_check_reads_what_ours_asks_beyond_retail_and_nothing_else():
+    found = machine_resolver()
+    differences, problems, mine, theirs = found.check(reading([SHARED, EXTRA]), reading([SHARED]))
+    assert [d.signature for d in differences] == ["machine.questions ours asked %s that retail through the same proxy did not (retail asked: %s)" % (EXTRA, SHARED)] and problems == []
+    assert (mine[COLUMN], theirs[COLUMN]) == ("%s,%s" % (SHARED, EXTRA), SHARED)
+    assert found.check(reading([SHARED]), reading([SHARED, EXTRA]))[0] == [] and found.check(reading([SHARED]), reading([SHARED]))[0] == []
+    assert found.check(reading([]), reading([]))[2:] == ({COLUMN: "none"}, {COLUMN: "none"})
+    assert found.check(reading([EXTRA]), reading([]))[3] == {COLUMN: "none"} and len(found.check(reading([EXTRA]), reading([]))[0]) == 1
+
+
+def test_the_check_says_not_measured_for_ours_and_lab_error_for_retail():
+    found = machine_resolver()
+    differences, problems, mine, theirs = found.check(reading([], "cut"), reading([SHARED]))
+    assert [(d.column, d.unmeasured) for d in differences] == [(COLUMN, True)] and problems == [] and mine[COLUMN] == m.UNMEASURED and theirs[COLUMN] == SHARED
+    assert [d.unmeasured for d in found.check(None, reading([SHARED]))[0]] == [True]
+    differences, problems, mine, theirs = found.check(reading([EXTRA]), reading([], "cut"))
+    assert differences == [] and len(problems) == 1 and problems[0].startswith("lab error, no finding about ours: ") and "cut" in problems[0] and theirs[COLUMN] == m.UNMEASURED
+    assert len(found.check(reading([EXTRA]), None)[1]) == 1
