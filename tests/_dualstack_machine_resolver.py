@@ -76,6 +76,8 @@ TREE_JOIN_S = 60.0
 #: The image names of the browser start with this (lower case): a process of the tree whose name does, is the browser, any other process of the tree (the python of the core and of the executor) is the core, in ``counts``.
 BROWSER_IMAGE_PREFIX = "firefox"
 COUNT_COLUMN = COLUMN + ".count"
+#: The reading that says which names of the road were NOT judged as asked by retail because the system is Windows (``NOT_JUDGED_ON_WINDOWS``): shown with the readings of the cell, never judged, and present only where a name was left unjudged.
+NOT_JUDGED_COLUMN = COLUMN + ".not_judged"
 #: The groups of ``counts`` in the order a reading tells them: the browser, the core, and ``all`` (Linux: the client of the network does not tell the core from the browser).
 COUNT_GROUPS = ("browser", "core", "all")
 
@@ -555,6 +557,11 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
             differences.append(Difference(COLUMN, "%s %s %s: retail through the same proxy did not ask it, which the road of the cell says it does (%s)" % (COLUMN, CLASS_DESTINATION, name, expectation.not_asked[name])))
         for name in sorted(expectation.destinations & retail_names - set(ours_names) - set(expectation.not_asked)):      # a destination of the cell that retail asks and ours does not: less than retail, and the authoritative DNS server of the site sees the question of retail and not ours; but a name of ``not_asked`` that only retail asks is the difference the road gives, and has no row
             differences.append(Difference(COLUMN, "%s %s %s: ours did not ask it and retail through the same proxy did" % (COLUMN, CLASS_DESTINATION, name)))      # the row names the difference and nothing that varies from run to run, so that the known file can declare it by this text: what each asked, and how many times, is in the readings of the cell (``COLUMN``, ``COUNT_COLUMN``)
+    if retail_sound and theirs is not None and readings_retail[COLUMN] != UNMEASURED and _tells_the_processes_apart(theirs):      # the direction of ``not_asked`` that Windows does not judge, said in the readings of the cell and not only here
+        left = sorted(set(expectation.not_asked) - {_name_of(pair) for pair in theirs.get("questions") or []})
+        if left:
+            readings_ours[NOT_JUDGED_COLUMN] = "n/a"
+            readings_retail[NOT_JUDGED_COLUMN] = "%s: not judged on Windows (%s)" % (",".join(left), NOT_JUDGED_ON_WINDOWS)
     readings_ours[COUNT_COLUMN] = _count_reading(mine)
     readings_retail[COUNT_COLUMN] = _count_reading(theirs)
     return differences, problems, readings_ours, readings_retail

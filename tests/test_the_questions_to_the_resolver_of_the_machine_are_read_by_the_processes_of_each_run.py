@@ -736,6 +736,9 @@ def test_on_windows_a_name_the_road_says_retail_asks_is_not_judged_when_the_tree
         assert findings(counted(browser={"x.test/A": 1}, core={}), counted(browser={"x.test/A": 1}, core={}), expected.expectation) == [], "Windows: retail with no question of it at all is not judged either: %s" % cell_id
         assert findings(counted(browser={"stun.test/A": 1}, core={}), retail_on_windows, expected.expectation) == [ASKED_BEYOND_THE_ROAD_MESSAGE % ("stun.test", found.NOT_ASKED_STUN_BEHIND_HTTP)], "Windows: ours asking it is still red, all its processes are in the tree: %s" % cell_id
         assert findings(counted(all={"x.test/A": 1}), counted(all={"x.test/A": 1}), expected.expectation) == [NOT_ASKED_BY_RETAIL_MESSAGE % ("stun.test", found.NOT_ASKED_STUN_BEHIND_HTTP)], "Linux: unchanged, the difference is declared where it does not show: %s" % cell_id
+        said = found.check(counted(browser={"x.test/A": 1}, core={}), retail_on_windows, expected.expectation)[3]
+        assert said.get(found.NOT_JUDGED_COLUMN, "").startswith("stun.test: not judged on Windows (") and found.NOT_JUDGED_ON_WINDOWS in said[found.NOT_JUDGED_COLUMN], "Windows: the readings of the cell say that the name was not judged, with the reason, so that it does not go in silence: %s" % cell_id
+        assert found.NOT_JUDGED_COLUMN not in found.check(counted(all={"x.test/A": 1}), counted(all={"x.test/A": 1}), expected.expectation)[3], "Linux: nothing is left unjudged, no reading: %s" % cell_id
 
 
 def test_a_destination_that_only_retail_asks_and_that_the_road_does_not_give_keeps_its_row_and_the_names_of_the_rule_have_no_row_of_it():
