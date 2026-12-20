@@ -3005,12 +3005,13 @@ def dns_answers_text(dns_log: Sequence[Dict[str, Any]], host: str) -> str:
     return "; ".join(parts)
 
 
-def family_by_the_condition(cell: Cell, family_run: RunData, family_ref: Dict[str, str]) -> Tuple[Dict[str, str], List[str]]:
+def family_by_the_condition(reference: Optional[Reference], family_run: RunData, family_ref: Dict[str, str], judged: Callable[[str], bool] = lambda column: True) -> Tuple[Dict[str, str], List[str]]:
     """``(the readings of the reference of the families as the condition of its network declares them, the problems of the reference)``. Ours is read against the family the condition declares for a name of ``HE_DESTINATIONS``
-    (``declared_family`` of ``Cell.ref_family``: ``ok/<declared>/<protocol>``, the protocol the one retail read), never against the family retail won, which is a race of its own when the lab's order is not what its machine does. A reading
+    (``declared_family`` of ``reference``: ``ok/<declared>/<protocol>``, the protocol the one retail read), never against the family retail won, which is a race of its own when the lab's order is not what its machine does. A reading
     of retail on another family is a problem of the REFERENCE, ``lab error: retail was outside the conditions of the lab``, with the answers of the lab's DNS for the name, the family it won and the one declared: never a difference of ours.
-    A reading that is not ``ok`` (an error, not measured) and a cell that judges no family of the first visit (``without_the_race``, the cells of the HTTP/3 question) are left as they are."""
-    reference = cell.ref_family
+    A reading that is not ``ok`` (an error, not measured) and a cell that judges no family of the first visit (``without_the_race``, the cells of the HTTP/3 question) are left as they are. Every column is judged against the reference
+    it is read from: ``judged`` says which columns of ``family_ref`` are read from ``reference`` and ``family_run`` is its run (the ``tcp.<dest>`` of a context that reads its own road is read from the home line of that road, not from the
+    reference of the cell)."""
     declared = declared_family(reference) if reference is not None else None
     if declared is None:
         return family_ref, []
@@ -3020,7 +3021,7 @@ def family_by_the_condition(cell: Cell, family_run: RunData, family_ref: Dict[st
         bare = column.rpartition("/")[2]
         dest = bare[len("tcp."):]
         parts = value.split("/")
-        if not bare.startswith("tcp.") or dest not in HE_DESTINATIONS or parts[0] != "ok" or len(parts) < 2 or parts[1] == str(declared):
+        if not judged(column) or not bare.startswith("tcp.") or dest not in HE_DESTINATIONS or parts[0] != "ok" or len(parts) < 2 or parts[1] == str(declared):
             continue
         out[column] = "/".join([parts[0], str(declared)] + parts[2:])
         problem = ("lab error: retail was outside the conditions of the lab: the retail run %s read %s over IPv%s and the lab declared IPv%d for it (%s); the lab's DNS for %s: %s"
@@ -3238,8 +3239,15 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             family_ref.update(asked_retail)
     declared_ref: Dict[str, str] = family_ref
     if family_run is not None and cell.executor != EXECUTOR_CONTEXT:
-        declared_ref, wrong_network = family_by_the_condition(cell, family_run, family_ref)      # ours is read against the family the condition of the network declares, retail against the condition
+        own_roads = tuple("ctx:%s/" % ctx.name for ctx in cell.contexts if ctx.tcp_of_its_road)
+        declared_ref, wrong_network = family_by_the_condition(cell.ref_family, family_run, family_ref, lambda column: not column.startswith(own_roads))      # ours is read against the family the condition of the network declares, retail against the condition
         result.reference_problems += wrong_network
+        for ctx in (c for c in cell.contexts if c.tcp_of_its_road):      # the columns of a context that reads its own road: against the condition of the home line of that road, the reference they are read from
+            road_ref = road_references(ctx.road)[0]
+            road_run = references.get(road_ref.id)
+            if road_run is not None:      # a retail run that was not made is already a problem of the reference
+                declared_ref, wrong_road = family_by_the_condition(road_ref, road_run, declared_ref, lambda column, prefix="ctx:%s/" % ctx.name: column.startswith(prefix))
+                result.reference_problems += [problem for problem in wrong_road if problem not in result.reference_problems]
     differences, broken = compare(mine, declared_ref, udp_ref, skip)
     result.differences += differences
     result.reference_problems += ["the retail reading %s was not measured" % column for column in broken]
