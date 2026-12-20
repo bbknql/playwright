@@ -68,24 +68,3 @@ def test_the_zips_go_in_a_new_folder(tmp_path):
     (tmp_path / "taken" / "a.zip").write_bytes(b"")
     with pytest.raises(SystemExit):
         seconds.main(["1", "--zips-dir", str(tmp_path / "taken"), "--output", str(tmp_path / "out.json")])
-
-
-def test_the_file_of_a_system_is_made_from_the_zips_of_its_legs_in_one_or_more_runs(tmp_path):
-    make_zip(tmp_path / "dualstack-windows-1-111-1.zip", {
-        "dualstack-report/runs/ours-a.stderr.txt": (9, 0, 0), "dualstack-report/runs/ours-a.out.json": (9, 0, 4),
-        "dualstack-report/runs/retail-clipx_b_standard.stderr.txt": (9, 1, 0), "dualstack-report/runs/retail-clipx_b_standard.out.json": (9, 2, 36),
-    })
-    make_zip(tmp_path / "dualstack-windows-1-222-1.zip", {
-        "dualstack-report/runs/ours-a.stderr.txt": (9, 0, 0), "dualstack-report/runs/ours-a.out.json": (9, 0, 10),
-    })
-    output = tmp_path / "windows.json"
-    assert seconds.main(["111", "222", "--platform", "windows", "--no-download", "--zips-dir", str(tmp_path), "--output", str(output)]) == 0
-    data = json.loads(output.read_text(encoding="utf-8"))
-    assert data["platform"] == "windows" and data["run"] == "111, 222" and "111, 222" in data["source"] and "(2 legs)" in data["source"]
-    assert data["seconds"] == {"ours-a": 10.0, "retail-clipx_b_standard": 96.0}, "a run that two runs of the workflow made keeps the longer of the two"
-
-
-def test_each_system_has_its_own_file_and_its_own_artifacts():
-    assert seconds.OUTPUTS == {"linux": seconds.OUTPUT, "windows": seconds.OUTPUT_WINDOWS} and seconds.OUTPUT.name == "dualstack_run_seconds.json"
-    assert seconds.OUTPUT_WINDOWS.name == "dualstack_run_seconds_windows.json" and seconds.OUTPUT_WINDOWS.parent == seconds.OUTPUT.parent
-    assert json.loads(seconds.document("1", {"ours-a": 2.0}, 8, "linux"))["platform"] == "linux" and "(8 parts)" in json.loads(seconds.document("1", {"ours-a": 2.0}, 8))["source"]

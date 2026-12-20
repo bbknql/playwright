@@ -1,13 +1,11 @@
-"""The parts of the dual-stack matrix are weighed by the seconds a run takes on the system of the part, not by the visits it makes (``_dualstack_matrix.plan_parts``).
+"""The parts of the dual-stack matrix on Linux are weighed by the seconds a run takes, not by the visits it makes (``_dualstack_matrix.plan_parts``).
 
 A run of a browser that goes through a proxy whose exit has only IPv6 takes minutes while one with the same number of visits elsewhere takes seconds, so a division that counts visits gave one part more than twice the
-time of another. The seconds of every run of the Linux legs of one run of the matrix are in ``tests/gates/dualstack_run_seconds.json`` and those of the Windows legs of three runs in
-``tests/gates/dualstack_run_seconds_windows.json`` (the source and the way they were read are written in each). The two systems do not take the same time: the retail runs that go through a SOCKS5 proxy wait about
-96 s on Windows and 4 to 6 s on Linux, so each system is weighed by its own seconds.
+time of another. The seconds of every run of the Linux legs of one run of the matrix are in ``tests/gates/dualstack_run_seconds.json`` (the source and the way they were read are written in it).
 
-* no part takes more, by the seconds of its system, than the mean of the parts plus the longest single run (a division by whole runs cannot be sure of less), and the division by visits does take more;
-* the division keeps every cell once and the diagnoses in one part, the same set of cells as the division by visits;
-* a measured run takes its measure, and a run with no measure takes the seconds of the longest measured run of its system.
+* no part takes more, by those seconds, than the mean of the parts plus the longest single run (a division by whole runs cannot be sure of less), and the division by visits does take more;
+* the division keeps every cell once and the diagnoses in one part, the same set of cells as the division by visits; Windows is still divided by visits;
+* a measured run takes its measure, and a run with no measure takes the seconds of the longest measured run.
 """
 from __future__ import annotations
 
@@ -22,11 +20,7 @@ import _dualstack_matrix as m
 pytestmark = pytest.mark.unit
 
 SECONDS = json.loads((Path(__file__).resolve().parent / "gates" / "dualstack_run_seconds.json").read_text(encoding="utf-8"))["seconds"]
-WINDOWS_FILE = Path(__file__).resolve().parent / "gates" / "dualstack_run_seconds_windows.json"
-WINDOWS_SECONDS = json.loads(WINDOWS_FILE.read_text(encoding="utf-8"))["seconds"]
 PARTS = 8          # the parts of the Linux rows of ci/required-suites.json
-WINDOWS_PARTS = sum(1 for row in json.loads((Path(__file__).resolve().parent.parent / "ci" / "required-suites.json").read_text(encoding="utf-8"))
-                    if row["id"].startswith("wrapper.e2e.dualstack.windows."))          # the parts of the Windows rows of the same file
 
 
 def name(text: str) -> str:
@@ -42,24 +36,12 @@ def run_names(part: m.PartPlan) -> List[str]:
 
 
 LONGEST = max(SECONDS.values())
-WINDOWS_LONGEST = max(WINDOWS_SECONDS.values())
 
 
 def measured_seconds(part: m.PartPlan) -> float:
     """What the file says the runs of the part took; a run it does not list (a cell or a reference added after the run the file comes from) takes the seconds of the longest measured run, as ``PartPlan.seconds`` counts it
     (the third bullet of this module): counted as 0 it would hide from the quota the runs the division did weigh, and a part that holds none of them would look heavier than it is."""
     return sum(SECONDS.get(n, LONGEST) for n in run_names(part))
-
-
-def windows_measured_seconds(part: m.PartPlan) -> float:
-    """What the file of the Windows legs says the runs of the part took; a run it does not list takes the seconds of the longest run it lists."""
-    return sum(WINDOWS_SECONDS.get(n, WINDOWS_LONGEST) for n in run_names(part))
-
-
-def windows_quota(everything, total: int) -> float:
-    """The most a part of ``total`` may take on Windows: the mean of the parts (everything once, over ``total``) plus the longest single run."""
-    (single,) = m.plan_parts(everything, 1, "windows")
-    return windows_measured_seconds(single) / total + max(WINDOWS_SECONDS.get(n, WINDOWS_LONGEST) for n in run_names(single))
 
 
 def quota(everything) -> float:
@@ -95,33 +77,10 @@ def test_the_division_by_seconds_keeps_the_cells_and_the_diagnoses_of_the_divisi
 
 
 @pytest.mark.parametrize("total", range(1, 13))
-def test_each_system_is_divided_by_the_seconds_of_its_own_legs(total):
+def test_windows_is_divided_by_visits_and_linux_by_seconds(total):
     everything = m.cells_catalogue()
-    assert m.plan_parts(everything, total, "windows") == m.plan_parts(everything, total, "windows", weigh=m.weigh_windows_seconds)
+    assert m.plan_parts(everything, total, "windows") == m.plan_parts(everything, total, "windows", weigh=m.weigh_visits)
     assert m.plan_parts(everything, total, "linux") == m.plan_parts(everything, total, "linux", weigh=m.weigh_seconds)
-
-
-def test_no_part_of_the_windows_division_takes_more_than_the_mean_plus_the_longest_run():
-    everything = m.cells_catalogue()
-    assert WINDOWS_PARTS >= 2, "the rows wrapper.e2e.dualstack.windows.<n> of ci/required-suites.json are the parts of the division"
-    parts = m.plan_parts(everything, WINDOWS_PARTS, "windows")
-    longest = max(parts, key=windows_measured_seconds)
-    assert windows_measured_seconds(longest) <= windows_quota(everything, WINDOWS_PARTS), "part %d of %d takes %.0f s by the seconds of the Windows file, more than %.0f s (the mean of the parts plus the longest run)" % (
-        longest.index, WINDOWS_PARTS, windows_measured_seconds(longest), windows_quota(everything, WINDOWS_PARTS))
-
-
-@pytest.mark.parametrize("total", range(3, 10))
-def test_no_part_of_the_windows_division_by_seconds_takes_more_than_the_mean_plus_the_longest_run(total):
-    everything = m.cells_catalogue()
-    longest = max(windows_measured_seconds(p) for p in m.plan_parts(everything, total, "windows"))
-    assert longest <= windows_quota(everything, total), "the division in %d takes %.0f s in its longest part, more than %.0f s" % (total, longest, windows_quota(everything, total))
-
-
-def test_the_divisions_by_visits_and_by_the_seconds_of_linux_are_over_the_windows_quota_so_the_quota_can_be_red():
-    everything = m.cells_catalogue()
-    for weigh in (m.weigh_visits, m.weigh_seconds):
-        assert any(max(windows_measured_seconds(p) for p in m.plan_parts(everything, total, "windows", weigh=weigh)) > windows_quota(everything, total) for total in range(3, 10)), (
-            "the quota does not tell %s from the division by the seconds of Windows" % weigh.__name__)
 
 
 def synthetic(cell_id: str) -> m.Cell:
@@ -139,24 +98,6 @@ def test_a_measured_run_takes_its_measure_and_one_that_is_not_takes_the_longest_
     assert part.seconds == longest, "a cell with no measure costs the most any measured run took: never zero, never its count of visits"
     assert part.seconds != part.cost and part.seconds > 0
     assert m.PartPlan(1, (unknown, cell), ()).seconds == longest + SECONDS[name("ours-" + cell.id)]
-
-
-def test_a_run_with_no_measure_takes_the_longest_run_of_the_system_it_is_counted_on():
-    everything = m.cells_catalogue()
-    cell = next(c for c in everything if name("ours-" + c.id) in WINDOWS_SECONDS)
-    assert m.PartPlan(1, (cell,), ()).seconds_on("windows") == WINDOWS_SECONDS[name("ours-" + cell.id)]
-    assert m.longest_measured_run("windows") == WINDOWS_LONGEST > 0 and m.run_seconds("windows") == {k: float(v) for k, v in WINDOWS_SECONDS.items()}
-    unknown = m.PartPlan(1, (synthetic("a-cell-nobody-measured"),), ())
-    assert unknown.seconds_on("windows") == WINDOWS_LONGEST and unknown.seconds_on("linux") == unknown.seconds == LONGEST
-    assert m.weigh_windows_seconds(unknown) == WINDOWS_LONGEST and m.weigh_seconds(unknown) == LONGEST
-
-
-def test_the_file_of_seconds_of_windows_says_where_the_seconds_come_from():
-    data = json.loads(WINDOWS_FILE.read_text(encoding="utf-8"))
-    assert {"source", "run", "platform", "step_seconds", "seconds"} <= set(data) and data["platform"] == "windows" and data["step_seconds"] == 2
-    runs = data["run"].split(", ")
-    assert len(runs) >= 2 and all(r.isdigit() and r in data["source"] for r in runs), "the file carries the runs its seconds come from"
-    assert all(isinstance(v, (int, float)) and v >= 0 and v % data["step_seconds"] == 0 for v in data["seconds"].values()), "a time read from a zip is a multiple of the step of the zip"
 
 
 def test_the_file_of_seconds_says_where_the_seconds_come_from():
