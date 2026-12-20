@@ -3804,5 +3804,27 @@
   "fix": "oss-invisible/playwright@da7246b45a6d6dda8656c460ffeb39fe69c15589",
   "pr": "oss-invisible/playwright#718",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_retail_maximized_cells_reproduce_the_captures.py::test_at_175_percent_the_page_reads_the_scale_firefox_makes_of_it_in_whole_app_units_per_device_pixel",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the script that extracts the retail maximized cells multiplied what the page measured by the scale the runner asked of Windows (1.75) and not by the scale the page lives (devicePixelRatio 60 / 34 = 1.7647, because Firefox keeps whole app units per device pixel: lround(60 / 1.75) = 34), and one value had been decided by hand (191): the chrome in device pixels of the cell 1920x1080@1.75 was 127 (72.5333 x 1.75) and the window 1111 wide, where a retail page reads 128 and 1102 (red on the parent 73f84173: the cell read at the scale the runner asked gives 127 and 1111; the cell extracted over the scale of the page gives 128 and 1102)",
+  "fix": "oss-invisible/playwright@667e75348309e1a1f1f664b2d8f274dfb6274184",
+  "pr": "oss-invisible/playwright#717",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_retail_maximized_cells_reproduce_the_captures.py::test_the_bar_of_a_layout_scale_the_runner_set_by_pref_is_the_derived_rule",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the chrome above the page of the retail maximized cells was fitted, not derived: two rounding rules (the display scale rounded half down, the page's rounded down) that the captures of 100% to 175% could not tell apart, so the cells at 2.25 were red by name (191 or 188) and the full bar at 1.75 was 149 or 150, and a layout scale of 0.5 or 0.75 was not a case at all; the two retail captures of round 14 (launch m, layout.css.devPixelsPerPx 0.5 and 0.75 on 1366x768) read 43 and 64 device pixels, where the old rules gave 42 at 0.5 and 63 or 64 at 0.75 (red on the parent 3a20eae8: app_units_per_device_pixel does not exist there, and the two rules it had give 42 and 63)",
+  "fix": "oss-invisible/playwright@093b8fc1a06a83ca5308e2955ca184b65562db61",
+  "pr": "oss-invisible/playwright#717",
+  "added": "2026-12-20"
  }
 ]

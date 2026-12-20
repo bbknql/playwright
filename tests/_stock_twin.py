@@ -10,7 +10,7 @@ archives, checked against ``ci/py-lock/playwright-browsers.json``. Stock goes FI
 part runs in a thread of its own (a sync client keeps its loop marked as running in its thread, and ours is a sync client too).
 
 THE SAME WINDOW. Stock is launched HEADED (``headless=False``: a real window, on a display of its own that ``OwnDisplay`` makes the way the wrapper makes ours: ``invisible_core.make_virtual_display()``, an Xvfb of 1920x1080x24 on Linux; on Windows the desktop of the job, a stock client cannot be put on another desktop), as ours is (``launch_case``: the wrapper gives the engine a display of its own, so its windows are real ones; Firefox's ``-headless`` mode is on neither, because popups, drag and drop and window geometry behave differently in it), with the display scale of the case as ``layout.css.devPixelsPerPx`` (the pref ours is launched with for the same case: the scale
-is then the one of the page AND of the browser chrome) and a context viewport of the inner size retail reads at that case (``RETAIL_CASES``: the maximized window's
+is then the one of the page AND of the browser chrome) and a context viewport of the inner size retail reads at that case (the cell of the case in ``ci/retail-maximized-cells.json``: the maximized window's
 ``innerWidth`` x ``innerHeight``). Ours is the maximized window of the same case (``_window_origin.launch_case``).
 
 THE RECORD. Each twin saves, for each browser, what it measured with the scales that could make the two differ: ``scales.page`` (``window.devicePixelRatio`` of the page, its
@@ -31,8 +31,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 from invisible_core import make_virtual_display
 
 from _popup_geometry import in_a_thread_of_its_own
-from _window_origin import launch_case, scale_pref
-from test_the_maximized_window_frames_and_popups_read_retail_e2e import CASES as RETAIL_CASES
+import _retail_maximized_cells as retail_cells
+from _window_origin import CASES as WINDOW_CASES, launch_case, scale_pref
 
 MARIONETTE_ARGS = ["-marionette", "-remote-allow-system-access"]
 
@@ -133,7 +133,8 @@ def stock_client():
 
 def viewport(case: str) -> Dict[str, int]:
     """The inner size retail reads for the maximized window of ``case``, CSS pixels."""
-    maximized = RETAIL_CASES[case]["maximized"]
+    dpr, panel = WINDOW_CASES[case]
+    maximized = retail_cells.cell_of((panel[0], panel[1], dpr))["observed"]
     return {"width": int(maximized["iw"]), "height": int(maximized["ih"])}
 
 
