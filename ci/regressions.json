@@ -2998,5 +2998,16 @@
   "fix": "oss-invisible/playwright@4f9b538701691f3cba56a028ee2f421e75d34716",
   "pr": "oss-invisible/playwright#714",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_zone_follows_the_exit_against_retail_e2e.py::test_after_the_change_every_surface_says_the_zone_of_the_new_exit",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a service worker that was alive when the exit of a proxy changed kept the zone of the session it was born in, while the documents of the same context read the zone of the new exit, so a page read two zones",
+  "fix": "oss-invisible/firefox_antidetect_patch@b8a786c4c377fca110627267cd7ab6aed9f4a7ff",
+  "pr": "oss-invisible/firefox_antidetect_patch#140",
+  "added": "2026-12-20"
  }
 ]

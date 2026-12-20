@@ -18,8 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   more UDP association at the proxy for each change of exit, none for a proxy that carries no UDP). This holds for a browser started in the process, one
   served by `launch_server` and a context given a proxy of its own (`new_context(proxy=...)`), and a context made after the change gets the road of the
   exit it leaves from. If the exit comes back, the road of the launch comes back. A measurement or a command that fails leaves the road as it was and
-  the page opens. Known limit: when the exit changes family (it gains or loses IPv6), the road and the network WebRTC declares stay those of the
-  launch; the time zone and the position follow.
+  the page opens. Known limit: when the exit changes family (it gains or loses IPv6, measured with a new IPv4 address in the same change), the road and the network WebRTC declares stay those of the
+  launch; the time zone and the position follow (measured on ours behind the double by
+  `tests/test_the_road_follows_the_exit_against_retail_e2e.py::test_the_known_limit_an_exit_that_gains_ipv6_leaves_the_page_without_an_ipv6_host` and `::test_the_known_limit_an_exit_that_loses_ipv6_leaves_the_road_of_the_launch_to_the_page`; retail behind the same gateway goes on).
 - On Windows the browser starts only on a host of build 26100 (Windows 11 24H2) or later, the oldest version a seed declares. On an older
   host the launch is refused.
 - The version of Windows comes from the seed, not from the host. Each seed declares one (`10.0.<build>.<revision>`), and every process of

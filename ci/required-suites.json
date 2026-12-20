@@ -118,7 +118,9 @@
    "tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py",
    "tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py",
    "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py",
-   "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py"
+   "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py",
+   "tests/test_the_zone_follows_the_exit_against_retail_e2e.py",
+   "tests/test_the_road_follows_the_exit_against_retail_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": [

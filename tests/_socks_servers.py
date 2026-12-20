@@ -453,16 +453,6 @@ class FakeStun:
         self._sock.close()
 
 
-class _Association:
-    """What a UDP association knows about its own end: ``lock`` is taken by every send through its sockets and by the close of them, and ``finished`` is set
-    (under it) by the end of the control connection before the sockets are closed."""
-
-    def __init__(self, index: int):
-        self.index = index
-        self.lock = threading.Lock()
-        self.finished = False
-
-
 #: What :meth:`Gateway.udp_from_now` takes, and what each does to the UDP ASSOCIATEs that arrive from then on.
 UDP_MODES = ("relay", "refuse", "hold", "drop")
 
@@ -479,6 +469,16 @@ class AssociateAfterSwitch:
         self.discarded = threading.Event()
         self.released = threading.Event()
         self.datagrams_discarded = 0
+
+
+class _Association:
+    """What a UDP association knows about its own end: ``lock`` is taken by every send through its sockets and by the close of them, and ``finished`` is set
+    (under it) by the end of the control connection before the sockets are closed."""
+
+    def __init__(self, index: int):
+        self.index = index
+        self.lock = threading.Lock()
+        self.finished = False
 
 
 class Gateway:
