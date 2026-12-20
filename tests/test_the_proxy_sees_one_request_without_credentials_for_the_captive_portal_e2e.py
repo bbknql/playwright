@@ -11,7 +11,9 @@ The model. A retail Firefox 159 behind the same proxy, with the check ON, sends 
 without them (the credentials the portal exchange taught are the ones the next request carries). The numbers asked of ours are the ones of the model (one request for a channel), never the ones the code gives today.
 
 The destinations. The portal is a name of the lab's zone served over plain HTTP by the plain page of the lab (``Lab.page_port``, ``Lab.new_url`` for the name), set as ``captivedetect.canonicalURL``; the first page is another name of
-the zone on the TLS site of the lab (``Lab.new_url``). The records are counted PER DESTINATION (the ``target`` and the port of the record): the portal, then the site.
+the zone on the TLS site of the lab (``Lab.new_url``). The records are counted PER DESTINATION (the ``target`` and the port of the record): the portal, then the site. Behind an HTTP or HTTPS proxy ours sends the CONNECT for the site to the address
+the name resolves to (the road "address", netwerk/base/StealthRoute.cpp:308-310), and the lab proxy writes that address as the ``target``: for ours the destination of the site is the name OR the addresses ``Lab.resolve`` gives it (``literals_of``),
+for retail the name; the port of the tunnel of the DoH is another one and is never the site.
 
 The cases, each for an HTTP and an HTTPS proxy of the lab (a SOCKS5 proxy takes its credentials in the handshake, so it has no ``407``):
 
@@ -43,13 +45,14 @@ import contextlib
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple
 from unittest import mock
 
 import pytest
 
 import _dualstack_cells as cells
 import test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e as credentials
+from _dualstack_proxies import address_of
 from _lab_echoes import _echoes
 from _proxy_lab import FETCH_DEADLINE_S, Lab, _retail_driver, _start_proxy, _trust_of, host_of, ours_profile
 from _session_end import EndingPlaywright
@@ -117,9 +120,33 @@ def new_portal_url(lab: Lab) -> str:
     return "http://%s:%d%s" % (name, lab.page_port, PORTAL_PATH)
 
 
-def _destination(proxy: Any, host: str, port: int, command: Optional[str] = None) -> List[Dict[str, Any]]:
-    """The records of ``proxy`` for ``host`` and ``port`` (and ``command`` when it is given), in the order they were written."""
-    return [r for r in list(proxy.records) if isinstance(r.get("target"), str) and r["target"].lower() == host and r.get("port") == port and (command is None or r.get("command") == command)]
+def _canonical(target: str) -> str:
+    """How a target is compared: an address literal by its canonical text (brackets allowed), a name by its lower-case form."""
+    literal = address_of(target)
+    return literal[1] if literal else target.lower()
+
+
+def literals_of(lab: Lab, host: str) -> List[str]:
+    """The address literals the lab proxy resolves ``host`` to (``Lab.resolve``, the function the lab proxies take their names from): what an HTTP or HTTPS proxy is sent as the target of a CONNECT when the road of the
+    browser is the address road (netwerk/base/StealthRoute.cpp:308-310, StealthConnectTarget.cpp:1053-1066) and the lab proxy writes as the ``target`` of the record (``_dualstack_proxies.py`` ``_record``, ``_record_dial``).
+
+    Limit: ``Lab.resolve`` (``_proxy_lab.py``) answers 127.0.0.1 for EVERY name of the zone of the lab, so for ours the filter of the cell tells the CONNECT of the page from another one by the port and the command, not by the name. The cases
+    of "another name" of ``test_the_captive_portal_cell_reads_the_connect_for_the_page_at_the_address_of_its_name.py`` use 192.0.2.77, an address the lab never produces (a probe of a resolve), not the address of another name of the lab."""
+    return [text for _family, text in lab.resolve(host)]
+
+
+def _destination(proxy: Any, host: str, port: int, command: Optional[str] = None, literals: Iterable[str] = ()) -> List[Dict[str, Any]]:
+    """The records of ``proxy`` for ``host`` and ``port`` (and ``command`` when it is given), in the order they were written. A record whose target is one of ``literals`` (the addresses of the name) is the destination too:
+    ``literals`` is empty for a browser that sends the name."""
+    targets = {_canonical(host)} | {_canonical(text) for text in literals}
+    return [r for r in list(proxy.records) if isinstance(r.get("target"), str) and _canonical(r["target"]) in targets and r.get("port") == port and (command is None or r.get("command") == command)]
+
+
+def records_text(proxy: Any) -> str:
+    """Every record of ``proxy`` for a message of the lab: ``command``, ``target``, the kind of the target (``name``, ``lit4``, ``lit6``), ``port``, ``form`` and ``outcome``, in the order they were written (the first 60)."""
+    records = list(proxy.records)
+    shown = ["#%s %s target=%r (%s) port=%s form=%s outcome=%s" % (r.get("seq"), r.get("command"), r.get("target"), r.get("target_kind"), r.get("port"), r.get("form"), r.get("outcome")) for r in records[:60]]
+    return "%d record(s) of the proxy: [%s]%s" % (len(records), "; ".join(shown), "" if len(records) <= 60 else " ... and %d more" % (len(records) - 60))
 
 
 def _text(records: List[Dict[str, Any]], navigation: Optional[int]) -> str:
@@ -130,23 +157,23 @@ def _text(records: List[Dict[str, Any]], navigation: Optional[int]) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------- the phases of a cell
-def _phases(lab: Lab, proxy: Any, portal_url: str, site_url: str, pump: Callable[[], Any], read_state: Callable[[], Mapping[str, Any]], goto: Callable[[str], Any], who: str) -> Dict[str, Any]:
+def _phases(lab: Lab, proxy: Any, portal_url: str, site_url: str, pump: Callable[[], Any], read_state: Callable[[], Mapping[str, Any]], goto: Callable[[str], Any], who: str, address_road: bool = False) -> Dict[str, Any]:
     """The cell of one browser: the prefs read back, the wait for the request of the portal, the wait for NOT_CAPTIVE, the first page. Returns what was seen; fails the test only as a failure of the lab (a pref that did not arrive, a portal that
-    was never asked within the guard, a first page that never asked the proxy)."""
+    was never asked within the guard, a first page that never asked the proxy). ``address_road`` is for ours behind an HTTP or HTTPS proxy: the CONNECT for the first page names the address the name resolves to in the lab, not the name."""
     portal_host, site_host = host_of(portal_url), host_of(site_url)
     given = portal_prefs(portal_url)
     premise = read_state()
     mismatch = {name: (premise.get(key), given[name]) for name, key in (("network.captive-portal-service.enabled", "portalEnabled"), ("network.connectivity-service.enabled", "connectivityEnabled"),
                                                                    ("captivedetect.canonicalURL", "url"), ("captivedetect.canonicalContent", "content")) if premise.get(key) != given[name]}
     if mismatch:
-        pytest.fail("LAB FAILURE, no finding about %s: a pref of the captive portal check did not arrive in the browser (name: read, given) %s" % (who, mismatch), pytrace=False)
+        pytest.fail("LAB FAILURE, no finding about %s: a pref of the captive portal check did not arrive in the browser (name: read, given) %s; %s" % (who, mismatch, records_text(proxy)), pytrace=False)
 
     def portal() -> List[Dict[str, Any]]:
         return _destination(proxy, portal_host, lab.page_port, PORTAL_COMMAND)
 
     if not wait_until(lambda: bool(portal()), GUARD_S, pump):
         pytest.fail("LAB FAILURE, no finding about %s: the proxy recorded no request for the portal %s within %d s of the launch (the check of the captive portal never reached the proxy), so the cell did not navigate; state of the service %s, "
-                    "records of the proxy: %d" % (who, portal_host, GUARD_S, premise["state"], len(list(proxy.records))), pytrace=False)
+                    "%s" % (who, portal_host, GUARD_S, premise["state"], records_text(proxy)), pytrace=False)
     settled = wait_until(lambda: bool(read_state()["notCaptive"]), GUARD_S, pump)
     state = read_state()
     before_navigation = len(portal())
@@ -156,9 +183,11 @@ def _phases(lab: Lab, proxy: Any, portal_url: str, site_url: str, pump: Callable
     except Exception as failure:      # the words of a browser that could not load the page are part of what the cell reads
         text = str(failure).strip()
         error = "%s: %s" % (type(failure).__name__, text.splitlines()[0] if text else "")
-    site = _destination(proxy, site_host, lab.site_port, "CONNECT")
+    literals = literals_of(lab, site_host) if address_road else []
+    site = _destination(proxy, site_host, lab.site_port, "CONNECT", literals)
     if not site:
-        pytest.fail("LAB FAILURE, no finding about %s: the proxy recorded no CONNECT for the page %s, so the navigation did not run the path the cell is about (the navigation said %s)" % (who, site_host, error or "nothing wrong"), pytrace=False)
+        pytest.fail("LAB FAILURE, no finding about %s: the proxy recorded no CONNECT for the page %s (by its name%s) on port %d, so the navigation did not run the path the cell is about (the navigation said %s); %s"
+                    % (who, site_host, " or by its addresses %s" % literals if address_road else "", lab.site_port, error or "nothing wrong", records_text(proxy)), pytrace=False)
     return {"portal": portal(), "portal_before": before_navigation, "site": site, "settled": settled, "state": state, "error": error}
 
 
@@ -256,10 +285,10 @@ def test_ours_sends_the_portal_one_request_without_credentials_and_the_first_pag
     portal_url, site_url = new_portal_url(lab), lab.new_url()
     with _ours_browser(lab, kind, trust_model, tmp_path, portal_url, monkeypatch) as (page, chrome, proxy, echoes):
         arm = _phases(lab, proxy, portal_url, site_url, pump=lambda: page.wait_for_timeout(50), read_state=lambda: chrome.script(STATE_JS, ()),
-                      goto=lambda url: page.goto(url, wait_until="load", timeout=45000), who="ours")
+                      goto=lambda url: page.goto(url, wait_until="load", timeout=45000), who="ours", address_road=True)
         exit_text = credentials.exit_problem(list(proxy.records), list(echoes.records), list(echoes.failures))
     if exit_text:
-        pytest.fail("LAB FAILURE, no finding about the portal: %s" % exit_text, pytrace=False)
+        pytest.fail("LAB FAILURE, no finding about the portal: %s; %s" % (exit_text, records_text(proxy)), pytrace=False)
     red = judge(arm, exactly_one=True)
     assert not red, "ours behind the %s proxy that asks for credentials is not as retail for the captive portal: %s. %s" % (kind, "; ".join(red), _detail(arm))
 
