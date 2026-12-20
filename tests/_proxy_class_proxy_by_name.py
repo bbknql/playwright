@@ -61,8 +61,6 @@ CELL_UDP, CELL_CONTEXT, CELL_HTTP, CELL_FIRST_DEAD = "by-name-socks5-udp", "by-n
 #: questions it put for it, and the form the page was sent to the proxy in (its name or an address of its site).
 CHECKS = ("exit-asked", "name-address", "connect-form")
 WORKLOAD = "dual-only"
-#: The fixed port of the lab's STUN at which the launch of ours measures the UDP of its exit in the cell with a relay, on Linux and on Windows (``Cell.exit_stun_ports``): the first of ``_dualstack_services.STUN_FIXED_PORTS``.
-STUN_PORT = 3478
 
 
 class _ProxyGivenByName(proxies.Proxy):
@@ -158,9 +156,10 @@ def cells() -> List["Cell"]:    # noqa: F821
     the context is judged by columns of its own (``load.ctx:second-context/dual``, ``exit.asked.ctx:second-context``, ``connect.page.ctx:second-context``). Every cell reads, beside the outcome, the addresses of the name each browser connected at
     (``CHECKS``; the context cell reads those of its second context too); the last cell has no listener at the first address, so both browsers must fail there and go on to the second."""
     import _dualstack_matrix as m
+    import _dualstack_services as services
     from _proxy_classes import class_cell
     by_cell = roads()
-    udp = dataclasses.replace(class_cell(CELL_UDP, by_cell[CELL_UDP], WORKLOAD, CHECKS), exit_stun_ports=(STUN_PORT,))
+    udp = dataclasses.replace(class_cell(CELL_UDP, by_cell[CELL_UDP], WORKLOAD, CHECKS), exit_stun_ports=(services.STUN_FIXED_PORTS[0],))      # the port the lab's STUN is bound at, on Linux and on Windows: the first of its fixed ports
     second = context_road()
     context = dataclasses.replace(class_cell(CELL_CONTEXT, by_cell[CELL_CONTEXT], WORKLOAD, CHECKS), contexts=(m.Context(m.SECOND_CONTEXT, second, tuple(m.reads_of(WORKLOAD))),),
                                   ref_context_outcome=m.retail_through(WORKLOAD, second))
