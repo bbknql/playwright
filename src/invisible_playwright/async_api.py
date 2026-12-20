@@ -15,6 +15,7 @@ from invisible_core._fpforge import Profile, generate_profile
 from invisible_core import SessionLocale, persona_cookies, prepare_session_geo, record_session_seed, resolve_session_seed
 from ._engine import assert_wire_version, resolve_executable
 from invisible_core import configure_proxy as _configure_proxy_shared
+from invisible_core.persona_file import pin_of_profile, prefs_of_profile
 from invisible_core._offloop import off_the_loop
 from invisible_core.process import SessionToken, guard_for
 from ._juggler._reaped import final_reap
@@ -46,7 +47,9 @@ class InvisiblePlaywright(_session.CommonLaunch):
         # One place decides the seed, and a profile directory remembers it
         # (invisible_core.resolve_session_seed, B314).
         self.seed: int = resolve_session_seed(seed, profile_dir)
-        self._pin = pin
+        # ⛔ THE PROFILE'S PERSONA FILE IS READ HERE, before the machine is made: the machine's values it holds (and a person's edit of them while the
+        # browser was closed) are the pin of this start, under the caller's own (`invisible_core.persona_file.pin_of_profile`).
+        self._pin = pin_of_profile(profile_dir, pin, seed=self.seed)
         self._headless = headless
         self._proxy = proxy
         # See the sync launcher: validated now, kept for the launch and for every context proxy.
@@ -73,7 +76,8 @@ class InvisiblePlaywright(_session.CommonLaunch):
         self._locale_requested = locale
         self._locale: Optional[SessionLocale] = None
         self._timezone = timezone
-        self._extra_prefs = extra_prefs
+        # The two media features the file holds are prefs written over the profile's, under the caller's own.
+        self._extra_prefs = prefs_of_profile(profile_dir, extra_prefs, seed=self.seed)
         self._binary_path = binary_path
         self._profile_dir: Optional[Path] = Path(profile_dir) if profile_dir else None
         # reCAPTCHA pre-seed gated server-side; respect persistent profile.

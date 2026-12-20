@@ -268,3 +268,42 @@ def test_a_launch_that_names_no_session_is_given_one_and_its_profile_gets_the_fi
 def _held(run, profile_dir):
     run.profile_held = _held_files(pathlib.Path(profile_dir))
     return run.engine
+
+
+def test_a_machine_value_changed_in_the_file_reaches_the_browser_as_one_typed_pref(monkeypatch):
+    run = _Launched(monkeypatch)
+    try:
+        run.browser.op_default_context({})
+        _watch(run)
+        from invisible_core import generate_profile
+        from invisible_core._invariants import _family_threads
+        machine = generate_profile(SEED)
+        other = next(n for n in sorted(_family_threads(machine.hardware.cpu_family)) if n != machine.hardware.concurrency)
+        assert _edit(run, processors=other) is not None
+        assert run.engine.sent == [(APPLY_PERSONA_LIVE, {"contexts": [], "prefs": {"zoom.stealth.hw_concurrency": other}})]
+        assert type(run.engine.sent[0][1]["prefs"]["zoom.stealth.hw_concurrency"]) is int
+    finally:
+        run.close()
+
+
+def test_the_next_start_of_a_profile_makes_the_machine_its_persona_file_describes(tmp_path, monkeypatch):
+    """The constructor reads the profile's file: a person's edit of a value of the machine while the browser was closed is the pin of this start,
+    the caller's own pin wins, and the two media features the file holds are prefs written over the profile's."""
+    from invisible_core import generate_profile
+    from invisible_core._invariants import _family_threads
+    from invisible_core.persona_file import PERSONA_FILE, write_persona, values_of_launch
+    from invisible_core import translate_profile_to_prefs, SessionLocale
+    from invisible_playwright.launcher import InvisiblePlaywright
+    machine = generate_profile(SEED)
+    prefs = translate_profile_to_prefs(machine, locale=SessionLocale.of("en-US"), timezone="America/New_York")
+    write_persona(tmp_path, values_of_launch(prefs, seed=SEED))
+    path = tmp_path / PERSONA_FILE
+    other = next(n for n in sorted(_family_threads(machine.hardware.cpu_family)) if n != machine.hardware.concurrency)
+    path.write_bytes(json.dumps(dict(json.loads(path.read_bytes()), processors=other, storage_quota_mb=5000, reduced_motion=True)).encode())
+    session = InvisiblePlaywright(profile_dir=tmp_path, binary_path="firefox")
+    assert session.seed == SEED
+    assert session._profile.hardware.concurrency == other and session._profile.hardware.storage_quota_mb == 5000
+    assert session._extra_prefs == {"ui.prefersReducedMotion": 1, "ui.prefersReducedTransparency": 0}
+    again = InvisiblePlaywright(profile_dir=tmp_path, binary_path="firefox", pin={"hardware.storage_quota_mb": 4000})
+    assert again._profile.hardware.storage_quota_mb == 4000 and again._profile.hardware.concurrency == other
+    assert InvisiblePlaywright(seed=SEED, binary_path="firefox")._extra_prefs is None      # a session with no profile reads nothing
