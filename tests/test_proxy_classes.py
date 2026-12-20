@@ -1877,7 +1877,7 @@ def test_every_cell_given_by_name_reads_the_questions_for_the_name_of_each_brows
     for cell in by_name.cells():
         if m.other_road_context(cell) is not None:
             continue      # read in ``judge_outcome``, against the two retail runs: the verdict file has its test
-        def made(kinds: Tuple[str, ...], times: int = 1) -> m.RunData:
+        def made(kinds: Tuple[str, ...], times: int = 1, cell: m.Cell = cell) -> m.RunData:
             if system == "linux":
                 return _run([_row(0, proxy=cell.road.name)], [row for _ in range(times) for row in _gateway_asked(kinds)])
             return _run([_row(0, proxy=cell.road.name)], None, _windows_asked(cell, kinds, times))
