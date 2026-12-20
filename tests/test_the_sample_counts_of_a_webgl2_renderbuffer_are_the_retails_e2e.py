@@ -13,6 +13,11 @@ a power of two from 4 to 32. ``_webgl_sample_counts.formula`` writes the capture
 capture is the test of the formula: at 8 it gives every group of the capture letter for letter. A page that reads ``MAX_SAMPLES`` 4, 8 or 16 must then read, for each format, the text the formula
 writes for that number, and for a format the retail does not list (SRGB8, RGB16F, RGB32F, RGB16, the unsized DEPTH_STENCIL) the capture's own text: Mozilla's validation, which the engine leaves as it is.
 
+THE FORMATS WITHOUT A SIZE. ``RGB`` and ``RGBA`` are passed by Mozilla to the graphics layer (``WebGL2ContextRenderbuffers.cpp:22-38``), so the list and the ``getError()`` right after it are the host's
+unless the engine answers: retail answers the list of the sized colour formats and ``NO_ERROR``; ``DEPTH_STENCIL`` an empty list and one ``INVALID_ENUM``, whatever ``MAX_SAMPLES`` is. The second capture
+(``tests/data/webgl_sample_counts/unsized/``, same retail build and GPU, held to its sha256 by ``sources.json``) is the source; ``unsized_formula`` writes the pair for a ``MAX_SAMPLES`` and the capture
+is its test.
+
 THE DECLARATION. Each case launches one session whose persona is the core's for the seed with the one entry ``MAX_SAMPLES`` of its ``int_params`` changed (``_webgl_sample_counts.declared``): 4, 8 and 16, one
 launch each, and every reading below is made in it. The host's own counts are not those numbers on a runner, and no case may read them: a test of each launch is red when ``MAX_SAMPLES`` itself is not
 the declared one in any of the five ways, because then nothing else of that launch says anything about the declaration.
@@ -59,6 +64,46 @@ def test_the_capture_the_expectation_comes_from_is_the_file_its_sources_name():
         "the capture's launches did not give the same readings (%r launches): a reading that varies is no expectation" % cap["launches"])
     assert cap["info"]["max_samples"] == source["retail"]["max_samples"] == 8 and cap["info"]["unmasked_renderer"] == source["retail"]["gpu"], (cap["info"], source["retail"])
     assert set(sc.CAPTURE_CONTEXT.values()) <= set(cap["contexts"]), "the capture lacks one of the contexts the tests read: %r" % sorted(cap["contexts"])
+
+
+def test_the_second_capture_the_unsized_formats_come_from_is_the_file_its_sources_name():
+    cap = sc.unsized_capture()
+    source, meta = cap["source"], cap["meta"]
+    assert cap["sha256"] == source["files_sha256"], (
+        "tests/data/webgl_sample_counts/unsized/ is not what sources.json says (sha256 read %r, sources.json %r): the expectation for RGB, RGBA and DEPTH_STENCIL is read from these files, so they "
+        "must be the study repository's own (copy them again from captures/firefox-159.0/windows-11-desktop/webgl-sample-counts-unsized/ and correct sources.json)" % (cap["sha256"], source["files_sha256"]))
+    assert (meta["firefox"]["Version"], meta["firefox"]["BuildID"], meta["firefox_exe_sha256"], meta["libGLESv2_sha256"]) == (
+        source["retail"]["firefox"], source["retail"]["build_id"], source["retail"]["firefox_exe_sha256"], source["retail"]["libGLESv2_sha256"]), (meta, source["retail"])
+    assert (meta["page_sha256"], meta["script_sha256"]) == (source["page_sha256"], source["script_sha256"]), "the page and the script of the capture are not the ones sources.json names"
+    # the same retail build and the same GPU as the first capture: the two captures are one machine
+    _, _, first = sc.capture()
+    assert source["retail"] == first["retail"], "the second capture is not the first capture's machine: %r and %r" % (source["retail"], first["retail"])
+    assert len(cap["launches"]) == 2 and [l["extensions_enabled"] for l in cap["launches"]] == [{}, {"EXT_color_buffer_float": True}], [l["extensions_enabled"] for l in cap["launches"]]
+    for launch in cap["launches"]:
+        assert launch["max_samples"] == source["retail"]["max_samples"] == 8 and launch["renderer"] == source["retail"]["gpu"], (launch["max_samples"], launch["renderer"])
+        assert all(launch["formats"][name]["thrown"] is None for name in sc.LIST_FORMATS), launch["formats"]
+    # the two launches (without and with the extension) read the same lists and errors: a reading that varies is no expectation
+    assert cap["launches"][0]["formats"] == cap["launches"][1]["formats"], "the two launches of the second capture differ: %r" % ([l["formats"] for l in cap["launches"]],)
+    # summary.md, the table of summarize_unsized.py, says the same as the raw launches
+    for name in sc.LIST_FORMATS:
+        f = cap["launches"][0]["formats"][name]
+        row = "| %s (%s) | Int32Array %s | %s |" % (name, f["enum"], f["list"], f["error"])
+        assert row in cap["summary"], "summary.md has no row %r: the table and the raw launches disagree" % row
+
+
+def test_the_formula_gives_the_list_and_the_error_of_the_second_capture_at_the_max_samples_of_the_capture():
+    cap = sc.unsized_capture()
+    for launch in cap["launches"]:
+        for name in sc.LIST_FORMATS:
+            read = launch["formats"][name]
+            assert sc.unsized_formula(name, launch["max_samples"]) == (read["list"], read["error"]), (
+                "the formula of %s at MAX_SAMPLES %d is %r and the capture read %r" % (name, launch["max_samples"], sc.unsized_formula(name, launch["max_samples"]), (read["list"], read["error"])))
+            if name in sc.UNSIZED_FORMATS:  # the text the page of READ_JS writes for the group, as the e2e tests below compare it
+                assert sc.unsized_text(read["list"], read["error"]) == sc.expected(None, {"label": "all", "extensions_enabled": {}}, launch["max_samples"], name, "unsized"), name
+    # RGB and RGBA follow MAX_SAMPLES like the sized formats; DEPTH_STENCIL does not depend on it
+    for name in sc.UNSIZED_FORMATS:
+        assert sc.unsized_formula(name, 4) == ([4, 2, 1], "NO_ERROR") and sc.unsized_formula(name, 16) == ([16, 8, 4, 2, 1], "NO_ERROR"), name
+    assert {repr(sc.unsized_formula("DEPTH_STENCIL", m)) for m in sc.DECLARED_MAX} == {repr(([], "INVALID_ENUM"))}
 
 
 def test_the_formula_gives_the_capture_text_at_the_max_samples_of_the_capture():
@@ -145,7 +190,8 @@ def test_the_top_document_reads_the_retail_lists_and_cells_for_every_format(run)
         lines = _mismatches(cap, reading, run["max"])
         bad += ["[context %s] %s" % (key, line) for line in lines]
         # NUM_SAMPLE_COUNTS: INVALID_ENUM for every format that was measured at all (the formats not exposed were not asked)
-        not_asked = {f["format"] for f in reading["formats"] if f["text"].startswith("not exposed")}
+        # (the formats of the second capture, RGB and RGBA, are read for their list only: their NUM_SAMPLE_COUNTS was not captured and is not asked)
+        not_asked = {f["format"] for f in reading["formats"] if f["text"].startswith("not exposed") or f["group"] == "unsized"}
         wrong = {f["format"]: (f["num_error"], f.get("num_thrown")) for f in reading["formats"] if f["format"] not in not_asked and f["num_error"] != "INVALID_ENUM"}
         assert not wrong, "NUM_SAMPLE_COUNTS is INVALID_ENUM for every format in the capture; here (error, exception) of these formats is: %r" % wrong
     assert not bad, "MAX_SAMPLES %d declared: %d reading(s) of the top document are not the retail's:\n%s" % (run["max"], len(bad), "\n".join(bad[:6]))
@@ -163,3 +209,25 @@ def test_an_offscreencanvas_a_worker_and_a_document_of_another_site_read_the_sam
         apart = [f["format"] for f in reading["formats"] if f["text"] != top.get(f["format"])]
         assert not apart, "%s reads another text than the top document for %d format(s), the first %r: the count a page reads depends on where it reads" % (name, len(apart), apart[:5])
     assert not bad, "MAX_SAMPLES %d declared: %d reading(s) outside the top document are not the retail's:\n%s" % (run["max"], len(bad), "\n".join(bad[:6]))
+
+
+def test_rgb_rgba_and_depth_stencil_read_the_retail_list_and_the_error_right_after_it_in_every_way(run):
+    """The second capture, read raw: the list ``getInternalformatParameter(RENDERBUFFER, f, SAMPLES)`` returns and the ``getError()`` right after it, for RGB and RGBA (the list of the sized colour
+    formats, ``NO_ERROR``) and for DEPTH_STENCIL (an empty list and one ``INVALID_ENUM``, the same at every ``MAX_SAMPLES``), in the five ways a page reads and in the top document's three contexts.
+    On an engine without the answer the host's GL speaks here (another list, or another error): the line ``got != want`` below is the comparison that turns red."""
+    _every_way_reported(run)
+    readings = [(name, run["ways"][key]) for key, name in WAYS]
+    readings += [("the top document, context %s" % key, run["top_contexts"][key]) for key in ("none", "noaa")]
+    bad = []
+    for way, reading in readings:
+        by_name = {f["format"]: f for f in reading["formats"]}
+        for name in sc.LIST_FORMATS:
+            fmt = by_name.get(name)
+            want = sc.unsized_formula(name, run["max"])
+            if fmt is None:
+                bad.append("%s: %s was not read" % (way, name))
+                continue
+            got = (fmt.get("list"), fmt.get("list_error"))
+            if got != want or fmt.get("list_thrown"):
+                bad.append("%s: %s read list %r and getError %s%s, retail reads %r and %s" % (way, name, got[0], got[1], " (threw %s)" % fmt["list_thrown"] if fmt.get("list_thrown") else "", want[0], want[1]))
+    assert not bad, "MAX_SAMPLES %d declared: %d reading(s) of the list and the error after it are not the retail's:\n%s" % (run["max"], len(bad), "\n".join(bad[:8]))

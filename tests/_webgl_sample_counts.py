@@ -9,6 +9,10 @@
   retail lists; a storage of n samples is ``INVALID_OPERATION`` above ``MAX_SAMPLES`` and else reads back (``RENDERBUFFER_SAMPLES``, and ``SAMPLES`` of a bound framebuffer) the first listed
   count that is at least n; ``SAMPLE_BUFFERS`` is 1 whenever that count is. ``formula()`` writes the capture's text for a class of format and a ``MAX_SAMPLES``; the capture itself is
   the test of the formula (``test_the_formula_gives_the_capture_text_at_the_max_samples_of_the_capture``): at 8 it must give every group of the capture, letter for letter.
+* THE FORMATS WITHOUT A SIZE. ``tests/data/webgl_sample_counts/unsized/`` holds, byte for byte, the second capture of the study repository (``webgl-sample-counts-unsized``, the same retail build and GPU):
+  for ``RGB`` (0x1907) and ``RGBA`` (0x1908), which Mozilla passes to the graphics layer (``WebGL2ContextRenderbuffers.cpp:22-38``), the list ``getInternalformatParameter(RENDERBUFFER, f, SAMPLES)``
+  returns and the ``getError()`` right after it (the list of a sized colour format and ``NO_ERROR``); for ``DEPTH_STENCIL`` (0x84F9), an empty list and one ``INVALID_ENUM``. Its four files and the
+  sha256 of each, of the page and of the scripts are in ``sources.json`` (key ``unsized``). ``unsized_formula()`` writes the pair (list, error) for a ``MAX_SAMPLES``, and the capture is its test.
 * THE READING. ``READ_JS`` is the measuring function of the capture's page (``pages/webgl-sample-counts-1.html`` of the study repository, sha256 in ``sources.json``) with the canvas made by
   a parameter, so that a Worker can run it on an ``OffscreenCanvas``, and with the text of ``summarize.py``'s ``sig`` written in the page, so that a reading is one string per format.
 * THE DECLARATION. ``declared()`` is the persona of a seed with the one entry ``36183|M`` (``MAX_SAMPLES``) changed: the pref the core writes, in the form the core writes it (one pref with
@@ -36,6 +40,12 @@ DECLARED_MAX = (4, 8, 16)
 CAPTURE_CONTEXT = {"all": "default-attrs-all-extensions", "none": "default-attrs-no-extensions", "noaa": "antialias-false-all-extensions"}
 GATE = {"float": "EXT_color_buffer_float", "norm16": "EXT_texture_norm16"}
 
+#: The second capture (formats without a size): its directory, the files ``sources.json`` holds to a sha256, and the formats whose list and ``getError`` right after it a page reads.
+UNSIZED_DIR = DATA / "unsized"
+UNSIZED_FILES = ("launch-1.json", "launch-2.json", "summary.md", "meta.json")
+UNSIZED_FORMATS = ("RGB", "RGBA")
+LIST_FORMATS = ("RGB", "RGBA", "DEPTH_STENCIL")
+
 #: Site isolation, passed explicitly so that the frame of another site keeps its meaning on the day the core writes another strategy by default.
 ISOLATION_PREFS = {"fission.autostart": True, "fission.webContentIsolationStrategy": 1}
 
@@ -48,6 +58,39 @@ def capture():
     raw = path.read_bytes()
     sources = json.loads((DATA / "sources.json").read_text(encoding="utf-8"))["summary.json"]
     return json.loads(raw.decode("utf-8")), hashlib.sha256(raw).hexdigest(), sources
+
+
+def unsized_capture():
+    """-> the second capture as the study repository wrote it: ``{"sha256": {file: sha256}, "source": the entry "unsized" of sources.json, "meta": meta.json, "summary": summary.md,
+    "launches": [{"max_samples", "extensions_enabled", "formats": {name: {"enum", "list", "error", "thrown"}}}, ...]}``; the lists and errors are the raw launches' own."""
+    source = json.loads((DATA / "sources.json").read_text(encoding="utf-8"))["unsized"]
+    raw = {name: (UNSIZED_DIR / name).read_bytes() for name in UNSIZED_FILES}
+    launches = []
+    for name in ("launch-1.json", "launch-2.json"):
+        final = json.loads(raw[name].decode("utf-8"))["final"]
+        launches.append({"max_samples": final["info"]["max_samples"], "extensions_enabled": final["context"]["extensions_enabled"],
+                         "renderer": final["info"]["unmasked_renderer"],
+                         "formats": {f["format"]: {"enum": f["enum"], "list": None if f["list"] is None else f["list"]["numbers"], "error": f["list_error"], "thrown": f["list_thrown"]}
+                                     for f in final["context"]["formats"]}})
+    return {"sha256": {name: hashlib.sha256(data).hexdigest() for name, data in raw.items()}, "source": source, "meta": json.loads(raw["meta.json"].decode("utf-8")),
+            "summary": raw["summary.md"].decode("utf-8"), "launches": launches}
+
+
+def unsized_formula(name, maximum):
+    """-> (the list, the ``getError`` right after it) a page reads for ``name`` with ``maximum`` declared.
+
+    ``RGB`` and ``RGBA``: the list of the sized colour formats and no error (the graphics layer answers for them, and ANGLE answers as for RGB8 and RGBA8). ``DEPTH_STENCIL``: an empty list and one
+    ``INVALID_ENUM``, whatever ``maximum`` is."""
+    if name in UNSIZED_FORMATS:
+        return counts(maximum), "NO_ERROR"
+    if name == "DEPTH_STENCIL":
+        return [], "INVALID_ENUM"
+    raise ValueError("no list of the second capture for the format %r" % name)
+
+
+def unsized_text(listed, error):
+    """The text the page of ``READ_JS`` writes for a format of the group ``unsized``: the list and the ``getError`` right after it."""
+    return "list=%s ; getError=%s" % (listed, error)
 
 
 def classify(behaviour):
@@ -108,7 +151,10 @@ def expected(cap, reading, maximum, name, group):
     """What a page with ``maximum`` declared reads for the format ``name`` of ``group``: the capture's class of that format, written for ``maximum``.
 
     The class comes from the context of the capture that holds the extensions the page enabled: a format that needs an extension the page could not enable is read in the capture's
-    context without extensions (a page that cannot enable ``EXT_color_buffer_float`` reads what a retail page that has not enabled it reads)."""
+    context without extensions (a page that cannot enable ``EXT_color_buffer_float`` reads what a retail page that has not enabled it reads).
+    The formats of the group ``unsized`` (RGB, RGBA) are the second capture's: ``unsized_formula``, the same in every context (the capture reads the same with and without the extension)."""
+    if group == "unsized":
+        return unsized_text(*unsized_formula(name, maximum))
     gate = GATE.get(group)
     label = CAPTURE_CONTEXT[reading["label"]]
     if gate and not reading["extensions_enabled"].get(gate):
@@ -157,6 +203,7 @@ const F = {
   float: {R16F: 0x822D, RG16F: 0x822F, RGB16F: 0x881B, RGBA16F: 0x881A, R32F: 0x822E, RG32F: 0x8230, RGB32F: 0x8815,
           RGBA32F: 0x8814, R11F_G11F_B10F: 0x8C3A},
   norm16: {R16_EXT: 0x822A, RG16_EXT: 0x822C, RGB16_EXT: 0x8054, RGBA16_EXT: 0x805B},
+  unsized: {RGB: 0x1907, RGBA: 0x1908},
   depthstencil: {DEPTH_COMPONENT16: 0x81A5, DEPTH_COMPONENT24: 0x81A6, DEPTH_COMPONENT32F: 0x8CAC, DEPTH24_STENCIL8: 0x88F0,
                  DEPTH32F_STENCIL8: 0x8CAD, STENCIL_INDEX8: 0x8D48, DEPTH_STENCIL: 0x84F9},
 };
@@ -232,8 +279,15 @@ function measureContext(label, attrs, wantExt, makeCanvas) {
         res.formats.push({format: name, group, text: 'not exposed: EXT_texture_norm16 not available', num_error: null});
         continue;
       }
+      if (group === 'unsized') {
+        // the formats without a size: the list and the getError right after it, as the second capture's page reads them (no storage)
+        const l = call(gl, () => lst(gl.getInternalformatParameter(gl.RENDERBUFFER, f, gl.SAMPLES)));
+        res.formats.push({format: name, group, text: 'list=' + JSON.stringify(l.value).replace(/,/g, ', ') + ' ; getError=' + l.error + (l.thrown ? ' THROWN ' + l.thrown : ''),
+                          list: l.value, list_error: l.error, list_thrown: l.thrown, num_error: null});
+        continue;
+      }
       const m = measureFormat(gl, name, f);
-      res.formats.push({format: name, group, text: sig(m), num_error: m.num_error, num_thrown: m.num_thrown});
+      res.formats.push({format: name, group, text: sig(m), list: m.list, list_error: m.list_error, list_thrown: m.list_thrown, num_error: m.num_error, num_thrown: m.num_thrown});
     }
   }
   return res;
