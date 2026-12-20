@@ -1547,7 +1547,8 @@ def _a_port_free_at_the_first_address_and_held_at_the_second() -> Tuple[socket.s
     for another reason than the one the test is about. The system picks the port at LOOP4 and the probe holds it there;
     if another socket already has that port at LOOP4_B (the bind there fails with EADDRINUSE) the probe is closed and a
     new one is tried, a counted number of times. Any other error, and a failure to bind the probe, is raised at once.
-    The caller closes the probe right before it starts the proxy, and the holder when it is done.
+    The caller closes the probe right before it starts the proxy, and the holder when it is done. A minimal window remains between that close and the bind of the proxy: a port given by the system can in principle be taken
+    by another process in it, and the test then fails with the bind error and not silently.
     """
     last: Optional[OSError] = None
     for _attempt in range(PORT_PROBE_ATTEMPTS):
@@ -1582,8 +1583,14 @@ def test_a_port_taken_at_another_address_binds_the_whole_set_again_and_a_port_th
         calls.append((host, port))
         if len(calls) == 2:
             raise OSError(98, "the port the first socket got is taken at the second address")
+        if len(calls) == 3:
+            return real(host, second_pick)      # the pick of the system, a port known to be free at both addresses: the call is recorded with the port 0 it asked for
         return real(host, port)
 
+    # The port the second pick gets is chosen here, free at both addresses (a pick of the system can be a port another socket holds at the second one, and the bind of the whole set would then be repeated a third time).
+    probe_pick, holder_pick, second_pick = _a_port_free_at_the_first_address_and_held_at_the_second()
+    probe_pick.close()
+    holder_pick.close()
     monkeypatch.setattr(px.Proxy, "_bind_one", staticmethod(taken_once))
     proxy = px.Proxy(px.ProxyConfig(name="n", kind=px.SOCKS5, host=LOOP4, port=0, also_listen=(LOOP4_B,)), resolve, None)
     proxy.start()
