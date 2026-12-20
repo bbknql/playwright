@@ -4829,13 +4829,45 @@ class PageDispatcher(Dispatcher):
         that arms the engine. Without this, `page.expect_file_chooser()` waits
         for an event nobody will ever send and dies on its own timeout, with
         nothing in the log saying why.
+
+        ⛔ APPLIED UP TO THE WRITE, NOT UP TO THE ENGINE'S ANSWER. The client sends this message with no reply, and the click that
+        opens the dialog follows at once on the same connection: the transport starts that next message only after this handler
+        has returned (`transport.Turns`), so what this handler must have done by then is the command WRITTEN to the engine (the
+        engine takes its commands in the order they are written, so the click is read after the interception is armed). It does not
+        wait for the answer: that would hold the next message of the connection for as long as the engine takes, for nothing the next
+        message needs.
+
+        The answer is waited for on a thread of its own, never by the worker (it would hold a worker of the pool) and never by the
+        engine's reader (the answer can only come through it). An engine error is kept in `handler_errors`, where this repository
+        keeps what no caller can be told: the client sent this with no reply and nobody is left to receive an error. A page closed
+        or a connection ended while waiting (`TargetClosedError`, `Interrupted`) is not an error of the subscription: the page that
+        was being armed no longer exists, so nothing is kept. A failure to WRITE is raised here, as it always was.
         """
         if params.get("event") == "fileChooser":
-            self.conn.send(
+            pending = self.conn.send_async(
                 "Page.setInterceptFileChooserDialog",
                 {"enabled": bool(params.get("enabled"))},
-                session=self.session, timeout=None)
+                session=self.session)
+            self.context.browser.thread_starter.start(
+                target=self._await_file_chooser_subscription, args=(pending,),
+                name="invpw-file-chooser-subscription")
         return None
+
+    def _await_file_chooser_subscription(self, pending: Any) -> None:
+        """The answer of `Page.setInterceptFileChooserDialog` (see `op_update_subscription`), on the thread made for it."""
+        try:
+            pending.wait(None)
+        except (juggler.TargetClosedError, juggler.Interrupted):
+            return
+        except juggler.ProtocolError as refused:
+            why = str(refused)         # already begins with the command's name
+        except Exception as failure:
+            why = "Page.setInterceptFileChooserDialog: %s: %s" % (type(failure).__name__, failure)
+        else:
+            return
+        conn = self.conn
+        if len(conn.handler_errors) < 32:
+            conn.handler_errors.append(why)
 
     def op_run_before_unload(self, params: Dict) -> Any:
         """⛔ `close(run_before_unload=True)` means: let the page show its

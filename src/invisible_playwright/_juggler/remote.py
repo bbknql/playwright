@@ -78,7 +78,7 @@ from . import memprobe, wire
 from .dispatcher import Deferred, ProtocolException
 from .server import (BrowserDispatcher, BrowserTypeDispatcher, JugglerServer,
                      LocalUtilsDispatcher, RefusingDispatcher, _target_is_gone, context_defaults_for)
-from .transport import _error_payload
+from .transport import Turns, _error_payload
 
 #: The client whose call a worker thread is answering.
 CURRENT_CLIENT: "contextvars.ContextVar[Optional[RemoteClient]]" = (
@@ -137,6 +137,8 @@ class RemoteClient:
         self.handshake = handshake
         self.alive = True
         self.initialized = False
+        #: The order of this connection's messages that need none of the client's waiting (see `transport.Turns`).
+        self.turns = Turns()
         self._outbox: "asyncio.Queue" = asyncio.Queue()
 
     def post(self, text: str) -> None:
@@ -467,16 +469,18 @@ class RemoteEndpoint:
                 except ValueError as bad:
                     await ws.close(1003, ("not a protocol message: %s" % bad)[:120])
                     break
-                self._jobs.put((client, message))
+                # ⛔ THE TURN IS TAKEN HERE, in the order the connection delivers its messages: the workers cannot give that order back.
+                self._jobs.put((client, message, client.turns.admit(message)))
         except Exception:
             pass
         finally:
+            client.turns.end()      # no worker of this client waits for a turn the connection will never close
             client.stop_pump()
             with self._lock:
                 if client in self.clients:
                     self.clients.remove(client)
             pump.cancel()
-            self._jobs.put((client, None))  # the leaving, in the pool
+            self._jobs.put((client, None, None))  # the leaving, in the pool
 
     # ── the worker side ─────────────────────────────────────────────────────
     def _work(self) -> None:
@@ -484,16 +488,19 @@ class RemoteEndpoint:
             item = self._jobs.get()
             if item is None:
                 return
-            client, message = item
+            client, message, ticket = item
             token = CURRENT_CLIENT.set(client)
             try:
                 if message is None:
                     self._client_gone(client)
                 else:
+                    client.turns.wait(ticket, message)
                     self._answer(client, message)
             except Exception:
                 pass
             finally:
+                if message is not None:
+                    client.turns.done(ticket)
                 CURRENT_CLIENT.reset(token)
 
     def _answer(self, client: RemoteClient, message: Dict) -> None:
@@ -685,6 +692,10 @@ class RemoteEndpoint:
             self._closed = True
         if self.probe is not None:
             self.probe.stop()
+        with self._lock:
+            clients = list(self.clients)
+        for client in clients:
+            client.turns.end()      # a worker waiting for a turn of a connection the server is closing goes on to its end
         loop, stop = self._loop, self._stop
         if loop is not None and stop is not None:
             try:
