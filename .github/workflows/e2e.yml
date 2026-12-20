@@ -398,7 +398,7 @@ jobs:
             tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_the_ocsp_request_of_a_trusted_page_leaves_only_through_the_proxy
             tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_the_same_peerconnection_of_an_attached_iframe_leaves_only_through_the_proxy
             tests/test_nothing_of_a_context_leaves_but_through_its_proxy_e2e.py::test_two_contexts_each_resolve_their_turn_name_through_their_own_proxy
-          TRAP_TESTS: "49"
+          TRAP_TESTS: "51"
         run: |
           sudo rm -rf /opt/ff
           sudo cp -a "$(dirname "$FF")" /opt/ff

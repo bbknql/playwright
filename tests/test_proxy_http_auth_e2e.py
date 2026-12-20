@@ -28,12 +28,18 @@ asserted instead is that this proxy ROUTED the page's own request, with the
 configured credentials, and that the page the browser displays is one only this
 road can load: the name exists only in the lab's DoH, which the browser reaches
 only through the proxy (its bootstrap address 192.0.2.53 is TEST-NET, unreachable
-directly). Behind an http proxy the browser of engine 75 tunnels every request,
-a plain `http://` page too: the DoH CONNECT and the CONNECT to the page both
-carry the credentials, and the page is named in the form of the road
-(`_http_proxy.page_road_problems`): by the ADDRESS the DoH answered where the lab
-answered the exit echoes of the proxy (its exit is declared), by NAME, and only
-after the DoH answered it, where it did not and the road is not measured.
+directly). The road of a plain `http://` page behind an http proxy is the one the engine
+chooses from what the core put on the wire for that proxy (`forms.port_80`,
+`_doh_servers.plain_http_road`), and `_http_proxy.page_road_problems` judges the
+page by it. Where the proxy accepts the CONNECT to port 80 (a proxy that declared
+its exit, as the launch and the context proxy do here: the lab carries the twin of the core's probes to it) the browser tunnels:
+the DoH CONNECT and the CONNECT to the page both carry the credentials, and the page is
+named in the form of the road, by the ADDRESS the DoH answered where the lab answered the
+exit echoes of the proxy, by NAME, after the DoH answered it, where it did not. Anywhere
+else (a proxy that declared no exit, whose road is not measured) the page is a GET in the
+absolute form of Mozilla that names it, as a retail Firefox sends it: the proxy answers
+407 and the browser sends it again with the credentials, and the GET the proxy accepts
+carries the configured ones, never a CONNECT.
 
 Hermetic, like the SOCKS file beside it: a local HTTP proxy that refuses with
 407 until it is shown the right `Proxy-Authorization`. No network, no external
@@ -115,7 +121,7 @@ def test_the_page_goes_out_through_an_authenticated_http_proxy(firefox_binary, d
         "(issue #206) or the proxy never carried the DoH; "
         "NS_ERROR_PROXY_CONNECTION_REFUSED means it reached the proxy and was "
         "refused, i.e. the credentials never arrived. %s" % (navigation_error, evidence))
-    problems = page_road_problems(authenticating_proxy, doh, "page-a.test", pages.port, text)
+    problems = page_road_problems(authenticating_proxy, doh, "page-a.test", pages.port, text, road="tunnel")
     assert problems == [], "the page did not go out through the authenticated proxy: %s. %s" % (problems, evidence)
 
 
@@ -167,5 +173,5 @@ def test_a_context_proxy_with_credentials_is_the_road_that_context_goes_out_on(
         "The browser was launched with NO proxy, so going out around it here "
         "is the context proxy being dropped rather than a launch-level "
         "problem. %s" % (navigation_error, evidence))
-    problems = page_road_problems(authenticating_proxy, doh, "page-a.test", pages.port, text)
+    problems = page_road_problems(authenticating_proxy, doh, "page-a.test", pages.port, text, road="tunnel")
     assert problems == [], "the context did not go out through its authenticated proxy: %s. %s" % (problems, evidence)

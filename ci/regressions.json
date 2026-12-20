@@ -2899,5 +2899,27 @@
   "fix": "oss-invisible/playwright@a889658febc71600bf4b32cccaf7e615df734f9c",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_http_proxy_helper_asks_for_credentials.py::test_a_page_got_by_the_get_in_absolute_form_on_a_road_that_does_not_accept_port_80_has_no_problem[refused-name]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the plain-text http:// probes behind an HTTP proxy (fetch-local-http, fetch-name-http-he) and the launch-proxy page tests judged the request by the contract of engine cacb7d7ebdb, every request a tunnel, while the engine tunnels a plain-text request only where the road the core declared for the proxy says forms.port_80 accepted (juggler/SessionRoute.js tunnelFlagFor, fa50bcaf90a) and sends the GET in absolute form of Mozilla anywhere else, as retail Firefox does (netwerk/protocol/http/nsHttpConnectionInfo.cpp:111-119, unchanged); on the engine of the final round 3 (run 50586741414) fetch-local-http was red with the proxy having seen [CONNECT 192.0.2.53:443 200, GET page-a.test 200 x2, GET fetch-local-*.local 502] and no FakeDoh query, the leak assertions green; the helper of the lab that judges a page behind an HTTP proxy (page_road_problems) knew one road, the tunnel, so a page got by the GET in absolute form on a road where the core declared forms.port_80 refused came back with four problems (the name was not asked to the DoH through this proxy, no DoH CONNECT reached the proxy, the page was not reached by name: no accepted CONNECT, and the name reached the proxy as the host of a GET in absolute form); it reads the road (road=, from forms.port_80 on the wire) and judges the absolute road by a GET that names host:port accepted by the proxy, no CONNECT to the name or to its address at that port, and no DoH question outside the proxy",
+  "fix": "oss-invisible/playwright@3371bfc1fac955ad7303b9c6eb6d28ea4c9ca166",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_egress_sink_helpers.py::test_a_fetch_behind_an_http_proxy_whose_road_does_not_accept_port_80_is_handed_when_the_proxy_got_the_get_in_absolute_form_that_names_the_target",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the plain-text http:// probes behind an HTTP proxy (fetch-local-http, fetch-name-http-he) and the launch-proxy page tests judged the request by the contract of engine cacb7d7ebdb, every request a tunnel, while the engine tunnels a plain-text request only where the road the core declared for the proxy says forms.port_80 accepted (juggler/SessionRoute.js tunnelFlagFor, fa50bcaf90a) and sends the GET in absolute form of Mozilla anywhere else, as retail Firefox does (netwerk/protocol/http/nsHttpConnectionInfo.cpp:111-119, unchanged); on the engine of the final round 3 (run 50586741414) fetch-local-http was red with the proxy having seen [CONNECT 192.0.2.53:443 200, GET page-a.test 200 x2, GET fetch-local-*.local 502] and no FakeDoh query, the leak assertions green; the check of the sink of the e2e probes (_was_handed) took the CONNECT to the address the DoH answered as the only proof that the proxy was handed a plain-text probe, so on a road where the engine sends the GET in absolute form it answered False for a proxy that had got the GET naming host:port (502 for the witness it does not forward to); it reads the road of the proxy from the wire (plain_http_road) and counts the GET that names host:port as the proof on the absolute road",
+  "fix": "oss-invisible/playwright@e655a8977d97ee2eb48cfd3713bc4b7a74468a58",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]

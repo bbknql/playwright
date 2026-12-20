@@ -28,11 +28,17 @@ displays CAME FROM the proxy: the navigation targets a name that exists only in
 the lab's DoH, which the browser reaches only through the proxy (its bootstrap
 address 192.0.2.53 is TEST-NET and unreachable directly), so only a request that
 went through the proxy can load the page. Behind an http or https proxy the
-browser of engine 75 tunnels every request, a plain `http://` page too: it asks
-the DoH for the name THROUGH the proxy and the proxy is shown a CONNECT in the form
-of its road: the ADDRESS the DoH answered where the lab answered the exit echoes of
-the proxy (a proxy that declared its exit: the core measured it through the proxy, the question crossing it to the echo of the lab), the NAME, and only after the DoH
-answered it, where the road is not measured (a proxy that declared no exit), as a retail Firefox names the origin.
+road of a plain `http://` page is the one the engine chooses from what the core put on
+the wire for that proxy (`forms.port_80`, `_doh_servers.plain_http_road`): a tunnel where
+the proxy accepts the CONNECT to port 80 (a proxy that declared its exit: the core measured it
+through the proxy, the question crossing it to the echo of the lab, and the lab carries the twin
+of the core's probes to port 80, so it is measured accepted), and then it asks the DoH for the
+name THROUGH the proxy and shows the proxy a CONNECT in the form of its road (the ADDRESS the
+DoH answered where the lab answered the exit echoes of the proxy, the NAME, after the DoH
+answered it, where it did not); the absolute form of Mozilla anywhere else (a proxy that
+declared no exit, whose road is not measured), a GET that names `host:port`, as a retail
+Firefox sends it. `page_road_problems` judges the page by the road, and each test says the
+road it has.
 """
 from __future__ import annotations
 
@@ -164,7 +170,7 @@ def test_what_the_page_receives_came_through_the_proxy(firefox_binary, doh, page
         text = page.evaluate("() => document.body.innerText")
         context.close()
 
-    problems = page_road_problems(http_proxy, doh, "page-a.test", pages.port, text)
+    problems = page_road_problems(http_proxy, doh, "page-a.test", pages.port, text, road="tunnel")
     assert problems == [], "the page did not go out through the proxy: %s. %s" % (problems, road_evidence(http_proxy, doh))
 
 
@@ -190,7 +196,7 @@ def test_a_context_proxy_is_the_road_that_context_goes_out_on(firefox_binary, do
         text = page.evaluate("() => document.body.innerText")
         context.close()
 
-    problems = page_road_problems(http_proxy, doh, "page-a.test", pages.port, text)
+    problems = page_road_problems(http_proxy, doh, "page-a.test", pages.port, text, road="tunnel")
     assert problems == [], "the context did not go out through its proxy: %s. %s" % (problems, road_evidence(http_proxy, doh))
 
 
