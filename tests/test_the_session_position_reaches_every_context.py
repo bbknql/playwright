@@ -139,6 +139,9 @@ def test_the_permission_is_not_granted_by_us():
 # -- the sync and the async wrappers: new_context and new_page ---------------------------------------------------
 
 class _StubContext:
+    def on(self, event, handler):
+        pass
+
     def new_page(self, **kw):
         return object()
 

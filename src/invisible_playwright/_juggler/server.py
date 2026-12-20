@@ -5452,6 +5452,7 @@ class BrowserContextDispatcher(Dispatcher):
         "grantPermissions": "op_grant_permissions",
         "clearPermissions": "op_clear_permissions",
         "setGeolocation": "op_set_geolocation",
+        "setSessionGeo": "op_set_session_geo",
         "setOffline": "op_set_offline",
         "setExtraHTTPHeaders": "op_set_extra_headers",
         "storageState": "op_storage_state",
@@ -5813,6 +5814,20 @@ class BrowserContextDispatcher(Dispatcher):
         page that reads it gets a fix instead of a refusal."""
         self._browser_send("Browser.setGeolocationOverride",
                            {"geolocation": params.get("geolocation")})
+        return None
+
+    def op_set_session_geo(self, params: Dict) -> Any:
+        """The zone and the position of the SESSION moved (its exit changed, `_session.follow_exit`): `{"timezoneId"?, "geolocation"?}`, only the
+        fields that moved, for a context that took them from the session. A name of this package alone (no Playwright client has it), sent by the
+        client the way it sends `mouseMove` with `humanise`. It is the very command `_apply_context_options` sends when the context is born, sent again:
+        `Browser.setTimezoneOverride` and `Browser.setGeolocationOverride` on this context (the default one is addressed by absence).
+
+        ⛔ A POSITION OF NONE IS NOT SENT: the client does not send a field it has no value for, and a null here would clear the override
+        (`op_set_geolocation`), which is not what "the new exit has no point" means: the position stays what it was."""
+        if params.get("timezoneId"):
+            self._browser_send("Browser.setTimezoneOverride", {"timezoneId": params["timezoneId"]})
+        if params.get("geolocation"):
+            self._browser_send("Browser.setGeolocationOverride", {"geolocation": params["geolocation"]})
         return None
 
     def op_set_offline(self, params: Dict) -> Any:

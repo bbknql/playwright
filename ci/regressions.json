@@ -2613,5 +2613,16 @@
   "fix": "oss-invisible/playwright@a5a95dd5fea040056f5bc7c2806d3e75fef1c3cd",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_zone_follows_the_exit.py::test_an_exit_that_changed_moves_the_zone_and_the_position_of_the_session_and_of_the_contexts_that_took_them",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "when the exit of a session behind a proxy changed while the session was open (a sticky session that expires), the call that opened a context or a page raised ProxyEgressDrifted and the session ended, where a stock browser behind the same proxy keeps loading; the exit check now makes the session declare the zone and the position the core decides for the new exit (session_geo_of, the function that decided the launch's), every live context that took them from the session is told by setSessionGeo, and the language stays the launch's (red on the parent of 2e756afc: opening a context after the exit changed raised ProxyEgressDrifted)",
+  "fix": "oss-invisible/playwright@2e756afcb65f14b1d53f03beee50d328e4395d31",
+  "pr": "oss-invisible/playwright#711",
+  "added": "2026-12-19"
  }
 ]

@@ -1,8 +1,8 @@
 """The check that a proxy's exit holds (decision wrapper-08) measures the exit as the core does and compares it with the exit of the launch (no browser).
 
 At launch the core measures the exit of the session once (``invisible_core.measure_exit``: the address a site sees, the IPv4 exit, the IPv6 exit). A
-session behind a proxy asks again, at most every 120 s, on the road of the session and with no STUN server (the UDP of the relay is measured at launch only), and refuses when the exit it
-left from is not the exit it leaves from now: the timezone, the language, the position and the declared network were decided from the first one.
+session behind a proxy asks again, at most every 120 s, on the road of the session and with no STUN server (the UDP of the relay is measured at launch only), and, when the exit it
+left from is not the exit it leaves from now, the zone and the position follow the new exit (the language and the declared network stay the launch's: it decided them).
 What is compared is what a page can tell apart (``_session.exit_changes``):
 
 * the IPv4 exit (``Exit.v4``);
@@ -11,7 +11,7 @@ What is compared is what a page can tell apart (``_session.exit_changes``):
   changes its IPv6 address by itself (RFC 4941 temporary addresses), which is not a drift of the exit.
 
 Any one of the three that was measured different is ``derivata``. A measurement that saw no address at all, or that did not see a family the launch had (an
-IPv4 or an IPv6 echo that stayed silent), is ``non_misurabile`` (it is not a drift and it is not a confirmation; a measured difference wins over a missing family), and the two classes raise with a message that says WHICH of the three changed. The check is only ever stricter than the one that compared
+IPv4 or an IPv6 echo that stayed silent), is ``non_misurabile`` (it is not a drift and it is not a confirmation; a measured difference wins over a missing family), and the session goes on whatever the check says: the zone and the position follow the exit (``tests/test_the_zone_follows_the_exit.py``), and `exit_changes` says WHICH of the three changed. The check is only ever stricter than the one that compared
 a single address: it is not loosened by the /64 rule, which only says that two addresses of one /64 are one exit.
 
 The check asks the core only for the probes of the form of destination the road of the launch uses (``known_forms``), and an exit the launch measured as
@@ -23,12 +23,13 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+from types import SimpleNamespace
 
 import pytest
 
 from _ipv6_documentation import V6_EXIT, V6_EXIT_SAME_NET, V6_OTHER_EXIT, V6_OTHER_PREFIX, V6_PREFIX
 from _lab_egress import an_exit
-from invisible_core import _udp_exit
+from invisible_core import SessionLocale, _udp_exit
 from invisible_core._exit import ACCEPTED, REFUSED, UNMEASURED, Exit, Forms
 from invisible_playwright import _session
 from invisible_playwright.async_api import InvisiblePlaywright as AsyncInvisiblePlaywright
@@ -248,30 +249,40 @@ def test_with_no_proxy_or_no_launched_address_there_is_nothing_to_betray(monkeyp
     assert calls == [], "nothing was measured: there was nothing to compare with"
 
 
-# -- the two classes say which of the three changed ----------------------------------------------------------------------------------------------
+# -- the two classes go on whatever the check says, and say which of the three changed to the zone ---------------------------------------------------
+# The source is wrapper-08, rewritten on 19/12: the exit check does not refuse a changed exit or a run of silent checks; the zone and the position
+# follow the exit (tests/test_the_zone_follows_the_exit.py). What stays here is what the check measures and what the session makes of each outcome.
 
 def _session_with(cls, launched):
     session = cls(seed=7, proxy=PROXY, udp_stun_servers=["198.51.100.5:19302"])
     session._exit = launched
+    session._locale = SessionLocale.of("en-US")
+    session._timezone = session._launch_timezone = "Europe/Rome"
     return session
 
 
 def _run(session):
     """One check of the exit, as the session makes it (the async class off the loop, the sync one inline)."""
     if isinstance(session, AsyncInvisiblePlaywright):
-        asyncio.run(session._assert_uscita_invariata())
+        asyncio.run(session._segui_uscita())
     else:
-        session._assert_uscita_invariata()
+        session._segui_uscita()
+
+
+def _decided(monkeypatch, zone="Asia/Tokyo"):
+    """The core decides ``zone`` for any exit it is given (its decision is not what these tests are about)."""
+    monkeypatch.setattr("invisible_core._geo.session_geo_of", lambda exit, timezone, proxy, locale, *, seed=None: SimpleNamespace(
+        timezone=zone, geolocation_override=lambda: None), raising=False)
 
 
 def _drift(cls, launched, now, monkeypatch):
     calls = []
     _measuring(monkeypatch, now, calls)
+    _decided(monkeypatch)
     session = _session_with(cls, launched)
-    with pytest.raises(_session.ProxyEgressDrifted) as raised:
-        _run(session)
+    _run(session)
     assert calls and len(calls[0][1]) == 0, "the check of the session asked for a UDP measurement from %r" % (calls[0][1],)
-    return str(raised.value)
+    return session
 
 
 @pytest.mark.parametrize("cls", [InvisiblePlaywright, AsyncInvisiblePlaywright])
@@ -280,39 +291,33 @@ def _drift(cls, launched, now, monkeypatch):
     (_dual(seen=A4, v6=A6), _dual(seen=A4, v6=A6_OTHER_NET), "IPv6 prefix of the exit was %s at launch and is now %s" % (V6_PREFIX, V6_OTHER_PREFIX)),
     (_dual(seen=A4), _dual(seen=B4), "address a site sees was %s at launch and is now %s" % (A4, B4)),
 ], ids=["ipv4-exit", "ipv6-prefix", "address-seen"])
-def test_a_drift_raises_and_the_message_says_which_one_changed(monkeypatch, cls, launched, now, said):
-    message = _drift(cls, launched, now, monkeypatch)
-    assert said in message, message
-    assert "timezone" in message and "declared network" in message
+def test_a_drift_raises_nothing_and_the_session_follows_the_zone_the_core_decides(monkeypatch, cls, launched, now, said):
+    session = _drift(cls, launched, now, monkeypatch)
+    assert said in "; ".join(_session.exit_changes(launched, now)), "the control: the check measures a difference of this kind (%s)" % _said(launched, now)
+    assert session._timezone == "Asia/Tokyo", "the session declares %r after the exit changed, expected the zone the core decided" % (session._timezone,)
 
 
 @pytest.mark.parametrize("cls", [InvisiblePlaywright, AsyncInvisiblePlaywright])
-def test_an_exit_that_holds_raises_nothing_and_resets_the_count_of_silent_checks(monkeypatch, cls):
+def test_an_exit_that_holds_raises_nothing_and_changes_nothing(monkeypatch, cls):
     _measuring(monkeypatch, _dual(seen=A6_SAME_NET, v6=A6_SAME_NET))
     session = _session_with(cls, _dual(seen=A6, v6=A6))
-    session._uscite_non_misurabili = 2
     _run(session)
-    assert session._uscite_non_misurabili == 0
+    assert session._timezone == "Europe/Rome", "an exit that holds left the session declaring %r" % (session._timezone,)
 
 
 @pytest.mark.parametrize("cls", [InvisiblePlaywright, AsyncInvisiblePlaywright])
-def test_a_family_missing_from_the_remeasurement_counts_as_a_silent_check_and_raises_no_drift(monkeypatch, cls):
+def test_a_family_missing_from_the_remeasurement_raises_no_drift_and_changes_nothing(monkeypatch, cls):
     _measuring(monkeypatch, _dual(seen=A4, v4=None))
     session = _session_with(cls, _dual(seen=A4))
     _run(session)
-    assert session._uscite_non_misurabili == 1, "a missing IPv4 exit was counted %d times as a silent check, expected 1" % session._uscite_non_misurabili
+    assert session._timezone == "Europe/Rome", "a missing IPv4 exit left the session declaring %r" % (session._timezone,)
 
 
 @pytest.mark.parametrize("cls", [InvisiblePlaywright, AsyncInvisiblePlaywright])
-def test_three_silent_checks_in_a_row_refuse_the_session(monkeypatch, cls):
+def test_silent_checks_in_a_row_raise_nothing_and_change_nothing(monkeypatch, cls):
     _measuring(monkeypatch, Exit(None, None, None, None, RuntimeError("no echo answered"), forms=Forms(UNMEASURED, UNMEASURED, UNMEASURED), stable=None))
     session = _session_with(cls, _dual())
-    last = cls._MAX_USCITE_NON_MISURABILI
-    for count in range(1, last + 1):
+    for _ in range(4):
         session._ultimo_controllo_uscita = 0.0            # the interval between two checks has passed
-        if count < last:
-            _run(session)
-            assert session._uscite_non_misurabili == count
-        else:
-            with pytest.raises(_session.ProxyEgressNonVerificabile):
-                _run(session)
+        _run(session)
+    assert session._timezone == "Europe/Rome", "silent checks left the session declaring %r" % (session._timezone,)

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Union
 
@@ -73,6 +72,10 @@ class InvisiblePlaywright(_session.CommonLaunch):
         self._locale_requested = locale
         self._locale: Optional[SessionLocale] = None
         self._timezone = timezone
+        #: What the caller wrote for the zone ("" or "auto": the zone of the exit); the core is given it again to decide the zone of the exit when it changes.
+        self._timezone_requested = timezone
+        #: The live contexts that took the zone or the position of the session, with which of the two (`_session.CommonLaunch._take_session_geo`).
+        self._session_geo_contexts: list = []
         self._extra_prefs = extra_prefs
         self._binary_path = binary_path
         self._profile_dir: Optional[Path] = Path(profile_dir) if profile_dir else None
@@ -103,9 +106,6 @@ class InvisiblePlaywright(_session.CommonLaunch):
         #: See the twin in `launcher.py`: starts at 0 because the first
         #: context must be able to check right away.
         self._ultimo_controllo_uscita: float = 0.0
-        #: Consecutive probes that got no response. Reset by every
-        #: successful check, so it counts bursts, not the total.
-        self._uscite_non_misurabili: int = 0
 
     async def __aenter__(self) -> Union[Browser, BrowserContext]:
         # A retired variable is refused before anything starts (the network, a display, a process).
@@ -154,6 +154,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
                     **self._default_context_kwargs(),
                 )
                 self._arm_cursor_engine(self._persistent_context)
+                self._follow_exit_in_persistent_context(self._persistent_context)
                 return self._persistent_context
             self._browser = await self._pw.firefox.launch(
                 executable_path=str(executable),
@@ -180,54 +181,37 @@ class InvisiblePlaywright(_session.CommonLaunch):
     #: repeating, and it has already produced three bugs.
     _INTERVALLO_CONTROLLO_USCITA_S = 120.0
 
-    #: How many times in a row the probe can fail to respond before the
-    #: session gets rejected. One alone would be too strict - a timeout
-    #: happens - but unlimited would be declared blindness: after three
-    #: silent checks at 120 s each, that is six minutes in which nothing
-    #: is confirming that the timezone and the locale still match the egress.
-    _MAX_USCITE_NON_MISURABILI = 3
+    def _follow_exit_in_persistent_context(self, context: BrowserContext) -> None:
+        """See the sync twin in `launcher.py`: the persistent context is kept with the contexts that took the zone and the position of the session,
+        and the call that opens a page in it makes the check, with the page's number reserved before it as `_new_page_guarded` does."""
+        self._take_session_geo(context, self._default_context_kwargs(), {})
+        original = context.new_page
 
-    async def _assert_uscita_invariata(self) -> None:
-        """Rejects if the egress IP has changed since launch. See the
-        sync twin in `launcher.py` for why it does not update on the fly."""
-        if not self._proxy or self._exit is None or not self._exit.seen:
+        async def new_page_guarded(**kw: Any) -> Any:
+            with page_number_reserved(context._impl_obj._browser):
+                await self._segui_uscita()
+                return await original(**kw)
+
+        context.new_page = new_page_guarded  # type: ignore[assignment]
+
+    async def _segui_uscita(self) -> None:
+        """Make the zone and the position of the session follow its exit, whatever the exit does; never refuses. See the sync twin in `launcher.py`
+        for what it measures, what moves and what does not (the language and the declared network stay those of the launch)."""
+        if not self._exit_check_is_due():
             return
-        now = time.monotonic()
-        if now - self._ultimo_controllo_uscita < self._INTERVALLO_CONTROLLO_USCITA_S:
-            return
-        self._ultimo_controllo_uscita = now
         # Discovery is synchronous and hits the network: must not block the loop.
         outcome, current = await asyncio.get_running_loop().run_in_executor(
             None, _session.egress_ancora_valido, self._proxy, self._exit)
-        if outcome == _session.USCITA_DERIVATA:
-            raise _session.ProxyEgressDrifted(
-                "the proxy's exit changed during the session: %s. The "
-                "timezone, the locale and the declared network still "
-                "describe the first one, so from this moment "
-                "the page exits from one place and they say another. "
-                "This proxy does not hold the session sticky for "
-                "the required duration: use one that guarantees it, or "
-                "shorten the session."
-                % "; ".join(_session.exit_changes(self._exit, current)))
-        if outcome == _session.USCITA_NON_MISURABILE:
-            # This is NOT "holds", which is why there are three outcomes. A
-            # probe that fails ONCE is the network; one that always fails is
-            # blindness: from that moment the timezone and the locale stay
-            # declared on every page with nobody confirming them against the
-            # egress anymore. It is
-            # counted, instead of ignored, and rejected only if it repeats.
-            self._uscite_non_misurabili += 1
-            if self._uscite_non_misurabili >= self._MAX_USCITE_NON_MISURABILI:
-                raise _session.ProxyEgressNonVerificabile(
-                    "the egress IP could not be verified for %d checks in "
-                    "a row. It is not drift - the probe did not respond at "
-                    "all - but it is not agreement either: from here on "
-                    "the timezone and the locale go unconfirmed on every "
-                    "page. Check that the "
-                    "proxy is reachable, then relaunch the session."
-                    % self._uscite_non_misurabili)
-            return
-        self._uscite_non_misurabili = 0
+        failure = None
+        for context, fields in self._session_geo_commands(_session.follow_exit(self, outcome, current)):
+            try:
+                await context._impl_obj._channel.send("setSessionGeo", None, fields)
+            except TargetClosedError:
+                pass                         # the context closed under us: it has nothing to follow
+            except Exception as error:       # noqa: BLE001 - every other context still gets its turn, then the first failure is raised
+                failure = failure or error
+        if failure is not None:
+            raise failure
 
     def _patch_new_context_defaults(self, browser: Browser) -> None:
         """Both entry points, for the reason spelled out in the sync launcher:
@@ -235,9 +219,11 @@ class InvisiblePlaywright(_session.CommonLaunch):
         whose own `new_page` calls `self.new_context` - itself - so a wrapper
         installed on the api object is never consulted, and
         `await browser.new_page()` opened a page with the stock viewport and
-        colour scheme against a fingerprint claiming the profile's screen."""
+        colour scheme against a fingerprint claiming the profile's screen.
+
+        The defaults are read at every call (`_default_context_kwargs`), and the contexts that took the zone or the position of the session are
+        kept until they close (`_take_session_geo`): when the exit changes (`_segui_uscita`) they are told the new ones."""
         original = browser.new_context
-        defaults = self._default_context_kwargs()
         prep = self._prep_recaptcha
         profile = self._profile  # pass the whole Profile (seed + browsing_history)
         loc = self._locale  # the session's decision: the CONSENT cookie reads it
@@ -252,9 +238,11 @@ class InvisiblePlaywright(_session.CommonLaunch):
                 pass
 
         async def patched(**kw):
-            await self._assert_uscita_invariata()
-            merged = _session.merged_context_kwargs(defaults, kw)
+            await self._segui_uscita()
+            # The defaults are read at every call, not once: the zone and the position of the session follow its exit (`_segui_uscita`).
+            merged = _session.merged_context_kwargs(self._default_context_kwargs(), kw)
             ctx = await original(**merged)
+            self._take_session_geo(ctx, merged, kw)
             if prep:
                 await seed_cookies(ctx)
             # ⛔ `context.new_page` TOO: the same gap as the sync path, the
@@ -276,7 +264,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
                 # second call would reach the client first and take the
                 # first call's number ([B237]).
                 with page_number_reserved(ctx._impl_obj._browser):
-                    await self._assert_uscita_invariata()
+                    await self._segui_uscita()
                     return await _new_page_ctx(**kw2)
 
             ctx.new_page = _new_page_guarded  # type: ignore[assignment]
@@ -289,10 +277,11 @@ class InvisiblePlaywright(_session.CommonLaunch):
         async def patched_page(**kw):
             # Reserved before the check, for `_new_page_guarded`'s reason.
             with page_number_reserved(browser._impl_obj):
-                await self._assert_uscita_invariata()
-                merged = _session.merged_context_kwargs(defaults, kw)
+                await self._segui_uscita()
+                merged = _session.merged_context_kwargs(self._default_context_kwargs(), kw)
                 page = await original_page(**merged)
             ctx = page.context
+            self._take_session_geo(ctx, merged, kw)
             if prep:
                 await seed_cookies(ctx)
             return page
