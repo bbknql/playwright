@@ -21,7 +21,7 @@ from invisible_core import decide_session_locale
 from invisible_core.juggler.connection import EventListeners
 from invisible_core.juggler.keyboard import Keyboard
 from invisible_core.process import SessionToken
-from invisible_core.persona_file import (APPLY_PERSONA_LIVE, PERSONA_PREF, SET_GEOLOCATION, LiveState, parse_persona, state_for,
+from invisible_core.persona_file import (APPLY_PERSONA_LIVE, PERSONA_PREF, SET_GEOLOCATION, LiveState, Location, parse_persona, state_for,
                                          values_of_launch)
 
 from _browser_census import closes_with_the_test
@@ -74,6 +74,7 @@ class _Launched:
         session._timezone, session._locale, session._exit = "America/New_York", decide_session_locale("en-US"), an_exit()
         session._geolocation = dict(position) if position else None
         session._session_token = SessionToken.mint()
+        self.session = session
         self.prefs = session._build_prefs()
         env = session._build_env(self.prefs)
         self.engine = _Engine()
@@ -148,8 +149,8 @@ def test_a_change_of_the_file_reaches_the_default_context_and_a_context_with_its
     run = _Launched(monkeypatch)
     try:
         browser = run.browser
-        own = browser.op_new_context({"timezoneId": "Asia/Tokyo", "locale": "en-US"})
-        default = browser.op_default_context({"timezoneId": "America/New_York", "locale": "en-US", "geolocation": POSITION})
+        own = browser.op_new_context({"timezoneId": "Asia/Tokyo"})      # the zone is the one thing this caller wrote: the language and the position are the session's
+        default = browser.op_default_context({})                         # a launch with a persona file writes none of the three: the session's are the context's (design rule 2)
         contexts = {c.context_id: c for c in browser.contexts}
         assert contexts[None].follows == {"timezone", "languages", "location"}
         assert [c.follows for c in browser.contexts if c.context_id][0] == {"languages", "location"}
@@ -190,7 +191,7 @@ def test_a_change_that_comes_while_a_context_is_made_waits_for_it_and_then_reach
             over_inside.append(not thread.is_alive())
 
         monkeypatch.setattr(browser, "_apply_context_options", options_then_the_change)
-        reply = getattr(browser, make)({"timezoneId": "America/New_York", "locale": "en-US"})
+        reply = getattr(browser, make)({})                                        # the caller writes none of the three: the session's are the context's (design rule 2)
         threads[0].join(10)
         assert not threads[0].is_alive() and over_inside == [False], "the change was applied while the context was being made"
         made = browser.contexts[-1]
@@ -207,12 +208,11 @@ def test_a_context_a_remote_client_makes_after_a_change_is_given_what_the_sessio
     """`launch_server` + `connect`: the client process has no `state_for` (the state is in the server's process) and the server fills what a
     standard client leaves out from the defaults it took ONCE at launch (`RemoteEndpoint._prepared`). A context made after a change must have
     the zone, the language and the position of the session now, and follow the session in them, as a context of the in-process client does."""
-    from invisible_core.persona_file import Location
     from invisible_playwright._juggler.remote import RemoteEndpoint
     run = _Launched(monkeypatch)
     try:
         browser = run.browser
-        browser.op_default_context({"timezoneId": "America/New_York", "locale": "en-US", "geolocation": POSITION})
+        browser.op_default_context({})                                            # the caller writes none of the three: the session's are the context's (design rule 2)
         _watch(run)
         assert _edit(run, timezone="Europe/Rome", languages=("it-IT", "it", "en-US", "en"), location=Location(41.9, 12.5, 4000.0)) is not None
         endpoint = RemoteEndpoint.__new__(RemoteEndpoint)
@@ -232,9 +232,8 @@ def test_a_context_a_remote_client_makes_after_a_change_is_given_what_the_sessio
 def test_a_new_position_goes_to_each_context_that_follows_by_the_command_that_exists(monkeypatch):
     run = _Launched(monkeypatch)
     try:
-        run.browser.op_default_context({"geolocation": POSITION})
+        run.browser.op_default_context({})                                        # the caller writes none of the three: the session's are the context's (design rule 2)
         _watch(run)
-        from invisible_core.persona_file import Location
         assert _edit(run, location=Location(35.0, 139.0, 2000.0)) is not None
         assert run.engine.sent == [(SET_GEOLOCATION, {"geolocation": {"latitude": 35.0, "longitude": 139.0, "accuracy": 2000.0}})]
     finally:
@@ -325,7 +324,8 @@ def _remote_endpoint(browser, defaults, override=False):
 
 def test_with_no_change_a_remote_client_and_an_in_process_one_make_the_context_the_launch_declared(monkeypatch):
     """The first context, before any change of the file, is given what the launch declared whoever makes it: the same three commands and the same
-    values as a context that carries the launch's defaults itself, and it follows the session in all three."""
+    values as a context that carries the launch's defaults itself. The two that leave the three to the session follow it in all three; the one whose caller
+    wrote them is the caller's, whatever it wrote (the very values the session has): "a field written is the writer's", the one rule of `follows`."""
     run = _Launched(monkeypatch)
     try:
         browser = run.browser
@@ -348,7 +348,7 @@ def test_with_no_change_a_remote_client_and_an_in_process_one_make_the_context_t
         for sent in (remote, local):
             assert {name: {k: v for k, v in params.items() if k != "browserContextId"} for name, params in sent.items()} == {
                 name: {k: v for k, v in params.items() if k != "browserContextId"} for name, params in reference.items()}
-        assert [c.follows for c in browser.contexts[-3:]] == [frozenset({"timezone", "languages", "location"})] * 3
+        assert [c.follows for c in browser.contexts[-3:]] == [frozenset(), frozenset({"timezone", "languages", "location"}), frozenset({"timezone", "languages", "location"})]
     finally:
         run.close()
 
@@ -376,7 +376,7 @@ def test_a_context_with_a_proxy_of_its_own_is_given_no_value_of_the_session_and_
     try:
         browser = run.browser
         seen = []
-        monkeypatch.setattr(module, "own_proxy_context", lambda params, *rest: (seen.append(params) or None, params))     # the exit of that proxy decides them
+        monkeypatch.setattr(module, "own_proxy_context", lambda params, *rest, **kw: (seen.append(params) or None, params))     # the exit of that proxy decides them
         declared = {"timezoneId": "America/New_York", "locale": "en-US", "geolocation": POSITION}
         endpoint = _remote_endpoint(browser, declared)
         message = endpoint._prepared({"guid": browser.guid, "method": "newContext", "params": {"proxy": {"server": "http://p:1"}}})
@@ -486,3 +486,289 @@ def test_the_next_start_of_a_profile_makes_the_machine_its_persona_file_describe
     again = InvisiblePlaywright(profile_dir=tmp_path, binary_path="firefox", pin={"hardware.storage_quota_mb": 4000})
     assert again._profile.hardware.storage_quota_mb == 4000 and again._profile.hardware.concurrency == other
     assert InvisiblePlaywright(seed=SEED, binary_path="firefox")._extra_prefs is None      # a session with no profile reads nothing
+
+
+# ── the exit moves while the session has a persona file: one value per field (persona-live, the union of the wrapper) ────────────────────────────────
+#
+# The exit of a session behind a proxy changes while the browser runs and the profile has a persona file. The session's zone and position follow the exit, and the
+# file, `LiveState` and the browser say the same thing at every instant. The server is the one place that holds the values (`LiveState`): the client's command carries the
+# TARGET (the zone and the position of the exit now, as `setSessionGeo` has always carried them) and the server decides what moved, sends the engine the two commands
+# the engine already had for this (`Browser.setTimezoneOverride`, `Browser.setGeolocationOverride`, per context: never `applyPersonaLive`, never a locale), takes the
+# values in and writes the file back. The source of the rules is the design of the union (rules 1 to 6): one value per field; a field present in the options of a
+# context is its caller's, and one absent follows the session; the zone written in the file is the person's until the next start, and `location: null` gives the position
+# back to the exit; the language never follows the exit.
+TOKYO, BERLIN, ROME = "Asia/Tokyo", "Europe/Berlin", "Europe/Rome"
+POINT_TOKYO = {"latitude": 35.7, "longitude": 139.7, "accuracy": 60.0}
+POINT_BERLIN = {"latitude": 52.5, "longitude": 13.4, "accuracy": 70.0}
+POINT_ROME = {"latitude": 41.9, "longitude": 12.5, "accuracy": 50.0}
+ZONE, POSITION_COMMAND = "Browser.setTimezoneOverride", "Browser.setGeolocationOverride"
+
+
+def _the_exit_moves_to(run, zone, point):
+    """The server is told the zone and the position of the exit now: the one command of the client for a change of the exit (the browser's `setSessionGeo`, which is named
+    like `setSessionRoad` and carries what the context's own command carries). What the engine was sent before is forgotten."""
+    from invisible_playwright._juggler.server import BrowserDispatcher
+    assert BrowserDispatcher.METHODS.get("setSessionGeo") == "op_set_session_geo", (
+        "the browser's channel has no `setSessionGeo`: with a persona file the client sends the one command of a change of the exit to the server, which holds the values: %r"
+        % (sorted(BrowserDispatcher.METHODS),))
+    run.engine.sent.clear()
+    run.browser.op_set_session_geo({"timezoneId": zone, "geolocation": dict(point)})
+
+
+def _file_now(run):
+    return parse_persona((run.profile / "persona.json").read_bytes())
+
+
+def _sorted(commands):
+    """The commands sent to the engine, in an order that does not depend on the order of the contexts."""
+    return sorted(commands, key=repr)
+
+
+def test_a_change_of_the_exit_with_the_file_is_said_the_same_by_the_file_the_state_and_the_next_look_and_the_engine_is_sent_only_the_two_commands_it_has(monkeypatch):
+    """T1. After the exit moved to Tokyo: `persona.json`, `LiveState` and the next look of the watcher say Tokyo, and the engine was sent `Browser.setTimezoneOverride`
+    and `Browser.setGeolocationOverride` for the contexts that follow (the default one addressed by absence), nothing else: no `applyPersonaLive`, no locale. The context
+    whose caller wrote its own zone keeps it and takes the position.
+
+    Red on `79be4577`: the browser has no `op_set_session_geo` (the design's G1), so the exit moves the contexts and leaves the file and `LiveState` with the zone of the launch,
+    and the next look of the watcher reads the file back as the person's edit and puts the zone of the launch back (a page reads two zones one second apart)."""
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        browser.op_default_context({})
+        own = browser.op_new_context({"timezoneId": "Asia/Seoul"})
+        own_id = browser.contexts[-1].context_id
+        assert own is not None
+        _watch(run)
+        _the_exit_moves_to(run, TOKYO, POINT_TOKYO)
+        assert _sorted(run.engine.sent) == _sorted([
+            (ZONE, {"timezoneId": TOKYO}), (POSITION_COMMAND, {"geolocation": POINT_TOKYO}),
+            (POSITION_COMMAND, {"browserContextId": own_id, "geolocation": POINT_TOKYO})]), (
+            "the engine was sent %r for an exit that moved to Tokyo" % (run.engine.sent,))
+        in_file, in_state = _file_now(run), browser.live.values
+        assert (in_file.timezone, in_state.timezone) == (TOKYO, TOKYO), "the file says %r and the state %r" % (in_file.timezone, in_state.timezone)
+        assert in_file.location is not None and in_file.location.as_override() == POINT_TOKYO
+        assert in_state.location is not None and in_state.location.as_override() == POINT_TOKYO
+        assert in_file == in_state, "the file and the state differ after the exit moved: %r" % (dataclasses.asdict(in_file),)
+        run.engine.sent.clear()
+        assert browser._persona_watcher.poll() is None and run.engine.sent == [], (
+            "the next look of the watcher read the file the server wrote as an edit of a person and sent %r" % (run.engine.sent,))
+    finally:
+        run.close()
+
+
+def test_a_context_made_after_the_exit_moved_takes_the_new_zone_and_position_from_the_server_in_process_and_through_a_remote_client(monkeypatch):
+    """T2. The in-process client (`browser.new_context()` of the wrapper) and a remote one (`RemoteEndpoint._prepared`) write none of the three while the session has a
+    persona file: the server gives the session's values at that moment, so a context born after the exit moved has the zone and the position of the new exit and follows
+    the session in all three, and the language is the one of the session, the table's list.
+
+    Red on `79be4577`: the browser has no `op_set_session_geo`, so nothing moves the session's values with the exit and the context born after it takes the zone of the launch."""
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        client = _ClientBrowser(browser)
+        run.session._patch_new_context_defaults(client)
+        browser.op_default_context({})
+        _watch(run)
+        _the_exit_moves_to(run, TOKYO, POINT_TOKYO)
+        for make in (lambda: client.new_context(),
+                     lambda: browser.op_new_context(_remote_endpoint(browser, {"timezoneId": "America/New_York", "locale": "en-US", "geolocation": POSITION})._prepared(
+                         {"guid": browser.guid, "method": "newContext", "params": {}})["params"])):
+            run.engine.sent.clear()
+            make()
+            sent = _sent_about_a_context(run)
+            assert sent[ZONE]["timezoneId"] == TOKYO, "a context made after the exit moved was given %r" % (sent,)
+            assert sent[POSITION_COMMAND]["geolocation"] == POINT_TOKYO
+            assert sent["Browser.setLocaleOverride"]["locale"] == "en-US, en"             # the language does not follow the exit
+            assert browser.contexts[-1].follows == {"timezone", "languages", "location"}
+        assert not [key for key in client.written[-1] if key in ("timezone_id", "locale", "geolocation")], (
+            "the in-process client wrote %r for a context while the session has a persona file" % (sorted(client.written[-1]),))
+    finally:
+        run.close()
+
+
+def test_a_zone_the_person_wrote_in_the_file_stays_when_the_exit_moves_and_the_position_moves(monkeypatch):
+    """T3, the zone. A person writes a zone in `persona.json`: it is theirs until the next start (the file has no way to give the zone back to the exit). The exit moves: the
+    zone does not move, in the file, in the state or in the engine, and the position does.
+
+    Red on `79be4577`: no `op_set_session_geo`; and on the line the zone follows the exit over what the person wrote."""
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        browser.op_default_context({})
+        _watch(run)
+        assert _edit(run, timezone=ROME) is not None
+        _the_exit_moves_to(run, TOKYO, POINT_TOKYO)
+        assert run.engine.sent == [(POSITION_COMMAND, {"geolocation": POINT_TOKYO})], "the engine was sent %r after the exit moved over a zone the person wrote" % (run.engine.sent,)
+        assert browser.live.values.timezone == ROME and _file_now(run).timezone == ROME
+        assert _file_now(run).location.as_override() == POINT_TOKYO == browser.live.values.location.as_override()
+    finally:
+        run.close()
+
+
+def test_a_position_the_person_wrote_stays_when_the_exit_moves_and_location_null_gives_it_back_to_the_exit(monkeypatch):
+    """T3, the position. A person writes a position in the file: it stays while the exit moves (the zone moves). `location: null` in the file gives the position back to
+    the exit: the position of the exit NOW goes to the contexts, and the next move of the exit moves it again.
+
+    Red on `79be4577`: no `op_set_session_geo`; and a position written followed the exit over the person's."""
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        browser.op_default_context({})
+        _watch(run)
+        _the_exit_moves_to(run, TOKYO, POINT_TOKYO)
+        paris = {"latitude": 48.85, "longitude": 2.35, "accuracy": 2000.0}
+        assert _edit(run, location=Location(**paris)) is not None
+        _the_exit_moves_to(run, BERLIN, POINT_BERLIN)
+        assert run.engine.sent == [(ZONE, {"timezoneId": BERLIN})], "the engine was sent %r after the exit moved over a position the person wrote" % (run.engine.sent,)
+        assert browser.live.values.location.as_override() == paris and _file_now(run).location.as_override() == paris
+        run.engine.sent.clear()
+        assert _edit(run, location=None) is not None
+        assert run.engine.sent == [(POSITION_COMMAND, {"geolocation": POINT_BERLIN})], (
+            "`location: null` did not give the position of the exit now (Berlin) to the context: the engine was sent %r" % (run.engine.sent,))
+        _the_exit_moves_to(run, ROME, POINT_ROME)
+        assert run.engine.sent == [(ZONE, {"timezoneId": ROME}), (POSITION_COMMAND, {"geolocation": POINT_ROME})], (
+            "after `location: null` the position follows the exit again: the engine was sent %r" % (run.engine.sent,))
+    finally:
+        run.close()
+
+
+def test_an_exit_that_moved_and_then_a_change_of_the_languages_alone_sends_no_zone(monkeypatch):
+    """T4. After the exit moved to Tokyo a person changes only the languages: the message to the engine carries the languages and nothing about the zone (no zone in a
+    context's entry, no `juggler.timezone.override`), and no position. The file the server wrote after the move is the base of the person's edit, so the zone of the
+    launch does not come back.
+
+    Red on `79be4577`: no `op_set_session_geo`; and with the file left as the launch wrote it, the edit of the languages was read against a state that said Tokyo while the
+    file said New York, and the zone of the launch went back to the contexts."""
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        browser.op_default_context({})
+        _watch(run)
+        _the_exit_moves_to(run, TOKYO, POINT_TOKYO)
+        run.engine.sent.clear()
+        assert _edit(run, languages=("it-IT", "it")) is not None
+        assert [name for name, _ in run.engine.sent] == [APPLY_PERSONA_LIVE], "the engine was sent %r for a change of the languages alone" % (run.engine.sent,)
+        applied = run.engine.sent[0][1]
+        assert applied["contexts"] == [{"locale": "it-IT, it"}], "the contexts' entries of a change of the languages alone: %r" % (applied["contexts"],)
+        assert "juggler.timezone.override" not in applied["prefs"], "a change of the languages carried the zone: %r" % (applied["prefs"],)
+        assert browser.live.values.timezone == TOKYO and browser.live.values.languages == ("it-IT", "it")
+    finally:
+        run.close()
+
+
+def test_browser_new_context_in_process_after_a_change_of_the_languages_takes_the_new_languages(monkeypatch):
+    """T7. The in-process client's own `browser.new_context()` (the wrapper's patched one, which leaves the three to the server while the session has a persona file): after
+    the person changed the languages, a context made with no option is given the new list, and follows the session in the languages."""
+    run = _Launched(monkeypatch)
+    try:
+        client = _ClientBrowser(run.browser)
+        run.session._patch_new_context_defaults(client)
+        _watch(run)
+        assert _edit(run, languages=("it-IT", "it", "en-US", "en")) is not None
+        run.engine.sent.clear()
+        client.new_context()
+        assert _sent_about_a_context(run)["Browser.setLocaleOverride"]["locale"] == "it-IT, it, en-US, en"
+        assert "languages" in run.browser.contexts[-1].follows
+    finally:
+        run.close()
+
+
+def test_the_birth_of_a_context_with_a_proxy_of_its_own_does_not_hold_the_lock_of_the_values_while_its_exit_is_measured(monkeypatch):
+    """T8. A context given a proxy of its own measures that exit at its birth (up to 20 s). While it does, another thread can take `LiveState.exclusive` (the births of the
+    others and the watcher of the file are not held back): the measurement of the exit is no work to do under the lock of the values."""
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        taken = []
+
+        def measuring(params, *rest, **kw):
+            def other_thread():
+                got = browser.live.exclusive.acquire(timeout=1.0)
+                taken.append(got)
+                if got:
+                    browser.live.exclusive.release()
+
+            thread = threading.Thread(target=other_thread)
+            thread.start()
+            thread.join(5)
+            return None, params
+
+        monkeypatch.setattr(module, "own_proxy_context", measuring)
+        browser.op_new_context({"proxy": {"server": "http://p:1"}})
+        assert taken == [True], "the lock of the values was held while the exit of the context's own proxy was measured: another thread could not take it (%r)" % (taken,)
+    finally:
+        run.close()
+
+
+@pytest.mark.parametrize("override", [False, True], ids=["client-options-kept", "session-wins"])
+def test_the_zone_the_owner_of_a_served_browser_wrote_stays_the_owners_with_the_file_and_the_other_two_follow_the_session(monkeypatch, override):
+    """T9. `launch_server(timezone_id=...)`: the options the owner wrote (`RemoteEndpoint.owner_options`) are the owner's to every context of the served browser, with a
+    persona file too, even over what a client wrote when the server's options win (`context_options_override`). The zone is not taken from the session (`TAKEN_FROM_SESSION`),
+    the context does not follow the zone, and a change of the zone in the file does not reach it; the language and the position are the session's."""
+    from invisible_playwright._juggler import remote
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        endpoint = _remote_endpoint(browser, {"timezoneId": "Asia/Seoul", "locale": "en-US", "geolocation": POSITION}, override=override)
+        endpoint.owner_options = frozenset({"timezoneId"})
+        params = {"timezoneId": "Asia/Tokyo"} if override else {}
+        message = endpoint._prepared({"guid": browser.guid, "method": "newContext", "params": params})
+        assert message["params"]["timezoneId"] == "Asia/Seoul", "the zone the owner wrote was not the context's: %r" % (message["params"],)
+        assert "locale" not in message["params"] and "geolocation" not in message["params"]      # the server gives the session's
+        assert remote.TAKEN_FROM_SESSION.get() is None or "timezoneId" not in remote.TAKEN_FROM_SESSION.get()
+        run.engine.sent.clear()
+        browser.op_new_context(message["params"])
+        assert _sent_about_a_context(run)[ZONE]["timezoneId"] == "Asia/Seoul"
+        own = browser.contexts[-1]
+        assert own.follows == {"languages", "location"}, "the context follows %r" % (sorted(own.follows),)
+        _watch(run)
+        assert _edit(run, timezone=ROME) is not None
+        assert [e for e in run.engine.sent[0][1]["contexts"] if e.get("browserContextId") == own.context_id] == [], "the owner's zone was moved by a change of the file"
+    finally:
+        remote.TAKEN_FROM_SESSION.set(None)
+        run.close()
+
+
+def test_a_zone_the_caller_wrote_equal_to_the_session_s_is_the_callers_and_a_change_of_the_file_does_not_reach_it(monkeypatch):
+    """T10. One rule decides whose a field is: a field present in the options of a context is its caller's, whatever the value, the very zone the session has included. The
+    context made with `timezoneId` equal to the session's does not follow the zone, so a change of the zone in the file leaves it where its caller put it (the old rule, `equal to the session's means follows`,
+    moved it while a context that wrote another zone stayed).
+
+    Red on `79be4577` and the core before it: the zone equal to the session's was taken for the session's own and followed."""
+    run = _Launched(monkeypatch)
+    try:
+        browser = run.browser
+        browser.op_new_context({"timezoneId": "America/New_York", "locale": "en-US"})
+        written = browser.contexts[-1]
+        assert written.follows == {"location"}, "a zone and a language the caller wrote are the caller's, even equal to the session's: it follows %r" % (sorted(written.follows),)
+        _watch(run)
+        assert _edit(run, timezone=ROME) is not None
+        assert [e for e in run.engine.sent[0][1]["contexts"] if e.get("browserContextId") == written.context_id] == []
+    finally:
+        run.close()
+
+
+class _ClientBrowser:
+    """The client's `Browser` as far as the wrapper's patched `new_context` goes: what it is called with, as the client writes it, reaches the server's dispatcher as the
+    protocol carries it (the zone is the only keyword spelled differently). `written` keeps the keywords of each call."""
+
+    def __init__(self, dispatcher):
+        self._dispatcher = dispatcher
+        self.written = []
+
+    def new_context(self, **kwargs):
+        self.written.append(dict(kwargs))
+        # the viewport and the screen are the screen's business (the tests of the viewport), not what this file reads: a stand-in screen would refuse the size
+        self._dispatcher.op_new_context({key: value for key, value in _protocol_options(kwargs).items() if key not in ("viewport", "screen")})
+        return _ClientContext()
+
+    def new_page(self, **kwargs):
+        raise AssertionError("not used")
+
+
+class _ClientContext:
+    def on(self, event, handler):
+        pass
+
+    def new_page(self, **kwargs):
+        raise AssertionError("not used")
