@@ -35,6 +35,7 @@ HARNESS = 4000
 OTHER_MESSAGE = "machine.questions other %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)"
 DESTINATION_MESSAGE = "machine.questions destination %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)"
 #: What a difference of the types of a destination that both ask says: the name, the types and the numbers of ours, those of retail.
+ONLY_RETAIL_MESSAGE = "machine.questions destination %s: ours did not ask it and retail through the same proxy did (retail asked: %s; ours asked: %s)"
 TYPES_MESSAGE = "machine.questions destination %s: the types differ, ours asked it with %s (%s) and retail through the same proxy with %s (%s)"
 
 
@@ -371,13 +372,13 @@ def expectation(destinations: Any = (), measures: Optional[Dict[str, int]] = Non
     return machine_resolver().Expectation(frozenset(destinations), dict(measures or {}))
 
 
-def test_a_destination_of_the_load_that_ours_asks_and_retail_through_the_same_proxy_does_not_is_a_difference_and_one_that_only_retail_asks_is_not():
+def test_a_destination_of_the_load_that_one_side_asks_and_the_other_does_not_is_a_difference_and_the_types_of_one_both_ask_are_judged():
     found = machine_resolver()
     cell = m.cell_by_id("socks5-names-only")
     destinations = m.machine_expectation(cell, fake_ports()).destinations
     assert SHARED[:-2] in destinations, "the name the cell loads is one of its destinations, read from its workload"
     assert findings(counted(all={"dual.test/A": 2, "dual.test/AAAA": 1}), counted(all={"x.test/A": 1}), found.Expectation(destinations)) == [DESTINATION_MESSAGE % ("dual.test", "all A:2,AAAA:1", "x.test/A")]
-    assert findings(counted(all={"x.test/A": 1}), counted(all={"x.test/A": 1, "dual.test/A": 1}), found.Expectation(destinations)) == [], "only retail asks it: no finding about ours"
+    assert findings(counted(all={"x.test/A": 1}), counted(all={"x.test/A": 1, "dual.test/A": 1}), found.Expectation(destinations)) == [ONLY_RETAIL_MESSAGE % ("dual.test", "all A:1", "x.test/A")], "only retail asks it: less than retail, a difference"
     assert findings(counted(all={"dual.test/A": 1}), counted(all={"dual.test/AAAA": 3}), found.Expectation(destinations)) == [TYPES_MESSAGE % ("dual.test", "A", "all A:1", "AAAA", "all AAAA:3")], "the type is judged: the sets of types of the two sides"
     assert findings(counted(all={"dual.test/A": 1}), counted(all={"dual.test/A": 1, "dual.test/AAAA": 1}), found.Expectation(destinations)) == [TYPES_MESSAGE % ("dual.test", "A", "all A:1", "A,AAAA", "all A:1,AAAA:1")], "a type that only retail asks is a difference too"
     assert findings(counted(all={"dual.test/A": 9, "dual.test/AAAA": 4, "dual.test/HTTPS": 1}), counted(all={"dual.test/A": 1, "dual.test/AAAA": 1, "dual.test/HTTPS": 2}), found.Expectation(destinations)) == [], "the same set of types: how many times is not judged for a destination"
@@ -636,3 +637,15 @@ def test_a_reading_that_understood_fewer_events_than_the_channel_gave_is_a_lab_e
     whole = REAL_EVENT % (3006, 1, HARNESS, PROBE, 1) + "\n" + REAL_EVENT % (3006, 2, 300, "dual.test", 1)
     monkeypatch.setattr(found, "_wevtutil", FakeWevtutil(events=whole))
     assert found.windows_record(found.read_queries(0), TREE, HARNESS, PROBE, lab_dns(PROBE))["lab_error"] is None, "every event understood: a reading"
+
+
+def test_a_destination_that_only_retail_asks_is_a_difference_and_any_other_name_or_a_background_name_that_only_retail_asks_is_not():
+    found = machine_resolver()
+    destinations = m.machine_expectation(m.cell_by_id("socks5-names-only"), fake_ports()).destinations
+    both = counted(all={"dual.test/A": 1, "dual.test/AAAA": 1, "x.test/A": 2, "support.mozilla.org/A": 3})
+    ours = with_background(counted(all={"x.test/A": 1}), "support.mozilla.org")
+    assert findings(ours, both, found.Expectation(destinations)) == [ONLY_RETAIL_MESSAGE % ("dual.test", "all A:1,AAAA:1", "x.test/A")], "the destination is a difference; x.test (no source) and support.mozilla.org (a background name) are not"
+    assert findings(with_background(counted(all={}), "support.mozilla.org"), counted(all={"x.test/A": 1, "support.mozilla.org/A": 1}), found.Expectation(destinations)) == [], "only other names and background names asked by retail alone: no finding about ours"
+    assert findings(counted(all={}), counted(all={"dual.test/A": 1}), found.Expectation()) == [], "with no destination known no name is one"
+    cell = m.cell_by_id("socks5-names-only")
+    assert asked_by(judged(cell, names_only_ours(counted(all={"x.test/A": 1})), run(counted(all={"dual.test/A": 1, "x.test/A": 1})))) == [ONLY_RETAIL_MESSAGE % ("dual.test", "all A:1", "x.test/A")], "the cell gives its destinations to the judgement"
