@@ -150,7 +150,10 @@ class Run:
         self.page = self.context.new_page()
         self.page.goto(sites.url("A", "/"), wait_until="load")
         frame = wait_frame(self.page, sites.url("C"), "/frame")
-        self.arm = Surfaces(self.page.evaluate, frame.evaluate, lambda: self.page.wait_for_timeout(50), lambda: self.page.click("#open"))
+        def pump() -> None:
+            self.page.wait_for_timeout(50)
+
+        self.arm = Surfaces(self.page.evaluate, frame.evaluate, pump, lambda: self.page.click("#open"))
         self.arm.ready(self.page.evaluate, "the top site")
         self.arm.ready(frame.evaluate, "the other site")
         self.steps: Dict[str, Dict[str, Any]] = {}
@@ -168,7 +171,10 @@ class Run:
     def read_in_a_page(self, tag: str, want: Want, page: Any) -> Dict[str, Any]:
         """A page opened after the step (of the same context or of a new one): the document and its dedicated worker, and the position, each read until it says what the step promises."""
         page.goto(self.sites.url("A", "/plain"), wait_until="load")
-        fresh = Surfaces(page.evaluate, None, lambda: page.wait_for_timeout(50))
+        def pump() -> None:
+            page.wait_for_timeout(50)
+
+        fresh = Surfaces(page.evaluate, None, pump)
         fresh.ready(page.evaluate, "the page %s" % tag)
         readings = fresh.read(tag, want.expected(), want.point, popup=False, service_worker=False)
         self.fresh_blocked += fresh.blocked

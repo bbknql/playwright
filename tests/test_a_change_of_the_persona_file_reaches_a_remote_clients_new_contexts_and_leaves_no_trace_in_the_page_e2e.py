@@ -89,7 +89,9 @@ def test_a_context_a_remote_client_makes_after_a_change_has_the_zone_the_languag
     profile = _profile(served)
     before = launched_values(profile)
     existing = _page(client, pages)
-    pump = lambda: existing.wait_for_timeout(50)
+    def pump():
+        existing.wait_for_timeout(50)
+
     assert existing.evaluate(READ) == {"zone": "Europe/Rome", "languages": list(before.languages), "language": before.languages[0]}
 
     position = Location(41.9, 12.5, 4000.0)
@@ -107,7 +109,9 @@ def test_a_context_a_remote_client_makes_after_a_change_has_the_zone_the_languag
 def test_a_context_in_which_the_remote_client_wrote_its_zone_keeps_it_across_a_change(served, client, pages):
     profile = _profile(served)
     existing = _page(client, pages)
-    pump = lambda: existing.wait_for_timeout(50)
+    def pump():
+        existing.wait_for_timeout(50)
+
 
     edit(profile, timezone="America/Chicago")
     assert wait_until(lambda: existing.evaluate(ZONE) == "America/Chicago", DEADLINE_S, pump), "a context that existed read %s after the file named America/Chicago" % existing.evaluate(ZONE)
@@ -177,7 +181,9 @@ def run(firefox_binary, tmp_path_factory):
             page = context.new_page()
             page.goto(base + "/", wait_until="load", timeout=30_000)
             page.evaluate("() => { window.__recording = true; }")      # what the load and the first paint say is not a change of the file
-            pump = lambda: page.wait_for_timeout(100)
+            def pump():
+                page.wait_for_timeout(100)
+
             phases["stack_at_load"] = page.evaluate("() => window.__stack_at_load")
             phases["start"] = start = page.evaluate(LOOK)
             started = launched_values(profile)

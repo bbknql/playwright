@@ -77,7 +77,9 @@ def test_a_service_worker_hears_one_languagechange_for_each_new_list_and_none_fo
         page = context.new_page()
         page.goto(base + "/", timeout=30_000)
         page.wait_for_function("() => window.__ready", timeout=DEADLINE_S * 1000)
-        pump = lambda: page.wait_for_timeout(50)       # lets the events of the client be read; the deadline is the only clock
+        def pump():
+            page.wait_for_timeout(50)       # lets the events of the client be read; the deadline is the only clock
+
         seen = {}
 
         def look():
@@ -245,7 +247,9 @@ def test_the_gpu_a_dedicated_worker_reads_is_never_half_of_two_across_a_change_o
     with serving(routes) as base, _persona(profile, firefox_binary) as context:
         page = context.new_page()
         page.goto(base + "/", timeout=30_000)
-        pump = lambda: page.wait_for_timeout(50)
+        def pump():
+            page.wait_for_timeout(50)
+
         started = page.evaluate("() => ask(window.looping, {cmd: 'loop'})")
         assert not started["failure"], "the worker could not make its WebGL context: %s" % started["failure"]
         report = lambda: page.evaluate("() => ask(window.looping, {cmd: 'report'})")
