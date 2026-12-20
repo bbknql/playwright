@@ -2690,5 +2690,16 @@
   "fix": "oss-invisible/playwright@9df5b3e2a45070fee687bc390a09d280c379cc49",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_launch_behind_a_proxy_measures_the_exit_once.py::test_a_launch_behind_a_proxy_that_shows_no_address_measures_the_exit_once",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a persistent launch behind a proxy whose exit shows no address (one that answers every CONNECT with a 525 after 10 s) measured the exit twice in a row, each up to the 15 s budget: in the launcher's geo step and again in op_default_context, whose _apply_context_options(None, params) called own_proxy_context on the proxy of the launch and found nothing in the browser's ExitCache, which kept only an exit that saw an address; the launch took 23.3 s on Linux and 23.7 s on Windows against 6.7 s and 3.4 s for retail (cell http-525-late of the dual-stack matrix)",
+  "fix": "oss-invisible/playwright@036ec986d108c033381805f1925ea5256bef96b1",
+  "pr": "oss-invisible/playwright#715",
+  "added": "2026-12-20"
  }
 ]
