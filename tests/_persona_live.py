@@ -88,7 +88,12 @@ def edit(profile_dir, **changes):
     path = persona_path(profile_dir)
     before = parse_persona(path.read_bytes())
     after = dataclasses.replace(before, **changes)
-    data = (json.dumps(after.to_json(), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    _save(path, (json.dumps(after.to_json(), indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    return before, after
+
+
+def _save(path, data):
+    """The bytes to a neighbour of ``path`` and renamed over it, retried while Windows refuses the rename (the watcher has the file open)."""
     tmp = path.with_name(path.name + ".edit")
     tmp.write_bytes(data)
     failures = []
@@ -102,7 +107,17 @@ def edit(profile_dir, **changes):
             return False
 
     assert wait_until(renamed, DEADLINE_S, lambda: time.sleep(0.01)), "the file could not be saved over: %s" % (failures[-1:],)
-    return before, after
+
+
+def resave_with_other_bytes(profile_dir):
+    """Save the file again with the SAME values and other bytes (four-space indentation, sorted keys): its digest changes and no value does."""
+    from invisible_core.persona_file import parse_persona, persona_path
+    path = persona_path(profile_dir)
+    current = path.read_bytes()
+    parse_persona(current)
+    data = (json.dumps(json.loads(current.decode("utf-8")), indent=4, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+    assert data != current, "the file written again has the same bytes: nothing would change its digest"
+    _save(path, data)
 
 
 def another_gpu(values, *, not_these=()):
