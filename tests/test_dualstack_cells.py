@@ -2166,15 +2166,15 @@ def test_a_visit_that_failed_by_a_name_that_brings_no_page_of_the_error_is_read_
 
 
 def test_the_names_that_bring_the_page_of_the_error_are_those_of_the_filter_of_the_docshell():
-    """The set is bound to the source (nsDocShell.cpp:6178-6217 and :3605/:9028 of the build 159) as far as a runner with no Mozilla can: the four names the run 50582651340 and its neighbours showed are in it (each is in a list
+    """The set is bound to the source (nsDocShell.cpp:6178-6219 and :3605/:9028 of the build 159) as far as a runner with no Mozilla can: the four names the run 50582651340 and its neighbours showed are in it (each is in a list
     of ``FilterStatusForErrorPage``: UNKNOWN_HOST and CONNECTION_REFUSED :6179-6180, NET_ERROR_RESPONSE and NET_EMPTY_RESPONSE :6196-6197), the name Juggler reports for a navigation the browser itself interrupted
-    (NS_BINDING_ABORTED, FrameTree.js:517-551) is not, and neither is a name that the filter returns as NS_OK, nor the unknown protocol of a page-triggered load (:6221-6237). The count is that of the extraction (41 + 1)."""
+    (NS_BINDING_ABORTED, FrameTree.js:517-551) is not, and neither is a name that the filter returns as NS_OK, nor the unknown protocol of a page-triggered load (:6224-6240). The count is that of the extraction (42 + 1)."""
     names = getattr(cells, "ERROR_PAGE_NAMES", frozenset())
     for shown in ("NS_ERROR_UNKNOWN_HOST", "NS_ERROR_CONNECTION_REFUSED", "NS_ERROR_NET_ERROR_RESPONSE", "NS_ERROR_NET_EMPTY_RESPONSE", "NS_ERROR_PORT_ACCESS_NOT_ALLOWED"):
         assert shown in names, shown
     for left in ("NS_BINDING_ABORTED", "NS_ERROR_ABORT", "NS_ERROR_UNKNOWN_PROTOCOL", "NS_ERROR_DOCUMENT_NOT_CACHED", "NS_OK"):
         assert left not in names, left
-    assert len(names) == 42 and all(re.fullmatch(r"NS_ERROR_[A-Z0-9_]+", n) for n in names), sorted(names)
+    assert len(names) == 43 and all(re.fullmatch(r"NS_ERROR_[A-Z0-9_]+", n) for n in names), sorted(names)
 
 
 def test_a_visit_that_came_reads_the_page_after_the_address_of_the_document_as_before(fake_clock_of_the_wait):

@@ -116,12 +116,13 @@ PAUSE_MS = 200
 #: matrix reads it as a reading that was not measured (ours: a difference no entry can declare; retail: a broken control), and a run that has it never agrees with a reading of retail.
 BLOCKED = "blocked:"
 #: The names Mozilla gives a navigation of the top level that ends with the page of the error in the tab (``about:neterror``): the only names after which ``read_visit`` waits for that page. Taken from the build 159
-#: (the branch port/159-phase4 of the source of the engine), ``nsDocShell::FilterStatusForErrorPage`` (docshell/base/nsDocShell.cpp:6173-6252): the list of the frames of the top level (:6178-6193, a lab navigation is one) and the
-#: list of every frame (:6195-6217); any other status is ``return NS_OK`` (:6252), and ``DisplayLoadError`` is only called when the filtered status is an error (:6359-6366), so the tab is left where it was and no page comes.
+#: (the branch port/159-phase4 of the source of the engine), ``nsDocShell::FilterStatusForErrorPage`` (docshell/base/nsDocShell.cpp:6173-6253): the list of the errors shown only on the top level (:6178-6191, 14 names, with the
+#: condition ``aIsTopFrame || aUseErrorPages`` at :6192; a lab navigation is one) and the list of the errors shown for any frame (:6196-6219, 28 names, the last one ``NS_ERROR_INVALID_CONTENT_ENCODING`` at :6218); any other status is
+#: ``return NS_OK`` (:6252), and ``DisplayLoadError`` is only called when the filtered status is an error (:6359-6366), so the tab is left where it was and no page comes.
 #: ``NS_ERROR_PORT_ACCESS_NOT_ALLOWED`` brings its page by the other road, the refusal of ``DoURILoad`` shown by ``DisplayLoadError`` (:9028; juggler/tests/navigation_refused_before_a_channel.test.mjs:5-11). Left out on purpose:
-#: the codes of the module security (``NS_ERROR_GET_MODULE(aStatus) == NS_ERROR_MODULE_SECURITY``, :6216) are no ``NS_ERROR_*`` name for ``error_name`` (it reads them as no name), ``NS_ERROR_UNKNOWN_PROTOCOL`` (a page only for a load
-#: that the browser itself or an add-on triggers, :6221-6237) and ``NS_ERROR_DOCUMENT_NOT_CACHED`` (a history load, :6240-6249). Extracted, none by memory, with
-#: ``sed -n 6178,6217p docshell/base/nsDocShell.cpp | grep -o "NS_ERROR_[A-Z0-9_]*" | grep -v "^NS_ERROR_GET_MODULE$\|^NS_ERROR_MODULE_SECURITY$" | sort -u`` (41 names), and the one of :9028 (42).
+#: the codes of the module security (``NS_ERROR_GET_MODULE(aStatus) == NS_ERROR_MODULE_SECURITY``, :6219) are no ``NS_ERROR_*`` name for ``error_name`` (it reads them as no name), ``NS_ERROR_UNKNOWN_PROTOCOL`` (a page only for a load
+#: that the browser itself or an add-on triggers, :6224-6240) and ``NS_ERROR_DOCUMENT_NOT_CACHED`` (a history load, :6242-6250). Extracted, none by memory, with
+#: ``git -C D:/ff/source show 0a66b542bfc:docshell/base/nsDocShell.cpp | sed -n 6178,6219p | grep -o "NS_ERROR_[A-Z0-9_]*" | grep -v "^NS_ERROR_GET_MODULE$\|^NS_ERROR_MODULE_SECURITY$" | sort -u`` (42 names: 14 + 28), and the one of :9028 (43).
 ERROR_PAGE_NAMES = frozenset({
     "NS_ERROR_BASIC_HTTP_AUTH_DISABLED",
     "NS_ERROR_BLOCKED_BY_POLICY",
@@ -136,6 +137,7 @@ ERROR_PAGE_NAMES = frozenset({
     "NS_ERROR_HARMFULADDON_URI",
     "NS_ERROR_HARMFUL_URI",
     "NS_ERROR_INTERCEPTION_FAILED",
+    "NS_ERROR_INVALID_CONTENT_ENCODING",
     "NS_ERROR_MALFORMED_URI",
     "NS_ERROR_MALWARE_URI",
     "NS_ERROR_NET_EMPTY_RESPONSE",
@@ -1245,7 +1247,8 @@ def blocked_quic_error(dest: str, visits: int, handshake: bool) -> str:
 def settle(tab: Tab) -> bool:
     """After a navigation that failed, until the browser has put the page of the error in the tab (the event the next navigation must not interrupt: it is "interrupted by another navigation" and ends
     in NS_BINDING_ABORTED), or the deadline. True when the page of the error is there. A navigation that named the page, or ended with a name of ``ERROR_PAGE_NAMES`` (``read_visit``), is followed by that page (nsDocShell.cpp:6173-6252), so for both the
-    absence at the deadline is a guard that ended, written as a blocked error; a navigation that ended with another name, or that hit its limit, has none (:6252), and it is never waited for."""
+    absence at the deadline is a guard that ended, written as a blocked error; the result is read only there. A navigation that ended with another name has none (:6252) and is never waited for; one that hit its limit, or failed with no
+    name, is still followed by a call of ``settle`` (``read_visit``), but its result is dropped: the absence is no error there."""
     return wait_until(lambda: error_code(tab.current_url()) is not None, SETTLE_DEADLINE_S, tab.pause)
 
 
