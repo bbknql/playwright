@@ -1949,6 +1949,24 @@ def open_retail(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     return opened
 
 
+#: How long the retail browser of a run has to end after ``Marionette:Quit``: a guard against a browser that hangs, never the pace of one that ends (``RetailSession.quit`` waits for the exit of the process, an event).
+RETAIL_CLOSE_SECONDS = 90.0
+#: ``record["retail_close"]["how"]``: the browser ended by itself after ``Marionette:Quit`` (``CLOSED_BY_QUIT``: what a user does, and its pings ran as they do for a user), or it did not and its tree was ended (``CLOSED_BY_KILL``: its close and its pings never ran).
+CLOSED_BY_QUIT, CLOSED_BY_KILL = "quit", "killed"
+
+
+def close_retail(session: retail.RetailSession, record: Dict[str, Any], seconds: float = RETAIL_CLOSE_SECONDS) -> None:
+    """Ends the retail browser of a run the way a user's ends (``RetailSession.quit``: ``Marionette:Quit`` with ``eAttemptQuit``, then the wait for its exit), so that its close and its pings run as they do for a user, and ours is compared with a retail that did them.
+    The record says how it ended (``retail_close``: ``how``, the ``exit_code`` and the ``error``): a browser that did not end in ``seconds`` is left to ``RetailSession.__exit__``, which ends its whole tree, and the record says ``CLOSED_BY_KILL`` with the words of the failure,
+    so that the cell is judged against a retail whose close did not run (``_dualstack_matrix.retail_close_problems``) and never in silence. It never raises: the close of a browser is not the end of the run."""
+    try:
+        code = session.quit(seconds)
+    except BaseException as failure:      # noqa: BLE001  a browser that did not end, or whose session was already gone: the tree is ended by the exit of the stack, and the record says so
+        record["retail_close"] = {"how": CLOSED_BY_KILL, "exit_code": None, "error": error_of(failure)}
+        return
+    record["retail_close"] = {"how": CLOSED_BY_QUIT, "exit_code": code, "error": None}
+
+
 def trusting_retail_model(stack: contextlib.ExitStack, executable: str, case: Dict[str, Any]) -> Optional[Path]:
     """The files that make a retail profile trust the CA of the case, in the profile before the browser starts, for every retail run of the lab (never ``trusted_ca``, the import after the start: ``CellRetailSession``
     says why it races the trust cache, and the lab answers the production names of Mozilla, so every retail browser opens a TLS connection to the lab at start). Made as ``trusting_profile`` makes ours: by
@@ -2115,6 +2133,8 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
             returned = WALL()      # the one reading of the end of the launch: ``returned_seconds`` and the timeline have it
             record["launch"] = {"ok": True, "error": None, "returned_seconds": round(returned - started, 3)}
             record["exit_udp"] = opened.exit_udp
+            if side == "retail":      # registered after the session entered the stack, so it runs before the session ends its tree: the browser is closed as a user closes it, and the tree only if it did not close
+                stack.callback(close_retail, opened.default.session, record)
             if side == "retail" and case["read_prefs"]:
                 record["build_prefs"] = read_retail_prefs(opened.default.session, case["read_prefs"], record["errors"])
             if case["profile_model"] is not None:

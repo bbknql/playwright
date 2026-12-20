@@ -2239,7 +2239,8 @@ def read_from_the_trap(run: "RunData") -> bool:
     return run.trap_log is not None or "trap" in run.unread
 
 
-def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], retail_questions: Optional[Sequence[Dict[str, Any]]], suffix: str = "", counted: bool = True) -> Tuple[List[Difference], List[str], Dict[str, str], Dict[str, str]]:
+def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], retail_questions: Optional[Sequence[Dict[str, Any]]], suffix: str = "", counted: bool = True,
+                         declared: Optional["machine_resolver.DeclaredNameQuestions"] = None) -> Tuple[List[Difference], List[str], Dict[str, str], Dict[str, str]]:
     """``(the differences, what is wrong with the reference, the readings of ours, the readings of retail)`` of the questions of each browser for the name of the gateway (``gateway_questions`` of each leg: ``None`` is a log that could not be read) in the column ``name.questions``.
     Retail through the same double is the meter, as for ``check_name_address``. ``counted`` is how the questions are read: True, the exact count of each type (``questions_reading``: Linux, where the trap sees one question for each the resolver of the machine was asked);
     False, the pairs (name, type) that were put and not how many (``questions_presence_reading``: Windows). On Windows the resolver of the machine is Dnscache, which sends a question again when its first answer is late, so the count of the
@@ -2248,7 +2249,11 @@ def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], ret
 
     * the same questions of the same types in both legs (the same counts too, when ``counted``): nothing;
     * different ones: a difference of the product, ``name.questions ours=<reading> retail=<reading>``;
-    * no question of ours (a log that was not read, or one that holds none for the name: a browser given the name asks it): not measured, ``unmeasured``, red; no question of retail: a problem of the reference, the cell measures nothing of the questions."""
+    * no question of ours (a log that was not read, or one that holds none for the name: a browser given the name asks it): not measured, ``unmeasured``, red; no question of retail: a problem of the reference, the cell measures nothing of the questions.
+
+    ``declared`` (``_dualstack_machine_resolver.DeclaredNameQuestions``; None where the tree of ours was not read) is what ours asks that retail has no counterpart of, each group with the count of its own source: the measures of the exit of the core (``GROUP_MEASURE``: the cell says how many) and
+    the ping processes the close of ours starts (``GROUP_PINGS``: the run says how many). The perimeter is then the same on both sides, ``ours = retail + the groups``, and the column is red both ways: a question beyond them, or a declared group gone
+    (``machine_resolver.name_question_findings``). The groups are shown in ``name.questions.declared``; the difference is written as it always was, ``name.questions ours=<reading> retail=<reading>``."""
     column = NAME_QUESTIONS_COLUMN + suffix
     mine, theirs = list(ours_questions or ()), list(retail_questions or ())
     reading = questions_reading if counted else questions_presence_reading
@@ -2259,17 +2264,42 @@ def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], ret
         problems.append("the retail run has no question for the name %s in the log of the resolver of its machine (%s is %s): the cell measures nothing of the questions of the name" % (services.GATEWAY_HOST, column, UNMEASURED))
     if not mine:
         differences.append(_unmeasured(column, "a question of ours for the name %s in the log of the resolver of its machine" % services.GATEWAY_HOST))
-    if mine and theirs and ours_readings[column] != retail_readings[column]:
-        differences.append(Difference(column, "%s ours=%s retail=%s" % (column, ours_readings[column], retail_readings[column])))
+    if declared is not None:
+        ours_readings[column + ".declared"], retail_readings[column + ".declared"] = machine_resolver.declared_text(declared), "none"
+    if mine and theirs:
+        if declared is None:
+            different = ours_readings[column] != retail_readings[column]
+        else:
+            different = bool(machine_resolver.name_question_findings(_types_of_questions(mine, counted), _types_of_questions(theirs, counted), declared, counted))
+        if different:
+            differences.append(Difference(column, "%s ours=%s retail=%s" % (column, ours_readings[column], retail_readings[column])))
     return differences, problems, ours_readings, retail_readings
 
 
-def record_name_questions(result: "CellResult", ours_runs: Sequence["RunData"], retail_runs: Sequence["RunData"], client: str, suffix: str = "") -> None:
+def _types_of_questions(questions: Sequence[Dict[str, Any]], counted: bool) -> Dict[str, int]:
+    """``{type: how many}`` of ``questions`` (``counted``), or ``{type: 1}`` for each type that was put."""
+    found: Dict[str, int] = {}
+    for r in questions:
+        kind = str(r.get("type") or "?")
+        found[kind] = found.get(kind, 0) + 1 if counted else 1
+    return found
+
+
+def declared_name_questions(ours_runs: Sequence["RunData"], measures: int) -> Optional["machine_resolver.DeclaredNameQuestions"]:
+    """The groups of questions of ours for the name of the proxy that retail has no counterpart of (``check_name_questions``): ``measures`` from the cell and the ping processes the trees of the runs of ours had, summed (``machine_resolver``'s ``processes``). None when a run of ours has no
+    reading of its processes: the groups are not told apart there, and the column is then read strictly."""
+    counts = [(run.record.get("machine_resolver") or {}).get("processes") for run in ours_runs]
+    if not counts or any(not isinstance(found, dict) for found in counts):
+        return None
+    return machine_resolver.DeclaredNameQuestions(measures, sum(int(found.get(machine_resolver.ROLE_PING, 0)) for found in counts))
+
+
+def record_name_questions(result: "CellResult", ours_runs: Sequence["RunData"], retail_runs: Sequence["RunData"], client: str, suffix: str = "", measures: int = 0) -> None:
     """``check_name_questions`` for the runs of each leg (one run, or the two retail runs of a cell whose second context is on another road: each launches its own browser, and ours asks for both roads in the one), its differences, problems and readings put in ``result``. A run whose log
-    could not be read makes its whole leg unread."""
+    could not be read makes its whole leg unread. ``measures``: the measures of the exit the cell makes at the road given by the name of the gateway (``gateway_measures``), the first group of ours that retail has no counterpart of."""
     legs = [[gateway_questions(run, client) for run in runs] for runs in (ours_runs, retail_runs)]
     ours_questions, retail_questions = [None if any(part is None for part in leg) else [r for part in leg for r in part or ()] for leg in legs]
-    found, broken, shown_ours, shown_retail = check_name_questions(ours_questions, retail_questions, suffix, counted=all(read_from_the_trap(run) for run in (*ours_runs, *retail_runs)))
+    found, broken, shown_ours, shown_retail = check_name_questions(ours_questions, retail_questions, suffix, counted=all(read_from_the_trap(run) for run in (*ours_runs, *retail_runs)), declared=declared_name_questions(ours_runs, measures))
     result.differences += found
     result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
     result.readings_ours.update(shown_ours)
@@ -3519,6 +3549,12 @@ def machine_expectation(cell: Cell, ports: Ports) -> "machine_resolver.Expectati
     return machine_resolver.Expectation(destinations, measures, not_asked)
 
 
+def gateway_measures(cell: Cell, ports: Ports) -> int:
+    """How many measures of the exit the core makes in a run of ``cell`` at the road given by the name of the gateway (``services.GATEWAY_HOST``): the first group of questions of ours that retail has no counterpart of (``machine_resolver.GROUP_MEASURE``), from the roads of the cell
+    (``machine_expectation``), never written by hand; 0 for a cell whose proxy is given by another name or by an address."""
+    return int(machine_expectation(cell, ports).proxy_measures.get(services.GATEWAY_HOST.lower(), 0))
+
+
 def udp_where(cell: Cell, ours: RunData) -> str:
     """Where to look when a cell with a UDP relay is red, as one text; empty for a cell whose road has no relay (not a SOCKS5 road, or ``udp`` none). Nothing is read from the network: it is the record of the run of ours and the log of the double of that leg, both already read.
     What the core measured of the UDP of its exit (``exit_udp`` of the record, ``_dualstack_cells.exit_udp_record``: the verdict, the probe, the road the engine is told, ``servers_asked``, the servers the launch asked) and how many datagrams the double carried (``forwarded``), dropped by its
@@ -3742,6 +3778,24 @@ def outcome_verifications() -> List[Tuple[Tuple[str, str], Callable[..., None]]]
     return resolved
 
 
+def retail_close_problems(runs: Sequence[Optional[RunData]]) -> List[str]:
+    """What is wrong with how the retail runs ``runs`` ended, a problem of the reference for each. Retail is closed as a user closes it (``_dualstack_cells.close_retail``: ``Marionette:Quit``, then the wait for its exit), so that its close and its pings run and ours is compared with a browser that did
+    them. A run that did not end in the time the guard gives was ended with its whole tree: its close and its pings never ran, and what it asked is not the perimeter that ours is compared against; one that ended with a code other than 0 did not close as a user's does. A run with no ``retail_close``
+    (a record that is not a retail run of the cells, or an older one) says nothing."""
+    found: List[str] = []
+    for run in runs:
+        closed = run.record.get("retail_close") if run is not None else None
+        if not isinstance(closed, dict):
+            continue
+        which = run.record.get("case") or "?"
+        if closed.get("how") != cells.CLOSED_BY_QUIT:
+            found.append("lab error, no finding about ours: the retail run %s did not end after Marionette:Quit in the time the guard gives (%s), so its tree was ended: its close and its pings never ran, and the questions it asked are not those of a browser closed as a user closes it" % (
+                which, (closed.get("error") or {}).get("message") or "no reason given"))
+        elif closed.get("exit_code") != 0:
+            found.append("lab error, no finding about ours: the retail run %s ended with the code %s after Marionette:Quit, which is not the close of a user's browser" % (which, closed.get("exit_code")))
+    return found
+
+
 def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], ports: Ports, result: CellResult, context_run: Optional[RunData] = None) -> CellResult:
     """The outcome of a cell that has ``Cell.ref_outcome``, after its launch succeeded: the readings of the two runs (``tcp.<dest>`` of each destination of the workload) are put in ``result``, and then every row of
     ``OUTCOME_VERIFICATIONS`` is called, in order, on the cell (``function(cell, ours, outcome_run, ports, result)``). The three rows of this module are ``verify_outcome_loads`` (for each destination of its workload, the
@@ -3759,6 +3813,7 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
     ``ref_udp``) only when this found no difference and no problem of the reference: the outcome is the verdict, and the readings say nothing of a cell that is red here."""
     if outcome_run is None:
         return result
+    result.reference_problems += [problem for problem in retail_close_problems((outcome_run, context_run)) if problem not in result.reference_problems]      # retail is closed as a user closes it, or the cell says it was not
     dests = reads_of(cell.workload)
     result.readings_ours = dict(readings(ours.record, dests=dests, kinds=("tcp",), webrtc=False))
     result.readings_retail = dict(readings(outcome_run.record, dests=dests, kinds=("tcp",), webrtc=False))
@@ -3769,7 +3824,7 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
         verify_context_rule_fired(cell, ours, context_run, ports, result)
         verify_context_form(cell, ours, context_run, ports, result)
         if NAME_ADDRESS_CHECK in cell.checks:      # the browser of ours asks for the name of the launch and the name of the context in one log; retail asked each in its own run, so the two runs are summed
-            record_name_questions(result, [ours], [outcome_run, context_run], machine_client(cell, "windows"))
+            record_name_questions(result, [ours], [outcome_run, context_run], machine_client(cell, "windows"), measures=gateway_measures(cell, ports))
     return result
 
 
@@ -3947,7 +4002,7 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
         elif check == NAME_ADDRESS_CHECK:
             record_name_address(result, ours.proxy_log, outcome_run.proxy_log, cell.road.name)
             if other_road_context(cell) is None:      # a cell with a second context on another road reads the questions of the name in ``judge_outcome``: ours asks for both roads in one browser, retail in two
-                record_name_questions(result, [ours], [outcome_run], machine_client(cell, "windows"))
+                record_name_questions(result, [ours], [outcome_run], machine_client(cell, "windows"), measures=gateway_measures(cell, ports))
         elif check == CONNECT_FORM_CHECK:
             check_connect_form(cell, ours, outcome_run, ports, result)
         elif check == CONNECT_START_CHECK:
