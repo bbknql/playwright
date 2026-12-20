@@ -888,7 +888,7 @@ class CommonLaunch:
         The client knows at the launch that the session has a persona file: the composition of the prefs always carries `PERSONA_PREF` (`build_prefs`, `session_seed=self.seed`).
         With it the server is the one place that holds the zone, the language and the position of the session, and it gives them to the default context
         (`BrowserDispatcher.op_default_context(session_context=True)`), which follows the exit and the file for each of the three the launch did not write
-        (rule 2: a field present in the params of a context is its caller's, whatever its value, so the client never writes one of its own initiative). The zone and the
+        (`docs/decisions/wrapper-18`: a field present in the params of a context is its caller's, whatever its value, so the client never writes one of its own initiative). The zone and the
         language the user wrote stay in the params, and the exit does not move them."""
         kwargs = self._default_context_kwargs()
         if not _user_wrote(self._timezone_requested):

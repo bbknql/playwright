@@ -7407,7 +7407,7 @@ class BrowserDispatcher(Dispatcher):
         """
         with self._values_held():
             session = session_context and self.live is not None
-            # Rule 2: a field present in the params was written by the user of the launch (`timezone=`, `locale=`: the client writes none of the three of its own initiative
+            # docs/decisions/wrapper-18: a field present in the params was written by the user of the launch (`timezone=`, `locale=`: the client writes none of the three of its own initiative
             # with a persona file, `_session.CommonLaunch._persistent_context_kwargs`); one that is absent follows the session. Only the proxy of the launch is not the caller's.
             follow = self._follows({key: value for key, value in params.items() if key != "proxy"} if session else params)
             written = params

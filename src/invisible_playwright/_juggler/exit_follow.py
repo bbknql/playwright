@@ -123,7 +123,7 @@ class ExitFollow:
         written = self.default_written if context_id is None else None
         session = written is not None
         if session:
-            # Rule 2: what the user of the launch wrote is what the follower takes as written, as it arrived (`op_default_context`, before the session's values were put into
+            # docs/decisions/wrapper-18: what the user of the launch wrote is what the follower takes as written, as it arrived (`op_default_context`, before the session's values were put into
             # what it left out): a zone the user wrote is theirs, even when it is the very one the exit has, and a field they did not write follows.
             params = {**{key: value for key, value in params.items() if key not in ("timezoneId", "timezone_id", "geolocation")},
                       **{key: written[key] for key in ("timezoneId", "geolocation") if written.get(key)}}
