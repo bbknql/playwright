@@ -1315,7 +1315,7 @@ def test_every_difference_the_file_declares_is_one_the_comparison_can_write():
             assert "context-zone" in cell.checks, e
         if base.startswith("preconnect."):
             assert "preconnect" in cell.checks, e
-        if base == m.CONNECT_FORM_COLUMN:
+        if base == m.CONNECT_FORM_COLUMN or base.startswith(m.CONNECT_FORM_COLUMN + ".ctx:"):      # the column of the page of a second context is ``connect.form.ctx:<name>``
             assert m.CONNECT_FORM_CHECK in cell.checks, e
         elif base.startswith("connect."):
             assert "connect-target" in cell.checks, e

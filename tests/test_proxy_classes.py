@@ -1678,8 +1678,9 @@ def _form_differences(result: m.CellResult) -> List[Tuple[str, str, bool]]:
     return [(d.column, d.signature, d.unmeasured) for d in result.differences if d.column == m.CONNECT_FORM_COLUMN]
 
 
-def _form_verdict(result: m.CellResult) -> m.Verdict:
-    known = [e for e in m.read_known()["differences"] if e["cell"] == TAKES_CELL]
+def _form_verdict(result: m.CellResult, declared: bool = False) -> m.Verdict:
+    """The verdict of the cell with NO entry of the file (the judge before a run has declared the signature), or with the entries the file really holds for it."""
+    known = [e for e in m.read_known()["differences"] if e["cell"] == TAKES_CELL] if declared else []
     return m.judge([result], known, {}, [TAKES_CELL], engine=77, system="linux")
 
 
@@ -1772,6 +1773,19 @@ def test_a_browser_of_ours_that_sends_the_name_as_retail_does_agrees_and_is_gree
     entry = {"cell": TAKES_CELL, "signature": FORM_SIGNATURE, "why": "w", "closes": "77: intended difference (x)"}
     declared_verdict = m.judge([result], [entry], {}, [TAKES_CELL], engine=77, system="linux")
     assert declared_verdict.known[0]["status"] == "not seen" and len(declared_verdict.red) == 1 and "is no longer seen" in declared_verdict.red[0] and FORM_SIGNATURE in declared_verdict.red[0], declared_verdict.red
+
+
+def test_the_entry_of_the_file_of_known_differences_declares_the_signature_of_the_records_of_the_run_and_the_cell_is_green_with_it_and_red_when_the_signature_changes_or_is_gone():
+    """The entry of the file itself, not one written in the test: the records of the double of the run 50550104384 (retail: dual.test and v4only.test by name, the literal as a SOCKS5 domain whose text is the address; ours: an address each)."""
+    declared = [e for e in m.read_known()["differences"] if e["cell"] == TAKES_CELL]
+    assert [e["signature"] for e in declared] == [FORM_SIGNATURE] and "until_engine" not in declared[0] and declared[0]["closes"].startswith("77: intended difference")
+    retail = _by_name(NAME_DUAL, NAME_V4ONLY) + [RETAIL_LITERAL_AS_DOMAIN]
+    seen = _form_verdict(_form_judged(OURS_FORM, retail), declared=True)
+    assert seen.red == [] and [row["status"] for row in seen.rows] == ["declared"] and seen.known[0]["status"] == "seen", "the cell is green with the entry"
+    changed = _form_verdict(_form_judged(_by_name(NAME_DUAL) + _by_address(lab.SITE4, lab.SITE4), retail), declared=True)
+    assert any("connect.form ours=dual:name,lit4:address,v4only:address" in red for red in changed.red) and any("is no longer seen" in red and FORM_SIGNATURE in red for red in changed.red), "a signature that changes is red, and the declared one is not seen"
+    gone = _form_verdict(_form_judged(retail, retail), declared=True)
+    assert gone.known[0]["status"] == "not seen" and any("is no longer seen" in red and FORM_SIGNATURE in red for red in gone.red), "a difference that is gone is red: the entry is no longer seen"
 
 
 def test_a_difference_in_one_site_only_is_another_signature_than_the_declared_one_and_is_red():
