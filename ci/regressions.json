@@ -2338,5 +2338,27 @@
   "fix": "oss-invisible/playwright@56656ca86ee9a3d9ffcd22c7241a7150c2ce5691",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_leg_of_ours_reads_the_code_of_the_error_page_from_the_document_when_the_tab_keeps_the_refused_address",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the leg of ours read the code of the error page from page.url, which is the address Juggler committed (the refused one, juggler/content/FrameTree.js:459) and never holds about:neterror, so the wait for the page ended at its guard on every refused visit and the row had the name of the failure with no code (error_page null in 50 of 50 visits of run 50582651340) where retail reads document.documentURI; ours reads document.documentURI, and a failure with a name whose page never shows within the guard is a blocked error",
+  "fix": "oss-invisible/playwright@251f68329efff2db4bca338a205b00373f2a166e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_visit_that_failed_by_a_name_and_whose_document_never_shows_the_page_is_a_blocked_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the leg of ours read the code of the error page from page.url, which is the address Juggler committed (the refused one, juggler/content/FrameTree.js:459) and never holds about:neterror, so the wait for the page ended at its guard on every refused visit and the row had the name of the failure with no code (error_page null in 50 of 50 visits of run 50582651340) where retail reads document.documentURI; ours reads document.documentURI, and a failure with a name whose page never shows within the guard is a blocked error",
+  "fix": "oss-invisible/playwright@251f68329efff2db4bca338a205b00373f2a166e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
