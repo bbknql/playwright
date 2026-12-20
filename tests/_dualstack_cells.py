@@ -22,7 +22,7 @@ THE CASE (a JSON object; ``parse_case`` is the one place that reads it and refus
   the ``extra_prefs`` of ours) and recorded in the output; ``declaration``: a value of ``STEALTHFOX_WEBRTC_NETWORK`` for the launch of ours; ``contexts``: more contexts of ours, each with a road of
   its own, its destinations and, when it asks one, a ``webrtc`` gathering on the page of its own road; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process); ``first_startup`` (retail only, never with a ``profile_model``): the run is retail on a NEW profile started with the command-line flag ``-first-startup`` (see below).; ``model_reads``: the reads of what the rollouts of Nimbus change for a page, made once on the document of the first visit of the first destination (``measure_model``; the output has the key ``model`` only for a case that asked).
 
-THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok``; ``returned_seconds``, the seconds from the start of the launch to its return, the one reading of the wall clock on each side of it, failed or not; and, when it failed, the class and message of the error: no visit is made), ``contexts_opened`` (``{context name: seconds}``, only when the case has ``contexts``: the seconds ``Opened.new_tab`` took to give the page of that context, read the same way), ``visits`` (context, destination,
+THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok``; ``returned_seconds``, the seconds from the start of the launch to its return, the one reading of the wall clock on each side of it, failed or not; and, when it failed, the class and message of the error: no visit is made), ``contexts_opened`` (``{context name: seconds}``, only when the case has ``contexts``: the seconds ``Opened.new_tab`` took to give the page of that context, read the same way), ``visits_ended`` (a list of ``{context, dest, wall}`` in the order the visits of each destination ended, ``note_visits_ended``: the moments the questions of the machine's resolver are cut at), ``visits`` (context, destination,
 n, outcome ``ok`` | ``error:<code of the error page>`` (``error:<name of the failure>`` where the tab showed no page) | ``unmeasured``, family, protocol, next hop; and, for a navigation that failed, ``error_page`` (the code) and ``error_name`` (the name), None where the side did not read it), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for), ``exit_udp`` (what the core reports of the UDP of the exit of ours in process, ``exit_udp_record``; None for retail and ours-remote: retail has no core, and the served browser measures in the process of the server, which the run cannot read); ``context_webrtc`` (``{context name: the webrtc of that context}``) only when a context asked for a gathering (its ``webrtc``). A candidate of
 WebRTC is written as type, protocol, family, port, related port and the CLASS of its address: ``mdns`` (a ``.local`` name), ``<client>.lan4`` / ``<client>.lan6`` and ``<router>.wan4`` / ``<router>.wan6`` (the
 addresses of the plan of ``_dualstack_lab``), ``private`` (any other private address), ``other``. The address itself is never written, in the record or in an error (``redact``).
@@ -906,7 +906,7 @@ FIRST_STARTUP_FLAG = "-first-startup"
 
 class CellRetailSession(retail.RetailSession):
     """The retail session of the twins with two things more: the prefs of the case in its profile, and the capabilities of the Marionette session (``acceptInsecureCerts``). The launch is that of
-    ``RetailSession.__enter__`` (the same command line, display and profile); the session is closed by its ``__exit__``, with the whole tree.
+    ``RetailSession.__enter__`` (the same command line, display and profile); the session is closed by its ``__exit__``, with the whole tree (after a ``quit`` as a user's ends the browser, for a road given by name: ``closes_as_a_user_does``).
 
     The roots of the lab come one of two ways. ``trusted_ca`` imports them through Marionette after the start (``trust_roots``): right for a browser that makes no TLS connection to the lab before the import.
     A browser whose prefs make it connect to a server of the lab CA at start (DoH, ``network.trr.mode`` 3) must not import that way: ``NSSCertDBTrustDomain::GetCertTrust`` reads the trust on the socket thread and
@@ -1874,6 +1874,12 @@ def note_navigation(record: Dict[str, Any], now: float) -> None:
         line["first_request_seconds"] = round(now - line["launch_started"], 3)
 
 
+def note_visits_ended(record: Dict[str, Any], context: str, dest: str) -> None:
+    """The moment (``WALL``, epoch seconds) the visits of ``dest`` in ``context`` ended, appended to ``record["visits_ended"]`` in the order they ended. Registration only, for ours and for retail: the questions that the resolver of the machine
+    received before and after such a moment are read by ``_dualstack_matrix.questions_between`` (the name of the proxy asked for by the first page against the whole workload, and what is asked after the last visit, when the browser closes)."""
+    record.setdefault("visits_ended", []).append({"context": context, "dest": dest, "wall": WALL()})
+
+
 def measure_tabs(opened: "Opened", case: Dict[str, Any], record: Dict[str, Any]) -> None:
     if case["session"]:
         measure_session(opened.default, record)
@@ -1881,12 +1887,14 @@ def measure_tabs(opened: "Opened", case: Dict[str, Any], record: Dict[str, Any])
         # The reads of the rollouts are made once, on the first visit of the first destination of the default context.
         reads = (lambda: measure_model(opened.default, case, record)) if case["model_reads"] and index == 0 else None
         visit_destination(opened.default, case, record, DEFAULT_CONTEXT, dest, after_first=reads)
+        note_visits_ended(record, DEFAULT_CONTEXT, dest)
     for context in case["contexts"]:
         opening = WALL()      # registration only: the seconds the page of a context with a road of its own took (``contexts_opened``); the judgement is ``_dualstack_deadlines``
         tab = opened.new_tab(context["road"])
         record.setdefault("contexts_opened", {})[context["name"]] = round(WALL() - opening, 3)
         for dest in context["destinations"]:
             visit_destination(tab, case, record, context["name"], dest)
+            note_visits_ended(record, context["name"], dest)
         if context.get("webrtc") is not None:
             measure_webrtc(tab, case, record, context["name"], context["webrtc"])
     if case["webrtc"] is not None:
@@ -1934,11 +1942,13 @@ def open_retail(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     if case["first_startup"]:
         # A new profile, as every retail run with no model (the trust model), started with ``-first-startup``: no wait for any pref, the first window is the event (Marionette answers once it exists). The rollout pref is read once.
         session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trusting_retail_model(stack, executable, case), first_startup=True))
+        closes_as_a_user_does(stack, session, case)
         opened = Opened(RetailTab(session))
         opened.rollout_at_first_window = read_default_pref(session, heorder.ENABLED_PREF)
         return opened
     if case["profile_model"] is None:
         session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trusting_retail_model(stack, executable, case)))
+        closes_as_a_user_does(stack, session, case)
         return Opened(RetailTab(session))
     # A browser that comes back: the profile is a copy of the model, whose database of roots already trusts the CA of the lab. The tab is handed back once the rollout that the enrollment of the model sets again is in the browser.
     model = Path(case["profile_model"])
@@ -1947,6 +1957,19 @@ def open_retail(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     opened = Opened(RetailTab(session))
     opened.rollout = wait_for_rollout(session, rollout)
     return opened
+
+
+def road_is_given_by_name(road: Dict[str, Any]) -> bool:
+    """Whether the road of a case is a proxy given to the browser by the NAME of the gateway of the lab (``services.GATEWAY_HOST``: ``Road.by_name`` in the matrix, ``_road_json``) and not by an address."""
+    return road.get("host") == services.GATEWAY_HOST
+
+
+def closes_as_a_user_does(stack: contextlib.ExitStack, session: "CellRetailSession", case: Dict[str, Any]) -> None:
+    """The retail browser of a cell whose proxy is given by name ends as a user's does: ``quit`` (``Marionette:Quit`` with ``eAttemptQuit``, the windows closed and the profile written, then the wait for the process), registered after the session so that it
+    runs BEFORE the session's own ``__exit__``, which ends the whole tree and stays as the guard for a browser that did not end. ``__exit__`` alone kills the tree, and the kill leaves no close to compare: ours closes itself, and what a browser asks for the name of
+    its proxy when it closes (the sender of the telemetry pings, which looks the name up) is part of that close. A browser that does not end within ``quit``'s limit is a run that fails with its message. Any other road keeps the kill: the cells that read it are the cells given by name."""
+    if road_is_given_by_name(case["road"]):
+        stack.callback(session.quit)
 
 
 def trusting_retail_model(stack: contextlib.ExitStack, executable: str, case: Dict[str, Any]) -> Optional[Path]:

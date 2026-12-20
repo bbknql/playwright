@@ -120,9 +120,9 @@ def test_the_workload_plain_80_is_the_plain_visit_at_port_80_with_no_port_in_the
     assert spec["page_port"] == services.HTTP_PORT and spec["reads"] == ["dual"] and spec["destinations"] == [] and "page_port" not in m.WORKLOADS["plain"]
     assert m.plain_page_url(80) == "http://dual.test/family?v=1" and m.plain_page_url(40003) == "http://dual.test:40003/family?v=1"
     ports = m.Ports(40001, 443, 40002, 40003, {})
-    for build in (lambda: m._body("x", "plain-80", ports, None), lambda: m.build_reference_case(m.Reference("clipx", "plain-80", executor=m.EXECUTOR_PLAIN), ports, "ca.pem")):
+    for side, build in (("ours", lambda: m._body("x", "plain-80", ports, None)), ("retail", lambda: m.build_reference_case(m.Reference("clipx", "plain-80", executor=m.EXECUTOR_PLAIN), ports, "ca.pem"))):
         case = build()
-        assert case["plain_port"] == 80 and cells.parse_case(case, "ours")["plain_port"] == 80, "the retail run and ours are given the same port"
+        assert case["plain_port"] == 80 and cells.parse_case(case, side)["plain_port"] == 80, "the retail run and ours are given the same port (the case of retail is read as retail's: it starts with -first-startup, a key only that side takes)"
     assert "plain_port" not in m._body("x", "plain", ports, None), "the plain visit of E2 has the port of the plain echo, from the command line"
 
 

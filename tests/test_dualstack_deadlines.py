@@ -205,7 +205,7 @@ def test_the_cell_of_the_field_case_has_its_second_context_on_the_gateway_with_s
     assert cell.contexts == (m.Context(CTX, gateway, tuple(m.reads_of(cell.workload))),) and cell.contexts[0].road != cell.road
     assert gateway.klass == several_addresses.KLASS and gateway.by_name and gateway == several_addresses.road(), "the road of the context is the one the module of the gateway builds"
     assert cell.ref_context_outcome == m.retail_through(cell.workload, gateway) and cell.ref_outcome == m.retail_through(cell.workload, cell.road)
-    assert [c.id for c in proxy_by_name.cells()][-1] == proxy_by_name.CELL_GATEWAY_CONTEXT and dataclasses.replace(cell) == cell
+    assert [c.id for c in proxy_by_name.cells()].count(proxy_by_name.CELL_GATEWAY_CONTEXT) == 1 and dataclasses.replace(cell) == cell
 
 
 def test_the_62_seconds_of_a_context_behind_the_gateway_are_red_with_the_deadline_of_the_core_and_the_opening_below_it_is_green():
