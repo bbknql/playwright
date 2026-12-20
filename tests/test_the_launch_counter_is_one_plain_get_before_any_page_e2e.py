@@ -11,7 +11,8 @@ requests: the counter is made by the parent, in no page). Behind a proxy the bro
 found with no DNS) and the `CONNECT` of a tunnel names the ADDRESS the DoH answered: so the proxy behaves like a real one on that road. It carries the `CONNECT` to
 the DoH to a `FakeDoh` whose zone maps the counter's host to an address of the documentation range (RFC 5737), and it answers the `CONNECT` to the counter's host,
 by name or by that address, and terminates TLS with a leaf of a lab CA that the profile trusts (the CA is added to the profile with the engine's own xpcshell,
-`_lab_pki.add_ca_to_profile`), so it reads the GET itself: its method, its headers, its order. Every other request through the proxy is refused and recorded.
+`_lab_pki.add_ca_to_profile`), so it reads the GET itself: its method, its headers, its order. The question of the exit that a launch puts to it (a CONNECT to an echo of the core) is carried to the echo of the lab, which
+answers the exit the test declared for the proxy; every other request through the proxy is refused and recorded.
 Nothing leaves the machine. The address is read from the
 module the binary runs (`resource:///modules/StealthLaunchCounter.sys.mjs`, in the `browser/omni.ja` next to the executable): in core 68.80.0
 the core declares no counter address (no pref, no `USAGE_PING_URL`), the engine carries one constant, the same in every binary, and the test follows
@@ -30,24 +31,23 @@ of them, and a launch that sent the counter twice, or from the page, is red.
 from __future__ import annotations
 
 import itertools
-import re
 import socket
 import ssl
 import threading
-from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
 
-from invisible_core.jar import open_jar
 from invisible_core.prefs import _BASELINE
 
-from _doh_servers import FakeDoh
+from _doh_servers import FakeDoh, relay
 
+from _launch_counter_address import counter_address
+from _lab_echo import NoRoute, connect, route
 from _lab_egress import LAB_EGRESS_IP
 from _lab_pki import LabCa, add_ca_to_profile
 from _servers import LocalServer
-from _socks_servers import declare_exit, forget_exit
+from _socks_servers import declare_exit, echo_source_of, forget_exit
 from _waits import wait_until
 
 pytestmark = pytest.mark.e2e
@@ -144,6 +144,8 @@ class CounterProxy:
             elif method == "CONNECT" and target in self.doh_targets:
                 conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                 self.doh.serve(conn, "proxy")
+            elif method == "CONNECT" and self._carry_the_question_of_the_exit(conn, target):
+                pass
             else:
                 with self._lock:
                     self.other.append("%s %s" % (method, target))
@@ -155,6 +157,33 @@ class CounterProxy:
                 conn.close()
             except OSError:
                 pass
+
+    def _carry_the_question_of_the_exit(self, conn, target):
+        """The CONNECT of the question "where do I leave from" (a destination of the echo of the core) is carried to the echo of the lab from the source address of the declared exit of this proxy
+        (``_socks_servers.declare_exit``), which answers that exit, as the HTTP proxy of the tests does. True when ``target`` was such a destination and it was answered here (carried, or 502 for an echo of
+        a family the exit lacks); False for any other target, which stays refused."""
+        source = echo_source_of(self.server)
+        host, _, port_text = target.rpartition(":")
+        if source is None or not port_text.isdigit():
+            return False
+        try:
+            echo = route(source, host.strip("[]"), int(port_text))
+        except NoRoute:
+            conn.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            return True
+        if echo is None:
+            return False
+        try:
+            upstream = connect(source, echo)
+        except OSError:
+            conn.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            return True
+        conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+        try:
+            relay(conn, upstream)
+        finally:
+            upstream.close()
+        return True
 
     def _serve_tls(self, conn):
         try:
@@ -210,17 +239,6 @@ class PageServer:
     def close(self):
         self._server.shutdown()
         self._server.server_close()
-
-
-def counter_address(firefox_binary):
-    """The address the engine's launch counter fetches, read from the module the browser runs (the one constant of
-    `StealthLaunchCounter.sys.mjs`, inside `browser/omni.ja` beside the executable), with the core's jar reader."""
-    omni = Path(firefox_binary).resolve().parent / "browser" / "omni.ja"
-    # The core's own reader (`invisible_core.jar`): the omni.ja of a PGO build is Mozilla's optimized jar, which zipfile refuses.
-    source = open_jar(omni).read("modules/StealthLaunchCounter.sys.mjs").decode("utf-8")
-    found = re.findall(r'USAGE_PING_URL\s*=\s*"([^"]+)"', source)
-    assert len(found) == 1, "the counter module of %s declares %d addresses: %s" % (omni, len(found), found)
-    return found[0]
 
 
 def test_the_browser_sends_one_plain_get_to_the_counter_before_any_page(firefox_binary, tmp_path):

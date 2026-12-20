@@ -257,7 +257,7 @@ def test_a_class_that_cannot_be_put_back_is_said_on_the_standard_error_and_never
 # ---------------------------------------------------------------------------------------------------------------------------------------------- he.control names the DNS path
 
 def attempt_with(a_at: float, aaaa_at: float, timer_ms: int = 500, started: float = 1024.0) -> he.Attempt:
-    return he.Attempt(pointer="p", started=started, host=HOST, timer_ms=timer_ms, answers={"A": (started + a_at, True), "AAAA": (started + aaaa_at, True)})
+    return he.Attempt(pointer="p", started=started, host=HOST, timer_ms=timer_ms, ip_pref=he.PREFER_V6, answers={"A": (started + a_at, True), "AAAA": (started + aaaa_at, True)})
 
 
 def unheld_rows(started: float = 1024.0) -> List[Dict[str, Any]]:
@@ -273,7 +273,7 @@ def test_an_aaaa_beyond_the_timer_is_a_problem_that_names_the_dns_path_and_when_
     problems = control(attempt_with(0.25, 1.0), dns_path=path)
     assert len(problems) == 1, problems
     text = problems[0]
-    assert "reached Happy Eyeballs 750 ms after the A answer, beyond the 500 ms Happy Eyeballs waits" in text, text
+    assert "lab error: ours was outside the conditions of the lab" in text and "reached Happy Eyeballs 750 ms after the A answer and 250 ms after the timer it had set ran out" in text, text
     assert "Dnscache" in text and "High" in text and "pid 1234" in text, text
     assert "A: the lab's DNS sent it +125 ms and it reached Happy Eyeballs +250 ms" in text, text
     assert "AAAA: the lab's DNS sent it +125 ms and it reached Happy Eyeballs +1000 ms" in text, text
@@ -297,16 +297,17 @@ def test_the_timer_and_the_conditions_are_the_same_as_before_a_case_at_exactly_t
         assert control(attempt_with(0.25, 0.75), dns_path=named) == [], "AAAA exactly the timer after the A: not beyond it"
         assert control(attempt_with(0.25, 0.5), dns_path=named) == []
         assert len(control(attempt_with(0.25, 0.8125), dns_path=named)) == 1
-    never = he.Attempt(pointer="p", started=1024.0, host=HOST, timer_ms=500, answers={"A": (1024.25, True)})
+    never = he.Attempt(pointer="p", started=1024.0, host=HOST, timer_ms=500, ip_pref=he.PREFER_V6, answers={"A": (1024.25, True)})
     assert "the AAAA answer never reached Happy Eyeballs" in control(never, dns_path=path)[0] and "answers go through " + path in control(never, dns_path=path)[0]
-    failed = he.Attempt(pointer="p", started=1024.0, host=HOST, timer_ms=500, answers={"A": (1024.25, True), "AAAA": (1024.5, False)})
+    failed = he.Attempt(pointer="p", started=1024.0, host=HOST, timer_ms=500, ip_pref=he.PREFER_V6, answers={"A": (1024.25, True), "AAAA": (1024.5, False)})
     assert "the AAAA answer reached Happy Eyeballs failed" in control(failed, dns_path=path)[0] and "Dnscache" in control(failed, dns_path=path)[0]
 
 
 def test_on_a_held_network_the_order_and_the_timer_problems_name_the_path_too_and_the_lab_side_checks_do_not() -> None:
     path = "the DNS Client service of Windows (Dnscache)"
     hold = he.held_seconds()
-    rows = [{"name": HOST, "type": "A", "arrived_wall": 1024.125, "sent_wall": 1024.125 + hold, "answered_after": hold}, {"name": HOST, "type": "AAAA", "arrived_wall": 1024.125, "sent_wall": 1024.125, "answered_after": 0.0}]
+    rows = [{"name": HOST, "type": "A", "arrived_wall": 1024.125, "sent_wall": 1024.125 + hold, "answered_after": hold, "released_on": "accept"},
+            {"name": HOST, "type": "AAAA", "arrived_wall": 1024.125, "sent_wall": 1024.125, "answered_after": 0.0}]
 
     def held(attempt: he.Attempt, rows_: List[Dict[str, Any]] = rows) -> List[str]:
         return he.control("ours", "A", [HOST], rows_, [Path("moz.log")], [attempt], happy_eyeballs=True, sockets=[], dns_path=path)
@@ -316,7 +317,7 @@ def test_on_a_held_network_the_order_and_the_timer_problems_name_the_path_too_an
     inside = held(attempt_with(0.5, 0.25))      # 250 ms behind, within the 500 ms timer
     assert len(inside) == 1 and "within the 500 ms Happy Eyeballs waits" in inside[0] and "Dnscache" in inside[0], inside
     assert held(attempt_with(1.0, 0.25)) == []
-    lab_side = [dict(r, answered_after=0.001, sent_wall=r["arrived_wall"] + 0.001) for r in rows]
+    lab_side = [{k: v for k, v in r.items() if k != "released_on"} for r in rows]      # a record that does not say the accept released the held answer
     problems = held(attempt_with(1.0, 0.25), lab_side)
     assert len(problems) == 1 and "the network held the A answer" in problems[0] and "answers go through" not in problems[0], "a problem of the lab's own input is the lab's: it names no path"
 

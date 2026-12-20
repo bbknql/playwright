@@ -6,8 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [0.65.0] - 2026-12-19
 
+### Added
+- `InvisiblePlaywright(viewport={"width": 1280, "height": 720})`, sync and async, also with `profile_dir=`: the size of the pages the launch
+  will open, in CSS pixels. It is a constraint of the launch, as `pin=` is: the core uses it to choose the screen of the seed among the
+  screens whose usable area holds it, and the contexts and pages of the session take it as their viewport.
+
 ### Changed
+- A viewport asked for after the launch (`new_context(viewport=...)`, `new_page(viewport=...)`, `page.set_viewport_size(...)`) that does not fit
+  the usable area of the screen the seed declares is refused with an error that names the screen, the area and the ways out (the viewport at
+  launch, another seed, a pin of the screen); it used to reach the page as an `innerHeight` no retail Firefox gives on that screen. A viewport
+  that fits is served as before. A page whose size cannot be read, and a picture of it, take the viewport the session declares, not 1280x720.
 - Pins invisible-core 76.90.0 on the engine firefox-76 (Firefox 159.0).
+- When the exit of a session behind a proxy changes while the session is open, the session goes on: the time zone and the position follow
+  the new exit (the language does not), for the contexts opened from then on and for the contexts that took the zone or the position of the
+  session, also in a browser served by `launch_server`. `ProxyEgressDrifted` and `ProxyEgressNonVerificabile`, which refused the next context or page, are gone: they lived in
+  `invisible_playwright._session` and were never exported by `invisible_playwright`, so no code that imports the package by its public names
+  can have used them. Three unmeasurable checks in a row no longer end the session either: the zone and the position stay what they were.
+- When the exit of a session behind a proxy changes and keeps the families it had at launch (IPv4 only, or IPv4 and IPv6), the road the browser
+  was started with follows it: the browser tells the engine the new exit (the /64 WebRTC declares, and the UDP of the new exit, measured once: one
+  more UDP association at the proxy for each change of exit, none for a proxy that carries no UDP). This holds for a browser started in the process, one
+  served by `launch_server` and a context given a proxy of its own (`new_context(proxy=...)`), and a context made after the change gets the road of the
+  exit it leaves from. If the exit comes back, the road of the launch comes back. A measurement or a command that fails leaves the road as it was and
+  the page opens. Known limit: when the exit changes family (it gains or loses IPv6, measured with a new IPv4 address in the same change), the road and the network WebRTC declares stay those of the
+  launch; the time zone and the position follow (measured on ours behind the double by
+  `tests/test_the_road_follows_the_exit_against_retail_e2e.py::test_the_known_limit_an_exit_that_gains_ipv6_leaves_the_page_without_an_ipv6_host` and `::test_the_known_limit_an_exit_that_loses_ipv6_leaves_the_road_of_the_launch_to_the_page`; retail behind the same gateway goes on).
 - On Windows the browser starts only on a host of build 26100 (Windows 11 24H2) or later, the oldest version a seed declares. On an older
   host the launch is refused.
 - The version of Windows comes from the seed, not from the host. Each seed declares one (`10.0.<build>.<revision>`), and every process of
@@ -27,15 +49,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   road is not measured, the browser sends the proxy the name of the site, as Firefox does: a SOCKS5 connect to a name, or a
   `CONNECT name:port`. SOCKS4 never receives a name. The name is sent after the browser has done its own lookup of it, so the DNS
   record, the HTTPS record and the timings of that lookup stay the browser's.
-- Behind an HTTP or HTTPS proxy every request goes through a tunnel, a plain `http://` one too (a tunnel to port 80). Where the proxy
-  accepts addresses the proxy receives a CONNECT to the address the browser resolved; where it accepts only names, or the road is not
-  measured, it receives a CONNECT to the name (`CONNECT name:443`, and `CONNECT name:80` for a plain `http://` request), as a retail
-  Firefox names the host. Before, a plain `http://` request carried the name to the proxy.
+- Behind an HTTP or HTTPS proxy a request to an `https://` site goes through a tunnel. Where the proxy accepts addresses the proxy
+  receives a CONNECT to the address the browser resolved; where it accepts only names, or the road is not measured, it receives a
+  CONNECT to the name (`CONNECT name:443`), as a retail Firefox names the host.
+- Behind an HTTP or HTTPS proxy a plain `http://` request goes through a tunnel (a CONNECT to port 80, to the address or to the name by
+  the same rule) only where the measure of the exit found that the proxy accepts a CONNECT to port 80. Where the proxy refused that
+  CONNECT, or the road is not measured, the request goes to the proxy in the absolute form, as a retail Firefox sends it, so a proxy
+  that opens tunnels only to port 443 serves the page.
 - Behind an HTTP or HTTPS proxy a `<link rel=preconnect>` reaches the site before the first request: the CONNECT is sent ahead of time,
   as Firefox connects ahead with no proxy. This was a known limit of 0.64.0.
 - Inside a tunnel of the proxy the browser asks for the HTTPS record of a name and follows it, as Firefox does with no proxy.
 - Behind a SOCKS5 proxy that accepts addresses, a name with both families is connected to as Firefox connects on a dual-stack network:
-  the two families race (Happy Eyeballs).
+  the two families race (Happy Eyeballs), where `network.http.happy_eyeballs_enabled` is on. Behind an HTTP, HTTPS or SOCKS4 proxy
+  there is no Happy Eyeballs, as in Mozilla's code with a proxy.
+- Behind a SOCKS5 proxy HTTP/3 depends only on the UDP of the road. Where the road carries UDP (`exit.udp` is `whole`), HTTP/3 goes
+  through the relay of the proxy, and its datagrams go to an address the browser resolved, also on a road that takes names only. Where
+  the road has no UDP, HTTP/3 is not tried: no QUIC datagram leaves, the DNS-over-HTTPS channel does not try it either, and a page reads
+  h2 from the first request, as on a home line whose UDP is blocked. Behind an HTTP or HTTPS proxy Mozilla's rule stands.
+- ICE (WebRTC) reads the road of the session: a SOCKS5 proxy is the route of the UDP of a PeerConnection only where `exit.udp` is
+  `whole`; behind any other proxy the UDP of a PeerConnection is blocked, never sent direct.
+- The DNS-over-HTTPS connection of a context behind a proxy is open when the road of the context is born, before its first lookup, and
+  nothing waits for it: for a context with a proxy of its own, when the proxy is set; for a context under the proxy of the launch, when
+  its first page is made (cell `tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py`, against a retail Firefox
+  behind the same proxy). A context with no proxy at all opens none.
 - When the exit has no IPv6, a lookup asks for both families (A and AAAA), as Firefox does on a host with no IPv6, and the connection
   uses the family the exit has. This was a known limit of 0.64.0.
 - When the exit has no IPv6, an IPv6 address behind a SOCKS proxy fails as it fails on a host with no IPv6 route.
@@ -48,6 +84,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   example) no longer stops the launch when a time zone is written: the launch goes on and the exit stays unmeasured, and the browser sends
   such a proxy names. Only the time zone `auto`, which needs the exit, is refused, and its message says that a written zone goes on.
   A 502 to every probe follows the same rule.
+- A launch behind a proxy whose exit shows no address (one that answers 525 after 10 s, for example) measures the exit once. Before, the
+  launch measured it in its geo step and again for its default context, two measurements in a row, each up to its budget of 15 s. The
+  default context takes the exit the launch measured; a context created later measures when no exit with an address is kept.
 - An exit nobody measured declares IPv4 only, forms unmeasured, and no UDP behind a proxy; on the direct line, every form accepted and UDP
   whole.
 - The periodic check of the exit asks again only by the form the proxy accepted.
@@ -62,6 +101,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   command as `(method, params)`; `connection.launch(..., proxy_command=...)` and `instance.launch(..., exit=...)` take it with no default,
   and a first command without `road`, or with another method, is a `ValueError` before any process starts. A launch that has no exit
   says so with `exit=None`; nothing is refused for it. This core speaks only to an engine that declares `road`.
+- Each seed gives another machine than before: the core draws each value of a profile once, from a table a script writes from its
+  source, and no seed gives a value that no real Windows machine has (invisible-core, issue #419). A pin that makes such a machine is
+  refused with a `ValueError` that names the pin and the invariant it breaks: for example `codec.webm_encoder_enabled: False`, an odd
+  `hardware.concurrency`, or a `screen.taskbar_px` other than `48` (the Windows 11 taskbar, in CSS pixels at every scale) or `0` (a
+  taskbar that hides). The version of Windows is drawn from the seed and is not a pin.
+- A seed is an `int` from 0 to 2**31 - 1 on every road, the profile and the hand: a seed outside that range, or of another type (`42.0`,
+  `"42"`, `True`), is refused instead of converted.
+- **For code that uses invisible-core directly:** `Profile.to_prefs_dict()` keeps the keys it had, with the values of the new generator,
+  except `intra_tier`, a label of the old generator's draw that the new one does not make. The method will be removed, with a notice
+  first.
 
 ### Fixed
 - On a new profile the engine re-pointed the entries of its startup script cache from the thread that writes the cache file, while the
@@ -71,24 +120,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   proxy cannot be built the ping is not sent; before, it could leave directly.
 
 ### Known limits
-- **Open defect.** Behind an HTTP or HTTPS proxy, and behind a SOCKS5 proxy on a road that takes names only or was not measured, a connection waits for the session's own DNS lookup; when Firefox does not copy the timings of its DNS prefetch, a page reads a DNS phase of almost zero right before `connectStart`. The fix is in the next version.
-- Behind an HTTP or HTTPS proxy that does not open a tunnel to port 80, a plain `http://` request does not load: it always goes in a
-  tunnel, and the browser does not fall back to the absolute form a retail Firefox sends to such a proxy.
-- Happy Eyeballs, HTTP/3 and ICE (WebRTC) do not ask the road of the session yet: they read the proxy and the families of the exit.
-  Behind an HTTP or HTTPS proxy there is no Happy Eyeballs, even where the proxy accepts addresses; behind a SOCKS5 proxy that carries
-  UDP, HTTP/3 sends its datagrams to an address the browser resolved, also on a road that takes names only.
-- The DNS-over-HTTPS resolver of a context behind a proxy is not warm when the road is born: each context opens its own tunnel to the
-  DNS server, and its first lookup waits for it. A driver that opens a new context for every page meets it on every page.
+- **Open defect.** Behind a proxy that receives names (HTTP, HTTPS, and SOCKS5 on a road that takes names only), a connection waits for the session's own DNS lookup; a page reads a DNS phase of about 13 to 28 ms, where a retail Firefox through the same proxy reads a phase of zero length (the cells `socks5-names-only`, `http-names-only`, `names-only-literal` and `connect-5s-contexts` of `tests/test_dualstack_matrix_e2e.py` measure it). The fix is in the next version.
 - **Open defect.** Behind a proxy that takes names only, a resource written as an IP address does not load, where a user at home loads
   it; a retail Firefox through the same proxy does not load it either (cell `names-only-literal` of `tests/test_dualstack_matrix_e2e.py`).
+- **Known difference.** Behind a proxy that receives names, two resolvers answer for one name: the session's own DNS-over-HTTPS lookup through the proxy and the proxy itself, which
+  resolves the name to connect. This is measured on the cells of a proxy that takes names only (`tests/test_dualstack_matrix_e2e.py`), and it is the choice described in the entry below.
+  stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
 - **Open defect, not measured.** Behind a proxy that receives names, the proxy chooses the family of a name with both families, where a
-  user at home on a dual-stack line races the two; and two resolvers answer for one name (the browser's and the proxy's), the proxy's
-  answer chooses the server reached, and the connect time holds the proxy's lookup. No test measures these yet: the cells of a proxy
-  that takes names only have an exit with IPv4 only and no UDP.
-- **Open defect.** Behind a proxy, a page loads only if the session's own DNS-over-HTTPS lookup of its name gets an answer through the
-  proxy. Where the proxy does not open a tunnel to the DNS server, or the name is one only the proxy resolves, the page does not load,
-  also on a road that carries the name to the proxy, where a retail Firefox does no lookup of its own and loads it. A proxy that opens
-  tunnels only to an allowlist of sites starts the browser, and then loads no page unless the DNS server is on its list.
+  user at home on a dual-stack line races the two; the proxy's answer chooses the server reached, and the connect time holds the proxy's
+  lookup. No test measures these yet: the cells of a proxy that takes names only have an exit with IPv4 only and no UDP.
+- Behind a proxy the session does its own DNS-over-HTTPS lookup of every name, through the proxy. On a road that carries the name to the
+  proxy, a lookup with no answer (the proxy opens no tunnel to the DNS server, or the name is one only the proxy resolves) does not stop
+  the page: the proxy receives the name and the page loads, later by the time the lookup takes, where a retail Firefox does no lookup of
+  its own and does not wait (cell `tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py`).
+  **Open defect.** On a road where the browser sends addresses, a lookup with no answer leaves the name unresolved and the page does not
+  load, where a retail Firefox loads it.
 - **Open defect, not measured.** Behind a proxy that gives another exit to each connection (a proxy with no fixed session), the launch
   goes on: the core marks the exit as not stable (`Exit.stable` is `False`) and the check of the exit during the session does not end
   the session for a different address. A site then sees each connection come from a different address, which a home line does not do.
@@ -97,8 +143,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `tests/test_the_exit_check_compares_the_exit_the_core_measures.py`); no cell compares a retail Firefox behind the same rotating
   proxy yet.
 - Behind a proxy whose exit was one at launch (`Exit.stable` is `True`, or was not measured), when the exit changes while the session
-  is open, as when a sticky session expires, the next call that opens a context or a page raises `ProxyEgressDrifted` and nothing new
-  opens from the other exit; the pages already open stay, and the time zone and the locale stay those of the first exit.
+  is open, as when a sticky session expires, the session goes on and the time zone and the position follow the new exit: at most
+  every 120 seconds the call that opens a context or a page measures the exit again, and the zone and the position the core decides for it
+  go to the contexts you open from then on and to every context you made with no `timezone_id`, no `geolocation` and no `proxy` of your own.
+  A zone written with `timezone=` stays, a context with its own zone, position or proxy is not touched, and the exit coming back gives back
+  the zone and the position of the launch. The language does not change. The served browser (`launch_server`) does the same before a
+  `newContext` or a `newPage`; the measurement holds the worker of the transport up to 20 seconds every 120. Before, the next call raised `ProxyEgressDrifted` and nothing new
+  opened from the other exit. The network WebRTC declares (the /64 of the IPv6 exit) follows the exit too, as the point above about the road of the browser says, with the limit given there
+  when the exit changes family. **Known limit:** there is no timer: after the exit changes, the zone and the position stay those of the old exit until the next check, which runs
+  when 120 seconds have gone by since the last one (for the first, since the measurement of the launch) and a context or a page is opened; until then a page sees the address of the new exit with the zone of the old one
+  (`tests/test_the_zone_follows_the_exit.py::test_until_the_interval_has_gone_by_a_new_context_keeps_the_zone_of_the_old_exit_and_then_takes_the_new_one`). A check on a timer would send the proxy requests a browser does not send.
+- A context made with a proxy of its own (`new_context(proxy=...)`, `browser.new_page(proxy=...)`) follows the exit of that proxy while the session
+  is open, the way the session follows its own: the session goes on, and the time zone and the position follow. At most every 120 seconds per
+  proxy, a new page of a context behind it, or a new context given it, measures its exit again; when the exit changed, the zone and the position
+  the core decides for it (the function that decides them when the context is born) go to every context behind that proxy, and to the contexts
+  opened from then on; when it comes back, they go back to those of the birth. What you wrote for the context (`timezone_id`, `geolocation`)
+  stays, and the language does not change. Before, nothing looked at that exit again after the context was born. The page that triggers the
+  check waits for the measurement (up to 20 seconds, once per 120 seconds per proxy). The road the engine was told when the context was born (the UDP road, the IPv6)
+  follows the exit of that proxy too, as the point above about the road of the browser says, with the limit given there when the exit changes family.
+- Behind a proxy the browser sends the proxy requests that a stock Firefox does not send. It needs them to know the exit, so that what a page reads matches it: which IP families the exit has, which forms of request the proxy takes, and whether the proxy carries UDP.
+  - When a session starts, the exit is measured through the proxy: one tunnel to each of a few public address-echo services, by name and by address, over IPv4 and IPv6, on port 443 and on port 80; with a SOCKS5 proxy also one UDP association, with STUN requests through it. A shorter form of the same measure runs when the exit is checked again.
+  - While pages load, names are resolved by DNS-over-HTTPS through the proxy, so the proxy sees a tunnel to the DNS server. With a SOCKS5 proxy that carries UDP, the UDP of a page (WebRTC, HTTP/3) goes through the proxy's relay.
+  - At every start, the browser's one anonymous launch-counter request goes through the proxy too.
+  - Behind an HTTP proxy that accepts a tunnel to port 80, the request of a plain `http://` page goes through a tunnel (a CONNECT
+    to port 80), where a stock Firefox sends it to the proxy in the absolute form; the site then reads the request as the browser
+    wrote it, not as the proxy rewrites it.
+
+  A proxy that counts or bills connections sees these requests. A proxy that refuses some of them does not stop the session: the form it refused is recorded as refused, and the browser sends the proxy the name, as a stock Firefox does. Two cases do stop something. When no probe at all gets through, a session that takes its time zone from the exit (`auto`) does not start, and says why; a session with an explicit time zone starts. On a road where the browser sends addresses, a proxy that refuses the tunnel to the DNS server leaves names unresolved. The list of these requests, with the reason for each, is `tests/gates/proxy_requests_beyond_stock.json`; a request that is not in it fails the tests.
+- **Open defect.** In a context with a language of its own (`new_context(locale=...)`), a request a service worker or a shared worker
+  of the context sends, and the request for the script of a service worker, carries the session's `Accept-Language`, also when a
+  service worker asks after the last page of its context has closed, while the pages of the context and their requests, the requests
+  of a dedicated worker, and `navigator.languages` and `Intl` in every worker speak the context's language: the server sees two
+  languages for one visitor. A retail Firefox has one language per profile, so a page and its workers always agree. A context with no
+  language of its own is not affected (tests in
+  `tests/test_context_locale_e2e.py`: `test_a_service_worker_of_a_context_with_its_own_language_reads_in_it_and_its_requests_carry_the_sessions`,
+  `test_the_workers_of_a_context_with_its_own_language_read_in_it_and_the_requests_of_a_shared_worker_carry_the_sessions`,
+  `test_a_service_worker_that_outlives_the_last_page_of_its_context_asks_in_the_sessions_language`).
+- The theme, touch, audio (sample rate, latency, channels), codecs, ClearType and storage quota are a constant, equal for every seed,
+  until their share among real users is measured (invisible-core issue #419): a value equal for every seed is equal across sessions.
+- Renaming a field of the generator changes the values the seeds give that field: the draw is tied to the name of the field.
+- With a pin `screen.taskbar_px: 0` (a taskbar that hides), the maximized window was not measured against a retail Firefox with the
+  taskbar hidden. Windows 11's "Show smaller taskbar buttons" is not measured either.
 
 ## [0.64.1] - 2026-12-16
 

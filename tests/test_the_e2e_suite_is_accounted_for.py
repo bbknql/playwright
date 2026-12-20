@@ -78,6 +78,12 @@ EXCLUDED = {
         (_BOTH, "wrapper.e2e.doh: the same rounds on retail Firefox 159 connected directly (the control) and on ours behind each lab proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py":
         (_BOTH, "wrapper.e2e.doh: the same rounds on retail Firefox 159 connected directly (the control) and on ours behind each lab proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
+    "tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: the same page on retail Firefox 159 connected through a lab proxy that carries names only (the control) and on ours behind the same class of proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
+    "tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: the same page on retail Firefox 159 behind a lab proxy of the same kind (the reference the model claims) and on ours, and only the legs of that row install retail; the whole-suite rows have no reference"),
+    "tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: the cell reads what a closed context leaves alive at the DoH and at the gateway of the lab, on the engine under test, and has no reference build; the row of the DoH and the dual-stack jobs run it there, and a whole-suite row would run it a third time among four browsers"),
     "tests/test_a_refused_first_doh_connect_is_retried_e2e.py":
         (_BOTH, "wrapper.e2e.doh: retail Firefox 159 connected directly must load the page first (the control), and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_the_channel_asks_the_https_record_of_its_origin_as_retail_e2e.py":
@@ -85,15 +91,25 @@ EXCLUDED = {
     "tests/test_a_proxied_request_is_upgraded_by_the_https_record_as_retail_in_trr_mode_3_e2e.py":
         (_BOTH, "wrapper.e2e.doh: the same navigation on retail Firefox 159 connected directly in TRR mode 3 (the control, with and without the HTTPS record) and on ours behind the SOCKS5 lab proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_a_slow_doh_ends_a_lookup_at_the_trr_only_timeout_as_retail_in_trr_mode_3_e2e.py":
-        (_BOTH, "wrapper.e2e.doh: the same fetch on retail Firefox 159 connected directly in TRR mode 3 (the control, with and without the timeouts) and on ours behind the SOCKS5 lab proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
+        (_BOTH, "wrapper.e2e.doh: the same fetch on retail Firefox 159 connected directly in TRR mode 3 (the controls, with and without the timeouts), on the stock Firefox 159 behind a SOCKS5 lab proxy of the same kind as ours (the reference for the outcome) and on ours behind the SOCKS5 lab proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_the_channel_of_a_proxied_request_waits_for_the_https_record_as_retail_in_trr_mode_3_e2e.py":
         (_BOTH, "wrapper.e2e.doh: the same fetch on retail Firefox 159 connected directly in TRR mode 3 (the controls, with Happy Eyeballs off and on) and on ours behind the SOCKS5 lab proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
     "tests/test_the_first_visit_of_a_proxied_request_to_an_h3_site_is_h3_as_retail_in_trr_mode_3_e2e.py":
         (_BOTH, "wrapper.e2e.doh: the same first visit to an h3 site on retail Firefox 159 connected directly in TRR mode 3 (the controls, with Happy Eyeballs off and on and with no HTTPS record) and on ours behind the SOCKS5 lab proxy, and only the legs of that row install retail; the whole-suite rows have no reference"),
+    "tests/test_the_zone_follows_the_exit_against_retail_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: the same surfaces read on retail Firefox 159 behind the same SOCKS5 lab gateway before and after its exit changes (the control: it goes on and reads the same) and on ours, and only the legs of that row install retail; the whole-suite rows have no reference"),
+    "tests/test_the_road_follows_the_exit_against_retail_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: the same pages loaded on retail Firefox 159 behind the same SOCKS5 lab gateway before and after its exit changes, with the same families, with a gained IPv6 and with a second UDP ASSOCIATE that the gateway refuses, holds or drops (the control: it goes on), and on ours, and only the legs of that row install retail; the whole-suite rows have no reference"),
+    "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: the same visit on retail Firefox 159 behind a lab proxy that asks for credentials (HTTP and HTTPS, the control) and on ours behind the same double, and only the legs of that row and the network cells jobs (e2e-network-cells-* in e2e.yml, part 1) install retail; the whole-suite rows have no reference"),
+    "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py":
+        (_BOTH, "wrapper.e2e.doh: the same visit on retail Firefox 159 connected directly to the DoH of the lab (the reference), on ours behind the HTTP and the SOCKS5 lab proxy, and on retail behind the same proxy with its default prefs, and only the legs of that row and the network cells jobs (e2e-network-cells-* in e2e.yml, part 2) install retail; the whole-suite rows have no reference"),
+    "tests/test_the_fake_web_behind_a_proxy_double_ends_as_stock_behind_the_same_double_e2e.py":
+        (_BOTH, "wrapper.e2e.fakeweb: the same fake web behind each double of a proxy on Playwright's own Firefox (the control) and on ours, and only the legs of that row install Playwright's Firefox; the whole-suite rows have no reference"),
     "tests/test_a_new_name_costs_dns_time_with_no_proxy_linux_e2e.py":
         (_BOTH, "wrapper.e2e.doh_native: ours with no proxy against retail Firefox 159 connected directly, both resolving with a resolver trap that holds each answer (Linux only, as root: it rewrites /etc/resolv.conf), and only the leg of that row installs retail; the whole-suite rows have no reference"),
     "tests/test_dualstack_matrix_e2e.py":
-        (_BOTH, "wrapper.e2e.dualstack.linux.1 to .4 and wrapper.e2e.dualstack.windows.1 to .3: the same cells in the dual-stack lab on retail Firefox 159 and on ours, split by DUALSTACK_PART, run as root on Linux (network namespaces) and as an administrator on Windows (a loopback adapter), in jobs of their own in e2e.yml; the whole-suite rows have neither the lab nor the retail build"),
+        (_BOTH, "wrapper.e2e.dualstack.linux.1 to .4 and wrapper.e2e.dualstack.windows.1 to .6: the same cells in the dual-stack lab on retail Firefox 159 and on ours, split by DUALSTACK_PART, run as root on Linux (network namespaces) and as an administrator on Windows (a loopback adapter), in jobs of their own in e2e.yml; the whole-suite rows have neither the lab nor the retail build"),
     "tests/test_a_proxy_that_cannot_carry_udp_leaks_nothing_direct_e2e.py":
         (_BOTH, "wrapper.e2e.udp.exit: the lab's exit is an address held on lo as root (Linux only), run in the root step"),
     "tests/test_the_whole_udp_chain_by_name_e2e.py::test_a_turn_srflx_by_name_arrives_through_the_relay_before_the_tick":
@@ -140,7 +156,7 @@ EXCLUDED = {
         (_BOTH, "wrapper.e2e.host_floor: needs a Windows host below build 26100 (windows-2022), so it has its own row; Linux has no Windows build"),
 }
 #: Changed by hand, together with the list above: an exclusion is a test the candidate does not run, and it may not be added in silence.
-EXCLUDED_COUNT = 43
+EXCLUDED_COUNT = 51
 
 
 @functools.lru_cache(maxsize=None)

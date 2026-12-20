@@ -18,6 +18,7 @@ These assert the wiring, not the gate. The gate's own known-bad inputs are
 from __future__ import annotations
 
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -74,24 +75,237 @@ def test_the_identity_does_not_depend_on_the_name_of_the_folder(tmp_path):
 
 
 @pytest.mark.skipif(not _HOOK.exists(), reason="not a source checkout")
-def test_the_pre_push_hook_gates_release_tags():
-    """Driven, not read.
+def test_the_pre_push_stub_hands_over_to_the_shared_policy_and_decides_nothing():
+    """Read, because the property is the text of a stub: it finds an interpreter and hands over stdin.
 
-    This used to grep the hook for `invisible_core.release` and for a tag
-    pattern, and it was wrong twice for the same reason: it was a copy of the
-    shell it was checking. It went red when the hook swapped a glob for an awk
-    regex, and again when the policy moved out of the shell into
-    `invisible_core.hooks` - both times against a hook that was correct, and
-    both times leaving the actual property unasserted.
+    The pre-push hook keeps the name scan, the disclosure scan and the identity check, and all three are decided in `invisible_core.hooks`. The release
+    gate is not run by the hook any more: it runs on GitHub, in publish.yml (the tests below read that file). So there is no release tag to drive through
+    the policy, and what is left to assert about the stub is that it has not started deciding things again, and that git hands it out with LF endings.
 
-    The helper pushes a release tag through the real policy with a recording
-    runner and checks the gate was invoked FOR THIS PROJECT, then pushes a
-    branch and checks it was not. Its write-up lives once, in the core, because
-    every repo that runs the hook makes the same claim.
-    """
-    from invisible_core.testing import assert_pre_push_policy_is_wired
+    The policy tokens are the core's own list, not a copy of it: the same names in every core this package can be installed with."""
+    from invisible_core.testing import _POLICY_TOKENS
 
-    assert_pre_push_policy_is_wired(_REPO)
+    body = "\n".join(line for line in _HOOK.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+    assert "invisible_core.hooks" in body, ".githooks/pre-push does not hand over to the shared policy, so this repo has its own copy of the pre-push rules again"
+    for token in _POLICY_TOKENS:
+        assert token not in body, f".githooks/pre-push decides something about {token!r}; that belongs to invisible_core.hooks"
+    eol = subprocess.run(["git", "-C", str(_REPO), "check-attr", "eol", "--", ".githooks/pre-push"], capture_output=True, text=True)
+    if eol.returncode == 0 and eol.stdout.strip():
+        assert eol.stdout.strip().endswith("eol: lf"), (
+            f".githooks/pre-push is not pinned to LF ({eol.stdout.strip()}): a clone with core.autocrlf=true gets a shell script with CRLF endings "
+            f"and the hook dies on its own shebang. Add `.githooks/** text eol=lf` to .gitattributes")
+
+
+def test_the_pre_push_of_this_repository_runs_no_test_and_no_check_that_github_runs():
+    """The block `[tool.invisible.hooks]` is accepted by the core that is installed, and it asks the hook for none of the checks GitHub runs.
+
+    Read through `invisible_core.hooks.hook_config`, so both cores answer: the one this package pins defaults the retired keys ON and returns them,
+    a newer one accepts them only when they are off and does not return them. Absent and off are the same here, hence `get`. A block that said
+    `pytest = true` is a hook that runs the suite on every push, which GitHub already does, and that fails here, by this assertion."""
+    from invisible_core import hooks
+
+    cfg = hooks.hook_config(_REPO)
+    assert not cfg.get("pytest", False), f"the pre-push runs pytest: {cfg!r}"
+    assert not cfg.get("pin", False), f"the pre-push runs the pin check: {cfg!r}"
+    assert not cfg.get("english", False), f"the pre-push runs the English gate: {cfg!r}"
+    assert not cfg.get("release_tags"), f"the pre-push runs the version gate on tags {cfg.get('release_tags')!r}: {cfg!r}"
+    assert not cfg.get("lint"), f"the pre-push runs a lint gate: {cfg!r}"
+
+
+# ----------------------------------------- the version gate runs on GitHub, before the upload
+#
+# The hook used to run `python -m invisible_core.release check --verify-index` on a `v*` tag push. It does not any more, so the only thing between a tag and
+# the index is publish.yml, and what this reads of it is what makes that true: the workflow starts on a tag `v*`, a step of it runs the check, and that
+# step is in the job that uploads or in a job the upload job needs, and before the upload. PyYAML is not a dependency of this package (the unit job does not
+# install it), so the workflow is read line by line, the way tests/test_the_install_job_has_every_module_its_tests_import.py reads the other one.
+
+_PUBLISH = _REPO / ".github" / "workflows" / "publish.yml"
+_GATE_COMMAND = "python -m invisible_core.release check --verify-index"
+_UPLOAD_ACTION = "pypa/gh-action-pypi-publish"
+
+
+def _strip_comment(line: str) -> str:
+    return re.sub(r"\s#.*$", "", line).rstrip()
+
+
+def _parse_workflow(text: str) -> tuple[list[str], dict]:
+    """(the tags the workflow starts on, {job: {"needs": [...], "steps": [{"name", "uses", "run"}]}}), read line by line.
+
+    Whole-line comments are dropped everywhere, a trailing comment only after the key of a job or a step: a `#` inside a script is the script's."""
+    lines = [ln for ln in text.replace("\r\n", "\n").split("\n") if not ln.lstrip().startswith("#")]
+    tags: list[str] = []
+    jobs: dict = {}
+    section = key2 = key4 = None
+    job = None
+    step = None          # the step being read: {"name", "uses", "run", "_open": the key whose block is being read}
+    for line in lines:
+        if line and not line[0].isspace():
+            m = re.match(r"^(\w+):", line)
+            section, key2, key4, job, step = (m.group(1) if m else None), None, None, None, None
+            continue
+        if not line.strip():
+            if step is not None and step["_open"] == "run":
+                step["run"] += "\n"
+            continue
+        indent = len(line) - len(line.lstrip())
+        if section == "on":
+            m = re.match(r"\s*([\w-]+):", line)
+            if indent == 2:
+                key2, key4 = (m.group(1) if m else None), None
+            elif indent == 4 and key2 == "push":
+                key4 = m.group(1) if m else None
+            elif indent == 6 and key2 == "push" and key4 == "tags":
+                m = re.match(r"\s*-\s*(.+?)\s*$", _strip_comment(line))
+                if m:
+                    tags.append(m.group(1).strip("\"'"))
+        elif section == "jobs":
+            if indent == 2:
+                m = re.match(r"\s*([\w-]+):\s*$", line)
+                job = m.group(1) if m else None
+                if job:
+                    jobs[job] = {"needs": [], "steps": []}
+                key4, step = None, None
+            elif job is None:
+                continue
+            elif indent == 4:
+                m = re.match(r"\s*([\w-]+):\s*(.*)$", _strip_comment(line))
+                key4 = m.group(1) if m else None
+                step = None
+                if m and key4 == "needs" and m.group(2):
+                    jobs[job]["needs"] += [n.strip().strip("\"'") for n in m.group(2).strip("[]").split(",") if n.strip()]
+            elif key4 == "needs" and indent == 6:
+                m = re.match(r"\s*-\s*(.+?)\s*$", _strip_comment(line))
+                if m:
+                    jobs[job]["needs"].append(m.group(1).strip("\"'"))
+            elif key4 == "steps":
+                if indent == 6 and line.lstrip().startswith("- "):
+                    step = {"name": "", "uses": "", "run": "", "_open": None}
+                    jobs[job]["steps"].append(step)
+                    line = " " * 8 + line.lstrip()[2:]
+                    indent = 8
+                if step is None:
+                    continue
+                if indent == 8:
+                    m = re.match(r"\s*([\w-]+):\s*(.*)$", line)
+                    step["_open"] = None
+                    if m:
+                        name, value = m.group(1), m.group(2)
+                        if name == "run":
+                            step["_open"] = "run"
+                            step["run"] = "" if value.strip() in ("|", ">", "|-", ">-") else value.strip()
+                        elif name in ("name", "uses"):
+                            step[name] = _strip_comment(value).strip("\"'")
+                elif indent > 8 and step["_open"] == "run":
+                    step["run"] += line.strip() + "\n"
+    return tags, jobs
+
+
+def _needed(jobs: dict, job: str) -> set:
+    """The jobs `job` waits for, directly or through others."""
+    seen, todo = set(), list(jobs[job]["needs"])
+    while todo:
+        n = todo.pop()
+        if n in seen or n not in jobs:
+            continue
+        seen.add(n)
+        todo += jobs[n]["needs"]
+    return seen
+
+
+def publish_workflow_problems(text: str) -> list[str]:
+    """Why this publish.yml does not run the version gate before the upload; empty when it does."""
+    tags, jobs = _parse_workflow(text)
+    out = []
+    if "v*" not in tags:
+        out.append(f"the workflow does not start on a push of tags `v*` (the tags of its push trigger: {tags!r})")
+    uploads = [(j, i) for j, d in jobs.items() for i, s in enumerate(d["steps"]) if _UPLOAD_ACTION in s["uses"]]
+    gates = [(j, i) for j, d in jobs.items() for i, s in enumerate(d["steps"]) if _GATE_COMMAND in s["run"]]
+    if len(uploads) != 1:
+        return out + [f"expected exactly one step that uploads to the index ({_UPLOAD_ACTION}), found {len(uploads)}"]
+    if not gates:
+        return out + [f"no step runs `{_GATE_COMMAND}`"]
+    up_job, up_step = uploads[0]
+    if not any((j == up_job and i < up_step) or (j != up_job and j in _needed(jobs, up_job)) for j, i in gates):
+        out.append(f"no step that runs `{_GATE_COMMAND}` is before the upload: it must be a step of job {up_job!r} before step {up_step + 1}, "
+                   f"or in a job that {up_job!r} needs; found it in {sorted(gates)!r}")
+    return out
+
+
+_PUBLISH_OK = """\
+on:
+  push:
+    tags:
+      - "v*"
+jobs:
+  gate:
+    steps:
+      - name: version gate
+        run: |
+          python -m pip install build
+          python -m invisible_core.release check --verify-index
+  upload:
+    needs: [gate]
+    steps:
+      - uses: pypa/gh-action-pypi-publish@abc # v1
+"""
+
+
+@pytest.mark.skipif(not _PUBLISH.exists(), reason="not a source checkout")
+def test_the_publish_workflow_starts_on_a_tag_and_runs_the_version_gate_before_the_upload():
+    """The state of the repository: the tag `v*` starts publish.yml, and the version gate is in front of the upload."""
+    assert publish_workflow_problems(_PUBLISH.read_text(encoding="utf-8")) == []
+    _, jobs = _parse_workflow(_PUBLISH.read_text(encoding="utf-8"))
+    assert "upload" in jobs and "gate" in _needed(jobs, "upload"), "the checker did not read the real file: " + repr(sorted(jobs))
+
+
+def test_the_checker_of_the_publish_workflow_accepts_the_gate_in_a_job_the_upload_needs_and_in_the_same_job_before_it():
+    assert publish_workflow_problems(_PUBLISH_OK) == []
+    same_job = """\
+on:
+  push:
+    tags:
+      - v*
+jobs:
+  publish:
+    steps:
+      - run: python -m invisible_core.release check --verify-index
+      - uses: pypa/gh-action-pypi-publish@abc
+"""
+    assert publish_workflow_problems(same_job) == []
+
+
+def test_the_checker_of_the_publish_workflow_catches_a_workflow_without_the_gate():
+    without = _PUBLISH_OK.replace("check --verify-index", "check")
+    problems = publish_workflow_problems(without)
+    assert problems and "no step runs" in problems[0], problems
+
+
+def test_the_checker_of_the_publish_workflow_catches_the_gate_after_the_upload_in_the_same_job():
+    after = """\
+on:
+  push:
+    tags:
+      - "v*"
+jobs:
+  publish:
+    steps:
+      - uses: pypa/gh-action-pypi-publish@abc
+      - run: python -m invisible_core.release check --verify-index
+"""
+    problems = publish_workflow_problems(after)
+    assert problems and "is before the upload" in problems[0], problems
+
+
+def test_the_checker_of_the_publish_workflow_catches_a_gate_in_a_job_the_upload_does_not_wait_for():
+    unrelated = _PUBLISH_OK.replace("    needs: [gate]\n", "")
+    problems = publish_workflow_problems(unrelated)
+    assert problems and "is before the upload" in problems[0], problems
+
+
+def test_the_checker_of_the_publish_workflow_catches_a_workflow_that_does_not_start_on_a_tag():
+    other = _PUBLISH_OK.replace('      - "v*"', '      - "release-*"')
+    problems = publish_workflow_problems(other)
+    assert problems and "does not start on a push of tags" in problems[0], problems
 
 
 @pytest.mark.skipif(not (_REPO / "PUBLISHED.json").exists(),

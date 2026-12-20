@@ -1,6 +1,6 @@
 """The DNS server of the dual-stack lab: authoritative for the test zone, UDP and TCP, with a record of every query.
 
-    python tests/_dualstack_dns.py serve --ns NAME --log FILE [--port 53] --bind ADDRESS [--bind ADDRESS ...] [--zone FILE] [--ports-file FILE] [--latency FILE]
+    python tests/_dualstack_dns.py serve --ns NAME --log FILE [--port 53] --bind ADDRESS [--bind ADDRESS ...] [--zone FILE] [--ports-file FILE] [--latency FILE] [--client LABEL]
 
 The zone is ``build_zone(extra)``, the one table: ``_dualstack_lab.ZONE_RECORDS`` (dual.test with A and AAAA, v6only.test with AAAA only, v4only.test with A only) and the names of the services
 (``_dualstack_services.zone_records()``: stun.test, h3hint.test with its HTTPS record, the DoH provider of the tests, the hosts the core asks where it leaves from), which the services hand in:
@@ -9,8 +9,14 @@ RFC 9460, written as ``encode_https`` reads it) are answered from the table; any
 is NODATA (an answer with no record). Nothing is forwarded and nothing is recursive: a name outside the zone is answered here, never asked elsewhere.
 
 The record (``--log``, one JSON object per line) holds the name, the type (as its mnemonic, or ``TYPE<n>``), the family of the client (4 or 6, an IPv4-mapped
-source counts as 4), the label of the client of the plan whose own address it is (``unknown`` for any other, including a source the plan does not name), the namespace given at
+source counts as 4), the label of the client of the plan whose own address it is (``unknown`` for any other, including a source the plan does not name; with ``--client``, that label for every question), the source address as the socket gave it (``source``), the namespace given at
 start-up (``--ns``), the source port of the question (``port``, UDP or TCP) and the identifier of the DNS message (``id``: two questions of one socket are told from two of two sockets by them), and when the packet was read and when its answer was sent (``arrived_mono``, ``arrived_wall``, ``sent_mono``, ``sent_wall``: ``time.monotonic()`` and ``time.time()``).
+A network of the lab may hold an answer until an EVENT (``_dualstack_latency``): the answer of the held type of a listed name is sent when the site has accepted a connection of the same client over the other family, and with ``aaaa_first``
+the A of a listed name is sent after an AAAA of the name was sent to the same client in the same run (the generation of the profile). The first lookup of a run is thereby ordered: its A waits for its AAAA. A later lookup of the
+same run finds the AAAA already sent and its A does not wait. The A is never matched one for one with an AAAA, because one lookup does not always ask one A and one AAAA: on Linux glibc sends the A and the AAAA of a lookup in
+parallel from ONE socket (the same source port, two identifiers) and returns only when it holds both answers, while the lookup of Firefox that asks the A alone comes from another socket; a count of tickets would make the second A
+wait for an AAAA that no one sends, and glibc would keep the AAAA it was given. The record of such an answer says what released it: ``released_on`` (``accept``, ``guard`` or ``stop``) for a held answer, ``order`` (``after-aaaa``) and
+``order_guard_expired`` for the A that waits for the AAAA. With ``aaaa_first`` the NEGATIVE answer to the HTTPS question of a listed name that has no HTTPS record in the zone (the bare name or ``_<port>._https.<name>``) is held until the site has accepted a connection of the same client over either family, and its record says ``released_on`` too. A time is only the guard that lets a hold nothing releases go (``RELEASE_GUARD_SECONDS``), and the record says it ran out.
 The answer path has no disk and no shared lock: the packet is read, the answer built and sent, and only then the record goes to a queue that a thread of its own writes to the log, so that
 the answer to a query never waits for the write of the record of another. The server prints ``READY`` alone on a line once every socket is bound and listening; it then reads its standard
 input, and on the line ``flush`` it prints ``FLUSHED`` once every query it had answered, or was answering, is in the log (``ZoneServer.flush``): a reader of the file that must see what a client
@@ -31,12 +37,13 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Union
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _dualstack_lab as lab  # noqa: E402
-from _dualstack_latency import Profile  # noqa: E402
+from _dualstack_latency import (ACCEPT, AFTER_AAAA, POLL_SECONDS, RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP, RELEASING_FAMILIES, Profile)  # noqa: E402
+from _dualstack_heorder import https_owner  # noqa: E402
 
 TYPES = {1: "A", 28: "AAAA", 65: "HTTPS", 2: "NS", 5: "CNAME", 6: "SOA", 15: "MX", 16: "TXT", 12: "PTR", 255: "ANY"}
 CLASS_IN = 1
@@ -156,6 +163,16 @@ class _Exchange:
         self.sent_wall: Optional[float] = None
         self.seq, self.tracked = 0, tracked
         self.record: Optional[Dict[str, object]] = None
+        #: What the server does once this answer has been sent (the AAAA of a name that sends it first tells the A of the name that it may go); None for any other.
+        self.after_send: Optional[Callable[[], None]] = None
+
+
+class _Hold:
+    """An answer the network holds until an event: what it waits for (``kind``: ``ACCEPT`` or ``AFTER_AAAA``), the guard in seconds that lets it go when nothing releases it, and ``ready`` (whether the event came: for the A
+    that waits for an AAAA, whether an AAAA of its name was sent to its client in its run)."""
+
+    def __init__(self, kind: str, guard: float, ready: Callable[[], bool]) -> None:
+        self.kind, self.guard, self.ready = kind, guard, ready
 
 
 #: What the writer thread takes off its queue besides records: the end of the queue, and a marker (an ``Event``) that ``flush`` waits on.
@@ -171,8 +188,11 @@ class ZoneServer:
     create to the standard error of the process, never to the log, which is read as queries."""
 
     def __init__(self, binds: Sequence[str], port: int, zone: Dict[str, Dict[str, List[str]]], log: Optional[Callable[[Dict[str, object]], None]], namespace: str,
-                 latency: Optional[Profile] = None) -> None:
+                 latency: Optional[Profile] = None, client: Optional[str] = None) -> None:
         self.binds, self.port, self.zone, self.log, self.namespace = list(binds), port, zone, log, namespace
+        #: The label every question is recorded with when the server is the one resolver of a machine whose own addresses are all the sources a question can have (the lab of Windows: the adapter holds every address of the lab, so the
+        #: system picks the destination itself as the source, and no source tells one home from another); None: the label is that of the client whose address the question came from (``lab.client_of_source``).
+        self.client = client
         #: The network of the lab (``_dualstack_latency``): the answers it says to hold are sent that long after their question was read. None: nothing is held.
         self.latency = latency
         self._deliveries: List[lab.Job] = []
@@ -184,6 +204,10 @@ class ZoneServer:
         self._lock = threading.Lock()
         self._closing = threading.Event()
         self._local = threading.local()
+        #: The (generation of the profile, client, name) of the names that send the AAAA first whose AAAA answer was sent: the A of such a name is ready once its key is here. The server lives for many runs and the profile
+        #: is written before each of them (``_dualstack_latency.Profile.generation``), so an AAAA of a run that was left behind never releases the A of the next one.
+        self._order_lock = threading.Lock()
+        self._aaaa_sent: Set[Tuple[Any, str, str]] = set()
         #: The records of the answers sent, in order, and the thread that passes them to ``log``; no thread and no queue work when ``log`` is None.
         self._records: "queue.Queue[Union[Dict[str, object], threading.Event, object]]" = queue.Queue()
         self._writer: Optional[threading.Thread] = None
@@ -297,22 +321,22 @@ class ZoneServer:
 
     def _serve(self, exchange: _Exchange, packet: bytes, source: str, over_tcp: bool, send: Callable[[bytes], None], port: int = 0) -> bool:
         """Builds the answer to ``packet`` with ``_handle`` and sends it with ``send``; the record (with the four times) goes to the queue of the writer whatever ``send`` does. False when there is no answer.
-        An answer the network of the lab holds (``self.latency``) is sent after its time: over UDP by a worker of the pool, so that the loop goes on reading (the other questions are not held up by it), over
-        TCP by the thread of the connection, which asks nothing else until it has answered. The record is made when the answer has been sent, so its ``sent_*`` times say how long it was held."""
+        An answer the network of the lab holds (``self.latency``) is sent when its event came (or its guard ran out): over UDP by a worker of the pool, so that the loop goes on reading (the other questions are not held up by
+        it), over TCP by the thread of the connection, which asks nothing else until it has answered. The record is made when the answer has been sent, so its ``sent_*`` times say how long it was held, and what released it."""
         self._local.exchange = exchange
-        self._local.held = 0.0
+        self._local.hold = None
         deferred = False
         try:
             response = self._handle(packet, source, over_tcp, port)
             if response is None:
                 return False
-            held = self._local.held
-            if held > 0 and not over_tcp:
+            hold = self._local.hold
+            if hold is not None and not over_tcp:
                 deferred = True
-                self._deliver_later(exchange, response, send, held)
+                self._deliver_later(exchange, response, send, hold)
                 return True
-            if held > 0:
-                self._hold(exchange, held)
+            if hold is not None:
+                self._hold(exchange, hold)
             self._send(exchange, response, send)
             return True
         finally:
@@ -320,19 +344,36 @@ class ZoneServer:
             if not deferred:
                 self._complete(exchange)
 
-    def _hold(self, exchange: _Exchange, held: float) -> None:
-        """Returns ``held`` seconds after the question was read, or at once when the server is stopped: the wait is on the event of the server and is repeated until the clock of fine grain says the time has come."""
-        while not self._closing.is_set():
-            remaining = exchange.arrived_fine + held - time.perf_counter()
+    def _hold(self, exchange: _Exchange, hold: _Hold) -> None:
+        """Returns when the event of the hold came, when its guard ran out (``arrived_fine`` plus the guard, on the clock of fine grain) or when the server is stopped, and writes in the record which of them it was. The event is read first:
+        an answer whose event came is never called a guard. The wait is on the event of the server, a read of the channel at each ``POLL_SECONDS``."""
+        reason = RELEASED_BY_STOP
+        while True:
+            if hold.ready():
+                reason = RELEASED_BY_ACCEPT
+                break
+            if self._closing.is_set():
+                break
+            remaining = exchange.arrived_fine + hold.guard - time.perf_counter()
             if remaining <= 0:
-                return
-            self._closing.wait(remaining)
+                reason = RELEASED_BY_GUARD
+                break
+            self._closing.wait(min(remaining, POLL_SECONDS))
+        record = exchange.record
+        if record is not None:
+            if hold.kind == ACCEPT:
+                record["released_on"] = reason
+            else:
+                record["order"] = "after-aaaa" if reason != RELEASED_BY_STOP else "stopped"
+                record["order_guard_expired"] = reason == RELEASED_BY_GUARD
 
     def _send(self, exchange: _Exchange, response: bytes, send: Callable[[bytes], None]) -> None:
         try:
             send(response)
         finally:
             exchange.sent_mono, exchange.sent_wall, exchange.sent_fine = time.monotonic(), time.time(), time.perf_counter()
+            if exchange.after_send is not None:
+                exchange.after_send()
 
     def _complete(self, exchange: _Exchange) -> None:
         record = exchange.record
@@ -346,11 +387,11 @@ class ZoneServer:
                 self._inflight.discard(exchange.seq)
                 self._settled.notify_all()
 
-    def _deliver_later(self, exchange: _Exchange, response: bytes, send: Callable[[bytes], None], held: float) -> None:
-        """Sends ``response`` ``held`` seconds after the question was read (``exchange.arrived_fine``), from a worker of the pool; ends early, the answer sent all the same, when the server is stopped."""
+    def _deliver_later(self, exchange: _Exchange, response: bytes, send: Callable[[bytes], None], hold: _Hold) -> None:
+        """Sends ``response`` when its hold is over (``_hold``), from a worker of the pool; ends early, the answer sent all the same, when the server is stopped."""
         def deliver() -> None:
             try:
-                self._hold(exchange, held)
+                self._hold(exchange, hold)
                 self._send(exchange, response, send)
             finally:
                 self._complete(exchange)
@@ -371,15 +412,54 @@ class ZoneServer:
         if self.log is not None and exchange is not None:
             mapped = source.split("%", 1)[0].lower().startswith("::ffff:")
             exchange.record = {"name": query.name, "type": query.type_name, "family": 6 if ":" in source and not mapped else 4,
-                               "client": lab.client_of_source(source), "ns": self.namespace, "transport": "tcp" if over_tcp else "udp", "port": port, "id": query.ident, **self._tag(query)}
+                               "client": self.client if self.client is not None else lab.client_of_source(source), "source": source, "ns": self.namespace, "transport": "tcp" if over_tcp else "udp", "port": port, "id": query.ident, **self._tag(query)}
             if self.latency is not None:
-                exchange.record["held"] = self.latency.delay_of(query.name, query.type_name)
+                exchange.record["held"] = self.latency.delay_of(query.name, query.type_name, self._has_https(query))
         if self.latency is not None:
-            self._local.held = self.latency.delay_of(query.name, query.type_name)
+            self._local.hold = self._hold_of(query, source, exchange)
         response = answer(query, self.zone)
         if not over_tcp and len(response) > UDP_LIMIT:
             response = struct.pack(">HHHHHH", query.ident, 0x8200 | 0x0400 | (query.flags & 0x0100), 1, 0, 0, 0) + query.question
         return response
+
+    def _has_https(self, query: "Query") -> bool:
+        """Whether the zone has an HTTPS record for the name the question is about, in either form (``https_owner``: ``dual.test`` or ``_<port>._https.dual.test``): the one fact of the zone the profile cannot know."""
+        return bool(self.zone.get(https_owner(query.name), {}).get("HTTPS"))
+
+    def _hold_of(self, query: "Query", source: str, exchange: Optional[_Exchange]) -> Optional[_Hold]:
+        """What the network of the lab makes this question's answer wait for (None: it is sent at once). The held type waits for the next connection the site accepts from the same client over the other family: the count of those
+        is read NOW, when the question arrives, and the answer goes when it has grown. The NEGATIVE answer to the HTTPS question of a name that sends the AAAA first and has no HTTPS record in the zone (either form of the name) waits for
+        the next accept of the same client over EITHER family: the count is the sum over family 4 and 6, read now, and the guard may only end in the record saying ``released_on`` ``guard``, which the control reads as a lab blocked.
+        WHY: Happy Eyeballs of Firefox 159 starts its 25 ms resolution delay from the FIRST completed answer of any type, the HTTPS one included (``third_party/rust/happy-eyeballs/src/lib.rs`` ``process_output_inner`` :1227-1252), and
+        moves on without the timer only with the addresses, the preferred family and the HTTPS answer (:1962-1999); on Windows the system resolver hands A and AAAA to it together and only after the A is answered, so while this answer is
+        held the timer starts from that pair and, when it fires, Happy Eyeballs has both families and tries IPv6 first, with no race against the latency of the resolver or of the lab. THE LIMIT that remains: Windows hands A and AAAA to Happy
+        Eyeballs together (in 20 of 20 lookups of the retail runs of artifact dualstack-windows-3-50559852258-1, run 50559852258, the gap between OnARecord and OnAAAARecord was within 1 ms, the resolution of the log), so which of the two
+        the host completes first is not ordered by the lab. The A of a name that sends the AAAA first is ready as soon as AT LEAST ONE AAAA of the name was sent to the same client in the network of ONE run
+        (the generation of the profile is part of the key), and the AAAA of such a name marks itself when it has been sent. No ticket is given and no count kept: glibc sends the A and the AAAA of one lookup in parallel from one
+        socket and returns when it has both, while the A alone of Firefox comes from another socket, so the A questions of a run are more than its AAAA questions and a k-th A cannot wait for a k-th AAAA. The first lookup of a run is
+        ordered; a later one finds the AAAA already sent. The client is the one of the plan whose address the question came from (``lab.client_of_source``), as the site's accept reads it."""
+        assert self.latency is not None
+        client = lab.client_of_source(source)
+        generation = self.latency.generation()
+        if query.type_name == "AAAA" and self.latency.aaaa_first(query.name) and exchange is not None:
+            key = (generation, client, query.name)
+            exchange.after_send = lambda: self._note_aaaa_sent(key)
+        has_https = self._has_https(query)
+        kind = self.latency.release_of(query.name, query.type_name, has_https)
+        if kind is None:
+            return None
+        guard = self.latency.guard_of(query.name, query.type_name, has_https)
+        if kind == ACCEPT:
+            families, accepts = RELEASING_FAMILIES[query.type_name], self.latency.accepts
+            mark = sum(accepts.count(client, family) for family in families)
+            return _Hold(kind, guard, lambda: sum(accepts.count(client, family) for family in families) > mark)
+        key = (generation, client, query.name)
+        return _Hold(kind, guard, lambda: key in self._aaaa_sent)
+
+    def _note_aaaa_sent(self, key: Tuple[Any, str, str]) -> None:
+        """An AAAA answer of ``key`` was sent: every A of it, asked before or after, may go."""
+        with self._order_lock:
+            self._aaaa_sent.add(key)
 
     def _udp_loop(self, sock: socket.socket) -> None:
         while not self._closing.is_set():
@@ -534,8 +614,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     serve.add_argument("--ports-file", type=Path, help="write the ports the sockets got ({\"ports\": {ADDRESS: {\"udp\": N, \"tcp\": N}}}) here before READY")
     serve.add_argument("--zone", type=Path, help="the complete zone as JSON ({name: {type: [values]}}); without it the zone is that of the lab alone (_dualstack_lab.ZONE_RECORDS)")
     serve.add_argument("--latency", type=Path, help="the file of the network's latency (``_dualstack_latency.write_profile``): the answers it names are held; without it nothing is held")
+    serve.add_argument("--client", help="the label of the client every question is recorded with (the lab of Windows, where the sources of the questions are the lab's own addresses); without it the label is the client of the plan whose address the question came from")
     args = parser.parse_args(argv)
-    server = ZoneServer(args.bind, args.port, load_zone(args.zone) if args.zone is not None else build_zone(), lab.JsonLog(args.log), args.ns, Profile(args.latency))
+    server = ZoneServer(args.bind, args.port, load_zone(args.zone) if args.zone is not None else build_zone(), lab.JsonLog(args.log), args.ns, Profile(args.latency), args.client)
     server.start()
     if args.ports_file is not None:
         ports: Dict[str, Dict[str, int]] = {}

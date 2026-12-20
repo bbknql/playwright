@@ -78,9 +78,6 @@ _IDLE_MAX_GAP_MS = 45_000.0
 # it. The rest belongs to the approach, which is the part that has to work.
 _IDLE_BUDGET_FRAC = 0.35
 
-# Used only when the page will not tell us its size.
-_FALLBACK_VIEWPORT = (1280.0, 720.0)
-
 # Landing off-centre hands the automation layer a click position we chose. If
 # that position turns out not to be actionable we retry with the caller's own
 # arguments, so the first attempt is given a bounded slice of the time rather
@@ -99,6 +96,15 @@ _LANDING_KEEP = 0.26
 #: Nothing else is in it on purpose: an AttributeError, a TypeError or a NameError out of the path is OUR bug, and it comes out.
 _PROBE_ERRORS = (ContextDestroyed, EvaluationError, FrameDetached, ReplyTimeout,
                  ProtocolError, ProtocolException, TargetClosedError, TimeoutError)
+
+
+class ViewportUnknown(ProtocolException):
+    """The page reported no size and the session declared none: there is nothing to plan the hand inside, and the action runs as the
+    caller wrote it (a `ProtocolException`, so it is one of `_PROBE_ERRORS`).
+
+    ⛔ THERE IS NO NOMINAL SIZE TO FALL BACK ON. The viewport of a session is the one its screen declares (or the one it was launched
+    with), and the server hands it to the hand (`Pointer(declared_viewport=)`); a constant size here was a screen no seed is bound to
+    have."""
 
 
 # ── the clock ───────────────────────────────────────────────────────────────
@@ -220,18 +226,12 @@ class _Hand:
 
         Never the origin, and never a constant: a session whose first movement
         departs from (0, 0) is announcing that it had no pointer state at all
-        before it started, which no real navigation produces.
+        before it started, which no real navigation produces. The size is the page's, or the session's declared one
+        (`Pointer._viewport` gives whichever there is); with neither there is nowhere to start from (`ViewportUnknown`).
         """
         w, h = width, height
         if not w or not h:
-            _cursor._warn_once(
-                "no-viewport",
-                "a page reported no viewport size; the cursor start position "
-                "falls back to a nominal %dx%d viewport. Coordinates are still "
-                "seeded, but they are not derived from the real window."
-                % (int(_FALLBACK_VIEWPORT[0]), int(_FALLBACK_VIEWPORT[1])),
-            )
-            w, h = _FALLBACK_VIEWPORT
+            raise ViewportUnknown("the pointer's start point needs a viewport, and neither the page nor the session gave one")
         fn = getattr(self._profile, "start_point", None)
         if callable(fn):
             try:
@@ -325,12 +325,19 @@ class Pointer:
     acts. Inert (`active` False) when the session did not ask for it, which
     turns every method into the plain action."""
 
+    #: The viewport the session declares (see `__init__`); a class default so that a hand made without one has none.
+    _declared_viewport: Optional[Dict[str, Any]] = None
+
     def __init__(self, actions: Any, injected: Any, number: int,
                  session_seed: Optional[int], budget_s: Optional[float],
-                 viewport: Callable[[], Any], *, draws: bool = True) -> None:
+                 viewport: Callable[[], Any], *, draws: bool = True,
+                 declared_viewport: Optional[Dict[str, Any]] = None) -> None:
         self.actions = actions
         self.injected = injected
         self._viewport_of = viewport
+        #: The viewport the session declares (the usable area of its screen, or the one it was launched with): the size the hand plans
+        #: inside when the page cannot give its own. None when the session declared none.
+        self._declared_viewport = declared_viewport
         self.hand: Optional[_Hand] = None
         if not draws or session_seed is None or not budget_s:
             return
@@ -354,16 +361,17 @@ class Pointer:
     # -- geometry ----------------------------------------------------------
 
     def _viewport(self) -> Tuple[Optional[float], Optional[float]]:
-        size = self._viewport_of()
-        if isinstance(size, dict):
-            return size.get("width"), size.get("height")
+        """The size the hand plans inside: the page's, else the session's declared viewport, else (None, None)."""
+        for size in (self._viewport_of(), self._declared_viewport):
+            if isinstance(size, dict) and size.get("width") and size.get("height"):
+                return size["width"], size["height"]
         return None, None
 
     def _bounds(self) -> Tuple[float, float]:
-        """Viewport size to plan inside, falling back to a nominal one."""
+        """Viewport size to plan inside (`ViewportUnknown` when there is none: the action runs as the caller wrote it)."""
         w, h = self._viewport()
         if not w or not h:
-            return _FALLBACK_VIEWPORT
+            raise ViewportUnknown("the hand has no viewport to plan inside: the page gave none and the session declared none")
         return float(w) - 1.0, float(h) - 1.0
 
     def _here(self) -> Tuple[float, float]:

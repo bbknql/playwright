@@ -102,25 +102,36 @@ def _new_context(browser, conn, **user):
 
 
 # (a) v6 is the exit's ----------------------------------------------------------------------------------------------
+def _the_road_of(proxy, exit):
+    """The road the core builds for ``exit`` behind ``proxy``: the one the command of a context carries (``Exit.to_road`` of ``invisible_core._exit`` and
+    ``context_proxy_command`` of ``invisible_core._udp_exit``). Its shape is the core's, and its tests prove it."""
+    from invisible_core._proxy import parse_proxy, road_of
+    return exit.to_road(road_of(parse_proxy(proxy)))
+
+
 @pytest.mark.parametrize("proxy", [HTTP_JAPAN, SOCKS_JAPAN], ids=["http", "socks5"])
 @pytest.mark.parametrize("exit_v6", [V6_EXIT, None], ids=["exit-with-ipv6", "exit-without-ipv6"])
 def test_a_context_declares_whether_the_exit_of_its_proxy_has_ipv6(monkeypatch, proxy, exit_v6):
-    _exits(monkeypatch, {proxy["server"]: _lab_egress.an_exit(v4=JAPAN, v6=exit_v6, verdict="coherent" if proxy is SOCKS_JAPAN else None)})
+    """The road of the command is the road of the exit of THAT proxy: ``Exit.to_road`` of the core (``_the_road_of``), whatever form it has."""
+    exit = _lab_egress.an_exit(v4=JAPAN, v6=exit_v6, verdict="coherent" if proxy is SOCKS_JAPAN else None)
+    _exits(monkeypatch, {proxy["server"]: exit})
     conn, browser = _browser()
     # The zone and the language are written: with an IPv6 address a site sees, the lab database has no record to read them from.
     _new_context(browser, conn, proxy=proxy, timezone_id="Asia/Tokyo", locale="ja-JP")
     (command,) = conn.of("Browser.setContextProxy")
-    assert command["road"]["exit"]["v6"] is (exit_v6 is not None), "v6 of the context is not the exit of its proxy's: %r" % (command,)
+    assert command["road"] == _the_road_of(proxy, exit), "the road of the context is not the road of the exit of its proxy: %r" % (command,)
 
 
 def test_two_contexts_behind_two_exits_declare_each_its_own_ipv6(monkeypatch):
-    _exits(monkeypatch, {HTTP_JAPAN["server"]: _lab_egress.an_exit(v4=JAPAN, v6=V6_EXIT),
-                         HTTP_GERMANY["server"]: _lab_egress.an_exit(v4=GERMANY)})
+    """Each context carries the road the core builds for ITS exit (``Exit.to_road`` of the core), and the two roads are not the same."""
+    with_v6, without_v6 = _lab_egress.an_exit(v4=JAPAN, v6=V6_EXIT), _lab_egress.an_exit(v4=GERMANY)
+    _exits(monkeypatch, {HTTP_JAPAN["server"]: with_v6, HTTP_GERMANY["server"]: without_v6})
+    assert _the_road_of(HTTP_JAPAN, with_v6) != _the_road_of(HTTP_GERMANY, without_v6), "the two exits do not differ: the test proves nothing"
     conn, browser = _browser()
     _new_context(browser, conn, proxy=HTTP_JAPAN, timezone_id="Asia/Tokyo", locale="ja-JP")
-    assert conn.of("Browser.setContextProxy")[0]["road"]["exit"]["v6"] is True
+    assert conn.of("Browser.setContextProxy")[0]["road"] == _the_road_of(HTTP_JAPAN, with_v6)
     _new_context(browser, conn, proxy=HTTP_GERMANY)
-    assert conn.of("Browser.setContextProxy")[0]["road"]["exit"]["v6"] is False
+    assert conn.of("Browser.setContextProxy")[0]["road"] == _the_road_of(HTTP_GERMANY, without_v6)
 
 
 # (b) the zone, the language and the position are the exit's -----------------------------------------------------------
@@ -222,3 +233,20 @@ def test_a_remote_clients_context_with_a_proxy_gets_no_exit_facts_of_the_launch(
     assert own["locale"] == "ja-JP", "what the client wrote for the context is lost"
     page = endpoint._prepared({"guid": "browser", "method": "newPage", "params": {"proxy": dict(HTTP_JAPAN)}})["params"]
     assert "timezoneId" not in page and "locale" not in page and "geolocation" not in page, page
+
+
+# the proxy is the LAST command about the context --------------------------------------------------------------------
+def test_the_proxy_of_a_context_is_the_last_command_about_it_before_its_first_page(monkeypatch):
+    """The engine opens the DoH connection of a context (the warm one) when it receives ``Browser.setContextProxy``, as Playwright's own
+    ``FFBrowserContext.initialize`` sends it last: the certificate errors, offline and every other option of the context must already be in place."""
+    _exits(monkeypatch, {HTTP_JAPAN["server"]: _lab_egress.an_exit(v4=JAPAN)})
+    conn, browser = _browser()
+    conn.sent.clear()
+    browser._apply_context_options("CTX", {
+        "proxy": HTTP_JAPAN, "ignoreHTTPSErrors": True, "offline": True, "bypassCSP": True, "hasTouch": True,
+        "extraHTTPHeaders": [{"name": "X-A", "value": "b"}], "httpCredentials": {"username": "u", "password": "p"},
+        "viewport": {"width": 800, "height": 600}, "permissions": ["geolocation"], "javaScriptEnabled": False})
+    about_the_context = [m for m, p in conn.sent if m.startswith("Browser.") and p.get("browserContextId") == "CTX"]
+    assert "Browser.setIgnoreHTTPSErrors" in about_the_context and "Browser.setOnlineOverride" in about_the_context, about_the_context
+    assert about_the_context.count("Browser.setContextProxy") == 1, about_the_context
+    assert about_the_context[-1] == "Browser.setContextProxy", "the proxy is not the last command about the context: %r" % about_the_context

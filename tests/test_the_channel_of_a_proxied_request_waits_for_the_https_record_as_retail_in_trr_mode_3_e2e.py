@@ -1,6 +1,9 @@
 """E2E: the channel of a request behind a SOCKS5 proxy waits for the HTTPS record of its origin before it connects, as retail Firefox 159 in TRR mode 3 does without Happy Eyeballs (the cell "record lento"); a DECLARED difference from retail with Happy Eyeballs on.
 It is measured against retail by this test: stock-test: tests/test_the_channel_of_a_proxied_request_waits_for_the_https_record_as_retail_in_trr_mode_3_e2e.py::test_the_channel_of_a_proxied_request_waits_for_the_https_record_as_retail_in_trr_mode_3_does
 
+What it proves. Our channel behind a proxy runs the same TRR mechanism as Mozilla's TRR channel for the wait for the HTTPS record: the channel does not connect before the record has come back (``NS_HTTP_FORCE_WAIT_HTTP_RR``, nsHttpChannel.cpp:8347). Why the reference is retail in TRR mode 3 and not default retail: default retail has no DoH in its profile and resolves through the system or the proxy, so mode 3 with the lab's DoH provider is the only way to make retail use the same resolver as ours.
+It is NOT the parity of a page with the user at home. No cell of the matrix compares this reading with the user at home yet. The matrix reads whether the HTTPS record is asked (``https_rr.h3hint``, ``tests/_dualstack_matrix.py:1560``), not the order of the connection and of the answer.
+
 What a site can read. The server of ``https://<name>:<port>/`` sees WHEN the browser connects to it, and the authoritative DNS (here the DoH) sees when it asked for the record and when it got the answer. A browser that
 connects before the HTTPS record of the origin has come back, and one that waits for it, are told apart by the order of those two moments: the connection is accepted before the record is sent, or after.
 
@@ -53,11 +56,6 @@ pytestmark = [pytest.mark.e2e, pytest.mark.wall_clock]
 #: The seconds the FakeDoh holds the answer of every HTTPS record (type 65): the stimulus, a named delay. The A and the AAAA are answered at once.
 RECORD_DELAY_S = 1.5
 HAPPY_EYEBALLS = "network.http.happy_eyeballs_enabled"
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_session(monkeypatch):
-    shared.make_hermetic(monkeypatch)
 
 
 def _arm(lab: Lab, evaluate: Any, pause: Any) -> Dict[str, Any]:

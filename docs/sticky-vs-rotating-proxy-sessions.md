@@ -133,19 +133,28 @@ out of that: to look like one user at home, with one address for the whole visit
 the fixed (sticky) session of your provider.
 
 **An exit that was one address and changes while the session is open.** This is
-what happens when a sticky session expires. The timezone and the locale were
-decided once, at launch, from the country of the first exit, so from the change on
-the page would leave from one place while they describe another. The browser does
-not update them in the middle of a session. At most once
-every 120 seconds, the call that opens a context or a page measures the exit again
-and compares it with the exit of the launch: the IPv4 exit, the /64 prefix of the
-IPv6 exit, and the address a site sees. If one of them differs, that call raises
-`ProxyEgressDrifted`, with the differences in its message, and no new context or
-page opens from the other exit. The check applies when the exit of the launch was
-stable or nothing was asked twice to tell; it does not apply to the rotating case above.
-If the repeated measurement gets no answer, or misses a family the launch had, it is
-not a drift; only three such checks in a row raise a different error,
-`ProxyEgressNonVerificabile`.
+what happens when a sticky session expires. The session goes on: nothing is refused
+and nothing ends. At most once every 120 seconds, the call that opens a context or a
+page measures the exit again and compares it with the exit of the launch: the IPv4
+exit, the /64 prefix of the IPv6 exit, and the address a site sees. If one of them
+differs, the time zone and the position of the session become the ones the core
+decides for the new exit, as it decided them at launch: a context you made with no
+`timezone_id`, no `geolocation` and no `proxy` of your own is told the new ones, and
+so is every context and page you open from then on. A time zone you wrote with
+`timezone=` stays, and so does a context that has its own zone, position or proxy.
+If the exit goes back to the one of the launch, the zone and the position of the
+launch come back. The language does not change: the browser keeps the one it
+declared at launch. What WebRTC shows follows the exit as well when the exit keeps the
+address families it had at launch (IPv4 only, or IPv4 and IPv6): the browser tells the
+engine the road of the new exit, with its /64, and measures the UDP of the new exit once
+(one more UDP association at your proxy for each change of exit; none for a proxy that
+carries no UDP). If the exit goes back, the road of the launch comes back. If the exit gains or
+loses a family, the network of the launch stays; this is a known limit of this version.
+The check applies when
+the exit of the launch was stable or nothing was asked twice to tell; it does not
+apply to the rotating case above. If the repeated measurement gets no answer, or
+misses a family the launch had, nothing is known about the new place: the zone and
+the position stay what they were, however many checks in a row.
 
 ## What neither sticky nor rotating fixes
 

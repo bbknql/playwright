@@ -517,3 +517,71 @@ def test_a_killed_gateway_refuses_and_drops_its_open_tunnels(doh):
     with pytest.raises(OSError):
         socket.create_connection(("127.0.0.1", port), timeout=2)
     assert gw.killed and doh.vias_of("other.test") == set()
+
+
+# ------------------------------------------------------------------ the events a test waits on: a query, a connection that ends, a held name
+def test_a_query_takes_a_lab_event_and_the_event_of_its_connection_and_the_wait_for_the_names_returns_when_each_has_a_query(doh_h1_only):
+    before_connection = ds.lab_event()
+    tls = _tls(("127.0.0.1", doh_h1_only.port), alpn=["http/1.1"])
+    try:
+        assert _h1_request(tls, "POST", DOH_PATH, encode_query("page-a.test"), "application/dns-message")[0] == 200
+        between = ds.lab_event()
+        assert _h1_request(tls, "POST", DOH_PATH, encode_query("_8080._https.other.test", QTYPE_HTTPS), "application/dns-message")[0] == 200
+    finally:
+        tls.close()
+    after = ds.lab_event()
+    first, second = doh_h1_only.query_events
+    assert [first[1:4], second[1:4]] == [("page-a.test", QTYPE_A, "direct"), ("_8080._https.other.test", QTYPE_HTTPS, "direct")]
+    assert before_connection < first[4] < first[0] < between < second[0] < after, "the connection is opened before its first query, and the events of the queries fall between the moments the test took"
+    assert second[4] == first[4], "two queries of one connection carry the event of the one connection"
+    assert doh_h1_only.wait_for_names("direct", ["page-a.test", "other.test"], 30) is True, "a query for a name under `other.test` (its HTTPS record) is a query for it"
+    assert doh_h1_only.wait_for_names("direct", ["page-a.test", "nobody.test"], 0.05) is False, "one name with no query keeps the wait"
+    assert doh_h1_only.wait_for_names("direct", ["a.test"], 0.05) is False and doh_h1_only.wait_for_names("direct", ["er.test"], 0.05) is False, "a name is not a suffix of another name's text"
+    assert doh_h1_only.wait_for_names("gw-other", ["page-a.test"], 0.05) is False, "a query of another road is not counted"
+    assert [q[1] for q in doh_h1_only.queries_under("direct", "other.test")] == ["_8080._https.other.test"]
+    second_connection = _tls(("127.0.0.1", doh_h1_only.port), alpn=["http/1.1"])
+    try:
+        assert _h1_request(second_connection, "POST", DOH_PATH, encode_query("page-a.test"), "application/dns-message")[0] == 200
+    finally:
+        second_connection.close()
+    assert doh_h1_only.query_events[2][4] > doh_h1_only.query_events[1][0], "a connection opened after a query carries a later event than that query"
+
+
+def test_an_open_connection_is_listed_and_the_wait_for_its_end_returns_with_the_event_of_the_end(doh):
+    tls = _tls(("127.0.0.1", doh.port), alpn=["http/1.1"])
+    try:
+        assert _h1_request(tls, "POST", DOH_PATH, encode_query("page-a.test"), "application/dns-message")[0] == 200
+        assert doh.open_connections("direct") == ["direct"]
+        assert doh.wait_until_closed("direct", 0.05) is False, "a connection is open"
+        assert doh.last_closed_event("direct") is None, "no connection has ended"
+    finally:
+        tls.close()
+    assert doh.wait_until_closed("direct", 30) is True
+    after = ds.lab_event()
+    assert doh.open_connections("direct") == []
+    assert [via for _e, via in doh.closed_connections] == ["direct"]
+    assert doh.last_closed_event("direct") == doh.closed_connections[0][0] < after
+    assert doh.wait_until_closed("gw-other", 0.05) is True, "a road with no connection is closed from the start"
+    assert doh.last_closed_event("gw-other") is None
+    # The server ends an h2 connection with nothing held after `idle_s`: the default is a minute, and a test that judges who ends a connection puts it out of reach.
+    assert doh.idle_s == ds.SERVER_IDLE_S == 60.0
+    doh.idle_s = 0.2
+    import h2.connection  # noqa: F401  (a missing dependency is red, not a skip)
+    idle = _tls(("127.0.0.1", doh.port), alpn=["h2"])
+    try:
+        assert idle.selected_alpn_protocol() == "h2"
+        with doh._changed:
+            assert doh._changed.wait_for(lambda: len(doh.closed_connections) == 2, 30), "the server ended the h2 connection that nobody used for idle_s, and the client never closed it"
+        assert [via for _e, via in doh.closed_connections] == ["direct", "direct"] and doh.open_connections("direct") == []
+    finally:
+        idle.close()
+
+
+def test_a_held_name_and_every_name_under_it_is_held_for_the_whole_day_and_no_other_name_is(doh):
+    doh.held_names.add("held.test")
+    assert doh._delay_of("held.test") == ds.HELD_FOR == 24 * 3600
+    assert doh._delay_of("n1.held.test", QTYPE_A) == ds.HELD_FOR
+    assert doh._delay_of("_8080._https.n1.held.test", QTYPE_HTTPS) == ds.HELD_FOR
+    assert doh._delay_of("page-a.test") == 0.0
+    assert doh._delay_of("notheld.test") == 0.0, "a name that only ends with the label's text is not under it"
+    assert FakeDoh(NAMES, held_names={"Held.Test."}).held_names == {"held.test"}

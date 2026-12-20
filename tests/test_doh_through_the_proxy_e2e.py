@@ -42,7 +42,9 @@ How each test sees it, with nothing but loopback:
   a direct connection;
 * `ResolverTrap` (Linux, root) points /etc/resolv.conf at a counting resolver: one question is a leak to the resolver
   of the machine. Where it cannot run, its assertions are skipped, not the test - unless the gate sets
-  INVPW_REQUIRE_TRAP=1: then a trap that cannot run, or whose port 53 cannot be bound, is a failure.
+  INVPW_REQUIRE_TRAP=1: then a trap that cannot run, or whose port 53 cannot be bound, is a failure, and so is a leg that ran with none
+  (`_trap_policy.missing`). Every leg of a session WITH a launch proxy is under it: the pages of new contexts, and the page of the default
+  context of a persistent launch (`test_the_default_context_of_a_persistent_launch_resolves_by_the_launch_proxy`).
 
 Pages are served by a local HTTP server on 127.0.0.1 and reached by NAMES only the FakeDoh can resolve. The browser must
 accept the FakeDoh certificate: the pages are opened in contexts made with `ignore_https_errors=True`, which the engine
@@ -75,17 +77,17 @@ from pathlib import Path
 
 import pytest
 
-from invisible_core import SessionGeo, decide_session_locale
+from invisible_core import decide_session_locale
 from _session_end import EndingPlaywright
-from invisible_playwright import InvisiblePlaywright
 
 import _doh_servers as ds
-import _lab_egress
 import _trap_policy
 from _doh_servers import DOH_BOOTSTRAP, DOH_PROVIDER_PREFS, QTYPE_A, DohGateway, FakeDoh
 from _http_proxy import HttpProxy, basic
+from _lab_echo import is_destination
+from _lab_pki import LabCa, add_ca_to_profile
 from _leaks import ResolverTrap, Watcher
-from _socks_servers import declare_exit, forget_exit
+from _socks_servers import EXIT, declare_exit, forget_exit
 from _doh_support import ZONE, Pages  # noqa: F401  (Pages and ZONE are imported by name by the sibling tests)
 from _servers import LocalServer  # noqa: F401
 
@@ -97,27 +99,19 @@ pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("the_udp_line")]
 PREFS = {"network.proxy.allow_hijacking_localhost": True, "network.proxy.no_proxies_on": "", **DOH_PROVIDER_PREFS}
 #: The helper processes of Firefox that a session behind a proxy must never start (match on the executable's stem).
 HELPERS = ("crashreporter", "default-browser-agent", "maintenanceservice", "updater", "pingsender")
-GEO = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060,
-                 locale=decide_session_locale("en-US"))
+#: The zone and the language of every session of this file (the session's own parameters, as in every launch of the tests that names them); the exit is never given: the core measures it through the proxy of the launch.
+TIMEZONE, LOCALE = "America/New_York", "en-US"
 
 
 # ------------------------------------------------------------------------------------------------------- fixtures
 # `doh`, `gateway`, `trap`, `watcher` and `pages` are in conftest.py: the sibling files use them without importing them.
 @pytest.fixture(autouse=True)
-def _hermetic_session(monkeypatch):
-    """No egress lookup on the internet, and no egress drift check through the proxy.
-
-    A launch asks "who am I" through the proxy (api.ipify.org by NAME, resolved by the TEST process: a question to the
-    resolver trap and a connection past the loopback), and re-asks at every new context. This test is about the
-    BROWSER's roads, so the answer is declared: the same facts (timezone, locale, position, an exit address) the
-    lookup would have returned.
-    """
-    monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: GEO)
-    monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None)
-    # The core also asks the exit of a SOCKS5 proxy (its UDP measurement, invisible_core._udp_exit): api.ipify.org, icanhazip.com and
-    # checkip.amazonaws.com BY NAME through the gateway of the context, which the tests below read as "a CONNECT carried a name"
-    # (run 43164943499, Windows). The answer is declared here too.
-    monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(GEO.exit.v4))
+def _hermetic_session(request):
+    """The exit of every gateway of the test is declared, and the core measures it for real. The question "where do I leave from" that a launch (and a context with a proxy of its own) puts to a gateway crosses it to the echo of the lab, which
+    answers ``EXIT``, so the road of the gateway is measured (``_doh_servers.expected_form``: it accepts addresses) and nothing of the measurement is replaced. The files that borrow the fixtures of this one import it by name. The proxies of
+    the contexts of the test that ``declare_context_proxy`` declared are forgotten when it ends."""
+    if "gateway" in request.fixturenames:
+        request.getfixturevalue("gateway").exit_ip = EXIT
     yield
     for server in _CONTEXT_PROXIES_DECLARED:
         forget_exit(server)
@@ -131,15 +125,14 @@ _CONTEXT_PROXIES_DECLARED = []
 
 def _launch(binary, proxy, **kwargs):
     # headless=True: a headed browser on a virtual display the wrapper starts itself, as in every other e2e (a runner has no screen).
-    return EndingPlaywright(seed=42, binary_path=binary, proxy=proxy, extra_prefs=dict(PREFS), **{"headless": True, **kwargs})
+    return EndingPlaywright(seed=42, binary_path=binary, proxy=proxy, extra_prefs=dict(PREFS), **{"headless": True, "timezone": TIMEZONE, "locale": LOCALE, **kwargs})
 
 
 def declare_context_proxy(proxy):
-    """Say what the lab knows of the proxy of a context made with ``browser.new_context(proxy=...)``: the core measures its exit through the echo seam, which
-    `_hermetic_session` answers for every proxy, so the road of this proxy is measured (it accepts addresses) and the lab declares it (`expected_form`), so that
-    what it expects and what the core puts on the wire agree. Forgotten when the test ends. The proxy of the LAUNCH is not measured here (its exit is the declared
-    `GEO`, forms not measured), and the lab says nothing of it. `_page_in` does this; a test that makes its context by `new_context(proxy=...)` calls it."""
-    declare_exit(proxy["server"], GEO.exit.v4)
+    """Declare the exit of the proxy of a context made with ``browser.new_context(proxy=...)``: the core measures it through the proxy (the question crosses it to the echo of the lab, which answers ``EXIT``), so the road of
+    this proxy is measured (it accepts addresses) and the lab says so (`expected_form`), so that what it expects and what the core puts on the wire agree. Forgotten when the test ends. `_page_in` does this; a test that makes its
+    context by `new_context(proxy=...)` calls it."""
+    declare_exit(proxy["server"], EXIT)
     _CONTEXT_PROXIES_DECLARED.append(proxy["server"])
 
 
@@ -272,7 +265,7 @@ def test_names_resolve_through_doh_by_the_proxy(firefox_binary, doh, pages, gate
     problems = ds.zone_name_problems(gw1, doh, ZONE) + ds.declared_forms_problems(gw1)
     assert problems == [], "the form of the road of gw1 is not the one of its declaration: %s" % problems + why
     if ds.expected_form(gw1) == "address":
-        assert [h for h, _p in gw1.connects if not _is_address(h) and h != ds.doh_server_target(gw1)[0]] == [], (
+        assert [h for h, p in gw1.connects if not _is_address(h) and h != ds.doh_server_target(gw1)[0] and not is_destination(h, p)] == [], (       # the question of the exit is asked by name too
             "a CONNECT carried a name: on a road that accepts addresses the browser must connect by address" + why)
         assert ("127.0.0.1", pages.port) in gw1.connects, "the page was not reached by address through gw1" + why
     else:
@@ -337,6 +330,7 @@ def test_an_authenticated_http_proxy_resolves(firefox_binary, doh, pages, trap, 
     """
     user, password = "ferd_http_user", "pw-é42"
     proxy = HttpProxy("http1", doh, user=user, password=password)
+    declare_exit(proxy.server, EXIT)         # the question of the exit crosses the proxy to the echo of the lab, which answers this exit
     try:
         with _launch(firefox_binary, proxy.proxy) as browser:
             context, page = _page_in(browser)
@@ -361,6 +355,7 @@ def test_an_authenticated_http_proxy_resolves(firefox_binary, doh, pages, trap, 
             "the DoH CONNECT needed a 407 round trip: the header was not preemptive" + why)
         _assert_stayed_home(watcher, trap, doh, proxy)
     finally:
+        forget_exit(proxy.server)
         proxy.close()
 
 
@@ -424,6 +419,58 @@ def test_a_dead_proxy_does_not_fall_back(firefox_binary, doh, pages, gateway, tr
     _assert_stayed_home(watcher, trap, doh, gw1)
 
 
+#: The roads of a launch proxy the default context of a persistent launch is tried behind: a SOCKS5 gateway (the page's name is asked of the DoH by the proxy) and an HTTP proxy
+#: (the page's name goes to the proxy inside the request, the DoH is triggered by an ICE server name), as the new contexts of the tests above.
+DEFAULT_CONTEXT_ROADS = ("socks5", "http")
+
+
+def _demand_the_trap(trap):
+    """Fail, before anything starts, a leg that the gate requires to run under the resolver trap and that has none (``_trap_policy.missing``)."""
+    why = _trap_policy.missing(trap is not None)
+    if why:
+        pytest.fail(why)
+
+
+@pytest.mark.parametrize("road", DEFAULT_CONTEXT_ROADS)
+def test_the_default_context_of_a_persistent_launch_resolves_by_the_launch_proxy(road, firefox_binary, doh, pages, gateway, trap, watcher, tmp_path):
+    """The page of the DEFAULT context (user context 0, the one a persistent launch gives back: ``profile_dir=``), behind the proxy of the launch, resolves its names
+    by DoH through that proxy, and nothing leaves by another road or asks the resolver of the machine: the assertions of the pages of the new contexts above
+    (`_assert_stayed_home`), on the context whose lookups are the browser's own too. Every other test of this file opens its page in a new context; the persistent
+    launch is the only road to the default one, and its profile trusts the lab CA that signs the DoH (a lookup of the default context cannot be made to ignore
+    HTTPS errors, as a context's can). Where the gate requires the trap (`INVPW_REQUIRE_TRAP=1`) a leg with no trap fails, with the reason, before the launch."""
+    _demand_the_trap(trap)
+    proxy = gateway("gw1") if road == "socks5" else HttpProxy("http1", doh)
+    if road == "http":
+        declare_exit(proxy.server, EXIT)     # the gateway of the fixture declared its own
+    try:
+        ca = LabCa(tmp_path)
+        doh.use_certificate(*ca.leaf("doh", [ds.DOH_HOST], ["127.0.0.1"], None))
+        profile = tmp_path / "profile"
+        for line in add_ca_to_profile(firefox_binary, profile, ca.ca_b64, tmp_path / "xpcshell"):
+            print("LAB-CA %s" % line)
+        with _launch(firefox_binary, proxy.proxy, profile_dir=profile) as session:
+            page = session.pages[0] if session.pages else session.new_page()
+            page.goto(pages.url("page-a.test"), wait_until="load", timeout=30000)
+            text = _text(page)
+            _create_a_peer_connection_for(page, "stun-a.test")
+            asked = ds.wait_until(lambda: doh.queries_for("stun-a.test"), 30)
+            page.evaluate("() => window.__pc.close()")
+        watcher.stop()
+
+        why = _why(doh, proxy)
+        assert "HOST=page-a.test:%d" % pages.port in text, "the page of the default context did not load through the launch proxy: %r" % text + why
+        assert asked, "the browser never asked the DoH for the ICE server name from the default context" + why
+        assert doh.vias_of("stun-a.test") == {proxy.name}, "stun-a.test was not asked by the launch proxy only" + why
+        if road == "socks5":
+            assert doh.vias_of("page-a.test", QTYPE_A) == {proxy.name}, "page-a.test (A) was not asked by the launch proxy only" + why
+        assert "direct" not in {q.via for q in doh.queries}, "something reached the DoH without the proxy" + why
+        _assert_stayed_home(watcher, trap, doh, proxy)
+    finally:
+        if road == "http":
+            forget_exit(proxy.server)
+            proxy.close()
+
+
 def test_a_session_without_a_proxy_resolves_with_the_system_resolver(firefox_binary, pages, watcher):
     """The negative control: with no proxy anywhere the exit is the machine's own network and retail resolves with the
     system resolver. The core declares the DoH provider (uri + bootstrapAddr) in every session, but no engine-owned
@@ -435,7 +482,7 @@ def test_a_session_without_a_proxy_resolves_with_the_system_resolver(firefox_bin
         pytest.fail(why)
     name = "page-d.test" if trapped else "localhost"
     session = EndingPlaywright(seed=42, binary_path=firefox_binary, proxy=None, headless=True)
-    session._timezone, session._locale = GEO.timezone, GEO.locale
+    session._timezone, session._locale = TIMEZONE, decide_session_locale(LOCALE)
     prefs = session._build_prefs()
     assert prefs.get("network.trr.mode") != 3, "a session without a proxy turned TRR on: %s" % prefs.get("network.trr.mode")
     engine_owned = [k for k in ("network.trr.mode", "network.trr.exclude-etc-hosts", "network.trr.excluded-domains")

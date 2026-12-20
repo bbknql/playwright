@@ -13,8 +13,8 @@ The result: `expect_file_chooser()` hung until timeout while a real Windows
 "Open File" window actually popped open, stealing focus from the operating
 system - while the package's public docs promise in writing the opposite
 ("The native OS window never appears on screen"). No test in the suite
-covered it: the only ones that touch it are Microsoft's upstream tests, which
-live in `tests/playwright-upstream/`, a folder excluded from pytest.
+covered it: the only ones that touch it are Microsoft's own tests of Playwright,
+which this repository does not carry.
 
 ⛔ THE THIRD TEST IS THE CONTROL AND MUST NOT BE REMOVED. Suppressing the
 native dialog is easy; suppressing it ONLY when automation asked for it is the

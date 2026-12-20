@@ -15,23 +15,30 @@ exit of the core.
   record of the sites holds, for each request, the transport (tcp, quic), the family, the ALPN (``h2``, ``http/1.1``, ``h3``), the host asked for (``:authority`` or ``Host``), the path and the whole
   query (``?v=3``, empty with none). Every TCP connection accepted is recorded too, before anything is read from it (``event`` ``accept``, with a ``conn`` number and the ``source`` address it came from), and again when its TLS handshake
   ends (``event`` ``handshake``, the server name the client sent as ``host``): a connection the browser opens ahead of any request is in the record with no request after it. A QUIC connection has the same ``handshake`` record
-  (``transport`` ``quic``, ``alpn`` ``h3``, ``host`` the SNI) when aioquic says the handshake is completed, before any request of it, and a QUIC connection is recorded when it begins too (``event`` ``attempt``: the first datagram of a peer, with the family and the SNI if the hello is whole), so a handshake that never completes leaves a record. Every record of every
+  (``transport`` ``quic``, ``alpn`` ``h3``, ``host`` the SNI) when aioquic says the handshake is completed, before any request of it, and a QUIC connection is recorded when it begins too (``event`` ``attempt``: the first datagram of a peer, with the family and the SNI if the hello is whole), so a handshake that never completes leaves a record. The UDP port of a site also counts what is not QUIC: each source that sends it a datagram has one record at its first (``event`` ``datagram``, ``transport`` ``udp``, ``client``, ``head``), written before aioquic reads it. Every record of every
   service carries ``seq``, the number of the event in the order the log was written (no check reads a time). The record of a ``request`` also keeps ``accept_encoding`` and ``available_dictionary`` as the server saw them (None when absent), and ``GET /model/dictionary`` answers with ``Use-As-Dictionary`` for ``/model/use`` (the matrix reads what the browser offers that path, ``MODEL_DICTIONARY_PATH``). ``GET /preconnect`` answers a page whose only content is
   ``<link rel="preconnect" href="https://pre.test:<port>">``, and ``pre.test`` is a name of the site (A and AAAA) that nothing else names. The same site is also served on the port 443 (the
   ``hint`` site): the HTTPS record of ``h3hint.test`` carries no port, and a record with no port means 443.
 * THE TWO PLAIN SITES (:class:`PlainSiteServer`): plain HTTP/1.1 at the addresses of the site, each at a port of its own. ``"plain"`` in the ports is the origin ``pre.test`` has over ``http``; ``"plain-page"`` is where the page
   that names it is served: its ``GET /preconnect-plain`` answers the page whose preconnect link names ``http://pre.test:<plain port>`` (a page of ``http``, because a page of ``https`` may not ask ``http`` for anything). Both answer
   ``GET /family`` like the site and record, in the same log, ``accept`` and ``request`` with ``service`` ``plain`` or ``plain-page``.
+* THE PAGE ON PORT 80 (:class:`PlainSiteServer` named ``page-80``): plain HTTP/1.1 at the addresses of the site on port 80, so that ``http://dual.test/family`` (no port) is a page a browser can load behind an HTTP proxy that tunnels to port 80 or that is
+  given the request in the absolute form. It answers ``GET /family`` like the site and records, besides the ``accept`` and ``request`` of the plain sites, the request as it was written: ``line`` (the request line) and ``headers`` (every header line as ``[name, value]``, in the order they arrived,
+  the name as written), which is what a cell reads of what a proxy did to the request on its way to the site. The plan of the lab has it (``Plan.page_80_port``); the plan of the unit tests has none, because port 80 is not free on every machine.
 * THE DoH (:class:`LabDoh`): RFC 8484 over h2 (POST and GET) with a certificate for the name of the provider the tests declare (``_doh_servers.DOH_PROVIDER_PREFS``) and its addresses
   (the address of bootstrap, IPv4, and ``DOH6``, IPv6: one service at both, the same leaf); it answers from the zone of the lab (A, AAAA, HTTPS) and records the name, the type and the family of the client of each query.
 * THE STUN (:class:`StunServer`): Binding requests (RFC 5389) over UDP on IPv4 and IPv6, ``XOR-MAPPED-ADDRESS`` = the address the request really came from; the record holds the family, ``via`` (``name``, ``lit4`` or ``lit6``: the ICE server of the page the socket stands for; ``stun.test`` has addresses of its own,
   ``STUN_NAME4`` and ``STUN_NAME6``, at the port of ``STUN4`` and ``STUN6``), ``port`` (the source port of the request) and ``mapped`` (the class of the address reported back, never the address). It also
   listens at the addresses and ports of the servers of the UDP measurement of the core (``_udp_exit.DEFAULT_STUN_SERVERS``, read when the services start, never written here: a literal is an
-  address to hold, a name needs its line in ``STUN_DNS_FAMILIES`` like an echo host does).
+  address to hold, a name needs its line in ``STUN_DNS_FAMILIES`` like an echo host does). Besides its port of the system's pick the STUN of the lab answers at the fixed ports of ``STUN_FIXED_PORTS`` (3478, 19302 and 443, UDP) at
+  ``STUN4`` and ``STUN6``, so a relay that carries a datagram to any of them (the class ``udp-carries-every-port``) reaches a server there; the plan of the unit tests has none, and an address and port the core's measurement names is bound once.
 * THE CONNECTIVITY SERVICE OF FIREFOX (``zone_records``, :class:`PortalServer`): Firefox's NetworkConnectivityService asks, once the browser has started, the A and AAAA of ``example.org``, the HTTPS record of
   ``cloudflare-dns.com`` (its answer decides whether the browser asks the HTTPS record of a site, netwerk/protocol/http/nsHttpChannel.cpp ``canUseHTTPSRRonNetwork``), the A and AAAA of ``ipv4only.arpa`` (the NAT64
   check) and ``http://firefox-portal-detection.com/success.txt`` (the IPv4 and IPv6 checks, ``?ipv4`` and ``?ipv6``); the captive-portal service of the desktop browser asks ``/generate_204`` of the same host. The zone
   answers each as the internet does, and the portal server answers HTTP on port 80 at the addresses of ``firefox-portal-detection.com`` (``success\\n`` for ``/success.txt``, 204 for ``/generate_204``).
+* THE ECHOES ON PORT 80 (:class:`PlainEchoServer`): plain HTTP/1.1 on port 80 at the same addresses as the echoes, with the same answer (``echo_answer``). The core's probe of the tunnel to port 80 (``invisible_core._geo._connect_to_port_80``) asks the
+  echo hosts it asks on 443, in plain text through the proxy, and reads the status line of the origin: a proxy that tunnels to port 80 as to 443 reaches this listener and the probe reads 200. Its records have ``service`` ``echo-plain``,
+  so the records of ``echo`` stay the question of the exit on 443. The plan of the lab has it (``Plan.echo_plain``); the plan of the unit tests (``loopback_plan``) has none, because port 80 is not free on every machine.
 * THE MOZILLA OF THE LAB (:class:`MozillaServer`, ``_dualstack_mozilla``): HTTPS on 443 for the two production names Nimbus needs (the server of Remote Settings and the host of the chain that signs its collections), at ``MOZILLA4`` and
   ``MOZILLA6``, with a leaf of the lab's CA. It answers the pinned record of Nimbus (``_nimbus_record``) at the production paths and 404 for any other path; every other name of Mozilla is NXDOMAIN in the zone.
 * THE ECHOES (:class:`EchoServer`): HTTPS on 443 for each host the installed core asks (``_geo._IP_ECHO_ENDPOINTS``, ``_IPV6_ECHO_ENDPOINTS`` and, when it has it, ``_IPV6_LITERAL_ECHO_ENDPOINTS``,
@@ -40,11 +47,13 @@ exit of the core.
 
 THE EXIT THE CLIENT IS TAKEN FOR (``--declared-exits ADDRESS...``, one address for each family of the home the lab stands for, IPv4 first: the dual-stack home has two, the home with IPv4 only has one). On Windows every address of the lab is local to the KM-TEST adapter, so a connection to one has the
 destination itself as its source and the echoes and the STUN would answer their own address. With the option, the echoes and the STUN answer, for the family the client arrived by, the declared
-exit of that family (the STUN keeps the real port), and the plan of the lab serves only the families of the declared exits (the home with IPv4 only: IPv4 addresses, no IPv6 address is bound); without it
+exit of that family (the STUN keeps the real port) when the client arrived from the very address it reached (the direct legs: source and destination are the same address of the adapter), and the address it
+really arrived from when that is another one (a leg behind a proxy: the proxies are given the same option and leave from the declared exit of the family, so the site reads the exit the proxy has, not one the services
+say), and the plan of the lab serves only the families of the declared exits (the home with IPv4 only: IPv4 addresses, no IPv6 address is bound); without it
 (Linux, where the namespaces are real) the plan has both families and they answer the source address the request really came from. The records hold the family either way.
 
 The port numbers are the system's (port 0, the same number on every address of a service, TCP and UDP together) and are published in ``--ports-file`` (``{"site": N, "hint": 443, "doh": 443,
-"echo": 443, "mozilla": 443, "portal": 80, "plain": N, "plain-page": N, "stun": N, "stun_core_0": P, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
+"echo": 443, "echo-plain": 80, "mozilla": 443, "portal": 80, "plain": N, "plain-page": N, "page-80": 80, "stun": N, "stun_core_0": P, "stun_3478": 3478, "stun_19302": 19302, "stun_443": 443, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement, one ``stun_<port>`` for each fixed port of the plan) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
 CTRL_BREAK close everything; the exit code is 1 if a thread outlived the close. ``zone --out FILE`` writes the complete zone (the names of the lab and of the services) as JSON, the file the DNS
 server of ``ds-srv`` is given with ``--zone``: this module imports ``_dualstack_dns``, never the other way round.
 
@@ -76,7 +85,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _dualstack_dns as dns  # noqa: E402
 import _dualstack_lab as lab  # noqa: E402
 import _dualstack_mozilla as mozilla  # noqa: E402
-from _dualstack_latency import Profile  # noqa: E402
+from _dualstack_heorder import HTTPS_TYPE, https_owner  # noqa: E402
+from _dualstack_latency import ACCEPT, AFTER_AAAA, POLL_SECONDS, RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP, RELEASING_FAMILIES, Accepts, Profile  # noqa: E402
 from _doh_servers import CONNECTIVITY_ADDRESS_NAME, CONNECTIVITY_CHECK_NAME, DOH_BOOTSTRAP, DOH_HOST, DOH_PORT, FakeDoh  # noqa: E402
 from _dualstack_echo import family_of  # noqa: E402
 from _h3_server import _QuicFirst  # noqa: E402
@@ -88,8 +98,12 @@ from _tcp_nodelay import no_delay  # noqa: E402
 #: The names of the services in the zone (``zone_records``): the STUN of the lab, and the site that carries an HTTPS record (RFC 9460) with h3 in it.
 STUN_HOST = "stun.test"
 HINT_HOST = "h3hint.test"
+#: The host name of a SOCKS5 gateway that has several addresses (``lab.GATEWAY_ADDRESSES``, all A records, no AAAA): the road ``by_name`` of ``_dualstack_matrix`` gives it to the browser, ours and retail, as the host of its proxy.
+GATEWAY_HOST = "multi-gateway.test"
 #: A name of the site that no page asks for: the page of ``PRECONNECT_PATH`` names it in a ``<link rel="preconnect">`` only, so a connection to it is the browser's own anticipation.
 PRE_HOST = "pre.test"
+#: How many bytes of the first datagram of a UDP source the record of a site keeps (``head``): enough to tell a datagram a test sent, with a head it chose, from a QUIC packet (the first byte of which has its high bit set).
+UDP_HEAD_BYTES = 8
 #: The port a client uses when the HTTPS record names none: the hint site and the echoes are served there (the DoH has its own, ``_doh_servers.DOH_PORT``).
 HTTPS_PORT = 443
 #: Where the echoes and the STUN listen: documentation addresses (RFC 5737, RFC 3849) of the lab's own range, far from those of the sites, the DNS and the clients of ``_dualstack_lab``.
@@ -99,6 +113,9 @@ STUN6 = lab.v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0x131)
 #: a page that gives the ICE server by name, by the IPv4 literal and by the IPv6 literal gets three servers the lab tells apart. The same port as ``STUN4`` and ``STUN6``.
 STUN_NAME4 = lab.v4(198, 51, 100, 132)
 STUN_NAME6 = lab.v6(0x2001, 0xDB8, 0x651, 0, 0, 0, 0, 0x132)
+#: The fixed UDP ports at which the STUN of the lab (``STUN4`` and ``STUN6``) also answers: classes/udp-carries-every-port.json, request.ports ([3478, 19302, 443], each answered by every IPv4 target of the census, STUN and QUIC; 3478 is the port of the core's
+#: measurement and 19302 the one a page names for a public STUN server). The class ``udp-carries-every-port`` is a relay that carries a datagram to any of them, and the lab must have a STUN there for the relay to reach.
+STUN_FIXED_PORTS = (3478, 19302, 443)
 #: The kinds of ICE server a request reaches, the words of ``_dualstack_cells.STUN_KINDS`` (the ``via`` of a record of the STUN).
 VIA_NAME, VIA_LIT4, VIA_LIT6 = "name", "lit4", "lit6"
 #: Where the DoH of the tests listens besides its address of bootstrap (``_doh_servers.DOH_BOOTSTRAP``, IPv4): an IPv6 address of the lab's own range, so that an exit with only IPv6 reaches the provider by its NAME (A and AAAA in the zone), the way a
@@ -133,6 +150,10 @@ HTTP_PORT = 80
 SUCCESS_PATH = "/success.txt"
 SUCCESS_BODY = b"success\n"
 NO_CONTENT_PATH = "/generate_204"
+#: The ``service`` of the records of the plain-HTTP listener at the echoes (``PlainEchoServer``) and its key in the ports file.
+PLAIN_ECHO_SERVICE = "echo-plain"
+#: The ``service`` of the records of the page on port 80 at the addresses of the site (``PlainSiteServer`` with ``headers``) and its key in the ports file.
+PAGE_80_SERVICE = "page-80"
 LOOPBACK4 = lab.v4(127, 0, 0, 1)
 LOOPBACK6 = lab.v6(0, 0, 0, 0, 0, 0, 0, 1)
 
@@ -291,6 +312,13 @@ class Plan:
     #: The ports of the two plain sites (``PlainSiteServer``) at the addresses of ``site``, the origin of ``pre.test`` and the one of the page: 0 the system's pick, None no plain sites.
     plain_port: Optional[int] = None
     plain_page_port: int = 0
+    #: The addresses and the port of the plain-HTTP listener at the addresses of the echoes (``PlainEchoServer``): the core's probe of the tunnel to port 80 asks the same hosts as its echoes, in plain text, through the proxy; no address, no listener.
+    echo_plain: Tuple[str, ...] = ()
+    echo_plain_port: int = 0
+    #: The (address, port) pairs where the STUN of the lab listens at the fixed ports of ``STUN_FIXED_PORTS``, besides its port of the system's pick: none in the plan of the unit tests (the ports are not free on every machine).
+    stun_fixed: Tuple[Tuple[str, int], ...] = ()
+    #: The port of the page on port 80 at the addresses of ``site`` (``PlainSiteServer`` named ``PAGE_80_SERVICE``): ``HTTP_PORT`` in the plan of the lab, None in the plan of the unit tests (port 80 is not free on every machine) and 0 for the system's pick in a test.
+    page_80_port: Optional[int] = None
 
 
 def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -> Plan:
@@ -307,9 +335,11 @@ def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -
     measured: List[Tuple[str, int]] = [(address, port) for family, address, port in stun_literals if family in families]
     for named_families, port in names.values():
         measured += [(address, port) for family, address in ((4, STUN4), (6, STUN6)) if family in named_families and family in families]
+    fixed = tuple((address, port) for port in STUN_FIXED_PORTS for address in of_families((STUN4, STUN6)) if (address, port) not in measured)      # an address and port the core's measurement already names is bound once
     return Plan(site=of_families((lab.SITE4, lab.SITE6)), site_port=0, hint_port=HTTPS_PORT, stun=of_families((STUN4, STUN6, STUN_NAME4, STUN_NAME6)), stun_port=0, doh=of_families((DOH_BOOTSTRAP, DOH6)), doh_port=DOH_PORT,
                 echo=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_port=HTTPS_PORT, core_stun=tuple(dict.fromkeys(measured)),
-                portal=of_families((PORTAL4, PORTAL6)), portal_port=HTTP_PORT, plain_port=0, mozilla=of_families((MOZILLA4, MOZILLA6)), mozilla_port=HTTPS_PORT)
+                portal=of_families((PORTAL4, PORTAL6)), portal_port=HTTP_PORT, plain_port=0, mozilla=of_families((MOZILLA4, MOZILLA6)), mozilla_port=HTTPS_PORT,
+                echo_plain=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_plain_port=HTTP_PORT, page_80_port=HTTP_PORT, stun_fixed=fixed)
 
 
 def loopback_plan() -> Plan:
@@ -337,10 +367,16 @@ def parse_declared_exits(*addresses: str) -> Dict[int, str]:
     return exits
 
 
-def reported_address(source: str, exits: Optional[Dict[int, str]]) -> str:
-    """The address an echo or the STUN reports for a client that arrived from ``source``: the declared exit of its family, or, with no exits declared, the source itself."""
+def reported_address(source: str, exits: Optional[Dict[int, str]], local: Optional[str] = None) -> str:
+    """The address an echo or the STUN reports for a client that arrived from ``source`` at the address ``local`` of the service: the source itself, with no exits declared or when it is not the address the service
+    received it at (the client has an address of its own, the exit of a proxy that is bound to one), and the declared exit of its family when it is (a host whose addresses are all local to one adapter: a direct
+    connection to an address has that address as its source, so the source says nothing of where the client is). Without ``local`` (an address the caller does not know) the exit is declared, as before."""
     clean = _unmapped(source)
-    return clean if exits is None else exits[family_of(clean)]
+    if exits is None:
+        return clean
+    if local is not None and ipaddress.ip_address(_unmapped(local)) != ipaddress.ip_address(clean):
+        return clean
+    return exits[family_of(clean)]
 
 
 def _family_of_address(address: str) -> int:
@@ -372,6 +408,13 @@ def connectivity_zone() -> Dict[str, Dict[str, List[str]]]:
     }
 
 
+def gateway_zone() -> Dict[str, Dict[str, List[str]]]:
+    """The name of the gateway that has several addresses (``GATEWAY_HOST``): one A record for each of ``lab.GATEWAY_ADDRESSES``, in that order, and no AAAA (the entry that has ten addresses has IPv4 ones only: ``seen[].gateway_addresses``
+    of classes/gateway-name-has-several-addresses.json is ``{"v4": 10, "v6": 0}`` for ``p5-socks5-a``). The one table of that answer: the zone of the lab and the resolver trap of the browser behind a proxy (``_dualstack_trap``) both
+    serve it, because a browser given its proxy by name asks the resolver of its own machine for the name."""
+    return {GATEWAY_HOST: {"A": list(lab.GATEWAY_ADDRESSES)}}
+
+
 def mozilla_zone() -> Dict[str, Dict[str, List[str]]]:
     """The two names of the Mozilla of the lab (``_dualstack_mozilla.hosts``), each with the two addresses of the server: the production names the browser asks for the record of Nimbus, answered with the lab's address."""
     return {host: {"A": [MOZILLA4], "AAAA": [MOZILLA6]} for host in mozilla.hosts()}
@@ -401,6 +444,7 @@ def zone_records(core: Any = None) -> Dict[str, Dict[str, List[str]]]:
         **page_zone_records(),
         DOH_HOST: {"A": [DOH_BOOTSTRAP], "AAAA": [DOH6]},
         **connectivity_zone(),
+        **gateway_zone(),
         **mozilla_zone(),
     }
     stun_names, _stun_literals = core_stun(core)
@@ -679,6 +723,17 @@ def _request_of(head: bytes) -> Tuple[str, str, Dict[str, str]]:
     return parts[0], parts[1] if len(parts) > 1 else "/", headers
 
 
+def request_lines(head: bytes) -> Tuple[str, List[List[str]]]:
+    """``(the request line, [[name, value], ...])`` of the head of a request as it was written: the headers in the order they arrived, each name as written (case kept) and each value stripped of the blanks around it. A line with no colon is not a header."""
+    lines = head.decode("latin-1").split("\r\n")
+    pairs: List[List[str]] = []
+    for line in lines[1:]:
+        key, colon, value = line.partition(":")
+        if colon:
+            pairs.append([key.strip(), value.strip()])
+    return lines[0], pairs
+
+
 _REASONS = {200: "OK", 204: "No Content", 404: "Not Found", 405: "Method Not Allowed"}
 
 
@@ -718,8 +773,10 @@ class SiteServer:
     """HTTPS (TCP: h2 or h1.1 by ALPN) and HTTP/3 (UDP: QUIC) at one port number on every address of the site. ``name`` is what its records say (``site`` or ``hint``)."""
 
     def __init__(self, name: str, sockets: Dict[Tuple[str, str], socket.socket], certificate: Path, key: Path, record: Callable[[Dict[str, Any]], None],
-                 failed: Callable[[str, BaseException], None], quic_idle_timeout: Optional[float] = None, workers: Optional[lab.Workers] = None) -> None:
+                 failed: Callable[[str, BaseException], None], quic_idle_timeout: Optional[float] = None, workers: Optional[lab.Workers] = None, accepts: Optional[Accepts] = None) -> None:
         self.name, self._record, self._failed = name, record, failed
+        #: Where each connection the site accepts is told to the lab's DNS (``_dualstack_latency.Accepts``): the answer of a held type waits for it. None: nobody waits.
+        self._accepts = accepts
         self._tcp_sockets = [s for (_a, kind), s in sockets.items() if kind == "tcp"]
         self._udp_sockets = [s for (_a, kind), s in sockets.items() if kind == "udp"]
         self.port: int = self._tcp_sockets[0].getsockname()[1]
@@ -762,7 +819,16 @@ class SiteServer:
         conn = next(self._connections)
         source = _unmapped(peer[0])
         self._record({"service": self.name, "event": "accept", "transport": "tcp", "family": family_of(source), "conn": conn, "port": self.port, "client": lab.client_of_source(source), "source": source})
+        self._tell_accepted(source)
         return conn
+
+    def _tell_accepted(self, source: str) -> None:
+        """The connection from ``source`` was accepted: the lab's DNS, another process, may send the answer that waits for it (``_dualstack_latency``: a held AAAA waits for the IPv4 connection of its client)."""
+        if self._accepts is not None:
+            try:
+                self._accepts.record(lab.client_of_source(source), family_of(source))
+            except OSError:
+                pass      # the connection is served all the same: the answer that waited for it goes when its guard runs out, and its record says so (``released_on`` ``guard``), which the control reads as a lab blocked
 
     @staticmethod
     def _server_name_seen(tls: Any, server_name: Optional[str], _context: Any) -> None:
@@ -860,6 +926,7 @@ class SiteServer:
                     peer = _unmapped(addr[0])
                     site._record({"service": site.name, "event": "attempt", "transport": "quic", "family": family_of(peer), "host": self._server_name or "", "port": site.port,
                                   "client": lab.client_of_source(peer)})
+                    site._tell_accepted(peer)      # a QUIC connection the site took up is a connection accepted: the browser may start one from the hints of the HTTPS record, with no TCP connection at all
                 if self._quic._close_event is not None:
                     self._handshake_ended()
 
@@ -894,6 +961,20 @@ class SiteServer:
             def __init__(self, *args: Any, **kwargs: Any) -> None:
                 super().__init__(*args, **kwargs)
                 self.lost = asyncio.Event()
+                self._sources: Set[Tuple[Any, Any]] = set()
+
+            def datagram_received(self, data: Any, addr: Any) -> None:
+                """THE LISTENER THAT COUNTS: every source (address and port) that sends a datagram to the UDP port of the site is recorded at its first datagram (``event`` ``datagram``, ``transport`` ``udp``, the
+                ``family``, the ``client`` it is, its ``source_port``, the ``size`` and the first ``UDP_HEAD_BYTES`` bytes as ``head``), BEFORE aioquic reads it: aioquic drops a datagram that is not a QUIC packet and
+                leaves no connection of it, so the ``attempt`` of a QUIC connection cannot tell a site nobody wrote to from a site that did not hear. A test that sends a datagram of its own (a head it knows) and reads it
+                back proves the listener is not deaf; the same record, read from a client that must send nothing, is the count of the datagrams that reached the site direct."""
+                source = tuple(addr[:2])
+                if source not in self._sources:
+                    self._sources.add(source)
+                    peer = _unmapped(addr[0])
+                    site._record({"service": site.name, "event": "datagram", "transport": "udp", "family": family_of(peer), "port": site.port, "client": lab.client_of_source(peer), "source_port": addr[1],
+                                  "size": len(data), "head": bytes(data[:UDP_HEAD_BYTES]).hex()})
+                super().datagram_received(data, addr)
 
             def connection_lost(self, exc: Optional[BaseException]) -> None:
                 self.lost.set()
@@ -980,16 +1061,95 @@ def _message_of(method: str, target: str, body: bytes) -> bytes:
     return base64.urlsafe_b64decode(values[0] + "=" * (-len(values[0]) % 4))
 
 
+class _Due(float):
+    """A due time of the h2 loop of ``FakeDoh`` (``held.append((received + reply.delay, ...))``, released when ``due <= now``) that is also passed when the event the answer waits for has come. ``ended`` (when given) is told
+    once what ended the wait, ``accept`` or ``guard`` (the event is read first: an answer whose event came is never called a guard)."""
+
+    def __new__(cls, value: float, released: Callable[[], bool], ended: Optional[Callable[[str], None]] = None) -> "_Due":
+        due = super().__new__(cls, value)
+        due._released = released      # type: ignore[attr-defined]
+        due._ended = ended      # type: ignore[attr-defined]
+        return due
+
+    def __le__(self, now: float) -> bool:      # type: ignore[override]
+        reason = RELEASED_BY_ACCEPT if self._released() else RELEASED_BY_GUARD if float.__le__(self, now) else None      # type: ignore[attr-defined]
+        if reason is not None and self._ended is not None:      # type: ignore[attr-defined]
+            ended, self._ended = self._ended, None      # type: ignore[attr-defined]
+            ended(reason)
+        return reason is not None
+
+
+class _ReleasedOn(float):
+    """The ``delay`` of a DoH answer that waits for an event: its value is the guard, and the due time ``FakeDoh`` builds from it (``received + delay``, the reflected addition of this class) is passed as soon as the event came, or
+    when the guard has run out. The h1 loop of ``FakeDoh`` would ``time.sleep`` it: ``LabDoh`` waits for the event itself for a request of h1 and gives that loop no delay."""
+
+    def __new__(cls, guard: float, released: Callable[[], bool], ended: Optional[Callable[[str], None]] = None) -> "_ReleasedOn":
+        delay = super().__new__(cls, guard)
+        delay._released = released      # type: ignore[attr-defined]
+        delay._ended = ended      # type: ignore[attr-defined]
+        return delay
+
+    def __radd__(self, received: float) -> _Due:
+        return _Due(received + float(self), self._released, self._ended)      # type: ignore[attr-defined]
+
+
 class LabDoh(FakeDoh):
     """The DoH of the tests (``_doh_servers.FakeDoh``: RFC 8484 over h2 and h1.1, GET and POST, the HTTP checks) answering from the zone of the lab instead of one address per name. Its own
     listener (loopback, a port of the system's) is not used and is closed with it; the connections are handed to ``serve`` by the service that listens at the address of the provider, with
-    the family of the client as ``via``."""
+    the family of the client as ``via``.
+
+    The network of the lab (``_dualstack_latency``) orders its answers as it orders those of the lab's DNS: the held type waits for the next connection the site accepts over the other family (of any client: the DoH does not
+    know whose question it answers), the A of a name that sends the AAAA first is ready as soon as at least one AAAA of the name was answered in the same run (no ticket and no count: the A questions of a run may be more than its AAAA questions, as they are at the
+    lab's DNS, where glibc sends the A and the AAAA of a lookup together and the A alone of Firefox comes from another socket); the guard (the ``seconds`` of the profile) lets a hold nothing releases go."""
 
     def __init__(self, zone: Dict[str, Dict[str, List[str]]], record: Callable[[Dict[str, Any]], None], latency: Optional[Profile] = None) -> None:
         super().__init__()
         self.lab_zone, self.lab_record = zone, record
-        #: The network of the lab (``_dualstack_latency``): an answer it says to hold is sent that long after its question, as the lab's DNS holds it (``_dualstack_dns.ZoneServer``).
+        #: The network of the lab (``_dualstack_latency``): an answer it says to hold waits for its event, as the lab's DNS holds it (``_dualstack_dns.ZoneServer``).
         self.lab_latency = latency
+        self._h1_thread = threading.local()
+        self._order_lock = threading.Lock()
+        #: The (generation of the profile, name) of the names that send the AAAA first whose AAAA was answered: the A of such a name is ready once its key is here. The service lives for many runs, and the AAAA answers of a run that was left behind never release the A of the next one.
+        self._answered_aaaa: Set[Tuple[Any, str]] = set()
+
+    def _serve_h1(self, tls: ssl.SSLSocket, via: str) -> None:
+        """A connection of h1 answers one request at a time: an answer that waits for its event waits in ``_answer``, in the thread of the connection, where a sleep of the loop of ``FakeDoh`` would have been."""
+        self._h1_thread.active = True
+        try:
+            super()._serve_h1(tls, via)
+        finally:
+            self._h1_thread.active = False
+
+    def _has_https(self, query: Any) -> bool:
+        """Whether the zone has an HTTPS record for the name the question is about, in either form (``https_owner``)."""
+        return bool(self.lab_zone.get(https_owner(query.name), {}).get("HTTPS"))
+
+    def _hold_of(self, query: Any) -> Optional[Callable[[], bool]]:
+        """The event the answer to ``query`` waits for (None: it is sent at once). The NEGATIVE answer to the HTTPS question of a name that sends the AAAA first and has no HTTPS record in the zone waits for the next accept over EITHER
+        family (of any client: the DoH does not know whose question it answers), as the lab's DNS holds it (``_dualstack_dns.ZoneServer._hold_of``, which says why and what limit remains)."""
+        assert self.lab_latency is not None
+        release = self.lab_latency.release_of(query.name, query.type_name, self._has_https(query))
+        if release == ACCEPT:
+            families, accepts = RELEASING_FAMILIES[query.type_name], self.lab_latency.accepts
+            mark = sum(accepts.count(None, family) for family in families)
+            return lambda: sum(accepts.count(None, family) for family in families) > mark
+        if release == AFTER_AAAA:
+            key = (self.lab_latency.generation(), query.name)
+            return lambda: key in self._answered_aaaa
+        return None
+
+    def _wait_released(self, released: Callable[[], bool], guard: float) -> str:
+        """Returns when the event came, the guard ran out or the service was closed (the thread of an h1 connection waits here), and says which: ``accept`` (read first), ``guard`` or ``stop``."""
+        stop = threading.Event()
+        end = time.perf_counter() + guard
+        while not released() and not self._closed and time.perf_counter() < end:
+            stop.wait(POLL_SECONDS)
+        return RELEASED_BY_ACCEPT if released() else RELEASED_BY_STOP if self._closed else RELEASED_BY_GUARD
+
+    def _release_noted(self, query: Any, via: str, method: str) -> Callable[[str], None]:
+        """What the DoH writes when the held negative HTTPS answer of ``query`` goes out: a record of the same name and type that says what released it (``released_on``: ``accept``, ``guard`` or ``stop``), which the control reads as it
+        reads that of the lab's DNS (a guard that ran out is a lab blocked)."""
+        return lambda reason: self.lab_record({"service": "doh", "event": "released", "name": query.name, "type": query.type_name, "family": int(via) if via.isdigit() else 0, "method": method, "released_on": reason})
 
     def _answer(self, via: str, method: str, target: str, content_type: str, body: bytes) -> Any:
         reply = super()._answer(via, method, target, content_type, body)
@@ -998,9 +1158,28 @@ class LabDoh(FakeDoh):
         query = dns.parse(_message_of(method, target, body))
         if query is None:
             return reply
-        held = self.lab_latency.delay_of(query.name, query.type_name) if self.lab_latency is not None else 0.0
-        self.lab_record({"service": "doh", "name": query.name, "type": query.type_name, "family": int(via) if via.isdigit() else 0, "method": method, **({"held": held} if self.lab_latency is not None else {})})
-        return reply._replace(body=dns.answer(query, self.lab_zone), delay=reply.delay + held)
+        has_https = self._has_https(query)
+        held = self.lab_latency.delay_of(query.name, query.type_name, has_https) if self.lab_latency is not None else 0.0
+        record = {"service": "doh", "name": query.name, "type": query.type_name, "family": int(via) if via.isdigit() else 0, "method": method, **({"held": held} if self.lab_latency is not None else {})}
+        released = self._hold_of(query) if self.lab_latency is not None else None
+        if released is not None and self.lab_latency is not None and self.lab_latency.release_of(query.name, query.type_name, has_https) == AFTER_AAAA:
+            record["order"] = "after-aaaa"
+        self.lab_record(record)
+        delay = reply.delay
+        if released is not None:
+            guard = self.lab_latency.guard_of(query.name, query.type_name, has_https)      # type: ignore[union-attr]
+            ended = self._release_noted(query, via, method) if query.type_name == HTTPS_TYPE else None
+            if getattr(self._h1_thread, "active", False):
+                reason = self._wait_released(released, guard)
+                if ended is not None:
+                    ended(reason)
+            else:
+                delay = _ReleasedOn(reply.delay + guard, released, ended)
+        if query.type_name == "AAAA" and self.lab_latency is not None and self.lab_latency.aaaa_first(query.name):
+            key = (self.lab_latency.generation(), query.name)
+            with self._order_lock:
+                self._answered_aaaa.add(key)      # the AAAA reply goes out as soon as this returns, in the loop that asked: the A that follows it is released after it
+        return reply._replace(body=dns.answer(query, self.lab_zone), delay=delay)
 
     def close(self) -> None:
         try:
@@ -1047,7 +1226,7 @@ def _classifier() -> Callable[[str], str]:
 
 
 class StunServer:
-    """A STUN server on UDP sockets (one thread each): answers every Binding request with the address it came from (the declared exit of its family when ``exits`` is given) and records the family, ``via`` (the kind
+    """A STUN server on UDP sockets (one thread each): answers every Binding request with the address it came from (the declared exit of its family when ``exits`` is given and the client came from the address it reached, ``reported_address``) and records the family, ``via`` (the kind
     of ICE server of the socket the request reached, ``via_of``), ``port`` (the source port of the request, the port the answer reports back) and ``mapped`` (the class, as ``_dualstack_cells.address_class`` gives it, of the
     address the answer reports back: never the address). ``stop`` wakes each thread with a datagram of its own
     (closing a socket does not wake a ``recvfrom`` in another thread on Linux), joins it and closes the socket."""
@@ -1074,7 +1253,7 @@ class StunServer:
                 return
             if self._closing.is_set():
                 return
-            reported = reported_address(peer[0], self._exits)
+            reported = reported_address(peer[0], self._exits, sock.getsockname()[0])
             response = binding_response(data, (peer[0], peer[1]), reported)
             if response is None:
                 continue
@@ -1160,11 +1339,11 @@ class PlainSiteServer:
     the other (``pre_port``) and serves at ``PRECONNECT_PLAIN_PATH`` the page that names it in a preconnect link. ``GET /family`` answers what the site answers (``{"family": 4 | 6, "protocol": "h1"}``, text/plain); any
     other path is a 404. The record, in the same log as the site's, holds for each TCP connection accepted, before anything is
     read from it, an ``accept`` (``service`` its name, ``transport``, ``family``, ``conn``, ``port``, ``client`` and ``source``, as the site's own) and for each request a ``request`` (the same fields, and ``host``,
-    ``path`` and the whole ``query``): a connection the browser opens ahead of a request is in the record with no request after it. The port of ``plain`` serves no other name, so every ``accept`` of it is a connection to ``pre.test``."""
+    ``path`` and the whole ``query``): a connection the browser opens ahead of a request is in the record with no request after it. The port of ``plain`` serves no other name, so every ``accept`` of it is a connection to ``pre.test``. With ``headers`` the record of a ``request`` also holds ``line`` and ``headers`` (``request_lines``): the page on port 80 (``page-80``) is made so."""
 
     def __init__(self, name: str, sockets: Dict[Tuple[str, str], socket.socket], record: Callable[[Dict[str, Any]], None], failed: Callable[[str, BaseException], None], pre_port: Optional[int] = None,
-                 workers: Optional[lab.Workers] = None) -> None:
-        self.name, self._record, self._pre_port = name, record, pre_port
+                 workers: Optional[lab.Workers] = None, headers: bool = False) -> None:
+        self.name, self._record, self._pre_port, self._headers = name, record, pre_port, headers
         listeners = [s for (_a, kind), s in sockets.items() if kind == "tcp"]
         self.port: int = listeners[0].getsockname()[1]
         self._connections = itertools.count(1)
@@ -1184,8 +1363,11 @@ class PlainSiteServer:
         _method, target, headers = _request_of(head)
         path, mark, query = target.partition("?")
         family = family_of(source)
-        self._record({"service": self.name, "event": "request", "transport": "tcp", "family": family, "alpn": "http/1.1", "host": headers.get("host", ""), "path": path, "query": mark + query,
-                      "conn": conn, "port": self.port, "client": lab.client_of_source(source), "source": source})
+        shown: Dict[str, Any] = {"service": self.name, "event": "request", "transport": "tcp", "family": family, "alpn": "http/1.1", "host": headers.get("host", ""), "path": path, "query": mark + query,
+                                 "conn": conn, "port": self.port, "client": lab.client_of_source(source), "source": source}
+        if self._headers:      # the request as it was written, for a cell that reads what a proxy did to it: the line and each header line, in the order they arrived, the name as written
+            shown["line"], shown["headers"] = request_lines(head)
+        self._record(shown)
         if path == PRECONNECT_PLAIN_PATH and self._pre_port is not None:
             page = ('<!doctype html><meta charset="utf-8"><title>preconnect</title><link rel="preconnect" href="http://%s:%d"><p>preconnect</p>' % (PRE_HOST, self._pre_port)).encode("utf-8")
             connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" % len(page) + page)
@@ -1208,6 +1390,14 @@ class PlainSiteServer:
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the echoes
+
+def echo_answer(path: str, reported: str) -> bytes:
+    """The whole HTTP/1.1 answer of an echo to a request for ``path``: 200 and ``reported`` (the address the client is taken for) as plain text, ``ip=`` lines for ``TRACE_PATH``. The one answer of the echoes over TLS (``EchoServer``)
+    and in plain text (``PlainEchoServer``)."""
+    text = ("ip=%s\n" % reported) if path == TRACE_PATH else reported + "\n"
+    body = text.encode("utf-8")
+    return b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" % len(body) + body
+
 
 class EchoServer:
     """HTTPS for the hosts the core asks where it leaves from: the answer is the address the request came from (the declared exit of its family when ``exits`` is given; plain text, ``ip=`` lines
@@ -1234,12 +1424,43 @@ class EchoServer:
             _method, target, headers = _request_of(head)
             path = target.split("?", 1)[0]
             self._record({"service": "echo", "family": family_of(source), "host": headers.get("host", ""), "path": path, "client": lab.client_of_source(source)})
-            reported = reported_address(source, self._exits)
-            text = ("ip=%s\n" % reported) if path == TRACE_PATH else reported + "\n"
-            body = text.encode("utf-8")
-            tls.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" % len(body) + body)
+            tls.sendall(echo_answer(path, reported_address(source, self._exits, tls.getsockname()[0])))
         finally:
             tls.close()
+
+    def start(self) -> None:
+        for service in self._services:
+            service.start()
+
+    def stop(self) -> List[str]:
+        survivors: List[str] = []
+        for service in self._services:
+            survivors += service.stop()
+        return survivors
+
+
+class PlainEchoServer:
+    """Plain HTTP/1.1 on port 80 (``HTTP_PORT``) at the addresses of the echoes, and the answer of the echoes (``echo_answer``): what a tunnel to port 80 of an echo host reaches. The core's probe of the tunnel to port 80 asks the
+    echo hosts it asks on 443, by the same name or address, in plain text through the proxy (``invisible_core._geo._connect_to_port_80``) and reads the status line of the origin, whatever it is: a proxy that tunnels to port 80 as to
+    443 (the class ``accepts-connect-to-port-80``) gets 200 from here. The record, with ``service`` ``echo-plain`` (not ``echo``: the records of ``echo`` are what the cells read of the question of the exit on 443), holds the
+    family of the client, the host asked for and the path."""
+
+    def __init__(self, sockets: Dict[Tuple[str, str], socket.socket], record: Callable[[Dict[str, Any]], None], failed: Callable[[str, BaseException], None],
+                 exits: Optional[Dict[int, str]] = None, workers: Optional[lab.Workers] = None) -> None:
+        self._record, self._exits = record, exits
+        listeners = [s for (_a, kind), s in sockets.items() if kind == "tcp"]
+        self.port: int = listeners[0].getsockname()[1]
+        self._services = [_TcpService(PLAIN_ECHO_SERVICE, listener, self._serve, failed, None, workers) for listener in listeners]
+
+    def _serve(self, connection: socket.socket, peer: Tuple[Any, ...], _track: Track, _token: Any) -> None:
+        source = _unmapped(peer[0])
+        head = _read_head(connection)      # type: ignore[arg-type] - a plain socket reads as the TLS one does
+        if head is None:
+            return
+        _method, target, headers = _request_of(head)
+        path = target.split("?", 1)[0]
+        self._record({"service": PLAIN_ECHO_SERVICE, "family": family_of(source), "host": headers.get("host", ""), "path": path, "client": lab.client_of_source(source)})
+        connection.sendall(echo_answer(path, reported_address(source, self._exits, connection.getsockname()[0])))
 
     def start(self) -> None:
         for service in self._services:
@@ -1362,10 +1583,14 @@ class Services:
                 page = PlainSiteServer("plain-page", self._open(plan.site, ("tcp",), plan.plain_page_port), self._record, self._failed, plain.port, self._workers)
                 self._parts.append(page)
                 self.ports["plain-page"] = page.port
+            if plan.page_80_port is not None:
+                page_80 = PlainSiteServer(PAGE_80_SERVICE, self._open(plan.site, ("tcp",), plan.page_80_port), self._record, self._failed, workers=self._workers, headers=True)
+                self._parts.append(page_80)
+                self.ports[PAGE_80_SERVICE] = page_80.port
             for name, port in (("site", plan.site_port), ("hint", plan.hint_port)):
                 if port is None:
                     continue
-                site = SiteServer(name, self._open(plan.site, ("tcp", "udp"), port), *site_cert, self._record, self._failed, self._idle, self._workers)
+                site = SiteServer(name, self._open(plan.site, ("tcp", "udp"), port), *site_cert, self._record, self._failed, self._idle, self._workers, self.latency.accepts if self.latency is not None else None)
                 self.sites[name] = site
                 self._parts.append(site)
                 self.ports[name] = site.port
@@ -1381,6 +1606,10 @@ class Services:
                 server = MozillaServer(self._open(plan.mozilla, ("tcp",), plan.mozilla_port), *mozilla_cert, self._record, self._failed, self._workers)
                 self._parts.append(server)
                 self.ports["mozilla"] = server.port
+            if plan.echo_plain:
+                plain_echo = PlainEchoServer(self._open(plan.echo_plain, ("tcp",), plan.echo_plain_port), self._record, self._failed, self.declared_exits, self._workers)
+                self._parts.append(plain_echo)
+                self.ports[PLAIN_ECHO_SERVICE] = plain_echo.port
             if plan.portal:
                 portal = PortalServer(self._open(plan.portal, ("tcp",), plan.portal_port), self._record, self._failed, self._workers)
                 self._parts.append(portal)
@@ -1391,6 +1620,9 @@ class Services:
                 measured = list(self._open([address], ("udp",), number).values())
                 sockets += measured
                 self.ports["stun_core_%d" % index] = measured[0].getsockname()[1]
+            for address, number in plan.stun_fixed:
+                sockets += list(self._open([address], ("udp",), number).values())
+                self.ports.setdefault("stun_%d" % number, number)
             stun = StunServer(sockets, self._record, self.declared_exits)
             self._parts.append(stun)
             self.ports["stun"] = stun.port

@@ -1755,5 +1755,1512 @@
   "fix": "oss-invisible/playwright@6adaee3011b010b4c7b637aab66ba70f1b652976",
   "pr": "oss-invisible/playwright#TBD",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py::test_behind_a_socks5_proxy_that_takes_the_name_the_page_loads_when_the_lookup_of_the_name_gets_no_answer",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind a SOCKS5 proxy with remote names that takes the name, engine 76 held the connection of the page while the browser's own lookup of the name got no answer, never sent the name to the proxy and failed the page with NS_ERROR_UNKNOWN_HOST, where retail Firefox 159 behind the same class of proxy loads it (red on the old engine: gate-only 50506089435 of the series on the build of firefox-76, Linux and Windows, the assertion of the cell that ours loads the page)",
+  "fix": "oss-invisible/firefox_antidetect_patch@89a7798b8a6f6013bf20083da2617a4dcfe337d9",
+  "pr": "oss-invisible/playwright#701",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py::test_behind_an_http_proxy_that_takes_the_name_the_page_loads_when_the_lookup_of_the_name_gets_no_answer",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind a HTTP proxy (CONNECT, a page of https) that takes the name, engine 76 held the connection of the page while the browser's own lookup of the name got no answer, never sent the name to the proxy and failed the page with NS_ERROR_UNKNOWN_HOST, where retail Firefox 159 behind the same class of proxy loads it (red on the old engine: gate-only 50506089435 of the series on the build of firefox-76, Linux and Windows, the assertion of the cell that ours loads the page)",
+  "fix": "oss-invisible/firefox_antidetect_patch@89a7798b8a6f6013bf20083da2617a4dcfe337d9",
+  "pr": "oss-invisible/playwright#701",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_page_that_loaded_is_red_when_a_datagram_reached_the_site_direct_or_the_connect_was_to_an_address",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "no cell of the dual-stack matrix loaded a page whose HTTPS record announces h3 through a SOCKS5 proxy that takes names only and carries no UDP (UDP ASSOCIATE refused with reply 2), so engine 76 timing out on such a page, with its speculative fallback connection held back, was read by no cell; the cell names-only-h3-direct-home loads it from the dual-stack home and judges, besides the outcome against retail through the same proxy, that the CONNECT of the page names the site and that no datagram reaches the site around the proxy, after a probe shows its listener hears",
+  "fix": "oss-invisible/playwright@04c04e1e507b2be0581a114eadba6c9cbbaf0fd7",
+  "pr": "oss-invisible/playwright#703",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_page_that_waited_for_the_http3_idle_timeout_of_its_build_is_red_in_the_context_that_waited",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "engine 76 loads h3hint behind the SOCKS5 proxy that takes names only and carries no UDP only after waiting for the HTTP/3 idle timeout (navigation connectStart ~30096 ms against ~6 ms: it tries HTTP/3 first and falls back to TCP only when the timeout ends), which no cell read: the cell names-only-h3-direct-home was green, because the page loaded; the cell now reads the connectStart of the page in each context against the idle timeout of HTTP/3 that the browser under test reports (the pref network.http.http3.idle_timeout), with retail through the same proxy as the meter of the load",
+  "fix": "oss-invisible/playwright@97c225bff048b4ddadd323e2d345e88dc4310b68",
+  "pr": "oss-invisible/playwright#703",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_publish_gate_wiring.py::test_the_pre_push_of_this_repository_runs_no_test_and_no_check_that_github_runs",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the pre-push hook of the wrapper ran the version gate of a release tag on the machine that pushes, a check that publish.yml already runs before the upload, so the push of a tag depended on a local run",
+  "fix": "oss-invisible/playwright@c3681d1f66dea6c8c3b74487eef501709a74558b",
+  "pr": "oss-invisible/playwright#698",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_real_request_opens_at_most_one_connection_of_its_own_beyond_the_preconnect_whichever_way_retail_raced",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the preconnect cells read preconnect.reuse and preconnect.openings of ours as equal to the count of the retail reference, but retail itself is not deterministic there: when its real request starts, the speculative connection is sometimes not yet idle on the client and Firefox opens a second one, so the connections of pre.test up to the real request were 1 in 13 of 14 observations on Linux and 2 in 1, and on Windows 2 in 2 of 4 (the connections accepted before the fence, what the preconnect does, were 1 in all 18); the comparison by equality was red at times (run 50515824618, job 155870275355: preconnect.reuse ours=1 retail=2); the two readings are now green at n or n+1, n being the connections the reference accepted before the fence, and red outside the window; the red on the old code of a reference with 2 and ours with 1 is reasoned from the old _same_as_retail (it compared the two counts for equality), not run on GitHub",
+  "fix": "oss-invisible/playwright@831728c24f04a100f1ee98a6f585d0ac7cad574b",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_reference_whose_real_request_counts_outside_the_window_or_not_at_all_is_a_problem_of_the_reference_not_a_difference",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the preconnect cells read preconnect.reuse and preconnect.openings of ours as equal to the count of the retail reference, but retail itself is not deterministic there: when its real request starts, the speculative connection is sometimes not yet idle on the client and Firefox opens a second one, so the connections of pre.test up to the real request were 1 in 13 of 14 observations on Linux and 2 in 1, and on Windows 2 in 2 of 4 (the connections accepted before the fence, what the preconnect does, were 1 in all 18); the comparison by equality was red at times (run 50515824618, job 155870275355: preconnect.reuse ours=1 retail=2); the two readings are now green at n or n+1, n being the connections the reference accepted before the fence, and red outside the window; a reference whose real request counts outside that window, or does not measure it, is a problem of the reference and not a difference; the red on the old code of a reference with 2 and ours with 1 is reasoned from the old _same_as_retail (it compared the two counts for equality), not run on GitHub",
+  "fix": "oss-invisible/playwright@831728c24f04a100f1ee98a6f585d0ac7cad574b",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_window_of_the_race_is_read_against_the_plain_reference_where_retail_went_over_quic_too",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the preconnect cells read preconnect.reuse and preconnect.openings of ours as equal to the count of the retail reference, but retail itself is not deterministic there: when its real request starts, the speculative connection is sometimes not yet idle on the client and Firefox opens a second one, so the connections of pre.test up to the real request were 1 in 13 of 14 observations on Linux and 2 in 1, and on Windows 2 in 2 of 4 (the connections accepted before the fence, what the preconnect does, were 1 in all 18); the comparison by equality was red at times (run 50515824618, job 155870275355: preconnect.reuse ours=1 retail=2); the two readings are now green at n or n+1, n being the connections the reference accepted before the fence, and red outside the window; the same window where the real request of retail went over QUIC and the readings are read against the retail run of the plain preconnect; the red on the old code of a reference with 2 and ours with 1 is reasoned from the old _same_as_retail (it compared the two counts for equality), not run on GitHub",
+  "fix": "oss-invisible/playwright@831728c24f04a100f1ee98a6f585d0ac7cad574b",
+  "pr": "oss-invisible/playwright#694",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_prefs_launch_of_ours_opens_a_page_before_its_session.py::test_the_prefs_launch_gets_the_answer_of_its_session_because_its_page_is_open",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the prefs command of the launch of ours asked for NewSession with no page open, and the wrapper starts the browser with -silent, so the session was never answered and the launch ran out at 180 s (run 50515425185, job pair 1); the page is now opened before the session is asked for",
+  "fix": "oss-invisible/playwright@b35b5296d852327c489a3c38d8be948bd68f4518",
+  "pr": "oss-invisible/playwright#703",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_prefs_launch_of_ours_opens_a_page_before_its_session.py::test_the_same_fake_engine_does_not_answer_when_the_page_is_left_out_the_old_order",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the prefs command of the launch of ours asked for NewSession with no page open, and the wrapper starts the browser with -silent, so the session was never answered and the launch ran out at 180 s (run 50515425185, job pair 1); the page is now opened before the session is asked for",
+  "fix": "oss-invisible/playwright@b35b5296d852327c489a3c38d8be948bd68f4518",
+  "pr": "oss-invisible/playwright#703",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_wheel_test_and_the_launch_matrix_run_in_a_round.py::test_the_tests_workflow_runs_the_slow_test_of_the_wheel_on_linux_and_windows_behind_the_gate",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "tests/test_build.py (the built wheel has no duplicate entry, which PyPI rejects) is marked slow, addopts of pyproject.toml deselects slow, and no workflow passed -m slow: the case never ran in any round; the job wheel of tests.yml runs it on Linux and Windows behind gate (cac755c1, completed with -p no:rerunfailures and a timeout by 1e5677e1 in the same pull request), and the test reads tests.yml and is red when the job is missing, loses a system, may fail without failing, does not run that file with exactly -m slow and without rerun, has no count of the file after it, or is not in the needs and the failure arm of gate (red on the tests.yml of the parent of cac755c1: no job wheel)",
+  "fix": "oss-invisible/playwright@cac755c16b77adc20d8b610ac219266deda50ab6",
+  "pr": "oss-invisible/playwright#708",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_wheel_test_and_the_launch_matrix_run_in_a_round.py::test_the_launch_matrix_starts_after_a_publication_and_on_a_change_of_its_file",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "firefox-launch-matrix.yml started only by hand or on a push to main that touched it, so nothing ran it on the packages that went out; it now starts on the workflow_run of publish (completed, jobs only on success, checkout and pin of the published head_sha) and on a pull request that touches the file, and the test reads the workflow and is red when one of those events, the success condition or the published commit is lost (red on the firefox-launch-matrix.yml of the parent of 58ec976f: no workflow_run, no pull_request, no success condition, no head_sha)",
+  "fix": "oss-invisible/playwright@58ec976fe0099e01d3985da5d0e43ffdbe1b7a88",
+  "pr": "oss-invisible/playwright#708",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_consecutive_port_tests_run_serially.py::test_the_free_port_is_found_when_the_systems_ephemeral_allocator_stands_above_65000",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the free UDP port of the probe tests was taken from the system's ephemeral allocator (a bind on port 0) and refused above 65000; the allocator of Windows is sequential, so in a long job its counter stood above 65000, every one of the 50 attempts was refused and the tests failed; the candidates are now random ports in 49152..(64999 - room_after) checked with _bindable, and the test emulates the sequential allocator starting at 65000 (red on the old code: gate-only 50531001205 of the series, wrapper.unit.all.windows, six tests of this file \"no free port ... in 50 attempts\")",
+  "fix": "oss-invisible/playwright@19061fc273c3d6251d79363d96facf042b9e629a",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_names_a_browser_resolves_are_the_labs_own.py::test_a_name_the_lab_doh_answered_after_the_nxdomain_of_its_dns_is_a_name_the_lab_answered",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "names.control said the lab never answered a name that a browser resolved through the lab's DoH after the NXDOMAIN of the lab's DNS: known_names took the names of the DNS log, the trap log and the zone and not those of the records of service doh in the log of the services (run 50507016959, job 155843003600); known_names now counts them, and the test gives the world a DoH record for a name the Firefox log resolved and no DNS record, which the parent of the fix does not know",
+  "fix": "oss-invisible/playwright@a780d10ec4e83d28d0f7d039de426bc4a365d00a",
+  "pr": "oss-invisible/playwright#700",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_every_retail_reference_behind_a_socks4_road_runs_where_the_dns_of_the_lab_answers_and_not_in_the_trap",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail reference behind SOCKS4 ran in clipx, whose resolver is the trap that refuses every question; Firefox 159 behind SOCKS4 resolves names itself (network.proxy.socks_remote_dns is false by default), so retail had dnsNotFound on every name and the reference was not a user (run 50518071631, part 1 Linux, retail-clipx_socks4-v4first_standard); it now runs on the home line cli46 through the twin of the double in pxa, with the same policy",
+  "fix": "oss-invisible/playwright@156ff2fbc896fab86910bb2dd98d0a769d24685d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_retail_run_of_the_522_cells_closes_after_the_connect_to_the_chain_host_is_recorded.py::test_the_retail_run_is_closed_only_after_the_connect_to_the_chain_host_is_in_the_log",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail run of the http-522-late cells closed the browser as soon as it had read the page, before the browser asked in the background for the CONNECT to the name of the chain; in run 50518071631 on Windows http-522-late-v4first was a lab error because the rule had not fired in the retail leg; the run now waits for the record in the log of the double, an event guarded by SETTLE_DEADLINE_S",
+  "fix": "oss-invisible/playwright@db80965cc5f7181686064ccd6b5b8a864aed8062",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_retail_control_of_the_refusal_behind_socks4_with_an_exit_of_only_ipv6_loads_nothing.py::test_the_control_of_the_refusal_is_sound_when_no_destination_loads_and_the_webrtc_is_not_measured[linux]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail control of the refusal cell proxy-socks4-v6 asked for the measured webrtc columns from a retail that, through SOCKS4 with an exit of only IPv6, loads no destination: SOCKS4 sends only IPv4 addresses and the exit has none, and for an IPv6 destination Firefox tries SOCKS5 (nsSOCKSIOLayer.cpp:459-462) and the double answers bad_request (red in run 50520556280, jobs 155885086379 and 155884974891); the control now says the road loads nothing, and is red if it loads anything or if it measures the WebRTC",
+  "fix": "oss-invisible/playwright@61ae652e9bde46d4833fb94ac9107eb4a85143bd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_retail_control_of_the_refusal_behind_socks4_with_an_exit_of_only_ipv6_loads_nothing.py::test_the_control_of_the_refusal_is_sound_when_no_destination_loads_and_the_webrtc_is_not_measured[windows]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail control of the refusal cell proxy-socks4-v6 asked for the measured webrtc columns from a retail that, through SOCKS4 with an exit of only IPv6, loads no destination: SOCKS4 sends only IPv4 addresses and the exit has none, and for an IPv6 destination Firefox tries SOCKS5 (nsSOCKSIOLayer.cpp:459-462) and the double answers bad_request (red in run 50520556280, jobs 155885086379 and 155884974891); the control now says the road loads nothing, and is red if it loads anything or if it measures the WebRTC",
+  "fix": "oss-invisible/playwright@61ae652e9bde46d4833fb94ac9107eb4a85143bd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_the_launch_of_ours_gives_the_server_the_trust_of_the_lab_and_nothing_else_changes",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "run 50520439567, the leg of ours of the fake web behind the double was launched without trust in the FakeDoh of the lab (a certificate of the CA of the lab): behind a proxy the engine resolves only through DoH, no name resolved and the cell could not tell the product from the lab",
+  "fix": "oss-invisible/playwright@0af86184bf860f5aaf5c374f1a84f05f5da87b20",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_leg_of_the_fake_web_that_cannot_reach_the_site_for_the_cause_of_an_earlier_red_stops_at_once_with_its_name.py::test_the_leg_of_ours_of_p4_stops_at_once_after_the_red_of_the_leg_of_ours_of_p2_behind_the_same_double",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "run 50523740899, P4 behind socks5-names-only walked until the 25-minute deadline of the step after the red of P2 for the same cause, and the cells of the other doubles did not run",
+  "fix": "oss-invisible/playwright@016badeaa28585b10972f1b4465bf020210292f1",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_every_leg_has_its_double_routed_to_the_fakedoh_before_its_browser_starts",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the legs of the fake web behind a double did not resolve by the same DoH provider of the test on doh.gateway.test:443: ours was given the provider of the lab on the random port of the FakeDoh and the control had none, and no double ended a CONNECT to the DoH at the FakeDoh, so the second assertion was red with CONNECTs to the FakeDoh on a random port that no entry declares",
+  "fix": "oss-invisible/playwright@4cd365a1415f527543d629dd1ddc5b617957a772",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_the_control_is_a_persistent_context_with_the_prefs_of_ours_and_the_trust_of_the_default_context",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of the fake web was a plain launch of the stock client with no DoH: it resolved the sites by another road than ours, so the requests of the two legs for the sites took different forms; stock does not carry the user context into the TRR channel, so its DoH runs in the user context 0 and only a persistent context with ignore_https_errors gives that context the trust in the FakeDoh",
+  "fix": "oss-invisible/playwright@cdae30b12233224f80af0ecf6f59a9cfa9331e67",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_a_source_of_mozillas_tree_starts_with_firefox_and_a_space_and_nothing_else_of_it_is_accepted",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fake web behind a double was red on the second assertion (undeclared requests) for the CONNECTs by name that ours sends to the background services of Mozilla (updates, telemetry, remote settings, add-ons, safe browsing, codecs, captive portal detection), which the retail sends through the proxy and the control (the Firefox of Playwright) turns off with its prefs: the class was not declared, and its hosts were not read from the binary under test",
+  "fix": "oss-invisible/playwright@d0884207e085e9d79320c28b3971931177b0ff9e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_lab_tokens_reads_the_codec_and_settings_hosts_of_mozilla_from_the_binary_under_test",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the codec chain and the remote settings that a capture of retail Firefox 159 behind a SOCKS5 proxy shows retail sends by name were not a class of their own read from the binary under test: the token of their hosts did not exist, so they could not be declared apart from the services no capture shows",
+  "fix": "oss-invisible/playwright@fe50ee013848f290a6e24c46fe4a75f17f3f39c3",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_leg_of_the_fake_web_that_cannot_reach_the_site_for_the_cause_of_an_earlier_red_stops_at_once_with_its_name.py::test_a_green_p2_registers_nothing_and_both_legs_of_p4_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fake double of the stop-at-once tests of the fake web had no serve_hosts, and _legs routes every double to the FakeDoh: the five tests ended in an AttributeError",
+  "fix": "oss-invisible/playwright@0d61a37c6ffabef05ba6f8b18c06f7aeb526952f",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_codec_chain_and_remote_settings_the_control_turns_off_are_declared_as_a_class_read_from_the_binary",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a class of background hosts that no capture of retail shows (the other services of Mozilla) was declared beyond the control, and the decision of the entry carried the name of a strand of work and a role instead of the form of the other entries: the cell of the fake web must stay red on a request no capture shows",
+  "fix": "oss-invisible/playwright@cd71fa87dc63127071e89d5826a1ace2ab5cb7bf",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_the_cell_says_what_its_control_is_what_the_comparison_proves_and_what_it_no_longer_proves",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell of the fake web was said to end as Playwright's Firefox ends behind the same double, while its control had the resolver settings of ours (the DoH provider of the test, trr.mode 3): the text did not say what the comparison proves and no longer proves, nor that the cell departs from the rule of the cells behind a proxy",
+  "fix": "oss-invisible/playwright@66bd976dbe856078fe35b4f96cc04148d496fa52",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_cells_of_the_fake_web_the_declared_file_names_are_judged_against_the_control_behind_the_same_double",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cells of the fake web were accepted by the test that says a cell is judged against a retail run through the same proxy, though the e2e judges them against the control: the two kinds of cell were told as one",
+  "fix": "oss-invisible/playwright@66bd976dbe856078fe35b4f96cc04148d496fa52",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_line_of_the_fake_web_cell_that_the_judge_cites_is_the_line_of_its_call_to_the_check",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the judge cited line 284 of the e2e of the fake web for the call to check_requests_declared, which is at another line",
+  "fix": "oss-invisible/playwright@66bd976dbe856078fe35b4f96cc04148d496fa52",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_background_services_retail_sends_through_a_proxy_are_declared_with_their_ports_and_forms_and_the_portal_never_as_an_http_connect",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the requests that retail Firefox 159.0.1 sends through a proxy by name (the location, ads, push, telemetry, OHTTP gateway, normandy, safe browsing and add-ons services on port 443, and the captive portal detection as a GET in absolute form on port 80) were not declared, so the fake web behind a double was red on them though the control turns those services off: the hosts of eight named prefs and of the portal pref were not read from the binary under test",
+  "fix": "oss-invisible/playwright@db0783d79ed0658bcb4e5892765bb666f86c4fe8",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_background_hosts_of_the_binary_are_read_from_its_jars.py::test_a_pref_defined_twice_with_different_values_is_an_error_that_names_the_pref_and_the_values",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a pref of the background services defined with different values added one host for each definition, so the hosts the entries declare were more than the ones the binary uses",
+  "fix": "oss-invisible/playwright@a0e7216a1da7a7c28f8d21e92184952edf0498ed",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_background_hosts_of_the_binary_are_read_from_its_jars.py::test_a_value_that_is_more_than_one_address_is_an_error_that_names_the_pref",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a pref whose value is more than one address (a list with spaces or commas) was read as one host, so the declared hosts did not say which address the browser uses",
+  "fix": "oss-invisible/playwright@a0e7216a1da7a7c28f8d21e92184952edf0498ed",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_background_hosts_of_the_binary_are_read_from_its_jars.py::test_the_prefs_the_declared_entries_name_in_their_source_are_the_prefs_the_code_reads",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the list of the measured prefs was written three times (the code, the test and the source of the entry) and the test compared only the code with the test: the source of the entry could name a pref the code does not read",
+  "fix": "oss-invisible/playwright@e2e24f87375de2a426f35434b344d6f2874e7056",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_decision_of_an_entry_that_is_not_beyond_retail_says_so_and_where_the_hosts_are_written",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the decision of the three entries of the requests retail sends through a proxy did not say where the decision or the measurement is written in the repository",
+  "fix": "oss-invisible/playwright@44c707e9d82e348264a7ca0f56a0231704130244",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_fake_web_leg_of_ours_trusts_the_lab_doh_and_a_failed_leg_says_what_the_double_saw.py::test_the_broken_control_lines_of_the_verdict_name_the_control_and_stay_recognisable",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lines of the verdict of the fake web said Playwright's Firefox or stock with no qualifier, while the control is Playwright's Firefox with the resolver settings of ours",
+  "fix": "oss-invisible/playwright@44c707e9d82e348264a7ca0f56a0231704130244",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_an_entry_with_only_in_cells_declares_its_request_in_its_cells_and_in_no_other_cell",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the fake web behind a plain SOCKS5 was red on the CONNECT by address that ours send to the sites of the visit (the control sends the name), and an entry could be declared in every cell only: there was no way to declare a difference in the cells where it is measured and keep it red everywhere else",
+  "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_an_entry_that_must_appear_makes_its_cell_red_when_no_request_beyond_the_control_matches_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a difference declared for a cell could disappear (the product changed) and the cell stayed green: an entry had no way to say that its request must be there",
+  "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_tokens_of_the_visit_are_the_addresses_the_zone_gives_the_sites_and_the_ports_of_their_origins",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the addresses and the ports of the sites of a visit of the fake web were not a token: a declaration of the CONNECT by address to them would have typed a literal address and port",
+  "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_request_by_address_to_the_visited_sites_is_declared_in_the_real_file_for_its_two_cells_only_and_must_appear",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the CONNECT by address that ours send behind a plain SOCKS5 to the sites of the visit was not declared, though the route of the engine decides address or name once for each road (network/route/FEATURE.md of the series, lines 20-21)",
+  "fix": "oss-invisible/playwright@9d5928c9ea6d664b3c28091235ff192a2f9a5b60",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_a_difference_that_must_appear_must_appear_for_each_site_of_the_visit",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a difference that must appear was satisfied by one request that matched, so a visit with the CONNECT by address for one site and the name for the other stayed green though the decision is for the road and never for the destination",
+  "fix": "oss-invisible/playwright@b3ea8301ae0b93d384f6d803f3073dafa64f99dd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_a_must_appear_without_ports_in_what_is_refused_at_load_naming_the_entry_and_the_field",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "an entry that must appear could be written with no ports, so its request could not be required for each site of the visit",
+  "fix": "oss-invisible/playwright@b3ea8301ae0b93d384f6d803f3073dafa64f99dd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_message_sent_with_no_reply_is_applied_before_the_next_e2e.py::test_the_subscription_of_the_file_chooser_arms_the_engine_before_the_click_that_follows_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "both transports ran the messages of one client connection on a pool of workers in no order, so a message the client sends with no reply (updateSubscription, which writes Page.setInterceptFileChooserDialog for fileChooser) could be applied after the next message of the connection (the click), so the click could reach the engine before the interception was armed (the native dialog could then open without being intercepted); a message with no reply is now applied, up to its handler's return, before the next one starts (transport.Turns). Defect proven in the product by this test; the loss of the event is excluded by construction as the cause of the red of run 50529768030, job 155913661767 (test_7b_in_process_a_fresh_page_hears_its_chooser_on_the_first_click, page 4): the engine notifies file-input-picker-opening (dom/html/HTMLInputElement.cpp, InitFilePicker) before the hook that chooses the interception (StealthFileChooserIntercepted, automation/file-chooser/hooks.patch, tag firefox-76), and Juggler sends the event without reading the interception (content/PageAgent.js _filePickerShown, protocol/PageHandler.js, tag firefox-76), so a late subscription changes only whether the native dialog opens, not whether the event comes; measured on the old code with the subscription applied after the click returned, the event still came (run 50538958902, jobs 155942508907 Linux and 155942425862 Windows), so this test proves the order, not the loss",
+  "fix": "oss-invisible/playwright@4cedb9f44de5f241f419da9c65c12f7aa8f96d6b",
+  "pr": "oss-invisible/playwright#710",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_message_sent_with_no_reply_holds_the_next_one.py::test_in_process_the_click_after_a_subscription_enters_its_handler_only_when_the_subscription_has_returned",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "both transports ran the messages of one client connection on a pool of workers in no order, so a message the client sends with no reply (updateSubscription, which writes Page.setInterceptFileChooserDialog for fileChooser) could be applied after the next message of the connection (the click), so the click could reach the engine before the interception was armed (the native dialog could then open without being intercepted); a message with no reply is now applied, up to its handler's return, before the next one starts (transport.Turns). Defect proven in the product by this test; the loss of the event is excluded by construction as the cause of the red of run 50529768030, job 155913661767 (test_7b_in_process_a_fresh_page_hears_its_chooser_on_the_first_click, page 4): the engine notifies file-input-picker-opening (dom/html/HTMLInputElement.cpp, InitFilePicker) before the hook that chooses the interception (StealthFileChooserIntercepted, automation/file-chooser/hooks.patch, tag firefox-76), and Juggler sends the event without reading the interception (content/PageAgent.js _filePickerShown, protocol/PageHandler.js, tag firefox-76), so a late subscription changes only whether the native dialog opens, not whether the event comes; measured on the old code with the subscription applied after the click returned, the event still came (run 50538958902, jobs 155942508907 Linux and 155942425862 Windows), so this test proves the order, not the loss (red on the old code, in process: the click entered its handler before the subscription's had returned, run 50538958902 of the branch red/no-reply-order-on-the-old-code)",
+  "fix": "oss-invisible/playwright@4cedb9f44de5f241f419da9c65c12f7aa8f96d6b",
+  "pr": "oss-invisible/playwright#710",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_message_sent_with_no_reply_holds_the_next_one.py::test_served_the_click_after_a_subscription_enters_its_handler_only_when_the_subscription_has_returned",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "both transports ran the messages of one client connection on a pool of workers in no order, so a message the client sends with no reply (updateSubscription, which writes Page.setInterceptFileChooserDialog for fileChooser) could be applied after the next message of the connection (the click), so the click could reach the engine before the interception was armed (the native dialog could then open without being intercepted); a message with no reply is now applied, up to its handler's return, before the next one starts (transport.Turns). Defect proven in the product by this test; the loss of the event is excluded by construction as the cause of the red of run 50529768030, job 155913661767 (test_7b_in_process_a_fresh_page_hears_its_chooser_on_the_first_click, page 4): the engine notifies file-input-picker-opening (dom/html/HTMLInputElement.cpp, InitFilePicker) before the hook that chooses the interception (StealthFileChooserIntercepted, automation/file-chooser/hooks.patch, tag firefox-76), and Juggler sends the event without reading the interception (content/PageAgent.js _filePickerShown, protocol/PageHandler.js, tag firefox-76), so a late subscription changes only whether the native dialog opens, not whether the event comes; measured on the old code with the subscription applied after the click returned, the event still came (run 50538958902, jobs 155942508907 Linux and 155942425862 Windows), so this test proves the order, not the loss (red on the old code, served: the click entered its handler before the subscription's had returned, run 50538958902 of the branch red/no-reply-order-on-the-old-code)",
+  "fix": "oss-invisible/playwright@4cedb9f44de5f241f419da9c65c12f7aa8f96d6b",
+  "pr": "oss-invisible/playwright#710",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_engine_error_of_a_file_chooser_subscription_is_kept.py::test_the_error_of_the_engine_on_the_subscription_is_kept_and_the_call_does_not_wait_for_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "op_update_subscription waited for the engine's answer to Page.setInterceptFileChooserDialog on the transport's worker and raised its error into a reply the client never reads (it sends updateSubscription with no reply); the command is now written with send_async, the answer is waited for on a thread of the browser's starter, and an engine error is kept in conn.handler_errors with the command's name (red on the old code: the call raised the error and handler_errors stayed empty, run 50538958902 of the branch red/no-reply-order-on-the-old-code)",
+  "fix": "oss-invisible/playwright@4cedb9f44de5f241f419da9c65c12f7aa8f96d6b",
+  "pr": "oss-invisible/playwright#710",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dns_timing_lab_holds.py::test_the_connection_accepted_first_is_held_until_the_second_connect_arrives",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the number of the records of a LabProxy and the count of the arrivals of the proxy it extends were one attribute, so on a proxy whose number_records() was not called the None of the first met the += of the second and the thread of the proxy died with a TypeError (11 cases of the file, job 155964780989 of run 50546103076)",
+  "fix": "oss-invisible/playwright@63a8f391d9dad3424e4886b2150eb00248d65122",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py::test_the_limits_of_the_steps_of_a_part_add_up_to_no_more_than_the_limit_of_the_job",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the two steps that follow the matrix in the job e2e-dualstack-linux had limits of 6 and 12 minutes that, with the 2 minutes of the steps that have none, passed the 15 of the job (18 + 2), against steps that measured 10 s and 74 s",
+  "fix": "oss-invisible/playwright@629abac19d5ae60c9e1fd7a3d9098867f4ab9a9c",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_download_of_the_core_wheel_is_tried_again_only_when_the_network_dropped_it.py::test_three_tries_in_all_with_a_growing_wait_then_a_fail_that_says_the_network_dropped_it_three_times",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the action that installs the wheel of the core of a branch round downloaded the artifact with actions/download-artifact and no second try, so one connection reset while the artifacts were listed (ECONNRESET at ListArtifacts, job 155951784015) was a red job of the round",
+  "fix": "oss-invisible/playwright@c88fba60aabc5dc563bb91ce8d3564179d7c48dc",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_ci_verdict.py::test_tests_that_moved_to_another_row_of_the_same_system_marker_and_round_with_the_sum_kept_are_green",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the judge of the required suites could not tell a test that moved to another row from a test that was lost: a row whose minimum went down or that no longer listed a test was red whatever happened to the test, so no rebalance of tests between rows could be green",
+  "fix": "oss-invisible/playwright@d9e568ab8b70731ced20f825733c804118afa0aa",
+  "pr": "oss-invisible/playwright#712",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_context_with_a_proxy_of_its_own_follows_the_exit_of_that_proxy.py::test_the_proxy_of_a_context_is_the_last_command_about_it_before_its_first_page",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a new context's own proxy (Browser.setContextProxy) was sent FIRST, before every other option of the context (setIgnoreHTTPSErrors, setOnlineOverride, the credentials, the headers and the rest), while Playwright's FFBrowserContext.initialize sends it last; the engine opens the context's DoH connection (the warm one) when it receives Browser.setContextProxy, so that connection was opened by a context whose options were not in place yet: in the lab the warm reached the DoH server before the context's certificate exception and the server saw the handshake refused with bad_certificate (final 1, run 50524884022, job 155917421919: one refused handshake on each gateway of its own, gw-1/2/4/6)",
+  "fix": "oss-invisible/playwright@af58a3a650b88eebe5eeca0cb4b41121447e3546",
+  "pr": "oss-invisible/playwright#709",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py::test_closing_a_context_is_answered_starts_nothing_for_it_afterwards_and_a_later_context_loads",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a lookup of a context that was removed was asked again: when a browser context is removed, nothing new may be started for it (no query on a DoH connection opened after the answer to the close, no CONNECT to the gateway of its road after it), and the engine before the correction D9 of the final 5 did not keep that (a failed lookup of the removed context was retried); the first form of this row asked for more, that the connections were closed and the held queries given up at the removal (correction b8a786c4), but that lost the beacon of pagehide, which a page sees (the 4 gtest rows TestStealthSessionClosed of D9 were red on the old engine, run 50609740570), so the correction D9 marks the removed context and cuts nothing that is out: a connection may stay open, and the row keeps only that nothing new starts; red on the old engine: not measured, read at the gate-only of the final 6",
+  "fix": "oss-invisible/firefox_antidetect_patch@66c912adf8bf7e00f3f13bfd175d16776eb07c59",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_question_ours_asks_the_resolver_of_the_machine_that_retail_through_the_same_proxy_does_not_is_a_difference",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows no run read the questions that ours puts to the resolver of the machine behind a proxy at the launch: the trap of the resolver exists only in the Linux root leg, and the lab's DNS of Windows is the one resolver of the machine, does not tell the processes apart and writes the client unknown for every question, so a question that ours asked and retail through the same proxy did not could not be seen",
+  "fix": "oss-invisible/playwright@0aa845f3199346bb0afbd85a91ec68b2ee6a923b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_difference_of_the_questions_to_the_resolver_of_the_machine_does_not_stop_the_comparison_of_the_other_columns_of_the_cell",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a difference of the questions of ours to the resolver of the machine behind a proxy was added to the result of a cell before the return that the outcome decides, so it stopped the judgment of every other column of the cell: a cell whose outcome was the same as retail's and whose family of the first visit also differed showed the one difference and hid the other",
+  "fix": "oss-invisible/playwright@5712500494a3b94b3e3c4cb0ecb5d0f0f6a676fd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_name_of_the_proxy_asked_beyond_retail_and_the_lookups_of_the_core_is_a_difference_in_each_cell_given_by_name_and_the_numbers_measured_stay_red",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column of the questions to the resolver of the machine compared the SET of the pairs name/type of ours with retail's, so it did not see how many times ours asked for the name of the proxy (31 A and 31 AAAA against retail's 2 and 2 in the cells given by name, 7 against 1 behind SOCKS5 with UDP, 4 against 1 with the first address dead: the same pairs, green): the name of the proxy is now counted for each type against retail plus the lookups the core declares (one for each measure of the exit)",
+  "fix": "oss-invisible/playwright@637a7695aa614bdb0e3953cf15c31cb293f256a0",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_events_as_wevtutil_writes_them_with_single_quotes_are_read_with_the_name_the_type_and_the_process",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows every run read no question of its processes to the resolver of the machine: the reading of the event log of the DNS client took off only the declaration of the namespace written with double quotes, while wevtutil qe /f:xml writes <Event xmlns='...'> with single quotes, so no event had its System element, every event was dropped and the record was empty (run 50586579546: 67 empty records of Windows, while the lab's DNS saw the name of the test 67 times in 67)",
+  "fix": "oss-invisible/playwright@a70f0b50f56e117369e848d2bb6e460b15e4621d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_of_the_load_that_ours_asks_and_retail_through_the_same_proxy_does_not_is_a_difference_and_the_types_of_one_both_ask_are_judged",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column of the questions to the resolver of the machine judged only the presence of the name of a destination that both ours and retail through the same proxy ask, so ours asking a destination with another set of types than retail (A where retail asks A and AAAA, or the other way) was green, while the authoritative DNS server of the site sees the type of a question: the set of the types of a destination that both ask is now judged",
+  "fix": "oss-invisible/playwright@bb4a2849026f9540a44ef061d6913e8c7178b530",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_name_that_the_binary_gives_as_background_and_only_ours_asks_is_reported_and_never_a_difference_and_one_with_no_source_is_judged_by_presence",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the names of the background services of Firefox that the column of the questions to the resolver of the machine reports and does not judge were a list of 19 names copied from the measure of the Linux legs of one run and applied to Windows as well, so a name of the list with no source in the binary under test (addons.mozilla.org asked by ours alone) was never a difference: each name is now read from its source in the binary under test and carried by the record of the run, and a name with no source is judged by presence",
+  "fix": "oss-invisible/playwright@4e48104939dbd978012cb81289b77b580e6b6995",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_reading_that_understood_fewer_events_than_the_channel_gave_is_a_lab_error_that_says_how_many_of_each",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the reading of the event log of the DNS client was a lab error only when it understood none of the events the channel gave: a reading that understood some and not others (read 2, parsed 1) went on as a reading, so the questions of the events it did not understand were missing in silence; it is now a lab error that says how many events the channel gave and how many were understood",
+  "fix": "oss-invisible/playwright@f3aca0afbf513d7f6321e76583d4628a09efafdf",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_that_only_retail_asks_is_a_difference_and_any_other_name_or_a_background_name_that_only_retail_asks_is_not",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column of the questions to the resolver of the machine judged only the names that ours asks, so a destination of the cell that retail through the same proxy asked and ours did not was green, while the authoritative DNS server of the site sees the question of retail and not ours (less than retail is a difference a site reads): a destination that only retail asks is now a difference of the class destination, and any other name or a background name that only retail asks stays no finding",
+  "fix": "oss-invisible/playwright@28fa22d4fd3e1dd16169977cb429f9d296ebbf21",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_row_of_a_destination_that_only_retail_asks_names_the_destination_and_nothing_that_varies_from_run_to_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the row of a destination that only retail asks the resolver of the machine for carried what ours asked and how many times each asked, which change from run to run, so no entry of the exceptions file could name it by its text: the row now names the destination alone, and the readings of the cell keep the questions and their counts",
+  "fix": "oss-invisible/playwright@9d5955a890cc97e7d8da836cdaa831944cb3776b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_destinations_that_ours_does_not_ask_the_resolver_of_the_machine_for_are_given_by_the_road_of_the_launch_of_the_cell_and_by_nothing_written_by_hand",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the 14 rows of the destinations that retail asks the resolver of the machine for and ours does not (the five names of the load behind a SOCKS4 proxy, the STUN server behind an HTTP or an HTTPS proxy) were red with no way to declare them: the file of exceptions may only shorten and does not admit the column. They follow from the rule of the route (the names are resolved by the DNS over HTTPS of the session; no datagram goes outside the proxy), so the expectation is now derived from the road of the launch of the cell, never from a list",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_name_that_the_road_says_ours_does_not_ask_and_that_ours_asks_is_a_difference_that_gives_the_rule_of_the_road",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a name that the road of the cell says ours does not ask the resolver of the machine for, and that ours asks, was not told apart from any other: the declared absence was not checked, so a browser that began to ask it would have passed; it is now a difference that gives the rule of the road",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_name_that_the_road_says_retail_asks_and_that_retail_did_not_ask_is_a_difference_that_gives_the_rule_of_the_road",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a name that the road of the cell says retail asks and that retail did not ask left the expected difference unseen: the difference was declared where it does not show; it is now a difference that gives the rule of the road",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_destination_that_only_retail_asks_and_that_the_road_does_not_give_keeps_its_row_and_the_names_of_the_rule_have_no_row_of_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a destination that only retail asks and that the road of the cell gives as expected had the same row as one that nothing explains: the names of the rule have no row, and any other destination that only retail asks keeps it",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_a_retail_run_that_did_not_load_the_page_proves_nothing_about_the_names_it_asked_and_the_problem_of_the_reference_is_the_red",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a run of retail that did not load the page asks nothing, and the names that the road says retail asks were read as not asked by it: a second red on top of the problem of the reference; with a sound retail the difference is red, with one that did not load only the problem of the reference is",
+  "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_click_whose_release_the_client_holds_keeps_its_activation_e2e.py::test_a_click_whose_release_the_client_holds_keeps_its_activation_and_the_chooser_comes",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the core slept on the client until the instant of the release of a click and only then wrote it (Stroke.send called hold_until before the write), so a client thread that woke late let the release reach the page after the transient user activation of its press had run out (5 s in Gecko): the click landed, no file picker opened and no filechooser came. The mechanism is proved by this test, red LOST on the old core on Linux part 3 and Windows part 2 of run 50547660978; as the cause of the red of test_7b of test_a_file_chooser_reaches_every_client_e2e.py (run 50529768030, job 155913661767) it is plausible, the memory sampler of that runner being 7-11 s late at that time",
+  "fix": "oss-invisible/core@895372b0ecb996b6e9709c1c4503483b5c215502",
+  "pr": "oss-invisible/core#444",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_h3_line_helpers.py::test_an_answer_that_meets_the_end_of_its_association_is_dropped_and_recorded_not_a_send_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the HTTP/3 e2e of the proxy (Linux) failed on 'assert not gateway.send_errors' with 'the answer to the client: OSError [Errno 9] Bad file descriptor': the gateway of the lab closed the relay and exit sockets of an association in the finally of _associate when its control connection ended, while its outbound thread had just received a datagram and sent the answer through the closed relay (EBADF on Linux, WinError 10038 on Windows); the send looked only at the closed mark of the gateway, not at the end of the association; now each association has a lock and a finished mark, the end sets the mark under the lock before it closes the sockets, and a send that meets the mark is dropped and recorded in dropped_after_end, while the OSError of a live association stays in send_errors",
+  "fix": "oss-invisible/playwright@f5acdbb76e03e64a4fed3c0b3f4b0c27739d53a0",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_retail_sends_them_e2e.py::test_connects_to_a_proxy_that_asks_for_credentials_carry_them_as_retail_sends_them",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTP or an HTTPS proxy that asks for credentials, the driver of the tunnels of the engine sent the CONNECT of a speculative connection (the preconnect a page asks for) with no Proxy-Authorization, so the proxy answered 407 in every part of a visit (engine 76, run 50555952004: one or two in each of parts 2-4 on Linux and on Windows), where retail Firefox 159 sends no CONNECT for a preconnect behind a proxy and has the credentials from the first answer",
+  "fix": "oss-invisible/firefox_antidetect_patch@a67edd7434f222a0b6104c55ef43416df22d484d",
+  "pr": "oss-invisible/firefox_antidetect_patch#140",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type_e2e.py::test_the_doh_questions_of_a_visit_behind_a_proxy_are_the_ones_retail_asks_direct_per_host_and_type",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "behind an HTTP proxy, a visit asked the DoH more questions per host and type than retail Firefox 159 asks connected directly (engine 76, run 50555952004: A 3 against 2 and AAAA 2 against 1 for names with only an A record, A and AAAA 2 against 1 for dual-stack names), because the check of the CNAME and the lookup of the CONNECT asked addresses of their own instead of joining the records of the prefetch of the channel",
+  "fix": "oss-invisible/firefox_antidetect_patch@a67edd7434f222a0b6104c55ef43416df22d484d",
+  "pr": "oss-invisible/firefox_antidetect_patch#140",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py::test_no_part_of_the_windows_division_takes_more_than_the_mean_plus_the_longest_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the division of the dual-stack matrix in parts weighed each run of the Windows legs by its visits, but seven retail references behind a SOCKS5 proxy (retail-clipx_socks5-*_standard and retail-clipx_socks5-both-v4-names-only-udp-carries-every-port_standard) took 94 to 98 s on Windows in run 50532641522 (the six that run on Linux too took 6 to 8 s on Linux), so the division put four of them in part 4, which had 950 s of browser and went over the 15 minutes of the job; the division of Windows now weighs each run by the seconds measured for it on Windows (tests/gates/dualstack_run_seconds_windows.json, now read from run 50541882455, where those seven took 4 to 6 s and the longest runs are two of ours at 96 s and 98 s; a run with no measure by the seconds of the longest run measured there) and no part takes more than the mean of the parts plus the longest run",
+  "fix": "oss-invisible/playwright@0b534edf34070e7cca4e5c300d212549f37056d5",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_retail_on_windows_through_a_socks_proxy_that_resolves_the_names_gathers_with_the_permission_of_capture_and_its_control_is_the_full_one",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of the retail runs on Windows behind a SOCKS proxy that resolves the names expected the state new with no candidate even with the permission of capture, with which Firefox gathers (113 candidates in run 50537494363, retail clipx/socks5-both-v6first-udp-only-to-port-443/permission, called a broken control)",
+  "fix": "oss-invisible/playwright@0a58b4edc380cec76a1443b93ad06b0699ab55d7",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_webrtc_script_keeps_the_two_connection_states_and_ends_at_the_failed_one_as_at_the_complete_gathering",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the WebRTC probe of the matrix waited only for the state complete of the gathering, so a retail run whose gathering stays new (its ICE connection fails at once) reached the deadline of 90 s before it was read",
+  "fix": "oss-invisible/playwright@3afc2ca8c0f4696d2d14a42f83233112884ef948",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_a_client_with_ipv4_only_that_prefers_the_a_and_got_it_first_is_in_the_conditions_of_the_lab_though_the_aaaa_never_came",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of Happy Eyeballs of a run on the network that holds nothing judged the AAAA answer whatever type the attempt preferred, so the retail reference of names-only-literal, on a client with IPv4 only whose attempt prefers the A (ipPref=1), was called outside the conditions of the lab because the AAAA never reached Happy Eyeballs, though the A it prefers came first and the IPv4 connection succeeded 7 ms after the call (run 50536673850); the control now reads the type the attempt prefers (the ipPref of its log) against the timer the attempt set",
+  "fix": "oss-invisible/playwright@9cc3564a7e1cf12297b10f1b134454b34d537e4d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_a_run_whose_preferred_aaaa_came_after_the_a_and_after_its_timer_is_a_lab_error_and_the_message_says_what_was_seen",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of the network that holds nothing did not name as a lab error a retail run whose preferred AAAA answer reached Happy Eyeballs after the A and after the timer the attempt had set (remote-cli46: A at +59.3 ms, AAAA at +59.7 ms, a timer of 24 ms set at the failure of the HTTPS record, run 50531001205), where the machine ordered the two answers and not the lab; the control now compares the preferred answer with the instant the timer runs out (the line that set it plus its length) and prints when each answer reached Happy Eyeballs and when the lab sent it",
+  "fix": "oss-invisible/playwright@9cc3564a7e1cf12297b10f1b134454b34d537e4d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_a_held_answer_with_no_accept_to_release_it_is_a_problem_whatever_time_it_waited",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control accepted a held answer of the lab whatever released it, so a hold that was a time (the answer sent after a number of seconds) read as green; the held answer of the lab now waits for the accept of the connection of the other family and its record says released_on accept, and the control is red for a held answer whose record does not say so",
+  "fix": "oss-invisible/playwright@9cc3564a7e1cf12297b10f1b134454b34d537e4d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_a_guard_that_ran_out_is_a_lab_blocked_and_is_named_so",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a guard of the lab that ran out (a held answer or the A of a name that sends the AAAA first sent when its guard ran out, nothing having released it) was read as a result of the comparison of the browser; it is now a lab blocked, named so in the message (blocked: ...), never a verdict about the browser",
+  "fix": "oss-invisible/playwright@9cc3564a7e1cf12297b10f1b134454b34d537e4d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_a_asked_first_is_answered_after_the_aaaa_on_a_network_that_sends_the_aaaa_first",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab's DNS answered the A and the AAAA of a name in the order the machine sent the questions (the DNS client of Windows sends them apart by a time of its own), so the family of the first connection of a retail run was a race of its machine (remote-cli46, run 50531001205); on a network that sends the AAAA first the A answer of a name now leaves only after the AAAA answer of the same name to the same client, and its record says order after-aaaa",
+  "fix": "oss-invisible/playwright@9cc3564a7e1cf12297b10f1b134454b34d537e4d",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_ours_is_read_against_the_family_the_network_declares_and_retail_that_lost_the_race_is_a_lab_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell remote-cli46 read ours against the family retail won, so a retail run that connected over IPv4 for a stall of its machine on a network that declares the AAAA answer first made ours, over IPv6, the browser that differed (run 50541882455); ours is now read against the family the condition of the network declares for its reference (declared_family) and a retail that read another is a lab error",
+  "fix": "oss-invisible/playwright@2016784f2d817417673e3d3b0784c849a6b44576",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_on_the_network_that_holds_the_aaaa_back_ours_is_read_against_ipv4_and_retail_on_ipv6_is_a_lab_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell held-aaaa-cli46 read ours against the family retail won, so a retail run that read IPv6 on the network that holds the AAAA back (its IPv4 connection was left hanging, run 50534582311) made ours, on IPv4, the browser that differed; the family of the condition is IPv4 and a retail on IPv6 is a lab error",
+  "fix": "oss-invisible/playwright@2016784f2d817417673e3d3b0784c849a6b44576",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_cell_behind_a_proxy_is_read_against_the_family_of_the_network_of_its_direct_reference",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a cell behind a proxy was read against the family that its direct reference won in a race of its machine, so a retail that lost the race made ours, over the family of the proxy, the browser that differed; it is read against the family the network of the direct reference declares",
+  "fix": "oss-invisible/playwright@2016784f2d817417673e3d3b0784c849a6b44576",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_zone_is_read_by_the_family_the_network_declares_and_not_by_the_one_retail_won",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the zone ours declares on remote-cli46 was read against the address of the family retail won, so a retail that connected over IPv4 on a network that declares the AAAA first made the zone of ours (that of the IPv6 exit) a difference; the zone is read by the family the network declares",
+  "fix": "oss-invisible/playwright@2016784f2d817417673e3d3b0784c849a6b44576",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_a_gathering_that_waits_for_the_deadline_behind_a_socks_proxy_is_blocked_and_never_the_retail_that_does_not_start",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the control of the retail runs on Windows behind a SOCKS proxy that resolves the names did not name as blocked a run that waited for the deadline of the gathering (the error not_complete_error(\"new\") of run 49106034642) or whose ICE connection and connection never failed, though the retail that does not start the gathering fails its connection at once and never waits for the deadline (run 50541882455: new, no candidate, failed state, no error of the deadline); such a run is now a lab blocked, never a sound reference",
+  "fix": "oss-invisible/playwright@2016784f2d817417673e3d3b0784c849a6b44576",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_control_of_the_network_that_holds_nothing.py::test_the_control_of_a_cell_asks_the_lab_for_the_order_its_network_declares_for_each_browser",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "he_control did not pass the order the network of the run declares (aaaa_first) to the control of ours or of retail, so a lab that did not send the A after the AAAA on a network that declares the AAAA first (direct-cli46) was read as green by both controls",
+  "fix": "oss-invisible/playwright@9aedee9f29e000de4cd8fef11d1e7de0381d51f4",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_order_is_declared_only_where_the_a_has_an_aaaa_to_follow_and_the_race_is_not_the_question",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the network of a run was declared AAAA first for every run with IPv6 and no road, so the A of a browser with IPv6 off (e4-v6off, the diagnosis with network.dns.disableIPv6), of the cell that is the race of the families (e4-sym and its reference) and of a cell with a road in a context (context-a, whose fake proxies ask the A and then the AAAA one after the other) waited for an AAAA that was not asked, or was not asked in time, and went out at its guard: a lab blocked; and the family declared for a browser with IPv6 off on a client with both families was IPv6",
+  "fix": "oss-invisible/playwright@9aedee9f29e000de4cd8fef11d1e7de0381d51f4",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_family_the_network_declares_comes_from_its_client_what_it_holds_back_and_its_order[cli6-None-None-6-False]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the order AAAA first was declared for a client with IPv6 only (cli6), whose A has no AAAA of its own to follow; it is declared only where the client has both families",
+  "fix": "oss-invisible/playwright@9aedee9f29e000de4cd8fef11d1e7de0381d51f4",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_aaaa_answers_of_a_run_that_was_left_behind_do_not_release_the_a_of_the_next_run",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab's DNS kept the counts of its AAAA-first order (the A questions asked and the AAAA answers sent, by client and name) for the whole life of the server, which lives for many runs, so two AAAA answers more than A in one run (on Windows the lab's DNS saw more AAAA than A) let the A of a later run go out before its own AAAA while its record still said after-aaaa; the counts are kept under the generation of the profile file, which is written before each run",
+  "fix": "oss-invisible/playwright@9aedee9f29e000de4cd8fef11d1e7de0381d51f4",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_doh_of_the_lab_counts_the_aaaa_answers_of_the_run_that_asks_and_not_those_of_a_run_left_behind",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the DoH of the lab kept the counts of its AAAA-first order (the A questions asked and the AAAA answers given, by name) for the whole life of the service, which lives for many runs, so the AAAA answers of a run that was left behind released the A of the next run before its own AAAA; the counts are kept under the generation of the profile file",
+  "fix": "oss-invisible/playwright@9aedee9f29e000de4cd8fef11d1e7de0381d51f4",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_a_of_the_pair_glibc_sends_from_one_socket_and_the_a_asked_alone_from_another_both_go_after_the_aaaa_of_the_pair",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Linux glibc sends the A and the AAAA of a lookup together from one socket and returns only when it holds both, while the lookup of Firefox that asks the A alone comes from another socket; the AAAA-first order of the lab's DNS counted tickets (the k-th A waited for the k-th AAAA), so the second A waited for an AAAA that no one sent and went at its guard (10 s), glibc kept the AAAA and Happy Eyeballs never received it (run 50551918143, every Linux part); the A is now ready once one AAAA of its name was sent to its client in its run",
+  "fix": "oss-invisible/playwright@57e734aa2d466f205c38ceaac83d481d82c13e13",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_class_udp_associate.py::test_the_datagrams_the_relay_already_holds_when_the_control_connection_ends_are_read_and_recorded_before_the_association_closes",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the loop of a UDP association of the lab's double looked at the control connection before the relay and returned at its EOF, and the relay was closed with the datagrams it had received and not yet read; a client that sends and closes at once (the probe of the laboratory, guard 0) lost the datagrams that arrived while the association was alive, by the order in which the kernel made the EOF and the datagrams readable (pytest ubuntu py3.13, one job of six: the double did not handle the datagram); at the EOF the loop now reads what the relay holds, with the same records",
+  "fix": "oss-invisible/playwright@e56a533040ae3f0129e7c145fff0e89282f0463b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_negative_https_answer_of_an_aaaa_first_name_goes_after_the_accept_of_its_client_over_either_family",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on a network that sends the AAAA first the lab's DNS sent the negative HTTPS answer of dual.test (port form _<port>._https.dual.test) at once, and Happy Eyeballs of Firefox 159 starts its resolution delay from the first completed answer of any type (happy-eyeballs lib.rs :1227-1252); on Windows the system resolver hands the A and the AAAA over together after the A is answered, so a stall of the browser past the timer let the first address win and retail cli46 first startup connected over IPv4 (run 50559852258, Windows part 3, lab error retail outside the conditions of the lab); the negative HTTPS answer of such a name with no HTTPS record now waits for the accept of a connection of its client over either family",
+  "fix": "oss-invisible/playwright@fd9824bbc3dc2b08b1b7572357b909058391d90f",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_test_that_holds_a_connection_to_the_echo_waits_for_its_end.py::test_a_connection_a_test_holds_to_the_echo_has_ended_with_its_record_when_the_test_returns",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a test that held a connection to the echo and closed it returned before the echo ended it: the echo writes {\"service\": \"echo\", \"error\": ...} (no host) from its own thread when it ends a connection its client closed before the request, and that record fell in the window of the test of the echoes that runs next, which read r[\"host\"] of every echo record in its window (KeyError: 'host', test_dualstack_services.py:758, ubuntu py3.12, run 50554630916 job 155991340465 and run 50562806673 job 156017488259, each right after test_a_connection_the_echo_accepts_has_tcp_nodelay_on_the_socket_that_serves_it[::1])",
+  "fix": "oss-invisible/playwright@a5a95dd5fea040056f5bc7c2806d3e75fef1c3cd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_test_that_holds_a_connection_to_the_echo_waits_for_its_end.py::test_the_test_that_reads_the_echo_records_is_not_met_by_the_end_of_the_connection_the_one_before_held",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a test that held a connection to the echo and closed it returned before the echo ended it: the echo writes {\"service\": \"echo\", \"error\": ...} (no host) from its own thread when it ends a connection its client closed before the request, and that record fell in the window of the test of the echoes that runs next, which read r[\"host\"] of every echo record in its window (KeyError: 'host', test_dualstack_services.py:758, ubuntu py3.12, run 50554630916 job 155991340465 and run 50562806673 job 156017488259, each right after test_a_connection_the_echo_accepts_has_tcp_nodelay_on_the_socket_that_serves_it[::1])",
+  "fix": "oss-invisible/playwright@a5a95dd5fea040056f5bc7c2806d3e75fef1c3cd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_test_that_holds_a_connection_to_the_echo_waits_for_its_end.py::test_an_error_record_of_the_echo_in_the_window_of_the_test_of_the_echoes_is_named_not_read_as_a_request",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a test that held a connection to the echo and closed it returned before the echo ended it: the echo writes {\"service\": \"echo\", \"error\": ...} (no host) from its own thread when it ends a connection its client closed before the request, and that record fell in the window of the test of the echoes that runs next, which read r[\"host\"] of every echo record in its window (KeyError: 'host', test_dualstack_services.py:758, ubuntu py3.12, run 50554630916 job 155991340465 and run 50562806673 job 156017488259, each right after test_a_connection_the_echo_accepts_has_tcp_nodelay_on_the_socket_that_serves_it[::1])",
+  "fix": "oss-invisible/playwright@a5a95dd5fea040056f5bc7c2806d3e75fef1c3cd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_zone_follows_the_exit.py::test_an_exit_that_changed_moves_the_zone_and_the_position_of_the_session_and_of_the_contexts_that_took_them",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "when the exit of a session behind a proxy changed while the session was open (a sticky session that expires), the call that opened a context or a page raised ProxyEgressDrifted and the session ended, where a stock browser behind the same proxy keeps loading; the exit check now makes the session declare the zone and the position the core decides for the new exit (session_geo_of, the function that decided the launch's), every live context that took them from the session is told by setSessionGeo, and the language stays the launch's (red on the parent of 2e756afc: opening a context after the exit changed raised ProxyEgressDrifted)",
+  "fix": "oss-invisible/playwright@2e756afcb65f14b1d53f03beee50d328e4395d31",
+  "pr": "oss-invisible/playwright#711",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_context_with_its_own_proxy_follows_its_exit_mid_session.py::test_a_new_page_after_the_exit_changed_moves_the_zone_and_the_position_of_the_context_and_of_the_others_of_its_endpoint",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a context given a proxy of its own was decided its zone and its position once, at its birth, from the exit of that proxy, and nothing looked at that exit again: when it changed while the session was open (a sticky session of that proxy that expires) the context kept declaring the place of the old exit; ExitFollow now measures the exit of each endpoint again at most every 120 s, on a new page of a context behind it or a new context given it, and tells every live context of the endpoint the zone and the position the core decides for the exit now, for the fields its caller did not write (red on the parent of cfadce67: the contexts were sent no command after the exit changed)",
+  "fix": "oss-invisible/playwright@cfadce67c712fbf34a6a8f1f73c9ba9f645def2d",
+  "pr": "oss-invisible/playwright#713",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_context_with_its_own_proxy_follows_its_exit_mid_session.py::test_an_exit_that_changes_while_a_context_is_born_is_the_exit_the_context_declares_when_it_is_born",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "ExitFollow.born registered a context given a proxy of its own only after it had decided its zone and position: a check of another thread that moved the exit between that decision and the options of the birth sent the context the new zone, the options of the birth put the old one back, and the follower (already holding the new zone) never sent it again, so a page saw the old zone with the new exit; a command that failed because the context was not born yet made the check forget the context for good. The context is now registered before its check and marked while it is born, nothing is sent to it until the last command of the birth, and BrowserDispatcher calls birth_done to send what the exit it is at decides (red on the parent of the fix: the last zone sent was Europe/Rome while the exit was at Tokyo)",
+  "fix": "oss-invisible/playwright@9a6092aa7ffa88d8d8a5391fc701a171a0112000",
+  "pr": "oss-invisible/playwright#713",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_persistent_context_measures_the_exit_once_per_change.py::test_one_change_of_the_exit_is_followed_once_in_a_persistent_context_with_a_proxy",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a persistent context launched with a proxy had its exit followed by two parties: the server (the default context is born with the proxy of the launch, as a context given a proxy of its own, and ExitFollow measures its exit on every page) and the client (_follow_exit_in_persistent_context registered it and measured the same exit again before each page, then sent setSessionGeo), so one change of the exit was measured twice through the proxy and the default context was sent the same zone and position twice; the client now leaves a persistent context that has a proxy to the server, the only owner of its exit (red on the parent of the fix: two checks of the exit through the proxy and two zone and two position commands for one change)",
+  "fix": "oss-invisible/playwright@3b615c5f40e12ca0923e12bc1d136f5ef4077873",
+  "pr": "oss-invisible/playwright#713",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_tcp_of_a_context_that_reads_its_own_road_is_judged_by_the_condition_of_the_home_line_of_that_road_not_by_the_one_of_the_cell",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the judge of the dual-stack matrix rewrote every tcp.<dest> column to the family declared for the network of the cell, including the ctx:<name>/tcp.<dest> columns of a context that reads the home line of its own road, so ours on IPv4 in a context on the home with IPv4 only was a difference against the IPv6 of the cell (ctx:v4/tcp.dual ours=ok/4/h2 retail=ok/6/h2) and a retail reading of that home line outside its own condition was never named a lab error; each column is now judged by the condition of the reference it is read from",
+  "fix": "oss-invisible/playwright@752fa453f9608cdcf417e1f2817c6f9680f7afbb",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_lab_proxy_and_a_doh_gateway_that_declared_their_exit_carry_the_question_of_the_exit_to_the_echo.py::test_the_form_of_the_road_of_a_gateway_that_was_killed_is_the_one_the_core_measured_while_it_was_alive",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a gateway, a proxy of the lab or a SOCKS5 server of the tests that a test killed gave back its declared exit when it was closed, so a lab asked for the form of the road after the kill (a dead proxy that does not fall back accounts for the connections of the gateway it killed) was told the name for a road the core had measured as accepting addresses; the doubles now keep the exit they had when they were closed",
+  "fix": "oss-invisible/playwright@05e675e1b0cdbebb6bfc8c7a26928a3dc80bd098",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_a_server_given_a_client_writes_it_in_every_record_and_the_source_the_socket_gave",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_a_server_given_no_client_names_one_from_the_source_and_a_source_of_no_client_is_unknown",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_the_questions_for_the_name_of_the_gateway_are_read_from_the_log_of_the_lab_of_windows_and_a_log_without_the_client_reads_none",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_the_serve_command_given_a_client_writes_it_in_the_records_of_the_file",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_lab_dns_answers_while_its_log_is_still_being_written.py::test_the_dns_of_the_lab_of_windows_is_started_with_the_home_it_was_built_for_and_that_of_a_lab_of_linux_without",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the one adapter holds every address of the lab, so a question reached the lab's DNS from an address that is no client of the plan: every record read unknown, and the questions for the name of a gateway, and the names asked after a refusal, were read from none; the server is given the home it was built for and each record also carries the source address of the socket",
+  "fix": "oss-invisible/playwright@f07d19c0d8ebff3678b04befcf60d4528ddbf68e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_side_that_names_the_failure_and_shows_the_page_after_it_reads_the_code_of_the_page_as_the_side_whose_answer_holds_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a visit that failed was read by the code of the error page on the retail side and by the name of the failure on ours, and the address of the tab was read before the page of the error was in it, so the two sides of the matrix compared two different data (error:NS_ERROR_NET_EMPTY_RESPONSE against error:httpErrorPage) for the same refusal with no body; both sides now write the code of the page",
+  "fix": "oss-invisible/playwright@56656ca86ee9a3d9ffcd22c7241a7150c2ce5691",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_failure_with_no_page_in_the_tab_is_written_by_its_name_and_the_row_has_no_code",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a visit that failed was read by the code of the error page on the retail side and by the name of the failure on ours, and the address of the tab was read before the page of the error was in it, so the two sides of the matrix compared two different data (error:NS_ERROR_NET_EMPTY_RESPONSE against error:httpErrorPage) for the same refusal with no body; both sides now write the code of the page",
+  "fix": "oss-invisible/playwright@56656ca86ee9a3d9ffcd22c7241a7150c2ce5691",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_classes.py::test_on_windows_the_questions_for_the_name_are_read_as_the_pairs_name_and_type_put_and_not_counted_because_the_resolver_of_the_machine_sends_them_again",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the questions a browser put for the name of the gateway were compared by their exact count, but the resolver of the machine there (Dnscache) sends a question again when its answer is late, so two retail runs through the same double differ in the count (A:12 in run 50582651340, A:8 in run 50583121783, cell by-name-socks5-context) and the cell was red for a difference that is not the browser's; Windows now reads the pairs (name, type) that were put, Linux still counts",
+  "fix": "oss-invisible/playwright@f772e7d5f5951d7bb5ea86b352a64a3c4a33f354",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_questions_for_the_name_in_the_cell_of_the_second_context_are_read_for_the_whole_run_of_ours_against_the_two_retail_runs_summed",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Windows the questions a browser put for the name of the gateway were compared by their exact count, but the resolver of the machine there (Dnscache) sends a question again when its answer is late, so two retail runs through the same double differ in the count (A:12 in run 50582651340, A:8 in run 50583121783, cell by-name-socks5-context) and the cell was red for a difference that is not the browser's; Windows now reads the pairs (name, type) that were put, Linux still counts",
+  "fix": "oss-invisible/playwright@f772e7d5f5951d7bb5ea86b352a64a3c4a33f354",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_leg_of_ours_reads_the_code_of_the_error_page_from_the_document_when_the_tab_keeps_the_refused_address",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the leg of ours read the code of the error page from page.url, which is the address Juggler committed (the refused one, juggler/content/FrameTree.js:459) and never holds about:neterror, so the wait for the page ended at its guard on every refused visit and the row had the name of the failure with no code (error_page null in 50 of 50 visits of run 50582651340) where retail reads document.documentURI; ours reads document.documentURI, and a failure with a name whose page never shows within the guard is a blocked error",
+  "fix": "oss-invisible/playwright@251f68329efff2db4bca338a205b00373f2a166e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_visit_that_failed_by_a_name_and_whose_document_never_shows_the_page_is_a_blocked_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the leg of ours read the code of the error page from page.url, which is the address Juggler committed (the refused one, juggler/content/FrameTree.js:459) and never holds about:neterror, so the wait for the page ended at its guard on every refused visit and the row had the name of the failure with no code (error_page null in 50 of 50 visits of run 50582651340) where retail reads document.documentURI; ours reads document.documentURI, and a failure with a name whose page never shows within the guard is a blocked error",
+  "fix": "oss-invisible/playwright@251f68329efff2db4bca338a205b00373f2a166e",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_visit_that_failed_by_a_name_that_brings_no_page_of_the_error_is_read_by_the_name_with_no_wait_and_no_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "read_visit waited for the page of the error after every NS_ERROR_* name, and wrote a blocked error when it did not come, also for a status that nsDocShell::FilterStatusForErrorPage returns as NS_OK (nsDocShell.cpp:6252: the tab is left where it was and DisplayLoadError is not called, :6359-6366); the wait is now decided by the name, from the names of that filter (ERROR_PAGE_NAMES, 43), and a name outside them is read at once with no wait and no error",
+  "fix": "oss-invisible/playwright@4b36ce033ca7f2981e75492a70310164ac14d8e8",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_page_connect_to_port_80_is_declared_with_its_decision_in_the_two_cells_that_read_it_against_retail_and_nowhere_else",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the list of the requests ours sends a proxy beyond retail had no entry for the CONNECT to port 80 that an http:// page goes in where the road accepts it (the session sets the tunnel flag only there, and sends the absolute form as retail anywhere else), and the entry of the captive portal said a CONNECT to port 80 is declared nowhere; the request is now declared with its decision, its source and the two cells that read it against retail, and the portal entry names it",
+  "fix": "oss-invisible/playwright@b5e221447d26f9622f1dc4a285fd8d1c024a8163",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_row_of_the_captive_portal_does_not_say_that_a_connect_to_port_80_is_declared_nowhere_while_the_page_one_is_declared",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the list of the requests ours sends a proxy beyond retail had no entry for the CONNECT to port 80 that an http:// page goes in where the road accepts it (the session sets the tunnel flag only there, and sends the absolute form as retail anywhere else), and the entry of the captive portal said a CONNECT to port 80 is declared nowhere; the request is now declared with its decision, its source and the two cells that read it against retail, and the portal entry names it",
+  "fix": "oss-invisible/playwright@b5e221447d26f9622f1dc4a285fd8d1c024a8163",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_road_of_the_exit_udp_record_carries_the_class_of_the_ipv6_the_core_puts_on_the_road_and_never_the_address",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the exit_udp record of the cells copied the exit field of Exit.to_road as the core gave it, and the core (ba6fb9d, _exit.py to_road) writes its v6 as the IPv6 address measured for the exit, not a boolean, so the record held an address against its rule that no address is written, and the three tests that read road v6 as a boolean were red on all six unit jobs of the core of the line (road v6 None instead of False, an address instead of True); the v6 of the road is written as its class",
+  "fix": "oss-invisible/playwright@1eaef2a7fbb914ba26350a13f0720bdd233015fd",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_host_gate_system_colors_are_extracted_from_the_retail_captures_not_typed.py::test_the_committed_reference_holds_the_scheme_the_script_wrote_from_the_captures_at_every_dpr",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the host gate's retail reference held items[\"surface.mq\"][\"prefers-color-scheme\"] = [\"dark\"] at both DPR, present since the root commit and written by no script, while the two retail captures of the system colors (RetailCaptures d5f8e27) read media.prefersLight true and prefersDark false (matchMedia('(prefers-color-scheme: light|dark)').matches, the reading of host_gate_page.html): the gate was red on 4 leaves, \"retail surface.mq.prefers-color-scheme\"; scripts/extract_retail_syscolors.py now writes that key from the captures (red on the parent of the fix: ['dark'] against the captures' ['light'])",
+  "fix": "oss-invisible/playwright@9df5b3e2a45070fee687bc390a09d280c379cc49",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_launch_behind_a_proxy_measures_the_exit_once.py::test_a_launch_behind_a_proxy_that_shows_no_address_measures_the_exit_once",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a persistent launch behind a proxy whose exit shows no address (one that answers every CONNECT with a 525 after 10 s) measured the exit twice in a row, each up to the 15 s budget: in the launcher's geo step and again in op_default_context, whose _apply_context_options(None, params) called own_proxy_context on the proxy of the launch and found nothing in the browser's ExitCache, which kept only an exit that saw an address; the launch took 23.3 s on Linux and 23.7 s on Windows against 6.7 s and 3.4 s for retail (cell http-525-late of the dual-stack matrix)",
+  "fix": "oss-invisible/playwright@036ec986d108c033381805f1925ea5256bef96b1",
+  "pr": "oss-invisible/playwright#715",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_cell_of_a_class_is_a_lab_error_when_its_rule_did_not_fire.py::test_the_leg_of_retail_of_the_second_rule_is_due_when_any_name_it_fails_was_refused",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail leg of the second rule of reply 4 (the cell socks5-reply4-every-name-but-the-document-names-only) was due only when the double answered a name the rule fails with a scripted reply after 3030 ms, but the double decides to refuse a name when the request arrives and the browser leaves during the wait (client_gone, a record with no code and no delay): whether retail shows a scripted reply or a client that left is a race between the browser closing and the wait, so the leg was a lab error that no run of the cell could exclude; the leg is now due on either outcome (red on the parent of the fix: not measured), the document, the start names of the core, addresses and served requests still do not count, and the text of a leg that is not measured lists what retail asked by name",
+  "fix": "oss-invisible/playwright@a889658febc71600bf4b32cccaf7e615df734f9c",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_cell_of_a_class_is_a_lab_error_when_its_rule_did_not_fire.py::test_the_leg_of_retail_of_the_second_rule_is_due_when_a_name_it_fails_was_asked_and_the_client_left_during_the_wait",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail leg of the second rule of reply 4 (the cell socks5-reply4-every-name-but-the-document-names-only) was due only when the double answered a name the rule fails with a scripted reply after 3030 ms, but the double decides to refuse a name when the request arrives and the browser leaves during the wait (client_gone, a record with no code and no delay): whether retail shows a scripted reply or a client that left is a race between the browser closing and the wait, so the leg was a lab error that no run of the cell could exclude; the leg is now due on either outcome (red on the parent of the fix: not measured), the document, the start names of the core, addresses and served requests still do not count, and the text of a leg that is not measured lists what retail asked by name",
+  "fix": "oss-invisible/playwright@a889658febc71600bf4b32cccaf7e615df734f9c",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_cell_of_a_class_is_a_lab_error_when_its_rule_did_not_fire.py::test_the_text_of_a_retail_leg_that_is_not_measured_lists_the_names_it_asked_by_name_with_their_outcome_sorted_once_and_at_most_twelve",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail leg of the second rule of reply 4 (the cell socks5-reply4-every-name-but-the-document-names-only) was due only when the double answered a name the rule fails with a scripted reply after 3030 ms, but the double decides to refuse a name when the request arrives and the browser leaves during the wait (client_gone, a record with no code and no delay): whether retail shows a scripted reply or a client that left is a race between the browser closing and the wait, so the leg was a lab error that no run of the cell could exclude; the leg is now due on either outcome (red on the parent of the fix: not measured), the document, the start names of the core, addresses and served requests still do not count, and the text of a leg that is not measured lists what retail asked by name",
+  "fix": "oss-invisible/playwright@a889658febc71600bf4b32cccaf7e615df734f9c",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_http_proxy_helper_asks_for_credentials.py::test_a_page_got_by_the_get_in_absolute_form_on_a_road_that_does_not_accept_port_80_has_no_problem[refused-name]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the plain-text http:// probes behind an HTTP proxy (fetch-local-http, fetch-name-http-he) and the launch-proxy page tests judged the request by the contract of engine cacb7d7ebdb, every request a tunnel, while the engine tunnels a plain-text request only where the road the core declared for the proxy says forms.port_80 accepted (juggler/SessionRoute.js tunnelFlagFor, fa50bcaf90a) and sends the GET in absolute form of Mozilla anywhere else, as retail Firefox does (netwerk/protocol/http/nsHttpConnectionInfo.cpp:111-119, unchanged); on the engine of the final round 3 (run 50586741414) fetch-local-http was red with the proxy having seen [CONNECT 192.0.2.53:443 200, GET page-a.test 200 x2, GET fetch-local-*.local 502] and no FakeDoh query, the leak assertions green; the helper of the lab that judges a page behind an HTTP proxy (page_road_problems) knew one road, the tunnel, so a page got by the GET in absolute form on a road where the core declared forms.port_80 refused came back with four problems (the name was not asked to the DoH through this proxy, no DoH CONNECT reached the proxy, the page was not reached by name: no accepted CONNECT, and the name reached the proxy as the host of a GET in absolute form); it reads the road (road=, from forms.port_80 on the wire) and judges the absolute road by a GET that names host:port accepted by the proxy, no CONNECT to the name or to its address at that port, and no DoH question outside the proxy",
+  "fix": "oss-invisible/playwright@3371bfc1fac955ad7303b9c6eb6d28ea4c9ca166",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_egress_sink_helpers.py::test_a_fetch_behind_an_http_proxy_whose_road_does_not_accept_port_80_is_handed_when_the_proxy_got_the_get_in_absolute_form_that_names_the_target",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the plain-text http:// probes behind an HTTP proxy (fetch-local-http, fetch-name-http-he) and the launch-proxy page tests judged the request by the contract of engine cacb7d7ebdb, every request a tunnel, while the engine tunnels a plain-text request only where the road the core declared for the proxy says forms.port_80 accepted (juggler/SessionRoute.js tunnelFlagFor, fa50bcaf90a) and sends the GET in absolute form of Mozilla anywhere else, as retail Firefox does (netwerk/protocol/http/nsHttpConnectionInfo.cpp:111-119, unchanged); on the engine of the final round 3 (run 50586741414) fetch-local-http was red with the proxy having seen [CONNECT 192.0.2.53:443 200, GET page-a.test 200 x2, GET fetch-local-*.local 502] and no FakeDoh query, the leak assertions green; the check of the sink of the e2e probes (_was_handed) took the CONNECT to the address the DoH answered as the only proof that the proxy was handed a plain-text probe, so on a road where the engine sends the GET in absolute form it answered False for a proxy that had got the GET naming host:port (502 for the witness it does not forward to); it reads the road of the proxy from the wire (plain_http_road) and counts the GET that names host:port as the proof on the absolute road",
+  "fix": "oss-invisible/playwright@e655a8977d97ee2eb48cfd3713bc4b7a74468a58",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py::test_no_pair_that_runs_the_matrix_runs_the_three_steps_made_once_for_the_system_and_each_runs_in_one_extras_entry",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the three steps that run once for the system (the page behind a proxy that takes the name, a new context behind a proxy, closing a context) ran in the job of pair 1 of the Linux dual-stack matrix, after the matrix of its two parts: in the run where it was cancelled that job took 471 s of its parts and 450 s of those steps (70 + 322 s, 15 + 136 + 66 s and 423 s of the second alone, in three runs), more than the 12 minutes a pair is held to. They are now steps of two entries of the matrix that are no pair of parts, each of them in one entry, and no pair that runs the parts runs any of them.",
+  "fix": "oss-invisible/playwright@678645ec913a8b6cd71b83889597aea09d5d7c77",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py::test_each_extras_entry_of_the_linux_job_stays_in_the_limit_of_a_pair_with_the_limits_of_its_steps",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the Linux dual-stack job had no entry that ran the three steps made once for the system apart from the parts, so the limits of those steps (3, 8 and 2 minutes) were never held to the limit of a pair: they were added to a pair that also runs the matrix. They are now in entries of their own and the test holds the limits of the steps of each entry, with what the job does around them, to the 12 minutes of a pair.",
+  "fix": "oss-invisible/playwright@678645ec913a8b6cd71b83889597aea09d5d7c77",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_road_follows_the_exit.py::test_an_exit_that_changed_with_the_same_families_sends_the_browser_one_road_with_the_udp_of_the_new_exit_measured_once",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "when the exit of a session behind a proxy changed while the session was open and kept the same IP families, only the zone and the position followed: the road the engine was told at launch (the IPv6 address of the exit, from which WebRTC takes its IPv6 host address, and the UDP verdict of the exit) stayed the old exit's, so a page read the IPv6 host network of an exit the session had left; the check now measures the UDP of the new exit through the core and sends the road of that exit once (setSessionRoad, which the server turns into Browser.setBrowserProxy with the proxy of the launch) (red on the parent of a273bd70: the browser was sent no road)",
+  "fix": "oss-invisible/playwright@a273bd706770c523386a8d7618c98165516653d0",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_road_follows_the_exit.py::test_every_live_context_of_the_endpoint_is_sent_the_road_of_the_exit_it_is_at_with_the_udp_measured_once",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a context given a proxy of its own kept the road of the exit of that proxy it was born with after the exit changed with the same IP families, so its pages read the IPv6 host network of the old exit; ExitFollow now measures the UDP of the new exit once per endpoint and sends every live context of the endpoint Browser.setContextProxy with the road of that exit (context_proxy_command of the core) (red on the parent of a273bd70: the contexts were sent no proxy command)",
+  "fix": "oss-invisible/playwright@a273bd706770c523386a8d7618c98165516653d0",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_road_follows_the_exit.py::test_an_exit_that_changes_while_a_context_is_born_is_the_road_the_context_ends_on_and_it_keeps_following",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the road of a context given a proxy of its own was sent to it while it was born: a check of another thread that moved the road of the endpoint between the decision of the birth and its last command sent the context the road of the new exit, and Browser.setContextProxy of the birth (made from the road of the exit the birth saw) overwrote it, so the context stayed on the road of the old exit; _send_road now sends a context in birth nothing and marks it, and birth_done sends the road of the exit the endpoint is at when it is not the one the command of the birth carried (red on the parent of the fix: the last road the context was sent carried the IPv6 address of the old exit)",
+  "fix": "oss-invisible/playwright@511333593f49edd02b3cba5d8299b6f24a5b51a1",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_zone_follows_the_exit.py::test_the_first_check_of_the_exit_is_due_an_interval_after_the_launch_measured_it_not_at_the_first_context_or_page[sync]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the first check of the exit of a session behind a proxy was due at once, because the instant of the last check started at 0, so the first context or page measured through the proxy an exit the launch had just measured; apply_session_geo now starts the interval at the instant the launch's measure ends, so the first check is due one interval (120 s) after it, as the server does for a context with a proxy of its own (red on the parent of the fix: the first page after the launch measured the exit again)",
+  "fix": "oss-invisible/playwright@4f9b538701691f3cba56a028ee2f421e75d34716",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_zone_follows_the_exit.py::test_the_first_check_of_the_exit_is_due_an_interval_after_the_launch_measured_it_not_at_the_first_context_or_page[async]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the first check of the exit of a session behind a proxy was due at once, because the instant of the last check started at 0, so the first context or page measured through the proxy an exit the launch had just measured; apply_session_geo now starts the interval at the instant the launch's measure ends, so the first check is due one interval (120 s) after it, as the server does for a context with a proxy of its own (red on the parent of the fix: the first page after the launch measured the exit again)",
+  "fix": "oss-invisible/playwright@4f9b538701691f3cba56a028ee2f421e75d34716",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_zone_follows_the_exit_against_retail_e2e.py::test_after_the_change_every_surface_says_the_zone_of_the_new_exit",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a service worker that was alive when the exit of a proxy changed kept the zone of the session it was born in, while the documents of the same context read the zone of the new exit, so a page read two zones",
+  "fix": "oss-invisible/firefox_antidetect_patch@b8a786c4c377fca110627267cd7ab6aed9f4a7ff",
+  "pr": "oss-invisible/firefox_antidetect_patch#140",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_page_goto_navigates_without_a_user_gesture_e2e.py::test_a_goto_sends_the_request_of_the_first_page_of_retail_with_no_sec_fetch_user",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "page.goto sent Sec-Fetch-User: ?1 in the request of the document, because Juggler's navigation passed a valid user gesture; a retail Firefox 159 sends no Sec-Fetch-User for the page it opens on its own (the startup homepage) and a client's goto is never a gesture of a user (retail capture 4-homepage, tests/data/retail_navigation_sec_fetch)",
+  "fix": "oss-invisible/firefox_antidetect_patch@b5f690159b3ede9d2093d8a735dea065ccebcbb6",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_page_goto_navigates_without_a_user_gesture_e2e.py::test_a_second_goto_in_the_same_tab_sends_no_sec_fetch_user_either",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "page.goto sent Sec-Fetch-User: ?1 in the request of the document, because Juggler's navigation passed a valid user gesture; a retail Firefox 159 sends no Sec-Fetch-User for the page it opens on its own (the startup homepage) and a client's goto is never a gesture of a user (retail capture 4-homepage, tests/data/retail_navigation_sec_fetch)",
+  "fix": "oss-invisible/firefox_antidetect_patch@b5f690159b3ede9d2093d8a735dea065ccebcbb6",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_route_of_a_branch_round_tries_the_pulls_api_again_only_on_a_5xx_or_a_reply_that_is_not_json.py::test_the_third_try_can_still_win",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the step \"look for an open pull request of this branch against main\" of the job route of branch.yml called gh api repos/$REPO/pulls once, and a 503 of the API or a reply that was not JSON (\"invalid character 'S' looking for beginning of value\", runs 50618611442, 50619183842, 50619333554) was a red route and a red round; the call is now scripts/ci_open_pull_requests.sh: three tries in all with waits of 5 s and 15 s on HTTP 5xx or a reply gh could not read as JSON, a FAIL at once on any other error, a FAIL after three falls (red on the parent of the fix 0dcc9516: the script does not exist, the step calls gh api once; proved with the test run on a tree with branch.yml of 0dcc9516 and without the script: 24 failed)",
+  "fix": "oss-invisible/playwright@b27cfe8d9cb9378e5dc39dd7387be458d92ed1e1",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_a_viewport_taller_than_the_area_is_refused_and_nothing_reaches_the_engine",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a viewport asked for after the launch (new_context, new_page, set_viewport_size) that is larger than the usable area of the screen the seed declares reached the engine unchecked: 1280x720 on a 1366x768 screen (usable area 1366x635) gave a page an innerHeight of 720 beside an outerHeight of 736, which no retail Firefox gives; the fixed 1280x720 fallbacks of the server and of the hand were a screen no seed is bound to have (red on the parent bf5485d2^: _apply_context_options sent Browser.setDefaultViewport for 1280x720 on a declared 1366x768 screen and raised nothing)",
+  "fix": "oss-invisible/playwright@ad28376df3ff678d1133bd93f96f413808629554",
+  "pr": "oss-invisible/playwright#716",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_set_viewport_size_beyond_the_area_is_refused_before_the_engine_is_asked",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a viewport asked for after the launch (new_context, new_page, set_viewport_size) that is larger than the usable area of the screen the seed declares reached the engine unchecked: 1280x720 on a 1366x768 screen (usable area 1366x635) gave a page an innerHeight of 720 beside an outerHeight of 736, which no retail Firefox gives; the fixed 1280x720 fallbacks of the server and of the hand were a screen no seed is bound to have (red on the parent bf5485d2^: _apply_context_options sent Browser.setDefaultViewport for 1280x720 on a declared 1366x768 screen and raised nothing)",
+  "fix": "oss-invisible/playwright@ad28376df3ff678d1133bd93f96f413808629554",
+  "pr": "oss-invisible/playwright#716",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_the_hand_plans_inside_the_declared_viewport_when_the_page_gives_none",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a viewport asked for after the launch (new_context, new_page, set_viewport_size) that is larger than the usable area of the screen the seed declares reached the engine unchecked: 1280x720 on a 1366x768 screen (usable area 1366x635) gave a page an innerHeight of 720 beside an outerHeight of 736, which no retail Firefox gives; the fixed 1280x720 fallbacks of the server and of the hand were a screen no seed is bound to have (red on the parent bf5485d2^: _apply_context_options sent Browser.setDefaultViewport for 1280x720 on a declared 1366x768 screen and raised nothing)",
+  "fix": "oss-invisible/playwright@ad28376df3ff678d1133bd93f96f413808629554",
+  "pr": "oss-invisible/playwright#716",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_a_picture_of_a_page_that_cannot_be_measured_is_the_size_the_session_declares",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a viewport asked for after the launch (new_context, new_page, set_viewport_size) that is larger than the usable area of the screen the seed declares reached the engine unchecked: 1280x720 on a 1366x768 screen (usable area 1366x635) gave a page an innerHeight of 720 beside an outerHeight of 736, which no retail Firefox gives; the fixed 1280x720 fallbacks of the server and of the hand were a screen no seed is bound to have (red on the parent bf5485d2^: _apply_context_options sent Browser.setDefaultViewport for 1280x720 on a declared 1366x768 screen and raised nothing)",
+  "fix": "oss-invisible/playwright@ad28376df3ff678d1133bd93f96f413808629554",
+  "pr": "oss-invisible/playwright#716",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_viewport_that_does_not_fit_the_screen_of_the_seed_is_refused.py::test_a_persistent_launch_takes_the_viewport_of_the_launch_through_the_same_function",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a launch with profile_dir= had no way to be given the viewport that chooses the screen of the seed: the constructor refused the argument (red on the parent: TypeError), so the persistent context could not be held to a screen drawn for its viewport",
+  "fix": "oss-invisible/playwright@3f054b8a224fd4a50b44049e4f48512bd7ac890b",
+  "pr": "oss-invisible/playwright#716",
+  "added": "2026-12-20"
  }
 ]

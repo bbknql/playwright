@@ -46,6 +46,12 @@ jobs:
     outputs:
       run: ${{ steps.pr.outputs.run }}
     steps:
+      # Only the script of the step below, of the commit of the push; no credential is kept.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci_open_pull_requests.sh
+          sparse-checkout-cone-mode: false
       - name: look for an open pull request of this branch against main
         id: pr
         env:
@@ -55,7 +61,8 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          open=$(gh api -X GET "repos/$REPO/pulls" -f state=open -f base=main -f head="$OWNER:$BRANCH" --jq 'map(.number|tostring)|join(" ")')
+          # A 5xx of the API or a reply that is not JSON is tried again, three tries in all; any other error ends here, red (scripts/ci_open_pull_requests.sh).
+          open=$(bash scripts/ci_open_pull_requests.sh)
           if [ -n "$open" ]; then
             echo "pull request(s) against main already run the round on this commit: $open"
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -65,7 +72,8 @@ jobs:
           fi
 
   # The permissions are the union of tests.yml and what it calls
-  # (core-on-index.yml): contents: read, as at tests.yml:10 and core-on-index.yml:73.
+  # (core-on-index.yml): contents: read, as at core-on-index.yml:73, and actions: read,
+  # as tests.yml (the jobs that install the core of the branch download its wheel with `gh run download`).
   tests:
     needs: route
     if: needs.route.outputs.run == 'true'
@@ -73,9 +81,13 @@ jobs:
     secrets: inherit
     permissions:
       contents: read
+      actions: read
 
   # The union of e2e.yml and what it calls (core-on-index.yml, linux-deps.yml):
-  # contents: read, as at e2e.yml:52, core-on-index.yml:73 and linux-deps.yml:48.
+  # contents: read, as at e2e.yml:52, core-on-index.yml:73 and linux-deps.yml:48,
+  # and actions: read, as the jobs e2e-dualstack-run-seconds and
+  # e2e-dualstack-run-seconds-windows of e2e.yml (gh api lists and downloads the
+  # artifacts of this run).
   e2e:
     needs: route
     if: needs.route.outputs.run == 'true'
@@ -83,6 +95,7 @@ jobs:
     secrets: inherit
     permissions:
       contents: read
+      actions: read
 
   # The one verdict of this workflow. Green when a pull request covers the
   # commit (the two rounds were skipped on purpose) or when both rounds are

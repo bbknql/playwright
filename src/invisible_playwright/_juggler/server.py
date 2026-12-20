@@ -49,6 +49,7 @@ from invisible_core.juggler.actions import Actions
 from invisible_core.juggler.deadline import Deadline
 from . import _bindings, dialogs, perimeter
 from ._reaped import SessionRemoval
+from .exit_follow import ExitFollow
 from ._threads import ThreadStarterLease
 from .pointer import Pointer
 from .dispatcher import (Dispatcher, ExpectNotMet, ProtocolException,
@@ -280,6 +281,13 @@ EXIT_PREF = "invisible.server.exit"
 #: (`test_session_transport.py` and `test_cursor_wiring.py` pin that `SESSION_SEED_PREF` is absent with humanising off). Like every key of this
 #: block it is taken out in `op_launch` before the profile is written.
 GEO_SEED_PREF = "invisible.server.geo_seed"
+#: THE SCREEN THE SESSION DECLARES, as the server needs to read it: the JSON of `{"screen": {"width", "height"} (CSS pixels), "device":
+#: {"width", "height"} (device pixels), "scale": the display scale, "area": {"width", "height"} (CSS pixels)}` and, when the launch was given
+#: a viewport, `"viewport"` (the same shape), where `area` is the usable area of the maximized window (the core's `context_geometry` viewport). ONE fact, written in `build_prefs` from the profile the
+#: core drew and read in `session_declared_screen`; `op_launch` takes the key out before the profile is written. The server keeps it on
+#: the browser (`BrowserDispatcher.declared_screen`): a viewport that is asked for after the launch and does not fit `area` is refused
+#: (`viewport_outside_the_screen`), and the places that need a size before a page can say its own take the viewport the session declares (`declared_viewport`).
+DECLARED_SCREEN_PREF = "invisible.server.declared_screen"
 #: The persona's keyboards, as Windows writes its input profiles (LANGID:KLID
 #: joined by semicolons, the language's first), decided by the core from the
 #: session's language AND country (`keyboard.profiles_for`). Server-only, like
@@ -314,6 +322,7 @@ def take_session_motion(prefs: Dict) -> tuple:
     rest.pop(EXIT_PREF, None)
     rest.pop(GEO_SEED_PREF, None)
     rest.pop(PERSONA_PREF, None)
+    rest.pop(DECLARED_SCREEN_PREF, None)
     return (rest,
             (None if seed is None else int(seed)),
             (None if budget_ms is None else int(budget_ms) / 1000.0))
@@ -333,6 +342,25 @@ def session_geo_seed(prefs: Dict) -> Optional[int]:
     Read BEFORE `take_session_motion` takes the key out."""
     value = prefs.get(GEO_SEED_PREF)
     return None if value is None else int(value)
+
+
+def session_declared_screen(prefs: Dict) -> Optional[Dict[str, Any]]:
+    """The screen the launcher declared (`DECLARED_SCREEN_PREF`), or None when it named none or a form that is not whole: a session
+    that declared no screen has no area to hold a viewport to, and no size to fall back on. Read BEFORE `take_session_motion` takes the
+    key out."""
+    value = prefs.get(DECLARED_SCREEN_PREF)
+    if not isinstance(value, str):
+        return None
+    try:
+        screen = json.loads(value)
+        for part in ("screen", "device", "area") + (("viewport",) if "viewport" in screen else ()):
+            for side in ("width", "height"):
+                if int(screen[part][side]) <= 0:
+                    return None
+        float(screen["scale"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    return screen
 
 
 def session_exit(prefs: Dict) -> Optional[Exit]:
@@ -709,12 +737,13 @@ def _run_callers_code(injected: InjectedScript, frame_id: str, params: Dict,
         argument.release()
 
 
-def _refuse_parameter(operation: str, parameter: str):
+def _refuse_parameter(operation: str, parameter: str, **fields):
     """Refuse one parameter of a served operation with the sentence `perimeter.REFUSED_PARAMETERS` holds for it.
 
     ⛔ THE ONLY WAY A PARAMETER IS REFUSED, so that the inventory and the code cannot drift: the test of the refusals reads
-    every call of this function in the file and holds it to that table, both ways."""
-    raise ProtocolException(perimeter.parameter_refusal(operation, parameter))
+    every call of this function in the file and holds it to that table, both ways. `fields` are the values of the case a sentence
+    names (the viewport asked for and the screen of the seed)."""
+    raise ProtocolException(perimeter.parameter_refusal(operation, parameter, **fields))
 
 
 def _refuse_unserved_screenshot_parameters(params: Dict) -> None:
@@ -3522,8 +3551,9 @@ class PageDispatcher(Dispatcher):
             session, self.lifecycle, self.injected, self.number)
         #: The viewport as the client was told it (the initializer's, then
         #: `setViewportSize`): the hand plans inside it, unless the page is not pinned (`planning_viewport`).
-        self.viewport_size = _viewport_as_told(context.options.get("viewport")) or {
-            "width": 1280, "height": 720}
+        #: ⛔ NEVER A CONSTANT: a context with no viewport of its own (`no_viewport=True`) is planned inside the viewport the session
+        #: declares (`BrowserDispatcher.declared_viewport`), the usable area of its screen; None when the browser declared none.
+        self.viewport_size = _viewport_as_told(context.options.get("viewport")) or context.browser.declared_viewport()
         #: ⛔ A POPUP THE ENGINE DID NOT PIN has no viewport of its own: its size is its window's, which can still change after its first
         #: script, so the client is told none (`viewport_size` None, Playwright's meaning of a page whose viewport is not emulated) and
         #: the wrapper reads the size when it needs it (`planning_viewport`). True from birth for a popup under the declared default;
@@ -3537,7 +3567,8 @@ class PageDispatcher(Dispatcher):
             self.actions, self.injected, self.number,
             context.browser.session_seed, context.browser.motion_budget_s,
             self.planning_viewport,
-            draws=context.browser.pointer_draws)
+            draws=context.browser.pointer_draws,
+            declared_viewport=context.browser.declared_viewport())
         self._frames: Dict[str, Any] = {}
         #: The child frames the client was told of (`frameAttached`), to tell it of the ones born before the hook was in.
         self._told_attached: set = set()
@@ -4605,6 +4636,10 @@ class PageDispatcher(Dispatcher):
         return None
 
     def op_set_viewport_size(self, params: Dict) -> Any:
+        # ⛔ HELD TO THE SCREEN OF THE SEED BEFORE THE ENGINE IS ASKED, as the context's is (`viewport_outside_the_screen`).
+        outside = self.context.browser.viewport_outside_the_screen(params.get("viewportSize"))
+        if outside is not None:
+            _refuse_parameter("set_viewport_size", "viewport", **outside)
         self.send("Page.setViewportSize", only_set(
             {"viewportSize": params.get("viewportSize")}))
         if params.get("viewportSize"):
@@ -4692,11 +4727,16 @@ class PageDispatcher(Dispatcher):
                 "                     document.body ? document.body.scrollWidth : 0),"
                 " fullHeight: Math.max(document.documentElement.scrollHeight,"
                 "                      document.body ? document.body.scrollHeight : 0)})")
-            # A page that cannot be measured still gets photographed, at the
-            # size the caller most likely has. Failing here would turn an
-            # unusual page into no screenshot at all.
-            box = box or {"x": 0, "y": 0, "width": 1280, "height": 720,
-                          "fullWidth": 1280, "fullHeight": 720}
+            # A page that cannot be measured still gets photographed, at the viewport the session declared for it (`planning_viewport`:
+            # the size the client was told, or the one the screen of the seed declares), never at a size of nobody's. Failing here would
+            # turn an unusual page into no screenshot at all.
+            if not box:
+                size = self.planning_viewport()
+                if not size:
+                    raise ProtocolException(
+                        "screenshot: the page could not be measured and this session declared no viewport to take its size from")
+                box = {"x": 0, "y": 0, "width": size["width"], "height": size["height"],
+                       "fullWidth": size["width"], "fullHeight": size["height"]}
             if params.get("fullPage"):
                 clip = {"x": 0, "y": 0,
                         "width": box["fullWidth"], "height": box["fullHeight"]}
@@ -4833,13 +4873,45 @@ class PageDispatcher(Dispatcher):
         that arms the engine. Without this, `page.expect_file_chooser()` waits
         for an event nobody will ever send and dies on its own timeout, with
         nothing in the log saying why.
+
+        ⛔ APPLIED UP TO THE WRITE, NOT UP TO THE ENGINE'S ANSWER. The client sends this message with no reply, and the click that
+        opens the dialog follows at once on the same connection: the transport starts that next message only after this handler
+        has returned (`transport.Turns`), so what this handler must have done by then is the command WRITTEN to the engine (the
+        engine takes its commands in the order they are written, so the click is read after the interception is armed). It does not
+        wait for the answer: that would hold the next message of the connection for as long as the engine takes, for nothing the next
+        message needs.
+
+        The answer is waited for on a thread of its own, never by the worker (it would hold a worker of the pool) and never by the
+        engine's reader (the answer can only come through it). An engine error is kept in `handler_errors`, where this repository
+        keeps what no caller can be told: the client sent this with no reply and nobody is left to receive an error. A page closed
+        or a connection ended while waiting (`TargetClosedError`, `Interrupted`) is not an error of the subscription: the page that
+        was being armed no longer exists, so nothing is kept. A failure to WRITE is raised here, as it always was.
         """
         if params.get("event") == "fileChooser":
-            self.conn.send(
+            pending = self.conn.send_async(
                 "Page.setInterceptFileChooserDialog",
                 {"enabled": bool(params.get("enabled"))},
-                session=self.session, timeout=None)
+                session=self.session)
+            self.context.browser.thread_starter.start(
+                target=self._await_file_chooser_subscription, args=(pending,),
+                name="invpw-file-chooser-subscription")
         return None
+
+    def _await_file_chooser_subscription(self, pending: Any) -> None:
+        """The answer of `Page.setInterceptFileChooserDialog` (see `op_update_subscription`), on the thread made for it."""
+        try:
+            pending.wait(None)
+        except (juggler.TargetClosedError, juggler.Interrupted):
+            return
+        except juggler.ProtocolError as refused:
+            why = str(refused)         # already begins with the command's name
+        except Exception as failure:
+            why = "Page.setInterceptFileChooserDialog: %s: %s" % (type(failure).__name__, failure)
+        else:
+            return
+        conn = self.conn
+        if len(conn.handler_errors) < 32:
+            conn.handler_errors.append(why)
 
     def op_run_before_unload(self, params: Dict) -> Any:
         """⛔ `close(run_before_unload=True)` means: let the page show its
@@ -5424,6 +5496,8 @@ class BrowserContextDispatcher(Dispatcher):
         "grantPermissions": "op_grant_permissions",
         "clearPermissions": "op_clear_permissions",
         "setGeolocation": "op_set_geolocation",
+        "setSessionGeo": "op_set_session_geo",
+        "setSessionRoad": "op_set_session_road",
         "setOffline": "op_set_offline",
         "setExtraHTTPHeaders": "op_set_extra_headers",
         "storageState": "op_storage_state",
@@ -5544,6 +5618,9 @@ class BrowserContextDispatcher(Dispatcher):
             self.browser.contexts.remove(self)
         except ValueError:
             pass
+        follow = getattr(self.browser, "exit_follow", None)
+        if follow is not None:
+            follow.forget(self.context_id)
         forget = getattr(self.browser, "_forget_downloads_of", None)
         if forget is not None:
             forget(self.context_id)
@@ -5692,6 +5769,12 @@ class BrowserContextDispatcher(Dispatcher):
     def op_noop(self, params: Dict) -> Any:
         return None
 
+    def answers_later(self, method: str, params: Dict) -> bool:
+        """A page of a context behind a proxy of its own whose exit is due to be measured again (`exit_follow.py`) waits for that measurement, up to
+        20 s every 120 s per endpoint, so it is answered from a thread of its own (`Deferred`), never by the transport worker that took it."""
+        follow = getattr(self.browser, "exit_follow", None)
+        return method == "newPage" and follow is not None and follow.is_due(self.context_id)
+
     def op_new_page(self, params: Dict) -> Any:
         """Ask the engine for a page, then wait for its adoption.
 
@@ -5715,6 +5798,9 @@ class BrowserContextDispatcher(Dispatcher):
                 "(pageNumber), reserved by the client at the call; got %r"
                 % (number,))
         browser = self.browser
+        follow = getattr(browser, "exit_follow", None)
+        if follow is not None:
+            follow.check_context(self.context_id)       # the exit of this context's proxy, measured again when due, BEFORE the page is asked for
         # ⛔ NO BOUND OF ITS OWN on the engine's reply (issue #321). Playwright's
         # newPage carries no timeout, so the only bound that means anything is
         # the caller's: a navigation that opens the page, an MCP tool call. A
@@ -5789,6 +5875,26 @@ class BrowserContextDispatcher(Dispatcher):
         self._browser_send("Browser.setGeolocationOverride",
                            {"geolocation": params.get("geolocation")})
         return None
+
+    def op_set_session_geo(self, params: Dict) -> Any:
+        """The zone and the position of the SESSION moved (its exit changed, `_session.follow_exit`): `{"timezoneId"?, "geolocation"?}`, only the
+        fields that moved, for a context that took them from the session. A name of this package alone (no Playwright client has it), sent by the
+        client the way it sends `mouseMove` with `humanise`. It is the very command `_apply_context_options` sends when the context is born, sent again:
+        `Browser.setTimezoneOverride` and `Browser.setGeolocationOverride` on this context (the default one is addressed by absence).
+
+        ⛔ A POSITION OF NONE IS NOT SENT: the client does not send a field it has no value for, and a null here would clear the override
+        (`op_set_geolocation`), which is not what "the new exit has no point" means: the position stays what it was."""
+        if params.get("timezoneId"):
+            self._browser_send("Browser.setTimezoneOverride", {"timezoneId": params["timezoneId"]})
+        if params.get("geolocation"):
+            self._browser_send("Browser.setGeolocationOverride", {"geolocation": params["geolocation"]})
+        return None
+
+    def op_set_session_road(self, params: Dict) -> Any:
+        """The road of the SESSION moved (its exit changed with the same families, `_session.road_to_follow`): the browser's own command, reached through this
+        context. A launch with a profile of its own (`launch_persistent_context`) has no browser object on the client, only this context, and its channel is
+        the one that reaches the server; there is one browser behind it, so the command is the browser's (`BrowserDispatcher.op_set_session_road`)."""
+        return self.browser.op_set_session_road(params)
 
     def op_set_offline(self, params: Dict) -> Any:
         """Juggler's `Browser.setOnlineOverride`, the command
@@ -5866,7 +5972,25 @@ NO_OVERRIDE_OPTIONS = ("colorScheme", "reducedMotion", "forcedColors")
 class BrowserDispatcher(Dispatcher):
     TYPE = "Browser"
     METHODS = {"newContext": "op_new_context", "close": "op_close",
-               "newPage": "op_new_page"}
+               "newPage": "op_new_page", "setSessionRoad": "op_set_session_road"}
+
+    #: The proxy the session was LAUNCHED with, as the launch was given it (`BrowserTypeDispatcher.op_launch` sets it): the road of the session follows its exit
+    #: with this proxy (`op_set_session_road`), and the client never sends a proxy, credentials included, for it. None for a launch with no proxy.
+    launch_proxy: Optional[Dict] = None
+
+    def op_set_session_road(self, params: Dict) -> Any:
+        """The road of the SESSION moved (its exit changed with the same families, `_session.road_to_follow`): `{"exit": <the wire form of an Exit>}`. A name of this
+        package alone (no Playwright client has it), sent by the client the way it sends `setSessionGeo`. It is the very first command of the session
+        (`launch_proxy_command` of the core: `Browser.setBrowserProxy` with the proxy of the launch and the road of the exit) sent again with the new exit, which is
+        what `Browser.setBrowserProxy` repeated means to the engine. The road of a context given a proxy of its own is another command (`Browser.setContextProxy`, `exit_follow.py`).
+
+        The exit is the client's measurement, whole, and nothing is measured here. A command the engine refuses raises to the client, which keeps the road it had."""
+        try:
+            command, body = launch_proxy_command(self.launch_proxy, exit=Exit.from_wire(params["exit"]))
+        except (KeyError, ValueError) as exc:
+            raise ProtocolException("setSessionRoad cannot be applied: %s" % exc)
+        self.conn.send(command, body)
+        return None
 
     def answers_later(self, method: str, params: Dict) -> bool:
         """A context given a proxy of its own waits for the exit of that endpoint, whatever the kind of the proxy (the core measures the
@@ -5881,6 +6005,9 @@ class BrowserDispatcher(Dispatcher):
         except ValueError:
             return False              # a proxy that cannot be read is refused at once, by the command itself
 
+    #: The clock of the exit check (`exit_follow.py`): seconds, monotonic. A name of the browser so that a test moves it.
+    exit_clock = staticmethod(time.monotonic)
+
     #: How long the engine's reader waits for the gate of the events before it delivers the event anyway (see `events_gate`).
     GATE_WAIT_S = 5.0
     #: How long a page that is being built waits for the gate before it is built without it.
@@ -5894,7 +6021,8 @@ class BrowserDispatcher(Dispatcher):
                  service_workers_enabled: bool = True,
                  layout: str = "us", pointer_draws: bool = False,
                  udp_stun_servers: Optional[list] = None,
-                 geo_seed: Optional[int] = None) -> None:
+                 geo_seed: Optional[int] = None,
+                 declared_screen: Optional[Dict[str, Any]] = None) -> None:
         self.conn = conn
         # ⛔ THE EVENTS OF A SESSION GO THROUGH A GATE. A new page is handed the events it missed (`replay`) by the thread that builds it,
         # while the engine's reader goes on delivering the live ones to the same subscribers: a popup's destination committed (live) in the
@@ -5954,11 +6082,16 @@ class BrowserDispatcher(Dispatcher):
         #: The seed of the session as the position of a context's exit is drawn from it (`GEO_SEED_PREF`); apart from `session_seed`,
         #: which is None when the session does not humanise.
         self.geo_seed = geo_seed
+        #: The screen the session declares (`DECLARED_SCREEN_PREF`, see `session_declared_screen`); None for a browser built without
+        #: a declaration, which holds no viewport to an area and has no size of its own to give (`declared_viewport`).
+        self.declared_screen = declared_screen
         #: The exits this served browser has measured, per proxy endpoint of any kind (the core's `ExitCache`, kept the way the
         #: core's own `Browser` keeps one): the first context given an endpoint waits for its measurement, the later ones reuse
         #: it, and every fact the context shows a page (IPv6, zone, language, position, UDP road) comes from that one exit.
         #: ONE per browser, never shared with another one, and it dies with it.
         self.exit_cache = ExitCache()
+        #: The exits the contexts given a proxy of their own are behind, followed while the session is open (`exit_follow.py`); dies with the browser.
+        self.exit_follow = ExitFollow(self)
         #: Chosen for this browser: the prefix of the native names of its exposed functions (see `_bindings`), and the
         #: directory of its engine (set by `launch`), which says whether the engine has what they need.
         self.binding_token = secrets.token_hex(6)
@@ -6687,6 +6820,49 @@ class BrowserDispatcher(Dispatcher):
         ("userAgent", "Browser.setUserAgentOverride", "userAgent"),
     )
 
+    def usable_area(self) -> Optional[Dict[str, int]]:
+        """The usable area of the screen this session declares, in CSS pixels: the content size of its maximized window
+        (`context_geometry`). None for a browser built without a declaration."""
+        if self.declared_screen is None:
+            return None
+        area = self.declared_screen["area"]
+        return {"width": int(area["width"]), "height": int(area["height"])}
+
+    def declared_viewport(self) -> Optional[Dict[str, int]]:
+        """The viewport this session declares for its pages: the one its launch was given, else the usable area of its screen. None for a
+        browser built without a declaration.
+
+        ⛔ THE ONE SIZE THAT STANDS WHERE A CONSTANT USED TO. The places that need a viewport before a page can say its own (the
+        hand's bounds, a picture of a page that cannot be measured, a context that has no viewport of its own) take this one: never a
+        nominal 1280x720, which no seed's screen is bound to hold."""
+        if self.declared_screen is None:
+            return None
+        size = self.declared_screen.get("viewport") or self.declared_screen["area"]
+        return {"width": int(size["width"]), "height": int(size["height"])}
+
+    def viewport_outside_the_screen(self, viewport: Optional[Dict[str, Any]]) -> Optional[Dict[str, int]]:
+        """⛔ THE FIELDS OF THE REFUSAL OF A VIEWPORT THAT DOES NOT FIT THE USABLE AREA OF THE DECLARED SCREEN, or None when it fits.
+
+        The size of a window is the screen's work area at most, and a page in a window larger than it would read an `innerHeight`
+        beside an `outerHeight` that no retail gives (1280x720 on a 1366x768 screen, whose area is 1366x635). The viewport that is
+        declared by the core (`declared_viewport` of the session) fits by construction and is not asked; one the caller wrote is held
+        to the area, in both sides. A browser built without a declaration holds nothing. The caller refuses with them
+        (`_refuse_parameter("new_context", "viewport", **fields)` and the page's `set_viewport_size`: the two sentences of
+        `perimeter.REFUSED_PARAMETERS`, each raised where the test of the refusals reads it)."""
+        area = self.usable_area()
+        if area is None or not viewport or _viewport_is_declared(viewport):
+            return None
+        width, height = int(viewport["width"]), int(viewport["height"])
+        if width <= area["width"] and height <= area["height"]:
+            return None
+        screen = self.declared_screen
+        return dict(
+            viewport_width=width, viewport_height=height,
+            area_width=area["width"], area_height=area["height"],
+            device_width=int(screen["device"]["width"]), device_height=int(screen["device"]["height"]),
+            scale_percent=int(round(float(screen["scale"]) * 100)),
+            screen_width=int(screen["screen"]["width"]), screen_height=int(screen["screen"]["height"]))
+
     def op_new_context(self, params: Dict) -> Any:
         # ⛔ NO BOUND OF ITS OWN, on this or on any option below, for the
         # reason `op_new_page` gives (#321): Playwright's newContext carries no
@@ -6697,12 +6873,16 @@ class BrowserDispatcher(Dispatcher):
         result = self.conn.send("Browser.createBrowserContext",
                                 {"removeOnDetach": True}, timeout=None)
         context_id = result["browserContextId"]
-        with self._values_held():
+        # A context with a proxy of its own measures that exit at its birth (up to 20 s): it takes no lock, so it does not stop the births of the
+        # others nor the guard of the persona file. It follows nothing of the session (`_given_the_session_s_values`), so it has no values to hold.
+        with (contextlib.nullcontext() if params.get("proxy") else self._values_held()):
             params = self._given_the_session_s_values(params)
             follow = self._follows(params)
             try:
                 self._apply_context_options(context_id, params)
             except BaseException:
+                # A context whose birth failed is not followed (`exit_follow.py`): it would stay "in birth" for the life of the browser.
+                self.exit_follow.forget(context_id)
                 self.conn.send("Browser.removeBrowserContext",
                                {"browserContextId": context_id}, timeout=None)
                 raise
@@ -6732,16 +6912,29 @@ class BrowserDispatcher(Dispatcher):
         # exit's: the core decides them ONCE, here, before the first command about the context and so before its first page
         # (`own_proxy_context`: the exit of THAT proxy is measured once per endpoint in this browser, `Browser.setContextProxy` is
         # declared with it, and the zone, the language and the position the caller did not write are the exit's, decided by the
-        # function the launch decides them with). What the caller wrote for the context wins; nothing is borrowed from the launch's
-        # exit, and nothing is decided here a second time. The options below are the ones it hands back (a copy).
+        # function the launch decides them with). What the caller wrote for the context wins; nothing is decided here a second time. The DEFAULT
+        # context (`context_id is None`) is the launch's own, in the same instant behind the same proxy: it has the exit the launch measured,
+        # even one that saw no address, and does not measure it again; a context created later reuses that exit only when it saw an address,
+        # and one given another proxy has the exit of that proxy. The options below are the ones it hands back (a copy).
         own_proxy = None
         options = params
+        # ⛔ THE VIEWPORT IS HELD TO THE SCREEN BEFORE ANY COMMAND ABOUT THE CONTEXT, and before its exit is measured: a context that is
+        # refused leaves nothing of itself in the engine (`op_new_context` removes the context that was created for it), and a caller
+        # who asked for a size no screen of this seed can show is not made to wait for a measurement first.
+        if not _context_has_no_viewport(params):
+            outside = self.viewport_outside_the_screen(params.get("viewport"))
+            if outside is not None:
+                _refuse_parameter("new_context", "viewport", **outside)
         if params.get("proxy"):
             try:
-                own_proxy, options = own_proxy_context(params, self.udp_stun_servers, self.exit_cache, self.geo_seed)
+                own_proxy, options = own_proxy_context(params, self.udp_stun_servers, self.exit_cache, self.geo_seed,
+                                                       launch_context=context_id is None)
             except (ValueError, GeoTimezoneError) as exc:
                 raise ProtocolException(
                     "new_context(proxy=...) cannot be applied: %s" % exc)
+            # the exit of that proxy is followed from now on (exit_follow.py): its zone, language and position, and its ROAD, which for a context born after the exit
+            # changed is the road of the exit the endpoint is at now, not the one the cache kept; the command stays the last about the context.
+            options, own_proxy = self.exit_follow.born(context_id, params, options, own_proxy)
         # `service_workers="block"` is the ENGINE's switch for this context
         # (`Browser.setServiceWorkersBlocked`, firefox-37). Playwright's own
         # server honours it with an init script that replaces
@@ -6804,17 +6997,6 @@ class BrowserDispatcher(Dispatcher):
         # ONCE, as context options, and never again - so a place that forgets
         # one is a feature that silently does not exist rather than one that
         # fails.
-        # A context may carry its OWN proxy, and Playwright documents it as
-        # overriding the browser-level one. Same refusal as the launch path:
-        # a context whose proxy cannot be expressed must not come back usable.
-        if own_proxy is not None:
-            # ⛔ MEASURED BEFORE IT IS SENT (above, by the core). The exit of the proxy travels in this very command, as its `road`
-            # (`Exit.to_road`: the forms the proxy accepts, the families of the exit and where the UDP goes, `whole` or `none`), without
-            # which the engine refuses the command. The STUN servers are the SESSION's, the launch's own list. This is the ONE place a
-            # context's proxy is applied, for the sync and async clients and for a remote one alike. A `udp`, `v6`, `v4` or `road` key in
-            # what the caller wrote is not read.
-            self._context_send("Browser.setContextProxy",
-                           dict(own_proxy, browserContextId=context_id))
         headers = params.get("extraHTTPHeaders")
         if headers:
             self._context_send("Browser.setExtraHTTPHeaders",
@@ -6900,6 +7082,25 @@ class BrowserDispatcher(Dispatcher):
                 "behavior": ("cancel" if params.get("acceptDownloads") == "deny"
                              else "saveToDisk"),
                 "downloadsDir": self._downloads_dir(context_id)}})
+        # A context may carry its OWN proxy, and Playwright documents it as
+        # overriding the browser-level one. Same refusal as the launch path:
+        # a context whose proxy cannot be expressed must not come back usable.
+        #
+        # ⛔ LAST, AFTER EVERY OTHER COMMAND ABOUT THE CONTEXT, as Playwright's own FFBrowserContext.initialize sends it. The engine opens
+        # the context's DoH connection (the warm one) when it receives `Browser.setContextProxy`, so the context must already be complete
+        # by then: the certificate errors, offline, the credentials, the zone and the rest are in place before it opens, and not after.
+        # Only the MEASUREMENT of the exit stays first (above): it decides the zone, the language and the position that are sent before.
+        if own_proxy is not None:
+            # ⛔ MEASURED BEFORE IT IS SENT (above, by the core). The exit of the proxy travels in this very command, as its `road`
+            # (`Exit.to_road`: the forms the proxy accepts, the families of the exit and where the UDP goes, `whole` or `none`), without
+            # which the engine refuses the command. The STUN servers are the SESSION's, the launch's own list. This is the ONE place a
+            # context's proxy is applied, for the sync and async clients and for a remote one alike. A `udp`, `v6`, `v4` or `road` key in
+            # what the caller wrote is not read.
+            self._context_send("Browser.setContextProxy",
+                           dict(own_proxy, browserContextId=context_id))
+        if params.get("proxy"):
+            # The birth is over: the exit that moved while it went on is sent now (`exit_follow.py`), after the last command of the birth.
+            self.exit_follow.birth_done(context_id)
 
     def _downloads_dir(self, context_id: Optional[str]) -> str:
         """The directory this context's downloads land in, under one root that
@@ -7222,6 +7423,7 @@ class BrowserTypeDispatcher(Dispatcher):
         geo_seed = session_geo_seed(launch_prefs)
         # What the launcher declared for the persona file (the seed, the pin, the position): read BEFORE `take_session_motion` takes the key out.
         persona_declared = take_persona(launch_prefs)[1]
+        declared_screen = session_declared_screen(launch_prefs)
         environment = _launch_environment(params.get("env"))
         named = {e["name"] for e in params.get("env") or []}
         environment.update({k: v for k, v in session_env.items() if k not in named})
@@ -7325,10 +7527,13 @@ class BrowserTypeDispatcher(Dispatcher):
                 # session's language in its country (German in Switzerland
                 # types on the Swiss keyboard).
                 layout=keyboard_layout, pointer_draws=pointer_draws,
-                udp_stun_servers=udp_stun_servers, geo_seed=geo_seed)
+                udp_stun_servers=udp_stun_servers, geo_seed=geo_seed,
+                declared_screen=declared_screen)
         except BaseException:
             conn.close()
             raise
+        # The proxy of the launch stays with the browser: the road of the session follows its exit with it (`BrowserDispatcher.op_set_session_road`).
+        browser.launch_proxy = params.get("proxy")
         # The exit the launch's geo step measured for the session's proxy is the browser's first one, as the core's `launch` keeps it
         # (`launch(exit=)`): a context given the same endpoint does not measure it again and shows the same exit.
         if params.get("proxy") and launch_exit is not None:

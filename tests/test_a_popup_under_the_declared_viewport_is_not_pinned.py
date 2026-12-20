@@ -132,7 +132,10 @@ DECLARED = declared_viewport({"width": 1920, "height": 947})
 def _page(context_viewport, opener, *boxes, **options):
     """A PageDispatcher with what `_build` sets before the hand and the initializer read it (`options`: more options of the context, e.g. `noDefaultViewport`)."""
     page = PageDispatcher.__new__(PageDispatcher)
-    context = types.SimpleNamespace(options={"viewport": context_viewport, **options})
+    # the browser holds no screen here: `set_viewport_size` asks it whether the size fits the area of a declared screen, and it declares none
+    browser = types.SimpleNamespace(viewport_outside_the_screen=lambda viewport: None)
+    context = types.SimpleNamespace(options={"viewport": context_viewport, **options}, browser=browser)
+    page.context = context
     page.injected = _Injected(*(boxes or (WINDOW,)))
     page.main_frame_id = "F1"
     page.viewport_size = _viewport_as_told(context_viewport)

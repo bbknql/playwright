@@ -63,7 +63,7 @@ def test_the_part_that_has_remote_cli46_runs_its_reference_once_next_to_the_one_
             found += 1
             assert plan.references.count(first()) == 1
             assert matrix.run_name("retail-" + first().id) in dict(plan.named_runs), "the part counts the run, with the seconds the code gives a run with no measure"
-            assert matrix.run_name("retail-" + first().id) not in matrix.run_seconds(), "no number was invented for it: the longest measured run stands in"
+            assert matrix.run_name("retail-" + first().id) in matrix.run_seconds(), "the job of the seconds measured it (run 50518071631): the part counts its measure, not the longest"
             others = sum(matrix.run_seconds().get(name, matrix.longest_measured_run()) for name, _ in plan.named_runs)
             assert plan.seconds == others
     assert found == 1
@@ -191,7 +191,7 @@ def retail_stand_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Dict[str
 def test_a_first_startup_run_is_a_new_profile_with_the_trust_model_no_model_and_no_wait(retail_stand_in: Dict[str, Any]) -> None:
     record = cells.new_record("retail", "unit")
     cells.run_side("retail", cells.parse_case({"name": "unit", "ca_bundle": "ca.pem", "first_startup": True}, "retail"), record)
-    assert record["launch"] == {"ok": True, "error": None}, record["launch"]
+    assert record["launch"] == {"ok": True, "error": None, "returned_seconds": record["launch"]["returned_seconds"]}, record["launch"]
     (session,) = FakeRetail.made
     assert session.first_startup is True and session.profile_model is None and session.trusted_ca is None and session.trust_model is not None, "a new profile that trusts the CA through files, as every retail run with no model"
     assert retail_stand_in["prepared"] == ["ca.pem"]
@@ -249,7 +249,7 @@ def test_the_run_of_a_first_startup_reference_has_no_model_and_a_part_with_no_ot
         events.append(("model", side))
         return e2e.Model(side, tmp_path / ("model-" + side), {"name": PREF, "branch": "default", "value": True})
 
-    def execute(world: e2e.World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Any, watch: bool, observed: bool = False, held: str = "A") -> matrix.RunData:
+    def execute(world: e2e.World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Any, watch: bool, observed: bool = False, held: str = "A", aaaa_first: bool = False, probe_udp: bool = False, probe_relay_of: Any = None) -> matrix.RunData:
         runs[run_id] = {"case": case, "observed": observed}
         return matrix.RunData(record={"launch": {"ok": True}, "errors": []})
 

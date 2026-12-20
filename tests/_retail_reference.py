@@ -1,7 +1,7 @@
 """The retail reference of the chrome-scope twins: RETAIL Firefox 159, driven by Marionette alone (no Playwright), headed on a display of its own (the wrapper's mechanism); and one driver for it and for ours.
 
 Playwright's own Firefox is not a reference for the popups the browser chrome opens (a select dropdown, a tooltip): nothing says its build takes ``-marionette``, and it is not the
-browser a user runs. The reference of these twins is the official retail build, the one the capture rounds of RetailCaptures measured. The chrome-scope relations (the popup against its
+browser a user runs. The reference of these twins is the official retail build, the one the retail capture rounds measured. The chrome-scope relations (the popup against its
 element, the tooltip against the pointer) are read in the same way on both sides, from chrome scope through Marionette; the page and its input are driven by one small interface (``Driver``):
 ``goto``, ``eval`` (a JavaScript expression of the top document, as JSON), ``move``, ``click`` (the point of the top document, CSS pixels), ``wait_for_timeout`` and ``chrome``.
 
@@ -221,8 +221,11 @@ class RetailSession:
             Path(self._profile, "user.js").write_text(_user_js(prefs), encoding="utf-8")
             self._display = OwnDisplay().__enter__()
             env = self._display.environ(dict(os.environ, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1", MOZ_CRASHREPORTER_DISABLE="1"))
-            self._process = subprocess.Popen([self.executable, "-no-remote", "-profile", self._profile] + MARIONETTE_ARGS + ["about:blank"], env=env,
-                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            log = webfont_probe.open_launch_log(self._profile, self.executable, env)
+            try:
+                self._process = subprocess.Popen([self.executable, "-no-remote", "-profile", self._profile] + MARIONETTE_ARGS + ["about:blank"], env=env, stdout=log, stderr=log)
+            finally:
+                log.close()
             port = webfont_probe.marionette_active_port(Path(self._profile), timeout=120)
             self._marionette = webfont_probe._Marionette(port)
             self._marionette.call("WebDriver:NewSession", {"capabilities": {"alwaysMatch": {}}})
@@ -310,6 +313,9 @@ class RetailSession:
             self._display = None
         if self._profile is not None:
             shutil.rmtree(self._profile, ignore_errors=True)
+            import webfont_probe
+
+            webfont_probe.remove_launch_log(self._profile)
 
 
 class RetailDriver(Driver):

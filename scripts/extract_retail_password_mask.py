@@ -14,7 +14,7 @@ the password field in its own box and in the box of the 1, 10, 40 series; the ve
 The file records the capture's commit and run, the browser (version, build id, installer, ``firefox.exe`` and ``xul.dll`` sha256) and the sha256 of every file read. The wrapper's CI has no capture, so the
 tests read the committed file and this module's functions are tested on a small sample (tests/test_the_retail_password_mask_width_is_extracted_from_the_capture_not_typed.py). One command regenerates it:
 
-    python scripts/extract_retail_password_mask.py --capture <RetailCaptures>/captures/firefox-159.0/windows-server-2025/password-mask/2026-12-02 --commit <RetailCaptures commit> --write
+    python scripts/extract_retail_password_mask.py --capture <captures>/captures/firefox-159.0/windows-server-2025/password-mask/2026-12-02 --commit <captures commit> --write
 
 and the same without ``--write`` compares the committed file with what the capture gives (the check).
 """
@@ -110,8 +110,8 @@ def dumps(data: Dict[str, Any]) -> str:
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--capture", required=True, type=Path, help="the folder of the capture in RetailCaptures (result.json and meta.json)")
-    parser.add_argument("--commit", required=True, help="the RetailCaptures commit the capture is in")
+    parser.add_argument("--capture", required=True, type=Path, help="the folder of the capture in the captures repository (result.json and meta.json)")
+    parser.add_argument("--commit", required=True, help="the captures repository commit the capture is in")
     parser.add_argument("--write", action="store_true", help="write ci/retail-password-mask.json; without it the committed file is compared with the capture")
     args = parser.parse_args(argv)
     try:

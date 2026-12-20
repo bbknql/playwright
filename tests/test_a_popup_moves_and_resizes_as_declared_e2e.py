@@ -35,7 +35,7 @@ from _window_origin import CASES, DEADLINE_S, launch_case, observe, settled, wai
 
 pytestmark = pytest.mark.e2e
 
-#: What RETAIL read: the file ``scripts/extract_retail_popup_move_resize.py`` writes from the ``popup-move-to`` capture (retail Firefox 159.0 on Windows, four launches per display case; the file carries the run id, the RetailCaptures commit, the browser's build id and
+#: What RETAIL read: the file ``scripts/extract_retail_popup_move_resize.py`` writes from the ``popup-move-to`` capture (retail Firefox 159.0 on Windows, four launches per display case; the file carries the run id, the captures repository commit, the browser's build id and
 #: installer sha256, the sha256 of ``firefox.exe`` and ``xul.dll`` and of each raw.json, verified against the capture's meta.json). Every phase expects what a popup reads in the STORED state: a real user's profile
 #: holds the main window's entry in its store (any maximize, resize or activation after the chrome loads writes it, AppWindow.cpp :2549, :2561, :2625, :2771) and Mozilla's ``LoadPersistentWindowState``
 #: (AppWindow.cpp:2322-2350) gives a popup that stored spec. The extractor refuses to write the file unless the formula with the stored spec reproduces every popup captured with the entry in the store, so the

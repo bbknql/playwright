@@ -174,18 +174,21 @@ def test_a_session_whose_exit_has_ipv4_or_is_unknown_carries_no_such_variable(ex
 
 
 @pytest.mark.parametrize("road", ["build_env", "default_session"])
-def test_an_ipv6_only_exit_behind_an_http_proxy_keeps_the_address_of_the_persona_in_the_declaration(road, declared_engine):
-    """Behind an HTTP proxy WebRTC sends no UDP at all, so the adapter the engine lists is the persona's own, with its IPv4 address: the wrapper
-    hands the core the proxy the session launches with, and the core does not declare ``v4=none`` for an exit WebRTC does not leave from."""
+def test_an_ipv6_only_exit_behind_an_http_proxy_declares_v4_none_and_v6(road, declared_engine):
+    """The declaration follows the exit alone, on every road: a retail Firefox on a line with only IPv6 has no IPv4 host candidate, and the engine 77
+    gives the IPv6 host entry as a fact of the road, with or without a UDP that leaves by the exit. So behind an HTTP proxy (no UDP at all for WebRTC)
+    an exit with IPv6 and no IPv4 declares ``v4=none;v6=1``, as it does on a direct launch. Source: core PR #453 (``declared_network`` takes ``v4=none``
+    from ``exit.has_no_ipv4`` alone), the decision core-12 as rewritten there, and the dual-stack cells ``proxy-http-v6``, ``proxy-https-v6``,
+    ``proxy-socks5-v4-v6`` and ``proxy-socks5-none-v6`` of ``test_dualstack_matrix_verdict.py``, which read no IPv4 host candidate."""
     declared = _env_of_a_session_on(HTTP_PROXY, V6_ONLY_EXIT, road)[NETWORK]
     v4, v6 = declared.split(";")
-    assert v4.startswith("v4=") and v4 != "v4=none", declared
+    assert v4 == "v4=none", declared
     assert v6 == "v6=1", declared
 
 
 @pytest.mark.parametrize("road", ["build_env", "default_session"])
 def test_an_ipv6_only_exit_on_a_direct_launch_declares_no_ipv4_adapter(road, declared_engine):
-    """The control of the test above: with no proxy the UDP of WebRTC leaves from the exit, and the exit has no IPv4."""
+    """The same declaration with no proxy: the UDP of WebRTC leaves from the exit, and the exit has no IPv4."""
     assert _env_of_a_session_on(None, V6_ONLY_EXIT, road)[NETWORK] == "v4=none;v6=1"
 
 

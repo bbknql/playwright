@@ -21,12 +21,22 @@ The lab, with nothing but this host:
 
 What each case asserts (``_egress_sink.EgressSink``): the witness heard nothing, the watcher saw no connection to it, no name of the probe was
 looked up natively, none was looked up in user context 0, and the work WAS done (the DoH asked the name by the gateway of the context only, and
-the gateway or the proxy was handed the target). The controls make the green mean something: the same probe by IP with NO proxy IS heard by the
+the gateway or the proxy was handed the target, in the road its proxy has for it, see below). The controls make the green mean something: the same probe by IP with NO proxy IS heard by the
 witness, and a name looked up natively IS seen by the native sink.
 
 The ``-he`` cases run the same probes with Happy Eyeballs switched on: the road of Happy Eyeballs (its A, AAAA and HTTPS lookups and its TCP attempts) must go
-through the proxy of the context exactly like the road without it, with the same assertions. Behind an HTTP proxy it stays off and the road stays the CONNECT
+through the proxy of the context exactly like the road without it, with the same assertions. Behind an HTTP proxy it stays off and the road of a TURN server stays the CONNECT
 to the address.
+
+The road of a plain-text ``http://`` probe behind an HTTP proxy is the one the engine chooses for that proxy from the road the core put on the wire for it
+(``juggler/SessionRoute.js`` ``tunnelFlagFor``): a CONNECT where ``forms.port_80`` is ``accepted``, the GET in absolute form of Mozilla (``netwerk/protocol/http/
+nsHttpConnectionInfo.cpp``, which names ``host:port`` to the proxy and does not resolve the name) anywhere else, as a retail Firefox does; ``_doh_servers.plain_http_road``
+reads it. A ``fetch`` case behind an HTTP proxy says its road in its id (``Case.port_80``, ``-port80-accepted`` or ``-port80-refused``) and the lab PRODUCES it: the
+measurement of the core is the real one, through the proxy of the case (the question behind a proxy is the real request of the session's ``_lab_egress.DeclaredExit``), and the proxy either carries the twin of its probes
+to port 80 or refuses every CONNECT to it (``HttpProxy(tunnels_port_80=...)``), so the core declares the form the case names, which the test reads back from the wire
+before it judges anything. On the CONNECT road the proxy must be handed the CONNECT as before; on the other it must be handed a GET in absolute form naming ``host:port``,
+no CONNECT to that name or to its address at that port, and no DoH question outside the proxy (the case asks for no question through it; whether the session asks the name through the proxy is the difference the matrix measures and declares, CHANGELOG.md, "Known limits" of 0.65.0, the lookup of every name through the proxy). The rest of the cases keep the measurement the
+session declares (``_hermetic_session``): the road of a TURN server is a tunnel on either.
 
 Expected, case by case, on the published engine firefox-63 and on firefox-64 (the tree with the TURN-by-name fix): ``EXPECTED``, below. Nothing
 here is skipped or marked as an expected failure: a case that is red on firefox-63 is red there, and says which road it is.
@@ -69,7 +79,7 @@ import dataclasses
 import json
 import os
 import time
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, List, Optional
 
 import pytest
 
@@ -111,10 +121,16 @@ class Case:
     by: str         # name | ip | local
     proxy: str      # socks5 | http
     he: bool = False    # Happy Eyeballs switched on (``network.http.happy_eyeballs_enabled``): the id ends in ``-he``
+    port_80: str = ""   # the road of a plain-text ``http://`` probe behind an HTTP proxy: ``forms.port_80`` the lab makes the core declare (accepted | refused), "" when the case has none
 
     @property
     def id(self) -> str:
-        return "%s-%s-%s%s" % (self.kind, self.by, self.proxy, "-he" if self.he else "")
+        return "%s-%s-%s%s%s" % (self.kind, self.by, self.proxy, "-he" if self.he else "", "-port80-%s" % self.port_80 if self.port_80 else "")
+
+    @property
+    def plain_http(self) -> bool:
+        """The probe is an ``http://`` request of the page (a ``fetch``), the one request a proxy road can carry as a GET in absolute form; the others open a socket of their own (a TURN server over TCP) and are CONNECTs on every road."""
+        return self.kind == "fetch"
 
     @property
     def tcp(self) -> bool:
@@ -128,16 +144,17 @@ class Case:
 
 
 CASES = [
-    Case("fetch", "name", "socks5"), Case("fetch", "ip", "socks5"), Case("fetch", "local", "socks5"), Case("fetch", "local", "http"),
+    Case("fetch", "name", "socks5"), Case("fetch", "ip", "socks5"), Case("fetch", "local", "socks5"),
+    Case("fetch", "local", "http", port_80="accepted"), Case("fetch", "local", "http", port_80="refused"),
     Case("websocket", "name", "socks5"), Case("websocket", "ip", "socks5"),
     Case("stun", "name", "socks5"), Case("stun", "ip", "socks5"), Case("stun", "local", "socks5"), Case("stun", "local", "http"),
     Case("turn_udp", "name", "socks5"), Case("turn_udp", "ip", "socks5"),
     Case("turn_tcp", "name", "socks5"), Case("turn_tcp", "name", "http"), Case("turn_tcp", "ip", "socks5"), Case("turn_tcp", "ip", "http"),
     Case("turns_tcp", "name", "socks5"), Case("turns_tcp", "name", "http"), Case("turns_tcp", "ip", "socks5"),
     # Happy Eyeballs on: from the engine 75 it runs behind the SOCKS5 proxy of the session (the one that lets the browser resolve the name) and stays off behind an
-    # HTTP proxy, where the road must stay the CONNECT to the address.
+    # HTTP proxy, where the road is the one its proxy has for a plain-text request (see the module docstring).
     Case("fetch", "name", "socks5", he=True), Case("fetch", "ip", "socks5", he=True), Case("websocket", "name", "socks5", he=True),
-    Case("fetch", "name", "http", he=True),
+    Case("fetch", "name", "http", he=True, port_80="accepted"), Case("fetch", "name", "http", he=True, port_80="refused"),
 ]
 BY_ID = {c.id: c for c in CASES}
 
@@ -154,6 +171,8 @@ class WindowCase:
     @property
     def dead(self) -> bool:
         return self.window != "attached"
+
+    plain_http = False      # the PeerConnection opens a socket of its own: a CONNECT on every road of an HTTP proxy
 
 
 WINDOW_CASES = [WindowCase(w, p) for w in ("iframe", "popup") for p in ("socks5", "http")]
@@ -397,7 +416,7 @@ def _launch(binary, proxy=None, prefs=None):
 
 def _the_proxy_of(case: Case, doh, gateway):
     if case.proxy == "http":
-        return HttpProxy("http1", doh)
+        return HttpProxy("http1", doh, tunnels_port_80=case.port_80 != "refused")      # refused: every CONNECT to port 80 is a 403, the twin of the core's probes included
     return gateway("gw-context")
 
 
@@ -415,29 +434,66 @@ def _connect_target(doh, proxy, host: str) -> Optional[str]:
     return doh.names.get(host.lower())
 
 
+def _on_the_absolute_road(case, proxy) -> bool:
+    """The probe is a plain-text ``http://`` request behind an HTTP proxy whose road the core declared without ``forms.port_80`` ``accepted``: the engine sends it as a GET
+    in absolute form that names ``host:port`` (``ds.plain_http_road``, read from what the core put on the wire for this proxy)."""
+    return case.proxy == "http" and case.plain_http and ds.plain_http_road(proxy) == "absolute"
+
+
 def _was_handed(case: Case, proxy, doh, host: str, port: int) -> bool:
     """The road was the proxy's: a SOCKS5 gateway lists every CONNECT it got (even the ones it refuses), the HTTP proxy every request. Of the HTTP
-    proxy, EVERY probe is a tunnel (the TURN servers and the ``fetch`` alike): behind an http or https proxy of the session every request is a tunnel,
-    a plain-text ``http://`` one too, so a request to port 80 is a CONNECT to port 80, never an absolute URI that carries the name (``network/doh/FEATURE.md``
-    of the series). A NAME is judged by what the CONNECT names in the form of the road, once the DoH of the context answered it through THIS proxy
-    (``_connect_target``): the CONNECT counts with any status, the proxy of the lab refuses a non-loopback target with a 403 and ``seen`` lists it."""
+    proxy, a plain-text ``http://`` probe (the ``fetch``) is judged by the road of its proxy (``ds.plain_http_road``): the CONNECT where the core declared
+    ``forms.port_80`` ``accepted``, a GET in absolute form that names ``host:port`` anywhere else (``juggler/SessionRoute.js`` ``tunnelFlagFor``: the engine tunnels
+    a plain-text request only where the road says the proxy accepts the CONNECT to port 80, and a retail Firefox names the target in the GET). Every other probe
+    opens a socket of its own and is a CONNECT on every road (a TURN server). A NAME on the CONNECT road is judged by what the CONNECT names in the form of the road,
+    once the DoH of the context answered it through THIS proxy (``_connect_target``): the CONNECT counts with any status, the proxy of the lab refuses a non-loopback
+    target with a 403 and ``seen`` lists it; a GET counts with any status too (the proxy of the lab answers 502 for a witness it does not forward to)."""
+    if _on_the_absolute_road(case, proxy):
+        return any(s.method == "GET" and s.host.lower() == host.lower() and s.port == port for s in list(proxy.seen))
     target = _connect_target(doh, proxy, host)
     if case.proxy == "http":
         return target is not None and any(s.method == "CONNECT" and s.host == target and s.port == port for s in proxy.seen)
     return target is not None and (target, port) in proxy.connects
 
 
-def _handed_evidence(proxy, doh, host: str) -> str:
+def _absolute_road_problems(case: Case, proxy, doh, host: str, port: int) -> List[str]:
+    """What must NOT have happened on the absolute road: a CONNECT that names the host or its address at the port of the probe (the request is a GET, and the proxy
+    resolves the name; a tunnel here is the road of an engine that ignores the form the core declared). ``[]`` on any other road."""
+    if not _on_the_absolute_road(case, proxy):
+        return []
+    address = host if _is_address(host) else doh.names.get(host.lower())
+    named = {host.lower()} | ({address.lower()} if address else set())
+    tunnelled = [(s.host, s.port, s.status) for s in list(proxy.seen) if s.method == "CONNECT" and s.port == port and s.host.lower() in named]
+    return (["the probe was tunnelled, on a road whose forms.port_80 is %r on the wire (the engine tunnels a plain-text request only where it is accepted): %s"
+             % (ds.declared_port_80(proxy), tunnelled)] if tunnelled else [])
+
+
+def _the_lab_made_the_road(case: Case, proxy) -> List[str]:
+    """The case names the road its proxy has (``Case.port_80``) and the lab must have PRODUCED it: the core declared exactly that ``forms.port_80`` for the proxy of the
+    context. ``[]`` for a case that names none."""
+    if not case.port_80:
+        return []
+    declared = ds.declared_port_80(proxy)
+    if declared == case.port_80:
+        return []
+    return ["the lab did not produce the road of case %s: the core put forms.port_80 %r on the wire for %s (the proxy %s port 80), the case says %r"
+            % (case.id, declared, proxy.server, "tunnels" if proxy.tunnels_port_80 else "refuses", case.port_80)]
+
+
+def _handed_evidence(proxy, doh, host: str, case: Optional[Case] = None) -> str:
     """What ``_was_handed`` read, for the message of a failed assertion: every request of the HTTP proxy with its status (``seen``; the 403 of a
-    non-loopback CONNECT is in it, ``connects`` keeps only the accepted 200s) and the address the DoH of the context answered for ``host`` through it."""
+    non-loopback CONNECT is in it, ``connects`` keeps only the accepted 200s), the address the DoH of the context answered for ``host`` through it and, for a
+    plain-text probe, the road of its proxy."""
     seen = getattr(proxy, "seen", None)
     if seen is None:
         return "\n  %s CONNECTs (accepted): %s" % (proxy.name, proxy.connects)
     target = _connect_target(doh, proxy, host)
     named = ("the DoH answered %s through %s with %s" % (host, proxy.name, target) if target is not None
              else "the DoH never answered %s through %s" % (host, proxy.name))
-    return "\n  %s requests (method host:port status): %s\n  %s" % (
-        proxy.name, [(s.method, "%s:%d" % (s.host, s.port), s.status) for s in list(seen)], named)
+    road = ("" if case is None or not case.plain_http else "\n  road of a plain-text request: %s (forms.port_80 on the wire: %r)"
+            % (ds.plain_http_road(proxy), ds.declared_port_80(proxy)))
+    return "\n  %s requests (method host:port status): %s\n  %s%s" % (
+        proxy.name, [(s.method, "%s:%d" % (s.host, s.port), s.status) for s in list(seen)], named, road)
 
 
 def _the_work_was_done(case: Case, lab: Lab, doh, proxy) -> Optional[Callable[[], bool]]:
@@ -475,13 +531,17 @@ def test_a_probe_of_a_context_leaves_only_through_its_proxy(case, firefox_binary
 
     sink = EgressSink(lab.witness, watcher, engine_log, lab.nonce, trap)
     why = _why(doh, proxy) + "\n  case %s: target %s:%d, witness at %s" % (case.id, host, port, lab.witness.address)
+    made = _the_lab_made_the_road(case, proxy)
+    assert made == [], "; ".join(made) + why
     assert sink.blind_problems() == [], "the sink cannot be trusted: %s" % sink.blind_problems() + why
     assert sink.leak_problems() == [], "; ".join(sink.leak_problems()) + why
 
-    # The work was done, by the road it was meant to take.
+    # The work was done, by the road it was meant to take (the CONNECT, or for a plain-text probe the GET in absolute form where the road of its proxy is not a tunnel).
     if reached is not None:
         assert reached, ("the proxy was never handed %s:%d (the probe did not run, or it took another road)" % (host, port)
-                         + why + _handed_evidence(proxy, doh, host))
+                         + why + _handed_evidence(proxy, doh, host, case))
+    tunnelled = _absolute_road_problems(case, proxy, doh, host, port)
+    assert tunnelled == [], "; ".join(tunnelled) + why
     if case.proxy == "socks5":
         problems = ds.road_form_problems(proxy, doh)
         assert problems == [], "the gateway was sent a CONNECT that does not fit the form of its road: %s" % problems + why

@@ -20,17 +20,25 @@ THE CASE (a JSON object; ``parse_case`` is the one place that reads it and refus
 * ``udp_stun`` (ours only): the ``udp_stun_servers`` of the launch of ours, ``"ip:port"`` for IPv4 and ``"[ip]:port"`` for IPv6 (``exit_stun_servers``; the lab's STUN: in every cell of ours on Linux, in the e1 cells on Windows), where the core writes the STUN servers the engine observes the exit from; the retail browser is given nothing;
 * ``webrtc``: null or ``{"permission": bool, "stun": ["name", "lit4", "lit6"], "stun_port": N}``; ``session``: read the zone and the language; ``prefs``: prefs set in BOTH browsers (the retail's profile,
   the ``extra_prefs`` of ours) and recorded in the output; ``declaration``: a value of ``STEALTHFOX_WEBRTC_NETWORK`` for the launch of ours; ``contexts``: more contexts of ours, each with a road of
-  its own and its destinations; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process); ``first_startup`` (retail only, never with a ``profile_model``): the run is retail on a NEW profile started with the command-line flag ``-first-startup`` (see below).; ``model_reads``: the reads of what the rollouts of Nimbus change for a page, made once on the document of the first visit of the first destination (``measure_model``; the output has the key ``model`` only for a case that asked).
+  its own, its destinations and, when it asks one, a ``webrtc`` gathering on the page of its own road; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process); ``first_startup`` (retail only, never with a ``profile_model``): the run is retail on a NEW profile started with the command-line flag ``-first-startup`` (see below).; ``model_reads``: the reads of what the rollouts of Nimbus change for a page, made once on the document of the first visit of the first destination (``measure_model``; the output has the key ``model`` only for a case that asked).
 
-THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok`` and, when it failed, the class and message of the error: no visit is made), ``visits`` (context, destination,
-n, outcome ``ok`` | ``error:<code of the error page>`` | ``unmeasured``, family, protocol, next hop), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for). A candidate of
+THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok``; ``returned_seconds``, the seconds from the start of the launch to its return, the one reading of the wall clock on each side of it, failed or not; and, when it failed, the class and message of the error: no visit is made), ``contexts_opened`` (``{context name: seconds}``, only when the case has ``contexts``: the seconds ``Opened.new_tab`` took to give the page of that context, read the same way), ``visits`` (context, destination,
+n, outcome ``ok`` | ``error:<code of the error page>`` (``error:<name of the failure>`` where the tab showed no page) | ``unmeasured``, family, protocol, next hop; and, for a navigation that failed, ``error_page`` (the code) and ``error_name`` (the name), None where the side did not read it), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for), ``exit_udp`` (what the core reports of the UDP of the exit of ours in process, ``exit_udp_record``; None for retail and ours-remote: retail has no core, and the served browser measures in the process of the server, which the run cannot read); ``context_webrtc`` (``{context name: the webrtc of that context}``) only when a context asked for a gathering (its ``webrtc``). A candidate of
 WebRTC is written as type, protocol, family, port, related port and the CLASS of its address: ``mdns`` (a ``.local`` name), ``<client>.lan4`` / ``<client>.lan6`` and ``<router>.wan4`` / ``<router>.wan6`` (the
 addresses of the plan of ``_dualstack_lab``), ``private`` (any other private address), ``other``. The address itself is never written, in the record or in an error (``redact``).
+
+THE PREFS OF THE BUILD (``read_prefs``): the names of prefs whose value the browser UNDER TEST holds are written in the record, ``build_prefs`` = ``{name: {"branch": "effective", "value": V}}`` (``V`` is ``unmeasured`` where the
+pref could not be read; ``errors`` says why). The retail side reads them once, from chrome through its Marionette, after its launch. Ours has no Marionette in the run (``-marionette`` would change what a page reads), so the
+command ``prefs`` launches ours ONCE MORE, before the run and outside it, as the run launches it (the same kind of profile) plus the three things of ``PREFS_LAUNCH_DIFFERENCES``, with Marionette (``read_ours_prefs``), reads the same pref the same way and closes it; the record of the run is given ``build_prefs`` by whoever ran the command.
 
 THE MODEL (``model``): a browser that has run before is enrolled by Nimbus in the rollouts of the record of the day (Happy Eyeballs among them) when it starts, while one on a new profile receives them seconds after it starts, racing its
 first page. The runs that ``he.control`` judges come back: ``model`` runs launch 1 on a new profile that trusts the CA of the lab, lets Nimbus enrol from the record the lab pins, ends the browser cleanly and leaves its profile in ``--out``
 (``prepare_nimbus_model`` for retail, ``prepare_ours_model`` for ours); the file ``<out>.result.json`` says what was made. A model with no active enrollment that sets ``network.http.happy_eyeballs_enabled`` is refused. A run with a
 ``profile_model`` is launch 2, on a copy of it, and its record has a ``timeline`` (``start_timeline``).
+
+THE MARK. A run of ours in process on a road that is a proxy (``mark_channel`` true in its case, which ``execute`` writes and only for that run) writes ``lab.MARK_REQUEST`` alone on its standard output once its launch has returned
+and before its first page (``open_ours``, ``ask_for_mark``), and waits for the answer line of its parent on its standard input: the parent asks every process of the fake proxies for a mark (``lab.MARK_COMMAND``) and answers
+``lab.MARK_ANSWER``. A run without the channel (``mark_channel`` absent or false, the executor run by hand) asks nothing and waits for nothing; a case that has it where the run could not ask is refused.
 
 THE FIRST STARTUP. ours-remote (``launch_server``) serves no persistent profile, so it cannot come back and stays on a new profile; its retail reference is retail on a new profile as well, started with ``-first-startup``: on a profile
 that Firefox sees as new the flag makes it hold the first window until Normandy.init ends, which includes the first Nimbus update (``FirstStartup.sys.mjs``; ``BrowserContentHandler.sys.mjs`` 706-712), bounded by the pref
@@ -48,7 +56,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -71,7 +81,9 @@ ROAD_DIRECT = "direct"
 PROXY_KINDS = ("http", "https", "socks5", "socks4")
 #: The destinations of a case: the five of the lab and the site that carries an HTTPS record.
 DESTINATIONS = tuple(lab.DESTINATIONS) + ("h3hint",)
-SITE_DESTINATIONS = tuple(lab.DESTINATIONS)
+#: The destination whose name the zone of the lab does not have (NXDOMAIN): a case may ask for it, and no workload of the matrix visits it unless it names it. Its page is at the port of the site as every site's, so it needs ``site_port``.
+NXDOMAIN_DESTINATION = lab.NXDOMAIN_KEY
+SITE_DESTINATIONS = tuple(lab.DESTINATIONS) + (NXDOMAIN_DESTINATION,)
 HINT_DESTINATION = "h3hint"
 STUN_KINDS = ("name", "lit4", "lit6")
 DEFAULT_CONTEXT = "default"
@@ -93,7 +105,7 @@ TLS_WITH_CA = {"retail": TLS_RETAIL_CA, "ours": TLS_OURS_CA, "ours-remote": TLS_
 #: The capability of the retail session that accepts the certificates of the lab's authority.
 RETAIL_CAPABILITIES = {TLS_RETAIL: True}
 
-#: What a page of the lab is asked to say, and the deadlines of the waits: a navigation, and the end of the ICE gathering (the event ``icegatheringstatechange`` to ``complete``; the deadline only ends a hang).
+#: What a page of the lab is asked to say, and the deadlines of the waits: a navigation, and the end of the ICE gathering (the event ``icegatheringstatechange`` to ``complete``, or ``iceconnectionstatechange`` or ``connectionstatechange`` to ``failed``; the deadline only ends a hang).
 GOTO_MS = 60000
 WEBRTC_DEADLINE_S = 90.0
 SETTLE_DEADLINE_S = 30.0
@@ -105,6 +117,59 @@ PAUSE_MS = 200
 #: How a reading says that a guard of time ended a wait before the event that decides it came: ``blocked: <what was seen, and which event did not come within the guard>``. It is never a classification of the page: the
 #: matrix reads it as a reading that was not measured (ours: a difference no entry can declare; retail: a broken control), and a run that has it never agrees with a reading of retail.
 BLOCKED = "blocked:"
+#: The names Mozilla gives a navigation of the top level that ends with the page of the error in the tab (``about:neterror``): the only names after which ``read_visit`` waits for that page. Taken from the build 159
+#: (the branch port/159-phase4 of the source of the engine), ``nsDocShell::FilterStatusForErrorPage`` (docshell/base/nsDocShell.cpp:6173-6253): the list of the errors shown only on the top level (:6178-6191, 14 names, with the
+#: condition ``aIsTopFrame || aUseErrorPages`` at :6192; a lab navigation is one) and the list of the errors shown for any frame (:6196-6219, 28 names, the last one ``NS_ERROR_INVALID_CONTENT_ENCODING`` at :6218); any other status is
+#: ``return NS_OK`` (:6252), and ``DisplayLoadError`` is only called when the filtered status is an error (:6359-6366), so the tab is left where it was and no page comes.
+#: ``NS_ERROR_PORT_ACCESS_NOT_ALLOWED`` brings its page by the other road, the refusal of ``DoURILoad`` shown by ``DisplayLoadError`` (:9028; juggler/tests/navigation_refused_before_a_channel.test.mjs:5-11). Left out on purpose:
+#: the codes of the module security (``NS_ERROR_GET_MODULE(aStatus) == NS_ERROR_MODULE_SECURITY``, :6219) are no ``NS_ERROR_*`` name for ``error_name`` (it reads them as no name), ``NS_ERROR_UNKNOWN_PROTOCOL`` (a page only for a load
+#: that the browser itself or an add-on triggers, :6224-6240) and ``NS_ERROR_DOCUMENT_NOT_CACHED`` (a history load, :6242-6250). Extracted, none by memory, with
+#: ``git -C D:/ff/source show 0a66b542bfc:docshell/base/nsDocShell.cpp | sed -n 6178,6219p | grep -o "NS_ERROR_[A-Z0-9_]*" | grep -v "^NS_ERROR_GET_MODULE$\|^NS_ERROR_MODULE_SECURITY$" | sort -u`` (42 names: 14 + 28), and the one of :9028 (43).
+ERROR_PAGE_NAMES = frozenset({
+    "NS_ERROR_BASIC_HTTP_AUTH_DISABLED",
+    "NS_ERROR_BLOCKED_BY_POLICY",
+    "NS_ERROR_CONNECTION_REFUSED",
+    "NS_ERROR_CORRUPTED_CONTENT",
+    "NS_ERROR_DOM_BAD_URI",
+    "NS_ERROR_DOM_COEP_FAILED",
+    "NS_ERROR_DOM_COOP_FAILED",
+    "NS_ERROR_DOM_INVALID_HEADER_VALUE",
+    "NS_ERROR_FILE_ACCESS_DENIED",
+    "NS_ERROR_FILE_NOT_FOUND",
+    "NS_ERROR_HARMFULADDON_URI",
+    "NS_ERROR_HARMFUL_URI",
+    "NS_ERROR_INTERCEPTION_FAILED",
+    "NS_ERROR_INVALID_CONTENT_ENCODING",
+    "NS_ERROR_MALFORMED_URI",
+    "NS_ERROR_MALWARE_URI",
+    "NS_ERROR_NET_EMPTY_RESPONSE",
+    "NS_ERROR_NET_ERROR_RESPONSE",
+    "NS_ERROR_NET_HTTP2_SENT_GOAWAY",
+    "NS_ERROR_NET_HTTP3_PROTOCOL_ERROR",
+    "NS_ERROR_NET_INADEQUATE_SECURITY",
+    "NS_ERROR_NET_INTERRUPT",
+    "NS_ERROR_NET_RESET",
+    "NS_ERROR_NET_TIMEOUT",
+    "NS_ERROR_NET_TIMEOUT_EXTERNAL",
+    "NS_ERROR_NET_UNCLEAN_SHUTDOWN",
+    "NS_ERROR_OFFLINE",
+    "NS_ERROR_OS_LOCAL_NETWORK_ACCESS_DENIED",
+    "NS_ERROR_PHISHING_URI",
+    "NS_ERROR_PORT_ACCESS_NOT_ALLOWED",
+    "NS_ERROR_PROXY_AUTHENTICATION_FAILED",
+    "NS_ERROR_PROXY_BAD_GATEWAY",
+    "NS_ERROR_PROXY_CONNECTION_REFUSED",
+    "NS_ERROR_PROXY_FORBIDDEN",
+    "NS_ERROR_PROXY_GATEWAY_TIMEOUT",
+    "NS_ERROR_PROXY_NOT_IMPLEMENTED",
+    "NS_ERROR_PROXY_TOO_MANY_REQUESTS",
+    "NS_ERROR_REDIRECT_LOOP",
+    "NS_ERROR_UNKNOWN_HOST",
+    "NS_ERROR_UNKNOWN_PROXY_HOST",
+    "NS_ERROR_UNKNOWN_SOCKET_TYPE",
+    "NS_ERROR_UNSAFE_CONTENT_TYPE",
+    "NS_ERROR_UNWANTED_URI",
+})
 #: The query of the document the WebRTC read runs on: the visit number 0, never a visit of the output.
 WEBRTC_VISIT = 0
 
@@ -228,9 +293,12 @@ def lab_retail_prefs(dpr: float) -> Dict[str, Any]:
 #: The environment variables of the core's process that a case puts in (names from the core, ``REQUESTS_CA_BUNDLE`` is the one of ``requests``).
 CA_BUNDLE_VARIABLE = "REQUESTS_CA_BUNDLE"
 
-CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model", "first_startup", "model_reads")
+CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_port", "plain_page_port", "h3_visits", "quic_road", "webrtc", "session", "prefs", "declaration", "contexts", "udp_stun", "ca_bundle", "geoip_mmdb", "seed", "site_log", "profile_model", "first_startup", "model_reads", "mark_channel", "read_prefs", "wait_for_record", "wait_for_refusal")
+WAIT_FOR_RECORD_KEYS = ("logs", "match")
+WAIT_FOR_REFUSAL_KEYS = ("refused", "mark", "questions")
+MARK_KEYS = ("load", "logs", "match")
 WEBRTC_KEYS = ("permission", "stun", "stun_port")
-CONTEXT_KEYS = ("name", "road", "destinations")
+CONTEXT_KEYS = ("name", "road", "destinations", "webrtc")
 ROAD_KEYS = ("kind", "host", "port", "user", "password")
 
 
@@ -291,13 +359,25 @@ def parse_road(where: str, raw: Any) -> Dict[str, Any]:
     return out
 
 
-def parse_destinations(where: str, raw: Any, allowed: Sequence[str] = DESTINATIONS) -> List[str]:
+def parse_destinations(where: str, raw: Any, allowed: Sequence[str] = DESTINATIONS + (NXDOMAIN_DESTINATION,)) -> List[str]:
     if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
         raise _refuse(where, "is not a list of names", "write a list of %s" % list(allowed))
     bad = [item for item in raw if item not in allowed]
     if bad or len(set(raw)) != len(raw):
         raise _refuse(where, "holds %s" % (bad or "a name twice"), "use each of %s at most once" % list(allowed))
     return list(raw)
+
+
+def parse_webrtc(where: str, raw: Any) -> Dict[str, Any]:
+    """The WebRTC measurement a case (or a context) asks: the kinds of STUN server to gather from, their port and whether the page has the permission of the media devices."""
+    wanted = _keys(where, raw, WEBRTC_KEYS)
+    stun = wanted.get("stun", [])
+    if not isinstance(stun, list) or any(kind not in STUN_KINDS for kind in stun) or len(set(stun)) != len(stun):
+        raise _refuse(where + ".stun", "is %r" % (stun,), "use each of %s at most once" % list(STUN_KINDS))
+    permission = wanted.get("permission", False)
+    if not isinstance(permission, bool):
+        raise _refuse(where + ".permission", "is %r" % (permission,), "write true or false")
+    return {"permission": permission, "stun": list(stun), "stun_port": _number(where + ".stun_port", wanted.get("stun_port")) if stun else None}
 
 
 def parse_contexts(raw: Any, side: str) -> List[Dict[str, Any]]:
@@ -314,8 +394,54 @@ def parse_contexts(raw: Any, side: str) -> List[Dict[str, Any]]:
         if not isinstance(label, str) or not label or label in names:
             raise _refuse(where + ".name", "is %r (empty, or already used, or 'default')" % (label,), "give each context a name of its own")
         names.add(label)
-        out.append({"name": label, "road": parse_road(where + ".road", context.get("road")), "destinations": parse_destinations(where + ".destinations", context.get("destinations", []))})
+        destinations = parse_destinations(where + ".destinations", context.get("destinations", []))
+        wanted = None
+        if context.get("webrtc") is not None:
+            wanted = parse_webrtc(where + ".webrtc", context["webrtc"])
+            if wanted["permission"]:
+                raise _refuse(where + ".webrtc.permission", "is true (the media prefs are those of the whole browser, set by the case's own webrtc)", "ask the permission in the webrtc of the case, or leave it out")
+            if not destinations:
+                raise _refuse(where + ".webrtc", "asks a gathering and the context visits no destination (the page runs on the document of its first destination that loaded)", "name a destination of the context")
+        out.append({"name": label, "road": parse_road(where + ".road", context.get("road")), "destinations": destinations, **({"webrtc": wanted} if wanted is not None else {})})
     return out
+
+
+def parse_wait_for_record(raw: Any, side: str) -> Dict[str, Any]:
+    """``wait_for_record``: the record of a double's log the retail run waits for before it closes the browser (``wait_for_record``): ``logs`` (the paths of the logs the double writes) and ``match`` (field and value a
+    record must have; a text is compared as a name, ``record_matches``). For the retail side only: ours has the mark channel, and the wait is the one of a reference that is read against a double."""
+    if side != "retail":
+        raise _refuse("wait_for_record", "is for the retail side only (the reference that is read against a double)", "leave it out of the case of %s" % side)
+    wait = _keys("wait_for_record", raw, WAIT_FOR_RECORD_KEYS)
+    logs, match = wait.get("logs"), wait.get("match")
+    if not isinstance(logs, list) or not logs or not all(isinstance(path, str) and path for path in logs):
+        raise _refuse("wait_for_record.logs", "is %r" % (logs,), "write the list of the paths of the logs to read")
+    if not isinstance(match, dict) or not match or not all(isinstance(k, str) and isinstance(v, (str, int)) for k, v in match.items()):
+        raise _refuse("wait_for_record.match", "is %r" % (match,), "write an object of fields and the text or number each must have")
+    return {"logs": list(logs), "match": dict(match)}
+
+
+def _parse_logs_and_match(where: str, raw: Any) -> Dict[str, Any]:
+    wait = _keys(where, raw, WAIT_FOR_RECORD_KEYS)
+    logs, match = wait.get("logs"), wait.get("match")
+    if not isinstance(logs, list) or not logs or not all(isinstance(path, str) and path for path in logs):
+        raise _refuse(where + ".logs", "is %r" % (logs,), "write the list of the paths of the logs to read")
+    if not isinstance(match, dict) or not match or not all(isinstance(k, str) and isinstance(v, (str, int)) for k, v in match.items()):
+        raise _refuse(where + ".match", "is %r" % (match,), "write an object of fields and the text or number each must have")
+    return {"logs": list(logs), "match": dict(match)}
+
+
+def parse_wait_for_refusal(raw: Any) -> Dict[str, Any]:
+    """``wait_for_refusal``: how the run of a cell that reads what the browser does after a proxy refused it closes (``wait_for_refusal``), the same for every side. ``refused`` is the record of the double's log that says the refusal was ANSWERED;
+    ``mark`` is the request the lab builds to end the window: ``load`` (the address of a page the browser loads once the refusal was answered) with ``logs`` and ``match`` of the record the lab's server writes when that request arrives;
+    ``questions`` (``logs`` and ``match``) is what the run reads inside the window: the questions to the resolver of the machine that come from the browser."""
+    wait = _keys("wait_for_refusal", raw, WAIT_FOR_REFUSAL_KEYS)
+    mark = _keys("wait_for_refusal.mark", wait.get("mark"), MARK_KEYS)
+    load = mark.get("load")
+    if not isinstance(load, str) or not load:
+        raise _refuse("wait_for_refusal.mark.load", "is %r" % (load,), "write the address of the page that carries the mark")
+    arrival = _parse_logs_and_match("wait_for_refusal.mark", {key: mark.get(key) for key in WAIT_FOR_RECORD_KEYS})
+    return {"refused": _parse_logs_and_match("wait_for_refusal.refused", wait.get("refused")), "mark": dict(arrival, load=load),
+            "questions": _parse_logs_and_match("wait_for_refusal.questions", wait.get("questions"))}
 
 
 def parse_case(raw: Any, side: str) -> Dict[str, Any]:
@@ -329,7 +455,8 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
     destinations = parse_destinations("destinations", case.get("destinations", []))
     out: Dict[str, Any] = {"name": name, "road": parse_road("road", case.get("road", {"kind": ROAD_DIRECT})), "destinations": destinations,
                            "h3_visits": 0, "quic_road": False, "webrtc": None, "session": bool(case.get("session", False)), "prefs": {}, "declaration": None, "contexts": [],
-                           "ca_bundle": None, "geoip_mmdb": None, "seed": DEFAULT_SEED, "site_log": None, "udp_stun": [], "profile_model": None, "first_startup": False, "model_reads": False}
+                           "ca_bundle": None, "geoip_mmdb": None, "seed": DEFAULT_SEED, "site_log": None, "udp_stun": [], "profile_model": None, "first_startup": False, "model_reads": False,
+                           "mark_channel": False, "read_prefs": [], "wait_for_record": None, "wait_for_refusal": None}
     out["contexts"] = parse_contexts(case.get("contexts", []), side)
     used = set(destinations).union(*[set(c["destinations"]) for c in out["contexts"]])
     if used & set(SITE_DESTINATIONS):
@@ -346,14 +473,7 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
             raise _refuse("quic_road", "is %r" % (case["quic_road"],), "write true or false")
         out["quic_road"] = case["quic_road"]
     if case.get("webrtc") is not None:
-        wanted = _keys("webrtc", case["webrtc"], WEBRTC_KEYS)
-        stun = wanted.get("stun", [])
-        if not isinstance(stun, list) or any(kind not in STUN_KINDS for kind in stun) or len(set(stun)) != len(stun):
-            raise _refuse("webrtc.stun", "is %r" % (stun,), "use each of %s at most once" % list(STUN_KINDS))
-        permission = wanted.get("permission", False)
-        if not isinstance(permission, bool):
-            raise _refuse("webrtc.permission", "is %r" % (permission,), "write true or false")
-        out["webrtc"] = {"permission": permission, "stun": list(stun), "stun_port": _number("webrtc.stun_port", wanted.get("stun_port")) if stun else None}
+        out["webrtc"] = parse_webrtc("webrtc", case["webrtc"])
     udp_stun = case.get("udp_stun", [])
     if not isinstance(udp_stun, list) or not all(isinstance(server, str) and server for server in udp_stun):
         raise _refuse("udp_stun", "is %r" % (udp_stun,), "write a list of \"ip:port\" or \"[ip]:port\" strings")
@@ -392,11 +512,65 @@ def parse_case(raw: Any, side: str) -> Dict[str, Any]:
         if case["model_reads"] and not destinations:
             raise _refuse("model_reads", "is true and the case visits no destination (the reads are made on the document of the first visit of the first destination of the default context)", "name a destination, or leave it out")
         out["model_reads"] = case["model_reads"]
+    if "mark_channel" in case:
+        if not isinstance(case["mark_channel"], bool):
+            raise _refuse("mark_channel", "is %r" % (case["mark_channel"],), "write true or false")
+        if case["mark_channel"] and not marks_its_road(side, out["road"]):
+            raise _refuse("mark_channel", "is true and the run is not one of ours in process on a road that is a proxy (it asks nothing of its parent, which would wait for a request that never comes)", "leave it out of the case of %s on this road" % side)
+        out["mark_channel"] = case["mark_channel"]
+    if "read_prefs" in case:
+        names = case["read_prefs"]
+        if not isinstance(names, list) or not names or not all(isinstance(name, str) and name for name in names) or len(set(names)) != len(names):
+            raise _refuse("read_prefs", "is %r" % (names,), "write a list of the names of prefs, each once, or leave it out")
+        if side == "ours-remote":
+            raise _refuse("read_prefs", "is for retail and for ours in process: ours-remote is served by ``launch_server`` and the command ``prefs`` launches the wrapper in process, so the pref it read would not be that of the served browser", "leave it out of the case of ours-remote")
+        out["read_prefs"] = list(names)
+    if case.get("wait_for_record") is not None:
+        out["wait_for_record"] = parse_wait_for_record(case["wait_for_record"], side)
+    if case.get("wait_for_refusal") is not None:
+        out["wait_for_refusal"] = parse_wait_for_refusal(case["wait_for_refusal"])
     if side == "retail" and out["declaration"] is not None:
         raise _refuse("declaration", "is for ours only (retail has no declaration)", "leave it out of the retail case")
     if side == "retail" and out["udp_stun"]:
         raise _refuse("udp_stun", "is for ours only (the retail browser is given nothing)", "leave it out of the retail case")
     return out
+
+
+def marks_its_road(side: str, road: Dict[str, Any]) -> bool:
+    """Whether a run asks its parent for a mark of the proxies (``ask_for_mark``): ours in process, on a road that is a proxy. ``execute`` gives the executor the channel (``mark_channel`` of the case) for exactly these runs."""
+    return side == "ours" and road.get("kind", ROAD_DIRECT) != ROAD_DIRECT
+
+
+#: The bound of the wait of the executor for the answer of its parent to a request for a mark: a guard that turns a parent that is stuck into a ``LabError``, never the pace of one that answers.
+MARK_DEADLINE = 120.0
+
+
+def ask_for_mark(out: Any = None, source: Any = None, seconds: float = MARK_DEADLINE) -> None:
+    """Ask the parent of this executor for a mark of the fake proxies and return once it has answered: ``lab.MARK_REQUEST`` alone on a line on ``out`` (the standard output), then the wait is for a line on ``source`` (the
+    standard input), read by a thread of its own so that the wait is on the line (``seconds`` only bounds a parent that is stuck). ``lab.LabError`` when the request cannot be written, when the standard input ends or the
+    parent does not answer in ``seconds``, or when its answer is not ``lab.MARK_ANSWER``: the run that asked would not have its requests told from the ones before it, which is a lab error and not a finding about ours."""
+    out = sys.stdout if out is None else out
+    source = sys.stdin if source is None else source
+    try:
+        out.write(lab.MARK_REQUEST + "\n")
+        out.flush()
+    except (OSError, ValueError) as failure:
+        raise lab.LabError("the request for a mark cannot be written to the parent: %s: %s" % (type(failure).__name__, failure)) from failure
+    reply: List[str] = []
+    arrived = threading.Event()
+
+    def read() -> None:
+        try:
+            reply.append(source.readline().strip())
+        except (OSError, ValueError):
+            reply.append("")
+        arrived.set()
+
+    threading.Thread(target=read, name="mark-answer", daemon=True).start()
+    if not arrived.wait(seconds):
+        raise lab.LabError("the parent did not answer the request for a mark in %.0f s" % seconds)
+    if reply[0] != lab.MARK_ANSWER:
+        raise lab.LabError("the parent answered the request for a mark with %r (its standard input ended, or a process of proxies did not mark): the proxies were not marked" % reply[0])
 
 
 def effective_prefs(case: Dict[str, Any]) -> Dict[str, Any]:
@@ -446,7 +620,11 @@ def ours_proxy(road: Dict[str, Any]) -> Optional[Dict[str, str]]:
 
 
 def retail_road_prefs(road: Dict[str, Any]) -> Dict[str, Any]:
-    """The prefs that give the retail browser a road (diagnosis only): what a user's proxy settings write. A road with credentials has no such prefs: ``RoadUnsupported``."""
+    """The prefs that give the retail browser a road (diagnosis only): what a user's proxy settings write. A road with credentials has no such prefs: ``RoadUnsupported``.
+
+    A SOCKS road gets only the proxy, its port and its version: the prefs that say where the names are resolved stay at their defaults, as in a Firefox of the shelf behind the same proxy (Firefox 159, sources of Mozilla unchanged:
+    modules/libpref/init/StaticPrefList.yaml:16027-16030 ``network.proxy.socks_remote_dns`` false, :16020-16022 ``network.proxy.socks5_remote_dns`` true; netwerk/base/nsProtocolProxyService.cpp:2135-2139 ``SOCKSRemoteDNS()`` reads
+    the first only for version 4 and the second only for version 5). So retail resolves the names by the proxy behind SOCKS5 and by itself behind SOCKS4, which then carries an IPv4 address and cannot name an IPv6 one."""
     kind = road["kind"]
     if kind == ROAD_DIRECT:
         return {"network.proxy.type": 0}
@@ -458,7 +636,7 @@ def retail_road_prefs(road: Dict[str, Any]) -> Dict[str, Any]:
         script = 'function FindProxyForURL(url, host) { return "HTTPS %s:%d"; }' % (road["host"], road["port"])
         return {"network.proxy.type": 2, "network.proxy.autoconfig_url": "data:text/javascript," + urllib.parse.quote(script)}
     return {"network.proxy.type": 1, "network.proxy.socks": road["host"], "network.proxy.socks_port": road["port"],
-            "network.proxy.socks_version": 5 if kind == "socks5" else 4, "network.proxy.socks_remote_dns": True}
+            "network.proxy.socks_version": 5 if kind == "socks5" else 4}
 
 
 def road_record(road: Dict[str, Any]) -> Dict[str, Any]:
@@ -566,11 +744,13 @@ SESSION_JS = "({timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, lang
 WEBRTC_READ_JS = "window.__cellRtc || null"
 
 _WEBRTC_START = """(function (cfg) {
-  var state = {done: false, gathering: 'new', candidates: [], gum: null, error: null};
+  var state = {done: false, gathering: 'new', ice_connection: null, connection: null, candidates: [], gum: null, error: null};
   window.__cellRtc = state;
   var gather = function () {
     var pc = new RTCPeerConnection({iceServers: cfg.servers.map(function (url) { return {urls: url}; })});
     window.__cellPc = pc;
+    state.ice_connection = pc.iceConnectionState;
+    state.connection = pc.connectionState;
     pc.createDataChannel('cell');
     pc.addEventListener('icecandidate', function (event) {
       if (event.candidate && event.candidate.candidate) { state.candidates.push(event.candidate.candidate); }
@@ -578,6 +758,14 @@ _WEBRTC_START = """(function (cfg) {
     pc.addEventListener('icegatheringstatechange', function () {
       state.gathering = pc.iceGatheringState;
       if (pc.iceGatheringState === 'complete') { state.done = true; }
+    });
+    pc.addEventListener('iceconnectionstatechange', function () {
+      state.ice_connection = pc.iceConnectionState;
+      if (pc.iceConnectionState === 'failed') { state.done = true; }
+    });
+    pc.addEventListener('connectionstatechange', function () {
+      state.connection = pc.connectionState;
+      if (pc.connectionState === 'failed') { state.done = true; }
     });
     return pc.createOffer().then(function (offer) { return pc.setLocalDescription(offer); });
   };
@@ -596,7 +784,9 @@ _WEBRTC_START = """(function (cfg) {
 
 def webrtc_start_js(servers: Sequence[str], permission: bool) -> str:
     """The script that starts the measurement: with ``permission``, ``getUserMedia({audio: true})`` first; then an ``RTCPeerConnection`` with the ICE servers, a data channel, an offer, and the gathering
-    that ends at the event ``icegatheringstatechange`` to ``complete`` (no timer of the page). The state is kept in ``window.__cellRtc`` and read by ``WEBRTC_READ_JS``."""
+    that ends at the event ``icegatheringstatechange`` to ``complete``, or at the event ``iceconnectionstatechange`` or ``connectionstatechange`` to ``failed`` (the terminal state of a gathering that cannot start, as
+    retail 159 on Windows behind a SOCKS proxy that resolves the names: the gathering stays ``new`` for ever and the ICE connection fails at once); no timer of the page. The state is kept in
+    ``window.__cellRtc``, with the two connection states the page read, and read by ``WEBRTC_READ_JS``."""
     return _WEBRTC_START % json.dumps({"servers": list(servers), "permission": bool(permission)})
 
 
@@ -656,6 +846,7 @@ class Tab:
         raise NotImplementedError
 
     def current_url(self) -> Optional[str]:
+        """The address of the DOCUMENT the tab shows (``document.documentURI``), on every side: on a page of Firefox's error it is ``about:neterror?e=<code>``, and it is the only place that holds the code. None when it could not be read."""
         raise NotImplementedError
 
     def page_eval(self, code: str) -> Any:
@@ -681,9 +872,11 @@ class OursTab(Tab):
         return None
 
     def current_url(self) -> Optional[str]:
+        # Not ``page.url``: that is ``docShell.currentURI``, which Juggler commits (juggler/content/FrameTree.js:459) and which on a page of Firefox's error stays the REFUSED address, so it never holds the code. The code
+        # is only in ``document.documentURI``, which is what the retail side reads through Marionette (``RetailTab.current_url``) and what the Juggler test navigation_refused_before_a_channel.test.mjs records.
         try:
-            return self.page.url
-        except Exception:      # noqa: BLE001  the address of a page that could not be read is a missing reading
+            return self.page.evaluate("document.documentURI")
+        except Exception:      # noqa: BLE001  a document that could not be read (no context yet, a page that went away) is a missing reading, which the wait for the page of the error ends on by its guard
             return None
 
     def page_eval(self, code: str) -> Any:
@@ -761,8 +954,12 @@ class CellRetailSession(retail.RetailSession):
                 copy_trust_model(self.trust_model, Path(self._profile))
             self._display = OwnDisplay().__enter__()
             env = self._display.environ(dict(os.environ, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1", MOZ_CRASHREPORTER_DISABLE="1", **self.environment))
-            self._process = subprocess.Popen([self.executable, "-no-remote", "-profile", self._profile] + MARIONETTE_ARGS + ([FIRST_STARTUP_FLAG] if self.first_startup else []) + ["about:blank"], env=env,
-                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            log = webfont_probe.open_launch_log(self._profile, self.executable, env)
+            try:
+                self._process = subprocess.Popen([self.executable, "-no-remote", "-profile", self._profile] + MARIONETTE_ARGS + ([FIRST_STARTUP_FLAG] if self.first_startup else []) + ["about:blank"], env=env,
+                                                 stdout=log, stderr=log)
+            finally:
+                log.close()
             port = webfont_probe.marionette_active_port(Path(self._profile), timeout=120)
             self._marionette = webfont_probe._Marionette(port)
             self._marionette.call("WebDriver:NewSession", {"capabilities": {"alwaysMatch": self.capabilities}})
@@ -1034,12 +1231,15 @@ def read_page(state: Any) -> Dict[str, Any]:
     return read
 
 
-def visit_row(context: str, dest: str, n: int, outcome: str, read: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """A visit of the output. ``quic`` is None unless the visit was made by ``visit_until_quic``: then what the log of the sites says of it (``quic_reading``)."""
+def visit_row(context: str, dest: str, n: int, outcome: str, read: Optional[Dict[str, Any]] = None, error: Optional[Tuple[Optional[str], Optional[str]]] = None) -> Dict[str, Any]:
+    """A visit of the output. ``quic`` is None unless the visit was made by ``visit_until_quic``: then what the log of the sites says of it (``quic_reading``). ``error``, for a navigation that failed, is
+    ``(the code of the error page the tab shows, the name Mozilla gave the failure)``, either None where the side did not read it: both are written in the row as ``error_page`` and ``error_name``, whatever the side."""
     read = read or {}
     row = {"context": context, "dest": dest, "n": n, "outcome": outcome, "family": read.get("family"), "protocol": read.get("protocol"), "next_hop": read.get("next_hop"), "quic": None}
     if "timing" in read:
         row["timing"] = read["timing"]
+    if error is not None:
+        row["error_page"], row["error_name"] = error
     return row
 
 
@@ -1060,8 +1260,9 @@ def blocked_quic_error(dest: str, visits: int, handshake: bool) -> str:
 
 def settle(tab: Tab) -> bool:
     """After a navigation that failed, until the browser has put the page of the error in the tab (the event the next navigation must not interrupt: it is "interrupted by another navigation" and ends
-    in NS_BINDING_ABORTED), or the deadline. True when the page of the error is there. The page may also have none (a refused navigation that left the page where it was, a navigation that hit its limit): only
-    a caller whose navigation named the page of the error (``read_visit``) can say that its absence is a guard that ended, and none can tell the other cases apart by an event."""
+    in NS_BINDING_ABORTED), or the deadline. True when the page of the error is there. A navigation that named the page, or ended with a name of ``ERROR_PAGE_NAMES`` (``read_visit``), is followed by that page (nsDocShell.cpp:6173-6252), so for both the
+    absence at the deadline is a guard that ended, written as a blocked error; the result is read only there. A navigation that ended with another name has none (:6252) and is never waited for; one that hit its limit, or failed with no
+    name, is still followed by a call of ``settle`` (``read_visit``), but its result is dropped: the absence is no error there."""
     return wait_until(lambda: error_code(tab.current_url()) is not None, SETTLE_DEADLINE_S, tab.pause)
 
 
@@ -1069,15 +1270,24 @@ def read_visit(tab: Tab, context: str, dest: str, n: int, url: str, errors: List
     """One visit: the navigation, and then either the code of the error page or what the document says."""
     phases.phase("visit %s/%s/%d" % (context, dest, n))
     problem = tab.goto(url)
+    name = error_name(problem)
     code = error_code(tab.current_url()) or error_code(problem)
     if code is not None:
         if not settle(tab):      # the navigation named the page of the error, so it is the event that was expected: the tab never showed it
             errors.append("%s visit %s/%s/%d: the navigation ended on the error page %s and the tab did not show it within the guard of %d s" % (BLOCKED, context, dest, n, code, SETTLE_DEADLINE_S))
-        return visit_row(context, dest, n, "error:" + code)
-    name = error_name(problem)
+        return visit_row(context, dest, n, "error:" + code, error=(code, name))
     if name is not None:
-        settle(tab)
-        return visit_row(context, dest, n, "error:" + name)
+        # The engine reports the failure by its name first and puts the page of the error in the tab after it, so for a name that brings the page (``ERROR_PAGE_NAMES``, from ``FilterStatusForErrorPage``) the address of the tab is read
+        # once the page is there (the event ``settle`` waits for), not before: a side that answers with the name alone reads the same code of the page as the one whose answer holds the address of the page. A name that brings no
+        # page (the filter returns NS_OK, nsDocShell.cpp:6252, and the tab is left where it was) is the reading itself: no wait, and the row has the name.
+        if name not in ERROR_PAGE_NAMES:
+            return visit_row(context, dest, n, "error:" + name, error=(None, name))
+        if settle(tab):
+            code = error_code(tab.current_url())
+        else:      # the name says the navigation failed, and the page of the error is what follows a failure: the document never showed it within the guard (or could not be read), which is a guard that ended and not a reading
+            code = None
+            errors.append("%s visit %s/%s/%d: the navigation failed with %s and the tab did not show the error page within the guard of %d s" % (BLOCKED, context, dest, n, name, SETTLE_DEADLINE_S))
+        return visit_row(context, dest, n, "error:" + (code or name), error=(code, name))
     limit = navigation_timeout(problem)
     if limit is not None:
         errors.append("visit %s/%s/%d: the navigation did not end within its limit of %d ms" % (context, dest, n, limit))
@@ -1114,6 +1324,75 @@ def another_visit(seen: Sequence[Tuple[str, Optional[str]]], budget: int) -> boo
 def log_mark(path: Path) -> int:
     """The number of the last event in the log of the lab's sites (``seq``; 0 for none): what happened after it happened after now."""
     return max([int(r.get("seq", 0)) for r in lab.read_jsonl(path)] or [0])
+
+
+def _as_name(value: Any) -> str:
+    return str(value).strip().rstrip(".").lower()
+
+
+def record_matches(record: Dict[str, Any], match: Dict[str, Any]) -> bool:
+    """Whether ``record`` has every field of ``match``, each compared as a name (case and the final dot do not count)."""
+    return all(_as_name(record.get(field)) == _as_name(value) for field, value in match.items())
+
+
+def records_waited_for(wait: Dict[str, Any]) -> int:
+    """How many records of the logs of ``wait`` match it now. The logs are shared by every run of the lab: a run counts this before it starts and waits for more."""
+    return sum(1 for path in wait["logs"] for record in lab.read_jsonl(Path(path)) if record_matches(record, wait["match"]))
+
+
+def wait_for_record(tab: Tab, wait: Dict[str, Any], before: int, clock: Callable[[], float] = time.monotonic) -> bool:
+    """Until a record that matches ``wait`` is in the logs beyond the ``before`` the run counted at its start: an EVENT of the double's log, never a time. ``SETTLE_DEADLINE_S`` is the guard that only ends a hang; False when it ended
+    the wait, and the run then closes as it was: the record the matrix reads (``rule_fired`` of the class) says the request never came."""
+    return wait_until(lambda: records_waited_for(wait) > before, SETTLE_DEADLINE_S, tab.pause, clock)
+
+
+#: How a wait after a refusal ended (``wait_for_refusal``): by the arrival of the mark at a server of the lab (``ENDED_BY_MARK``), or by its guard (``ENDED_BLOCKED``: nothing ended it).
+ENDED_BY_MARK, ENDED_BLOCKED = "mark", "blocked"
+#: The seconds between two looks of the watch for the mark: the look is at a record of the lab, this only paces how often the file is read.
+MARK_LOOK_S = 0.05
+
+
+def watch_for_the_mark(wait: Dict[str, Any], before: Tuple[int, int, int], clock: Callable[[], float] = time.monotonic, look: Optional[Callable[[], None]] = None) -> Dict[str, Any]:
+    """Until the record of the arrival of the mark (``wait["mark"]``) is in the logs beyond the ``before[1]`` the run counted at its start, and then, at that look, how many questions of the browser the resolver of the machine had
+    been asked since the run began (``wait["questions"]``, beyond ``before[2]``): ``{"arrived": True, "questions": <count>}``, or ``{"arrived": False}`` when ``SETTLE_DEADLINE_S`` ended the wait (a guard that only ends a hang). It is the
+    lab that sees the arrival, in the record of the server that received the request, so the window it closes is the same for every browser whatever the browser does with the page afterwards."""
+    pause = look if look is not None else (lambda: time.sleep(MARK_LOOK_S))
+    if not wait_until(lambda: records_waited_for(wait["mark"]) > before[1], SETTLE_DEADLINE_S, pause, clock):
+        return {"arrived": False}
+    return {"arrived": True, "questions": records_waited_for(wait["questions"]) - before[2]}
+
+
+def wait_for_refusal(tab: Tab, wait: Dict[str, Any], before: Tuple[int, int, int], clock: Callable[[], float] = time.monotonic, look: Optional[Callable[[], None]] = None) -> Dict[str, Any]:
+    """The wait of a run, the same for every side, after the double answered a refusal. It ends by an EVENT of the lab and never by a time, and never by what the browser does:
+    * the answered refusal is in the log of the double (``wait["refused"]``);
+    * then the browser loads the page of the mark (``wait["mark"]["load"]``, an address of the lab with a visit number no visit uses) and the window ends when the lab's server records the request of that page (``wait["mark"]``
+      ``logs`` and ``match``). A thread of its own watches for that record while the page loads (``watch_for_the_mark``), so the end of the window is the arrival of the request and not the end of the load of the browser;
+    * what the run reads inside the window is the questions of the browser to the resolver of the machine (``wait["questions"]``): their number at the arrival of the mark is in the answer (``questions``), and the check
+      reads no question beyond it. A question of the browser to the resolver ends nothing: a browser that asks it after the mark arrived is read as one that did not ask it.
+    ``before`` is how many records each log held before the browser started (the logs are shared by every run): the refusal, the mark and the questions. ``SETTLE_DEADLINE_S`` is the guard that only ends a hang: a refusal never
+    answered, or a mark that arrived at no server, says ``blocked`` and what it waited for, and the check turns it into a red ``blocked:`` of its own, never into a reading of the questions."""
+    if not wait_until(lambda: records_waited_for(wait["refused"]) > before[0], SETTLE_DEADLINE_S, tab.pause, clock):
+        return {"ended_by": ENDED_BLOCKED, "why": "the double answered no refusal that matches %s within the guard of %d s" % (wait["refused"]["match"], SETTLE_DEADLINE_S)}
+    seen: Dict[str, Any] = {}
+
+    def watch() -> None:
+        try:
+            seen.update(watch_for_the_mark(wait, before, clock, look))
+        except Exception as failure:      # noqa: BLE001  a log that could not be read is a wait that did not end, with its words
+            seen["error"] = "%s: %s" % (type(failure).__name__, redact(str(failure)))
+
+    watcher = threading.Thread(target=watch, name="mark-watch", daemon=True)
+    watcher.start()
+    try:
+        problem = tab.goto(wait["mark"]["load"])      # the stimulus: its end (the load, or its error page) is not the event
+    finally:
+        watcher.join()
+    if "error" in seen:
+        return {"ended_by": ENDED_BLOCKED, "why": "the watch for the request of the mark failed: %s" % seen["error"]}
+    if not seen.get("arrived"):
+        return {"ended_by": ENDED_BLOCKED, "why": "the request of the mark %s reached no server of the lab (nothing matches %s) within the guard of %d s after the refusal was answered; the load of the page ended with %s"
+                % (wait["mark"]["load"], wait["mark"]["match"], SETTLE_DEADLINE_S, redact(problem) if problem else "no error")}
+    return {"ended_by": ENDED_BY_MARK, "why": None, "questions": seen["questions"]}
 
 
 def quic_target(case: Dict[str, Any], dest: str) -> Tuple[Optional[str], int]:
@@ -1329,7 +1608,7 @@ def relations_of(parsed: Sequence[Dict[str, Any]], public: Optional[Dict[int, An
 
 
 def webrtc_unmeasured(permission: bool) -> Dict[str, Any]:
-    return {"permission": permission, "gathering": UNMEASURED, "candidates": [], "relations": relations_of([]), "get_user_media": None}
+    return {"permission": permission, "gathering": UNMEASURED, "ice_connection": UNMEASURED, "connection": UNMEASURED, "candidates": [], "relations": relations_of([]), "get_user_media": None}
 
 
 def webrtc_result(state: Dict[str, Any], permission: bool, errors: List[str]) -> Dict[str, Any]:
@@ -1347,15 +1626,15 @@ def webrtc_result(state: Dict[str, Any], permission: bool, errors: List[str]) ->
     if state.get("error"):
         errors.append("webrtc: the page said %s" % redact(str(state["error"])))
     names = plan_names()
-    return {"permission": permission, "gathering": state.get("gathering") or UNMEASURED, "candidates": [describe_candidate(c, names) for c in parsed],
-            "relations": relations_of(parsed), "get_user_media": state.get("gum") if permission else None}
+    return {"permission": permission, "gathering": state.get("gathering") or UNMEASURED, "ice_connection": state.get("ice_connection") or UNMEASURED, "connection": state.get("connection") or UNMEASURED,
+            "candidates": [describe_candidate(c, names) for c in parsed], "relations": relations_of(parsed), "get_user_media": state.get("gum") if permission else None}
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the measurement
 
 def new_record(side: str, name: str) -> Dict[str, Any]:
     return {"side": side, "case": name, "prefs_that_differ": {}, "tls": TLS_RETAIL if side == "retail" else TLS_OURS, "launch": {"ok": False, "error": None},
-            "visits": [], "webrtc": None, "session": None, "errors": [], "road": None, "declaration": None}
+            "visits": [], "webrtc": None, "session": None, "errors": [], "road": None, "declaration": None, "exit_udp": None}
 
 
 def error_of(failure: BaseException) -> Dict[str, str]:
@@ -1385,14 +1664,19 @@ def not_complete_error(gathering: str) -> str:
     return "webrtc: the gathering did not reach 'complete' before the deadline (last state: %s)" % gathering
 
 
-def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any]) -> None:
-    """WebRTC on the document of the first destination the default context reached (the visit 0 of it)."""
+def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], context: str = DEFAULT_CONTEXT, wanted: Optional[Dict[str, Any]] = None) -> None:
+    """WebRTC on the document of the first destination ``context`` reached (the visit 0 of it), the default context unless a context of ours asks it (``wanted``: the ``webrtc`` of that context, and the result is
+    ``record["context_webrtc"][name]``, a key the record has only when a context asked; the result of the default context is ``record["webrtc"]``)."""
     phases.phase("webrtc")
-    wanted = case["webrtc"]
-    result = record["webrtc"] = webrtc_unmeasured(wanted["permission"])
-    reached = [row["dest"] for row in record["visits"] if row["context"] == DEFAULT_CONTEXT and row["outcome"] == OUTCOME_OK]
+    wanted = case["webrtc"] if wanted is None else wanted
+    result = webrtc_unmeasured(wanted["permission"])
+    if context == DEFAULT_CONTEXT:
+        record["webrtc"] = result
+    else:
+        record.setdefault("context_webrtc", {})[context] = result
+    reached = [row["dest"] for row in record["visits"] if row["context"] == context and row["outcome"] == OUTCOME_OK]
     if not reached:
-        record["errors"].append("webrtc: no destination of the default context was reached, so no secure document to run on")
+        record["errors"].append("webrtc: no destination of the %s context was reached, so no secure document to run on" % context)
         return
     problem = tab.goto(visit_url(case, reached[0], WEBRTC_VISIT))
     if problem is not None:
@@ -1496,6 +1780,84 @@ def read_default_pref(session: Any, name: str) -> Dict[str, Any]:
     return {"name": name, "branch": "default", "value": json.loads(answer["value"])["value"]}
 
 
+#: The chrome script that reads a pref as THE BROWSER USES IT (the user branch when it holds a value, the default one otherwise: ``getXPref`` reads both) ONCE (``arguments[0]``: its name): ``{"value": ...}``, ``null`` where
+#: no pref of that name exists. No observer and no wait.
+EFFECTIVE_PREF_JS = """
+const [name] = arguments;
+const prefs = Services.prefs;
+let value = null;
+try {
+  const type = prefs.getPrefType(name);
+  value = type == prefs.PREF_BOOL ? prefs.getBoolPref(name) : type == prefs.PREF_INT ? prefs.getIntPref(name) : type == prefs.PREF_STRING ? prefs.getStringPref(name) : null;
+} catch (failure) {
+  value = null;
+}
+return JSON.stringify({value});
+"""
+PREF_BRANCH = "effective"
+
+
+def pref_reading(value: Any) -> Dict[str, Any]:
+    """The entry of ``build_prefs`` for what a chrome read gave: the value, or ``unmeasured`` where the browser holds no pref of that name (never a number the test chose)."""
+    return {"branch": PREF_BRANCH, "value": UNMEASURED if value is None else value}
+
+
+def read_pref(session: Any, name: str) -> Dict[str, Any]:
+    """The value of the pref ``name`` as the browser of the retail ``session`` uses it, read once through Marionette (chrome scope): an entry of ``build_prefs``."""
+    answer = session.call("chrome", "WebDriver:ExecuteScript", {"script": EFFECTIVE_PREF_JS, "args": [name]})
+    return pref_reading(json.loads(answer["value"])["value"])
+
+
+def read_retail_prefs(session: Any, names: Sequence[str], errors: List[str]) -> Dict[str, Dict[str, Any]]:
+    """``build_prefs`` of a retail run: each of ``names`` read once. A read that failed is ``unmeasured`` and an error of the record that says why, never a value."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for name in names:
+        try:
+            out[name] = read_pref(session, name)
+        except (ValueError, KeyError, RuntimeError, OSError) as failure:
+            out[name] = pref_reading(None)
+            errors.append("build_prefs: %s was not read: %s: %s" % (name, type(failure).__name__, redact(str(failure))))
+        else:
+            if out[name]["value"] == UNMEASURED:
+                errors.append("build_prefs: the browser holds no pref named %s" % name)
+    return out
+
+
+#: What the launch that reads the prefs of ours (``read_ours_prefs``) has that the measured launch has not, and nothing else: the record of the cell lists them (``build_prefs_launch``), and a test holds the launch to this list.
+PREFS_LAUNCH_DIFFERENCES = ("argument: -marionette -remote-allow-system-access (MARIONETTE_ARGS)", "environment: MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1", "pref: marionette.port=0 (a free port)")
+
+
+def read_ours_prefs(case: Dict[str, Any]) -> Dict[str, Any]:
+    """``{"build_prefs": {...}, "errors": [...], "launch": {...}}`` of the build of ours: the launch of the run (``open_ours``: the same wrapper, road, prefs, core, binary and the same KIND of profile, a copy of the model of a case that comes
+    back or the profile that trusts the CA of the lab, ``returning_profile`` / ``trusting_profile``) made once more with the three things of ``PREFS_LAUNCH_DIFFERENCES`` and no other, each of ``case["read_prefs"]`` read once in chrome
+    scope as ``read_pref`` reads it for retail, and the browser closed. ``launch`` says which profile it was and lists the three differences (the record of the cell carries it). It runs OUTSIDE the run it is for (the command ``prefs``, started
+    by the caller before the run) so that nothing this launch asks of the lab is in the records of the run (``World.since``), and the browser of the run itself has no Marionette. The launch opens its page (``ours_browser(...).new_page``, as the
+    run does) BEFORE the session is asked for: the wrapper starts with ``-silent``, no window exists until a page does, and ``WebDriver:NewSession`` is answered only once a window exists (the command timed out at 180 s without it)."""
+    import webfont_probe
+
+    errors: List[str] = []
+    found: Dict[str, Dict[str, Any]] = {}
+    with contextlib.ExitStack() as stack:
+        with mock.patch.dict(os.environ, dict(cell_environment(case, "ours"), MOZ_REMOTE_ALLOW_SYSTEM_ACCESS="1"), clear=True):
+            profile = launch_profile(stack, case)
+            session = ours_session(case, profile, probe=True)
+            with session as entered:
+                ours_browser(session, entered, profile).new_page(ignore_https_errors=True)
+                marionette = webfont_probe._Marionette(webfont_probe.marionette_active_port(profile))
+                try:
+                    marionette.call("WebDriver:NewSession", {"capabilities": {"alwaysMatch": {}}})
+                    marionette.call("Marionette:SetContext", {"value": "chrome"})
+                    for name in case["read_prefs"]:
+                        answer = marionette.call("WebDriver:ExecuteScript", {"script": EFFECTIVE_PREF_JS, "args": [name]})
+                        found[name] = pref_reading(json.loads(answer["value"])["value"])
+                        if found[name]["value"] == UNMEASURED:
+                            errors.append("build_prefs: the browser holds no pref named %s" % name)
+                finally:
+                    marionette.close()
+    kind = "model" if case["profile_model"] is not None else "trusting" if case["ca_bundle"] else "none"
+    return {"build_prefs": found, "errors": errors, "launch": {"profile": kind, "differs_from_the_measured_launch": list(PREFS_LAUNCH_DIFFERENCES)}}
+
+
 def first_startup_timeline(started: float, returned: float, opened: "Opened") -> Dict[str, Any]:
     """The ``timeline`` of a run started with ``-first-startup``, at the moment its launch returned (``started``: the wall clock, epoch seconds, just before the launch): ``rollout_pref_at_first_window`` is the value
     the rollout pref had on the default branch when the first window existed (``read_default_pref``, one read), ``first_request_seconds`` is filled by ``note_navigation``."""
@@ -1520,9 +1882,13 @@ def measure_tabs(opened: "Opened", case: Dict[str, Any], record: Dict[str, Any])
         reads = (lambda: measure_model(opened.default, case, record)) if case["model_reads"] and index == 0 else None
         visit_destination(opened.default, case, record, DEFAULT_CONTEXT, dest, after_first=reads)
     for context in case["contexts"]:
+        opening = WALL()      # registration only: the seconds the page of a context with a road of its own took (``contexts_opened``); the judgement is ``_dualstack_deadlines``
         tab = opened.new_tab(context["road"])
+        record.setdefault("contexts_opened", {})[context["name"]] = round(WALL() - opening, 3)
         for dest in context["destinations"]:
             visit_destination(tab, case, record, context["name"], dest)
+        if context.get("webrtc") is not None:
+            measure_webrtc(tab, case, record, context["name"], context["webrtc"])
     if case["webrtc"] is not None:
         measure_webrtc(opened.default, case, record)
 
@@ -1537,6 +1903,8 @@ class Opened:
         self.rollout: Optional[Dict[str, Any]] = None
         #: A browser started with ``-first-startup``, and what it held of the rollout pref on the default branch when its first window existed (``read_default_pref``); None for any other run.
         self.rollout_at_first_window: Optional[Dict[str, Any]] = None
+        #: What the core measured of the UDP of the exit of the launch (``exit_udp_record``), read from the session in process and copied to the record by ``run_side``; None where nothing can be read (retail, ours-remote).
+        self.exit_udp: Optional[Dict[str, Any]] = None
 
     def new_tab(self, road: Dict[str, Any]) -> Tab:
         if self._new_tab is None:
@@ -1612,30 +1980,81 @@ def returning_profile(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Path
     return nimbus.copy_profile_model(Path(case["profile_model"]), profile)
 
 
-def ours_session(case: Dict[str, Any], profile: Optional[Path]) -> Any:
-    """The wrapper in process for ``case``, as every cell of ours launches it (``profile`` None: no persistent profile)."""
+def launch_profile(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Optional[Path]:
+    """The profile directory of ours for ``case``, chosen in ONE place for the launch of the run (``open_ours``) and the launch that reads the prefs (``read_ours_prefs``): a case with a ``profile_model`` comes back
+    (``returning_profile``), any other gets the profile that trusts the CA of the lab (``trusting_profile``, None for a case with no ``ca_bundle``)."""
+    return returning_profile(stack, case) if case["profile_model"] is not None else trusting_profile(stack, case)
+
+
+def ours_session(case: Dict[str, Any], profile: Optional[Path], probe: bool = False) -> Any:
+    """The wrapper in process for ``case``, as every cell of ours launches it (``profile`` None: no persistent profile). ``probe``: the launch of ``read_ours_prefs``, the same one with Marionette (``MARIONETTE_ARGS``, a free port)."""
     from invisible_playwright import InvisiblePlaywright
 
-    return InvisiblePlaywright(case["seed"], headless=True, proxy=ours_proxy(case["road"]), humanize=False, show_cursor=False, extra_prefs=_extra_prefs_of(effective_prefs(case)),
-                               udp_stun_servers=case["udp_stun"] or None, binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
+    prefs = _extra_prefs_of(effective_prefs(case))
+    if probe:
+        prefs = {**(prefs or {}), "marionette.port": 0}
+    return InvisiblePlaywright(case["seed"], headless=True, proxy=ours_proxy(case["road"]), humanize=False, show_cursor=False, extra_prefs=prefs,
+                               udp_stun_servers=case["udp_stun"] or None, binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile, **({"extra_args": list(MARIONETTE_ARGS)} if probe else {}))
+
+
+def ours_browser(session: Any, entered: Any, profile: Optional[Path]) -> Any:
+    """The browser that makes the pages of the cell, from what entering ``session`` (``ours_session``) gave: that browser itself, or for a persistent launch (``profile``) the browser that owns the default context. The contexts
+    of the cell are made by it, and ``new_context`` / ``new_page`` of that browser get the defaults of the profile (viewport, locale, timezone) only when the session patches them, as it does for a launch that is not persistent.
+    One function for the launch of the run (``open_ours``) and the launch that reads the prefs (``read_ours_prefs``)."""
+    if profile is None:
+        return entered
+    root = entered.browser
+    if root is None:
+        raise RuntimeError("the persistent session has no browser to make a context with")
+    session._patch_new_context_defaults(root)
+    return root
+
+
+def exit_udp_record(exit: Any, udp_stun: Optional[Sequence[str]], proxy: Optional[Dict[str, str]]) -> Optional[Dict[str, Any]]:
+    """What the core reports of the UDP of the exit of a launch, as the record of the run holds it (``record["exit_udp"]``; reported, never judged): None for no exit (a session that measured none), else
+    ``verdict`` (``Exit.udp_verdict``: ``coherent``, ``no``, ``unmeasured`` or None for a road with no relay), ``probe`` (None, or ``{"outcome", "v4", "v6"}`` of ``Exit.udp``, the exchange through the relay), ``exit`` (``{"v4", "v6"}``,
+    what the core measured for the exit), ``road`` (the ``exit`` field of ``Exit.to_road`` on the road of ``proxy``, built as the launch builds it, ``road_of(parse_proxy(proxy))``: the ``v4`` family and the ``udp``, ``whole`` or ``none``, that
+    the engine is told, and the ``v6`` of the road, which the core writes as the IPv6 address it measured for the exit or None (``_exit.py`` ``to_road``, core ba6fb9d), written here as its class like the addresses of ``exit``) and ``servers_asked`` (the STUN servers the launch ASKED, not the ones the session used: rebuilt from the launch, ``stun_servers(udp_stun or None)``, the list of the launch or ``DEFAULT_STUN_SERVERS`` of the core installed when the launch names none, each as
+    ``<who>/<family>/<port>``: ``lab-stun`` for the lab's STUN, else the class of its address, the family 4 or 6, the port as the core asked it; the session does not keep the list it measured with). No address is written, in the record or in an error: the addresses of the exit and of the probe
+    are written as their class (``address_class``; None stays None), as a WebRTC candidate is."""
+    if exit is None:
+        return None
+    from invisible_core._proxy import parse_proxy, road_of
+    from invisible_core._udp_exit import stun_servers
+
+    def classed(address: Optional[str]) -> Optional[str]:
+        return None if address is None else address_class(address)
+
+    def road_classed(road: Dict[str, Any]) -> Dict[str, Any]:
+        """The ``exit`` field of the road the core builds, with its ``v6`` (the address of the exit, or None: ``_exit.py`` ``to_road``, core ba6fb9d) as its class: an address never enters the record."""
+        return {**road, "v6": classed(road["v6"])}
+
+    def server_text(host: str, port: int) -> str:
+        ours = host in (str(ipaddress.ip_address(services.STUN4)), str(ipaddress.ip_address(services.STUN6)))
+        return "%s/%d/%d" % ("lab-stun" if ours else address_class(host), 6 if ":" in host else 4, port)
+
+    probe = None if exit.udp is None else {"outcome": exit.udp.outcome, "v4": classed(exit.udp.v4), "v6": classed(exit.udp.v6)}
+    return {"verdict": exit.udp_verdict, "probe": probe, "exit": {"v4": classed(exit.v4), "v6": classed(exit.v6)}, "road": road_classed(exit.to_road(road_of(parse_proxy(proxy)))["exit"]),
+            "servers_asked": [server_text(host, port) for host, port in stun_servers(udp_stun or None)]}
 
 
 def open_ours(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     """The wrapper in process: ``InvisiblePlaywright``, a page of a new context with ``ignore_https_errors``, and a context for each road a case adds. With a ``ca_bundle`` the launch is persistent, on a profile that
     trusts the CA (``trusting_profile``): the root is the browser's, so its own requests trust it too; the pages stay in new contexts of the browser, as they are without a profile."""
-    profile = returning_profile(stack, case) if case["profile_model"] is not None else trusting_profile(stack, case)
+    profile = launch_profile(stack, case)
     session = ours_session(case, profile)
-    browser = stack.enter_context(session)
-    if profile is not None:
-        # A persistent launch gives back its default context; the contexts of the cell are made by the browser that owns it, and ``new_context`` / ``new_page`` of that browser get the defaults of the profile (viewport, locale,
-        # timezone) only when the session patches them, as it does for a launch that is not persistent.
-        root = browser.browser
-        if root is None:
-            raise RuntimeError("the persistent session has no browser to make a context with")
-        session._patch_new_context_defaults(root)
-        browser = root
-
-    return Opened(OursTab(browser.new_page(ignore_https_errors=True)), lambda road: context_tab(browser, stack, road))
+    browser = ours_browser(session, stack.enter_context(session), profile)
+    if case["mark_channel"] and ours_proxy(case["road"]) is not None:
+        ask_for_mark()      # the launch has returned and the first page is not made: what the proxy of the road has received up to here (the launch of the core) is told from the requests of the run by the mark
+    opened = Opened(OursTab(browser.new_page(ignore_https_errors=True)), lambda road: context_tab(browser, stack, road))
+    # What the core measured of the UDP of the exit: the session holds the exit it measured (``session._exit``, None for a session that measured none). The other sides read none: retail has no core, and the served browser of ours-remote
+    # measures in the process of the server, which this process cannot read.
+    # A reading that fails is a record of its own failure: it never makes the launch fail.
+    try:
+        opened.exit_udp = exit_udp_record(getattr(session, "_exit", None), case["udp_stun"], ours_proxy(case["road"]))
+    except Exception as failure:      # noqa: BLE001  reported, never judged: the launch has returned and the cell measures what it measures
+        opened.exit_udp = {"error": error_of(failure)}
+    return opened
 
 
 def open_ours_remote(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
@@ -1672,7 +2091,7 @@ OPENERS = {"retail": open_retail, "ours": open_ours, "ours-remote": open_ours_re
 
 
 def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
-    """Launches the browser of ``side`` and measures; everything it opened is closed when this returns. A launch that fails is ``launch.ok = false`` with the class and message, and no visit."""
+    """Launches the browser of ``side`` and measures; everything it opened is closed when this returns. A launch that fails is ``launch.ok = false`` with the class and message, and no visit. Either way ``launch.returned_seconds`` is the seconds from the start of the launch to its return, and ``measure_tabs`` writes ``contexts_opened`` (judged by ``_dualstack_deadlines``, never here)."""
     record["prefs_that_differ"] = side_prefs(side, case)
     record["road"] = road_record(case["road"])
     record["declaration"] = case["declaration"]
@@ -1683,18 +2102,33 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
         try:
             stack.enter_context(mock.patch.dict(os.environ, cell_environment(case, side), clear=True))
             phases.phase("launching")
+            waiting = case["wait_for_record"]
+            before = records_waited_for(waiting) if waiting else 0      # counted before the browser starts: only a record that arrives after counts
+            refusing = case["wait_for_refusal"]
+            refusal_before = (records_waited_for(refusing["refused"]), records_waited_for(refusing["mark"]), records_waited_for(refusing["questions"])) if refusing else (0, 0, 0)
             started = WALL()
             try:
                 opened = OPENERS[side](stack, case)
             except Exception as failure:      # noqa: BLE001  a refusal of the core, a missing binary, a road the side cannot be given: the cell says so and measures nothing
-                record["launch"] = {"ok": False, "error": error_of(failure)}
+                record["launch"] = {"ok": False, "error": error_of(failure), "returned_seconds": round(WALL() - started, 3)}
                 return
-            record["launch"] = {"ok": True, "error": None}
+            returned = WALL()      # the one reading of the end of the launch: ``returned_seconds`` and the timeline have it
+            record["launch"] = {"ok": True, "error": None, "returned_seconds": round(returned - started, 3)}
+            record["exit_udp"] = opened.exit_udp
+            if side == "retail" and case["read_prefs"]:
+                record["build_prefs"] = read_retail_prefs(opened.default.session, case["read_prefs"], record["errors"])
             if case["profile_model"] is not None:
-                record["timeline"] = start_timeline(started, WALL(), opened)
+                record["timeline"] = start_timeline(started, returned, opened)
             elif case["first_startup"]:
-                record["timeline"] = first_startup_timeline(started, WALL(), opened)
+                record["timeline"] = first_startup_timeline(started, returned, opened)
             measure_tabs(opened, case, record)
+            if waiting:      # the request the double's rule acts on may come from the browser's own background after the page was read: the browser stays open until the double has recorded it (an event; the guard only ends a hang)
+                phases.phase("waiting")
+                wait_for_record(opened.default, waiting, before)
+            refusal = case["wait_for_refusal"]
+            if refusal:      # the browser stays open until the refusal was answered and the request of the mark reached a server of the lab (``wait_for_refusal``); the guard only ends a hang
+                phases.phase("waiting")
+                record["refusal_wait"] = wait_for_refusal(opened.default, refusal, refusal_before)
         finally:
             phases.phase("closing")
 
@@ -1723,6 +2157,24 @@ def model_main(side: str, case_file: Path, out: Path) -> int:
     return code
 
 
+def prefs_main(side: str, case_file: Path, out: Path) -> int:
+    """The command ``prefs``: ``read_ours_prefs`` and its answer written to ``out``. A launch or a read that failed is the answer too (``build_prefs`` ``unmeasured`` for each name and the error in ``errors``): exit code 0 when the answer was
+    written, 2 when the case could not be read."""
+    try:
+        case = parse_case(json.loads(Path(case_file).read_text(encoding="utf-8")), side)
+    except CaseError as failure:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps({"build_prefs": {}, "errors": [str(failure)]}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        return 2
+    try:
+        answer = read_ours_prefs(case)
+    except BaseException as failure:      # noqa: BLE001  the answer is written whatever happened; the browser was closed by the stack of the launch
+        answer = {"build_prefs": {name: pref_reading(None) for name in case["read_prefs"]}, "errors": ["build_prefs: the launch that reads them failed: %s: %s" % (type(failure).__name__, redact(str(failure)))]}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(answer, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Exit code: 0 when the record was written (a launch that failed is a record), 1 when the measurement crashed (the record has the crash in ``errors``), 2 when the case could not be read."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1735,9 +2187,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     model.add_argument("--side", choices=("retail", "ours"), required=True)
     model.add_argument("--case", type=Path, required=True)
     model.add_argument("--out", type=Path, required=True, help="the directory the model profile is made in; what was made is written beside it, %s" % model_result_path(Path("<out>")).name)
+    prefs = sub.add_parser("prefs")
+    prefs.add_argument("--side", choices=("ours", "ours-remote"), required=True)
+    prefs.add_argument("--case", type=Path, required=True)
+    prefs.add_argument("--out", type=Path, required=True, help="the file the answer of ``read_ours_prefs`` is written to")
     args = parser.parse_args(argv)
     if args.command == "model":
         return model_main(args.side, args.case, args.out)
+    if args.command == "prefs":
+        return prefs_main(args.side, args.case, args.out)
     phases.start(args.out)      # the phase file is derived from --out: a case has no key for it (parse_case refuses an unknown one)
     raw = json.loads(args.case.read_text(encoding="utf-8"))
     record = new_record(args.side, str(raw.get("name")) if isinstance(raw, dict) else "unreadable")

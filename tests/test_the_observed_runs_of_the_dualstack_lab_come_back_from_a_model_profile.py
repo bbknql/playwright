@@ -169,7 +169,7 @@ def stood_in(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Dict[str, Any]:
         folder = tmp_path / ("model-" + side)
         return e2e.Model(side, folder, {"name": PREF, "branch": "default", "value": True})
 
-    def execute(world: e2e.World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Any, watch: bool, observed: bool = False, held: str = "A") -> matrix.RunData:
+    def execute(world: e2e.World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Any, watch: bool, observed: bool = False, held: str = "A", aaaa_first: bool = False, probe_udp: bool = False, probe_relay_of: Any = None) -> matrix.RunData:
         seen["events"].append(("run", run_id))
         seen["runs"][run_id] = {"case": case, "side": side, "observed": observed, "net": net}
         return matrix.RunData(record={"launch": {"ok": True}, "errors": []})
@@ -566,7 +566,7 @@ def test_a_retail_run_that_comes_back_starts_on_a_copy_of_the_model_and_imports_
     record = cells.new_record("retail", "unit")
     cells.run_side("retail", _retail_case(retail_stand_in), record)
     (session,) = FakeRetail.made
-    assert record["launch"] == {"ok": True, "error": None}, record["launch"]
+    assert record["launch"] == {"ok": True, "error": None, "returned_seconds": record["launch"]["returned_seconds"]}, record["launch"]
     assert session.profile_model == retail_stand_in and session.trusted_ca is None and session.trust_model is None, "the model's own database of roots trusts the CA: no import and no trust model"
     assert record["tls"] == cells.TLS_RETAIL_CA
 
@@ -665,7 +665,7 @@ def test_ours_that_comes_back_starts_on_a_copy_of_its_model_with_the_seed_of_the
     _ours_stand_in(monkeypatch, tmp_path, seen)
     record = cells.new_record("ours", "unit")
     cells.run_side("ours", cells.parse_case({"name": "unit", "ca_bundle": "ca.pem", "seed": 7, "profile_model": str(model)}, "ours"), record)
-    assert record["launch"] == {"ok": True, "error": None}, record["launch"]
+    assert record["launch"] == {"ok": True, "error": None, "returned_seconds": record["launch"]["returned_seconds"]}, record["launch"]
     assert seen["args"] == (7,), "the seed of the case is the seed of ours"
     assert sorted(seen["files"]) == sorted(["cert9.db", nimbus.STORE_FILE, "prefs.js"]), "the copy holds the files of the model"
     assert seen["prefs_js"] == PREFS_JS_DONE and seen["profile"] != model, "a copy: the model is not the profile of the run"

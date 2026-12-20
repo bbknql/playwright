@@ -8,6 +8,13 @@ three parts whose rows (``wrapper.e2e.suite.linux.N``) hold no test of the suite
 runs exactly the suite's list (``SANDBOX_FILES`` and ``SANDBOX_NODES``: the file and the three situations of the UDP line) as the runner user after
 ``sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0``, reads its own junit and refuses anything but exactly the suite's count, all passed.
 
+ONE exception to "named in no other step": an entry of the suite that is a NODE (`file::test`) may also be in the `TRAP_NODES` of a root step, when that node is one of the tests
+that ask for the resolver trap (the derivation of ``test_the_e2e_that_ask_for_the_resolver_trap_are_run_again_as_root.py``, imported here, not copied). The trap is a resolver that
+/etc/resolv.conf is pointed at, which only root can do; the sandbox step runs as the runner user and cannot make it, so the steps of the trap run the nodes that ask for it again, as root, with
+the trap required. Proof that it works: run 50515832747, linux part 1: the trap run of the root step, 59 passed, none skipped, the node among them. The file of the suite
+(``tests/test_the_socket_process_is_sandboxed_e2e.py``) stays in the sandbox step alone, in a `TRAP_NODES` too: the socket sandbox does not run as root. A node of the suite in
+`ROOT_FILES`, `ROOT_NODES` or a command, a second time in the same list, or a node of the suite in `TRAP_NODES` that does not ask for the trap, stays red.
+
 This test reads the workflow as text (PyYAML is not a dependency of this package). Known-bad inputs: e2e.yml as it was, with no sandbox step ->
 ``problems`` names it; a row of a part that holds a test of the suite; a step that runs less than the suite or in another part than the root step.
 """
@@ -19,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from test_the_root_e2e_run_in_the_root_step_and_nowhere_else import ci_verdict, _matrix_parts, _rows, _steps, row_problems, step_if, step_part
+from test_the_e2e_that_ask_for_the_resolver_trap_are_run_again_as_root import derived_trap_nodes, trap_steps
 
 pytestmark = pytest.mark.unit
 
@@ -79,11 +87,17 @@ def problems(text: str, rows: dict | None = None) -> list:
         out.append("the sandbox step has no junit or allows a rerun")
     if not all('counts["%s"]' % k in script for k in ("failures", "errors", "skipped")):
         out.append("the sandbox step does not refuse failures, errors and skips")
+    asking = set(derived_trap_nodes())
+    trap_lists = {step["name"]: step["nodes"] for step in trap_steps(text)}
     for name, body in steps:
         if body is sandbox:
             continue
         # The comment block above a step belongs, by the slicing of `_steps`, to the step before it: only the lines that are not comments count.
         code = " ".join(l for l in body.splitlines() if not l.lstrip().startswith("#"))
+        # The exception: a node of the suite, in the TRAP_NODES of this step, that asks for the trap. Its place in the list is taken out of what is looked at, once for each distinct node; any other mention stays, a second one in the list too.
+        for node in sorted(set(trap_lists.get(name, []))):
+            if node in suite["tests"] and "::" in node and node in asking:
+                code = code.replace(node, " ", 1)
         for named in suite["tests"]:
             if named in code:
                 out.append("step %r names %s outside the sandbox step" % (name, named))
@@ -156,3 +170,46 @@ def test_a_sandbox_step_that_may_skip_is_refused():
 def test_the_file_named_in_another_step_is_refused():
     text = WORKFLOW.read_text(encoding="utf-8") + "      - name: Also\n        run: python -m pytest %s\n" % FILE
     assert any("outside the sandbox step" in p for p in problems(text))
+
+
+def _trap_step(text: str, part: str) -> str:
+    return next(step["body"] for step in trap_steps(text) if step["part"] == part)
+
+
+NODE = "tests/test_ice_names_by_the_context_proxy_e2e.py::test_a_gateway_without_udp_resolves_the_ice_name_then_ends_in_701"
+NOT_ASKING = "tests/test_webrtc_realness.py::test_the_gather_is_real_without_a_proxy"
+
+
+def test_a_node_of_the_suite_that_asks_for_the_trap_may_be_in_the_trap_nodes_of_a_root_step():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert NODE in _suite()["tests"] and NODE in derived_trap_nodes()
+    assert any(NODE in step["nodes"] for step in trap_steps(text)) and problems(text) == []
+    # taken out of the list of the root step, the node is still in the sandbox step and the text is green: the exception is a permission, not a requirement of this test
+    bare = text.replace("            " + NODE + "\n", "", 1)
+    assert bare != text and not any("outside the sandbox step" in p for p in problems(bare))
+
+
+def test_the_file_of_the_suite_in_the_trap_nodes_or_anywhere_else_is_refused():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    step = _trap_step(text, "3")
+    listed = text.replace(step, step.replace("          TRAP_TESTS:", "            %s\n          TRAP_TESTS:" % FILE, 1))
+    assert listed != text and any("names %s outside the sandbox step" % FILE in p for p in problems(listed))
+
+
+def test_a_node_of_the_suite_in_the_root_files_the_root_nodes_the_command_or_twice_is_refused():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    root = next(body for name, body in _steps(text) if "root e2e" in name)
+    for old, new in (("ROOT_NODES: ", "ROOT_NODES: %s " % NODE), ("ROOT_FILES: ", "ROOT_FILES: %s " % NODE), ("$ROOT_FILES $ROOT_NODES ", "$ROOT_FILES $ROOT_NODES %s " % NODE)):
+        assert old in root, old
+        found = problems(text.replace(root, root.replace(old, new, 1)))
+        assert any("names %s outside the sandbox step" % NODE in p for p in found), (old, found)
+    twice = text.replace(root, root.replace("          TRAP_TESTS:", "            %s\n          TRAP_TESTS:" % NODE, 1))
+    assert twice != text and any("names %s outside the sandbox step" % NODE in p for p in problems(twice))
+
+
+def test_a_node_of_the_suite_in_the_trap_nodes_that_does_not_ask_for_the_trap_is_refused():
+    text = WORKFLOW.read_text(encoding="utf-8")
+    assert NOT_ASKING in _suite()["tests"] and NOT_ASKING not in derived_trap_nodes()
+    step = _trap_step(text, "3")
+    listed = text.replace(step, step.replace("          TRAP_TESTS:", "            %s\n          TRAP_TESTS:" % NOT_ASKING, 1))
+    assert listed != text and any("names %s outside the sandbox step" % NOT_ASKING in p for p in problems(listed))

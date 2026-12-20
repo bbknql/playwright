@@ -24,7 +24,6 @@ import pytest
 
 from _e2e_verdicts import cold_association_problem
 from _socks_servers import STUN_NUMBER, STUN_PORT, coherent
-from _udp_line import egress_by_proxy
 from _waits import wait_until
 from test_webrtc_realness import _e2e_binary, _launch  # noqa: F401
 
@@ -48,18 +47,15 @@ _PC_JS = """async (stun) => {
 
 
 @pytest.mark.wall_clock
-def test_the_first_datagram_does_not_wait_for_a_handshake(local_https_page, monkeypatch):
+def test_the_first_datagram_does_not_wait_for_a_handshake(local_https_page):
     binary = _e2e_binary()
     if not binary:
         pytest.skip("no patched binary (set STEALTHFOX_E2E_BINARY)")
-    from invisible_core import _geo
     with coherent(user="alice", password="s3cret", rtt_ms=RTT_MS) as gateway:
         # ⛔ THE SESSION'S UDP HAS TO BE DECLARED COHERENT, or the engine treats the proxy as a router that drops UDP (no association is
         # asked, no datagram leaves) - the red of the giro 3 gate. The core declares `coherent` when the UDP probe's mapped address IS
-        # the TCP exit it discovered; a hermetic test gives it the gateway's TCP exit as every e2e of the line does (the probe that
-        # follows still runs through the relay, for real). The hermetic world has no network but the gateway, so the core's own discovery of the
-        # exit (third-party echo services) fails and the verdict would be `unmeasured`.
-        monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(gateway))
+        # the TCP exit it discovered. The gateway declares its exit (``Gateway`` does, ``tests/_socks_servers.py``): the core's own question of the exit
+        # crosses the gateway, for real, to the echo of the lab, which answers that exit, and the probe that follows runs through the relay, for real.
         prefs = {"network.proxy.allow_hijacking_localhost": True, "network.proxy.no_proxies_on": ""}
         with _launch(binary_path=binary, proxy=gateway.proxy, extra_prefs=prefs, seed=7) as browser:
             page = browser.new_context().new_page()

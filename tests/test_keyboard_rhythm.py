@@ -12,6 +12,8 @@ import statistics
 
 import pytest
 
+from invisible_core.juggler import _stroke
+from invisible_core.juggler import keyboard as keyboard_module
 from invisible_core.juggler._behaviour import PageActs, TypingPersona
 from invisible_core.juggler.keyboard import Keyboard
 
@@ -19,9 +21,13 @@ from invisible_core.juggler.keyboard import Keyboard
 class _Conn:
     def __init__(self):
         self.sent: list = []
+        #: For every command: the instant it carries (`at`, in ms from the start of its stroke) and the second it was written at, on
+        #: the clock of the `slept` fixture (the keyboard's `time`).
+        self.stamped: list = []
 
     def send(self, method, params=None, **kw):
         self.sent.append((method, (params or {}).get("type")))
+        self.stamped.append(((params or {}).get("at"), keyboard_module.time.monotonic()))
         return {}
 
 
@@ -43,44 +49,76 @@ class _Clock:
 
 
 @pytest.fixture()
-def slept(monkeypatch):
-    """Every sleep the keyboard asks for, in SECONDS, without taking any (the clock moves by each one)."""
+def clock(monkeypatch):
+    """The keyboard's clock: it moves only when something sleeps."""
     clock = _Clock()
     monkeypatch.setattr("invisible_core.juggler.keyboard.time", clock)
+    return clock
+
+
+@pytest.fixture()
+def slept(clock):
+    """Every sleep the keyboard asks for, in SECONDS, without taking any (the clock moves by each one)."""
     return clock.taken
+
+
+def _planned_intervals_ms(k, t0):
+    """The planned interval between each pair of consecutive commands the keyboard sent since `t0`, in ms: the `at` they carry.
+
+    The engine holds a command for its `at`, so the page sees the intervals the plan gave, whenever the client wrote the commands
+    (a client that sleeps measures nothing of them). Each command is written at `max(0, at - EARLY_MS)` of the gesture, which is also
+    asserted here; EARLY_MS is the installed core's, and a core that writes AT the instant has none. The commands are taken."""
+    early_ms = getattr(_stroke, "EARLY_MS", 0.0)
+    stamped, k.c.stamped = k.c.stamped, []
+    for at, wrote in stamped:
+        assert at is not None, "a command went out without the instant of the plan"
+        expected_s = max(0.0, at - early_ms) / 1000.0
+        assert (wrote - t0) == pytest.approx(expected_s, abs=1e-9), (
+            "a command planned at %.1f ms was written at %.3f ms of the gesture, not at %.3f ms"
+            % (at, (wrote - t0) * 1000.0, expected_s * 1000.0))
+    ats = [at for at, _ in stamped]
+    return [later - sooner for sooner, later in zip(ats, ats[1:])]
 
 
 def _keyboard(persona=None):
     return Keyboard(_Conn(), "session", persona, acts=PageActs())
 
 
-def test_without_a_persona_nothing_waits(slept):
+def test_without_a_persona_nothing_waits(clock, slept):
     """Turning humanising off has to keep meaning what it meant: no rhythm,
-    not a default one."""
+    not a default one. The commands carry no interval either: with the core
+    that holds them in the engine, a client that sleeps for nothing proves
+    nothing about the plan."""
     k = _keyboard()
+    t0 = clock.t
     k.type("hello")
     assert slept == []
+    assert _planned_intervals_ms(k, t0) == [0.0] * 9
 
 
-def test_a_key_is_held_for_as_long_as_a_finger_holds_it(slept):
+def test_a_key_is_held_for_as_long_as_a_finger_holds_it(clock):
     k = _keyboard(TypingPersona.from_seed(42))
+    t0 = clock.t
     k.press("a")
-    assert len(slept) == 1, "a press waited %d times" % len(slept)
-    held_ms = slept[0] * 1000.0
+    intervals = _planned_intervals_ms(k, t0)
+    assert len(intervals) == 1, "a press planned %d intervals" % len(intervals)
+    held_ms = intervals[0]
     assert 20.0 < held_ms < 400.0, "held for %.1f ms" % held_ms
 
 
-def test_typing_waits_between_every_pair_and_inside_every_key(slept):
+def test_typing_waits_between_every_pair_and_inside_every_key(clock):
     """N dwells and N-1 gaps: the pause after the last key belongs to whatever
     happens next, not to typing."""
     k = _keyboard(TypingPersona.from_seed(42))
+    t0 = clock.t
     k.type("hello")
-    assert len(slept) == 5 + 4
-    total_ms = sum(slept) * 1000.0
+    intervals = _planned_intervals_ms(k, t0)
+    assert len(intervals) == 5 + 4
+    total_ms = sum(intervals)
     assert 250.0 < total_ms < 6000.0, "five letters took %.0f ms" % total_ms
 
 
-def test_the_delay_a_caller_passes_is_MILLISECONDS(slept):
+def test_the_delay_a_caller_passes_is_MILLISECONDS(clock):
     """⛔ THE KNOWN-BAD INPUT OF THIS FILE, and it was a live defect.
 
     The public API documents `delay` in milliseconds and the one server path
@@ -92,38 +130,44 @@ def test_the_delay_a_caller_passes_is_MILLISECONDS(slept):
     To watch this fail, divide by one instead of by a thousand.
     """
     k = _keyboard(TypingPersona.from_seed(42))
+    t0 = clock.t
     k.type("abc", delay_ms=120.0)
-    gaps = [s for s in slept if abs(s - 0.120) < 1e-9]
+    intervals = _planned_intervals_ms(k, t0)
+    gaps = [ms for ms in intervals if abs(ms - 120.0) < 1e-6]
     assert len(gaps) == 2, "the caller's gap appeared %d times" % len(gaps)
-    assert sum(slept) < 2.0, (
-        "three characters took %.1f seconds: the unit is wrong" % sum(slept))
+    assert sum(intervals) < 2000.0, (
+        "three characters took %.1f seconds: the unit is wrong" % (sum(intervals) / 1000.0))
 
 
-def test_a_caller_who_asks_for_nothing_gets_the_session_hand(slept):
+def test_a_caller_who_asks_for_nothing_gets_the_session_hand(clock):
     """The override is an override. Before, the parameter WAS the defence, so
     every install that passed the same number shared one flat rhythm."""
     k = _keyboard(TypingPersona.from_seed(42))
+    t0 = clock.t
     k.type("abc")
-    gaps = slept[1::2]
+    gaps = _planned_intervals_ms(k, t0)[1::2]
+    assert gaps, "no gap was planned between the keys: nothing was measured"
     assert len(set(gaps)) == len(gaps), "the gaps are all the same value"
 
 
-def test_a_press_dwell_can_be_overridden_and_is_also_milliseconds(slept):
+def test_a_press_dwell_can_be_overridden_and_is_also_milliseconds(clock):
     k = _keyboard(TypingPersona.from_seed(42))
+    t0 = clock.t
     k.press("a", dwell_ms=250.0)
-    assert slept == [0.250]
+    assert _planned_intervals_ms(k, t0) == [250.0]
 
 
-def test_two_words_are_not_typed_with_the_same_intervals(slept):
+def test_two_words_are_not_typed_with_the_same_intervals(clock):
     """⛔ One stream per keyboard, not one per call. Without the nonce a page
     could match the sequence of gaps between two form fields and know the two
     were typed by the same automation."""
     k = _keyboard(TypingPersona.from_seed(42))
+    t0 = clock.t
     k.type("hello")
-    first = list(slept)
-    slept.clear()
+    first = _planned_intervals_ms(k, t0)
+    t0 = clock.t
     k.type("hello")
-    assert first != slept
+    assert first != _planned_intervals_ms(k, t0)
 
 
 def test_the_keys_still_come_out_in_the_right_order(slept):
@@ -135,19 +179,17 @@ def test_the_keys_still_come_out_in_the_right_order(slept):
     assert kinds == ["keydown", "keyup", "keydown", "keyup"]
 
 
-def test_the_rhythm_is_the_seeds_and_not_a_constant():
+def test_the_rhythm_is_the_seeds_and_not_a_constant(clock):
     """Two sessions, two hands. Measured on the medians so one lucky draw
     cannot make it pass."""
     def medians(seed):
         taken: list = []
         k = Keyboard(_Conn(), "s", TypingPersona.from_seed(seed), acts=PageActs())
-        import invisible_core.juggler.keyboard as mod
-        real, mod.time.sleep = mod.time.sleep, taken.append
-        try:
-            for _ in range(40):
-                k.type("the quick brown fox")
-        finally:
-            mod.time.sleep = real
+        for _ in range(40):
+            t0 = clock.t
+            k.type("the quick brown fox")
+            taken.extend(_planned_intervals_ms(k, t0))
+        assert taken, "no interval was planned: nothing was measured"
         return statistics.median(taken)
 
     assert medians(1) != medians(2)

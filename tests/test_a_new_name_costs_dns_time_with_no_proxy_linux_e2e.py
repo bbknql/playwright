@@ -44,9 +44,8 @@ from _stock_twin import BrokenControl
 pytestmark = [pytest.mark.e2e, pytest.mark.wall_clock,
               pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Windows has no way to delay its system resolver without changing the machine")]
 
-#: The fixtures of the sibling file that this one uses as they are: the trust files of a profile (they take the ``lab`` fixture of THIS module) and the declared exit of every launch.
+#: The fixture of the sibling file that this one uses as it is: the trust files of a profile (it takes the ``lab`` fixture of THIS module). The exit of a launch with no proxy is the one the session fixture of ``conftest.py`` declares for every direct launch.
 trust_model = sibling.trust_model
-_hermetic_session = sibling._hermetic_session
 
 RETAIL_DIRECT = "retail_direct"
 

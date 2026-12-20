@@ -13,7 +13,7 @@ by hand, and one was wrong (outer width 514 at scale 1.5, the value of 1.25; ret
 The file records the round, the browser (version, build id, installer sha256), the sha256 of every raw.json and of the CSV that were read. The wrapper's CI has no capture, so the tests read the
 committed file and this module's functions are tested on a small sample (tests/test_the_retail_popup_sizes_are_extracted_from_the_capture_not_typed.py). One command regenerates the file:
 
-    python scripts/extract_retail_popup_sizes.py --captures <RetailCaptures>/captures --round 2026-12-01-window-geometry-r12 --run-url <url of the run> --commit <RetailCaptures commit> --write
+    python scripts/extract_retail_popup_sizes.py --captures <captures>/captures --round 2026-12-01-window-geometry-r12 --run-url <url of the run> --commit <captures commit> --write
 
 and the same without ``--write`` compares the committed file with what the capture gives (the check).
 """
@@ -149,10 +149,10 @@ def dumps(data: Dict[str, Any]) -> str:
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--captures", required=True, type=Path, help="the captures folder of RetailCaptures")
+    parser.add_argument("--captures", required=True, type=Path, help="the captures folder of the captures repository")
     parser.add_argument("--round", required=True)
     parser.add_argument("--run-url", required=True)
-    parser.add_argument("--commit", required=True, help="the RetailCaptures commit the round is in")
+    parser.add_argument("--commit", required=True, help="the captures repository commit the round is in")
     parser.add_argument("--write", action="store_true", help="write ci/retail-popup-sizes.json; without it the committed file is compared with the capture")
     args = parser.parse_args(argv)
     try:
