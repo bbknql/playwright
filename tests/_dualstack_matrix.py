@@ -2104,16 +2104,32 @@ def questions_reading(questions: Sequence[Dict[str, Any]]) -> str:
     return ",".join("%s:%d" % (kind, counts[kind]) for kind in sorted(counts)) if counts else UNMEASURED
 
 
-def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], retail_questions: Optional[Sequence[Dict[str, Any]]], suffix: str = "") -> Tuple[List[Difference], List[str], Dict[str, str], Dict[str, str]]:
-    """``(the differences, what is wrong with the reference, the readings of ours, the readings of retail)`` of the questions of each browser for the name of the gateway (``gateway_questions`` of each leg: ``None`` is a log that could not be read) in the column ``name.questions``
-    (``questions_reading``). Retail through the same double is the meter, as for ``check_name_address``:
+def questions_presence_reading(questions: Sequence[Dict[str, Any]]) -> str:
+    """Which questions were put, and not how many: the pairs (name, type) of ``questions``, as ``<name>/<type>`` in alphabetical order (``gateway.test/A,gateway.test/AAAA``), or ``unmeasured`` for none. The name is written as
+    the lab's DNS compares it (case and the final dot do not count)."""
+    pairs = sorted({(str(r.get("name") or "").strip().rstrip(".").lower(), str(r.get("type") or "?")) for r in questions})
+    return ",".join("%s/%s" % pair for pair in pairs) if pairs else UNMEASURED
 
-    * the same questions of the same types in both legs: nothing;
+
+def read_from_the_trap(run: "RunData") -> bool:
+    """Whether the questions of ``run`` are read from the trap of the lab (Linux: one resolver of the machine, which sees each question the browser's resolver put once) and not from the lab's DNS cut by client (Windows)."""
+    return run.trap_log is not None or "trap" in run.unread
+
+
+def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], retail_questions: Optional[Sequence[Dict[str, Any]]], suffix: str = "", counted: bool = True) -> Tuple[List[Difference], List[str], Dict[str, str], Dict[str, str]]:
+    """``(the differences, what is wrong with the reference, the readings of ours, the readings of retail)`` of the questions of each browser for the name of the gateway (``gateway_questions`` of each leg: ``None`` is a log that could not be read) in the column ``name.questions``.
+    Retail through the same double is the meter, as for ``check_name_address``. ``counted`` is how the questions are read: True, the exact count of each type (``questions_reading``: Linux, where the trap sees one question for each the resolver of the machine was asked);
+    False, the pairs (name, type) that were put and not how many (``questions_presence_reading``: Windows). On Windows the resolver of the machine is Dnscache, which sends a question again when its first answer is late, so the count of the
+    questions of ONE retail browser changes from one run to the next: ``by-name-socks5-context`` read ``A:12`` in run 50582651340 and ``A:8`` in run 50583121783, both retail, for the same name through the same double. A count is not a reading of the browser there, and a type
+    that is put or not is.
+
+    * the same questions of the same types in both legs (the same counts too, when ``counted``): nothing;
     * different ones: a difference of the product, ``name.questions ours=<reading> retail=<reading>``;
     * no question of ours (a log that was not read, or one that holds none for the name: a browser given the name asks it): not measured, ``unmeasured``, red; no question of retail: a problem of the reference, the cell measures nothing of the questions."""
     column = NAME_QUESTIONS_COLUMN + suffix
     mine, theirs = list(ours_questions or ()), list(retail_questions or ())
-    ours_readings, retail_readings = {column: questions_reading(mine)}, {column: questions_reading(theirs)}
+    reading = questions_reading if counted else questions_presence_reading
+    ours_readings, retail_readings = {column: reading(mine)}, {column: reading(theirs)}
     differences: List[Difference] = []
     problems: List[str] = []
     if not theirs:
@@ -2130,7 +2146,7 @@ def record_name_questions(result: "CellResult", ours_runs: Sequence["RunData"], 
     could not be read makes its whole leg unread."""
     legs = [[gateway_questions(run, client) for run in runs] for runs in (ours_runs, retail_runs)]
     ours_questions, retail_questions = [None if any(part is None for part in leg) else [r for part in leg for r in part or ()] for leg in legs]
-    found, broken, shown_ours, shown_retail = check_name_questions(ours_questions, retail_questions, suffix)
+    found, broken, shown_ours, shown_retail = check_name_questions(ours_questions, retail_questions, suffix, counted=all(read_from_the_trap(run) for run in (*ours_runs, *retail_runs)))
     result.differences += found
     result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
     result.readings_ours.update(shown_ours)

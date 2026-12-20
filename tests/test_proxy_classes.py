@@ -1861,6 +1861,41 @@ def test_the_same_questions_for_the_name_in_both_legs_are_no_difference_and_othe
     assert [d.signature for d in found] == ["name.questions ours=A:1 retail=AAAA:1"], "the same number of questions of another type"
 
 
+def test_on_windows_the_questions_for_the_name_are_read_as_the_pairs_name_and_type_put_and_not_counted_because_the_resolver_of_the_machine_sends_them_again():
+    """RED before: the reading was the exact count on both systems, and ``by-name-socks5-context`` read ``A:12`` in run 50582651340 and ``A:8`` in run 50583121783, both retail, through the same double: Dnscache sends a question again when its answer is late."""
+    name = services.GATEWAY_HOST.lower()
+    first_run, second_run = _gateway_asked(("A",) * 12 + ("AAAA",) * 2, field=False), _gateway_asked(("A",) * 8 + ("AAAA",) * 2, field=False)
+    cell = m.cell_by_id(by_name.CELL_CONTEXT)
+    result = m.CellResult(cell.id, [])
+    m.record_name_questions(result, [_run([], None, first_run)], [_run([], None, second_run)], first_run[0]["client"])
+    assert [d for d in result.differences if d.column == "name.questions"] == [] and result.readings_ours == result.readings_retail, "through the cell: two runs of the Windows lab that differ only in the counts read the same"
+    found, problems, ours, retail = m.check_name_questions(first_run, second_run, counted=False)
+    assert found == [] and problems == [] and ours == retail == {"name.questions": "%s/A,%s/AAAA" % (name, name)}, "two readings of retail that differ only in the counts are the same reading"
+    found, _problems, ours, retail = m.check_name_questions(_gateway_asked(("A", "AAAA"), field=False), _gateway_asked(("A", "AAAA", "HTTPS"), field=False), counted=False)
+    assert [d.signature for d in found] == ["name.questions ours=%s/A,%s/AAAA retail=%s/A,%s/AAAA,%s/HTTPS" % ((name,) * 5)], "a type more in retail is a difference"
+    found, _problems, _ours, _retail = m.check_name_questions(_gateway_asked(("A", "AAAA", "HTTPS"), field=False), _gateway_asked(("A", "AAAA"), field=False), counted=False)
+    assert [d.column for d in found] == ["name.questions"], "a type more in ours is a difference"
+    other = [dict(r, name="other.test") for r in _gateway_asked(("A", "AAAA"), field=False)]
+    found, _problems, _ours, _retail = m.check_name_questions(other, _gateway_asked(("A", "AAAA"), field=False), counted=False)
+    assert [d.column for d in found] == ["name.questions"], "a question for another name is a pair that retail did not put"
+    assert m.questions_presence_reading([]) == m.UNMEASURED
+    found, problems, _ours, _retail = m.check_name_questions(None, [], counted=False)
+    assert len(found) == 1 and found[0].unmeasured and len(problems) == 1, "no question is not measured, counted or not"
+    assert m.check_name_questions(first_run, second_run)[0] != [], "the default is the exact count (Linux)"
+
+
+def test_the_questions_are_counted_only_where_every_run_was_read_from_the_trap_of_linux():
+    cell = m.cell_by_id(by_name.CELL_HTTP)
+    linux, windows = _run([], _gateway_asked(("A",))), _run([], None, _windows_asked(cell))
+    assert m.read_from_the_trap(linux) and m.read_from_the_trap(_run([], None, None, unread=("trap",))) and not m.read_from_the_trap(windows)
+    result = m.CellResult(cell.id, [])
+    m.record_name_questions(result, [windows], [windows, windows], m.machine_client(cell, "windows"))
+    assert result.readings_ours["name.questions"].startswith(services.GATEWAY_HOST.lower() + "/"), "Windows: the pairs"
+    result = m.CellResult(cell.id, [])
+    m.record_name_questions(result, [linux], [linux], m.machine_client(cell, "windows"))
+    assert result.readings_ours["name.questions"] == "A:1", "Linux: the count"
+
+
 def test_a_leg_with_no_question_for_the_name_is_not_measured_and_red_ours_as_unmeasured_and_retail_as_a_problem_of_the_reference():
     for nothing in (None, []):
         found, problems, ours, retail = m.check_name_questions(nothing, _gateway_asked(("A",)))
@@ -1883,10 +1918,13 @@ def test_every_cell_given_by_name_reads_the_questions_for_the_name_of_each_brows
             return _run([_row(0, proxy=cell.road.name)], None, _windows_asked(cell, kinds, times))
         result = m.CellResult(cell.id, [])
         m.verify_outcome_checks(cell, made(("A", "AAAA")), made(("AAAA", "A")), by_name_ports(), result)
-        assert [d for d in result.differences if d.column == "name.questions"] == [] and result.readings_ours["name.questions"] == result.readings_retail["name.questions"] == "A:1,AAAA:1", (system, cell.id)
+        assert [d for d in result.differences if d.column == "name.questions"] == [] and result.readings_ours["name.questions"] == result.readings_retail["name.questions"] == ("A:1,AAAA:1" if system == "linux" else "%s/A,%s/AAAA" % ((services.GATEWAY_HOST.lower(),) * 2)), (system, cell.id)
         result = m.CellResult(cell.id, [])
         m.verify_outcome_checks(cell, made(("A", "AAAA"), 2), made(("A", "AAAA")), by_name_ports(), result)
-        assert [d.signature for d in result.differences if d.column == "name.questions"] == ["name.questions ours=A:2,AAAA:2 retail=A:1,AAAA:1"], (system, cell.id)
+        assert [d.signature for d in result.differences if d.column == "name.questions"] == (["name.questions ours=A:2,AAAA:2 retail=A:1,AAAA:1"] if system == "linux" else []), (system, cell.id, "Linux counts the questions, Windows reads which were put")
+        result = m.CellResult(cell.id, [])
+        m.verify_outcome_checks(cell, made(("A", "AAAA", "HTTPS")), made(("A", "AAAA")), by_name_ports(), result)
+        assert [d.column for d in result.differences if d.column == "name.questions"] == ["name.questions"], (system, cell.id, "a type more is a difference on both systems")
         result = m.CellResult(cell.id, [])
         m.verify_outcome_checks(cell, _run([_row(0, proxy=cell.road.name)], [] if system == "linux" else None, [] if system == "windows" else None), made(("A", "AAAA")), by_name_ports(), result)
         assert [(d.column, d.unmeasured) for d in result.differences if d.column == "name.questions"] == [("name.questions", True)] and result.readings_ours["name.questions"] == m.UNMEASURED, (system, cell.id)

@@ -4903,14 +4903,15 @@ def test_the_questions_for_the_name_in_the_cell_of_the_second_context_are_read_f
     cell = by_name_context_cell()
     green = judged_context(cell, context_ours(cell), through_the_context(cell))
     assert green.differences == [] and green.reference_problems == []
-    assert green.readings_ours["name.questions"] == green.readings_retail["name.questions"] == "A:2,AAAA:2", "one question of each type for the road of the launch and one for the road of the context, in retail's two runs and in ours' one"
+    gateway = services.GATEWAY_HOST.lower()
+    assert green.readings_ours["name.questions"] == green.readings_retail["name.questions"] == "%s/A,%s/AAAA" % (gateway, gateway), "the lab of Windows reads which questions were put (name and type), not how many: Dnscache sends one again when its answer is late"
     more = context_ours(cell)
     more.dns_log = gateway_asked(cell, more.record, times=3)
     result = judged_context(cell, more, through_the_context(cell))
-    assert [d.signature for d in result.differences] == ["name.questions ours=A:3,AAAA:3 retail=A:2,AAAA:2"] and result.reference_problems == []
+    assert result.differences == [] and result.reference_problems == [], "more questions of the same names and types are the same reading on Windows"
     other_type = context_ours(cell)
     other_type.dns_log = gateway_asked(cell, other_type.record, times=2, types=("A", "HTTPS"))
-    assert [d.signature for d in judged_context(cell, other_type, through_the_context(cell)).differences] == ["name.questions ours=A:2,HTTPS:2 retail=A:2,AAAA:2"]
+    assert [d.signature for d in judged_context(cell, other_type, through_the_context(cell)).differences] == ["name.questions ours=%s/A,%s/HTTPS retail=%s/A,%s/AAAA" % ((gateway,) * 4)]
     blind = context_ours(cell)
     blind.dns_log = lab_rows(blind.record)
     result = judged_context(cell, blind, through_the_context(cell))
@@ -4918,7 +4919,16 @@ def test_the_questions_for_the_name_in_the_cell_of_the_second_context_are_read_f
     silent = through_the_context(cell)
     silent.dns_log = lab_rows(silent.record)
     result = judged_context(cell, context_ours(cell), silent)
-    assert [d.signature for d in result.differences] == ["name.questions ours=A:2,AAAA:2 retail=A:1,AAAA:1"] and result.reference_problems == [], "the questions of the context run are summed with the launch run's: one that asked nothing is part of what ours is compared with"
+    assert result.differences == [] and result.reference_problems == [], "the questions of the two retail runs are summed: the types the launch run put are enough when the context run asked nothing more"
+    split_launch, split_context = through_the_launch(cell), through_the_context(cell)
+    split_launch.dns_log = gateway_asked(cell, split_launch.record, types=("A",))
+    split_context.dns_log = gateway_asked(cell, split_context.record, types=("AAAA",))
+    result = m.judge_outcome(cell, context_ours(cell), split_launch, fake_ports(), m.CellResult(cell.id, []), split_context)
+    assert result.differences == [] and result.reference_problems == [], "the types of the two retail runs are summed: A in the launch run and AAAA in the context run are the A and AAAA of ours' one browser"
+    only_a = through_the_context(cell)
+    only_a.dns_log = gateway_asked(cell, only_a.record, types=("A",))
+    result = m.judge_outcome(cell, context_ours(cell), split_launch, fake_ports(), m.CellResult(cell.id, []), only_a)
+    assert [d.signature for d in result.differences] == ["name.questions ours=%s/A,%s/AAAA retail=%s/A" % ((gateway,) * 3)], "a type that no retail run put is a difference"
     unread = through_the_launch(cell)
     unread.unread = ("dns",)
     result = m.judge_outcome(cell, context_ours(cell), unread, fake_ports(), m.CellResult(cell.id, []), through_the_context(cell))
