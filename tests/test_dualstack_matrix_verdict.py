@@ -3725,6 +3725,7 @@ CLASS_CELLS_OF_AN_EXIT_WITH_ONE_FAMILY_AND_NO_UDP_RELAY = [
     "exit-rotates-http", "exit-rotates-https", "exit-rotates-socks5", "exit-changes-in-session-http", "exit-changes-in-session-socks5",      # HTTP, HTTPS and SOCKS5 with udp none, v4
     "gateway-several-addresses",      # SOCKS5 by name, udp none, v4
     "socks5-takes-addresses-form",      # SOCKS5, udp none, v4
+    "socks5-unreachable-by-address", "socks5-unreachable-by-name",      # SOCKS5 and SOCKS5 that takes names only, udp none, v4
     "by-name-socks5-context", "by-name-http",      # HTTP by name (with the SOCKS5 proxy of a second context, udp none), HTTP by name, v4 (the SOCKS5 one with a relay, by-name-socks5-udp, has udp both: no reference of the UDP)
     "udp-associate-refused-names-only", "udp-associate-silent-names-only",      # SOCKS5 that takes names only, udp none and udp both with every datagram dropped (cli46u by the cell), v4
     "http-525-late",      # HTTP, v4
@@ -4174,7 +4175,7 @@ NAMES_ONLY_CELLS = ("socks5-names-only", "http-names-only", "names-only-literal"
 #: The classes of proxies (``tests/_proxy_class_*.py``) whose road takes names only besides its class: the cells ``socks5-reply4-late-by-name-names-only``, ``connect-5s-page-name``, ``gateway-several-addresses``,
 #: ``udp-associate-refused-names-only``, ``udp-associate-silent-names-only``, ``http-522-late-names-only`` and ``fails-sometimes-socks5-names-only``, in a group of their own.
 NAMES_ONLY_CLASS_IDS = ("socks-reply-4-after-three-seconds-to-connect-by-name", "accepts-connect-after-about-five-seconds", "gateway-name-has-several-addresses", "refuses-udp-associate", "accepts-udp-associate-returns-no-datagram",
-                       "http-522-after-three-seconds-to-connect-by-name", "fails-sometimes-inside-session", "udp-carries-every-port")
+                       "http-522-after-three-seconds-to-connect-by-name", "fails-sometimes-inside-session", "udp-carries-every-port", "socks-reply-4-to-connect-by-name-and-by-address")
 #: The cells of the exit with no IPv6 that visit the IPv6 literal and the name that has only IPv6 (``_proxy_class_no_v6_exit``): what each declares unreachable, because retail through the same double does not load them.
 NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS = {"no-v6-exit-socks5-v6-destinations": ("lit6", "v6only"), "no-v6-exit-http-v6-destinations": ("lit6", "v6only")}
 #: The cells of the plain proxy that stand for a class of real proxies (``_proxy_classes.CLASSES``, ``covered_by``) and are judged on the outcome (``judged_on_the_outcome``): the exit with both families under each kind of proxy,
@@ -4185,6 +4186,8 @@ PLAIN_CELLS_THAT_DECLARE_UNREACHABLE = {"proxy-socks5-both-v4": ("v6only", "lit6
 #: The cell of the relay that carries UDP to every port on a road that takes names only (``_proxy_class_udp_every_port.NAMES_ONLY_CELL_ID``, workload ``standard``): its exit has no IPv6, so the IPv6-only name and the IPv6 literal are not reached
 #: (``unreachable_through``), and the road takes names only, so the IPv4 literal is refused as in ``names-only-literal``; a home line with IPv4 only reaches the IPv4 literal.
 UDP_ON_A_NAMES_ONLY_ROAD_CELL_THAT_DECLARES_UNREACHABLE = {"udp-every-port-socks5-names-only": ("v6only", "lit6", "lit4")}
+#: The two cells of the SOCKS5 proxy that answers 0x04 (``_proxy_class_socks5_unreachable``): both visit a name the double does not reach and a name the zone does not have, and declare both unreachable (neither page loads: the error of the navigation is the reading).
+SOCKS5_THAT_ANSWERS_0X04_CELLS_THAT_DECLARE_UNREACHABLE = {"socks5-unreachable-by-address": ("v4only", "nxdomain"), "socks5-unreachable-by-name": ("v4only", "nxdomain")}
 NAMES_ONLY_DUAL_CELLS = NAMES_ONLY_CELLS[:2]      # the ones that load the dual name alone
 
 
@@ -4217,7 +4220,7 @@ def test_the_cells_of_the_proxy_that_takes_names_only_are_judged_on_the_outcome_
         assert windows.skip_slots == (m.UDP,) and [key for key, _why, _cost in windows.why_os] == ["dual-stack network that filters UDP"], "the UDP columns need the network that filters UDP, which Windows cannot make: read on Linux only"
         needed = m.needed_references(cell, windows)
         assert cell.ref_family in needed and cell.ref_outcome in needed and cell.ref_udp not in needed, "on Windows: the family reference and the outcome through the proxy, not the reference of the UDP"
-    assert {c.id: c.unreachable for c in m.cells_catalogue() if c.unreachable} == {"names-only-literal": ("lit4",), **NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS, **PLAIN_CELLS_THAT_DECLARE_UNREACHABLE, **UDP_ON_A_NAMES_ONLY_ROAD_CELL_THAT_DECLARES_UNREACHABLE, REFUSED_HTTPS_CELL: ("dual",)}, "the one cell that visits the IPv4 literal declares it unreachable, the cell of the https page whose CONNECT is refused declares the name of the page, the cells of the exit with no IPv6 that visit the IPv6 literal and the IPv6-only name declare them, and so do the cells of the plain proxy whose exit lacks a family or whose protocol cannot name the destination"
+    assert {c.id: c.unreachable for c in m.cells_catalogue() if c.unreachable} == {"names-only-literal": ("lit4",), **NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS, **PLAIN_CELLS_THAT_DECLARE_UNREACHABLE, **UDP_ON_A_NAMES_ONLY_ROAD_CELL_THAT_DECLARES_UNREACHABLE, **SOCKS5_THAT_ANSWERS_0X04_CELLS_THAT_DECLARE_UNREACHABLE, REFUSED_HTTPS_CELL: ("dual",)}, "the one cell that visits the IPv4 literal declares it unreachable, the cell of the https page whose CONNECT is refused declares the name of the page, the cells of the exit with no IPv6 that visit the IPv6 literal and the IPv6-only name declare them, and so do the cells of the plain proxy whose exit lacks a family or whose protocol cannot name the destination, and the two cells of the proxy that answers 0x04 (the name it does not reach and the name the zone does not have)"
     assert m.WORKLOADS["dual-lit4"] == {"destinations": ["dual", "lit4"], "h3_visits": 0, "session": False, "webrtc": None}
     assert m.NAMES_ONLY_SOCKS5_ROAD.name == "socks5-none-v4-names-only" and m.NAMES_ONLY_HTTP_ROAD.name == "http-v4-names-only"
     configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, FAKE_HOST, ("c", "k"), SITE_PORT)}
@@ -4236,7 +4239,7 @@ def test_a_cell_judged_on_the_outcome_refuses_what_is_not_the_outcome_of_retail_
     ref = m.Reference("clipx", "dual-only", road=road)
     home = m.Reference("cli4", "dual-only")
     good = dict(road=road, workload="dual-only", ref_family=home, ref_outcome=ref, checks=("exit-asked",))
-    assert m.Cell("x", "g", "clipx", **good).references == (home, ref) and m.OUTCOME_CHECKS == ("exit-asked", "declaration", "atyp", "doh", "doh-home", "connect-name", "direct-udp", "connect-start", "direct-after-refusal", "absolute-form", "name-address", "connect-form", "connect-refused")
+    assert m.Cell("x", "g", "clipx", **good).references == (home, ref) and m.OUTCOME_CHECKS == ("exit-asked", "declaration", "atyp", "doh", "doh-home", "connect-name", "direct-udp", "connect-start", "direct-after-refusal", "absolute-form", "name-address", "connect-form", "connect-refused", "navigation-error")
     assert m.Cell("x", "g", "clipx", **dict(good, ref_udp=m.Reference("cli46u", "dual-only"))).references == (home, m.Reference("cli46u", "dual-only"), ref)
     assert m.Cell("x", "g", "clipx", **dict(good, workload="dual-lit4", unreachable=("lit4",))).unreachable == ("lit4",)
     refused = {"no road": dict(good, road=None), "does not go through the road of the cell": dict(good, ref_outcome=m.Reference("clipx", "dual-only", road=other)),

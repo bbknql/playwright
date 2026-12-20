@@ -81,7 +81,9 @@ ROAD_DIRECT = "direct"
 PROXY_KINDS = ("http", "https", "socks5", "socks4")
 #: The destinations of a case: the five of the lab and the site that carries an HTTPS record.
 DESTINATIONS = tuple(lab.DESTINATIONS) + ("h3hint",)
-SITE_DESTINATIONS = tuple(lab.DESTINATIONS)
+#: The destination whose name the zone of the lab does not have (NXDOMAIN): a case may ask for it, and no workload of the matrix visits it unless it names it. Its page is at the port of the site as every site's, so it needs ``site_port``.
+NXDOMAIN_DESTINATION = lab.NXDOMAIN_KEY
+SITE_DESTINATIONS = tuple(lab.DESTINATIONS) + (NXDOMAIN_DESTINATION,)
 HINT_DESTINATION = "h3hint"
 STUN_KINDS = ("name", "lit4", "lit6")
 DEFAULT_CONTEXT = "default"
@@ -357,7 +359,7 @@ def parse_road(where: str, raw: Any) -> Dict[str, Any]:
     return out
 
 
-def parse_destinations(where: str, raw: Any, allowed: Sequence[str] = DESTINATIONS) -> List[str]:
+def parse_destinations(where: str, raw: Any, allowed: Sequence[str] = DESTINATIONS + (NXDOMAIN_DESTINATION,)) -> List[str]:
     if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
         raise _refuse(where, "is not a list of names", "write a list of %s" % list(allowed))
     bad = [item for item in raw if item not in allowed]
