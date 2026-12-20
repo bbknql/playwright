@@ -1099,12 +1099,12 @@ def _the_page_connect_to_port_80(entries: List[Dict[str, Any]]) -> List[Dict[str
 def test_the_page_connect_to_port_80_is_declared_with_its_decision_in_the_two_cells_that_read_it_against_retail_and_nowhere_else():
     """The session sets the tunnel flag of an http:// page behind an http or https proxy only where the exit measurement of the core found that the proxy accepts a CONNECT to port 80 (``tunnelFlagFor`` in ``SessionRoute.js``), and sends the request
     in the absolute form, as retail does, anywhere else. The request is beyond retail and decided, so the file declares it, in the two cells that measure it against retail through the same double and no other; the measure of the difference is the known
-    differences of those cells, which are red when ours stops sending the CONNECT."""
+    differences of those cells, which are red when ours stops sending the CONNECT. stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared."""
     found = _the_page_connect_to_port_80(judge.load_declared())
     assert len(found) == 1, "the file declares no CONNECT of the form connect to port 80 for the page of http:// (or declares it twice): %s" % [e["id"] for e in found]
     declared = found[0]
     assert declared["only_in_cells"] == list(PAGE_CELLS) and set(PAGE_CELLS) <= set(declared["cells"]) and REFUSED_CELL in declared["cells"], declared["cells"]
-    assert "must_appear" not in declared, "the CONNECT to port 80 of the exit probes of the core is also beyond the control in these cells, so the page's own cannot be told from it: the known differences of the cells are the measure"
+    assert "must_appear" not in declared, "the CONNECT to port 80 of the exit probes of the core is also beyond the control in these cells, so the page's own cannot be told from it: the known differences of the cells are the measure, stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared."
     assert declared["decided_by"].startswith("project decision of 2026-12-19") and "port 80" in declared["decided_by"] and "absolute" in declared["decided_by"], declared["decided_by"]
     assert declared["source"].startswith("firefox_antidetect_patch ") and "SessionRoute.js" in declared["source"] and "tunnelFlagFor" in declared["source"], declared["source"]
     for word in (REFUSED_CELL, "absolute form", "accepts", "Connection"):
@@ -1112,7 +1112,7 @@ def test_the_page_connect_to_port_80_is_declared_with_its_decision_in_the_two_ce
     assert not re.search(r"C:\\\\|C:/|D:/", " ".join(str(v) for v in declared.values())), "no path of a PC in a declaration"
     known = json.loads((Path(__file__).resolve().parent / "gates" / "dualstack_known_differences.json").read_text(encoding="utf-8"))["differences"]
     for cell_id in PAGE_CELLS:
-        assert [k for k in known if k["cell"] == cell_id and k["signature"] == "request.form ours=connect retail=absolute"], "the cell %s measures the difference against retail and declares it" % cell_id
+        assert [k for k in known if k["cell"] == cell_id and k["signature"] == "request.form ours=connect retail=absolute"], "the cell %s measures the difference against retail and declares it (stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared)" % cell_id
     entries = judge.load_declared()
     tunnel, absolute = record("CONNECT", "name", "dual.test", 80, form="connect"), record("GET", "name", "dual.test", 80, form="absolute")
     for cell_id in PAGE_CELLS:
