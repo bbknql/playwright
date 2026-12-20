@@ -2400,7 +2400,7 @@
    "linux",
    "windows"
   ],
-  "defect": "the row of a destination that only retail asks the resolver of the machine for carried what ours asked and how many times each asked, which differ from run to run, so no known difference could declare it by its text: the row now names the destination alone, and the readings of the cell keep the questions and their counts",
+  "defect": "the row of a destination that only retail asks the resolver of the machine for carried what ours asked and how many times each asked, which change from run to run, so no entry of the exceptions file could name it by its text: the row now names the destination alone, and the readings of the cell keep the questions and their counts",
   "fix": "oss-invisible/playwright@9d5955a890cc97e7d8da836cdaa831944cb3776b",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
@@ -2411,7 +2411,7 @@
    "linux",
    "windows"
   ],
-  "defect": "the 14 rows of the destinations that retail asks the resolver of the machine for and ours does not (the five names of the load behind a SOCKS4 proxy, the STUN server behind an HTTP or an HTTPS proxy) were red with no way to declare them: the file of known differences may only shorten and does not admit the column. They follow from the rule of the route (the names are resolved by the DNS over HTTPS of the session; no datagram goes outside the proxy), so the expectation is now derived from the road of the launch of the cell, never from a list",
+  "defect": "the 14 rows of the destinations that retail asks the resolver of the machine for and ours does not (the five names of the load behind a SOCKS4 proxy, the STUN server behind an HTTP or an HTTPS proxy) were red with no way to declare them: the file of exceptions may only shorten and does not admit the column. They follow from the rule of the route (the names are resolved by the DNS over HTTPS of the session; no datagram goes outside the proxy), so the expectation is now derived from the road of the launch of the cell, never from a list",
   "fix": "oss-invisible/playwright@ac945b6fdad5cea1d171f4e3ce1dedc13e7edd06",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
