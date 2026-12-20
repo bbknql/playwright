@@ -1,8 +1,8 @@
 """The network of the dual-stack lab (``_dualstack_latency``): the answer of one type of the names that have both families is held, on every road a browser resolves them by, and the other type is answered at once.
 
 The run 49732743388 of the matrix read ``tcp.h3hint ours=ok/6 retail=ok/4`` in six cells because Windows' DNS client sent the questions of retail 37-42 ms after the call and those of ours 1 ms after it, and with
-Happy Eyeballs on the first answer that reaches it decides the family. With the answer of one type held a multiple of the delay of Happy Eyeballs the decision is the lab's, the same for both browsers. These tests
-hold the servers to that, on a loopback socket: the lab's DNS over UDP and TCP, its DoH, and the resolver of the fake proxies (which asks the lab's DNS).
+Happy Eyeballs on the first answer that reaches it decides the family. With the answer of one type held until the site has accepted the connection of the other family the decision is the lab's, the same for both browsers. These tests
+hold the servers to that, on a loopback socket: the lab's DNS over UDP and TCP, its DoH, and the resolver of the fake proxies (which asks the lab's DNS). Where no site accepts anything the profile's ``seconds`` is the guard that lets the answer go.
 """
 from __future__ import annotations
 
@@ -99,12 +99,15 @@ def test_the_held_type_is_answered_after_the_other_one_though_it_was_asked_first
     assert next(r for r in rows if r["type"] == "A")["held"] == heorder.held_seconds() and next(r for r in rows if r["type"] == "AAAA")["held"] == 0.0
 
 
-def test_the_hold_is_four_times_the_prefetch_of_the_channel_and_the_resolution_delay_of_happy_eyeballs_and_beyond_what_it_waits(tmp_path):
-    assert heorder.held_seconds() == pytest.approx(4 * (heorder.G_MAX_MS + heorder.resolution_delay_ms()) / 1000.0)
+def test_a_held_answer_that_nothing_releases_goes_out_when_its_guard_runs_out_and_the_record_says_so(tmp_path):
+    """Here no site accepts a connection: the lab's answer is released by its guard (the ``seconds`` of the profile), which is the one time of the hold, and the record names it. The events that release it are in
+    ``test_the_dualstack_lab_orders_its_answers_by_events.py``."""
     with Running(tmp_path) as lab:
         lab.ask_together(BOTH)
         rows = lab.log()
-    assert hold_of(rows, BOTH, "A") - hold_of(rows, BOTH, "AAAA") > heorder.margin_seconds(), "the control's own margin holds for what the server did"
+    held = next(r for r in rows if r["type"] == "A")
+    assert held.get("released_on") == "guard", held
+    assert "released_on" not in next(r for r in rows if r["type"] == "AAAA"), "only the held answer says what released it"
 
 
 def test_the_twin_network_holds_the_aaaa_and_the_profile_is_read_again_at_the_next_question(tmp_path):

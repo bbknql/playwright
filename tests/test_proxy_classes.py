@@ -60,12 +60,14 @@ EXPECTED_IDS = (
     "udp-returns-unexpected-datagram",
     "socks-reply-4-after-three-seconds-to-a-service-of-mozilla", "socks5-takes-addresses",
 )
-#: The classes ON THE PATH of the release: the 17 that the catalogue (``classes/<id>.json`` on main of the study repository, ``seen[].provider`` and ``seen[].ingress``) has seen on P2 or on P5 over SOCKS5, and three defects that the release corrects.
+#: The classes ON THE PATH of the release: the 18 that the catalogue (``classes/<id>.json`` on main of the study repository, ``seen[].provider`` and ``seen[].ingress``) has seen on P2 or on P5 over SOCKS5, three defects that the release corrects,
+#: and the class "UDP to port 443 only", a prediction from the public documentation of a provider, never seen on a real proxy, not a measurement (a class with no double until then; the class itself is measured, seen on P1 and P3 over SOCKS5).
 PATH_IDS = (
     "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-resolves-to-ipv4", "exit-changes-every-connection-without-session",
     "exit-without-ipv6-family", "fails-sometimes-inside-session", "fixed-exit-without-session-parameter", "gateway-name-has-several-addresses", "refuses-connect-to-address-accepts-name",
     "refuses-udp-associate", "socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-unanswered-within-three-seconds", "udp-carries-every-port",
     "accepts-connect-after-about-five-seconds", "http-525-after-about-ten-seconds", "http-454-to-ipv6-literal",
+    "udp-only-to-port-443",
 )
 PENDING_DUE = "2026-12-23"
 MODULES = tuple(sorted(pc.modules()))      # the modules that are written: a pending class has no module here
@@ -85,7 +87,7 @@ def test_the_registry_has_the_ids_of_the_catalogue_and_no_other():
 
 
 def test_the_classes_on_the_path_of_the_release_are_exactly_the_ones_the_catalogue_puts_there():
-    assert len(PATH_IDS) == 17 and len(set(PATH_IDS)) == 17 and set(PATH_IDS) <= set(EXPECTED_IDS)
+    assert len(PATH_IDS) == 18 and len(set(PATH_IDS)) == 18 and set(PATH_IDS) <= set(EXPECTED_IDS)
     assert sorted(klass for klass, entry in pc.CLASSES.items() if entry.path) == sorted(PATH_IDS), "a class on the path with no path written, or a path written on a class that is not on it"
 
 
@@ -270,7 +272,7 @@ def test_judge_outcome_calls_every_row_of_the_verifications_in_order_with_the_ce
     assert m.judge_outcome(cell, ours, None, ports, result) is result and calls == [], "a retail run that was not made is a problem of the reference already, and no row is called"
 
 
-@pytest.mark.parametrize("klass", ["udp-returns-unexpected-datagram", "refuses-connect-to-address-accepts-name", "udp-only-to-port-443"])
+@pytest.mark.parametrize("klass", ["udp-returns-unexpected-datagram", "refuses-connect-to-address-accepts-name", "ipv6-literal-fails-name-works"])
 def test_a_class_without_a_module_has_no_proxy_class(klass):
     with pytest.raises(ValueError, match=klass):
         pc.proxy_class(klass)
