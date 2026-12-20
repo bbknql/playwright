@@ -1277,6 +1277,25 @@ def test_the_context_d_reads_the_two_contexts_of_a_launch_with_both_families_aga
     assert columns and all(c.startswith("ctx:v4/webrtc.") for c in columns), columns
 
 
+def test_the_tcp_of_a_context_that_reads_its_own_road_is_judged_by_the_condition_of_the_home_line_of_that_road_not_by_the_one_of_the_cell():
+    cell = m.cell_by_id("context-e")
+    assert cell.ref_family.net == "cli46" and [(c.name, c.road, c.tcp_of_its_road) for c in cell.contexts] == [("dual", m.CONTEXT_ROAD_DUAL, False), ("v4", m.CONTEXT_ROAD_V4, True)]
+    fixed = record([visit("dual", 6, context="dual"), visit("dual", 4, context="v4")])
+    fixed["context_webrtc"] = {"dual": context_webrtc_of("dual"), "v4": context_webrtc_of("v4")}
+    # the home line of the road of the context v4 (cli4) read IPv6: the lab declares IPv4 for it, so the reference is outside the conditions of the lab, and ours (IPv4) is not different from the declared family
+    lost = {**retail_webrtc_references(), "cli4/standard": run(record([visit("dual", 6)], context_webrtc_of("v4")))}
+    result = m.judge_cell(cell, run(fixed, declared(0)), lost, fake_ports(), lambda a: None)
+    assert result.differences == [], result.differences
+    assert len(result.reference_problems) == 1 and result.reference_problems[0].startswith("lab error: retail was outside the conditions of the lab: the retail run cli4/standard read tcp.dual over IPv6 and the lab declared IPv4 for it"), result.reference_problems
+    # the home line of that road reads IPv4, as declared: no problem of the reference, and the column of ours that is IPv4 is the same as retail's
+    held = m.judge_cell(cell, run(fixed, declared(0)), retail_webrtc_references(), fake_ports(), lambda a: None)
+    assert held.differences == [] and held.reference_problems == [], (held.differences, held.reference_problems)
+    # the context of the cell that reads the reference of the cell keeps the condition of the network of the cell (cli46: the first visit is declared over IPv6 there, ours over IPv4 differs)
+    on_ipv4 = record([visit("dual", 4, context="dual"), visit("dual", 4, context="v4")])
+    on_ipv4["context_webrtc"] = fixed["context_webrtc"]
+    assert [d.signature for d in m.judge_cell(cell, run(on_ipv4, declared(0)), retail_webrtc_references(), fake_ports(), lambda a: None).differences] == ["ctx:dual/tcp.dual ours=ok/4/h2 retail=ok/6/h2"]
+
+
 def test_a_context_that_gathers_and_has_no_webrtc_in_the_record_is_unmeasured_never_equal_to_retail():
     cell = m.cell_by_id("context-e")
     ours = record([visit("dual", 6, context="dual"), visit("dual", 4, context="v4")])
