@@ -103,8 +103,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
         # and the guard against drift compares it with the exit now. The host
         # network the engine reads is declared from it when the environment is
         # composed (`_session.declared_network`), after the geo step.
-        #: See the twin in `launcher.py`: starts at 0 because the first
-        #: context must be able to check right away.
+        #: See the twin in `launcher.py`: `apply_session_geo` sets it to the instant the launch's measure ends.
         self._ultimo_controllo_uscita: float = 0.0
 
     async def __aenter__(self) -> Union[Browser, BrowserContext]:
