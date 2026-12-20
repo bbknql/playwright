@@ -28,8 +28,10 @@ def test_pin_gpu_renderer_reaches_the_browser():
     p = generate_profile(seed=42, pin={"gpu.renderer": target["renderer"]})
     assert p.gpu.renderer == target["renderer"]
     prefs = translate_profile_to_prefs(p, timezone="America/New_York")
-    assert prefs["zoom.stealth.webgl.renderer"] == target["renderer"]
-    assert prefs["zoom.stealth.webgl.vendor"] == target["vendor"]
+    from invisible_core._webgl_personas import WEBGL_PERSONA_PREF, parse_webgl_persona
+    gpu = parse_webgl_persona(prefs[WEBGL_PERSONA_PREF])
+    assert gpu["renderer"] == target["renderer"]
+    assert gpu["vendor"] == target["vendor"]
 
 
 def test_pin_gpu_renderer_outside_the_pool_is_refused():

@@ -54,8 +54,7 @@ _REQUIRED_PREFS_KEYS = (
     "intl.accept_languages",
     "intl.locale.requested",
     "zoom.stealth.fpp.hw_seed",
-    "zoom.stealth.webgl.renderer",
-    "zoom.stealth.webgl.vendor",
+    "zoom.stealth.webgl.persona",
     "webgl.msaa-samples",
     "zoom.stealth.canvas.edge_tolerance",
     # baseline sanity
@@ -308,8 +307,10 @@ def test_windows_virtual_display_with_socks_proxy(monkeypatch):
     assert "network.proxy.type" not in prefs
     # Windows exposes a validated persona renderer (calibrated clean bucket),
     # not empty/native - see _webgl_personas.
-    assert prefs["zoom.stealth.webgl.renderer"].startswith("ANGLE (")
-    assert prefs["zoom.stealth.webgl.renderer"].rstrip().endswith(", D3D11)")
+    from invisible_core._webgl_personas import WEBGL_PERSONA_PREF, parse_webgl_persona
+    renderer = parse_webgl_persona(prefs[WEBGL_PERSONA_PREF])["renderer"]
+    assert renderer.startswith("ANGLE (")
+    assert renderer.rstrip().endswith(", D3D11)")
 
 
 # ──────────────────────────────────────────────────────────────────────
@@ -353,10 +354,12 @@ def test_linux_xvfb_workarounds_with_socks_proxy(monkeypatch):
     from invisible_core._webgl_personas import select_persona
     _persona = select_persona(profile.seed)
     assert _persona, "expected a validated persona for this seed"
-    assert prefs["zoom.stealth.webgl.renderer"] == _persona["prefs"]["zoom.stealth.webgl.renderer"]
-    assert prefs["zoom.stealth.webgl.renderer"] == profile.gpu.renderer
-    assert prefs["zoom.stealth.webgl.renderer"]  # non-empty
-    assert "ANGLE" in prefs["zoom.stealth.webgl.renderer"]  # Windows ANGLE form
+    from invisible_core._webgl_personas import WEBGL_PERSONA_PREF, parse_webgl_persona
+    renderer = parse_webgl_persona(prefs[WEBGL_PERSONA_PREF])["renderer"]
+    assert renderer == _persona["prefs"]["zoom.stealth.webgl.renderer"]
+    assert renderer == profile.gpu.renderer
+    assert renderer  # non-empty
+    assert "ANGLE" in renderer  # Windows ANGLE form
     # The proxy layer no longer writes any endpoint, and what it does write - the
     # leak-channel prefs - does not trample the Linux prefs above.
     assert "network.proxy.type" not in prefs
