@@ -29,6 +29,10 @@ WHAT EACH CELL READS BESIDE THE OUTCOME. Every cell has the check ``name-address
 addresses that is, in the columns ``name.address`` (the indices in ``lab.GATEWAY_ADDRESSES``) and ``name.addresses``, and for the proxy of the second context of ``by-name-socks5-context`` in the same columns with the suffix ``.ctx:second-context``. The double writes the local
 address of each connection it accepted in the records of the requests it served (``dialled``, ``_dualstack_proxies.Proxy``), so the addresses of ours include those the core asked its exit at as well as those of the engine, and a connection that sent no request leaves nothing. The same
 addresses in both legs is no difference; different ones is a difference of the product, with both values; a leg with no connection is not measured, which is red.
+THE FORM OF THE PAGE. Retail sends the page to the proxy by its NAME; a build of ours may send the address of the site instead. For the leg of ours the rule above therefore counts a CONNECT served to the name of the page or to an address of its site (the road given by name was used), and the
+form is its own column, ``connect.form`` (``_dualstack_matrix.CONNECT_FORM_CHECK``, ``dual:name`` or ``dual:address``), ours against retail: a difference of the product with its signature (``connect.form ours=dual:address retail=dual:name``), never a broken control. The retail leg keeps the strict rule: its page by
+name. The second context reads the same in ``connect.form.ctx:second-context``.
+
 THE QUESTIONS FOR THE NAME. The same check reads, in the column ``name.questions``, how many questions of which type (``A:1,AAAA:1``) each browser put for the name of the gateway to the resolver of its own machine, ours against retail (``_dualstack_matrix.check_name_questions``): on Linux from the trap (one client, the records marked as the gateway's), on Windows from the lab's DNS cut by the client of the machine (``records_of_the_client``). The browser of ours and its core ask from the one address of the machine, so the questions of the core are counted with ours (the retail browser has no core). No question of ours is not measured (red); different counts or types are a difference with both readings. The cell with a second context on another road reads one column for the whole run: ours asks for the two roads in one browser, so it is read against the two retail runs summed.
 
 The road has no entry of the catalogue of the classes of its own: ``proxy-given-by-name`` is the id of a road variant that the cells of the matrix name (``Road.klass``), not a way a real proxy answers.
@@ -53,8 +57,9 @@ if TYPE_CHECKING:
 KLASS = "proxy-given-by-name"
 #: The cells of the class, in the order of the risk (the comparison of the addresses of the relay, the proxy of a context, the plain HTTP proxy, the name whose first address is dead).
 CELL_UDP, CELL_CONTEXT, CELL_HTTP, CELL_FIRST_DEAD = "by-name-socks5-udp", "by-name-socks5-context", "by-name-http", "by-name-socks5-first-dead"
-#: The check of the addresses of the name every cell of the class reads (``_dualstack_matrix.NAME_ADDRESS_CHECK``, written here as it is in ``OUTCOME_CHECKS``: this module imports the matrix only inside its functions).
-CHECKS = ("exit-asked", "name-address")
+#: The checks every cell of the class reads beside the outcome (``_dualstack_matrix.NAME_ADDRESS_CHECK`` and ``CONNECT_FORM_CHECK``, written here as they are in ``OUTCOME_CHECKS``: this module imports the matrix only inside its functions): the addresses of the name the browser connected at and the
+#: questions it put for it, and the form the page was sent to the proxy in (its name or an address of its site).
+CHECKS = ("exit-asked", "name-address", "connect-form")
 WORKLOAD = "dual-only"
 #: The fixed port of the lab's STUN at which the launch of ours measures the UDP of its exit in the cell with a relay, on Linux and on Windows (``Cell.exit_stun_ports``): the first of ``_dualstack_services.STUN_FIXED_PORTS``.
 STUN_PORT = 3478
@@ -72,10 +77,14 @@ _RETAIL_SENDS_NO_DATAGRAM = ("retail sends no datagram through the relay: the wo
 LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {CELL_UDP: {"retail": _RETAIL_SENDS_NO_DATAGRAM}}
 
 
-def _page_connect(records: Sequence[Dict[str, Any]]) -> bool:
-    """Whether the double served a CONNECT to the name of the page of the workload (``dual``): a record ``CONNECT`` with the outcome ``ok`` and ``target_kind`` ``name``."""
+def _page_connect(records: Sequence[Dict[str, Any]], by_address: bool = False) -> bool:
+    """Whether the double served a CONNECT to the name of the page of the workload (``dual``): a record ``CONNECT`` with the outcome ``ok`` and ``target_kind`` ``name``. With ``by_address`` one served to an address of the site of the page (``lab.SITE4``, ``lab.SITE6``) counts too: the road
+    given by name was used for the page, whatever form the browser sent the page in (the form is read by ``connect.form``, ours against retail)."""
     page = proxies.lab.NAMES["dual"].lower()
-    return any(r.get("command") == "CONNECT" and r.get("outcome") == proxies.OK and r.get("target_kind") == proxies.KIND_NAME and str(r.get("target") or "").lower().rstrip(".") == page for r in records)
+    site = (proxies.lab.SITE4, proxies.lab.SITE6)
+    return any(r.get("command") == "CONNECT" and r.get("outcome") == proxies.OK and (
+        (r.get("target_kind") == proxies.KIND_NAME and str(r.get("target") or "").lower().rstrip(".") == page)
+        or (by_address and r.get("target_kind") != proxies.KIND_NAME and str(r.get("target") or "").strip("[]") in site)) for r in records)
 
 
 def _addresses_of_the_name(records: Sequence[Dict[str, Any]]) -> List[int]:
@@ -106,8 +115,8 @@ def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Opt
             missing.append("no request recorded with the address of the name it arrived at (dialled)")
         elif 0 in reached:
             missing.append("a connection accepted at the FIRST address of the name, which nothing listens at in this cell")
-    if not _page_connect(records):
-        missing.append("no CONNECT served (outcome %s) to the name of the page %s" % (proxies.OK, proxies.lab.NAMES["dual"]))
+    if not _page_connect(records, by_address=leg == "ours"):
+        missing.append("no CONNECT served (outcome %s) to the name of the page %s%s" % (proxies.OK, proxies.lab.NAMES["dual"], " or to an address of its site" if leg == "ours" else ""))
     if not missing:
         return None
     return "the double of the road given by name received, in the %s leg, " % leg + " and ".join(missing) + " (%d records)" % len(records)

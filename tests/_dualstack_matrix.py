@@ -2185,17 +2185,31 @@ def check_connect_form(cell: "Cell", ours: "RunData", outcome_run: "RunData", po
     ``dual:address,lit4:address,v4only:address`` in the readings of the result. The two readings are the whole comparison: when they differ the difference is ``connect.form ours=<reading of ours> retail=<reading of retail>``, one signature for the cell; when
     they agree there is none. A leg in which a destination has no CONNECT at all is not a reading: that is ``unmeasured`` (a problem of the lab, red and never an agreement), whatever the other leg read."""
     dests = sorted(reads_of(cell.workload))
+    found, _problems, shown_ours, shown_retail = compare_connect_form([r for r in ours.proxy_log if r.get("proxy") == cell.road.name], [r for r in outcome_run.proxy_log if r.get("proxy") == cell.road.name], ports.site, dests)
+    result.differences += found
+    result.readings_ours.update(shown_ours)
+    result.readings_retail.update(shown_retail)
+
+
+def compare_connect_form(ours_log: Sequence[Dict[str, Any]], retail_log: Sequence[Dict[str, Any]], port: int, dests: Sequence[str], suffix: str = "", retail_gap_is_reference: bool = False) -> Tuple[List[Difference], List[str], Dict[str, str], Dict[str, str]]:
+    """``(the differences, what is wrong with the reference, the readings of ours, the readings of retail)`` of ``connect.form<suffix>``: ``connect_form_reading`` of the records of each leg (``ours_log``, ``retail_log``: the records of the double of one road) at ``port`` for ``dests``, compared as ``check_connect_form`` says.
+    ``suffix`` is ``.ctx:<name>`` for the proxy of a second context on another road. A destination with no CONNECT in the leg of retail is, with ``retail_gap_is_reference``, a problem of the reference (the rule of the class says the same of that run: the cell measures nothing) and no difference; else it is ``unmeasured`` as in ours."""
+    column = CONNECT_FORM_COLUMN + suffix
     found: Dict[str, Dict[str, str]] = {}
-    for leg, run in (("ours", ours), ("retail", outcome_run)):
-        found[leg] = connect_form_reading([r for r in run.proxy_log if r.get("proxy") == cell.road.name], ports.site, dests)
-        (result.readings_ours if leg == "ours" else result.readings_retail)[CONNECT_FORM_COLUMN] = ",".join("%s:%s" % (d, found[leg][d]) for d in dests)
+    shown: Dict[str, Dict[str, str]] = {}
+    differences: List[Difference] = []
+    problems: List[str] = []
+    for leg, log in (("ours", ours_log), ("retail", retail_log)):
+        found[leg] = connect_form_reading(log, port, dests)
+        shown[leg] = {column: ",".join("%s:%s" % (d, found[leg][d]) for d in dests)}
         missing = [d for d in dests if found[leg][d] == NO_CONNECT]
-        if missing:
-            result.differences.append(Difference(CONNECT_FORM_COLUMN, "%s %s=%s expected=a CONNECT to each site of the workload (none: %s)" % (CONNECT_FORM_COLUMN, leg, UNMEASURED, ",".join(missing)), unmeasured=True))
-    if any(d.column == CONNECT_FORM_COLUMN and d.unmeasured for d in result.differences):
-        return
-    if found["ours"] != found["retail"]:
-        result.differences.append(Difference(CONNECT_FORM_COLUMN, "%s ours=%s retail=%s" % (CONNECT_FORM_COLUMN, result.readings_ours[CONNECT_FORM_COLUMN], result.readings_retail[CONNECT_FORM_COLUMN])))
+        if missing and leg == "retail" and retail_gap_is_reference:
+            problems.append("the retail run through the road of the context has no CONNECT at the site for %s (%s is %s): the cell measures nothing of the form the page was sent in" % (",".join(missing), column, UNMEASURED))
+        elif missing:
+            differences.append(Difference(column, "%s %s=%s expected=a CONNECT to each site of the workload (none: %s)" % (column, leg, UNMEASURED, ",".join(missing)), unmeasured=True))
+    if not differences and not problems and found["ours"] != found["retail"]:
+        differences.append(Difference(column, "%s ours=%s retail=%s" % (column, shown["ours"][column], shown["retail"][column])))
+    return differences, problems, shown["ours"], shown["retail"]
 
 
 CONNECT_START_COLUMN = "connect."
@@ -3396,6 +3410,7 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
     if context_run is not None and other_road_context(cell) is not None:
         verify_context_road(cell, ours, context_run, ports, result)
         verify_context_rule_fired(cell, ours, context_run, ports, result)
+        verify_context_form(cell, ours, context_run, ports, result)
         if NAME_ADDRESS_CHECK in cell.checks:      # the browser of ours asks for the name of the launch and the name of the context in one log; retail asked each in its own run, so the two runs are summed
             record_name_questions(result, [ours], [outcome_run, context_run], machine_client(cell, "windows"))
     return result
@@ -3423,10 +3438,12 @@ def check_context_exit_asked(proxy_log: Sequence[Dict[str, Any]], context: str) 
 
 def check_context_connect(proxy_log: Sequence[Dict[str, Any]], context: str, names: Sequence[str], site_port: int) -> Optional[Difference]:
     """The page of the second context went through the proxy of THAT context: the proxy served a CONNECT (outcome ok) at ``site_port`` to the name of each page ``names``, which the page of the context is loaded from. ``proxy_log`` is the
-    records of the road of the context only, so a page that went through the proxy of the launch leaves nothing here. Missing is red: ``connect.page.ctx:<name>``, with the pages whose CONNECT is missing."""
+    records of the road of the context only, so a page that went through the proxy of the launch leaves nothing here. A CONNECT to an address of the site of the page counts as the page having gone through the proxy (the form it was sent in, name or address, is read by ``compare_connect_form``). Missing is red: ``connect.page.ctx:<name>``, with the pages whose CONNECT is missing."""
     column = CONTEXT_CONNECT_COLUMN + context
-    served = {str(r.get("target") or "").lower().rstrip(".") for r in proxy_log if r.get("command") == "CONNECT" and r.get("port") == site_port and r.get("outcome") == proxies.OK}
-    missing = [name for name in names if name.lower().rstrip(".") not in served]
+    ok = [r for r in proxy_log if r.get("command") == "CONNECT" and r.get("port") == site_port and r.get("outcome") == proxies.OK]
+    served = {str(r.get("target") or "").lower().rstrip(".") for r in ok}
+    by_address = any(r.get("target_kind") != proxies.KIND_NAME and str(r.get("target") or "").strip("[]") in (lab.SITE4, lab.SITE6) for r in ok)      # the page went through the proxy by an address of its site: the form it was sent in is ``connect.form.ctx:<name>``
+    missing = [] if by_address else [name for name in names if name.lower().rstrip(".") not in served]
     if not missing:
         return None
     return Difference(column, "%s ours=not served expected=a CONNECT served to %s through the proxy of the context" % (column, "+".join(missing)))
@@ -3463,6 +3480,20 @@ def verify_context_road(cell: Cell, ours: RunData, context_run: RunData, ports: 
     result.differences += [d for d in found if d is not None]
     if NAME_ADDRESS_CHECK in cell.checks:
         record_name_address(result, through, [r for r in context_run.proxy_log if r.get("proxy") == context.road.name], context.road.name, ".ctx:%s" % context.name)
+
+
+def verify_context_form(cell: Cell, ours: RunData, context_run: RunData, ports: Ports, result: CellResult) -> None:
+    """``connect.form.ctx:<name>`` for a cell with ``CONNECT_FORM_CHECK`` whose second context is on another road: the form the page of the context was sent to the proxy of THAT road in, a name or an address of its site, ours against the retail run through that road
+    (``compare_connect_form``). It is read only once the rest of the context says the page went through that proxy in both legs: where the page of ours did not (``connect.page.ctx``) or the reference is broken (``reference_problems``) a second column would say the same fact again."""
+    context = other_road_context(cell)
+    if context is None or CONNECT_FORM_CHECK not in cell.checks or result.reference_problems or any(d.column.startswith(CONTEXT_CONNECT_COLUMN) for d in result.differences):
+        return
+    dests = sorted(d for d in context.destinations if d not in cell.unreachable)
+    formed, broken, shown_ours, shown_retail = compare_connect_form([r for r in ours.proxy_log if r.get("proxy") == context.road.name], [r for r in context_run.proxy_log if r.get("proxy") == context.road.name], ports.site, dests, ".ctx:%s" % context.name, retail_gap_is_reference=True)
+    result.differences += formed
+    result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
+    result.readings_ours.update(shown_ours)
+    result.readings_retail.update(shown_retail)
 
 
 def verify_context_rule_fired(cell: Cell, ours: RunData, context_run: RunData, ports: Ports, result: CellResult) -> None:
