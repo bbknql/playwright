@@ -3207,5 +3207,19 @@
   "fix": "oss-invisible/playwright@d73232aa862f2f74ef48ba9c71352a792b036db2",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_ab_oracle.py::test_the_published_set_is_dumped_with_the_machine_file_and_the_candidate_without_it",
+  "defect": "the A/B oracle gave the published set and the candidate the same seed, which is not the same declared machine across two releases of the core (the candidate draws the device and the seed of the render noise that the published core does not pin; the published one draws an audio chain, codecs and a colour scheme that the candidate holds as constants), so a page read two machines and 28755 leaves differed in run 50614924327; the dump of the published set now gets the candidate's machine as pin and extra_prefs (red on the parent of the fix: no machine file, the published dump was launched with the seed alone)",
+  "fix": "oss-invisible/playwright@3f07ae0b4b2cbfe977049f0e30eb0dcc9f1113f1",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_ab_oracle.py::test_the_dump_command_takes_a_machine_file_only_without_the_dpr_pinned_and_reads_its_seeds",
+  "defect": "a dump of the oracle that gives a machine (pin and extra_prefs) AND pins the DPR would hold the scale of the screen twice, two truths in one launch; the dump refuses a machine together with a pinned DPR with a clear error (red on the parent of the fix: the dump had no --machine at all)",
+  "fix": "oss-invisible/playwright@3f07ae0b4b2cbfe977049f0e30eb0dcc9f1113f1",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
