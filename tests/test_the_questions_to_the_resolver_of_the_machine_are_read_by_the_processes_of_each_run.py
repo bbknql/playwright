@@ -723,6 +723,21 @@ def test_a_name_that_the_road_says_retail_asks_and_that_retail_did_not_ask_is_a_
     assert findings(ours, counted(all={"x.test/A": 1}), found.Expectation(expected.destinations, {}, {"dual.test": rule})) == [NOT_ASKED_BY_RETAIL_MESSAGE % ("dual.test", rule)]
 
 
+def test_on_windows_a_name_the_road_says_retail_asks_is_not_judged_when_the_tree_did_not_see_retail_ask_it_and_on_linux_it_still_is():
+    """The run 50643700903 (wrapper 44f7ee30): the four cells with an HTTP or an HTTPS proxy of Windows (http-v4first, http-v6first, https-v4first, https-v6first) were red with ``retail through the same proxy did not ask it`` for ``stun.test``, and the records of
+    retail on Windows have ``stun.test/A`` and ``stun.test/AAAA`` in ``other`` (the questions of a process that is not in the tree of the run: pid 1576 with no image name in the record of http-v6first, 2688 in that of https-v6first) and none among the questions of the tree: the
+    reader of Windows is blind to that process, so ``not asked`` cannot be said there. On Linux the client of the run is one and the same name that retail does not ask is still the difference declared where it does not show."""
+    found = machine_resolver()
+    for cell_id in ("proxy-http-v4first", "proxy-http-v6first", "proxy-https-v4first", "proxy-https-v6first"):
+        expected = expected_not_asked(m.cell_by_id(cell_id))
+        assert set(expected.not_asked) == {"stun.test"}, cell_id
+        retail_on_windows = dict(counted(browser={"x.test/A": 1}, core={}), other=["stun.test/A 1576", "stun.test/AAAA 1576"])
+        assert findings(counted(browser={"x.test/A": 1}, core={}), retail_on_windows, expected.expectation) == [], "Windows: retail asked it from a process outside the tree, and the tree has no question of it: not judged, no row: %s" % cell_id
+        assert findings(counted(browser={"x.test/A": 1}, core={}), counted(browser={"x.test/A": 1}, core={}), expected.expectation) == [], "Windows: retail with no question of it at all is not judged either: %s" % cell_id
+        assert findings(counted(browser={"stun.test/A": 1}, core={}), retail_on_windows, expected.expectation) == [ASKED_BEYOND_THE_ROAD_MESSAGE % ("stun.test", found.NOT_ASKED_STUN_BEHIND_HTTP)], "Windows: ours asking it is still red, all its processes are in the tree: %s" % cell_id
+        assert findings(counted(all={"x.test/A": 1}), counted(all={"x.test/A": 1}), expected.expectation) == [NOT_ASKED_BY_RETAIL_MESSAGE % ("stun.test", found.NOT_ASKED_STUN_BEHIND_HTTP)], "Linux: unchanged, the difference is declared where it does not show: %s" % cell_id
+
+
 def test_a_destination_that_only_retail_asks_and_that_the_road_does_not_give_keeps_its_row_and_the_names_of_the_rule_have_no_row_of_it():
     found = machine_resolver()
     cell = m.cell_by_id("proxy-socks4-v6first")
