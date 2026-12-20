@@ -434,6 +434,22 @@ def egress_ancora_valido(proxy: Optional[Dict[str, str]],
     return (USCITA_NON_MISURABILE if exit_gaps(atteso, attuale) else USCITA_REGGE), attuale
 
 
+def decided_geo_of(exit: Exit, zone_request: str, proxy: Any, language: Optional[str], seed: Any
+                   ) -> "Optional[tuple[Optional[str], Optional[Dict[str, float]]]]":
+    """What the core decides for an exit: its zone and its position (the ``geolocation`` object of a context, None when the exit has no point), or
+    None when the core cannot decide the zone (`GeoTimezoneError`, for instance a database that cannot be had), so the caller keeps what it declares now.
+
+    The ONE function that asks `invisible_core._geo.session_geo_of` about an exit that changed and reads the fields of the geo it gives (`timezone`,
+    `geolocation_override()`): the session after a check (`geo_of_exit`) and the contexts that follow an exit (`_juggler.exit_follow`) both take the zone
+    and the position from here, so no second place copies a field of a geo by hand and the two cannot decide differently for the same exit."""
+    from invisible_core import GeoTimezoneError, _geo
+    try:
+        geo = _geo.session_geo_of(exit, zone_request, proxy, language, seed=seed)
+    except GeoTimezoneError:
+        return None
+    return geo.timezone, geo.geolocation_override()
+
+
 def geo_of_exit(session: Any, outcome: str, current: Optional[Exit]) -> "tuple[Optional[str], Optional[Dict[str, float]]]":
     """The zone and the position (the ``geolocation`` object of a context, None when the exit has no point) the session declares for the exit it
     is at, given the outcome of the check (`egress_ancora_valido`) and the exit measured now (`current`).
@@ -450,13 +466,10 @@ def geo_of_exit(session: Any, outcome: str, current: Optional[Exit]) -> "tuple[O
     if outcome == USCITA_REGGE:
         return session._launch_timezone, session._launch_geolocation
     if outcome == USCITA_DERIVATA and current is not None:
-        from invisible_core import GeoTimezoneError, _geo
-        try:
-            geo = _geo.session_geo_of(current, session._timezone_requested or "auto", session._proxy,
-                                      session._locale.primary, seed=session.seed)
-        except GeoTimezoneError:
+        decided = decided_geo_of(current, session._timezone_requested or "auto", session._proxy, session._locale.primary, session.seed)
+        if decided is None:
             return session._timezone, session._geolocation
-        return geo.timezone, geo.geolocation_override()
+        return decided
     return session._timezone, session._geolocation
 
 

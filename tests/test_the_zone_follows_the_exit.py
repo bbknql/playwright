@@ -10,7 +10,8 @@ measures the exit again (``_session.egress_ancora_valido``). The three outcomes 
 
 What moves: the session (``_timezone``, ``_geolocation``, which the contexts born from now on take from the defaults) and every live context that took the zone or the position
 of the session, that is a context made with no ``timezone_id`` and no ``proxy`` of the caller (and no ``geolocation``, for the position). They get ONE command of the
-client, ``setSessionGeo``, which the server turns into ``Browser.setTimezoneOverride`` and ``Browser.setGeolocationOverride``. A context with a zone written, or behind a proxy of its own, is not touched.
+client, ``setSessionGeo``, which the server turns into ``Browser.setTimezoneOverride`` and ``Browser.setGeolocationOverride``. A context with a zone written, or behind a proxy of its own, is not touched; neither is the persistent context of a launch behind a proxy, which the server follows
+(``ExitFollow``, born in ``op_default_context``) and the client sends nothing.
 The language of a context never changes.
 
 Nothing here has a browser: the context and the browser are stand-ins that record what the client sends them; the measurement of the exit and the core's decision are replaced by
@@ -105,10 +106,15 @@ class _Harness:
         _session.apply_session_geo(self.session, geo)
         self.answer = (REGGE, None)
         self.decided_for = []
-        monkeypatch.setattr(_session, "egress_ancora_valido", lambda proxy, atteso, **kw: self.answer)
+        self.measured = 0
+        monkeypatch.setattr(_session, "egress_ancora_valido", self._measure)
         monkeypatch.setattr("invisible_core._geo.session_geo_of", self._session_geo_of, raising=False)
         self.browser = _AsyncBrowser(_AsyncContext) if cls is AsyncInvisiblePlaywright else _Browser(_Context)
         self.session._patch_new_context_defaults(self.browser)
+
+    def _measure(self, proxy, atteso, **kw):
+        self.measured += 1
+        return self.answer
 
     def _session_geo_of(self, exit, timezone, proxy, locale, *, seed=None):
         """The core's decision, replaced: the zone is the one the caller wrote at launch, else the one the table gives for the exit; the position is the exit's."""
@@ -221,21 +227,18 @@ def test_a_closed_context_is_not_sent_anything(monkeypatch, cls):
 
 
 @pytest.mark.parametrize("cls", CLASSES)
-def test_a_page_opened_in_the_persistent_context_checks_the_exit_and_the_context_follows_it(monkeypatch, cls):
+def test_the_client_sends_nothing_to_the_persistent_context_of_a_launch_behind_a_proxy(monkeypatch, cls):
     h = _Harness(monkeypatch, cls)
     persistent = _persistent(h)
     h.exit_is(DERIVATA, TOKYO_EXIT)
     h.session._ultimo_controllo_uscita = time.monotonic() - h.session._INTERVALLO_CONTROLLO_USCITA_S - 1
-    try:
-        if cls is AsyncInvisiblePlaywright:
-            asyncio.run(persistent.new_page())
-        else:
-            persistent.new_page()
-    except Exception as raised:      # noqa: BLE001 - the verdict is the message
-        pytest.fail("opening a page in the persistent context while the exit was 'derivata' raised %s: %s; the session must go on" % (type(raised).__name__, raised))
-    assert _zone_commands(persistent) == [{"timezoneId": TOKYO, "geolocation": POINT_TOKYO}], (
-        "the persistent context was sent %r when the exit changed" % (persistent.sent,))
-    assert h.session._timezone == TOKYO, "the session declares %r after the exit changed" % (h.session._timezone,)
+    if cls is AsyncInvisiblePlaywright:
+        asyncio.run(persistent.new_page())
+    else:
+        persistent.new_page()
+    assert _zone_commands(persistent) == [] and h.measured == 0, (
+        "the persistent context of a launch behind a proxy is followed by the server (`ExitFollow`, born in `op_default_context`), not by the client "
+        "(test_a_persistent_context_measures_the_exit_once_per_change.py): the client sent it %r and measured the exit %d times" % (persistent.sent, h.measured))
 
 
 @pytest.mark.parametrize("cls", CLASSES)

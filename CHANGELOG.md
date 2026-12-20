@@ -121,6 +121,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the zone and the position of the launch. The language does not change. The served browser (`launch_server`) does the same before a
   `newContext` or a `newPage`; the measurement holds the worker of the transport up to 20 seconds every 120. Before, the next call raised `ProxyEgressDrifted` and nothing new
   opened from the other exit. **Known limit:** the network WebRTC declares (the /64 of the IPv6 exit) stays the one of the launch.
+- A context made with a proxy of its own (`new_context(proxy=...)`, `browser.new_page(proxy=...)`) follows the exit of that proxy while the session
+  is open, the way the session follows its own: the session goes on, and the time zone and the position follow. At most every 120 seconds per
+  proxy, a new page of a context behind it, or a new context given it, measures its exit again; when the exit changed, the zone and the position
+  the core decides for it (the function that decides them when the context is born) go to every context behind that proxy, and to the contexts
+  opened from then on; when it comes back, they go back to those of the birth. What you wrote for the context (`timezone_id`, `geolocation`)
+  stays, and the language does not change. Before, nothing looked at that exit again after the context was born. The page that triggers the
+  check waits for the measurement (up to 20 seconds, once per 120 seconds per proxy). **Known limit:** the road the engine was told when the
+  context was born (the forms the proxy accepts, the families of the exit, the UDP road, the IPv6) stays the one of the birth.
 - Behind a proxy the browser sends the proxy requests that a stock Firefox does not send. It needs them to know the exit, so that what a page reads matches it: which IP families the exit has, which forms of request the proxy takes, and whether the proxy carries UDP.
   - When a session starts, the exit is measured through the proxy: one tunnel to each of a few public address-echo services, by name and by address, over IPv4 and IPv6, on port 443 and on port 80; with a SOCKS5 proxy also one UDP association, with STUN requests through it. A shorter form of the same measure runs when the exit is checked again.
   - While pages load, names are resolved by DNS-over-HTTPS through the proxy, so the proxy sees a tunnel to the DNS server. With a SOCKS5 proxy that carries UDP, the UDP of a page (WebRTC, HTTP/3) goes through the proxy's relay.
