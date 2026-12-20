@@ -1,0 +1,1262 @@
+{
+ "case": "L7",
+ "error": null,
+ "firefox": {
+  "BuildID": "20261102144711",
+  "Name": "Firefox",
+  "Version": "159.0.1"
+ },
+ "format": "speech-voices/1",
+ "install": "<ff>\\retail-159-avvio",
+ "killed": [],
+ "launch": 2,
+ "ports": {
+  "A": 61644,
+  "B": 61645
+ },
+ "reports": [
+  {
+   "base": "L7-2",
+   "before": {
+    "paused": false,
+    "pending": false,
+    "speaking": false
+   },
+   "changes": [],
+   "chosen": {
+    "default": false,
+    "idx": 0,
+    "lang": "en-US",
+    "localService": true
+   },
+   "doc": 1,
+   "events": [
+    {
+     "isTrusted": true,
+     "n": 8,
+     "t": 237,
+     "type": "voiceschanged"
+    },
+    {
+     "isTrusted": true,
+     "n": 8,
+     "t": 237,
+     "type": "voiceschanged"
+    }
+   ],
+   "final": {
+    "flags": {
+     "paused": false,
+     "pending": false,
+     "speaking": false
+    },
+    "voices": [
+     {
+      "default": false,
+      "lang": "en-US",
+      "localService": true
+     },
+     {
+      "default": false,
+      "lang": "en-US",
+      "localService": true
+     },
+     {
+      "default": false,
+      "lang": "en-US",
+      "localService": true
+     },
+     {
+      "default": false,
+      "lang": "it-IT",
+      "localService": true
+     },
+     {
+      "default": false,
+      "lang": "it-IT",
+      "localService": true
+     },
+     {
+      "default": false,
+      "lang": "en-US",
+      "localService": true
+     },
+     {
+      "default": false,
+      "lang": "en-US",
+      "localService": true
+     },
+     {
+      "default": false,
+      "lang": "it-IT",
+      "localService": true
+     }
+    ]
+   },
+   "first_call": {
+    "n": 0,
+    "t": 202
+   },
+   "iface": {
+    "ErrorEvent": "function",
+    "Event": "function",
+    "SpeechSynthesis": "function",
+    "Utterance": "function",
+    "Voice": "function"
+   },
+   "mode": "speak",
+   "origin": "http://127.0.0.1:61644",
+   "readyState_at_script": "loading",
+   "rid": "L7-2-top",
+   "role": "top",
+   "server_epoch_ms": 1797790341473,
+   "server_t_ms": 301907,
+   "speak": {
+    "cancel_mid": {
+     "actions": [
+      {
+       "action": "cancel",
+       "after": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "before": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "t": 1579
+      }
+     ],
+     "events": [
+      {
+       "charIndex": 0,
+       "charLength": null,
+       "elapsedTime": 0,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 79,
+       "type": "start",
+       "utt": 0
+      },
+      {
+       "charIndex": 0,
+       "charLength": 189,
+       "elapsedTime": 0.09700480103492737,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "sentence",
+       "t": 98,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 0,
+       "charLength": 4,
+       "elapsedTime": 0.22868980467319489,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 230,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 5,
+       "charLength": 2,
+       "elapsedTime": 0.4287334084510803,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 430,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 8,
+       "charLength": 1,
+       "elapsedTime": 0.5787019729614258,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 580,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 10,
+       "charLength": 4,
+       "elapsedTime": 0.628654420375824,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 630,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 15,
+       "charLength": 6,
+       "elapsedTime": 0.9287043809890747,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 929,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 22,
+       "charLength": 8,
+       "elapsedTime": 1.2787680625915527,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1280,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 31,
+       "charLength": 4,
+       "elapsedTime": 1.6721278429031372,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1673,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 36,
+       "charLength": 4,
+       "elapsedTime": 1.6721446514129639,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1673,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 36,
+       "charLength": null,
+       "elapsedTime": 1.6721458435058594,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": false
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 1673,
+       "type": "end",
+       "utt": 0
+      }
+     ],
+     "flags": {
+      "after": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      },
+      "after_speak_0": {
+       "paused": false,
+       "pending": true,
+       "speaking": false
+      },
+      "at_done": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      },
+      "before": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      }
+     },
+     "label": "cancel in the middle",
+     "t_total": 3174
+    },
+    "chosen_voice": {
+     "actions": [],
+     "events": [
+      {
+       "charIndex": 0,
+       "charLength": null,
+       "elapsedTime": 0,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 95,
+       "type": "start",
+       "utt": 0
+      },
+      {
+       "charIndex": 0,
+       "charLength": 28,
+       "elapsedTime": 0.0966465026140213,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "sentence",
+       "t": 97,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 0,
+       "charLength": 5,
+       "elapsedTime": 0.22992640733718872,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 230,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 7,
+       "charLength": 4,
+       "elapsedTime": 1.0799347162246704,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1080,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 12,
+       "charLength": 2,
+       "elapsedTime": 1.2799804210662842,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1281,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 15,
+       "charLength": 1,
+       "elapsedTime": 1.429957389831543,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1431,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 17,
+       "charLength": 5,
+       "elapsedTime": 1.4799227714538574,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1480,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 23,
+       "charLength": 4,
+       "elapsedTime": 1.8299859762191772,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1831,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 28,
+       "charLength": null,
+       "elapsedTime": 3.04020619392395,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": false
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 3041,
+       "type": "end",
+       "utt": 0
+      }
+     ],
+     "flags": {
+      "after": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      },
+      "after_speak_0": {
+       "paused": false,
+       "pending": true,
+       "speaking": false
+      },
+      "at_done": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      },
+      "before": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      }
+     },
+     "label": "chosen voice",
+     "t_total": 3841
+    },
+    "default_voice": {
+     "actions": [],
+     "events": [
+      {
+       "charIndex": 0,
+       "charLength": null,
+       "elapsedTime": 0,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 512,
+       "type": "start",
+       "utt": 0
+      },
+      {
+       "charIndex": 0,
+       "charLength": 28,
+       "elapsedTime": 0.5139428973197937,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "sentence",
+       "t": 518,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 0,
+       "charLength": 5,
+       "elapsedTime": 0.6409723162651062,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 645,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 7,
+       "charLength": 4,
+       "elapsedTime": 1.4909292459487915,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1495,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 12,
+       "charLength": 2,
+       "elapsedTime": 1.6909594535827637,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1695,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 15,
+       "charLength": 1,
+       "elapsedTime": 1.7909690141677856,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1794,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 17,
+       "charLength": 5,
+       "elapsedTime": 1.8409738540649414,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1845,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 23,
+       "charLength": 4,
+       "elapsedTime": 2.1975371837615967,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 2201,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 28,
+       "charLength": null,
+       "elapsedTime": 3.37126088142395,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": false
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 3375,
+       "type": "end",
+       "utt": 0
+      }
+     ],
+     "flags": {
+      "after": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      },
+      "after_speak_0": {
+       "paused": false,
+       "pending": true,
+       "speaking": false
+      },
+      "at_done": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      },
+      "before": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      }
+     },
+     "label": "default voice",
+     "t_total": 4176
+    },
+    "pause_resume": {
+     "actions": [
+      {
+       "action": "pause",
+       "after": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "t": 781
+      },
+      {
+       "action": "still paused",
+       "flags": {
+        "paused": true,
+        "pending": false,
+        "speaking": true
+       },
+       "t": 2282
+      },
+      {
+       "action": "resume",
+       "after": {
+        "paused": true,
+        "pending": false,
+        "speaking": true
+       },
+       "t": 2282
+      },
+      {
+       "action": "cancel",
+       "after": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "t": 3483
+      }
+     ],
+     "events": [
+      {
+       "charIndex": 0,
+       "charLength": null,
+       "elapsedTime": 0,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 81,
+       "type": "start",
+       "utt": 0
+      },
+      {
+       "charIndex": 0,
+       "charLength": 189,
+       "elapsedTime": 0.0973862037062645,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "sentence",
+       "t": 99,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 0,
+       "charLength": 4,
+       "elapsedTime": 0.2229233980178833,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 225,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 5,
+       "charLength": 2,
+       "elapsedTime": 0.42306599020957947,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 425,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 8,
+       "charLength": 1,
+       "elapsedTime": 0.5729231834411621,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 575,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 10,
+       "charLength": 4,
+       "elapsedTime": 0.6229820251464844,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 624,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 10,
+       "charLength": null,
+       "elapsedTime": 0.7800748944282532,
+       "flags": {
+        "paused": true,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 781,
+       "type": "pause",
+       "utt": 0
+      },
+      {
+       "charIndex": 15,
+       "charLength": 6,
+       "elapsedTime": 0.9230437874794006,
+       "flags": {
+        "paused": true,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 925,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 22,
+       "charLength": 8,
+       "elapsedTime": 1.27302885055542,
+       "flags": {
+        "paused": true,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1275,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 31,
+       "charLength": 4,
+       "elapsedTime": 1.7344433069229126,
+       "flags": {
+        "paused": true,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1736,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 31,
+       "charLength": null,
+       "elapsedTime": 2.2806384563446045,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 2282,
+       "type": "resume",
+       "utt": 0
+      },
+      {
+       "charIndex": 36,
+       "charLength": 4,
+       "elapsedTime": 2.5789639949798584,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 2580,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 41,
+       "charLength": 2,
+       "elapsedTime": 2.8291783332824707,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 2831,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 44,
+       "charLength": 3,
+       "elapsedTime": 3.0290029048919678,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 3031,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 48,
+       "charLength": 2,
+       "elapsedTime": 3.129019021987915,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 3131,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 52,
+       "charLength": 2,
+       "elapsedTime": 3.628194808959961,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 3630,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 52,
+       "charLength": null,
+       "elapsedTime": 3.6282193660736084,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": false
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 3630,
+       "type": "end",
+       "utt": 0
+      }
+     ],
+     "flags": {
+      "after": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      },
+      "after_speak_0": {
+       "paused": false,
+       "pending": true,
+       "speaking": false
+      },
+      "at_done": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      },
+      "before": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      }
+     },
+     "label": "pause then resume",
+     "t_total": 4630
+    },
+    "queue_two": {
+     "actions": [],
+     "events": [
+      {
+       "charIndex": 0,
+       "charLength": null,
+       "elapsedTime": 0,
+       "flags": {
+        "paused": false,
+        "pending": true,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 77,
+       "type": "start",
+       "utt": 0
+      },
+      {
+       "charIndex": 0,
+       "charLength": 28,
+       "elapsedTime": 0.08004900068044662,
+       "flags": {
+        "paused": false,
+        "pending": true,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "sentence",
+       "t": 81,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 0,
+       "charLength": 5,
+       "elapsedTime": 0.20956920087337494,
+       "flags": {
+        "paused": false,
+        "pending": true,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 210,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 7,
+       "charLength": 4,
+       "elapsedTime": 1.0596470832824707,
+       "flags": {
+        "paused": false,
+        "pending": true,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1060,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 12,
+       "charLength": 2,
+       "elapsedTime": 1.2595421075820923,
+       "flags": {
+        "paused": false,
+        "pending": true,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1260,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 15,
+       "charLength": 1,
+       "elapsedTime": 1.3595794439315796,
+       "flags": {
+        "paused": false,
+        "pending": true,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1360,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 17,
+       "charLength": 5,
+       "elapsedTime": 1.4096182584762573,
+       "flags": {
+        "paused": false,
+        "pending": true,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1410,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 23,
+       "charLength": 4,
+       "elapsedTime": 1.759638786315918,
+       "flags": {
+        "paused": false,
+        "pending": true,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 1761,
+       "type": "boundary",
+       "utt": 0
+      },
+      {
+       "charIndex": 28,
+       "charLength": null,
+       "elapsedTime": 2.939984083175659,
+       "flags": {
+        "paused": false,
+        "pending": true,
+        "speaking": false
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 2941,
+       "type": "end",
+       "utt": 0
+      },
+      {
+       "charIndex": 0,
+       "charLength": null,
+       "elapsedTime": 0,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 3095,
+       "type": "start",
+       "utt": 1
+      },
+      {
+       "charIndex": 0,
+       "charLength": 11,
+       "elapsedTime": 0.15418900549411774,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "sentence",
+       "t": 3095,
+       "type": "boundary",
+       "utt": 1
+      },
+      {
+       "charIndex": 0,
+       "charLength": 6,
+       "elapsedTime": 0.2853415906429291,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 3228,
+       "type": "boundary",
+       "utt": 1
+      },
+      {
+       "charIndex": 7,
+       "charLength": 3,
+       "elapsedTime": 0.7352313995361328,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": true
+       },
+       "isTrusted": true,
+       "name": "word",
+       "t": 3677,
+       "type": "boundary",
+       "utt": 1
+      },
+      {
+       "charIndex": 11,
+       "charLength": null,
+       "elapsedTime": 1.8155393600463867,
+       "flags": {
+        "paused": false,
+        "pending": false,
+        "speaking": false
+       },
+       "isTrusted": true,
+       "name": "",
+       "t": 4758,
+       "type": "end",
+       "utt": 1
+      }
+     ],
+     "flags": {
+      "after": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      },
+      "after_speak_0": {
+       "paused": false,
+       "pending": true,
+       "speaking": false
+      },
+      "after_speak_1": {
+       "paused": false,
+       "pending": true,
+       "speaking": false
+      },
+      "at_done": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      },
+      "before": {
+       "paused": false,
+       "pending": false,
+       "speaking": false
+      }
+     },
+     "label": "two utterances queued",
+     "t_total": 5558
+    }
+   },
+   "t_post": 22832,
+   "t_script": 202,
+   "timeOrigin": 1797790318637,
+   "typeof_speechSynthesis": "object",
+   "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0",
+   "url": "http://127.0.0.1:61644/p?rid=L7-2&m=speak"
+  }
+ ],
+ "requests": [
+  {
+   "path": "/p?rid=L7-2&m=speak",
+   "t_ms": 279188
+  },
+  {
+   "path": "/favicon.ico",
+   "t_ms": 279344
+  },
+  {
+   "path": "/report",
+   "t_ms": 301907
+  }
+ ],
+ "seconds": 31.4,
+ "steps": [
+  {
+   "got": {
+    "L7-2-top": true
+   },
+   "procs_after": {
+    "gpu": 1,
+    "parent": 1,
+    "rdd": 1,
+    "socket": 1,
+    "tab": 6,
+    "utility": 1
+   },
+   "procs_before": {},
+   "rids": [
+    "L7-2-top"
+   ],
+   "seconds": 27.6,
+   "step": "cold speak"
+  }
+ ]
+}
