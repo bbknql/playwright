@@ -364,14 +364,15 @@ def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harne
     and never judged), ``counts`` (``{"browser": {"name/TYPE": events}, "core": {...}}``: how many events 3006 each pair has from the processes of the tree whose image name starts with ``BROWSER_IMAGE_PREFIX`` and from every other process of the tree;
     reported and never judged), ``probe`` and ``lab_error`` (None, or what makes the reading worth nothing: see the guard in the head of this module). ``harness_pid`` is the process of the test that asked the probe; ``lab_dns_slice`` the records of the
     lab's DNS written during the run. ``channel``: the state of the channel when the run was read (``read_channel``), kept in the record. ``events`` as ``read_queries`` gives them tells how many events the channel gave (``raw_events``): events that were given and none parsed is
-    a lab error that says so, not a channel that is off."""
+    a lab error that says so (and so is a channel of which the reading understood fewer events than it gave: ``read N events of the channel and parsed M``), not a channel that is off."""
     asked = _name(probe)
     seen = [e for e in events if e["name"] == asked]
     pids = sorted({e["pid"] for e in seen})
     lab_error: Optional[str] = None
     raw_events = getattr(events, "raw_events", 0)
-    if not events and raw_events:
-        lab_error = "read %d events of the channel %s and parsed none: the events are in a form that the reading does not understand, so a question of the run would read as none in silence" % (raw_events, CHANNEL)
+    if raw_events > len(events):
+        lab_error = "read %d events of the channel %s and parsed %s: the events are in a form that the reading does not understand%s, so a question of the run would read as none in silence" % (
+            raw_events, CHANNEL, "none" if not events else str(len(events)), "" if not events else " in part")
     elif not seen:
         lab_error = "no event %d of %s carries the name %s that the test asked: the channel is off, was cut or does not log this process" % (EVENT_DNS_QUERY, CHANNEL, asked)
     elif harness_pid not in pids:

@@ -552,3 +552,16 @@ def test_the_record_of_a_run_on_windows_keeps_the_state_of_the_channel_it_was_re
     kept = machine_resolver().windows_record(events(question("dual.test", "A", 300)), TREE, HARNESS, PROBE, lab_dns(PROBE), channel={"enabled": True, "max_size": 67108864})
     assert kept["channel"] == {"enabled": True, "max_size": 67108864} and kept["lab_error"] is None
     assert windows(events())["channel"] is None, "a reading made with no channel says none"
+
+
+def test_a_reading_that_understood_fewer_events_than_the_channel_gave_is_a_lab_error_that_says_how_many_of_each(monkeypatch):
+    found = machine_resolver()
+    half = REAL_EVENT % (3006, 1, HARNESS, PROBE, 1) + "\n<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><Other/></Event>"
+    monkeypatch.setattr(found, "_wevtutil", FakeWevtutil(events=half))
+    given = found.read_queries(0)
+    assert len(given) == 1 and given.raw_events == 2
+    partial = found.windows_record(given, TREE, HARNESS, PROBE, lab_dns(PROBE))
+    assert partial["lab_error"] is not None and partial["lab_error"].startswith("read 2 events of the channel") and "and parsed 1" in partial["lab_error"] and "in part" in partial["lab_error"]
+    whole = REAL_EVENT % (3006, 1, HARNESS, PROBE, 1) + "\n" + REAL_EVENT % (3006, 2, 300, "dual.test", 1)
+    monkeypatch.setattr(found, "_wevtutil", FakeWevtutil(events=whole))
+    assert found.windows_record(found.read_queries(0), TREE, HARNESS, PROBE, lab_dns(PROBE))["lab_error"] is None, "every event understood: a reading"
