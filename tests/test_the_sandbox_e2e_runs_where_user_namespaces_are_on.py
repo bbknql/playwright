@@ -192,7 +192,7 @@ def test_a_node_of_the_suite_that_asks_for_the_trap_may_be_in_the_trap_nodes_of_
 def test_the_file_of_the_suite_in_the_trap_nodes_or_anywhere_else_is_refused():
     text = WORKFLOW.read_text(encoding="utf-8")
     step = _trap_step(text, "3")
-    listed = text.replace(step, step.replace('          TRAP_TESTS: "49"', "            %s\n          TRAP_TESTS: \"49\"" % FILE, 1))
+    listed = text.replace(step, step.replace("          TRAP_TESTS:", "            %s\n          TRAP_TESTS:" % FILE, 1))
     assert listed != text and any("names %s outside the sandbox step" % FILE in p for p in problems(listed))
 
 
@@ -211,5 +211,5 @@ def test_a_node_of_the_suite_in_the_trap_nodes_that_does_not_ask_for_the_trap_is
     text = WORKFLOW.read_text(encoding="utf-8")
     assert NOT_ASKING in _suite()["tests"] and NOT_ASKING not in derived_trap_nodes()
     step = _trap_step(text, "3")
-    listed = text.replace(step, step.replace('          TRAP_TESTS: "49"', "            %s\n          TRAP_TESTS: \"49\"" % NOT_ASKING, 1))
+    listed = text.replace(step, step.replace("          TRAP_TESTS:", "            %s\n          TRAP_TESTS:" % NOT_ASKING, 1))
     assert listed != text and any("names %s outside the sandbox step" % NOT_ASKING in p for p in problems(listed))
