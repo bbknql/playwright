@@ -396,22 +396,6 @@ class InvisiblePlaywright(_session.CommonLaunch):
 
 
 
-    def _persistent_context_kwargs(self) -> Dict[str, Any]:
-        """Context-level kwargs accepted by launch_persistent_context.
-
-        Identical to ``_default_context_kwargs``: viewport / screen / DPR /
-        color-scheme / locale / timezone_id. Up to firefox-4 we had to drop
-        locale and timezone_id because Playwright's per-realm overrides
-        called IDL methods (``docShell.languageOverride``,
-        ``docShell.overrideTimezone``) that weren't exposed by our patched
-        build, causing launch_persistent_context to hang for 180s. From
-        firefox-5 (C7 chiusura), the C++ ``overrideTimezone`` method is
-        present and ``languageOverride`` was already there, so the
-        per-realm overrides land and the persistent context starts in
-        ~20s like the non-persistent path.
-        """
-        return self._default_context_kwargs()
-
     #: At most how often the egress is rechecked. The check costs one
     #: request THROUGH the proxy, i.e. the user's bandwidth: doing it on
     #: every page of a scraper would be noisier than the problem it guards.

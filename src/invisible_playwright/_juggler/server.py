@@ -7267,12 +7267,13 @@ class BrowserDispatcher(Dispatcher):
         persona file."""
         return contextlib.nullcontext() if self.live is None else self.live.exclusive
 
-    def _given_the_session_s_values(self, params: Dict) -> Dict:
+    def _given_the_session_s_values(self, params: Dict, session: bool = False) -> Dict:
         """`params` with the zone, the language and the position of the session as it is NOW in each of the three the caller did not write
         (`EXIT_DEFAULTS`): the one place that decides them for a context, whoever makes it (the in-process client, a client of a served browser,
-        the launch). A context with a proxy of its own is left as it is: the exit of that proxy decides them (`own_proxy_context`). Without a persona file
+        the launch). A context with a proxy of its own is left as it is: the exit of that proxy decides them (`own_proxy_context`). The default context of a persistent
+        launch (`session`) has the proxy of the launch, which is the session's own: it is given them whatever its params say about a proxy. Without a persona file
         the session has no values of its own to give."""
-        if self.live is None or params.get("proxy"):
+        if self.live is None or (params.get("proxy") and not session):
             return params
         now = self.live.defaults()
         given = dict(params)
@@ -7368,18 +7369,19 @@ class BrowserDispatcher(Dispatcher):
         applied the same way.
 
         ``session_context`` is True for the one call of a persistent launch (`op_launch_persistent`): the default context of the launch is a context of the
-        SESSION, even behind the proxy of the launch. The zone, the language and the position in its params are the session's own, written by the client that
-        launched it (`_persistent_context_kwargs`, the declaration of the launch): a persistent launch has no per-context options of its own, so no field of
-        it is a caller's, and with a persona file the three follow the session (the exit, `op_set_session_geo`, and the file, `apply_persona_change`). The proxy in
-        its params is the launch's, not a proxy of its own: it must not take the context out of what the session follows (`persona_file.follows` reads a
-        proxy as "this context has the exit of ANOTHER proxy").
+        SESSION, even behind the proxy of the launch. A zone, a language or a position in its params is one the user of the launch wrote (`timezone=`, `locale=`: with a persona
+        file the client writes none of its own, `_session.CommonLaunch._persistent_context_kwargs`) and is the user's; each one that is absent follows the session (the exit,
+        `op_set_session_geo`, and the file, `apply_persona_change`) and is given here, as the session declares it now. The proxy in its params is the launch's, not a proxy of
+        its own: it must not take the context out of what the session follows (`persona_file.follows` reads a proxy as "this context has the exit of ANOTHER proxy").
         """
         with self._values_held():
             session = session_context and self.live is not None
-            follow = self._follows({key: value for key, value in params.items() if key not in ("proxy", "timezoneId", "timezone_id", "locale", "geolocation")}
-                                   if session else params)
-            params = self._given_the_session_s_values(params)
-            self.exit_follow.default_is_the_session = session
+            # Rule 2: a field present in the params was written by the user of the launch (`timezone=`, `locale=`: the client writes none of the three of its own initiative
+            # with a persona file, `_session.CommonLaunch._persistent_context_kwargs`); one that is absent follows the session. Only the proxy of the launch is not the caller's.
+            follow = self._follows({key: value for key, value in params.items() if key != "proxy"} if session else params)
+            written = params
+            params = self._given_the_session_s_values(params, session=session)
+            self.exit_follow.default_written = written if session else None
             self._apply_context_options(None, params)
             context = BrowserContextDispatcher(self.server, self, params, None)
             context.follows = follow

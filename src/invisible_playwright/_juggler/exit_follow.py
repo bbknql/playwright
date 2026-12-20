@@ -100,9 +100,10 @@ class ExitFollow:
         self._endpoints: Dict[Tuple[Any, ...], _Endpoint] = {}
         #: The endpoint of each live context, by its id (the default context is `None`).
         self._of_context: Dict[Optional[str], Tuple[Any, ...]] = {}
-        #: Whether the default context being made is a context of the session (`BrowserDispatcher.op_default_context`, the launch of a persistent context with a persona
-        #: file): its zone, language and position were written by the client that launched it as the session's, and are not a caller's (`born`).
-        self.default_is_the_session = False
+        #: The params the user of the launch wrote for the default context being made, when it is a context of the session (`BrowserDispatcher.op_default_context`, the launch
+        #: of a persistent context with a persona file); None when it is not. The zone and the position in them are the user's (`timezone=`); a field that is not in them
+        #: follows the session (`born`).
+        self.default_written: Optional[Dict[str, Any]] = None
 
     # ── birth ───────────────────────────────────────────────────────────────
     def born(self, context_id: Optional[str], params: Dict[str, Any], options: Dict[str, Any],
@@ -119,9 +120,13 @@ class ExitFollow:
             birth = self._browser.exit_cache.exit_for(proxy, self._not_kept)
         except _NotKept:
             return options, command
-        session = context_id is None and self.default_is_the_session
+        written = self.default_written if context_id is None else None
+        session = written is not None
         if session:
-            params = self._written_by_the_user(params, options, birth)
+            # Rule 2: what the user of the launch wrote is what the follower takes as written, as it arrived (`op_default_context`, before the session's values were put into
+            # what it left out): a zone the user wrote is theirs, even when it is the very one the exit has, and a field they did not write follows.
+            params = {**{key: value for key, value in params.items() if key not in ("timezoneId", "timezone_id", "geolocation")},
+                      **{key: written[key] for key in ("timezoneId", "geolocation") if written.get(key)}}
         # Registered BEFORE the check, so that an exit that moves from now on (this check, or the check of another thread) finds the context and marks it.
         follower = _Follower(params, options, options, session)
         with self._lock:
@@ -152,23 +157,6 @@ class ExitFollow:
                 except ValueError:                  # a proxy the core cannot read was refused already: the context is born as the core decided it
                     pass
         return decided, command
-
-    def _written_by_the_user(self, params: Dict[str, Any], options: Dict[str, Any], birth: Exit) -> Dict[str, Any]:
-        """The params of the default context of the launch as the SESSION's, for the follower: the position and the language are the session's (the user of a launch has
-        no option of its own for them), and the zone is the user's only when it is not the one the core decides for the exit of the launch (`timezone=` of the launch
-        pinned it: it stays whatever the exit does, as the client keeps it for a context it follows itself, `_session.geo_of_exit`)."""
-        from invisible_playwright import _session
-        kept = {key: value for key, value in params.items() if key not in ("timezoneId", "timezone_id", "geolocation")}
-        zone = options.get("timezoneId")
-        if _written(zone):
-            language = SessionLocale.of(options["locale"]).primary if _written(options.get("locale")) else "auto"
-            try:
-                decided = _session.decided_geo_of(birth, "auto", params["proxy"], language, self._browser.geo_seed)
-            except Exception:                       # noqa: BLE001 - what cannot be decided is not moved
-                decided = None
-            if decided is None or decided[0] != zone:
-                kept["timezoneId"] = zone
-        return kept
 
     def birth_done(self, context_id: Optional[str]) -> None:
         """The last command of the birth of the context has gone (``Browser.setContextProxy``): it is followed like any live context. When the exit moved

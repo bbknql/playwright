@@ -610,12 +610,7 @@ class RemoteEndpoint:
                 except Exception:                   # noqa: BLE001 - a command that fails leaves the road as it was, and the page opens (no new refusal)
                     pass
             if live:
-                try:
-                    self.browser.op_set_session_geo(changes)
-                except Exception as error:      # noqa: BLE001 - the next check carries the same target again
-                    failure = error
-                if failure is not None:
-                    raise failure
+                self.browser.op_set_session_geo(changes)        # an error rises: the next check carries the same target again
                 return
             if not changes:
                 return

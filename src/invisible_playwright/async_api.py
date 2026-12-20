@@ -156,7 +156,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
                     proxy=playwright_proxy,
                     args=self._extra_args,
                     env=env,
-                    **self._default_context_kwargs(),
+                    **self._persistent_context_kwargs(),
                 )
                 self._arm_cursor_engine(self._persistent_context)
                 self._follow_exit_in_persistent_context(self._persistent_context)
@@ -195,7 +195,7 @@ class InvisiblePlaywright(_session.CommonLaunch):
         and sends the zone and the position); a second follower here would measure the same exit twice per change."""
         if self._proxy:
             return
-        self._take_session_geo(context, self._default_context_kwargs(), {})
+        self._take_session_geo(context, self._persistent_context_kwargs(), {})
         self._road_owner = context              # see the sync twin: the persistent launch has no browser object, the road goes through its context
         original = context.new_page
 

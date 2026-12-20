@@ -35,6 +35,7 @@ from typing import Any, Dict, Optional
 
 from invisible_core import Exit, compose_session_prefs, context_geometry, make_virtual_display, windows_version_to_declare
 from invisible_core._fpforge import generate_profile
+from invisible_core._udp_exit import _written as _user_wrote
 from invisible_core.persona_file import PERSONA_PREF, persona_pref, state_for
 from invisible_core.launch import (FontManifestMismatch,
                                    build_launch_env,
@@ -878,6 +879,23 @@ class CommonLaunch:
         # by `browserContextId`), so a context that closes takes its own with it.
         if self._geolocation is not None:
             kwargs["geolocation"] = dict(self._geolocation)
+        return kwargs
+
+    def _persistent_context_kwargs(self) -> Dict[str, Any]:
+        """Context-level kwargs of `launch_persistent_context`: the defaults of every other context (`_default_context_kwargs`: viewport, screen and the rest), but the zone,
+        the language and the position only when the USER of the launch wrote them (`timezone=`, `locale=`; the launch has no option for a position).
+
+        The client knows at the launch that the session has a persona file: the composition of the prefs always carries `PERSONA_PREF` (`build_prefs`, `session_seed=self.seed`).
+        With it the server is the one place that holds the zone, the language and the position of the session, and it gives them to the default context
+        (`BrowserDispatcher.op_default_context(session_context=True)`), which follows the exit and the file for each of the three the launch did not write
+        (rule 2: a field present in the params of a context is its caller's, whatever its value, so the client never writes one of its own initiative). The zone and the
+        language the user wrote stay in the params, and the exit does not move them."""
+        kwargs = self._default_context_kwargs()
+        if not _user_wrote(self._timezone_requested):
+            kwargs.pop("timezone_id", None)
+        if not _user_wrote(self._locale_requested):
+            kwargs.pop("locale", None)
+        kwargs.pop("geolocation", None)
         return kwargs
 
     def _defaults_this_side_gives(self, defaults: Dict[str, Any]) -> Dict[str, Any]:
