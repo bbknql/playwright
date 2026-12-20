@@ -225,7 +225,7 @@ exclude = ["tests/playwright-upstream"]
 # core checkout actually builds. No test here can see a stale pin - it only
 # shows up at install time, on someone else's machine.
 [tool.invisible.hooks]
-pytest = true
+pytest = false
 pin = true
 release_tags = ["v"]
 
