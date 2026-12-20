@@ -14,6 +14,7 @@ The retail arm is two launches of one profile and every failure of it is a ``Bro
 from __future__ import annotations
 
 import contextlib
+import json
 import shutil
 import socket
 import types
@@ -438,7 +439,7 @@ def test_the_launch_proxy_of_ours_is_numbered_before_the_browser_starts(monkeypa
     monkeypatch.setattr(e2e, "_echoes", echoes)
     monkeypatch.setattr(e2e, "_visit", lambda *args, **kwargs: [])
     lab = types.SimpleNamespace(h2_site=types.SimpleNamespace(port=PORT), doh=types.SimpleNamespace(port=DOH_PORT))
-    e2e._ours_arm(lab, "http", None, tmp_path, [], [])
+    e2e._ours_arm(lab, "http", None, tmp_path, [], [], [])
     assert seen == {"numbered when the browser would start": True}
 
 
@@ -541,7 +542,17 @@ class FakeRetail:
             if on_road and self.options.get("goto"):
                 raise self.options["goto"]
 
-        yield types.SimpleNamespace(session=session, chrome=types.SimpleNamespace(script=script), goto=goto, eval=lambda expression: None), (lambda: None)
+        def evaluate(expression: str) -> Any:
+            """What the page answers the visit: the page of the lab is loaded, the preconnect is inserted, the fetch ends with an answer."""
+            if expression == "typeof window.__visit":
+                return "function"
+            if "preconnect" in expression:
+                return True
+            if expression.startswith("window.__read("):
+                return {"status": 200}
+            return None
+
+        yield types.SimpleNamespace(session=session, chrome=types.SimpleNamespace(script=script), goto=goto, eval=evaluate), (lambda: None)
 
 
 def the_arm(monkeypatch, tmp_path, **options: Any):
@@ -550,7 +561,7 @@ def the_arm(monkeypatch, tmp_path, **options: Any):
     monkeypatch.setattr(e2e, "_retail_driver", retail.driver)
     monkeypatch.setattr(e2e, "_start_proxy", lambda lab, kind, name, **kwargs: retail.proxy)
     lab = types.SimpleNamespace(h2_site=types.SimpleNamespace(port=PORT))
-    return retail, lambda: e2e._retail_arm(lab, "http", ["https://top.test/"], ["https://third.test/x"])
+    return retail, lambda: e2e._retail_arm(lab, "http", ["https://top.test/"], ["https://third.test/x"], ["https://pre.test:%d/" % PORT])
 
 
 def broken(run) -> str:
@@ -642,6 +653,83 @@ def test_a_first_launch_that_did_not_save_the_login_or_reached_the_proxy_is_a_br
 def test_a_broken_control_of_the_arm_is_left_as_it_is_and_not_wrapped_again(monkeypatch, tmp_path):
     _, run = the_arm(monkeypatch, tmp_path, goto=e2e.BrokenControl("BROKEN CONTROL, no finding about ours: the page of retail did not load"))
     assert broken(run) == "BROKEN CONTROL, no finding about ours: the page of retail did not load"
+
+
+# ------------------------------------------------------------------------------------------------------- the visit: a preconnect to a new name in every part, after the page loads and before the fetch
+class RecordedVisit:
+    """One ordered list of what the visit does to a browser: the marks of the proxy, the navigations and the expressions the page runs."""
+
+    def __init__(self) -> None:
+        self.calls: List[Any] = []
+
+    def mark(self, name: str) -> None:
+        self.calls.append(("mark", name))
+
+    def goto(self, url: str) -> None:
+        self.calls.append(("goto", url))
+
+    def evaluate(self, expression: str) -> Any:
+        self.calls.append(("eval", expression))
+        if expression == "typeof window.__visit":
+            return "function"
+        if "preconnect" in expression:
+            return True
+        if expression.startswith("window.__read("):
+            return {"status": 200}
+        return None
+
+
+def test_every_part_inserts_a_preconnect_to_its_own_new_name_after_the_page_loads_and_before_the_fetch():
+    visit = RecordedVisit()
+    tops = ["https://top%d.test:%d/" % (k, PORT) for k in range(e2e.SEGMENTS)]
+    thirds = ["https://third%d.lab:%d/x" % (k, PORT) for k in range(e2e.SEGMENTS)]
+    preconnects = ["https://pre%d.lab:%d/x" % (k, PORT) for k in range(e2e.SEGMENTS)]
+    assert e2e._visit(visit.evaluate, lambda: None, visit.goto, visit, tops, thirds, preconnects) == []
+    starts = [i for i, call in enumerate(visit.calls) if call[0] == "mark"]
+    assert [visit.calls[i] for i in starts] == [("mark", e2e.mark_name(part)) for part in range(1, e2e.SEGMENTS + 1)]
+    for part, start in enumerate(starts):
+        end = starts[part + 1] if part + 1 < len(starts) else len(visit.calls)
+        mine = visit.calls[start:end]
+        head = [("mark", e2e.mark_name(part + 1)), ("goto", tops[part]), ("eval", "typeof window.__visit"),
+                ("eval", e2e.PRECONNECT_JS % json.dumps("https://pre%d.lab:%d/" % (part, PORT))), ("eval", "window.__visit(%s)" % json.dumps(thirds[part]))]
+        assert mine[:5] == head, "part %d: the mark, the page, the preconnect to the origin of preconnects[%d] and only then the fetch: %r" % (part + 1, part, mine[:5])
+        assert all(call == ("eval", "window.__read(%s)" % json.dumps(thirds[part])) for call in mine[5:]) and len(mine) > 5, "part %d: after the fetch starts only its end is read: %r" % (part + 1, mine[5:])
+    for call in visit.calls:
+        if call[0] == "eval" and (call[1].startswith("window.__visit(") or call[1].startswith("window.__read(")):
+            assert not any(name.split("/x")[0].split("//")[1] in call[1] for name in preconnects), "no request and no read names a preconnect: %r" % (call,)
+
+
+def test_a_preconnect_the_page_did_not_insert_is_a_problem_of_the_part_and_the_fetch_still_runs():
+    visit = RecordedVisit()
+    evaluate = lambda expression: False if "preconnect" in expression else visit.evaluate(expression)       # noqa: E731
+    problems = e2e._visit(evaluate, lambda: None, visit.goto, visit, ["https://top.test:%d/" % PORT], ["https://third.lab:%d/x" % PORT], ["https://pre.lab:%d/x" % PORT])
+    assert problems == ["part 1: the page did not insert the preconnect to https://pre.lab:%d/" % PORT], problems
+    assert ("eval", "window.__visit(%s)" % json.dumps("https://third.lab:%d/x" % PORT)) in visit.calls
+
+
+class ALabThatNamesNewSites:
+    """``Lab.new_url`` and ``Lab.new_top_level_url``: a new name at every call."""
+
+    def __init__(self) -> None:
+        self.h2_site = types.SimpleNamespace(port=PORT)
+        self.made = 0
+
+    def new_url(self, port: Any = None) -> str:
+        self.made += 1
+        return "https://n%d.lab.test:%d/x" % (self.made, port)
+
+    def new_top_level_url(self) -> str:
+        self.made += 1
+        return "https://t%d.test:%d/" % (self.made, self.h2_site.port)
+
+
+def test_the_names_of_the_preconnects_are_new_names_of_the_h2_site_that_no_third_party_fetch_asks_for():
+    tops, thirds, preconnects = e2e.visit_names(ALabThatNamesNewSites())
+    assert len(tops) == len(thirds) == len(preconnects) == e2e.SEGMENTS
+    assert len(set(preconnects)) == e2e.SEGMENTS, preconnects
+    assert not set(preconnects) & set(thirds) and not {e2e.origin_of(p) for p in preconnects} & {e2e.origin_of(t) for t in thirds + tops}, "a preconnect name is never a name the visit asks for"
+    assert all(e2e.urlsplit(p).port == PORT for p in preconnects), "the preconnects are at the port of the h2 site, where the proxy serves a tunnel"
+    assert e2e.origin_of("https://n7.lab.test:%d/x" % PORT) == "https://n7.lab.test:%d/" % PORT
 
 
 # ------------------------------------------------------------------------------------------------------- the driver of retail: a profile that has run before, and the default as it was

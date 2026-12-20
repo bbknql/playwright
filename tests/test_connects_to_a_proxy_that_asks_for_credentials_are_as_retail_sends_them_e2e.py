@@ -11,8 +11,15 @@ configuration. Every record of it carries ``seq``, from the first one: ``LabProx
 launch calls with the launch proxy before the browser exists), so the records of the birth are numbered too. The visit writes a ``MARK`` before each of its parts (``LabProxy.mark``). A record with no ``seq`` is a red of the lab
 (``lab_problem``), never a record that is left out.
 
-The visit. ``SEGMENTS`` parts, the same in both browsers: a ``MARK``, the page of a new top-level site (``Lab.new_top_level_url``, named once for both browsers), then a fetch of a new third-party name of the h2 site (``Lab.new_url``,
-named once for both browsers), so that every part opens at least one tunnel to a name the browser has not seen. The test waits for the end of the fetch (an event, with a deadline that only ends a blocked run).
+The visit. ``SEGMENTS`` parts, the same in both browsers: a ``MARK``, the page of a new top-level site (``Lab.new_top_level_url``, named once for both browsers), then, once the page has loaded and BEFORE the fetch, the page inserts a
+``<link rel="preconnect">`` to a third name of the h2 site that it never asks for again (``PRECONNECT_JS``; the names come from ``visit_names``, once for both browsers), then a fetch of a new third-party name of the h2 site (``Lab.new_url``), so
+that every part opens at least one tunnel to a name the browser has not seen. The test waits for the end of the fetch (an event, with a deadline that only ends a blocked run).
+Why the preconnect, and why no request to its name. A client whose driver of tunnels sends a CONNECT with no ``Proxy-Authorization`` gets the ``407`` only when something makes it open a tunnel before the transaction that carries the credentials:
+the speculative connection of the channel of the fetch runs beside that transaction, so by itself the case depends on which of the two wins. A preconnect is the speculative connection a page asks for with an action of its own, and
+retail Firefox sends nothing for it behind a proxy: ``netwerk/base/nsIOService.cpp:2202-2207`` (``proxies dont do speculative connect``) drops it, so the proxy of the retail run sees no CONNECT for the name, and that absence comes from the code, not from a
+time. A client whose driver of tunnels lets the preconnect through the proxy and sends its CONNECT with no ``Proxy-Authorization`` gets ``auth_failed`` in every part, whatever the timing. A client that sends the CONNECT of the preconnect with the credentials has it served: a request retail does not send, which this cell does not judge (it counts the requests without credentials); what ours sends to a proxy beyond retail is judged against ``tests/gates/proxy_requests_beyond_stock.json``. The name of the preconnect is new in every part and no request goes to it
+(a request would put the race between the speculative connection and the transaction back). The event of the part stays the end of the fetch to the third name, which starts after the preconnect (a call of its own, before ``window.__visit``) and so fences it, as
+the fence of the preconnect cell does (``tests/_dualstack_matrix.py``, ``FENCE_VISIT``); the test does not wait for a record of the proxy for the preconnect: for a client that sends no CONNECT for it (retail, or an engine whose speculative connection behind an HTTP proxy opens only the TCP connection to the proxy) that record does not exist.
 
 What is counted, in two places, and no CONNECT without credentials of ours escapes both.
   * At EVERY destination: the records the proxy answered ``auth_failed`` of any port, any host and any command (the site, the DoH of the user, the echoes of the question of the exit, port 80, the counter, a service of the
@@ -98,6 +105,7 @@ import socket
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -151,6 +159,12 @@ return Services.logins.searchLoginsAsync({origin, httpRealm: realm}).then(found 
   saved: found.length,
 }));
 """
+
+#: What the page runs to insert the preconnect of a part (``%s`` is the origin as a JSON string): a ``link`` with ``rel`` ``preconnect`` and no ``crossorigin``, appended to the head; true when it is in the document.
+PRECONNECT_JS = (
+    "(function () { const link = document.createElement('link'); link.rel = 'preconnect'; link.href = %s; "
+    "(document.head || document.documentElement).appendChild(link); return link.isConnected; })()"
+)
 
 #: Where a failure of the retail arm happened, in the message of the broken control.
 FIRST_LAUNCH = "first launch (the proxy of the road is a closed port, the login is saved there)"
@@ -318,15 +332,37 @@ def ours_problems(ours: Mapping[str, Any], retail: Mapping[str, Any]) -> List[st
 
 
 # ------------------------------------------------------------------------------------------------------- the visit
-def _visit(evaluate: Any, pause: Any, goto: Any, proxy: Any, tops: Sequence[str], thirds: Sequence[str]) -> List[str]:
-    """The parts of the visit in one browser; returns what went wrong (a page that did not load, a fetch that failed). Fails the test when a fetch does not end within the deadline."""
+def origin_of(url: str) -> str:
+    """The origin of ``url`` as a ``preconnect`` names it: ``https://host:port/``."""
+    parts = urlsplit(url)
+    return "%s://%s:%d/" % (parts.scheme, parts.hostname, parts.port)
+
+
+def visit_names(lab: Lab) -> Tuple[List[str], List[str], List[str]]:
+    """The pages, the third-party names and the names of the preconnects of the visit, ``SEGMENTS`` of each, made once: both browsers visit the same ones. The preconnect names are new names of the h2 site (registered in the DoH
+    of the lab and given a certificate, so a CONNECT the proxy serves for one opens a real tunnel), different from every third-party name: no request is ever made to them."""
+    tops = [lab.new_top_level_url() for _ in range(SEGMENTS)]
+    thirds = [lab.new_url(lab.h2_site.port) for _ in range(SEGMENTS)]
+    preconnects = [lab.new_url(lab.h2_site.port) for _ in range(SEGMENTS)]
+    return tops, thirds, preconnects
+
+
+def _visit(evaluate: Any, pause: Any, goto: Any, proxy: Any, tops: Sequence[str], thirds: Sequence[str], preconnects: Sequence[str]) -> List[str]:
+    """The parts of the visit in one browser; returns what went wrong (a page that did not load, a preconnect the page did not insert, a fetch that failed). Fails the test when a fetch does not end within the deadline.
+
+    In every part, after the page has loaded and BEFORE the fetch, the page inserts a ``<link rel="preconnect">`` to a name it never asks for (``PRECONNECT_JS``). Retail drops a preconnect behind a proxy (``netwerk/base/nsIOService.cpp:2202-2207``,
+    ``proxies dont do speculative connect``) and sends the proxy nothing for it; a client whose driver of tunnels lets it through the proxy and sends its CONNECT with no ``Proxy-Authorization`` gets ``auth_failed`` in every part, because the action of
+    the page makes it and no timing does. No request goes to that name: one would put back the race between the speculative connection of the channel of the fetch and the transaction that carries the credentials. The event of the part is the
+    end of the fetch to the third name, which starts after the preconnect, as a call of its own."""
     problems: List[str] = []
-    for part, (top, third) in enumerate(zip(tops, thirds), 1):
+    for part, (top, third, preconnect) in enumerate(zip(tops, thirds, preconnects), 1):
         proxy.mark(mark_name(part))
         goto(top)
         if evaluate("typeof window.__visit") != "function":
             problems.append("part %d: the page %s did not load" % (part, top))
             continue
+        if evaluate(PRECONNECT_JS % json.dumps(origin_of(preconnect))) is not True:
+            problems.append("part %d: the page did not insert the preconnect to %s" % (part, origin_of(preconnect)))
         evaluate("window.__visit(%s)" % json.dumps(third))
         seen: List[Any] = []
 
@@ -431,13 +467,13 @@ def _save_the_login(lab: Lab, kind: str, proxy: Any, model: Path) -> None:
         raise BrokenControl("BROKEN CONTROL, no finding about ours: the proxy of the lab recorded %d request(s) from the first launch of retail, whose road was a closed port" % len(proxy.records))
 
 
-def _visit_with_the_login_saved(lab: Lab, kind: str, proxy: Any, model: Path, tops: Sequence[str], thirds: Sequence[str]) -> Dict[str, Any]:
+def _visit_with_the_login_saved(lab: Lab, kind: str, proxy: Any, model: Path, tops: Sequence[str], thirds: Sequence[str], preconnects: Sequence[str]) -> Dict[str, Any]:
     """The second launch: retail on a copy of the profile with the login saved, the road to the proxy of the lab, the visit."""
     origin = "moz-proxy://127.0.0.1:%d" % proxy.port
     with _retail_driver(lab, native=True, prefs=_road_prefs(kind, proxy.port), profile_model=model) as (driver, pause):
         try:
             _check_premise(driver.chrome.script(CHECK_JS, (origin, REALM)), second=True)
-            problems = _visit(driver.eval, pause, driver.goto, proxy, tops, thirds)
+            problems = _visit(driver.eval, pause, driver.goto, proxy, tops, thirds, preconnects)
             return _read(proxy, lab, problems)
         except BrokenControl:
             raise
@@ -445,7 +481,7 @@ def _visit_with_the_login_saved(lab: Lab, kind: str, proxy: Any, model: Path, to
             raise retail_failure(kind, failure, SECOND_LAUNCH, _open_dialog(driver.session)) from failure
 
 
-def _retail_arm(lab: Lab, kind: str, tops: Sequence[str], thirds: Sequence[str]) -> Dict[str, Any]:
+def _retail_arm(lab: Lab, kind: str, tops: Sequence[str], thirds: Sequence[str], preconnects: Sequence[str]) -> Dict[str, Any]:
     proxy = _start_proxy(lab, kind, "retail-" + kind, credentials=(USER, PASSWORD))
     try:
         proxy.number_records()
@@ -454,15 +490,15 @@ def _retail_arm(lab: Lab, kind: str, tops: Sequence[str], thirds: Sequence[str])
             with _as_broken_control(kind, FIRST_LAUNCH):
                 _save_the_login(lab, kind, proxy, model)
             with _as_broken_control(kind, SECOND_LAUNCH):
-                return _visit_with_the_login_saved(lab, kind, proxy, model, tops, thirds)
+                return _visit_with_the_login_saved(lab, kind, proxy, model, tops, thirds, preconnects)
     finally:
         proxy.stop()
 
 
-def _ours_arm(lab: Lab, kind: str, trust_model: Any, directory: Any, tops: Sequence[str], thirds: Sequence[str]) -> Dict[str, Any]:
+def _ours_arm(lab: Lab, kind: str, trust_model: Any, directory: Any, tops: Sequence[str], thirds: Sequence[str], preconnects: Sequence[str]) -> Dict[str, Any]:
     with _echoes(lab) as echoes:
         with ours_tab(lab, kind, trust_model, directory, credentials=(USER, PASSWORD), echoes=echoes, routes=number_the_birth) as (evaluate, pause, goto, proxy):
-            problems = _visit(evaluate, pause, goto, proxy, tops, thirds)
+            problems = _visit(evaluate, pause, goto, proxy, tops, thirds, preconnects)
             arm = _read(proxy, lab, problems)
             arm["exit"] = exit_problem(list(proxy.records), list(echoes.records), list(echoes.failures))
             return arm
@@ -485,9 +521,9 @@ def trust_model(lab):
 
 
 @pytest.fixture(scope="module")
-def names(lab) -> Tuple[List[str], List[str]]:
-    """The pages and the third-party names of the visit, made once: both browsers visit the same ones."""
-    return [lab.new_top_level_url() for _ in range(SEGMENTS)], [lab.new_url(lab.h2_site.port) for _ in range(SEGMENTS)]
+def names(lab) -> Tuple[List[str], List[str], List[str]]:
+    """The pages, the third-party names and the names of the preconnects of the visit (``visit_names``), made once: both browsers visit the same ones."""
+    return visit_names(lab)
 
 
 # ============================================================================================================ tests
@@ -496,14 +532,18 @@ def test_connects_to_a_proxy_that_asks_for_credentials_carry_them_as_retail_send
     """Behind a ``kind`` proxy that asks for credentials, ours sends no more requests without credentials than retail does, at every destination: in the start (the birth and part 1 together) no more than retail, and in each later part
     none where retail has none; and it has a tunnel served in every part; and the question of its exit went through the proxy and an echo answered it (``exit_problem``).
 
+    In every part the page inserts, after it has loaded and before the fetch, a ``<link rel="preconnect">`` to a name that is new in that part and that no request goes to: retail sends the proxy nothing for it (``netwerk/base/nsIOService.cpp:2202-2207``,
+    a preconnect behind a proxy is dropped), and a client whose driver of tunnels lets it through the proxy and sends its CONNECT with no ``Proxy-Authorization`` gets ``auth_failed`` in every part, so it is red in every part by the action of the page, not by a timing. The event of
+    the part is the end of the fetch to the third name, which starts after the preconnect (``PRECONNECT_JS`` is a call of its own).
+
     The control first (``BrokenControl`` otherwise): retail loads every page, every record of the proxy has a ``seq``, the proxy asked retail for the credentials in the start (the birth and part 1, at any destination: retail with the login saved meets the first demand at the birth, on the calls of the background, and then sends the credentials from the first request), and retail had a tunnel served in every part. On an engine whose
     driver of tunnels sends its CONNECTs with no ``Proxy-Authorization``, ``o[k]`` is above ``r[k] = 0`` in a part after the first; on one that sends the DoH or the question of the exit without them in a later part, the same."""
-    tops, thirds = names
-    retail = _retail_arm(lab, kind, tops, thirds)
+    tops, thirds, preconnects = names
+    retail = _retail_arm(lab, kind, tops, thirds, preconnects)
     broken = control_problems(retail)
     if broken:
         raise BrokenControl("BROKEN CONTROL, no finding about ours: retail Firefox 159 behind the %s proxy that asks for credentials: %s (%s)" % (kind, "; ".join(broken), _vectors(retail)))
-    ours = _ours_arm(lab, kind, trust_model, tmp_path, tops, thirds)
+    ours = _ours_arm(lab, kind, trust_model, tmp_path, tops, thirds, preconnects)
     red = ours_problems(ours, retail)
     print("CONNECTs to the sites behind the %s proxy that asks for credentials, by part of the visit:\n  retail: %s\n  ours:   %s" % (kind, _vectors(retail), _vectors(ours)))
     assert not red, "behind the %s proxy that asks for credentials ours is not as retail: %s.\n  retail: %s\n  ours:   %s" % (kind, "; ".join(red), _vectors(retail), _vectors(ours))
