@@ -15,6 +15,11 @@ values a person may change while it runs. These two tests read the change from t
    a read that began on one GPU and ended on the other is cut by the change, and every one of its values still belongs to one of the two, the old ones
    first. No whole read of the old GPU comes after a whole read of the new one. A worker born after the change reads the new GPU whole, and it is the one
    the first worker settled on.
+3. The same GPU on retail Firefox in the same window of time. Retail Firefox 159 (``INVPW_RETAIL_FIREFOX``; a missing reference is red, never a skip) runs the same page and the same worker while the file of ours
+   changes: at the start of the window it reads the GPU of its machine (a worker born then, and a worker that loops), at the end of the window it reads it again, and a retail Firefox has no file to
+   change, so every one of its reads is the same: ONE value. Ours reads TWO, the old GPU and then the new one. The declared difference from retail (the decision wrapper-18) is exactly that, and
+   the test is red when ours reads one (the difference is gone) and when retail reads two (the reference is broken: no finding about ours).
+   stock-test: tests/test_a_change_of_the_persona_file_reaches_a_service_worker_and_a_dedicated_worker_e2e.py::test_the_gpu_a_dedicated_worker_reads_is_never_half_of_two_across_a_change_of_the_file
 """
 from __future__ import annotations
 
@@ -22,16 +27,18 @@ import json
 
 import pytest
 
-from _persona_live import DEADLINE_S, LIMITS, another_gpu, edit, launched_values, serving
+import _retail_reference as retail
+from _persona_live import DEADLINE_S, LIMITS, another_gpu, edit, launched_values, other_than_born, serving
+from _stock_twin import BrokenControl
 from _waits import wait_until
 
 pytestmark = pytest.mark.e2e
 
 SEED = 43
 
-FIRST = ("it-IT", "it", "en-US", "en")
-SECOND = ("fr-FR", "fr", "en-US", "en")
-ZONES = ("Asia/Tokyo", "Pacific/Auckland")
+#: The values the file may name, in the order they are tried: the first two that are not the ones the launch wrote are used (``other_than_born``).
+LISTS = (("it-IT", "it", "en-US", "en"), ("fr-FR", "fr", "en-US", "en"), ("de-DE", "de", "en-US", "en"), ("es-ES", "es", "en-US", "en"))
+ZONE_CANDIDATES = ("Asia/Tokyo", "Pacific/Auckland", "America/Chicago", "Europe/Berlin")
 
 SERVICE_WORKER_PAGE = b"""<!doctype html><title>service worker</title>
 <script>
@@ -100,33 +107,40 @@ def test_a_service_worker_hears_one_languagechange_for_each_new_list_and_none_fo
             return page.evaluate(ZONE) == zone
 
         before = launched_values(profile)
+        # THE LAUNCH'S OWN VALUES ARE NOT KNOWN IN ADVANCE: with no ``timezone=`` the zone is the one of the exit the launch measures (``_geo.prepare_session_geo``), and the
+        # language lists come from the session. The values the file is about to name are chosen among candidates, none of them the one the launch wrote, and that is
+        # asserted (with the two values in the message) before the first change: a change to the value already there would move nothing.
+        first = other_than_born("language list", before.languages, LISTS)
+        second = other_than_born("language list", before.languages, LISTS, apart=(first,))
+        zone_one = other_than_born("zone", before.timezone, ZONE_CANDIDATES)
+        zones = (zone_one, other_than_born("zone", before.timezone, ZONE_CANDIDATES, apart=(zone_one,)))
         look()
         first_instance = seen["worker"]["instance"]
         assert seen["page"] == {"languages": list(before.languages), "changes": 0}, seen
         assert (seen["worker"]["languages"], seen["worker"]["changes"]) == (list(before.languages), 0), seen
 
-        edit(profile, languages=FIRST)
-        assert wait_until(lambda: has_the_list(FIRST, 1), DEADLINE_S, pump), (
+        edit(profile, languages=first)
+        assert wait_until(lambda: has_the_list(first, 1), DEADLINE_S, pump), (
             "the page and its service worker did not both read the new list and hear a languagechange: last read %r" % (seen,))
         same_worker()
         assert (seen["page"]["changes"], seen["worker"]["changes"]) == (1, 1), "a new list is ONE languagechange in the page and ONE in the worker: %r" % (seen,)
-        assert seen["worker"]["language"] == FIRST[0], seen
+        assert seen["worker"]["language"] == first[0], seen
 
-        edit(profile, timezone=ZONES[0])           # no language moves: no event, in the page or in the worker
-        assert wait_until(lambda: has_the_zone(ZONES[0]), DEADLINE_S, pump), "the page did not read the zone of the file: %s" % page.evaluate(ZONE)
+        edit(profile, timezone=zones[0])           # no language moves: no event, in the page or in the worker
+        assert wait_until(lambda: has_the_zone(zones[0]), DEADLINE_S, pump), "the page did not read the zone of the file: %s" % page.evaluate(ZONE)
         look()
         same_worker()
-        assert (seen["page"]["languages"], seen["worker"]["languages"]) == (list(FIRST), list(FIRST)), seen
+        assert (seen["page"]["languages"], seen["worker"]["languages"]) == (list(first), list(first)), seen
         assert (seen["page"]["changes"], seen["worker"]["changes"]) == (1, 1), "a change of the zone is no languagechange: %r" % (seen,)
 
-        edit(profile, languages=SECOND)
-        assert wait_until(lambda: has_the_list(SECOND, 2), DEADLINE_S, pump), (
+        edit(profile, languages=second)
+        assert wait_until(lambda: has_the_list(second, 2), DEADLINE_S, pump), (
             "the page and its service worker did not both read the second list and hear a second languagechange: last read %r" % (seen,))
         same_worker()
         assert (seen["page"]["changes"], seen["worker"]["changes"]) == (2, 2), "a second list is a SECOND languagechange, never more: %r" % (seen,)
 
-        edit(profile, timezone=ZONES[1])           # the last change of the file: what was sent before it has been heard by now
-        assert wait_until(lambda: has_the_zone(ZONES[1]), DEADLINE_S, pump), "the page did not read the second zone of the file: %s" % page.evaluate(ZONE)
+        edit(profile, timezone=zones[1])           # the last change of the file: what was sent before it has been heard by now
+        assert wait_until(lambda: has_the_zone(zones[1]), DEADLINE_S, pump), "the page did not read the second zone of the file: %s" % page.evaluate(ZONE)
         look()
         same_worker()
         assert (seen["page"]["changes"], seen["worker"]["changes"]) == (2, 2), "an event came after the lists were settled: %r" % (seen,)
@@ -147,6 +161,12 @@ function ask(worker, message) {
     worker.postMessage(message);
   });
 }
+// the answer of a promise, read by a driver that cannot wait for one (the retail browser is driven through Marionette, which reads a value, not a promise)
+window.__take = function (promise) {
+  window.__answer = null;
+  promise.then(answer => { window.__answer = answer; }, error => { window.__answer = {failure: String(error)}; });
+  return true;
+};
 window.looping = new Worker('/gpu-worker.js');
 window.born = async function () {
   const worker = new Worker('/gpu-worker.js');
@@ -241,10 +261,30 @@ def _problems(entries, old, new):
     return problems
 
 
+#: THE DECLARED DIFFERENCE (decision wrapper-18): what a page reads of the GPU across a change of the persona file, ours and retail's. Ours reads two values (the old GPU, then the new one), retail has no file and reads one.
+#: stock-test: tests/test_a_change_of_the_persona_file_reaches_a_service_worker_and_a_dedicated_worker_e2e.py::test_the_gpu_a_dedicated_worker_reads_is_never_half_of_two_across_a_change_of_the_file
+TWO, ONE = "two values", "one value"
+DECLARED = {"ours": TWO, "retail": ONE}
+
+
+def _retail_ask(driver, expression, what):
+    """The answer of the promise ``expression`` (JavaScript of the retail page) once the page has it: ``window.__take`` keeps it in ``window.__answer`` and the driver reads that until it is there."""
+    driver.eval("window.__take(%s)" % expression)
+    got = []
+
+    def answered():
+        got[:] = [driver.eval("window.__answer")]
+        return got[0] is not None
+
+    if not wait_until(answered, DEADLINE_S, lambda: driver.wait_for_timeout(50)):
+        raise BrokenControl("BROKEN CONTROL, no finding about ours: the retail page gave no answer to %s within %d s" % (what, DEADLINE_S))
+    return got[0]
+
+
 def test_the_gpu_a_dedicated_worker_reads_is_never_half_of_two_across_a_change_of_the_file(firefox_binary, tmp_path):
     profile = tmp_path / "profile"
     routes = {"/": ("text/html", GPU_PAGE), "/gpu-worker.js": ("application/javascript", GPU_WORKER.encode("utf-8"))}
-    with serving(routes) as base, _persona(profile, firefox_binary) as context:
+    with serving(routes) as base, _persona(profile, firefox_binary) as context, retail.RetailSession(retail.retail_executable(), 1.0) as session:
         page = context.new_page()
         page.goto(base + "/", timeout=30_000)
         def pump():
@@ -260,6 +300,17 @@ def test_the_gpu_a_dedicated_worker_reads_is_never_half_of_two_across_a_change_o
             "before the change the worker reads ONE GPU, whole: %r" % (before["seen"],))
         old = before["seen"][0]["values"]
 
+        # Retail Firefox, on the same page and the same worker, in the same window of time: its GPU at the start of the window, while ours still has the old one and the file has not changed.
+        driver = retail.RetailDriver(session)
+        driver.goto(base + "/")
+        retail_started = _retail_ask(driver, "window.ask(window.looping, {cmd: 'loop'})", "the start of the looping worker")
+        if retail_started["failure"]:
+            raise BrokenControl("BROKEN CONTROL, no finding about ours: the retail worker could not make its WebGL context: %s" % retail_started["failure"])
+        retail_report = lambda: _retail_ask(driver, "window.ask(window.looping, {cmd: 'report'})", "the report of the looping worker")
+        if not wait_until(lambda: retail_report()["total"] >= 20, DEADLINE_S, lambda: driver.wait_for_timeout(50)):
+            raise BrokenControl("BROKEN CONTROL, no finding about ours: the retail worker made no reads: %r" % (retail_report(),))
+        retail_first = _retail_ask(driver, "window.born()", "a worker born at the start of the window")
+
         gpu = another_gpu(launched_values(profile))
         edit(profile, gpu=gpu)
 
@@ -273,8 +324,24 @@ def test_the_gpu_a_dedicated_worker_reads_is_never_half_of_two_across_a_change_o
         assert _whole(new), "a worker born after the change read two renderers in one read: %r" % (new,)
         assert new[0] != old[0] and new[1] != old[1] and new[2:-1] != old[2:-1], (
             "the file names a GPU that a page can tell from the first, and the worker born after the change reads %r where the first read %r" % (new, old))
+        # The end of the window: ours has settled on the new GPU; retail reads its own again, in a worker born now and in the one that has been looping since the start.
+        retail_last = _retail_ask(driver, "window.born()", "a worker born at the end of the window")
+        retail_final = _retail_ask(driver, "window.ask(window.looping, {cmd: 'stop'})", "the end of the looping worker")
         final = page.evaluate("() => ask(window.looping, {cmd: 'stop'})")
         page.evaluate("() => window.looping.terminate()")
         assert not final["failure"], final["failure"]
         problems = _problems(final["seen"], old, new)
         assert not problems, "%s (reads: %d, distinct: %r)" % ("; ".join(problems), final["total"], [e["values"] for e in final["seen"]])
+
+        # What each of the two read across the window, against the declaration.
+        failure = retail_first["failure"] or retail_last["failure"] or retail_final["failure"]
+        if failure:
+            raise BrokenControl("BROKEN CONTROL, no finding about ours: a retail worker could not read the GPU: %s" % failure)
+        retail_reads = {tuple(retail_first["values"]), tuple(retail_last["values"])} | {tuple(e["values"]) for e in retail_final["seen"]}
+        seen = {"ours": TWO if len({tuple(e["values"]) for e in final["seen"] if _whole(e["values"])}) > 1 else ONE,
+                "retail": TWO if len(retail_reads) > 1 else ONE}
+        assert seen["retail"] == DECLARED["retail"], (
+            "BROKEN CONTROL, no finding about ours: retail Firefox read %d GPUs across the window in which the file of ours changed (a retail browser has no such file): %r" % (len(retail_reads), sorted(retail_reads)))
+        assert seen["ours"] == DECLARED["ours"], (
+            "the declaration is out of date: ours read %s across the change of the file where the decision wrapper-18 declares two (retail read %s); take the declaration out of the decision and of this test: %r" % (
+                seen["ours"], seen["retail"], [e["values"] for e in final["seen"]]))
