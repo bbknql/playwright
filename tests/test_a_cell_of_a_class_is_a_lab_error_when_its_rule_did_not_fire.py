@@ -376,9 +376,81 @@ def test_the_leg_of_retail_of_the_second_rule_is_due_when_any_name_it_fails_was_
     refusal(mozilla_left, reply4._mozilla_hosts()[0], 4, px.CLIENT_GONE)
     connect(document_only, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test", seq=1)
     assert reply4.rule_fired(cell, "retail", mozilla_refused) is None
-    for records in (document_only, mozilla_left, []):
+    assert reply4.rule_fired(cell, "retail", mozilla_left) is None, "the decision to refuse is taken when the request arrives: a browser that left during the wait still asked a name the rule fails"
+    for records in (document_only, []):
         text = reply4.rule_fired(cell, "retail", records)
         assert text is not None and text.startswith("not measured") and "retail" in text and cell.id in text
+
+
+def _gone(records: List[Dict[str, Any]], target: str, seq: int) -> None:
+    """The record the double writes for a client that left during the wait of a refusal: the keys of ``Proxy._record`` and no ``code`` and no ``delay_ms``."""
+    connect(records, px.CLIENT_GONE, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target=target, seq=seq)
+
+
+def test_the_leg_of_retail_of_the_second_rule_is_due_when_a_name_it_fails_was_asked_and_the_client_left_during_the_wait(start_names):
+    the_cell_of_every_name()
+    cell = types.SimpleNamespace(id=EVERY_NAME_CELL)
+    mozilla = reply4._mozilla_hosts()[0]
+    only_left, with_document, scripted_with_fields = [], [], []
+    _gone(only_left, mozilla, 4)
+    _gone(only_left, OTHER_NAME, 5)
+    connect(with_document, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test", seq=1)
+    _gone(with_document, doh.DOH_HOST, 2)
+    refusal(scripted_with_fields, OTHER_NAME, 3)
+    assert all("code" not in r and "delay_ms" not in r for r in only_left + with_document), "the double writes no code and no delay for a client that left"
+    for records in (only_left, with_document, scripted_with_fields):
+        assert reply4.rule_fired(cell, "retail", records) is None, records
+
+
+def test_the_leg_of_retail_of_the_second_rule_is_not_measured_when_it_asked_only_the_document_the_start_of_the_core_addresses_or_answered_requests(start_names):
+    the_cell_of_every_name()
+    cell = types.SimpleNamespace(id=EVERY_NAME_CELL)
+    mozilla = reply4._mozilla_hosts()[0]
+    document, document_left, start, literals, served = [], [], [], [], []
+    connect(document, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test", seq=1)
+    _gone(document_left, "dual.test", 1)
+    _gone(start, START_NAMES[0], 1)
+    _gone(start, START_NAMES[1], 2)
+    connect(literals, px.CLIENT_GONE, proxy_kind=px.SOCKS5, kind=px.KIND_LIT4, atyp=px.ATYP_V4, target=doh.DOH_BOOTSTRAP, seq=1)
+    connect(literals, px.CLIENT_GONE, proxy_kind=px.SOCKS5, kind=px.KIND_LIT6, atyp=px.ATYP_V6, target="2001:db8::1", seq=2)
+    connect(served, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target=mozilla, seq=1)
+    connect(served, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target=OTHER_NAME, seq=2)
+    for records in (document, document_left, start, literals, served, document + start + literals + served):
+        text = reply4.rule_fired(cell, "retail", records)
+        assert text is not None and text.startswith("not measured") and "retail" in text and cell.id in text, records
+
+
+def test_the_leg_of_ours_of_the_second_rule_stays_not_measured_when_the_client_left_during_the_wait_for_the_name_of_the_doh(start_names):
+    the_cell_of_every_name()
+    cell = types.SimpleNamespace(id=EVERY_NAME_CELL)
+    left_doh, left_others = [], []
+    _gone(left_doh, doh.DOH_HOST, 3)
+    _gone(left_others, reply4._mozilla_hosts()[0], 3)
+    _gone(left_others, OTHER_NAME, 4)
+    for records in (left_doh, left_others):
+        text = reply4.rule_fired(cell, "ours", records)
+        assert text is not None and text.startswith("not measured") and cell.id in text and doh.DOH_HOST in text and "ours" in text
+
+
+def test_the_text_of_a_retail_leg_that_is_not_measured_lists_the_names_it_asked_by_name_with_their_outcome_sorted_once_and_at_most_twelve(start_names):
+    the_cell_of_every_name()
+    cell = types.SimpleNamespace(id=EVERY_NAME_CELL)
+    records: List[Dict[str, Any]] = []
+    connect(records, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test", seq=1)
+    connect(records, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test", seq=2)
+    _gone(records, START_NAMES[0], 3)
+    connect(records, px.CLIENT_GONE, proxy_kind=px.SOCKS5, kind=px.KIND_LIT4, atyp=px.ATYP_V4, target=doh.DOH_BOOTSTRAP, seq=4)
+    text = reply4.rule_fired(cell, "retail", records)
+    assert text is not None and text.startswith("not measured")
+    assert text.count("dual.test (ok)") == 1, "a name with the same outcome is listed once"
+    assert "%s (%s)" % (START_NAMES[0], px.CLIENT_GONE) in text and text.index("dual.test (ok)") < text.index("%s (%s)" % (START_NAMES[0], px.CLIENT_GONE)), "sorted"
+    assert doh.DOH_BOOTSTRAP not in text, "an address is no name"
+    many: List[Dict[str, Any]] = []
+    names = ["n%02d.document.test" % n for n in range(15)]
+    for n, name in enumerate(names):
+        connect(many, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target=name, seq=n)
+    text = reply4.rule_fired(cell, "retail", many)
+    assert text is not None and all("%s (ok)" % name in text for name in names[:12]) and not any(name in text for name in names[12:])
 
 
 def test_the_second_rule_changes_nothing_for_the_other_two_cells_of_the_module(start_names):
