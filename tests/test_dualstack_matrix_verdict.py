@@ -4549,6 +4549,34 @@ def test_the_questions_for_the_name_in_the_cell_of_the_second_context_are_read_f
     assert result.differences == [] and any("no question for the name" in p for p in result.reference_problems)
 
 
+def address_row(road: m.Road, port: int = SITE_PORT, dialled: int = 0) -> Dict[str, Any]:
+    """What the double of ``road`` records for a CONNECT that names the page by the ADDRESS of its site (``lab.SITE4``): the form of ours on a build that resolves the page itself."""
+    return dict(proxy_row(road, lab.SITE4, port, dialled=dialled), target_kind="lit4")
+
+
+def test_a_page_that_ours_sent_by_the_address_of_its_site_through_both_proxies_is_a_difference_of_the_form_with_its_signature_and_no_broken_control():
+    cell = by_name_context_cell()
+    launch, context = cell.road, cell.contexts[0].road
+    by_address = context_ours(cell, launch_rows=[proxy_row(launch, "echo.test", services.HTTPS_PORT), address_row(launch)], context_rows=[proxy_row(context, "echo.test", services.HTTPS_PORT), address_row(context)])
+    result = judged_context(cell, by_address, through_the_context(cell))
+    assert result.reference_problems == [], "the rule of the class fired in the leg of ours: the roads given by name were used"
+    assert [d.signature for d in result.differences] == ["connect.form ours=dual:address retail=dual:name", "connect.form.ctx:second-context ours=dual:address retail=dual:name"], [d.signature for d in result.differences]
+    assert result.readings_ours["connect.form"] == result.readings_ours["connect.form.ctx:second-context"] == "dual:address" and result.readings_retail["connect.form"] == result.readings_retail["connect.form.ctx:second-context"] == "dual:name"
+    only_context = judged_context(cell, context_ours(cell, context_rows=[proxy_row(context, "echo.test", services.HTTPS_PORT), address_row(context)]), through_the_context(cell))
+    assert [d.signature for d in only_context.differences] == ["connect.form.ctx:second-context ours=dual:address retail=dual:name"] and only_context.reference_problems == []
+    names = judged_context(cell, context_ours(cell), through_the_context(cell))
+    assert names.differences == [] and names.readings_ours["connect.form"] == names.readings_ours["connect.form.ctx:second-context"] == "dual:name"
+
+
+def test_the_form_of_the_page_of_the_second_context_is_not_read_where_the_page_did_not_go_through_its_proxy_or_the_reference_is_broken():
+    cell = by_name_context_cell()
+    context = cell.contexts[0].road
+    around = judged_context(cell, context_ours(cell, context_rows=[proxy_row(context, "echo.test", services.HTTPS_PORT)]), through_the_context(cell))
+    assert [d.column for d in around.differences] == ["connect.page.ctx:second-context"] and "connect.form.ctx:second-context" not in around.readings_ours
+    broken = judged_context(cell, context_ours(cell), through_the_context(cell, rows=[]))
+    assert not [d for d in broken.differences if d.column.startswith("connect.form")] and "connect.form.ctx:second-context" not in broken.readings_retail
+
+
 def test_the_cell_of_the_second_context_does_not_read_the_questions_of_the_name_where_it_has_only_one_run_of_retail():
     cell = by_name_context_cell()
     result = m.CellResult(cell.id, [])

@@ -1061,7 +1061,7 @@ def test_the_class_given_by_name_has_four_cells_on_the_roads_of_a_relay_a_contex
                      "by-name-http": ("http", "v4", "none", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only"),
                      "by-name-socks5-first-dead": ("socks5", "v4", "none", False, True, True, by_name.KLASS, m.WHERE_PX, "dual-only")}
     for c in found.values():
-        assert c.ref_outcome == m.Reference("clipx", "dual-only", road=c.road) and c.checks == ("exit-asked", m.NAME_ADDRESS_CHECK) == by_name.CHECKS and c.unreachable == (), "every cell reads the addresses of the name beside the outcome"
+        assert c.ref_outcome == m.Reference("clipx", "dual-only", road=c.road) and c.checks == ("exit-asked", m.NAME_ADDRESS_CHECK, m.CONNECT_FORM_CHECK) == by_name.CHECKS and c.unreachable == (), "every cell reads the addresses of the name and the form of the page beside the outcome"
     assert found["by-name-socks5-first-dead"].road.name == "socks5-none-v4-by-name-first-dead-proxy-given-by-name" and len({c.road.name for c in found.values()}) == 3 and found["by-name-http"].road.name == "http-v4-by-name-proxy-given-by-name", "the cell of the context is launched through the HTTP road of the cell of HTTP: the same double"
     assert found["by-name-socks5-context"].road == found["by-name-http"].road and by_name.context_road().name not in {c.road.name for c in found.values()}
     assert found["by-name-socks5-udp"].exit_stun_ports == (by_name.STUN_PORT,) and found["by-name-socks5-udp"].ref_udp is None, "the relay is coherent with the exit: the UDP is measured at the lab's STUN on both systems and no other reference reads it"
@@ -1137,8 +1137,15 @@ def test_the_rule_of_the_class_given_by_name_fired_when_the_double_served_the_pa
     for cell_id in (by_name.CELL_CONTEXT, by_name.CELL_HTTP):
         for leg in ("ours", "retail"):
             assert by_name.rule_fired(by_id[cell_id], leg, [_connect()]) is None
-            for records in ([], [_connect("connect_failed")], [_connect(target="echo.test")], [_connect(target=lab.SITE4, kind="lit4")], [UDP_ASSOCIATED, UDP_CARRIED]):
+            for records in ([], [_connect("connect_failed")], [_connect(target="echo.test")], [_connect("connect_failed", target=lab.SITE4, kind="lit4")], [_connect(target=lab.SITE6, kind="lit6", outcome="no_address")], [UDP_ASSOCIATED, UDP_CARRIED]):
                 assert "no CONNECT served" in by_name.rule_fired(by_id[cell_id], leg, records) and leg in by_name.rule_fired(by_id[cell_id], leg, records), (cell_id, records)
+            by_address = [_connect(target=lab.SITE4, kind="lit4")]
+            if leg == "ours":
+                assert by_name.rule_fired(by_id[cell_id], leg, by_address) is None, "the road given by name was used for the page, which ours sent as the address of its site: the form is the column connect.form"
+                assert by_name.rule_fired(by_id[cell_id], leg, [_connect(target=lab.SITE6, kind="lit6")]) is None
+            else:
+                assert "no CONNECT served" in by_name.rule_fired(by_id[cell_id], leg, by_address), "retail sends the page by its name: its leg keeps the strict rule"
+            assert "or to an address of its site" in (by_name.rule_fired(by_id[cell_id], "ours", []) or "") and "or to an address" not in (by_name.rule_fired(by_id[cell_id], "retail", []) or "")
     relay = by_id[by_name.CELL_UDP]
     assert by_name.rule_fired(relay, "ours", [_connect(), UDP_ASSOCIATED, UDP_CARRIED]) is None
     assert "no UDP ASSOCIATE accepted" in by_name.rule_fired(relay, "ours", [_connect(), UDP_CARRIED]) and "no datagram carried" in by_name.rule_fired(relay, "ours", [_connect(), UDP_ASSOCIATED])
@@ -1477,11 +1484,11 @@ def test_every_cell_of_the_class_given_by_name_reads_the_addresses_of_the_name_a
         ours = _run([_row(0, proxy=cell.road.name)], _gateway_asked())
         retail = _run([_row(0, proxy=cell.road.name)], _gateway_asked())
         result = m.CellResult(cell.id, [])
-        m.verify_outcome_checks(cell, ours, retail, None, result)
+        m.verify_outcome_checks(cell, ours, retail, by_name_ports(), result)
         assert [d for d in result.differences if d.column.startswith("name.")] == [] and result.readings_ours["name.address"] == result.readings_retail["name.address"] == "0", cell.id
         ours.proxy_log = [_row(1, proxy=cell.road.name), _row(4, proxy=cell.road.name)]
         result = m.CellResult(cell.id, [])
-        m.verify_outcome_checks(cell, ours, retail, None, result)
+        m.verify_outcome_checks(cell, ours, retail, by_name_ports(), result)
         assert [d.signature for d in result.differences if d.column.startswith("name.")] == ["name.address ours=1,4 retail=0", "name.addresses ours=2 retail=1"], cell.id
     other = m.cell_by_id("gateway-several-addresses")
     result = m.CellResult(other.id, [])
@@ -1681,10 +1688,10 @@ def test_a_leg_that_reached_only_some_sites_is_unmeasured():
     assert [(d[1], d[2]) for d in _form_differences(only_names)] == [("connect.form ours=unmeasured expected=a CONNECT to each site of the workload (none: lit4)", True)], "the literal was never asked in ours"
 
 
-def test_no_other_cell_of_the_catalogue_carries_the_check_of_the_form_of_the_connect_and_the_column_is_read_by_no_other_check():
+def test_only_the_cell_that_takes_addresses_and_the_cells_given_by_name_carry_the_check_of_the_form_of_the_connect_and_the_column_is_read_by_no_other_check():
     assert m.CONNECT_FORM_CHECK == "connect-form" and m.CONNECT_FORM_COLUMN == "connect.form" and m.CONNECT_FORM_CHECK in m.OUTCOME_CHECKS
-    assert [c.id for c in m.cells_catalogue() if m.CONNECT_FORM_CHECK in c.checks] == [TAKES_CELL]
-    other = m.cell_by_id("by-name-http")
+    assert sorted(c.id for c in m.cells_catalogue() if m.CONNECT_FORM_CHECK in c.checks) == sorted([TAKES_CELL] + [c.id for c in by_name.cells()])
+    other = m.cell_by_id("gateway-several-addresses")
     result = m.CellResult(other.id, [])
     m.verify_outcome_checks(other, _run(list(OURS_FORM), []), _run(list(RETAIL_FORM), []), by_name_ports(), result)
     assert m.CONNECT_FORM_COLUMN not in result.readings_ours and m.CONNECT_FORM_COLUMN not in result.readings_retail and not [d for d in result.differences if d.column == m.CONNECT_FORM_COLUMN]
@@ -1745,13 +1752,13 @@ def test_every_cell_given_by_name_reads_the_questions_for_the_name_of_each_brows
                 return _run([_row(0, proxy=cell.road.name)], [row for _ in range(times) for row in _gateway_asked(kinds)])
             return _run([_row(0, proxy=cell.road.name)], None, _windows_asked(cell, kinds, times))
         result = m.CellResult(cell.id, [])
-        m.verify_outcome_checks(cell, made(("A", "AAAA")), made(("AAAA", "A")), None, result)
+        m.verify_outcome_checks(cell, made(("A", "AAAA")), made(("AAAA", "A")), by_name_ports(), result)
         assert [d for d in result.differences if d.column == "name.questions"] == [] and result.readings_ours["name.questions"] == result.readings_retail["name.questions"] == "A:1,AAAA:1", (system, cell.id)
         result = m.CellResult(cell.id, [])
-        m.verify_outcome_checks(cell, made(("A", "AAAA"), 2), made(("A", "AAAA")), None, result)
+        m.verify_outcome_checks(cell, made(("A", "AAAA"), 2), made(("A", "AAAA")), by_name_ports(), result)
         assert [d.signature for d in result.differences if d.column == "name.questions"] == ["name.questions ours=A:2,AAAA:2 retail=A:1,AAAA:1"], (system, cell.id)
         result = m.CellResult(cell.id, [])
-        m.verify_outcome_checks(cell, _run([_row(0, proxy=cell.road.name)], [] if system == "linux" else None, [] if system == "windows" else None), made(("A", "AAAA")), None, result)
+        m.verify_outcome_checks(cell, _run([_row(0, proxy=cell.road.name)], [] if system == "linux" else None, [] if system == "windows" else None), made(("A", "AAAA")), by_name_ports(), result)
         assert [(d.column, d.unmeasured) for d in result.differences if d.column == "name.questions"] == [("name.questions", True)] and result.readings_ours["name.questions"] == m.UNMEASURED, (system, cell.id)
         assert not result.reference_problems, (system, cell.id)
 
@@ -1761,10 +1768,10 @@ def test_a_run_whose_log_of_the_resolver_could_not_be_read_is_not_measured_for_o
     good = _run([_row(0, proxy=cell.road.name)], None, _windows_asked(cell))
     blind = _run([_row(0, proxy=cell.road.name)], None, _windows_asked(cell), unread=("dns",))
     result = m.CellResult(cell.id, [])
-    m.verify_outcome_checks(cell, blind, good, None, result)
+    m.verify_outcome_checks(cell, blind, good, by_name_ports(), result)
     assert [(d.column, d.unmeasured) for d in result.differences if d.column == "name.questions"] == [("name.questions", True)] and not result.reference_problems
     result = m.CellResult(cell.id, [])
-    m.verify_outcome_checks(cell, good, blind, None, result)
+    m.verify_outcome_checks(cell, good, blind, by_name_ports(), result)
     assert not [d for d in result.differences if d.column == "name.questions"] and len(result.reference_problems) == 1 and "no question for the name" in result.reference_problems[0]
 
 
@@ -1773,3 +1780,21 @@ def test_the_questions_for_the_name_are_read_by_the_cells_of_the_name_check_and_
     result = m.CellResult(other.id, [])
     m.verify_outcome_checks(other, _run([_row(1, proxy=other.road.name)], _gateway_asked(("A",))), _run([_row(0, proxy=other.road.name)], _gateway_asked(("AAAA",))), None, result)
     assert "name.questions" not in result.readings_ours and "name.questions" not in result.readings_retail and not [d for d in result.differences if d.column.startswith("name.")]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the form of the page in the cells given by name
+
+@pytest.mark.parametrize("cell", [c for c in by_name.cells() if c.id != by_name.CELL_CONTEXT and c.id != by_name.CELL_FIRST_DEAD], ids=lambda c: c.id)
+def test_a_page_that_ours_sent_by_an_address_of_its_site_where_retail_sent_its_name_is_a_difference_of_the_form_and_not_a_broken_control(cell):
+    def sent(*rows: Dict[str, Any]) -> List[Dict[str, Any]]:
+        return [dict(r, proxy=cell.road.name) for r in rows]
+    page_by_name, page_by_address = _form_connect(NAME_DUAL, "name"), _form_connect(lab.SITE4, "lit4")
+    ours_rows = sent(page_by_address) + ([UDP_ASSOCIATED, UDP_CARRIED] if cell.id == by_name.CELL_UDP else [])
+    assert by_name.rule_fired(cell, "ours", [dict(r, proxy="p") for r in ours_rows]) is None
+    result = m.CellResult(cell.id, [])
+    m.verify_outcome_checks(cell, _run(ours_rows, _gateway_asked()), _run(sent(page_by_name), _gateway_asked()), by_name_ports(), result)
+    assert [d.signature for d in result.differences if d.column == m.CONNECT_FORM_COLUMN] == ["connect.form ours=dual:address retail=dual:name"]
+    assert result.readings_ours[m.CONNECT_FORM_COLUMN] == "dual:address" and result.readings_retail[m.CONNECT_FORM_COLUMN] == "dual:name"
+    same = m.CellResult(cell.id, [])
+    m.verify_outcome_checks(cell, _run(sent(page_by_name), _gateway_asked()), _run(sent(page_by_name), _gateway_asked()), by_name_ports(), same)
+    assert not [d for d in same.differences if d.column == m.CONNECT_FORM_COLUMN] and same.readings_ours[m.CONNECT_FORM_COLUMN] == same.readings_retail[m.CONNECT_FORM_COLUMN] == "dual:name"
