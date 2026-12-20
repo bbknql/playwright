@@ -235,7 +235,7 @@ def test_the_questions_of_a_run_on_linux_are_those_of_its_client_at_the_resolver
     found = machine_resolver()
     trap = [row(PROBE, "A"), row(PROBE, "AAAA"), row("dual.test", "A"), row("Dual.Test.", "A"), row("aus5.mozilla.org", "AAAA"), row("elsewhere.test", "A", "cli46")]
     sought = found.linux_record(trap, "clipx", PROBE)
-    assert sought == {"questions": ["aus5.mozilla.org/AAAA", "dual.test/A"], "probe": PROBE, "lab_error": None, "other": []}
+    assert sought == {"questions": ["aus5.mozilla.org/AAAA", "dual.test/A"], "counts": {"all": {"aus5.mozilla.org/AAAA": 1, "dual.test/A": 2}}, "probe": PROBE, "lab_error": None, "other": []}
     on_lab_dns = found.linux_record([row(PROBE, "A", "cli46"), row("dual.test", "A", "cli46"), row("x.test", "A", "clipx")], "cli46", PROBE)
     assert on_lab_dns["questions"] == ["dual.test/A"] and on_lab_dns["lab_error"] is None
 
@@ -255,8 +255,8 @@ def test_the_check_reads_what_ours_asks_beyond_retail_and_nothing_else():
     assert [d.signature for d in differences] == ["machine.questions ours asked %s that retail through the same proxy did not (retail asked: %s)" % (EXTRA, SHARED)] and problems == []
     assert (mine[COLUMN], theirs[COLUMN]) == ("%s,%s" % (SHARED, EXTRA), SHARED)
     assert found.check(reading([SHARED]), reading([SHARED, EXTRA]))[0] == [] and found.check(reading([SHARED]), reading([SHARED]))[0] == []
-    assert found.check(reading([]), reading([]))[2:] == ({COLUMN: "none"}, {COLUMN: "none"})
-    assert found.check(reading([EXTRA]), reading([]))[3] == {COLUMN: "none"} and len(found.check(reading([EXTRA]), reading([]))[0]) == 1
+    assert found.check(reading([]), reading([]))[2:] == ({COLUMN: "none", COLUMN + ".count": "none"}, {COLUMN: "none", COLUMN + ".count": "none"})
+    assert found.check(reading([EXTRA]), reading([]))[3][COLUMN] == "none" and len(found.check(reading([EXTRA]), reading([]))[0]) == 1
 
 
 def test_the_check_says_not_measured_for_ours_and_lab_error_for_retail():
@@ -267,3 +267,39 @@ def test_the_check_says_not_measured_for_ours_and_lab_error_for_retail():
     differences, problems, mine, theirs = found.check(reading([EXTRA]), reading([], "cut"))
     assert differences == [] and len(problems) == 1 and problems[0].startswith("lab error, no finding about ours: ") and "cut" in problems[0] and theirs[COLUMN] == m.UNMEASURED
     assert len(found.check(reading([EXTRA]), None)[1]) == 1
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the numbers, by the core and by the browser
+
+def test_the_events_of_each_pair_are_counted_apart_for_the_browser_and_the_core_and_the_probe_and_the_other_processes_are_not():
+    tree = {100: "python.exe", 200: "Firefox.exe", 300: "firefox.exe", 400: "python.exe"}
+    counted = windows(events(question("dual.test", "A", 200), question("dual.test", "A", 300), question("dual.test", "AAAA", 200), question("dual.test", "A", 100), question("aus5.mozilla.org", "A", 400),
+                             question("aus5.mozilla.org", "A", 400), question("aus5.mozilla.org", "A", 777)), tree=tree)
+    assert counted["lab_error"] is None and counted["questions"] == ["aus5.mozilla.org/A", "dual.test/A", "dual.test/AAAA"], "the questions are the pairs, as before"
+    assert counted["counts"] == {"browser": {"dual.test/A": 2, "dual.test/AAAA": 1}, "core": {"dual.test/A": 1, "aus5.mozilla.org/A": 2}}, "the probe and the process outside the tree are in no count"
+    assert counted["other"] == ["aus5.mozilla.org/A 777"]
+
+
+def test_the_counts_of_a_run_on_linux_are_one_group_because_the_client_of_a_network_does_not_tell_the_core_from_the_browser():
+    found = machine_resolver()
+    sought = found.linux_record([row(PROBE, "A"), row("dual.test", "A"), row("dual.test", "A"), row("dual.test", "AAAA"), row("elsewhere.test", "A", "cli46")], "clipx", PROBE)
+    assert sought["counts"] == {"all": {"dual.test/A": 2, "dual.test/AAAA": 1}} and sought["questions"] == ["dual.test/A", "dual.test/AAAA"]
+    assert found.failed_record(PROBE, "cut")["counts"] == {}
+
+
+def test_the_number_of_times_a_pair_is_asked_is_reported_beside_the_column_and_never_judged():
+    found = machine_resolver()
+
+    def counted(**groups: Dict[str, int]) -> Dict[str, Any]:
+        return dict(reading(sorted({pair for group in groups.values() for pair in group})), counts=groups)
+
+    ours = counted(browser={"dual.test/A": 5}, core={"c.test/A": 25})
+    differences, problems, mine, theirs = found.check(ours, counted(browser={"dual.test/A": 1}, core={"c.test/A": 1}))
+    assert differences == [] and problems == [], "five events of a pair that retail asks once are no difference"
+    assert mine[COLUMN + ".count"] == "browser dual.test/A:5; core c.test/A:25" and theirs[COLUMN + ".count"] == "browser dual.test/A:1; core c.test/A:1"
+    both = found.check(counted(browser={"b/AAAA": 1, "a/A": 3}), counted(all={"x.test/A": 2}))
+    assert both[2][COLUMN + ".count"] == "browser a/A:3,b/AAAA:1" and both[3][COLUMN + ".count"] == "all x.test/A:2", "the pairs are sorted"
+    assert found.check(reading([]), reading([]))[2][COLUMN + ".count"] == "none"
+    differences, problems, mine, theirs = found.check(reading([], "cut"), reading([], "cut"))
+    assert mine[COLUMN + ".count"] == theirs[COLUMN + ".count"] == m.UNMEASURED
+    assert found.check(None, None)[2][COLUMN + ".count"] == m.UNMEASURED

@@ -38,6 +38,12 @@ COMMAND_DEADLINE_S = 120.0
 TREE_STEP_S = 0.05
 TREE_JOIN_S = 60.0
 
+#: The image names of the browser start with this (lower case): a process of the tree whose name does, is the browser, any other process of the tree (the python of the core and of the executor) is the core, in ``counts``.
+BROWSER_IMAGE_PREFIX = "firefox"
+COUNT_COLUMN = COLUMN + ".count"
+#: The groups of ``counts`` in the order a reading tells them: the browser, the core, and ``all`` (Linux: the client of the network does not tell the core from the browser).
+COUNT_GROUPS = ("browser", "core", "all")
+
 PROBE_SUFFIX = ".machine-resolver-probe.test"
 _PROBE = re.compile(r"p[0-9a-f]{12}" + re.escape(PROBE_SUFFIX))
 #: The mnemonic of each type of question a browser puts; any other is ``TYPE<n>``.
@@ -237,7 +243,7 @@ def send_probe(prefix: List[str], name: str) -> Optional[str]:
 
 def failed_record(probe: str, why: str) -> Dict[str, Any]:
     """The record of a run whose questions could not be read: a lab error (``why``), never an empty list."""
-    return {"questions": [], "probe": probe, "lab_error": why, "other": []}
+    return {"questions": [], "counts": {}, "probe": probe, "lab_error": why, "other": []}
 
 
 def _pair(name: str, kind: str) -> str:
@@ -247,7 +253,8 @@ def _pair(name: str, kind: str) -> str:
 def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harness_pid: int, probe: str, lab_dns_slice: Sequence[Dict[str, Any]],
                    name_of: Callable[[int], Optional[str]] = lambda pid: None) -> Dict[str, Any]:
     """The record of a run on Windows: ``questions`` (``name/TYPE``, sorted, once each, the probe left out) of the processes of ``tree``, ``other`` (the questions of the rest of the machine, ``name/TYPE <pid> <process if known>``, for the report
-    and never judged), ``probe`` and ``lab_error`` (None, or what makes the reading worth nothing: see the guard in the head of this module). ``harness_pid`` is the process of the test that asked the probe; ``lab_dns_slice`` the records of the
+    and never judged), ``counts`` (``{"browser": {"name/TYPE": events}, "core": {...}}``: how many events 3006 each pair has from the processes of the tree whose image name starts with ``BROWSER_IMAGE_PREFIX`` and from every other process of the tree;
+    reported and never judged), ``probe`` and ``lab_error`` (None, or what makes the reading worth nothing: see the guard in the head of this module). ``harness_pid`` is the process of the test that asked the probe; ``lab_dns_slice`` the records of the
     lab's DNS written during the run."""
     asked = _name(probe)
     seen = [e for e in events if e["name"] == asked]
@@ -262,32 +269,49 @@ def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harne
     elif len(tree) < 2:
         lab_error = "the tree of the run holds only its root (%s): a tree that does not see the browser proves nothing" % ", ".join("%d %s" % (pid, name) for pid, name in sorted(tree.items()))
     counted, other = set(), set()
+    counts: Dict[str, Dict[str, int]] = {"browser": {}, "core": {}}
     for event in events:
         if event["name"] == asked:
             continue
         if event["pid"] in tree:
-            counted.add(_pair(event["name"], event["type"]))
+            pair = _pair(event["name"], event["type"])
+            counted.add(pair)
+            group = counts["browser" if tree[event["pid"]].lower().startswith(BROWSER_IMAGE_PREFIX) else "core"]
+            group[pair] = group.get(pair, 0) + 1
         else:
             known = name_of(event["pid"])
             other.add("%s %d%s" % (_pair(event["name"], event["type"]), event["pid"], " " + known if known else ""))
-    return {"questions": sorted(counted), "probe": asked, "lab_error": lab_error, "other": sorted(other)}
+    return {"questions": sorted(counted), "counts": counts, "probe": asked, "lab_error": lab_error, "other": sorted(other)}
 
 
 def linux_record(records: Sequence[Dict[str, Any]], client: str, probe: str) -> Dict[str, Any]:
     """The record of a run on Linux: the questions of ``client`` in ``records`` (the slice of the log of the resolver of the network of the run: the trap for the network of a browser behind a proxy, the lab's DNS otherwise), the probe left out;
-    a lab error when the probe is not among them (the client did not reach that resolver)."""
+    a lab error when the probe is not among them (the client did not reach that resolver). ``counts`` has the one group ``all``: how many questions each pair has in the log, the core and the browser together, because the client of a network is
+    the same for every process of the run and does not tell them apart."""
     asked = _name(probe)
     mine = [r for r in records if r.get("client") == client and r.get("name")]
     if asked not in {_name(r["name"]) for r in mine}:
         return failed_record(asked, "the resolver of the network did not see the name %s that the test asked as the client %s: the log was not read or the question went elsewhere" % (asked, client))
-    questions = sorted({_pair(_name(r["name"]), str(r.get("type", "TYPE?")).upper()) for r in mine if _name(r["name"]) != asked})
-    return {"questions": questions, "probe": asked, "lab_error": None, "other": []}
+    pairs = [_pair(_name(r["name"]), str(r.get("type", "TYPE?")).upper()) for r in mine if _name(r["name"]) != asked]
+    return {"questions": sorted(set(pairs)), "counts": {"all": {pair: pairs.count(pair) for pair in sorted(set(pairs))}}, "probe": asked, "lab_error": None, "other": []}
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the verdict
 
 def _reading(pairs: Sequence[str]) -> str:
     return ",".join(pairs) if pairs else "none"
+
+
+def _count_reading(record: Optional[Dict[str, Any]]) -> str:
+    """The reading ``COUNT_COLUMN`` of a record: ``browser a/A:3,b/AAAA:1; core c/A:25`` (the groups in the order of ``COUNT_GROUPS``, the pairs sorted, a group with no question left out), ``none`` for no question and ``unmeasured`` for a record that has a
+    lab error or is missing."""
+    from _dualstack_matrix import UNMEASURED
+
+    if record is None or record.get("lab_error"):
+        return UNMEASURED
+    counts = record.get("counts") or {}
+    groups = ["%s %s" % (group, ",".join("%s:%d" % (pair, n) for pair, n in sorted(counts[group].items()))) for group in COUNT_GROUPS if counts.get(group)]
+    return "; ".join(groups) if groups else "none"
 
 
 def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[str, Any]]) -> Tuple[List[Any], List[str], Dict[str, str], Dict[str, str]]:
@@ -297,7 +321,8 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
     * ours with no record or with a lab error: not measured (``unmeasured``, red), never an agreement;
     * retail with no record or with a lab error: a problem of the reference, ``lab error, no finding about ours``;
     * a question ours put and retail did not: a difference that names it and says what retail asked.
-    The readings are the questions joined by ``,``, ``none`` for no question and ``unmeasured`` for a run that has no reading."""
+    The readings are the questions joined by ``,``, ``none`` for no question and ``unmeasured`` for a run that has no reading. Beside each there is ``COUNT_COLUMN``, how many times each pair was asked, by group (the browser and the core on Windows):
+    reported and never judged, no difference is made of a number."""
     from _dualstack_matrix import UNMEASURED, Difference, _unmeasured
 
     differences: List[Any] = []
@@ -318,4 +343,6 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
         extra = [pair for pair in (mine or {}).get("questions") or [] if pair not in ((theirs or {}).get("questions") or [])]
         if extra:
             differences.append(Difference(COLUMN, "%s ours asked %s that retail through the same proxy did not (retail asked: %s)" % (COLUMN, ",".join(extra), readings_retail[COLUMN])))
+    readings_ours[COUNT_COLUMN] = _count_reading(mine)
+    readings_retail[COUNT_COLUMN] = _count_reading(theirs)
     return differences, problems, readings_ours, readings_retail
