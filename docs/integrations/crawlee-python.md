@@ -90,16 +90,15 @@ class InvisiblePlaywrightPlugin(PlaywrightBrowserPlugin):
         options = dict(self._browser_launch_options)
         options.pop('executable_path', None)
         options.pop('firefox_user_prefs', None)
-        proxy = options.pop('proxy', None)
+        if options.pop('proxy', None):
+            # A proxy reaches the engine only through InvisiblePlaywright(proxy=...).
+            raise ValueError('This plugin does not carry a proxy.')
         options['executable_path'] = str(ensure_binary())
         options['args'] = [*options.get('args', []), *get_default_args()]
         options['firefox_user_prefs'] = get_default_stealth_prefs(
             seed=self._seed,
             humanize=True,
-            proxy=proxy,
         )
-        if proxy and not proxy['server'].lower().startswith('socks'):
-            options['proxy'] = proxy
 
         if self._use_incognito_pages:
             browser = await self._playwright.firefox.launch(**options)
@@ -167,8 +166,9 @@ the command `Browser.setBrowserProxy`, which carries the road of the exit the la
 measured, and the engine refuses a proxy command without it. The plugin above launches
 through Playwright, which does not send that road, and
 `get_default_stealth_prefs(proxy=...)` writes no routing or authentication preference:
-it validates the endpoint and sets `network.proxy.allow_bypass` to false. For a crawl
-behind a proxy, launch with `InvisiblePlaywright(proxy=...)`.
+it validates the endpoint and sets `network.proxy.allow_bypass` to false. So the plugin
+above refuses a `proxy` in the launch options with an error, and never launches with a
+proxy half applied. For a crawl behind a proxy, launch with `InvisiblePlaywright(proxy=...)`.
 [How the proxy and its credentials reach the engine](playwright-socks5-proxy-authentication.md)
 is explained on its own page.
 
@@ -207,6 +207,7 @@ request handler, the storage and the enqueueing all behave as they normally do.
 session level with separate seeds, never per request, or the same visitor appears to
 change hardware between two page loads.
 
-**Does the proxy configuration still work?** Yes, but pass it where the browser can
-see it. A proxy set only at the HTTP client layer does not reach a browser that makes
-its own connections.
+**Does the proxy configuration still work?** Not through this plugin: it refuses a
+proxy in the launch options. The proxy reaches the engine only through
+`InvisiblePlaywright(proxy=...)`. A proxy set only at the HTTP client layer does not
+reach a browser that makes its own connections.
