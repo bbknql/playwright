@@ -206,9 +206,11 @@ def _spec(row) -> Dict[str, Any]:
 
     ``kind`` is ``captured`` (a launch m of the retail capture) or ``formula`` (a screen no runner can capture: the formula of ``_retail_window_formula`` with the border and the bar that the functions of the scale give;
     its ``probe`` is None). ``panel`` is the screen in device pixels, ``screen`` the one a page reads (CSS pixels), ``avail`` its work area, ``maximized`` the window as retail reads it
-    (the step's values, all eight) and ``probe`` the page's probe (media queries, client size, visual viewport)."""
+    (the step's values, all eight) and ``probe`` the page's probe (media queries, client size, visual viewport). ``scale`` is the scale the row declares (the pin ``screen.dpr``) and ``dpr`` the
+    ``devicePixelRatio`` retail reads at it: Firefox keeps whole app units per device pixel (``lround(60 / scale)``), so at 1.75 the page reads 1.7647 and at 2.25 it reads 2.2222, the
+    same at 1.0, 1.25, 1.5, 2.0, 2.5 and 3.0. The expected value is what retail reads (the capture), not the scale the test declares."""
     cell = retail_cells.cell_of(row)
-    return {"dpr": row[2], "panel": (row[0], row[1]), "screen": tuple(cell["screen_css"]), "avail": tuple(cell["avail_css"]),
+    return {"dpr": cell["dpr"], "scale": row[2], "panel": (row[0], row[1]), "screen": tuple(cell["screen_css"]), "avail": tuple(cell["avail_css"]),
             "maximized": dict(cell["observed"]), "probe": cell["probe"], "kind": cell["kind"], "case": retail_cells.case_id(row)}
 
 
@@ -335,7 +337,7 @@ def _check_screen(step: str, reading: Dict[str, Any], spec: Dict[str, Any]) -> N
 
 def _check_reading(step: str, reading: Dict[str, Any], event: Dict[str, Any], expected: Dict[str, Any], dpr: float) -> None:
     """The window a page reads at one step, against retail's numbers, and the events against ``mozInnerScreen``."""
-    assert reading["dpr"] == dpr, "%s: the page reads devicePixelRatio %r, the test declared %r: %r" % (step, reading["dpr"], dpr, reading)
+    assert reading["dpr"] == dpr, "%s: the page reads devicePixelRatio %r, retail reads %r: %r" % (step, reading["dpr"], dpr, reading)
     for key, name in (("iw", "innerWidth"), ("ih", "innerHeight"), ("ow", "outerWidth"), ("oh", "outerHeight"),
                       ("sx", "screenX"), ("sy", "screenY"), ("mx", "mozInnerScreenX"), ("my", "mozInnerScreenY")):
         if key in expected:
@@ -580,7 +582,7 @@ def test_the_maximized_window_frames_and_popups_read_retail(firefox_binary, row)
     panel = spec["panel"]
     screen = spec["screen"]
     points = iter(POINTS)
-    pin = {"screen.width": panel[0], "screen.height": panel[1], "screen.dpr": dpr}
+    pin = {"screen.width": panel[0], "screen.height": panel[1], "screen.dpr": spec["scale"]}
     with Sites() as s:
         s.route("A", "/page", PAGE)
         s.route("A", "/frame", FRAME_PAGE)      # the same-origin frame
@@ -630,7 +632,7 @@ def test_the_main_window_with_no_viewport_reads_the_retail_sizes(firefox_binary,
     dpr = spec["dpr"]
     panel = spec["panel"]
     expected = spec["maximized"]
-    pin = {"screen.width": panel[0], "screen.height": panel[1], "screen.dpr": dpr}
+    pin = {"screen.width": panel[0], "screen.height": panel[1], "screen.dpr": spec["scale"]}
     with Sites() as s:
         s.route("A", "/page", PAGE)
         with InvisiblePlaywright(seed=42, pin=pin, binary_path=firefox_binary, headless=True, humanize=False) as browser:
@@ -643,7 +645,7 @@ def test_the_main_window_with_no_viewport_reads_the_retail_sizes(firefox_binary,
             probe = _probe(page)
 
     step = "the main window with no viewport (%s)" % case
-    assert window["dpr"] == dpr, "%s: the page reads devicePixelRatio %r, the test declared %r: %r" % (step, window["dpr"], dpr, window)
+    assert window["dpr"] == dpr, "%s: the page reads devicePixelRatio %r, retail reads %r: %r" % (step, window["dpr"], dpr, window)
     _check_screen(step, window, spec)
     for key, name in (("iw", "innerWidth"), ("ih", "innerHeight"), ("ow", "outerWidth"), ("oh", "outerHeight"),
                       ("sx", "screenX"), ("sy", "screenY"), ("mx", "mozInnerScreenX"), ("my", "mozInnerScreenY")):

@@ -126,7 +126,7 @@ def fit_frame_functions(cells: Dict[str, Any]) -> Dict[str, Any]:
 
     * Border: ``round(P x scale) + C`` device pixels, with P and C solved from the captures at scale 1.0 and 2.0 (``P + C`` and ``2P + C``); the captures at the other scales (1.25, 1.5) are the proof.
     * Bars: the two bars captured at scale 1.0 (a device pixel is a CSS pixel there) are the heights in CSS pixels, the compact one and the full one; at any scale the bar is that height times the scale,
-      rounded by a rule (``_retail_window_formula.ROUNDINGS``); the rules that reproduce every captured bar stay in the file (more than one may: the captures do not tell them apart, and
+      rounded by a rule (``_retail_window_formula.RULES``: the display's scale or the page's, then a rounding); the rules that reproduce every captured bar stay in the file (more than one may: the captures do not tell them apart, and
       ``bar_of_scale`` refuses a size where they differ). Which bar a window has is a function of the work area's height in CSS pixels: the compact one up to the tallest captured with it, the full one from the
       shortest captured with it; the sizes between are not decided (``bar_kind`` refuses them). Above scale 1.5 the full bar is not captured: no runner offers a screen that large (BACKLOG: capture it on a real Windows with a large screen)."""
     for need in (1.0, 2.0):
@@ -146,7 +146,7 @@ def fit_frame_functions(cells: Dict[str, Any]) -> Dict[str, Any]:
     if len(at_one) != 2:
         raise ExtractError("the bars captured at scale 1.0 are %r: the compact and the full bar are two" % at_one)
     bars: Dict[str, Any] = {"compact_css": at_one[0], "full_css": at_one[1]}
-    rules = [rule for rule in formula.ROUNDINGS if all(cell["ui"] in (formula.device_of_css(bars["compact_css"], cell["scale"], rule), formula.device_of_css(bars["full_css"], cell["scale"], rule))
+    rules = [rule for rule in formula.RULES if all(cell["ui"] in (formula.device_of_css(bars["compact_css"], cell["scale"], rule), formula.device_of_css(bars["full_css"], cell["scale"], rule))
                                                        for cell in cells.values())]
     if not rules:
         raise ExtractError("no rounding of the two bars (%r CSS pixels) reproduces the bars the cells read: not a function of the scale" % at_one)

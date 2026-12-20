@@ -119,18 +119,27 @@ def expected_popup(features: str, window: Dict[str, Any], frame: Tuple[int, int]
 
 # ---- the frame as a function of the scale, from the captured cells (``ci/retail-maximized-cells.json``, ``formula.functions``)
 
-#: How a size in CSS pixels becomes device pixels, as the rules the captures can tell apart: a rule stays in ``formula.functions`` only if it reproduces EVERY captured bar.
+#: How a size in CSS pixels becomes device pixels is a RULE: the scale it is multiplied by and the rounding that follows. The two scales are the display's (what Windows gives: 1.75) and the page's (what
+#: ``effective_scale`` gives: 60 / 34 = 1.7647); a rule stays in ``formula.functions`` only if it reproduces EVERY captured bar. The three captures of 175% (the compact bar, 128) keep two rules and
+#: no more: the display scale rounded half down (73 x 1.75 = 127.75) and the page's scale rounded down (73 x 1.7647 = 128.8). They give the same bar at 1.0, 1.25, 1.5, 2.0, 2.5 and 3.0, and
+#: differ at 1.75 (the full bar: 149 and 150) and at 2.25 (the compact bar 164 and 162, the full bar 191 and 188): no capture decides there.
 ROUNDINGS = {
     "floor": lambda x: math.floor(x),
     "half_down": lambda x: math.ceil(x - Fraction(1, 2)),
     "half_up": lambda x: math.floor(x + Fraction(1, 2)),
     "ceil": lambda x: math.ceil(x),
 }
+SCALES = {
+    "display": lambda scale: Fraction(str(scale)),
+    "page": lambda scale: Fraction(AU_PER_CSS, max(1, int(math.floor(AU_PER_CSS / scale + 0.5)))),
+}
+RULES = ["%s/%s" % (scale, rounding) for scale in SCALES for rounding in ROUNDINGS]
 
 
-def device_of_css(css: int, scale: float, rounding: str) -> int:
-    """``css`` CSS pixels at ``scale`` in device pixels by the named rule (exact fractions: the scales are multiples of 1/4, so the halves are exact)."""
-    return int(ROUNDINGS[rounding](css * Fraction(str(scale))))
+def device_of_css(css: int, scale: float, rule: str) -> int:
+    """``css`` CSS pixels at the display scale ``scale`` in device pixels by the named rule, ``<scale>/<rounding>`` (``display/half_down``, ``page/floor``); exact fractions."""
+    which, rounding = rule.split("/")
+    return int(ROUNDINGS[rounding](css * SCALES[which](scale)))
 
 
 def border_of_scale(border: Dict[str, Any], scale: float) -> int:

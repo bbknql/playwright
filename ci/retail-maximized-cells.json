@@ -195,7 +195,8 @@
         "compact_css": 73,
         "full_css": 85,
         "roundings": [
-          "half_down"
+          "display/half_down",
+          "page/floor"
         ],
         "compact_up_to_css": 672.0,
         "full_from_css": 720.0
