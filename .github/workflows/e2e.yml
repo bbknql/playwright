@@ -2375,10 +2375,10 @@ jobs:
   # runs TWO parts in a job, the parts 2*pair-1 and 2*pair of 2 * the rows of the system, as two root processes at the same time, each with a lab of its own: the prefix of its namespaces
   # (DUALSTACK_NS_PREFIX, one of DUALSTACK_PREFIXES), its folder of work, its report folder, its junit and its GeoIP record, and no name, port or file in common (tests/_dualstack_lab.py: every
   # name of the namespace space of the machine carries the prefix, nothing of a lab is in the root namespace). The step waits for both, and is red when either is.
-  # The three steps that run once for the system (the page behind a proxy that takes the name, a new context behind a proxy, closing a context) are the entries `extras-a` (the first and the third, limits of 3 and 2 minutes) and
-  # `extras-b` (the second, 8 minutes) of the matrix of the job: two jobs of their own that run none of the parts. With them in the job of pair 1 that job took the matrix of its two parts and 450 s of those steps, more than the
+  # The four steps that run once for the system (the page behind a proxy that takes the name, a new context behind a proxy, closing a context, the requests without credentials for the captive portal) are the entries `extras-a` (the first and the third, limits of 3 and 2 minutes),
+  # `extras-b` (the second, 8 minutes) and `extras-c` (the fourth, 3 minutes) of the matrix of the job: three jobs of their own that run none of the parts. With them in the job of pair 1 that job took the matrix of its two parts and 450 s of those steps, more than the
   # 12 minutes the pairs are held to, and each entry is held to the same limit with the limits of its steps (tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py). The pairs are the rows of the registry and the entries
-  # `extras-*` are no row: the three files are counted by the row `wrapper.e2e.doh`, each step counts its own tests, and the job is one check of the run whatever its entries are.
+  # `extras-*` are no row: the four files are counted by the row `wrapper.e2e.doh`, each step counts its own tests, and the job is one check of the run whatever its entries are.
   # The retail build is the official Firefox 159.0, fetched and verified by the core's scripts/retail/firefox_build.py (signature and sha256), never installed;
   # scripts/dualstack_probe.py retail-env writes where it is. The file of known differences may only shorten against main: origin/main is fetched, and a copy of main's file named by
   # DUALSTACK_MAIN_KNOWN, and the slots main does not judge on each cell (computed from main's own code, a new entry on such a column is allowed) in a copy named by DUALSTACK_MAIN_UNJUDGED (a root run has no business reading the runner's checkout through git). The report of each part (JSON and Markdown, DUALSTACK_REPORT_DIR) is uploaded.
@@ -2420,11 +2420,13 @@ jobs:
       fail-fast: false
       matrix:
         pair: [1, 2, 3, 4]
-        # The entries of the three steps that run once for the system (below), two jobs of their own, each with the preparation of the others and none of the matrix, so no pair of parts waits for them:
-        # extras-a runs the page behind a proxy that takes the name and the closing of a context (3 + 2 minutes), extras-b a new context behind a proxy (8 minutes).
+        # The entries of the four steps that run once for the system (below), three jobs of their own, each with the preparation of the others and none of the matrix, so no pair of parts waits for them:
+        # extras-a runs the page behind a proxy that takes the name and the closing of a context (3 + 2 minutes), extras-b a new context behind a proxy (8 minutes),
+        # extras-c the requests without credentials for the captive portal (3 minutes, provisional).
         include:
           - pair: extras-a
           - pair: extras-b
+          - pair: extras-c
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: { fetch-depth: 1 }
@@ -2546,7 +2548,7 @@ jobs:
       # of its namespaces (DUALSTACK_NS_PREFIX), its folder of work (--basetemp), its report folder, its junit and its GeoIP record (GEOIP_USED_OUT). What both read and neither writes is the engine
       # in /opt/ff, the retail build in /opt/retail, the GeoIP database and the security state. The step waits for both: it is red when either is, with the outcome of each in the log.
       - name: The matrix, parts of pair ${{ matrix.pair }}, as root (network namespaces), two labs on the machine
-        if: matrix.pair != 'extras-a' && matrix.pair != 'extras-b'
+        if: matrix.pair != 'extras-a' && matrix.pair != 'extras-b' && matrix.pair != 'extras-c'
         env:
           PYTHONUNBUFFERED: "1"
           PAIR: ${{ matrix.pair }}
@@ -2699,12 +2701,40 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 1, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      # The proxy sees one request without credentials for the captive portal, once for the system (the entry `extras-c`): tests/test_the_proxy_sees_one_request_without_credentials_for_the_captive_portal_e2e.py, a file of the row
+      # wrapper.e2e.doh, which no other job of this file runs. Four cases: ours and retail Firefox 159, each behind an HTTP and an HTTPS lab proxy that asks for credentials (407), the captive portal check on; ours sends the portal ONE request
+      # without credentials and the first page none, retail is the model. It runs on the engine the core of the lab seals (the input `core_ref` of a dispatch names another core, and with it another engine) and NOT in the jobs
+      # `e2e-network-cells*`, where the engine is the published one: it does not hold the contract the cell asks for, and the cell would be red by construction.
+      # On loopback, as root with the engine copied to /opt/ff and the retail build in /opt/retail, the way the steps above launch both (`sudo -H -E env -u XDG_RUNTIME_DIR`; no namespace is made here).
+      # Its verdict is its own: it runs whatever the matrix said, and its own GeoIP record keeps the record of the part apart.
+      # Limit 3 minutes, PROVISIONAL (an estimate, no run measured it yet): to be corrected after the first run to twice the longest duration measured for the step, rounded up to the minute; this entry runs this step alone, so its 3 minutes and the 2 for the steps that have none are far under the 15 minutes of the job (the rule of tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py).
+      - name: The proxy sees one request without credentials for the captive portal, retail and ours (extras-c)
+        if: (success() || failure()) && matrix.pair == 'extras-c'
+        timeout-minutes: 3
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          sudo rm -rf /opt/ff
+          sudo cp -a "$(dirname "$FF")" /opt/ff
+          sudo chown -R root:root /opt/ff
+          sudo chmod -R go+rX /opt/ff
+          ROOT_FF="/opt/ff/$(basename "$FF")"
+          sudo -H -E env -u PYTEST_ADDOPTS -u XDG_RUNTIME_DIR "PATH=$PATH" INVPW_BINARY_PATH="$ROOT_FF" STEALTHFOX_E2E_BINARY="$ROOT_FF" GEOIP_USED_OUT="$(dirname "$GEOIP_USED_OUT")/geoip-used-captive-portal.json" \
+            python -u -m pytest tests/test_the_proxy_sees_one_request_without_credentials_for_the_captive_portal_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/captive-portal-e2e.xml"
+          python - "$RUNNER_TEMP/captive-portal-e2e.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print(counts)
+          sys.exit(0 if counts == {"tests": 4, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          PY
       - name: Mozilla reachable again (the rules of the block removed, whatever happened)
         if: always() && inputs.mozilla_unreachable
         shell: bash
         run: sudo -H -E env -u XDG_RUNTIME_DIR "PATH=$PATH" python scripts/dualstack_mozilla_unreachable.py unblock
       - name: Each part ran with the pinned GeoIP database
-        if: always() && matrix.pair != 'extras-a' && matrix.pair != 'extras-b'
+        if: always() && matrix.pair != 'extras-a' && matrix.pair != 'extras-b' && matrix.pair != 'extras-c'
         shell: bash
         run: |
           python scripts/ci_lab_geoip.py evidence --out "$(dirname "$GEOIP_USED_OUT")/geoip-evidence.json" > /dev/null
@@ -2716,7 +2746,7 @@ jobs:
         env:
           PAIR: ${{ matrix.pair }}
       - name: The labs torn down and what they left closed (namespaces, servers, browsers; each lab by its prefix)
-        if: always() && matrix.pair != 'extras-a' && matrix.pair != 'extras-b'
+        if: always() && matrix.pair != 'extras-a' && matrix.pair != 'extras-b' && matrix.pair != 'extras-c'
         run: |
           for PREFIX in $DUALSTACK_PREFIXES; do
             sudo -H -E env -u XDG_RUNTIME_DIR "PATH=$PATH" python scripts/dualstack_probe.py cleanup --prefix "$PREFIX"
@@ -2740,6 +2770,7 @@ jobs:
             ${{ runner.temp }}/lookup-e2e.xml
             ${{ runner.temp }}/doh-warm-e2e.xml
             ${{ runner.temp }}/doh-close-e2e.xml
+            ${{ runner.temp }}/captive-portal-e2e.xml
             ${{ runner.temp }}/doh-warm-report
           if-no-files-found: warn
           retention-days: 14
@@ -2995,6 +3026,28 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 1, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
+      # The proxy sees one request without credentials for the captive portal, once for the system (third part): tests/test_the_proxy_sees_one_request_without_credentials_for_the_captive_portal_e2e.py, a file of the row
+      # wrapper.e2e.doh, which no other job of this file runs. Four cases: ours and retail Firefox 159, each behind an HTTP and an HTTPS lab proxy that asks for credentials (407), the captive portal check on; ours sends the portal ONE request
+      # without credentials and the first page none, retail is the model. It runs on the engine the core of the lab seals (the input `core_ref` of a dispatch names another core, and with it another engine) and NOT in the jobs
+      # `e2e-network-cells*`, where the engine is the published one: it does not hold the contract the cell asks for, and the cell would be red by construction.
+      # On loopback, as the runner's user (no namespace).
+      # Its verdict is its own: it runs whatever the matrix said, and its own GeoIP record keeps the record of the part apart.
+      # Limit 3 minutes, PROVISIONAL (an estimate, no run measured it yet): to be corrected after the first run to twice the longest duration measured for the step, rounded up to the minute; this part runs this step and the matrix of its own cells: 3 of the 15 minutes of the job and the 2 for the steps that have none (the rule of tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py).
+      - name: The proxy sees one request without credentials for the captive portal, retail and ours (third part)
+        if: (success() || failure()) && matrix.part == 3
+        timeout-minutes: 3
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          GEOIP_USED_OUT="$(dirname "$GEOIP_USED_OUT")/geoip-used-captive-portal.json" INVPW_BINARY_PATH="$FF" STEALTHFOX_E2E_BINARY="$FF" python -u -m pytest tests/test_the_proxy_sees_one_request_without_credentials_for_the_captive_portal_e2e.py -m e2e -o addopts= -o junit_family=xunit2 -p no:cacheprovider -p no:rerunfailures -rs -v --junitxml="$RUNNER_TEMP/captive-portal-e2e.xml"
+          python - "$RUNNER_TEMP/captive-portal-e2e.xml" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          counts = {k: int(suite.get(k, 0)) for k in ("tests", "failures", "errors", "skipped")}
+          print(counts)
+          sys.exit(0 if counts == {"tests": 4, "failures": 0, "errors": 0, "skipped": 0} else 1)
+          PY
       - name: Mozilla reachable again (the rules of the block removed, whatever happened)
         if: always() && inputs.mozilla_unreachable
         run: python scripts/dualstack_mozilla_unreachable.py unblock
@@ -3027,6 +3080,7 @@ jobs:
             ${{ runner.temp }}/lookup-e2e.xml
             ${{ runner.temp }}/doh-warm-e2e.xml
             ${{ runner.temp }}/doh-close-e2e.xml
+            ${{ runner.temp }}/captive-portal-e2e.xml
             ${{ runner.temp }}/doh-warm-report
             ${{ runner.temp }}/invpw-evidence
           if-no-files-found: warn
