@@ -91,6 +91,34 @@ document.getElementById('read').onclick = function () {
 </script>
 """
 
+# The service worker of the language cell: on a message it reads what its own realm says of the language, asks `/echo-header` (the server prints
+# the Accept-Language of the request it got) and answers on the port the page sent.
+SW_LANG = b"""
+self.addEventListener('install', (e) => self.skipWaiting());
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('message', (e) => e.waitUntil((async () => {
+  const header = await (await fetch('/echo-header?from=sw', {cache: 'no-store'})).text();
+  e.ports[0].postMessage({languages: [...navigator.languages], language: navigator.language,
+                          intl: Intl.DateTimeFormat().resolvedOptions().locale,
+                          number: new Intl.NumberFormat().resolvedOptions().locale, header});
+})()));
+"""
+
+# The page of the same cell: registers the service worker, waits for it to be active, asks it on a MessageChannel, then reads the same four
+# properties of its own realm and asks `/echo-header` itself. Nothing here waits on a time: each step is a promise.
+SW_READ_JS = """async () => {
+  await navigator.serviceWorker.register('/sw-lang.js');
+  const reg = await navigator.serviceWorker.ready;
+  const channel = new MessageChannel();
+  const answered = new Promise((ok) => { channel.port1.onmessage = (e) => ok(e.data); });
+  reg.active.postMessage(0, [channel.port2]);
+  const sw = await answered;
+  const header = await (await fetch('/echo-header?from=page', {cache: 'no-store'})).text();
+  return {sw, page: {languages: [...navigator.languages], language: navigator.language,
+                     intl: Intl.DateTimeFormat().resolvedOptions().locale,
+                     number: new Intl.NumberFormat().resolvedOptions().locale, header}};
+}"""
+
 WORKERS_JS = """async () => {
   const dedicated = await new Promise((ok) => {
     const w = new Worker('/w.js'); w.onmessage = (e) => ok(e.data); w.postMessage(0);
@@ -119,6 +147,14 @@ def _serve():
                 body = PAGE % POPUP_READER
             elif self.path.startswith("/w.js"):
                 self._send(WORKER, "text/javascript")
+                return
+            elif self.path.startswith("/sw-page"):
+                body = PAGE % b"<p>sw</p>"
+            elif self.path.startswith("/sw-lang.js"):
+                self._send(SW_LANG, "text/javascript")
+                return
+            elif self.path.startswith("/echo-header"):
+                self._send(self.headers.get("Accept-Language", "").encode(), "text/plain; charset=utf-8")
                 return
             else:
                 lang = self.headers.get("Accept-Language", "")
@@ -568,3 +604,68 @@ def test_a_popup_of_a_context_with_no_language_of_its_own_speaks_the_sessions(fi
     """
     seen = _read_a_popup_at_once(firefox_binary)
     _assert_the_popup_speaks(seen, "it-IT", "a context with no locale in an it-IT session")
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------
+# A service worker of a context, read for the language it speaks and the one it asks in.
+# ---------------------------------------------------------------------------------------------------------------------------------
+def _read_a_service_worker(firefox_binary, **context_options):
+    """In an it-IT session, a context made with ``context_options`` registers a service worker, and the worker and the page each read the
+    language of their own realm and ask the server for the Accept-Language they send. Returns ``{"sw": ..., "page": ...}``."""
+    from invisible_playwright import InvisiblePlaywright
+
+    srv, base = _serve()
+    try:
+        with InvisiblePlaywright(seed=5150, binary_path=firefox_binary, headless=True, locale="it-IT",
+                                 timezone="Europe/Rome") as browser:
+            ctx = browser.new_context(**context_options)
+            try:
+                page = ctx.new_page()
+                page.goto(base + "/sw-page", wait_until="load", timeout=30_000)
+                return page.evaluate(SW_READ_JS)
+            finally:
+                ctx.close()
+    finally:
+        srv.shutdown()
+
+
+def _assert_page_and_service_worker_speak(seen, locale, whose):
+    """Every reading of the page and of its service worker is the wanted ``locale``'s; ALL the differences are collected, by road, and
+    reported in one assertion with the whole readings, so that one red run says which road differs."""
+    expected = _expected(locale)
+    want = {"languages": expected["languages"], "language": expected["language"], "intl": locale, "number": locale}
+    mismatches = {}
+    for who, key in (("service worker", "sw"), ("page", "page")):
+        got = seen[key]
+        reads = {name: {"seen": got[name], "wanted": value} for name, value in want.items() if got[name] != value}
+        if reads:
+            mismatches["%s navigator and Intl" % who] = reads
+        if _tags(got["header"]) != expected["header"]:
+            mismatches["%s Accept-Language" % who] = {"seen": got["header"], "wanted": expected["header"]}
+    assert not mismatches, (
+        "the page and the service worker of %s do not speak %s alike. Differences: %r. Whole readings: service worker %r, page %r"
+        % (whose, locale, mismatches, seen["sw"], seen["page"]))
+
+
+@pytest.mark.e2e
+def test_a_service_worker_of_a_context_with_its_own_language_reads_and_asks_in_it(firefox_binary):
+    """⛔ A SERVICE WORKER SPEAKS THE LANGUAGE OF THE PAGE THAT REGISTERED IT. At retail the language is one per profile, so a page and its
+    service worker always agree, in what they read and in what they ask for. In an it-IT session, a context with ``locale="de-DE"`` registers
+    a service worker; the worker (on a message of the page) and the page each read ``navigator.languages``, ``navigator.language``,
+    ``Intl.DateTimeFormat`` and ``Intl.NumberFormat`` of their own realm, and each ``fetch`` a path that prints the Accept-Language of the
+    request the server got. Everything is de-DE and its four entries, for the page and for the worker, headers included (compared by their tags).
+    One assertion collects every difference, so a red run names which road disagrees.
+    """
+    seen = _read_a_service_worker(firefox_binary, locale="de-DE")
+    _assert_page_and_service_worker_speak(seen, "de-DE", "a de-DE context in an it-IT session")
+
+
+@pytest.mark.e2e
+def test_a_service_worker_of_a_context_with_no_language_of_its_own_speaks_the_sessions(firefox_binary):
+    """The control of the test above: a context that asked for no language of its own speaks the session's, in the page and in the service
+    worker alike. In an it-IT session, ``new_context()`` with no locale registers the same worker; the page and the worker both answer it-IT
+    and its list, and both ask in it. It shows that the reading of the first test is the language of the context (it-IT here, de-DE there),
+    not a value the worker always gets.
+    """
+    seen = _read_a_service_worker(firefox_binary)
+    _assert_page_and_service_worker_speak(seen, "it-IT", "a context with no locale in an it-IT session")
