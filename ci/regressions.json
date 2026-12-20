@@ -3165,28 +3165,6 @@
   "added": "2026-12-20"
  },
  {
-  "test": "tests/test_page_goto_navigates_without_a_user_gesture_e2e.py::test_a_goto_sends_the_request_of_the_first_page_of_retail_with_no_sec_fetch_user",
-  "os": [
-   "linux",
-   "windows"
-  ],
-  "defect": "page.goto sent Sec-Fetch-User: ?1 in the request of the document, because Juggler's navigation passed a valid user gesture; a retail Firefox 159 sends no Sec-Fetch-User for the page it opens on its own (the startup homepage) and a client's goto is never a gesture of a user (retail capture 4-homepage, tests/data/retail_navigation_sec_fetch)",
-  "fix": "oss-invisible/firefox_antidetect_patch@b5f690159b3ede9d2093d8a735dea065ccebcbb6",
-  "pr": "oss-invisible/playwright#707",
-  "added": "2026-12-20"
- },
- {
-  "test": "tests/test_page_goto_navigates_without_a_user_gesture_e2e.py::test_a_second_goto_in_the_same_tab_sends_no_sec_fetch_user_either",
-  "os": [
-   "linux",
-   "windows"
-  ],
-  "defect": "page.goto sent Sec-Fetch-User: ?1 in the request of the document, because Juggler's navigation passed a valid user gesture; a retail Firefox 159 sends no Sec-Fetch-User for the page it opens on its own (the startup homepage) and a client's goto is never a gesture of a user (retail capture 4-homepage, tests/data/retail_navigation_sec_fetch)",
-  "fix": "oss-invisible/firefox_antidetect_patch@b5f690159b3ede9d2093d8a735dea065ccebcbb6",
-  "pr": "oss-invisible/playwright#707",
-  "added": "2026-12-20"
- },
- {
   "test": "tests/test_the_route_of_a_branch_round_tries_the_pulls_api_again_only_on_a_5xx_or_a_reply_that_is_not_json.py::test_the_third_try_can_still_win",
   "os": [
    "linux",
