@@ -18,7 +18,8 @@ by it), and the change is ``declare_exit(server, SECOND_EXIT, V6_OTHER_EXIT)``, 
 Case C, the family change the other way: the exit is IPv4 and IPv6 (``V6_EXIT``), and the change leaves IPv4 only. ``declare_exit(server, v4, None)`` does not forget the IPv6 exit a gateway declared (tests/_socks_servers.py), so when the new
 IPv6 is None ``change_the_exit`` calls ``forget_exit`` first and then declares the IPv4 exit alone. The relay is coherent with the exit it declares: the fake STUN servers of the gateway answer the new addresses (``change_the_exit``), so the UDP verdict
 of the new exit is a coherent one, as it is for a proxy whose exit really changed. The exit is asked THROUGH the gateway by the core, as in a launch (``_lab_egress.DeclaredExit``), nothing is stubbed. After the change the instance makes the check
-due (``_ultimo_controllo_uscita = time.monotonic() - _INTERVALLO_CONTROLLO_USCITA_S - 1``: the 120 s between two checks are the cost limit of the product and not the behaviour under proof, and the time of the last check is set back from the monotonic
+due (``_ultimo_controllo_uscita = time.monotonic() - _INTERVALLO_CONTROLLO_USCITA_S - 1``: the 120 s between two checks are the cost limit of the product and not the behaviour under proof: that limit is proven where the product is tested alone, ``tests/test_the_zone_follows_the_exit.py::test_until_the_interval_has_gone_by_a_new_context_keeps_the_zone_of_the_old_exit_and_then_takes_the_new_one``,
+and it is the known limit of the CHANGELOG ("until then a page sees the address of the new exit with the zone of the old one"); the time of the last check is set back from the monotonic
 clock because 0.0 is due only once the clock has run for more than 120 s) and ``context.new_page()`` in the same context starts it.
 
 What each case reads:
@@ -53,6 +54,10 @@ Prediction of the red (a reasoning, not a run): on a wrapper without the road th
 first exit on every gather, of the same page and of the new page; on an engine that observes the IPv6 host from the STUN servers of the launch, whether the gather follows the relay of the gateway there is not known from here. Cases B and C and the retail
 tests do not change: B and C are the limit, which stays. For D, a wrapper without the road that follows the exit measures nothing again, so no ASSOCIATE reaches the gateway after the switch and the precondition is red ("stuck").
 
+A wait that reaches its guard is not an outcome. ``gather_until``, ``zone_until`` and ``position_until`` record a block when ``DEADLINE_S`` expires (the page and the reading, what it waited for, the limit, what it read at each look) and return the last look, which the record keeps; each test
+looks at the blocks of the readings it judges BEFORE it compares anything, and a block is the red ``BLOCKED, no finding about the product`` with the name of every blocked reading; a test never fails for the block of a reading it does not judge. The ``stuck`` of a gathering that does not complete
+and the ``STUCK`` of the gateway that receives no ASSOCIATE are named reds of their own and stay as they are.
+
 Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail).
 """
 from __future__ import annotations
@@ -76,8 +81,10 @@ from test_webrtc_realness import candidates, host_candidates
 pytestmark = [pytest.mark.e2e, pytest.mark.usefixtures("the_udp_line")]
 
 #: The guard against a hang of a wait for a condition, never a measure: a healthy run is far inside it. At the deadline ``wait_until`` stops and returns False, and the waits of the test (``gather_until``, ``zone_until``, ``position_until``)
-#: ignore that and return the last look, so the red does not come from the wait but from the assertion that judges that look afterwards.
+#: record a block (``block``) and return the last look: the red is the BLOCKED that each test raises before it compares, never an outcome of the comparison.
 DEADLINE_S = 60.0
+#: The readings the zone and the position of a record are judged on (``the_zone_and_the_position_of``): a test that judges them is stopped by a block of any of these and of no other.
+ZONE_AND_POSITION = ("same page zone", "same page position", "new page zone")
 #: THE DECLARED DIFFERENCE (the known limit of this version, CHANGELOG and decision wrapper-08): whether a page gathers an IPv6 host after the exit GAINED IPv6 (the road of the launch, with no IPv6, stays).
 #: stock-test: tests/test_the_road_follows_the_exit_against_retail_e2e.py::test_the_known_limit_an_exit_that_gains_ipv6_leaves_the_page_without_an_ipv6_host
 IPV6_HOST_AFTER_A_FAMILY_CHANGE = False
@@ -145,42 +152,68 @@ def says_prefix(prefix: str):
     return lambda look: look["complete"] and bool(look["v6"]) and all(in_prefix(a, prefix) for a in look["v6"])
 
 
-def gather_until(page: Any, good, trail: List[Any], name: str) -> Dict[str, Any]:
-    """The gathering that says what the product promises (``good``), taken again while it does not, with the browser going on; ``trail`` keeps what each look held. With ``good`` None it is one gathering. When the guard expires the last one is returned."""
+def block(blocked: List[Dict[str, Any]], reading: str, waiting_for: str, looks: List[Any]) -> None:
+    """A wait on ``reading`` (the page and what is read of it) reached its guard: what it waited for, the limit, and what it read at each look (a repeated look once)."""
+    blocked.append({"reading": reading, "waiting_for": waiting_for, "limit_s": DEADLINE_S, "looks": list(looks)})
+
+
+def fail_if_blocked(record: Dict[str, Any], *readings: str) -> None:
+    """BEFORE any comparison: a wait that reached its guard on one of ``readings`` is a red ``BLOCKED``, with the name of each reading, what it waited for, the limit and what it read at each look, and never an outcome of the comparison."""
+    found = [b for b in record["blocked"] if b["reading"] in readings]
+    if found:
+        pytest.fail("BLOCKED, no finding about the product: a wait reached its limit before the page said what it waited for:\n  " + "\n  ".join(
+            "%s: waited for %s, limit %s s; read at each look: %r" % (b["reading"], b["waiting_for"], b["limit_s"], b["looks"]) for b in found), pytrace=False)
+
+
+def gather_until(page: Any, good, trail: List[Any], name: str, blocked: List[Dict[str, Any]], waiting_for: str) -> Dict[str, Any]:
+    """The gathering that says what the product promises (``good``, said in words by ``waiting_for``), taken again while it does not, with the browser going on; ``trail`` keeps what each look held. With ``good`` None it is one gathering. When the guard expires the wait is blocked (``blocked``, reading ``name gather``) and the last gathering is returned."""
     seen: List[Dict[str, Any]] = []
+    looks: List[Any] = []
 
     def done() -> bool:
         seen[:] = [gather(page)]
-        trail.append("%s: %s%s" % (name, seen[0]["hosts"], "" if seen[0]["complete"] else " (the gathering did not complete: stuck)"))
+        look = "%s%s" % (seen[0]["hosts"], "" if seen[0]["complete"] else " (the gathering did not complete: stuck)")
+        trail.append("%s: %s" % (name, look))
+        if not looks or looks[-1] != look:
+            looks.append(look)
         return good is None or good(seen[0])
 
-    wait_until(done, DEADLINE_S, lambda: page.wait_for_timeout(50))
+    if not wait_until(done, DEADLINE_S, lambda: page.wait_for_timeout(50)):
+        block(blocked, "%s gather" % name, waiting_for, looks)
     return seen[0]
 
 
-def zone_until(page: Any, zone: Optional[str], trail: List[Any], name: str) -> Any:
-    """The zone a page reads, taken again until it is ``zone`` (None: once)."""
+def zone_until(page: Any, zone: Optional[str], trail: List[Any], name: str, blocked: List[Dict[str, Any]]) -> Any:
+    """The zone a page reads, taken again until it is ``zone`` (None: once). When the guard expires the wait is blocked (reading ``name zone``) and the last zone is returned."""
     seen: List[Any] = []
+    looks: List[Any] = []
 
     def done() -> bool:
         seen[:] = [page.evaluate(ZONE_JS)]
         trail.append("%s zone: %s" % (name, seen[0]))
+        if not looks or looks[-1] != seen[0]:
+            looks.append(seen[0])
         return zone is None or seen[0] == zone
 
-    wait_until(done, DEADLINE_S, lambda: page.wait_for_timeout(50))
+    if not wait_until(done, DEADLINE_S, lambda: page.wait_for_timeout(50)):
+        block(blocked, "%s zone" % name, "the zone %s" % zone, looks)
     return seen[0]
 
 
-def position_until(page: Any, point, trail: List[Any], name: str) -> Any:
-    """The position a page is given, taken again until it is a fix of ``point`` within its accuracy (None: once)."""
+def position_until(page: Any, point, trail: List[Any], name: str, blocked: List[Dict[str, Any]]) -> Any:
+    """The position a page is given, taken again until it is a fix of ``point`` within its accuracy (None: once). When the guard expires the wait is blocked (reading ``name position``) and the last position is returned."""
     seen: List[Any] = []
+    looks: List[Any] = []
 
     def done() -> bool:
         seen[:] = [page.evaluate(POSITION_JS)]
         trail.append("%s position: %s" % (name, seen[0]))
+        if not looks or looks[-1] != seen[0]:
+            looks.append(seen[0])
         return point is None or not problems_of_position(seen[0], point)
 
-    wait_until(done, DEADLINE_S, lambda: page.wait_for_timeout(50))
+    if not wait_until(done, DEADLINE_S, lambda: page.wait_for_timeout(50)):
+        block(blocked, "%s position" % name, "a fix of %s within the accuracy it declares" % (point,), looks)
     return seen[0]
 
 
@@ -196,20 +229,24 @@ def ours_through_a_change(firefox_binary: str, declared: Any, v6_before: Optiona
             page = context.new_page()
             page.goto(sites.url("A", "/"), wait_until="load")
             trail: List[Any] = []
-            record: Dict[str, Any] = {"trail": trail}
+            blocked: List[Dict[str, Any]] = []
+            record: Dict[str, Any] = {"trail": trail, "blocked": blocked}
             record["before"] = {"gather": gather(page), "zone": page.evaluate(ZONE_JS), "position": page.evaluate(POSITION_JS)}
             asked = len(declared.proxied_questions)
             change_the_exit(gateway, SECOND_EXIT, v6_after)
-            # The check is DUE (the 120 s between two checks are the cost limit of the product, not the behaviour under proof); a new page in the same context starts it.
+            # The check is DUE (the 120 s between two checks are the cost limit of the product, not the behaviour under proof; that limit is proven alone in
+            # tests/test_the_zone_follows_the_exit.py::test_until_the_interval_has_gone_by_a_new_context_keeps_the_zone_of_the_old_exit_and_then_takes_the_new_one
+            # and is the known limit of the CHANGELOG); a new page in the same context starts it.
             make_the_check_due(session)
             second = context.new_page()
             record["asked_after_change"] = len(declared.proxied_questions) - asked
             good = None if follows is None else says_prefix(follows)
             # The zone first: it says the check found the new exit, so that a gathering that must NOT change is read after the product has had its say.
-            record["after"] = {"zone": zone_until(page, LONDON["zone"], trail, "same page"), "position": position_until(page, LONDON_POINT, trail, "same page")}
-            record["after"]["gather"] = gather_until(page, good, trail, "same page")
+            record["after"] = {"zone": zone_until(page, LONDON["zone"], trail, "same page", blocked), "position": position_until(page, LONDON_POINT, trail, "same page", blocked)}
+            waiting = "" if follows is None else "a completed gathering with an IPv6 host and every one in %s" % follows
+            record["after"]["gather"] = gather_until(page, good, trail, "same page", blocked, waiting)
             second.goto(sites.url("A", "/again"), wait_until="load")
-            record["fresh"] = {"zone": zone_until(second, LONDON["zone"], trail, "new page"), "gather": gather_until(second, good, trail, "new page")}
+            record["fresh"] = {"zone": zone_until(second, LONDON["zone"], trail, "new page", blocked), "gather": gather_until(second, good, trail, "new page", blocked, waiting)}
             return record
 
 
@@ -264,7 +301,8 @@ def ours_behind_the_exit_that_changes(firefox_binary: str, declared: Any, mode: 
             page = context.new_page()
             page.goto(sites.url("A", "/"), wait_until="load")
             trail: List[Any] = []
-            record: Dict[str, Any] = {"trail": trail, "mode": mode, "reference": reference}
+            blocked: List[Dict[str, Any]] = []
+            record: Dict[str, Any] = {"trail": trail, "blocked": blocked, "mode": mode, "reference": reference}
             record["before"] = {"gather": gather(page), "zone": page.evaluate(ZONE_JS), "position": page.evaluate(POSITION_JS)}
             gateway.udp_from_now(mode)
             change_the_exit(gateway, SECOND_EXIT, V6_OTHER_EXIT)
@@ -279,10 +317,11 @@ def ours_behind_the_exit_that_changes(firefox_binary: str, declared: Any, mode: 
                 record["opened_error"] = "%s: %s" % (type(error).__name__, error)
             record["reached"] = wait_until(lambda: gateway.udp_associates_after_switch >= 1, DEADLINE_S, lambda: page.wait_for_timeout(50))
             record["gateway_saw"] = what_the_gateway_saw(gateway)
-            record["after"] = {"zone": zone_until(page, LONDON["zone"], trail, "same page"), "position": position_until(page, LONDON_POINT, trail, "same page")}
+            record["after"] = {"zone": zone_until(page, LONDON["zone"], trail, "same page", blocked), "position": position_until(page, LONDON_POINT, trail, "same page", blocked)}
             if record["opened"] is not None:
-                record["fresh"] = {"zone": zone_until(second, LONDON["zone"], trail, "new page"), "position": position_until(second, LONDON_POINT, trail, "new page"),
-                                   "gather": gather_until(second, lambda look: look["complete"] and class_of_the_ipv6_hosts(look) == reference["class"], trail, "new page")}
+                record["fresh"] = {"zone": zone_until(second, LONDON["zone"], trail, "new page", blocked), "position": position_until(second, LONDON_POINT, trail, "new page", blocked),
+                                   "gather": gather_until(second, lambda look: look["complete"] and class_of_the_ipv6_hosts(look) == reference["class"], trail, "new page", blocked,
+                                                          "a completed gathering whose IPv6 hosts are of the class %r, the class of the reference launch" % (reference["class"],))}
             else:
                 record["fresh"] = {"zone": None, "position": None, "gather": None}
             return record
@@ -390,6 +429,7 @@ def test_before_the_change_the_page_gathers_an_ipv6_host_in_the_64_of_the_exit(s
 
 def test_after_the_change_the_same_page_gathers_an_ipv6_host_in_the_64_of_the_new_exit(same_families):
     """The page that was open gathers again after the exit changed with the same families, and the IPv6 host is in the /64 of the second exit, none in the first."""
+    fail_if_blocked(same_families, "same page gather")
     assert same_families["asked_after_change"] > 0, "the check of the exit asked nothing through the gateway after it declared the second exit: the check did not run (the new page did not start it)"
     look = same_families["after"]["gather"]
     assert says_prefix(V6_OTHER_PREFIX)(look), "after the exit changed, on the page that was open, no gathering had its IPv6 host in %s (the road did not follow); the last one: %r\nwhat each look held, in order: %r" % (V6_OTHER_PREFIX, look, same_families["trail"])
@@ -397,12 +437,14 @@ def test_after_the_change_the_same_page_gathers_an_ipv6_host_in_the_64_of_the_ne
 
 def test_after_the_change_a_page_opened_after_it_gathers_an_ipv6_host_in_the_64_of_the_new_exit(same_families):
     """A page opened after the change reads the road of the second exit too."""
+    fail_if_blocked(same_families, "new page gather")
     look = same_families["fresh"]["gather"]
     assert says_prefix(V6_OTHER_PREFIX)(look), "after the exit changed, on a page opened after it, no gathering had its IPv6 host in %s (the road did not follow); the last one: %r\nwhat each look held, in order: %r" % (V6_OTHER_PREFIX, look, same_families["trail"])
 
 
 def test_the_zone_and_the_position_follow_the_exit_when_the_families_stay(same_families):
     """The zone and the position follow as in the cell of the zone: New York and a fix of it before, London and a fix of it after, on the page that was open and on the one opened after."""
+    fail_if_blocked(same_families, *ZONE_AND_POSITION)
     problems = the_zone_and_the_position_of(same_families)
     assert not problems, "the zone and the position do not follow the exit:\n  " + "\n  ".join(problems) + "\nwhat each look held, in order: %r" % (same_families["trail"],)
 
@@ -416,6 +458,7 @@ def test_before_the_change_an_ipv4_only_exit_gives_the_page_host_candidates_and_
 
 def test_the_zone_and_the_position_follow_the_exit_when_it_gains_ipv6(gains_ipv6):
     """The family change is not sent to the engine as a road, and the zone and the position follow the exit anyway: London and a fix of it, on the page that was open and on the one opened after."""
+    fail_if_blocked(gains_ipv6, *ZONE_AND_POSITION)
     assert gains_ipv6["asked_after_change"] > 0, "the check of the exit asked nothing through the gateway after it declared the second exit: the check did not run (the new page did not start it)"
     problems = the_zone_and_the_position_of(gains_ipv6)
     assert not problems, "the zone and the position do not follow the exit that gained IPv6:\n  " + "\n  ".join(problems) + "\nwhat each look held, in order: %r" % (gains_ipv6["trail"],)
@@ -423,6 +466,7 @@ def test_the_zone_and_the_position_follow_the_exit_when_it_gains_ipv6(gains_ipv6
 
 def test_the_known_limit_an_exit_that_gains_ipv6_leaves_the_page_without_an_ipv6_host(gains_ipv6):
     """The known limit of this version, measured: the exit gained IPv6, the road of the launch stays, and the page gathers no IPv6 host, on the page that was open and on a page opened after (``IPV6_HOST_AFTER_A_FAMILY_CHANGE``)."""
+    fail_if_blocked(gains_ipv6, "same page gather", "new page gather")
     assert gains_ipv6["asked_after_change"] > 0, "the check of the exit asked nothing through the gateway after it declared the second exit: the check did not run (the new page did not start it)"
     problems = []
     for where, look in (("the page that was open", gains_ipv6["after"]["gather"]), ("the page opened after", gains_ipv6["fresh"]["gather"])):
@@ -442,6 +486,7 @@ def test_before_the_change_an_exit_with_ipv6_gives_the_page_an_ipv6_host_in_the_
 
 def test_the_zone_and_the_position_follow_the_exit_when_it_loses_ipv6(loses_ipv6):
     """The family change is not sent to the engine as a road, and the zone and the position follow the exit anyway: London and a fix of it, on the page that was open and on the one opened after."""
+    fail_if_blocked(loses_ipv6, *ZONE_AND_POSITION)
     assert loses_ipv6["asked_after_change"] > 0, "the check of the exit asked nothing through the gateway after it declared the second exit: the check did not run (the new page did not start it)"
     problems = the_zone_and_the_position_of(loses_ipv6)
     assert not problems, "the zone and the position do not follow the exit that lost IPv6:\n  " + "\n  ".join(problems) + "\nwhat each look held, in order: %r" % (loses_ipv6["trail"],)
@@ -449,6 +494,7 @@ def test_the_zone_and_the_position_follow_the_exit_when_it_loses_ipv6(loses_ipv6
 
 def test_the_known_limit_an_exit_that_loses_ipv6_leaves_the_road_of_the_launch_to_the_page(loses_ipv6):
     """The known limit of this version, measured: the exit lost IPv6, no new road is sent, and the page still gathers an IPv6 host in the /64 of the FIRST exit, on the page that was open and on a page opened after (``LAUNCH_IPV6_HOST_AFTER_THE_EXIT_LOSES_IPV6``)."""
+    fail_if_blocked(loses_ipv6, "same page gather", "new page gather")
     assert loses_ipv6["asked_after_change"] > 0, "the check of the exit asked nothing through the gateway after it declared the second exit: the check did not run (the new page did not start it)"
     problems = []
     for where, look in (("the page that was open", loses_ipv6["after"]["gather"]), ("the page opened after", loses_ipv6["fresh"]["gather"])):
@@ -470,6 +516,7 @@ def test_the_page_opens_the_zone_follows_and_the_road_is_the_one_of_a_launch_beh
     # The precondition, named: without an ASSOCIATE after the switch the product measured nothing again and the cell judges nothing (STUCK is not an outcome).
     assert second_associate["reached"], "STUCK, no finding about the product: the gateway received no UDP ASSOCIATE after it was set to %r and the exit changed, so the check did not measure the UDP of the new exit again; %s" % (mode, second_associate["gateway_saw"])
     assert reference["class"] != "stuck", "STUCK, no finding about the product: the reference launch behind the new exit with the proxy meeting %r gathered nothing that completed: %r\n%s" % (mode, reference["gather"], reference["gateway_saw"])
+    fail_if_blocked(second_associate, "new page gather", *ZONE_AND_POSITION)
     problems = []
     look = second_associate["fresh"]["gather"]
     if second_associate["opened"] != "road again":
