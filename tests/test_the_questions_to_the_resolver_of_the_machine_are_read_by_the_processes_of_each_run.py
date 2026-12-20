@@ -34,8 +34,8 @@ HARNESS = 4000
 #: What a difference of the class ``other`` (and, with ``destination``, a destination) says: the name, the counts of ours and what retail asked.
 OTHER_MESSAGE = "machine.questions other %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)"
 DESTINATION_MESSAGE = "machine.questions destination %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)"
-#: What a difference of the types of a destination that both ask says: the name, the types and the numbers of ours, those of retail.
-ONLY_RETAIL_MESSAGE = "machine.questions destination %s: ours did not ask it and retail through the same proxy did (retail asked: %s; ours asked: %s)"
+#: What a difference of a destination that only retail asks says: the name and nothing that varies from run to run (the known file declares it by this text; the readings of the cell have what each asked and how many times). The next, of the types, names the types and the numbers of ours and of retail.
+ONLY_RETAIL_MESSAGE = "machine.questions destination %s: ours did not ask it and retail through the same proxy did"
 TYPES_MESSAGE = "machine.questions destination %s: the types differ, ours asked it with %s (%s) and retail through the same proxy with %s (%s)"
 
 
@@ -643,8 +643,34 @@ def test_a_destination_that_only_retail_asks_is_a_difference_and_any_other_name_
     destinations = m.machine_expectation(m.cell_by_id("socks5-names-only"), fake_ports()).destinations
     both = counted(all={"dual.test/A": 1, "dual.test/AAAA": 1, "x.test/A": 2, "support.mozilla.org/A": 3})
     ours = with_background(counted(all={"x.test/A": 1}), "support.mozilla.org")
-    assert findings(ours, both, found.Expectation(destinations)) == [ONLY_RETAIL_MESSAGE % ("dual.test", "all A:1,AAAA:1", "x.test/A")], "the destination is a difference; x.test (no source) and support.mozilla.org (a background name) are not"
+    assert findings(ours, both, found.Expectation(destinations)) == [ONLY_RETAIL_MESSAGE % "dual.test"], "the destination is a difference; x.test (no source) and support.mozilla.org (a background name) are not"
     assert findings(with_background(counted(all={}), "support.mozilla.org"), counted(all={"x.test/A": 1, "support.mozilla.org/A": 1}), found.Expectation(destinations)) == [], "only other names and background names asked by retail alone: no finding about ours"
     assert findings(counted(all={}), counted(all={"dual.test/A": 1}), found.Expectation()) == [], "with no destination known no name is one"
     cell = m.cell_by_id("socks5-names-only")
-    assert asked_by(judged(cell, names_only_ours(counted(all={"x.test/A": 1})), run(counted(all={"dual.test/A": 1, "x.test/A": 1})))) == [ONLY_RETAIL_MESSAGE % ("dual.test", "all A:1", "x.test/A")], "the cell gives its destinations to the judgement"
+    assert asked_by(judged(cell, names_only_ours(counted(all={"x.test/A": 1})), run(counted(all={"dual.test/A": 1, "x.test/A": 1})))) == [ONLY_RETAIL_MESSAGE % "dual.test"], "the cell gives its destinations to the judgement"
+
+
+def test_the_row_of_a_destination_that_only_retail_asks_names_the_destination_and_nothing_that_varies_from_run_to_run():
+    found = machine_resolver()
+    destinations = m.machine_expectation(m.cell_by_id("proxy-socks4-v6first"), fake_ports()).destinations
+    retail = counted(all={"dual.test/A": 1, "dual.test/AAAA": 1})
+    quiet = counted(all={"x.test/A": 1})
+    noisy = with_background(counted(all={"x.test/A": 3, "addons.mozilla.org/A": 1, "addons.mozilla.org/HTTPS": 2, "incoming.telemetry.mozilla.org/AAAA": 4}), "addons.mozilla.org", "incoming.telemetry.mozilla.org")
+    once, many = counted(all={"dual.test/A": 1, "dual.test/AAAA": 1}), counted(all={"dual.test/A": 8, "dual.test/AAAA": 4})
+    rows = [[row for row in findings(ours, theirs, found.Expectation(destinations)) if row.startswith("machine.questions destination ")] for ours, theirs in ((quiet, retail), (noisy, retail), (quiet, many), (noisy, once))]
+    assert all(row == [ONLY_RETAIL_MESSAGE % "dual.test"] for row in rows), rows
+
+
+def test_the_destinations_that_ours_does_not_ask_the_resolver_of_the_machine_for_are_declared_cell_by_cell_with_the_text_the_judgement_writes():
+    found = machine_resolver()
+    declared = [e for e in m.read_known()["differences"] if e["signature"].startswith("machine.questions ")]
+    on_socks4 = {"proxy-socks4-v6first", "proxy-socks4-v4first"}
+    behind_http = {"proxy-http-v4first", "proxy-http-v6first", "proxy-https-v4first", "proxy-https-v6first"}
+    wanted = {(cell, name) for cell in on_socks4 for name in ("dual.test", "h3hint.test", "stun.test", "v4only.test", "v6only.test")} | {(cell, "stun.test") for cell in behind_http}
+    assert len(declared) == len(wanted) == 14 and {(e["cell"], e["signature"].split()[2].rstrip(":")) for e in declared} == wanted
+    for e in declared:
+        name = e["signature"].split()[2].rstrip(":")
+        assert e.get("os") == "linux" and e["closes"].startswith("77: intended difference (") and "StealthRoute.h:" in e["why"] and "decision of 2026-12-20" in e["why"], e
+        destinations = m.machine_expectation(m.cell_by_id(e["cell"]), fake_ports()).destinations
+        assert name in destinations, (e["cell"], name)
+        assert findings(counted(all={"x.test/A": 1}), counted(all={name + "/A": 1, name + "/AAAA": 1, "x.test/A": 1}), found.Expectation(destinations)) == [e["signature"]], e

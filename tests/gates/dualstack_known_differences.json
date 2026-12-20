@@ -197,6 +197,104 @@
       "signature": "tcp.dual ours=ok/4/h2 retail=ok/6/h2",
       "why": "Behind a SOCKS5 proxy that leaves the first attempt to a port unanswered (tests/_proxy_class_unanswered.py), ours is on the road by addresses: its first CONNECT to the page goes to the IPv6 literal and is held, and Mozilla's backup, opened 250 ms later with IPv6 off (network.http.fast-fallback-to-IPv4, netwerk/protocol/http/DnsAndConnectSocket.cpp:230-231), goes to the IPv4 literal of the same port and is served, so the page loads over IPv4 (tcp.dual ours=ok/4/h2). The home line of the lab, which holds no attempt, loads it over IPv6 (tcp.dual retail=ok/6/h2). Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared (cell unanswered-socks5 on Linux and on Windows, core df4818cf: dispatch runs 50529785561 and 50532553804).",
       "closes": "77: intended difference (on the road by addresses the backup of Mozilla goes to the IPv4 literal of the same port)"
+    },
+    {
+      "cell": "proxy-socks4-v6first",
+      "signature": "machine.questions destination dual.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind a SOCKS4 proxy retail resolves the name of the destination itself, with the resolver of the machine, and sends the proxy the IPv4 address (network.proxy.socks_remote_dns is false), so the resolver of the machine is asked for it; ours resolves the names with the DNS over HTTPS of the session and sends the proxy the address, so the resolver of the machine is never asked for this name. The rule is written in firefox_antidetect_patch, netwerk/base/StealthRoute.h:34-35 (the names are resolved by the resolver of the session) and :46-48 (a SOCKS4 proxy never receives a name; retail resolves itself); project decision of 2026-12-20.",
+      "closes": "77: intended difference (the names are resolved by the DNS over HTTPS of the session, never by the resolver of the machine, behind a proxy that is not SOCKS5)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-socks4-v6first",
+      "signature": "machine.questions destination h3hint.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind a SOCKS4 proxy retail resolves the name of the destination itself, with the resolver of the machine, and sends the proxy the IPv4 address (network.proxy.socks_remote_dns is false), so the resolver of the machine is asked for it; ours resolves the names with the DNS over HTTPS of the session and sends the proxy the address, so the resolver of the machine is never asked for this name. The rule is written in firefox_antidetect_patch, netwerk/base/StealthRoute.h:34-35 (the names are resolved by the resolver of the session) and :46-48 (a SOCKS4 proxy never receives a name; retail resolves itself); project decision of 2026-12-20.",
+      "closes": "77: intended difference (the names are resolved by the DNS over HTTPS of the session, never by the resolver of the machine, behind a proxy that is not SOCKS5)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-socks4-v6first",
+      "signature": "machine.questions destination stun.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind a SOCKS4 proxy retail resolves the name of the destination itself, with the resolver of the machine, and sends the proxy the IPv4 address (network.proxy.socks_remote_dns is false), so the resolver of the machine is asked for it; ours resolves the names with the DNS over HTTPS of the session and sends the proxy the address, so the resolver of the machine is never asked for this name. The rule is written in firefox_antidetect_patch, netwerk/base/StealthRoute.h:34-35 (the names are resolved by the resolver of the session) and :46-48 (a SOCKS4 proxy never receives a name; retail resolves itself); and, for stun.test, :52-54 (no datagram goes outside the proxy, and a SOCKS4 proxy relays none, so the name of the STUN server is not resolved by ours); project decision of 2026-12-20.",
+      "closes": "77: intended difference (the names are resolved by the DNS over HTTPS of the session, never by the resolver of the machine, behind a proxy that is not SOCKS5)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-socks4-v6first",
+      "signature": "machine.questions destination v4only.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind a SOCKS4 proxy retail resolves the name of the destination itself, with the resolver of the machine, and sends the proxy the IPv4 address (network.proxy.socks_remote_dns is false), so the resolver of the machine is asked for it; ours resolves the names with the DNS over HTTPS of the session and sends the proxy the address, so the resolver of the machine is never asked for this name. The rule is written in firefox_antidetect_patch, netwerk/base/StealthRoute.h:34-35 (the names are resolved by the resolver of the session) and :46-48 (a SOCKS4 proxy never receives a name; retail resolves itself); project decision of 2026-12-20.",
+      "closes": "77: intended difference (the names are resolved by the DNS over HTTPS of the session, never by the resolver of the machine, behind a proxy that is not SOCKS5)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-socks4-v6first",
+      "signature": "machine.questions destination v6only.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind a SOCKS4 proxy retail resolves the name of the destination itself, with the resolver of the machine, and sends the proxy the IPv4 address (network.proxy.socks_remote_dns is false), so the resolver of the machine is asked for it; ours resolves the names with the DNS over HTTPS of the session and sends the proxy the address, so the resolver of the machine is never asked for this name. The rule is written in firefox_antidetect_patch, netwerk/base/StealthRoute.h:34-35 (the names are resolved by the resolver of the session) and :46-48 (a SOCKS4 proxy never receives a name; retail resolves itself); project decision of 2026-12-20.",
+      "closes": "77: intended difference (the names are resolved by the DNS over HTTPS of the session, never by the resolver of the machine, behind a proxy that is not SOCKS5)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-socks4-v4first",
+      "signature": "machine.questions destination dual.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind a SOCKS4 proxy retail resolves the name of the destination itself, with the resolver of the machine, and sends the proxy the IPv4 address (network.proxy.socks_remote_dns is false), so the resolver of the machine is asked for it; ours resolves the names with the DNS over HTTPS of the session and sends the proxy the address, so the resolver of the machine is never asked for this name. The rule is written in firefox_antidetect_patch, netwerk/base/StealthRoute.h:34-35 (the names are resolved by the resolver of the session) and :46-48 (a SOCKS4 proxy never receives a name; retail resolves itself); project decision of 2026-12-20.",
+      "closes": "77: intended difference (the names are resolved by the DNS over HTTPS of the session, never by the resolver of the machine, behind a proxy that is not SOCKS5)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-socks4-v4first",
+      "signature": "machine.questions destination h3hint.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind a SOCKS4 proxy retail resolves the name of the destination itself, with the resolver of the machine, and sends the proxy the IPv4 address (network.proxy.socks_remote_dns is false), so the resolver of the machine is asked for it; ours resolves the names with the DNS over HTTPS of the session and sends the proxy the address, so the resolver of the machine is never asked for this name. The rule is written in firefox_antidetect_patch, netwerk/base/StealthRoute.h:34-35 (the names are resolved by the resolver of the session) and :46-48 (a SOCKS4 proxy never receives a name; retail resolves itself); project decision of 2026-12-20.",
+      "closes": "77: intended difference (the names are resolved by the DNS over HTTPS of the session, never by the resolver of the machine, behind a proxy that is not SOCKS5)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-socks4-v4first",
+      "signature": "machine.questions destination stun.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind a SOCKS4 proxy retail resolves the name of the destination itself, with the resolver of the machine, and sends the proxy the IPv4 address (network.proxy.socks_remote_dns is false), so the resolver of the machine is asked for it; ours resolves the names with the DNS over HTTPS of the session and sends the proxy the address, so the resolver of the machine is never asked for this name. The rule is written in firefox_antidetect_patch, netwerk/base/StealthRoute.h:34-35 (the names are resolved by the resolver of the session) and :46-48 (a SOCKS4 proxy never receives a name; retail resolves itself); and, for stun.test, :52-54 (no datagram goes outside the proxy, and a SOCKS4 proxy relays none, so the name of the STUN server is not resolved by ours); project decision of 2026-12-20.",
+      "closes": "77: intended difference (the names are resolved by the DNS over HTTPS of the session, never by the resolver of the machine, behind a proxy that is not SOCKS5)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-socks4-v4first",
+      "signature": "machine.questions destination v4only.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind a SOCKS4 proxy retail resolves the name of the destination itself, with the resolver of the machine, and sends the proxy the IPv4 address (network.proxy.socks_remote_dns is false), so the resolver of the machine is asked for it; ours resolves the names with the DNS over HTTPS of the session and sends the proxy the address, so the resolver of the machine is never asked for this name. The rule is written in firefox_antidetect_patch, netwerk/base/StealthRoute.h:34-35 (the names are resolved by the resolver of the session) and :46-48 (a SOCKS4 proxy never receives a name; retail resolves itself); project decision of 2026-12-20.",
+      "closes": "77: intended difference (the names are resolved by the DNS over HTTPS of the session, never by the resolver of the machine, behind a proxy that is not SOCKS5)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-socks4-v4first",
+      "signature": "machine.questions destination v6only.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind a SOCKS4 proxy retail resolves the name of the destination itself, with the resolver of the machine, and sends the proxy the IPv4 address (network.proxy.socks_remote_dns is false), so the resolver of the machine is asked for it; ours resolves the names with the DNS over HTTPS of the session and sends the proxy the address, so the resolver of the machine is never asked for this name. The rule is written in firefox_antidetect_patch, netwerk/base/StealthRoute.h:34-35 (the names are resolved by the resolver of the session) and :46-48 (a SOCKS4 proxy never receives a name; retail resolves itself); project decision of 2026-12-20.",
+      "closes": "77: intended difference (the names are resolved by the DNS over HTTPS of the session, never by the resolver of the machine, behind a proxy that is not SOCKS5)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-http-v4first",
+      "signature": "machine.questions destination stun.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind an HTTP or an HTTPS proxy retail asks the resolver of the machine for the name of the STUN server, the datagrams being its own; ours sends no datagram outside the proxy, since datagrams go only through a SOCKS5 relay and nothing ever goes outside the proxy (firefox_antidetect_patch, netwerk/base/StealthRoute.h:52-54), so it never resolves that name on the machine. Project decision of 2026-12-20.",
+      "closes": "77: intended difference (no datagram goes outside the proxy, so the name of the STUN server is not resolved on the machine behind an HTTP or an HTTPS proxy)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-http-v6first",
+      "signature": "machine.questions destination stun.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind an HTTP or an HTTPS proxy retail asks the resolver of the machine for the name of the STUN server, the datagrams being its own; ours sends no datagram outside the proxy, since datagrams go only through a SOCKS5 relay and nothing ever goes outside the proxy (firefox_antidetect_patch, netwerk/base/StealthRoute.h:52-54), so it never resolves that name on the machine. Project decision of 2026-12-20.",
+      "closes": "77: intended difference (no datagram goes outside the proxy, so the name of the STUN server is not resolved on the machine behind an HTTP or an HTTPS proxy)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-https-v4first",
+      "signature": "machine.questions destination stun.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind an HTTP or an HTTPS proxy retail asks the resolver of the machine for the name of the STUN server, the datagrams being its own; ours sends no datagram outside the proxy, since datagrams go only through a SOCKS5 relay and nothing ever goes outside the proxy (firefox_antidetect_patch, netwerk/base/StealthRoute.h:52-54), so it never resolves that name on the machine. Project decision of 2026-12-20.",
+      "closes": "77: intended difference (no datagram goes outside the proxy, so the name of the STUN server is not resolved on the machine behind an HTTP or an HTTPS proxy)",
+      "os": "linux"
+    },
+    {
+      "cell": "proxy-https-v6first",
+      "signature": "machine.questions destination stun.test: ours did not ask it and retail through the same proxy did",
+      "why": "Behind an HTTP or an HTTPS proxy retail asks the resolver of the machine for the name of the STUN server, the datagrams being its own; ours sends no datagram outside the proxy, since datagrams go only through a SOCKS5 relay and nothing ever goes outside the proxy (firefox_antidetect_patch, netwerk/base/StealthRoute.h:52-54), so it never resolves that name on the machine. Project decision of 2026-12-20.",
+      "closes": "77: intended difference (no datagram goes outside the proxy, so the name of the STUN server is not resolved on the machine behind an HTTP or an HTTPS proxy)",
+      "os": "linux"
     }
   ]
 }

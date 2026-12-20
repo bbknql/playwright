@@ -534,8 +534,7 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
                     differences.append(Difference(COLUMN, "%s %s %s: the types differ, ours asked it with %s (%s) and retail through the same proxy with %s (%s)" % (
                         COLUMN, CLASS_DESTINATION, name, ",".join(ours_types), _shown(_per_type(ours_groups, name)), ",".join(retail_types), _shown(_per_type(retail_groups, name)))))
         for name in sorted(expectation.destinations & retail_names - set(ours_names)):      # a destination of the cell that retail asks and ours does not: less than retail, and the authoritative DNS server of the site sees the question of retail and not ours
-            differences.append(Difference(COLUMN, "%s %s %s: ours did not ask it and retail through the same proxy did (retail asked: %s; ours asked: %s)" % (
-                COLUMN, CLASS_DESTINATION, name, _shown(_per_type(retail_groups, name)), readings_ours[COLUMN])))
+            differences.append(Difference(COLUMN, "%s %s %s: ours did not ask it and retail through the same proxy did" % (COLUMN, CLASS_DESTINATION, name)))      # the row names the difference and nothing that varies from run to run, so that the known file can declare it by this text: what each asked, and how many times, is in the readings of the cell (``COLUMN``, ``COUNT_COLUMN``)
     readings_ours[COUNT_COLUMN] = _count_reading(mine)
     readings_retail[COUNT_COLUMN] = _count_reading(theirs)
     return differences, problems, readings_ours, readings_retail
