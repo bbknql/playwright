@@ -207,9 +207,10 @@ WORKERS_JS = """async () => {
 }"""
 
 
-def _serve(arrivals=None):
+def _serve(arrivals=None, scripts=None):
     """The server of the cells. With ``arrivals`` (a ``queue.Queue``) it also puts there what a request of ``from=sw-after-close`` to
-    `/echo-header` carried: its Accept-Language and the ``languages`` and ``intl`` its worker put in the query."""
+    `/echo-header` carried: its Accept-Language and the ``languages`` and ``intl`` its worker put in the query. With ``scripts`` (a list) it
+    appends there, in order, the Accept-Language of every request for `/sw-lang.js`, the script of the service worker."""
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path.startswith("/opener"):
@@ -222,6 +223,8 @@ def _serve(arrivals=None):
             elif self.path.startswith("/sw-page"):
                 body = PAGE % b"<p>sw</p>"
             elif self.path.startswith("/sw-lang.js"):
+                if scripts is not None:
+                    scripts.append(self.headers.get("Accept-Language", ""))
                 self._send(SW_LANG, "text/javascript")
                 return
             elif self.path.startswith("/wk-lang.js"):
@@ -692,10 +695,12 @@ def test_a_popup_of_a_context_with_no_language_of_its_own_speaks_the_sessions(fi
 # ---------------------------------------------------------------------------------------------------------------------------------
 def _read_a_service_worker(firefox_binary, **context_options):
     """In an it-IT session, a context made with ``context_options`` registers a service worker, and the worker and the page each read the
-    language of their own realm and ask the server for the Accept-Language they send. Returns ``{"sw": ..., "page": ...}``."""
+    language of their own realm and ask the server for the Accept-Language they send. Returns ``{"sw": ..., "page": ..., "script": ...}``;
+    ``script`` is the list, in order, of the Accept-Language of every request for the script of the service worker."""
     from invisible_playwright import InvisiblePlaywright
 
-    srv, base = _serve()
+    scripts = []
+    srv, base = _serve(scripts=scripts)
     try:
         with InvisiblePlaywright(seed=5150, binary_path=firefox_binary, headless=True, locale="it-IT",
                                  timezone="Europe/Rome") as browser:
@@ -703,21 +708,26 @@ def _read_a_service_worker(firefox_binary, **context_options):
             try:
                 page = ctx.new_page()
                 page.goto(base + "/sw-page", wait_until="load", timeout=30_000)
-                return page.evaluate(SW_READ_JS)
+                seen = page.evaluate(SW_READ_JS)
+                seen["script"] = list(scripts)
+                return seen
             finally:
                 ctx.close()
     finally:
         srv.shutdown()
 
 
-def _assert_page_and_service_worker_speak(seen, locale, whose, sw_header_locale=None):
+def _assert_page_and_service_worker_speak(seen, locale, whose, sw_header_locale=None, script_header_locale=None):
     """Every reading of the page and of its service worker is the wanted ``locale``'s; ALL the differences are collected, by road, and
     reported in one assertion with the whole readings, so that one red run says which road differs. ``sw_header_locale`` is the language
     the Accept-Language of the service worker's own request is expected in (default: ``locale``, so the page and the worker agree); when it
     is given and is not ``locale``, the test pins an open defect: the header of the worker must be that of ``sw_header_locale``, and the
-    run is red with a message of its own if the header becomes the one of ``locale``."""
+    run is red with a message of its own if the header becomes the one of ``locale``. ``script_header_locale`` is the same for the request for
+    the script of the service worker (``seen["script"]``, the Accept-Language of each such request; default: ``locale``): every one must be in
+    that language, and an empty list is a difference, never a pass."""
     expected = _expected(locale)
     sw_expected_header = _expected(sw_header_locale or locale)["header"]
+    script_expected_header = _expected(script_header_locale or locale)["header"]
     want = {"languages": expected["languages"], "language": expected["language"], "intl": locale, "number": locale}
     mismatches = {}
     for who, key in (("service worker", "sw"), ("page", "page")):
@@ -728,17 +738,32 @@ def _assert_page_and_service_worker_speak(seen, locale, whose, sw_header_locale=
         wanted_header = sw_expected_header if key == "sw" else expected["header"]
         if _tags(got["header"]) != wanted_header:
             mismatches["%s Accept-Language" % who] = {"seen": got["header"], "wanted": wanted_header}
+    if not seen["script"]:
+        mismatches["service worker script Accept-Language"] = {"seen": [], "wanted": script_expected_header,
+                                                               "why": "no request for the script was seen"}
+    else:
+        wrong = [header for header in seen["script"] if _tags(header) != script_expected_header]
+        if wrong:
+            mismatches["service worker script Accept-Language"] = {"seen": wrong, "wanted": script_expected_header}
+    script_defect_gone = (script_header_locale not in (None, locale) and bool(seen["script"])
+                          and all(_tags(header) == expected["header"] for header in seen["script"]))
+    if script_defect_gone:
+        mismatches.pop("service worker script Accept-Language", None)
+        assert False, (
+            "the open defect is gone for the script of the service worker: remove it from the known limit of CHANGELOG 0.65.0 and make this "
+            "test assert that it agrees. Other differences, if any: %r. Whole readings: service worker %r, page %r, requests for the script %r"
+            % (mismatches, seen["sw"], seen["page"], seen["script"]))
     defect_gone = (sw_header_locale not in (None, locale) and _tags(seen["sw"]["header"]) == expected["header"])
     if defect_gone:
         mismatches.pop("service worker Accept-Language", None)
         assert False, (
             "the open defect is gone: the request of the service worker now carries the language of its context. Remove the known limit of "
             "CHANGELOG 0.65.0 and make this test assert that the page and the worker agree. Other differences, if any: %r. Whole readings: "
-            "service worker %r, page %r" % (mismatches, seen["sw"], seen["page"]))
+            "service worker %r, page %r, requests for the script %r" % (mismatches, seen["sw"], seen["page"], seen["script"]))
     assert not mismatches, (
-        "the page and the service worker of %s do not speak %s alike (the header of the worker is expected in %s). Differences: %r. "
-        "Whole readings: service worker %r, page %r"
-        % (whose, locale, sw_header_locale or locale, mismatches, seen["sw"], seen["page"]))
+        "the page and the service worker of %s do not speak %s alike (the header of the worker is expected in %s, that of the request for "
+        "its script in %s). Differences: %r. Whole readings: service worker %r, page %r, requests for the script %r"
+        % (whose, locale, sw_header_locale or locale, script_header_locale or locale, mismatches, seen["sw"], seen["page"], seen["script"]))
 
 
 @pytest.mark.e2e
@@ -753,9 +778,13 @@ def test_a_service_worker_of_a_context_with_its_own_language_reads_in_it_and_its
     list (compared by their tags). This is an open defect of 0.65.0 (CHANGELOG, Known limits). The test pins it: it is red if the defect
     is gone (then the known limit is removed and the test goes back to asserting that the page and the worker agree), or if any other
     reading differs where none is declared. One assertion collects every difference, so a red run names which road disagrees.
+    The request for the script of the service worker (the GET of ``/sw-lang.js`` the registration makes) is read too: it is born in the parent
+    process with no browsing context, so every such request carries the session's Accept-Language, and the test pins that as well; it is red
+    if none was seen, or if they become the context's language (a message of its own).
     """
     seen = _read_a_service_worker(firefox_binary, locale="de-DE")
-    _assert_page_and_service_worker_speak(seen, "de-DE", "a de-DE context in an it-IT session", sw_header_locale="it-IT")
+    _assert_page_and_service_worker_speak(seen, "de-DE", "a de-DE context in an it-IT session", sw_header_locale="it-IT",
+                                          script_header_locale="it-IT")
 
 
 @pytest.mark.e2e
