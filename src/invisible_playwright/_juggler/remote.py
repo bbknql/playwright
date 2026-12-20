@@ -37,8 +37,10 @@ keeps them on the client record (`RemoteClient.handshake`); none of them
 changes the launch. There is no version check, no 428 and no limit of ours: any
 client is accepted, whatever it says it is. What a client can still choose is
 what Playwright lets a client choose per context (`newContext` options); the
-server fills the ones it omitted from the session's profile (viewport, screen,
-locale, timezone), and `context_options_override=True` makes the server's win.
+server fills the ones it omitted from the session's profile (viewport, screen;
+the locale, the timezone and the position are the session's at that moment, given
+by the browser that holds the persona file), and `context_options_override=True`
+makes the server's win.
 
 LIMITS OF THIS FIRST VERSION, said instead of hidden.
   * `launchPersistentContext` and `profile_dir` are not served.
@@ -72,7 +74,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import memprobe, wire
 from .dispatcher import Deferred, ProtocolException
 from .server import (BrowserDispatcher, BrowserTypeDispatcher, JugglerServer,
-                     LocalUtilsDispatcher, RefusingDispatcher, context_defaults_for)
+                     EXIT_DEFAULTS, LocalUtilsDispatcher, RefusingDispatcher, context_defaults_for)
 from .transport import _error_payload
 
 #: The client whose call a worker thread is answering.
@@ -508,7 +510,17 @@ class RemoteEndpoint:
         if method == "newPage" and "pageNumber" not in params:
             params["pageNumber"] = next(self._pages)
         if message.get("guid") == self.browser.guid:
-            for key, value in context_defaults_for(self.context_defaults, params.get("noDefaultViewport"), params.get("proxy")).items():
+            # The zone, the language and the position of a context are the session's NOW, and the browser that holds the persona file gives them
+            # (`BrowserDispatcher._given_the_session_s_values`): what this endpoint took at the launch is not written into the context. With
+            # `context_options_override` the session wins over what the client wrote for them too, so the client's own are taken out.
+            session_decides = self.browser.live is not None and not params.get("proxy")
+            defaults = context_defaults_for(self.context_defaults, params.get("noDefaultViewport"), params.get("proxy"))
+            if session_decides:
+                defaults = {key: value for key, value in defaults.items() if key not in EXIT_DEFAULTS}
+                if self.context_options_override:
+                    for key in EXIT_DEFAULTS:
+                        params.pop(key, None)
+            for key, value in defaults.items():
                 if self.context_options_override or key not in params:
                     params[key] = value
         return dict(message, params=params)

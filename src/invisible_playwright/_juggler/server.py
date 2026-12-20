@@ -6698,6 +6698,7 @@ class BrowserDispatcher(Dispatcher):
                                 {"removeOnDetach": True}, timeout=None)
         context_id = result["browserContextId"]
         with self._values_held():
+            params = self._given_the_session_s_values(params)
             follow = self._follows(params)
             try:
                 self._apply_context_options(context_id, params)
@@ -7006,6 +7007,22 @@ class BrowserDispatcher(Dispatcher):
         persona file."""
         return contextlib.nullcontext() if self.live is None else self.live.exclusive
 
+    def _given_the_session_s_values(self, params: Dict) -> Dict:
+        """`params` with the zone, the language and the position of the session as it is NOW in each of the three the caller did not write
+        (`EXIT_DEFAULTS`): the one place that decides them for a context, whoever makes it (the in-process client, a client of a served browser,
+        the launch). A context with a proxy of its own is left as it is: the exit of that proxy decides them (`own_proxy_context`). Without a persona file
+        the session has no values of its own to give."""
+        if self.live is None or params.get("proxy"):
+            return params
+        now = self.live.defaults()
+        given = dict(params)
+        if now.get("timezoneId") and not (params.get("timezoneId") or params.get("timezone_id")):
+            given["timezoneId"] = now["timezoneId"]
+        for key in ("locale", "geolocation"):
+            if now.get(key) and not params.get(key):
+                given[key] = now[key]
+        return given
+
     def _follows(self, options: Dict) -> frozenset:
         """Which of the session's values a context made with `options` follows: those its caller did not write for it, decided once, when the
         context is made, from the session's values at that moment."""
@@ -7077,6 +7094,7 @@ class BrowserDispatcher(Dispatcher):
         applied the same way.
         """
         with self._values_held():
+            params = self._given_the_session_s_values(params)
             follow = self._follows(params)
             self._apply_context_options(None, params)
             context = BrowserContextDispatcher(self.server, self, params, None)

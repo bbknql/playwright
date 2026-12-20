@@ -28,7 +28,7 @@ from ._cursor import (ENGINE_PYTHON,
                       max_seconds_for as _cursor_max_seconds)
 from ._engine import resolve_executable
 from ._juggler.server import (COMPOSED_PREF, GEO_SEED_PREF, MOTION_BUDGET_PREF, POINTER_PREF, SESSION_SEED_PREF, EXIT_PREF, UDP_STUN_PREF,
-                              declared_viewport, merged_context_kwargs)
+                              declared_viewport, merged_context_kwargs, EXIT_DEFAULTS)
 from typing import Any, Dict, Optional
 
 from invisible_core import Exit, compose_session_prefs, context_geometry, make_virtual_display, windows_version_to_declare
@@ -640,22 +640,14 @@ class CommonLaunch:
             kwargs["geolocation"] = dict(self._geolocation)
         return kwargs
 
-    def _live_defaults(self, defaults: Dict[str, Any]) -> Dict[str, Any]:
-        """`defaults` (the declared context defaults, taken once) with the values the session declares NOW: after a change of its persona
-        file (`invisible_core.persona_file`) a context made later follows the session, as a context made before it did. Unchanged
-        until a change was applied."""
-        state = state_for(self._session_token.value)
-        if state is None or not state.changed():
+    def _defaults_this_side_gives(self, defaults: Dict[str, Any]) -> Dict[str, Any]:
+        """`defaults` (the declared context defaults, taken once) for a context made now. With a persona file the browser's server decides the
+        zone, the language and the position of a context (`BrowserDispatcher._given_the_session_s_values`: the ones the session declares at that
+        moment, a change of the file included), so they are not given here and a context the caller wrote none for is left to it. Without one
+        (no session state) the defaults of the launch stay."""
+        if state_for(self._session_token.value) is None:
             return defaults
-        live = state.defaults()
-        merged = dict(defaults)
-        merged["timezone_id"] = live["timezoneId"]
-        merged["locale"] = live["locale"]
-        if "geolocation" in live:
-            merged["geolocation"] = live["geolocation"]
-        else:
-            merged.pop("geolocation", None)
-        return merged
+        return {key: value for key, value in defaults.items() if key not in EXIT_DEFAULTS}
 
     def _build_env(self, prefs: Dict[str, Any]) -> Dict[str, str]:
         """Env for the Firefox subprocess, then stamped with this session's token.
