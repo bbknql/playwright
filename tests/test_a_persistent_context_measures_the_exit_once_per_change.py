@@ -1,16 +1,18 @@
-"""A persistent context launched with a proxy has the zone and the position of its exit followed by ONE party, the server, and the exit is measured once per change (no browser).
+"""A persistent context launched with a proxy has the zone, the position and the road of its exit followed by ONE party, the server, and the exit is measured once per change (no browser).
 
 THE KNOWN-BAD INPUT. ``launch_persistent_context(proxy=...)`` reaches the server as ``launchPersistentContext`` whose params carry ``proxy``; ``op_launch_persistent`` hands
 the SAME params to ``op_default_context``, which calls ``_apply_context_options(None, params)``: a ``proxy`` in them makes the default context "a context given a proxy of its own"
 (``own_proxy_context`` + ``ExitFollow.born(None, ...)``), followed by the server on every new page (``ExitFollow.check_context``). The client follows the exit of the session as well
-(``_follow_exit_in_persistent_context``, ``setSessionGeo``). Two followers of the same exit: two measurements of the exit through the proxy and two pairs of
-``Browser.setTimezoneOverride`` / ``Browser.setGeolocationOverride`` to the default context, for ONE change.
+(``_follow_exit_in_persistent_context``, ``setSessionGeo``, ``setSessionRoad``). Two followers of the same exit: two measurements of the exit through the proxy, two UDP exchanges
+(two UDP ASSOCIATE at the proxy) and two pairs of ``Browser.setTimezoneOverride`` / ``Browser.setGeolocationOverride`` to the default context, for ONE change.
 
-The rule: for one change of the exit, a persistent context with a proxy has the exit measured once (one check through the proxy), the default context is sent the zone and the
-position of the new exit once, and the last word of the default context is the new exit.
+The rule: for one change of the exit, a persistent context with a proxy has the exit measured once (one check through the proxy, one UDP exchange), the default context is sent
+the zone and the position of the new exit once, its last ``Browser.setContextProxy`` carries the road of the new exit (its addresses and its UDP), and the client does not
+send ``Browser.setBrowserProxy`` for it (the one party that follows it is the server).
 
-The client, the engine's pipe and the UDP exchange of the core are stand-ins that record; the measurement of the exit and the core's decision are replaced by answers the test chooses
-(exits of the documentation ranges). The client's channel to the context hands what it is sent to the real server dispatcher, as the transport does.
+The client, the engine's pipe and the UDP exchange of the core are stand-ins that record (the exchange answers at once, with no wait for a limit); the measurement of the exit
+and the core's decision are replaced by answers the test chooses (exits of the documentation ranges). The client's channel to the context hands what it is sent to the real
+server dispatcher, as the transport does.
 """
 from __future__ import annotations
 
@@ -22,7 +24,8 @@ import pytest
 
 from _browser_census import closes_with_the_test
 from _lab_egress import an_exit
-from invisible_core import SessionLocale, _geo
+from invisible_core import SessionLocale, _geo, _udp_exit
+from invisible_core._exit import UdpProbe
 from invisible_core.juggler.connection import EventListeners
 from invisible_playwright import _session
 from invisible_playwright._juggler import server as server_module
@@ -100,10 +103,30 @@ class _ClientContext:
         return self._dispatcher.op_new_page({"pageNumber": 0})
 
 
+class _Relay:
+    """The UDP exchange of the core, replaced: every exchange begun is one UDP ASSOCIATE at the proxy, and it ends at once with the exit it is told."""
+
+    def __init__(self, monkeypatch):
+        self.started = []
+        monkeypatch.setattr(_udp_exit, "start_measurement", self._start)
+
+    def _start(self, proxy, udp_stun_servers=None):
+        self.started.append(dict(proxy))
+        return _Exchange()
+
+
+class _Exchange:
+    def exit_is(self, v4, v6):
+        self._exit = (v4, v6)
+
+    def probe(self):
+        return UdpProbe("mapped", *self._exit)
+
+
 def test_one_change_of_the_exit_is_followed_once_in_a_persistent_context_with_a_proxy(monkeypatch, tmp_path):
     now = [1000.0]
     monkeypatch.setattr(BrowserDispatcher, "exit_clock", staticmethod(lambda: now[0]), raising=False)
-    engine, checks = _Engine(), []
+    engine, relay, checks = _Engine(), _Relay(monkeypatch), []
     answer = [(_session.USCITA_REGGE, None)]
 
     def egress(proxy, atteso, **kw):
@@ -146,18 +169,24 @@ def test_one_change_of_the_exit_is_followed_once_in_a_persistent_context_with_a_
         session._ultimo_controllo_uscita = float("-inf")
         engine.sent.clear()
         checks.clear()
+        relay.started.clear()
         context.new_page()
 
         zones = [p for m, p in engine.sent if m == "Browser.setTimezoneOverride"]
         points = [p for m, p in engine.sent if m == "Browser.setGeolocationOverride"]
+        roads = [p for m, p in engine.sent if m == "Browser.setContextProxy" and not p.get("browserContextId")]
         sent = [m for m, _p in engine.sent]
-        assert len(checks) == 1, (
-            "ONE change of the exit of a persistent context with a proxy was measured %d times through the proxy (%r), and the engine was sent %r: the persistent context is followed by "
-            "the client (`setSessionGeo`) AND by the server (`ExitFollow` for the default context, born with the `proxy` of the launch in `op_default_context`)" % (len(checks), checks, sent))
+        assert (len(checks), len(relay.started)) == (1, 1), (
+            "ONE change of the exit of a persistent context with a proxy was measured %d times through the proxy (%r) and its UDP exchanged %d times (UDP ASSOCIATE at the proxy), "
+            "and the engine was sent %r: the persistent context is followed by the client (`setSessionGeo`, `setSessionRoad`) AND by the server (`ExitFollow` for the default context, "
+            "born with the `proxy` of the launch in `op_default_context`)" % (len(checks), checks, len(relay.started), sent))
         assert len(zones) == 1 and len(points) == 1, (
             "the default context of the persistent launch was sent %d zone commands (%r) and %d position commands (%r) for ONE change of the exit; the engine was sent %r"
             % (len(zones), zones, len(points), points, sent))
         assert zones[0].get("timezoneId") == TOKYO and not zones[0].get("browserContextId") and points[0].get("geolocation") == POINT_TOKYO and not points[0].get("browserContextId"), (
             "the last word of the default context is not Tokyo for the zone and the position: zone %r, position %r" % (zones, points))
+        assert roads and roads[-1]["road"]["exit"] == {"v4": True, "v6": TOKYO_ADDRESSES[1], "udp": "whole"}, (
+            "the last road the default context was sent is not the one of the new exit (its addresses and its UDP): %r" % (roads,))
+        assert "Browser.setBrowserProxy" not in sent, "the client followed the road of the persistent context as well as the server: the engine was sent %r" % (sent,)
     finally:
         server.shutdown()
