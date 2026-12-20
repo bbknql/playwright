@@ -35,7 +35,7 @@ reads it. A ``fetch`` case behind an HTTP proxy says its road in its id (``Case.
 measurement of the core is the real one, through the proxy of the case (``the_measure_of_a_road_is_real``), and the proxy either carries the twin of its probes
 to port 80 or refuses every CONNECT to it (``HttpProxy(tunnels_port_80=...)``), so the core declares the form the case names, which the test reads back from the wire
 before it judges anything. On the CONNECT road the proxy must be handed the CONNECT as before; on the other it must be handed a GET in absolute form naming ``host:port``,
-no CONNECT to that name or to its address at that port, and no DoH question outside the proxy (the case asks for no question through it; whether the session asks the name through the proxy is the difference the matrix measures and declares, CHANGELOG.md "Known differences"). The rest of the cases keep the measurement the
+no CONNECT to that name or to its address at that port, and no DoH question outside the proxy (the case asks for no question through it; whether the session asks the name through the proxy is the difference the matrix measures and declares, CHANGELOG.md, "Known limits" of 0.65.0, the lookup of every name through the proxy). The rest of the cases keep the measurement the
 session declares (``_hermetic_session``): the road of a TURN server is a tunnel on either.
 
 Expected, case by case, on the published engine firefox-63 and on firefox-64 (the tree with the TURN-by-name fix): ``EXPECTED``, below. Nothing
