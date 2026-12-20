@@ -11,7 +11,7 @@ run 46828919060), which agree. ``scripts/extract_retail_syscolors.py`` now write
 3. the committed reference has, at every DPR it holds, exactly the colors of ``syscolors-source.json`` (what the script wrote from the captures), the source lists two captures on two builds with
    the sha256 of their ``result.json``, and the key order of the gate's list is the reference's;
 4. the same for ``items["surface.mq"]["prefers-color-scheme"]``: the host gate (candidate e77/candidate-2) was red on 4 leaves, "retail surface.mq.prefers-color-scheme", because the reference said
-   ["dark"], typed from a machine with the apps in dark mode and written by no script, while the two captures read ``media.prefersLight`` true and ``media.prefersDark`` false (the page reads
+   ["dark"], present since the root commit and written by no script, while the two captures read ``media.prefersLight`` true and ``media.prefersDark`` false (the page reads
    ``matchMedia('(prefers-color-scheme: light|dark)').matches``, RetailCaptures ``pages/syscolors-1.html``, the reading of ``host_gate_page.html``). The script writes that key from them at every
    DPR; it refuses a capture without ``media``, one whose value is not a boolean, one that reads no scheme or two, and two captures that read two schemes.
 
