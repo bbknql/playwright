@@ -5333,31 +5333,39 @@ def beside(address: str) -> str:
     return str(type(found)(int(found) ^ 0xABCD))
 
 
-def test_the_exit_with_ipv6_and_no_udp_reads_as_retail_where_ours_has_the_exit_as_its_host_and_the_ports_of_windows(monkeypatch):
+def test_the_exit_with_ipv6_and_no_udp_reads_as_retail_where_ours_has_the_exit_as_its_host_and_the_ports_are_not_compared_on_linux(monkeypatch):
     cell = m.cell_by_id("e1e-permission-no-udp")
     result = judged_e1e(e1e_ours(exit6_of(cell)), e1e_retail(), monkeypatch)
     assert result.reference_problems == [] and [d for d in result.differences if d.column.startswith("webrtc.")] == [], [d.signature for d in result.differences]
     assert result.readings_retail["webrtc.host"].count("rel:ports_consecutive=False") == 1, "the reading of retail is shown as it was measured"
-    assert "rel:ports_consecutive=True" in result.readings_ours["webrtc.host"]
+    assert "rel:ports_consecutive=True" in result.readings_ours["webrtc.host"], "the readings shown keep the token of both sides"
 
 
-def test_the_two_readings_of_the_exit_without_udp_each_write_a_difference_when_ours_does_not_read_as_retail_would(monkeypatch):
+def test_the_host_of_the_exit_without_udp_writes_a_difference_when_ours_does_not_read_as_retail_would(monkeypatch):
     cell = m.cell_by_id("e1e-permission-no-udp")
     exit6 = exit6_of(cell)
-    apart = judged_e1e(e1e_ours(exit6, (5001, 5009)), e1e_retail(), monkeypatch)
-    assert [d.signature for d in apart.differences if d.column == "webrtc.host"] == ["webrtc.host +rel:ports_consecutive=False -rel:ports_consecutive=True"], "ours with its ports apart is not what retail on Windows reads"
     one_family = judged_e1e(gathered(ice(lab.v4(192, 168, 1, 2), 5001), ice(lab.v4(192, 168, 1, 2), 9, "TCP")), e1e_retail(), monkeypatch)
     assert "webrtc.relation.host +host6=none -host6=public" in [d.signature for d in one_family.differences], "ours with no IPv6 host is a difference as before"
     other = judged_e1e(e1e_ours(beside(exit6)), e1e_retail(), monkeypatch)
     assert [d.signature for d in other.differences if d.column == "webrtc.relation.host"] == ["webrtc.relation.host +host6=other -host6=public"], "a host6 that is not the exit of the road is a difference"
 
 
-def test_the_ports_of_retail_are_read_as_windows_reads_them_only_where_the_cell_says_so_and_only_on_linux(monkeypatch):
+def test_the_token_of_the_ports_is_left_out_of_the_comparison_of_one_cell_on_linux_and_of_no_other_token_cell_or_system(monkeypatch):
     cell = m.cell_by_id("e1e-permission-no-udp")
-    assert [c.id for c in m.cells_catalogue() if c.windows_ports] == [cell.id], "one cell: direct-cli46 reads its ports in host-ports and e1-permission declares them"
+    assert m.PORTS_NOT_COMPARED_ON_LINUX == (cell.id,), "one cell: direct-cli46 reads its ports in host-ports (Windows) and e1-permission declares them (os linux)"
+    assert m.PORTS_TOKEN == "rel:ports_consecutive="
     on_windows = judged_e1e(e1e_ours(exit6_of(cell)), e1e_retail(), monkeypatch, system="windows")
-    assert "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True" in [d.signature for d in on_windows.differences], "on any other system the reading of retail is the one measured"
-    assert m.retail_ports_as_windows({"webrtc.host": "host/udp/4/private|rel:ports_consecutive=None"}) == {"webrtc.host": "host/udp/4/private|rel:ports_consecutive=None"}
-    assert m.retail_ports_as_windows({"webrtc.host": "host/udp/4/private|rel:ports_consecutive=True"}) == {"webrtc.host": "host/udp/4/private|rel:ports_consecutive=True"}
-    assert m.retail_ports_as_windows({"webrtc.host": "rel:ports_consecutive=False|a"}) == {"webrtc.host": "a|rel:ports_consecutive=True"}
-    assert m.retail_ports_as_windows({"tcp.dual": "ok/6/h2"}) == {"tcp.dual": "ok/6/h2"} and m.retail_ports_as_windows({"webrtc.host": m.UNMEASURED}) == {"webrtc.host": m.UNMEASURED}
+    assert "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True" in [d.signature for d in on_windows.differences], "on any other system the token is compared with the reading of retail"
+    only_ports = {"webrtc.host": "host/udp/4/private|rel:ports_consecutive=None|host/udp/6/public"}
+    assert m.without_the_ports_token(only_ports) == {"webrtc.host": "host/udp/4/private|host/udp/6/public"}, "the token is the only one that leaves"
+    assert m.without_the_ports_token({"webrtc.host": "rel:ports_consecutive=False"}) == {"webrtc.host": ""}
+    other = {"tcp.dual": "ok/6/h2", "webrtc.reflexive": "rel:ports_consecutive=True", "ctx:a/webrtc.host": "rel:ports_consecutive=True", "webrtc.host": m.UNMEASURED}
+    assert m.without_the_ports_token(other) == other, "no other column, and an unmeasured column stays unmeasured"
+    for other_cell in (c for c in m.cells_catalogue() if c.id != cell.id and c.id in ("e1-permission", "direct-cli46")):
+        record_ours, record_retail = standard_record(), standard_record()
+        record_ours["webrtc"], record_retail["webrtc"] = e1e_ours(exit6_of(cell)), e1e_retail()
+        monkeypatch.setattr(m, "system_name", lambda: "linux")
+        found = m.judge_cell(other_cell, run(record_ours, declared(1)), refs_for(other_cell, record_retail), fake_ports(), lambda a: "Europe/Lisbon")
+        assert "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True" in [d.signature for d in found.differences], "%s still compares the token on Linux" % other_cell.id
+    one_family = judged_e1e(gathered(ice(lab.v4(192, 168, 1, 2), 5001), ice(lab.v4(192, 168, 1, 2), 9, "TCP")), e1e_retail(), monkeypatch)
+    assert any(d.column == "webrtc.host" and "host/udp/6/public" in d.signature for d in one_family.differences), "a missing IPv6 host candidate is still a difference of webrtc.host"

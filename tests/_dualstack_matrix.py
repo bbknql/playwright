@@ -334,10 +334,6 @@ class Cell:
     #: is cli4) run on a lab with IPv4 only (``lab.WindowsLab(label="cli4")``), the same client as on Linux, so the network of this cell and of its references is not read as the home with NAT44 that Windows cannot make.
     windows_home: Optional[str] = None
     sync: bool = False
-    #: The retail reference of this cell runs on Linux, where its host UDP ports are the ones the kernel chooses (apart), and ours has the ports of Windows on every system (consecutive, ``windows_ports_reading``); the Windows retail
-    #: is the reference of that reading and cannot be read here (this cell runs on Linux only), so on Linux the retail reading of ``rel:ports_consecutive`` is the one the Windows retail has (``retail_ports_as_windows``) and ours is judged against it.
-    #: Only a cell that has no declared difference for that reading sets it (``direct-cli46`` reads the ports in ``host-ports``, ``e1-permission`` declares them with ``os`` linux).
-    windows_ports: bool = False
     #: The product promises to refuse this launch (direct, on an exit with no IPv4): the cell asserts the refusal, nothing is compared.
     refusal: bool = False
     #: On Windows, a cell that sets this is launched with ``udp_stun_servers`` naming the lab's STUN over IPv4 and over IPv6, so that the engine observes the IPv6 of the exit; the retail browser is given nothing. On Linux every cell is (``build_case``).
@@ -784,7 +780,7 @@ def _extra_cells() -> List[Cell]:
         Cell("e1-permission", "e1", "cli46", workload="permission", ref_family=Reference("cli46", "permission"), expect_v6=True, checks=("declaration",), exit_stun=True,
              windows_key="a machine whose host addresses are only its own"),
         Cell("e1e-permission-no-udp", "e1", "clipx", road=NO_UDP_V6_ROAD, workload="permission", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46u", "permission"), expect_v6=True,
-             checks=("declaration",), exit_stun=True, windows_ports=True),
+             checks=("declaration",), exit_stun=True),
         Cell("e2-plain-http", "e2", "clipx", road=PLAIN_ROAD, workload="plain", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "plain", executor=EXECUTOR_PLAIN),
              executor=EXECUTOR_PLAIN),
         Cell("e2-plain-http-connect-refused", "e2", "clipx", road=SSL_PORTS_ROAD, workload="plain", prefs=_ours_proxy_prefs(), ref_family=Reference("cli46", "plain", executor=EXECUTOR_PLAIN),
@@ -1768,18 +1764,21 @@ def webrtc_columns(webrtc: Any, road: Optional["Road"] = None) -> Dict[str, str]
     return {"webrtc.host": "|".join(sorted(host)), "webrtc.reflexive": "|".join(sorted(reflexive)) or "none", **relation_reading(relations)}
 
 
-PORTS_APART, PORTS_CONSECUTIVE = "rel:ports_consecutive=False", "rel:ports_consecutive=True"
+#: The reading of the host UDP ports of the two families (``rel:ports_consecutive=<True|False|None>``), a token of the column ``webrtc.host``.
+PORTS_TOKEN = "rel:ports_consecutive="
+#: The cells that do not compare that one token on Linux, and no other token or cell: the retail they are read against runs on Linux, where the host UDP ports are the ones the kernel chooses (apart), and ours has the ports of Windows
+#: on every system (consecutive), so there the comparison does not measure the product. Retail on Windows is the reference of that reading, and its ports were consecutive in every run read (run 49106034642: 63248 and 63249,
+#: 64495 and 64496, 58323 and 58324; the run with the permission, 25 ports from 61378 to 61402). This cell runs on Linux only (its reference, the network that filters UDP, is not one Windows makes), so the ports are read
+#: elsewhere: ``direct-cli46`` on Windows (the check ``host-ports``) and ``e1-permission`` (an entry with ``os`` linux in the file of known differences).
+PORTS_NOT_COMPARED_ON_LINUX = ("e1e-permission-no-udp",)
 
 
-def retail_ports_as_windows(columns: Dict[str, str]) -> Dict[str, str]:
-    """``columns`` (the readings of the retail reference of a cell) with the reading of the host UDP ports as retail on WINDOWS has it: consecutive. Retail on Linux takes the ports the kernel chooses, which are apart (False), and
-    ours has the ports of Windows on every system (consecutive), so on Linux retail is not the reference of that one token of ``webrtc.host``; retail on Windows is, and its ports were consecutive in every run read (run 49106034642:
-    63248 and 63249, 64495 and 64496, 58323 and 58324; the run with the permission, 25 ports from 61378 to 61402; the same source as the entry of ``direct-cli46`` in ``dualstack_known_differences.json``). Only the value False is read as
-    Windows reads it: a reference with no pair to compare (None: one family) stays None, and ours is still judged against it, so a run of ours with ports apart, or with one family, is a difference as before."""
+def without_the_ports_token(columns: Dict[str, str]) -> Dict[str, str]:
+    """``columns`` without the token ``PORTS_TOKEN`` of the column ``webrtc.host``; every other token and every other column as it is."""
     host = columns.get("webrtc.host")
-    if host is None or PORTS_APART not in host.split("|"):
+    if host is None or host == UNMEASURED:
         return columns
-    return {**columns, "webrtc.host": "|".join(sorted(PORTS_CONSECUTIVE if token == PORTS_APART else token for token in host.split("|")))}
+    return {**columns, "webrtc.host": "|".join(t for t in host.split("|") if not t.startswith(PORTS_TOKEN))}
 
 
 def context_webrtc_columns(record: Dict[str, Any], context: str, road: Optional["Road"] = None) -> Dict[str, str]:
@@ -3604,9 +3603,10 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             if road_run is not None:      # a retail run that was not made is already a problem of the reference
                 declared_ref, wrong_road = family_by_the_condition(road_ref, road_run, declared_ref, lambda column, prefix="ctx:%s/" % ctx.name: column.startswith(prefix))
                 result.reference_problems += [problem for problem in wrong_road if problem not in result.reference_problems]
-    if cell.windows_ports and system_name() == "linux":      # the retail of Linux is not the reference of the ports of ours, the retail of Windows is (``Cell.windows_ports``)
-        declared_ref = retail_ports_as_windows(declared_ref)
-    differences, broken = compare(mine, declared_ref, udp_ref, skip)
+    if cell.id in PORTS_NOT_COMPARED_ON_LINUX and system_name() == "linux":      # the one token of the ports, in the cells named there, on Linux (``PORTS_NOT_COMPARED_ON_LINUX``); the readings shown keep it
+        differences, broken = compare(without_the_ports_token(mine), without_the_ports_token(declared_ref), udp_ref, skip)
+    else:
+        differences, broken = compare(mine, declared_ref, udp_ref, skip)
     result.differences += differences
     result.reference_problems += ["the retail reading %s was not measured" % column for column in broken]
     result.readings_ours = dict(mine)
