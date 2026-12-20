@@ -2855,5 +2855,38 @@
   "fix": "oss-invisible/playwright@9df5b3e2a45070fee687bc390a09d280c379cc49",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_cell_of_a_class_is_a_lab_error_when_its_rule_did_not_fire.py::test_the_leg_of_retail_of_the_second_rule_is_due_when_any_name_it_fails_was_refused",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail leg of the second rule of reply 4 (the cell socks5-reply4-every-name-but-the-document-names-only) was due only when the double answered a name the rule fails with a scripted reply after 3030 ms, but the double decides to refuse a name when the request arrives and the browser leaves during the wait (client_gone, a record with no code and no delay): whether retail shows a scripted reply or a client that left is a race between the browser closing and the wait, so the leg was a lab error that no run of the cell could exclude; the leg is now due on either outcome (red on the parent of the fix: not measured), the document, the start names of the core, addresses and served requests still do not count, and the text of a leg that is not measured lists what retail asked by name",
+  "fix": "oss-invisible/playwright@a889658febc71600bf4b32cccaf7e615df734f9c",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_cell_of_a_class_is_a_lab_error_when_its_rule_did_not_fire.py::test_the_leg_of_retail_of_the_second_rule_is_due_when_a_name_it_fails_was_asked_and_the_client_left_during_the_wait",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail leg of the second rule of reply 4 (the cell socks5-reply4-every-name-but-the-document-names-only) was due only when the double answered a name the rule fails with a scripted reply after 3030 ms, but the double decides to refuse a name when the request arrives and the browser leaves during the wait (client_gone, a record with no code and no delay): whether retail shows a scripted reply or a client that left is a race between the browser closing and the wait, so the leg was a lab error that no run of the cell could exclude; the leg is now due on either outcome (red on the parent of the fix: not measured), the document, the start names of the core, addresses and served requests still do not count, and the text of a leg that is not measured lists what retail asked by name",
+  "fix": "oss-invisible/playwright@a889658febc71600bf4b32cccaf7e615df734f9c",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_cell_of_a_class_is_a_lab_error_when_its_rule_did_not_fire.py::test_the_text_of_a_retail_leg_that_is_not_measured_lists_the_names_it_asked_by_name_with_their_outcome_sorted_once_and_at_most_twelve",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail leg of the second rule of reply 4 (the cell socks5-reply4-every-name-but-the-document-names-only) was due only when the double answered a name the rule fails with a scripted reply after 3030 ms, but the double decides to refuse a name when the request arrives and the browser leaves during the wait (client_gone, a record with no code and no delay): whether retail shows a scripted reply or a client that left is a race between the browser closing and the wait, so the leg was a lab error that no run of the cell could exclude; the leg is now due on either outcome (red on the parent of the fix: not measured), the document, the start names of the core, addresses and served requests still do not count, and the text of a leg that is not measured lists what retail asked by name",
+  "fix": "oss-invisible/playwright@a889658febc71600bf4b32cccaf7e615df734f9c",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
