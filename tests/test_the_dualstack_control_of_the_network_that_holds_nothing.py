@@ -1,9 +1,9 @@
 """The control column of the dual-stack matrix (``he.control``) on the network of the cells, which holds nothing, and on the twin that holds the AAAA.
 
-Every cell but the twin is given a network that holds nothing: the lab answers the A and the AAAA at once, and the browser reads the AAAA before the A or within the wait of Happy Eyeballs after it (the DNS client of
-Windows sends the two apart by 5 ms in retail, 1 ms in ours). The control reads what the lab wrote (``held`` 0 in every record of the name) and when each answer reached Happy Eyeballs, and judges nothing by a duration of its own:
-the wait is the timer the attempt set, else ``resolution_delay_ms()``. The twin holds the AAAA ``held_seconds()``, which is ``HELD_FACTOR`` times what the answer must outlast: the time from the prefetch of the channel to
-the attempt, ``G_MAX_MS`` at most, and the wait of Happy Eyeballs.
+Every cell but the twin is given a network that holds nothing: the lab answers the A and the AAAA at once, and the browser reads the answer of the family its attempt prefers (``CreateHappyEyeballs ipPref``) before the other one
+or before the timer the attempt had set ran out. Where it reads it after both, the network gave Happy Eyeballs a race the lab did not order: a lab error (the DNS client of Windows sends the two apart by 5 ms in retail, 1 ms in ours).
+The control reads what the lab wrote (``held`` 0 in every record of the name) and when each answer reached Happy Eyeballs, and judges nothing by a duration of its own: the wait is the timer the attempt set, from the instant
+of its line. The twin holds the AAAA until the site accepted the IPv4 connection of the client (``released_on`` ``accept``): the lab holds by an event, never by a time (``_dualstack_latency``).
 
 And in a run that has Happy Eyeballs the first connection to the name is made by it: a ``Creating DnsAndConnectSocket`` of the name before the first attempt of Happy Eyeballs for the name (or with none) is a connection set up
 without it, which retail never writes for the names of the lab (39 logs of 39 of run 49853965544) and ours wrote in ``held-aaaa-cli46`` and ``e1-permission``.
@@ -53,17 +53,21 @@ def test_the_aaaa_before_the_a_or_within_the_wait_after_it_is_the_network_the_ce
     assert run(tmp_path, {"AAAA": BEFORE}) == [], "the connection over IPv6 ended the attempt before the A came"
 
 
-def test_the_runs_of_wrapper_690_are_given_a_network_that_holds_nothing_when_the_lab_says_it_held_nothing():
-    """The log of retail got its A 37 ms and its AAAA 42 ms after the call, the one of ours both in the same millisecond: the browser reads the AAAA within the wait in both."""
-    for side, name in (("retail", "retail.moz.log"), ("ours", "ours.moz.log")):
-        rows = [dict(row, held=0.0) for row in lab_rows(side)]
-        assert he.control(side, None, [HOST], rows, [DATA / name], happy_eyeballs=True) == [], side
+def test_the_runs_of_wrapper_690_are_given_a_network_that_holds_nothing_when_the_lab_says_it_held_nothing_and_the_browser_read_the_preferred_answer_in_time():
+    """The log of ours got both answers in the same millisecond, the AAAA the preferred one among them (ipPref=0): it is in the conditions of the lab. The log of retail got its A 37 ms and its AAAA 42 ms after the call, the AAAA
+    after the A and after the 24 ms timer that ran out at +24 ms: the machine's DNS client ordered those two answers, not the lab, and the run is a lab error."""
+    rows = [dict(row, held=0.0) for row in lab_rows("ours")]
+    assert he.control("ours", None, [HOST], rows, [DATA / "ours.moz.log"], happy_eyeballs=True) == []
+    rows = [dict(row, held=0.0) for row in lab_rows("retail")]
+    problems = he.control("retail", None, [HOST], rows, [DATA / "retail.moz.log"], happy_eyeballs=True)
+    assert len(problems) == 1 and "lab error: retail was outside the conditions of the lab" in problems[0], problems
 
 
-def test_the_aaaa_beyond_the_wait_after_the_a_is_red_and_the_message_says_what_was_seen(tmp_path):
+def test_the_aaaa_after_the_a_and_beyond_the_timer_is_a_lab_error_and_the_message_says_what_was_seen(tmp_path):
     problems = run(tmp_path, {"A": BEFORE, "AAAA": BEFORE + TIMER_S + 0.005})
     assert len(problems) == 1, problems
-    assert "the AAAA answer reached Happy Eyeballs 29 ms after the A answer, beyond the %d ms Happy Eyeballs waits" % TIMER_MS in problems[0], problems[0]
+    assert "lab error: ours was outside the conditions of the lab" in problems[0], problems[0]
+    assert "the AAAA answer, the one the attempt prefers (ipPref=0), reached Happy Eyeballs 29 ms after the A answer and 8 ms after the timer it had set ran out (the timer was set at +0 ms for %d ms)" % TIMER_MS in problems[0], problems[0]
     assert "A +3 ms" in problems[0] and "AAAA +32 ms" in problems[0], "the inputs are printed: when each answer reached Happy Eyeballs"
 
 
@@ -98,11 +102,33 @@ def test_the_default_network_of_a_cell_and_of_a_reference_holds_nothing_and_only
     assert matrix.Reference("cli46", "dual-only").id == "cli46/dual-only"
 
 
+def ordered_log(started: float) -> List[Dict[str, Any]]:
+    """The lab's records on a network that says the AAAA is first: the A answer says it was sent after the AAAA answer."""
+    return [dict(row, order="after-aaaa", order_guard_expired=False) if row["type"] == "A" else row for row in unheld_log(started)]
+
+
 def test_a_direct_cell_given_the_network_that_holds_nothing_is_green_through_the_column_for_both_browsers(tmp_path):
     cell = next(c for c in matrix.cells_catalogue() if c.id == "direct-cli46")
+    ours = matrix.RunData({}, dns_log=ordered_log(STARTED), mozlog=served_in(tmp_path, "o", {"AAAA": BEFORE}))
+    retail = matrix.RunData({}, dns_log=ordered_log(STARTED), mozlog=served_in(tmp_path, "r", {"A": BEFORE, "AAAA": BEFORE + 0.005}))
+    problems, mine, theirs = matrix.he_control(cell, ours, retail)
+    assert problems == [] and mine["he.control"] == "ok" and theirs["he.control"] == "ok", problems
+
+
+def test_the_control_of_a_cell_asks_the_lab_for_the_order_its_network_declares_for_each_browser(tmp_path):
+    """direct-cli46 declares the AAAA first for ours and for retail: a lab that did not say it sent the A after the AAAA is red on each side. e4-v6off has IPv6 off in ours and its retail is the IPv4 home: no order is declared, and the A alone is judged by the column."""
+    direct = next(c for c in matrix.cells_catalogue() if c.id == "direct-cli46")
     ours = matrix.RunData({}, dns_log=unheld_log(STARTED), mozlog=served_in(tmp_path, "o", {"AAAA": BEFORE}))
     retail = matrix.RunData({}, dns_log=unheld_log(STARTED), mozlog=served_in(tmp_path, "r", {"A": BEFORE, "AAAA": BEFORE + 0.005}))
-    problems, mine, theirs = matrix.he_control(cell, ours, retail)
+    problems, mine, theirs = matrix.he_control(direct, ours, retail)
+    assert mine["he.control"] == "red (1)" and theirs["he.control"] == "red (1)", (mine, theirs)
+    assert len(problems) == 2 and all("was to send the AAAA answer first" in p for p in problems), problems
+    assert problems[0].startswith("he.control ours ") and problems[1].startswith("he.control retail "), problems
+    only_a = [row for row in unheld_log(STARTED) if row["type"] == "A"]
+    off = next(c for c in matrix.cells_catalogue() if c.id == "e4-v6off")
+    ours = matrix.RunData({}, dns_log=only_a, mozlog=served_in(tmp_path, "o4", {"A": BEFORE}))
+    retail = matrix.RunData({}, dns_log=only_a, mozlog=served_in(tmp_path, "r4", {"A": BEFORE}))
+    problems, mine, theirs = matrix.he_control(off, ours, retail)
     assert problems == [] and mine["he.control"] == "ok" and theirs["he.control"] == "ok", problems
 
 
@@ -131,37 +157,31 @@ def test_a_profile_that_holds_nothing_is_written_and_the_lab_that_reads_it_answe
         rows = lab.log()
     assert [r["held"] for r in rows if r["name"] == BOTH] == [0.0, 0.0] and all(r["answered_after"] < he.held_seconds() / 2 for r in rows if r["name"] == BOTH)
     latency.write_network(profile, he.HELD_AAAA, [BOTH])
-    assert latency.Profile(profile).delay_of(BOTH, "AAAA") == he.held_seconds() and latency.Profile(profile).delay_of(BOTH, "A") == 0.0
+    assert latency.Profile(profile).delay_of(BOTH, "AAAA") == latency.RELEASE_GUARD_SECONDS and latency.Profile(profile).delay_of(BOTH, "A") == 0.0, "what is written is the guard: the answer waits for an event"
+    assert latency.Profile(profile).release_of(BOTH, "AAAA") == latency.ACCEPT and latency.Profile(profile).release_of(BOTH, "A") is None
 
 
-# ---------------------------------------------------------------------------------------------------------------------------------------------- the twin: what the held answer must outlast
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the twin: the held answer is released by an event
 
-def test_the_hold_of_the_twin_outlasts_the_prefetch_of_the_channel_and_the_wait_and_the_margin_is_half_of_it_all_from_the_code():
-    outlast = (he.G_MAX_MS + he.resolution_delay_ms()) / 1000.0
-    assert he.G_MAX_MS >= 16, "the longest g the diagnostic of run 49853965544 measured on a channel that uses Happy Eyeballs (Windows, a coarse clock)"
-    assert he.held_seconds() == pytest.approx(he.HELD_FACTOR * outlast) and he.margin_seconds() == pytest.approx(he.MARGIN_FACTOR * outlast)
-    assert he.held_seconds() > outlast and he.margin_seconds() >= outlast, "both outlast the prefetch and the wait, with the margin of the factors"
-    assert he.margin_seconds() == pytest.approx(he.held_seconds() / 2), "the least the lab must have delivered is half of what it holds"
-
-
-def test_an_aaaa_held_that_long_from_the_prefetch_of_the_channel_reaches_happy_eyeballs_beyond_the_wait_after_the_a(tmp_path):
-    """The question of the prefetch reached the lab ``G_MAX_MS`` before the attempt began: the held answer reaches the attempt ``held_seconds() - G_MAX_MS`` after it began, and the A at once."""
+def test_an_aaaa_held_until_the_ipv4_connection_reaches_happy_eyeballs_beyond_the_wait_after_the_a(tmp_path):
+    """The held AAAA is sent when the site accepted the IPv4 connection, which Happy Eyeballs makes after its wait for the preferred family: it reaches the attempt after the A, beyond the timer of the attempt."""
     started = STARTED
-    late = he.held_seconds() - he.G_MAX_MS / 1000.0
+    late = 0.080
     path = served(tmp_path, started, {"A": BEFORE, "AAAA": late}, TIMER_MS)
-    assert he.control("ours", "AAAA", [HOST], lab_log(started, "AAAA", he.held_seconds()), path, happy_eyeballs=True) == []
-    assert late - BEFORE > TIMER_S + he.margin_seconds() / 2, "beyond the timer of the attempt, with room to spare"
+    assert he.control("ours", "AAAA", [HOST], lab_log(started, "AAAA", late), path, happy_eyeballs=True) == []
     short = served_in(tmp_path, "s", {"A": BEFORE, "AAAA": BEFORE + TIMER_S})
-    assert he.control("ours", "AAAA", [HOST], lab_log(started, "AAAA", he.held_seconds()), short, happy_eyeballs=True), "an AAAA no later than the timer is red on the twin"
+    assert he.control("ours", "AAAA", [HOST], lab_log(started, "AAAA", late), short, happy_eyeballs=True), "an AAAA no later than the timer is red on the twin"
 
 
-def test_the_lab_that_delivered_less_than_the_margin_is_red_and_one_that_delivered_it_is_not(tmp_path):
+def test_the_lab_that_released_the_held_answer_by_the_accept_is_not_red_and_one_that_did_not_say_so_or_ran_out_of_its_guard_is(tmp_path):
     started = STARTED
-    answers = {"A": BEFORE, "AAAA": he.held_seconds()}
-    ok = he.control("retail", "AAAA", [HOST], lab_log(started, "AAAA", he.margin_seconds() + 0.001), served(tmp_path, started, answers, TIMER_MS), happy_eyeballs=True)
-    assert ok == []
-    red = he.control("retail", "AAAA", [HOST], lab_log(started, "AAAA", he.margin_seconds() - 0.001), served(tmp_path, started, answers, TIMER_MS), happy_eyeballs=True)
-    assert len(red) == 1 and "held the AAAA answer" in red[0] and "was the least" in red[0] and "%.0f ms" % (he.margin_seconds() * 1000.0) in red[0], red
+    answers = {"A": BEFORE, "AAAA": 0.080}
+    files = served(tmp_path, started, answers, TIMER_MS)
+    assert he.control("retail", "AAAA", [HOST], lab_log(started, "AAAA", 0.080, released_on="accept"), files, happy_eyeballs=True) == []
+    silent = he.control("retail", "AAAA", [HOST], lab_log(started, "AAAA", 0.080, released_on=None), files, happy_eyeballs=True)
+    assert len(silent) == 1 and "held the AAAA answer" in silent[0] and "did not release it" in silent[0], silent
+    guard = he.control("retail", "AAAA", [HOST], lab_log(started, "AAAA", 10.0, released_on="guard"), files, happy_eyeballs=True)
+    assert len(guard) == 1 and guard[0].startswith("retail %s: blocked: " % HOST) and "guard of the lab ran out" in guard[0] and "released on guard" in guard[0], guard
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- a connection set up without Happy Eyeballs

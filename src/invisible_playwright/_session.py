@@ -76,7 +76,11 @@ def apply_session_geo(session: Any, geo: Any) -> None:
     The exit travels as the core's `Exit`, whole (`session._exit`), never as the pieces of it: the declared network
     (`declared_network`), the road the first command tells the engine (`Exit.to_road`, read by the server from `SessionGeo.exit`) and the check of the exit
     during the session (`egress_ancora_valido`) all read it from there. The zone and the position of the launch are kept too (`_launch_timezone`,
-    `_launch_geolocation`): `_timezone` and `_geolocation` are what the session declares NOW, and they follow the exit (`follow_exit`)."""
+    `_launch_geolocation`): `_timezone` and `_geolocation` are what the session declares NOW, and they follow the exit (`follow_exit`).
+
+    The interval between two checks of the exit starts here (`_ultimo_controllo_uscita`): the exit was measured a moment ago, by the call that gave `geo`,
+    so the first check of the session is due one `_INTERVALLO_CONTROLLO_USCITA_S` after it (`CommonLaunch._exit_check_is_due`), as the server does for
+    a context with a proxy of its own (`ExitFollow` is born checked), and not at the first context or page."""
     session._timezone = geo.timezone
     session._locale = geo.locale
     session._exit = geo.exit
@@ -87,6 +91,7 @@ def apply_session_geo(session: Any, geo: Any) -> None:
     session._launch_geolocation = session._geolocation
     # The road the engine has is the launch's (`_road_exit` None): it changes when the exit changes with the same families (`road_to_follow`).
     session._road_exit = None
+    session._ultimo_controllo_uscita = time.monotonic()
 
 
 def default_session(executable: Optional[str] = None,
@@ -638,7 +643,7 @@ class CommonLaunch:
 
     def _exit_check_is_due(self) -> bool:
         """Whether the exit of the session is to be measured again now, and if so the interval starts: there is a proxy and an exit seen at launch, and
-        `_INTERVALLO_CONTROLLO_USCITA_S` has gone by since the last check (the first one is due at once). The ONE rule of the sync launcher, the async
+        `_INTERVALLO_CONTROLLO_USCITA_S` has gone by since the last check (the first one is due that long after the measure of the launch, `apply_session_geo`). The ONE rule of the sync launcher, the async
         one and the served browser (`RemoteEndpoint._follow_exit`), so the three ask the proxy no more often than each other."""
         if not self._proxy or self._exit is None or not self._exit.seen:
             return False

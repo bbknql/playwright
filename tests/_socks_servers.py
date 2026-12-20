@@ -67,6 +67,7 @@ import socket
 import struct
 import threading
 import time
+import weakref
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from _lab_echo import NoRoute, connect, route
@@ -470,6 +471,16 @@ class AssociateAfterSwitch:
         self.datagrams_discarded = 0
 
 
+class _Association:
+    """What a UDP association knows about its own end: ``lock`` is taken by every send through its sockets and by the close of them, and ``finished`` is set
+    (under it) by the end of the control connection before the sockets are closed."""
+
+    def __init__(self, index: int):
+        self.index = index
+        self.lock = threading.Lock()
+        self.finished = False
+
+
 class Gateway:
     """A SOCKS5 server. ``udp`` is ``"relay"`` or ``"refuse"`` (reply code 7); :meth:`udp_from_now` changes it for the associations that come later."""
 
@@ -573,8 +584,13 @@ class Gateway:
         #: The local port of the socket each granted association sends from: what a server behind the gateway sees as the port
         #: of the relay, and what tells a datagram that went by the relay from one that came direct from this host.
         self.exit_ports: List[int] = []
-        #: A datagram the relay could not send (a socket that raised): said here and in the report of a test, never mute.
+        #: A datagram the relay could not send while its association was alive (a socket that raised): said here and in the report of a test, never mute.
         self.send_errors: List[str] = []
+        #: A datagram that was to leave through the sockets of an association after that association ended, as (index in ``associations``, what it was):
+        #: dropped as a real relay drops it (RFC 1928 section 7: the association ends with its TCP control connection), and said here, never in ``send_errors``.
+        self.dropped_after_end: List[Tuple[int, str]] = []
+        #: The state of each association by its relay socket (a send finds the association it belongs to by the socket it sends from).
+        self._ends: "weakref.WeakKeyDictionary[socket.socket, _Association]" = weakref.WeakKeyDictionary()
         #: The hosts the relay forwards a datagram to (the fake STUN server aside), among the lab's; None: any host of the lab. It only narrows: a host
         #: that is not the lab's is never forwarded (``guard``).
         self.forward_only_to: Optional[Set[str]] = None
@@ -929,7 +945,7 @@ class Gateway:
     def _later(self, fn, what: str = "a datagram") -> None:
         """Run ``fn`` after half the round trip (at once on loopback). A send that fails is RECORDED in ``send_errors`` (a
         silent one hid that Windows cannot send from 127.0.0.1 to an address of its own host: WinError 10051), except on a gateway
-        that is already closed."""
+        that is already closed. A send through the sockets of an association goes by ``_through``, which keeps it from meeting their close."""
         def run() -> None:
             try:
                 fn()
@@ -938,11 +954,29 @@ class Gateway:
                     self.send_errors.append("%s: %s %s" % (what, type(e).__name__, e))
         threading.Timer(self.rtt / 2, run).start() if self.rtt else run()
 
+    def _through(self, association: Optional["_Association"], fn, what: str) -> None:
+        """``_later`` for a send through the sockets of ``association`` (None: one that belongs to none, which is ``_later`` as it is). ``fn`` runs under the
+        lock of the association and only while it is alive: when its control connection has ended (``_associate`` marks it finished before it closes the
+        sockets) the datagram is dropped, as a real relay drops it (RFC 1928 section 7), and recorded in ``dropped_after_end``, never in ``send_errors``.
+        An OSError of a send of a live association is still recorded in ``send_errors``."""
+        if association is None:
+            self._later(fn, what)
+            return
+
+        def guarded() -> None:
+            with association.lock:
+                if association.finished:
+                    self.dropped_after_end.append((association.index, what))
+                    return
+                fn()
+        self._later(guarded, what)
+
     def _deliver(self, relay: socket.socket, to: Tuple[str, int], host: str, port: int, payload: bytes) -> None:
-        """Wrap ``payload`` as coming from ``host``:``port`` (an IPv4 literal, or an IPv6 one: ATYP 4) and send it back to the client."""
+        """Wrap ``payload`` as coming from ``host``:``port`` (an IPv4 literal, or an IPv6 one: ATYP 4) and send it back to the client from ``relay``.
+        The association of ``relay`` decides whether it leaves: one that has ended (its control connection closed) drops it, recorded in ``dropped_after_end``."""
         header = (b"\x00\x00\x00\x04" + socket.inet_pton(socket.AF_INET6, host)) if ":" in host else (b"\x00\x00\x00\x01" + socket.inet_aton(host))
         data = header + struct.pack("!H", port) + payload
-        self._later(lambda: relay.sendto(data, to), "the answer to the client")
+        self._through(self._ends.get(relay), lambda: relay.sendto(data, to), "the answer to the client")
 
     def _route(self, host: str, dport: int, atyp: int, payload: bytes, out_port: int,
                answer) -> Optional[Tuple[Tuple[str, int], Optional[Tuple[str, int]]]]:
@@ -979,6 +1013,10 @@ class Gateway:
         return target, None
 
     def _associate(self, c: socket.socket) -> None:
+        """One UDP ASSOCIATE: the relay socket the client sends to, the exit socket the datagrams leave from, and the two threads that carry them. The
+        association lives as long as the control connection ``c`` (RFC 1928 section 7). When it ends the association is marked finished under its lock and only
+        then are the two sockets closed: a send that was already on its way (an answer the exit socket had just received, a datagram that waited the half
+        round trip) meets the mark, is dropped and is recorded in ``dropped_after_end``, not in ``send_errors``."""
         self.associates += 1
         mode, after = self._policy_of_this_associate()
         try:
@@ -1017,6 +1055,10 @@ class Gateway:
         out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         out.bind((self.exit_host, 0))
         self.exit_ports.append(out.getsockname()[1])
+        # The state of the association: a send through ``relay`` or ``out`` takes ``lock`` and looks at ``finished``; the end of the control connection sets
+        # ``finished`` under the same lock BEFORE it closes the two sockets, so that no send meets a closed one.
+        end = _Association(index)
+        self._ends[relay] = end
         if hasattr(socket, "SIO_UDP_CONNRESET"):
             # Windows: an ICMP "port unreachable" to a send makes the NEXT recvfrom raise WinError 10054 and, uncaught, ends the
             # thread that reads: a relay that stops carrying answers because one datagram found nobody. Off, as a real relay has it.
@@ -1074,7 +1116,7 @@ class Gateway:
                     target, reported = routed
                     if reported is not None:
                         asked_at[target] = reported
-                    self._later(lambda p=payload, t=target: out.sendto(p, t), "the datagram to %s:%d" % target)
+                    self._through(end, lambda p=payload, t=target: out.sendto(p, t), "the datagram to %s:%d" % target)
                 except OSError:
                     return
 
@@ -1100,8 +1142,10 @@ class Gateway:
         except OSError:
             pass
         finally:
-            relay.close()
-            out.close()
+            with end.lock:
+                end.finished = True
+                relay.close()
+                out.close()
 
 
 #: Documentation addresses (RFC 5737): never a real host, so nothing in a test

@@ -258,10 +258,9 @@ class InvisiblePlaywright(_session.CommonLaunch):
         # __enter__) and the guard against drift compares it with the exit now.
         # The host network the engine reads is declared from it when the
         # environment is composed (`_session.declared_network`), after the geo step.
-        #: When the egress was last rechecked. Starts at 0 rather than at
-        #: `time.monotonic()`: the first context must be able to check
-        #: right away, because time may already have passed between launch
-        #: and the first page (a slow egress lookup, a binary to download).
+        #: When the egress was last measured or rechecked: `apply_session_geo` sets it
+        #: to the instant the launch's measure ends, so the first check is due one
+        #: `_INTERVALLO_CONTROLLO_USCITA_S` after it. Until then there is no exit and nothing to check.
         self._ultimo_controllo_uscita: float = 0.0
 
     def __enter__(self) -> Union[Browser, BrowserContext]:
