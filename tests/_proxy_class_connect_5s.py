@@ -21,9 +21,16 @@ ended when the proxy closes.
 THE CELLS (``cells``): the dual-name page loaded through the double, on two roads that differ in what the browser sends the proxy, so the same rule meets the two paths of the product. On the plain road the page is
 asked by address (the browser resolves it by the DoH of the core and the CONNECT names the address), so what waits is the DoH, by name, and the first echo name of the core. On the road that takes names only the page is asked
 by name too, so the name of the page waits as well. The outcome is judged against retail through THE SAME double.
+
+A third cell, ``connect-5s-contexts`` (``CELL_CONTEXTS``), is on the plain road too, with two more contexts of the same browser (``SECOND_CONTEXT`` and ``THIRD_CONTEXT``) loading the same page on the same road: it reads what the
+page of each context reads of the phase of its lookup (``_dualstack_page_lookup.verify_dns_phase``), with retail through the same double as the one reference. The double does NOT change for it: its rule is the one above, the first CONNECT
+of each form waits once for the whole proxy (``_waited``) and the CONNECTs of the contexts that follow are served at once. That is the rule of the catalogue, not a guess about the contexts: the entry says that WHICH CONNECTs wait is not
+worked out (5 of 12 accepted probes of the census, 2 of 13 CONNECTs of one page load) and counts the forms that waited in its ``which_probes`` (``doh_literal`` 1, ``doh_name`` 1), so a rule that makes every CONNECT of a later
+context wait would be a rule the catalogue does not have.
 """
 from __future__ import annotations
 
+import dataclasses
 import sys
 import threading
 from functools import lru_cache
@@ -35,6 +42,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _dualstack_proxies as proxies  # noqa: E402
 
 KLASS = "accepts-connect-after-about-five-seconds"
+
+#: The cell of the plain road with two more contexts of the same browser (see THE CELLS).
+CELL_CONTEXTS = "connect-5s-contexts"
 
 #: The wait before the accept, in milliseconds: classes/accepts-connect-after-about-five-seconds.json, response.slow_accept_ms.median (n 5, min 5296, max 5483; also double.parameters.accept_delay_ms.median): the median of the
 #: field of the entry that says how long the entry takes to accept, as every module takes it. A whole number of milliseconds: the median as the entry has it, and a median that ends in .5 is rounded UP (the same rule in every module).
@@ -104,8 +114,11 @@ def rule_fired(cell: "Cell", leg: str, records: List[dict]) -> Optional[str]:   
 
 def cells() -> List["Cell"]:    # noqa: F821
     """The cells of the class: the dual-name page through the HTTP road of the class with an exit that has IPv4 only (the entry of the census does, ``ingress.by_entry``), on the plain road (the page by address, the DoH and the
-    first echo name waiting) and on the road that takes names only (the name of the page waits too); the workload ``dual-only`` and the outcome judged against retail through the same double."""
+    first echo name waiting) and on the road that takes names only (the name of the page waits too), and the plain road again with two more contexts of the browser (``CELL_CONTEXTS``); the workload ``dual-only`` and the outcome judged against retail through the same double."""
     import _dualstack_matrix as m
     from _proxy_classes import class_cell
-    return [class_cell("connect-5s-doh", m.road(proxies.HTTP, proxies.V4, klass=KLASS), "dual-only"),
-            class_cell("connect-5s-page-name", m.road(proxies.HTTP, proxies.V4, names_only=True, klass=KLASS), "dual-only")]
+    plain = m.road(proxies.HTTP, proxies.V4, klass=KLASS)
+    more = tuple(m.Context(name, plain, tuple(m.reads_of("dual-only"))) for name in (m.SECOND_CONTEXT, m.THIRD_CONTEXT))
+    return [class_cell("connect-5s-doh", plain, "dual-only"),
+            class_cell("connect-5s-page-name", m.road(proxies.HTTP, proxies.V4, names_only=True, klass=KLASS), "dual-only"),
+            dataclasses.replace(class_cell(CELL_CONTEXTS, plain, "dual-only"), contexts=more)]

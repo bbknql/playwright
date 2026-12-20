@@ -34,6 +34,7 @@ import pytest
 import _dualstack_cells as cells
 import _dualstack_lab as lab
 import _dualstack_matrix as m
+import _dualstack_page_lookup as page_lookup
 import _dualstack_proxies as proxies
 import _dualstack_proxydns as proxydns
 import _dualstack_services as services
@@ -84,8 +85,13 @@ def candidate(kind: str, family: Optional[int], address_class: str, protocol: st
 
 
 def record(visits: Optional[List[Dict[str, Any]]] = None, rtc: Any = None, session: Any = None, launch_ok: bool = True) -> Dict[str, Any]:
-    return {"side": "ours", "case": "x", "launch": {"ok": launch_ok, "error": None if launch_ok else {"class": "GeoTimezoneError", "message": "refused"}}, "visits": visits or [],
-            "webrtc": rtc, "session": session, "errors": [], "prefs_that_differ": {}}
+    """A record as the executor leaves it, with what it registers of the time: ``launch.returned_seconds`` and, for each context the visits name, ``contexts_opened`` (both quick: the deadline of the launch is read by ``_dualstack_deadlines``)."""
+    found = {"side": "ours", "case": "x", "launch": {"ok": launch_ok, "error": None if launch_ok else {"class": "GeoTimezoneError", "message": "refused"}, "returned_seconds": 1.0}, "visits": visits or [],
+             "webrtc": rtc, "session": session, "errors": [], "prefs_that_differ": {}}
+    contexts = sorted({str(v["context"]) for v in visits or [] if v.get("context") not in (None, "default")})
+    if contexts:
+        found["contexts_opened"] = {name: 0.5 for name in contexts}
+    return found
 
 
 def lab_rows(rec: Dict[str, Any], types: Sequence[str] = ("A", "AAAA")) -> List[Dict[str, Any]]:
@@ -1465,7 +1471,10 @@ def test_every_difference_the_file_declares_is_one_the_comparison_can_write():
         column = e["signature"].split(" ", 1)[0]
         base = column.split("/")[-1]
         names = {"tcp", "h3", "webrtc"}
-        assert base.split(".")[0] in names | {"declaration", "atyp", "doh", "zone", "order", "leak", "connect", "h2", "preconnect", "https_rr", "model"}, e
+        first = column.split(".")[0]
+        assert (first if first in ("resolvers", "dns") else base.split(".")[0]) in names | {"declaration", "atyp", "doh", "zone", "order", "leak", "connect", "h2", "preconnect", "https_rr", "model", "resolvers", "dns"}, e
+        if first in ("resolvers", "dns"):      # the columns of ``_dualstack_page_lookup``: read by the cells of its lists only
+            assert e["cell"] in (page_lookup.NAMES_ONLY_CELLS if first == "resolvers" else page_lookup.DNS_CELLS), e
         if base.startswith("https_rr."):
             dest = base.split(".", 1)[1]
             read = "preconnect" in cell.checks if base == m.PRE_HTTPS_COLUMN else dest in m.HTTPS_DESTINATIONS and dest in m.reads_of(cell.workload)
@@ -3620,10 +3629,11 @@ def _measuring_test_exists(node: str) -> bool:
 CLASS_CELLS_OF_AN_EXIT_WITH_ONE_FAMILY_AND_NO_UDP_RELAY = [
     "socks5-reply4-late-by-name", "socks5-reply4-late-by-name-names-only",      # SOCKS5, udp none, v4
     "socks5-refused-service-of-mozilla",      # SOCKS5, udp none, v4
-    "connect-5s-doh", "connect-5s-page-name",      # HTTP, v4
+    "connect-5s-doh", "connect-5s-page-name", "connect-5s-contexts",      # HTTP, v4
     "no-v6-exit-http", "no-v6-exit-http-v6-destinations",      # HTTP, v4 (the SOCKS5 ones have udp both: no reference of the UDP)
     "exit-rotates-http", "exit-rotates-https", "exit-rotates-socks5", "exit-changes-in-session-http", "exit-changes-in-session-socks5",      # HTTP, HTTPS and SOCKS5 with udp none, v4
     "gateway-several-addresses",      # SOCKS5 by name, udp none, v4
+    "gateway-several-addresses-context",      # HTTP by name (the proxy of a second context is the gateway with ten addresses), v4
     "socks5-takes-addresses-form",      # SOCKS5, udp none, v4
     "by-name-socks5-context", "by-name-http", "by-name-socks5-first-dead",      # HTTP by name (with the SOCKS5 proxy of a second context, udp none), HTTP by name, and SOCKS5 by name with udp none and the first address dead, v4 (the SOCKS5 one with a relay, by-name-socks5-udp, has udp both: no reference of the UDP)
     "udp-associate-refused-names-only", "udp-associate-silent-names-only",      # SOCKS5 that takes names only, udp none and udp both with every datagram dropped (cli46u by the cell), v4
@@ -4088,10 +4098,16 @@ UDP_ON_A_NAMES_ONLY_ROAD_CELL_THAT_DECLARES_UNREACHABLE = {"udp-every-port-socks
 NAMES_ONLY_DUAL_CELLS = NAMES_ONLY_CELLS[:2]      # the ones that load the dual name alone
 
 
-def names_only_proxy_rows(outcome: str = "ok") -> List[Dict[str, Any]]:
-    """What the proxy records for the question of the exit of the core: a CONNECT to the echo endpoints' port, and then the one to the site."""
-    return [{"proxy": "x", "type": "http", "command": "CONNECT", "target_kind": "name", "target": "echo.test", "port": services.HTTPS_PORT, "outcome": outcome},
-            {"proxy": "x", "type": "http", "command": "CONNECT", "target_kind": "name", "target": "dual.test", "port": SITE_PORT, "outcome": "ok"}]
+def names_only_proxy_rows(outcome: str = "ok", road: str = "x") -> List[Dict[str, Any]]:
+    """What the proxy records for the question of the exit of the core: a CONNECT to the echo endpoints' port, and then the one to the site. ``road`` is the name of the road of the cell (``cell.road.name``): the verifications that read the CONNECT
+    of the page read the records of the road of the cell only."""
+    return [{"proxy": road, "type": "http", "command": "CONNECT", "target_kind": "name", "target": "echo.test", "port": services.HTTPS_PORT, "outcome": outcome},
+            {"proxy": road, "type": "http", "command": "CONNECT", "target_kind": "name", "target": "dual.test", "port": SITE_PORT, "outcome": "ok"}]
+
+
+def names_only_retail_rows(cell: m.Cell) -> List[Dict[str, Any]]:
+    """What the double records for retail through it: the CONNECT of the page by the NAME (retail is sent the name and the proxy resolves it), on the road of the cell."""
+    return names_only_proxy_rows(road=cell.road.name)[1:]
 
 
 def test_the_cells_of_the_proxy_that_takes_names_only_are_judged_on_the_outcome_against_retail_through_the_same_proxy_and_read_against_the_home_line_of_their_road():
@@ -4177,25 +4193,25 @@ def test_behind_the_proxy_that_takes_names_only_the_outcome_is_judged_against_re
     def judge(ours, retail):
         return m.judge_cell(cell, ours, {**home, **({cell.ref_outcome.id: retail} if retail is not None else {})}, fake_ports(), lambda a: None)
 
-    retail_ok = run(record([visit("dual", 4, "h2")]))
-    failed = judge(run(record(launch_ok=False), proxy_log=names_only_proxy_rows("literal_refused")), retail_ok)
+    retail_ok = run(record([with_no_lookup(visit("dual", 4, "h2"))]), proxy_log=names_only_retail_rows(cell))
+    failed = judge(run(record(launch_ok=False), proxy_log=names_only_proxy_rows("literal_refused", road=cell.road.name)), retail_ok)
     assert [d.signature for d in failed.differences] == ["launch ours=failed:GeoTimezoneError retail=ok"] and failed.reference_problems == []
-    loaded = judge(run(record([visit("dual", 4, "h2")]), proxy_log=names_only_proxy_rows(), echo_log=echo), retail_ok)
+    loaded = judge(run(record([with_no_lookup(visit("dual", 4, "h2"))]), proxy_log=names_only_proxy_rows(road=cell.road.name), echo_log=echo), retail_ok)
     assert loaded.differences == [] and loaded.reference_problems == []
-    no_exit = judge(run(record([visit("dual", 4, "h2")]), proxy_log=names_only_proxy_rows("literal_refused")), retail_ok)
+    no_exit = judge(run(record([with_no_lookup(visit("dual", 4, "h2"))]), proxy_log=names_only_proxy_rows("literal_refused", road=cell.road.name)), retail_ok)
     assert [d.column for d in no_exit.differences] == [m.EXIT_ASKED_COLUMN] and no_exit.reference_problems == [], "a page that loaded without the question of the exit going through the proxy is not the outcome"
-    other_family = m.judge_outcome(cell, run(record([visit("dual", 6, "h3")]), proxy_log=names_only_proxy_rows(), echo_log=echo), retail_ok, fake_ports(), m.CellResult(cell.id, []))
+    other_family = m.judge_outcome(cell, run(record([with_no_lookup(visit("dual", 6, "h3"))]), proxy_log=names_only_proxy_rows(road=cell.road.name), echo_log=echo), retail_ok, fake_ports(), m.CellResult(cell.id, []))
     assert other_family.differences == [] and other_family.reference_problems == [], "the outcome does not read the family and the protocol"
     assert other_family.readings_ours["tcp.dual"] == "ok/6/h3" and other_family.readings_retail["tcp.dual"] == "ok/4/h2", "shown, never compared by the outcome"
-    not_loaded = judge(run(record([visit("dual", outcome="error:net_error")]), proxy_log=names_only_proxy_rows(), echo_log=echo), retail_ok)
+    not_loaded = judge(run(record([visit("dual", outcome="error:net_error")]), proxy_log=names_only_proxy_rows(road=cell.road.name), echo_log=echo), retail_ok)
     assert [d.signature for d in not_loaded.differences] == ["load.dual ours=error retail=ok"] and not_loaded.reference_problems == []
-    never_visited = judge(run(record([]), proxy_log=names_only_proxy_rows(), echo_log=echo), retail_ok)
+    never_visited = judge(run(record([]), proxy_log=names_only_proxy_rows(road=cell.road.name), echo_log=echo), retail_ok)
     assert [d.signature for d in never_visited.differences] == ["load.dual ours=%s retail=ok" % m.UNMEASURED]
-    retail_refused = judge(run(record([visit("dual", 4, "h2")]), proxy_log=names_only_proxy_rows(), echo_log=echo), run(record([visit("dual", outcome="error:net_error")])))
+    retail_refused = judge(run(record([with_no_lookup(visit("dual", 4, "h2"))]), proxy_log=names_only_proxy_rows(road=cell.road.name), echo_log=echo), run(record([visit("dual", outcome="error:net_error")])))
     assert retail_refused.differences == [] and len(retail_refused.reference_problems) == 1 and "did not load dual" in retail_refused.reference_problems[0], retail_refused.reference_problems
-    both_refused = judge(run(record([visit("dual", outcome="error:net_error")]), proxy_log=names_only_proxy_rows(), echo_log=echo), run(record([visit("dual", outcome="error:net_error")])))
+    both_refused = judge(run(record([visit("dual", outcome="error:net_error")]), proxy_log=names_only_proxy_rows(road=cell.road.name), echo_log=echo), run(record([visit("dual", outcome="error:net_error")])))
     assert both_refused.differences == [] and len(both_refused.reference_problems) == 1, "a proxy of the lab that refuses what retail sends proves nothing: a problem of the reference, not a difference of ours"
-    not_made = judge(run(record([visit("dual", 4, "h2")]), proxy_log=names_only_proxy_rows(), echo_log=echo), None)
+    not_made = judge(run(record([with_no_lookup(visit("dual", 4, "h2"))]), proxy_log=names_only_proxy_rows(road=cell.road.name), echo_log=echo), None)
     assert not_made.differences == [] and not_made.reference_problems == ["the retail run %s was not made" % cell.ref_outcome.id]
 
 
@@ -4205,15 +4221,24 @@ def home_line_runs(cell: m.Cell, family: int = 4) -> Dict[str, m.RunData]:
     return {ref.id: run(rec) for ref in (cell.ref_family, cell.ref_udp) if ref is not None}
 
 
+#: The phase of the lookup the page of a destination reads behind a proxy that is sent the name, as the executor writes it (``cells.READ_JS``): no lookup of its own, so the start and the end of the lookup read as ``fetchStart`` (``_dualstack_page_lookup``).
+NO_LOOKUP = {"fetchStart": 5.0, "domainLookupStart": 5.0, "domainLookupEnd": 5.0, "connectStart": 5.0}
+
+
+def with_no_lookup(row: Dict[str, Any]) -> Dict[str, Any]:
+    """``row`` (a visit) with the timing of a page that loaded and read no lookup; a visit that did not load has none."""
+    return {**row, "timing": {"navigation": NO_LOOKUP, "resources": []}} if row.get("outcome") == "ok" else row
+
+
 def names_only_ours(cell: m.Cell, family: int = 4, loaded_unreachable: bool = False, **logs: Any) -> m.RunData:
     """Ours behind the proxy that takes names only: every destination of the workload loaded over ``family`` and HTTP/2, but an unreachable one (it does not load unless ``loaded_unreachable``), the exit asked through the proxy."""
-    rows = [visit(dest, family, "h2") if dest not in cell.unreachable or loaded_unreachable else visit(dest, outcome="error:net_error") for dest in m.reads_of(cell.workload)]
-    return run(record(rows), **{"proxy_log": names_only_proxy_rows(), "echo_log": [{"service": "echo", "family": 4}], **logs})
+    rows = [with_no_lookup(visit(dest, family, "h2")) if dest not in cell.unreachable or loaded_unreachable else visit(dest, outcome="error:net_error") for dest in m.reads_of(cell.workload)]
+    return run(record(rows), **{"proxy_log": names_only_proxy_rows(road=cell.road.name), "echo_log": [{"service": "echo", "family": 4}], **logs})
 
 
 def names_only_through_the_proxy(cell: m.Cell, not_loaded: Sequence[str] = ()) -> m.RunData:
     """Retail through the same proxy: it loads every destination of the workload that is not in ``not_loaded`` (the unreachable ones of the cell, for one that is as declared)."""
-    return run(record([visit(dest, 4, "h2") if dest not in not_loaded else visit(dest, outcome="error:net_error") for dest in m.reads_of(cell.workload)]))
+    return run(record([with_no_lookup(visit(dest, 4, "h2")) if dest not in not_loaded else visit(dest, outcome="error:net_error") for dest in m.reads_of(cell.workload)]), proxy_log=names_only_retail_rows(cell))
 
 
 def judge_names_only(cell: m.Cell, ours: m.RunData, through_the_proxy: Optional[m.RunData], home: Optional[Dict[str, m.RunData]] = None) -> m.CellResult:
@@ -4227,9 +4252,9 @@ def test_a_red_outcome_of_a_cell_behind_the_proxy_that_takes_names_only_is_all_i
     through = names_only_through_the_proxy(cell, cell.unreachable)
     other_family = 6      # a reading that WOULD differ from the home line (IPv4), if the readings were compared
     assert [d.column for d in judge_names_only(cell, names_only_ours(cell, other_family), through).differences] == ["tcp.dual"], "the readings do say it when the outcome is green"
-    no_exit = judge_names_only(cell, names_only_ours(cell, other_family, proxy_log=names_only_proxy_rows("literal_refused")), through)
+    no_exit = judge_names_only(cell, names_only_ours(cell, other_family, proxy_log=names_only_proxy_rows("literal_refused", road=cell.road.name)), through)
     assert [d.signature for d in no_exit.differences] == ["exit.asked ours=literal_refused expected=answered through the proxy"] and no_exit.reference_problems == []
-    not_loaded = judge_names_only(cell, run(record([visit("dual", outcome="error:net_error")] + [visit(d, outcome="error:net_error") for d in cell.unreachable]), proxy_log=names_only_proxy_rows(), echo_log=[{"service": "echo", "family": 4}]), through)
+    not_loaded = judge_names_only(cell, run(record([visit("dual", outcome="error:net_error")] + [visit(d, outcome="error:net_error") for d in cell.unreachable]), proxy_log=names_only_proxy_rows(road=cell.road.name), echo_log=[{"service": "echo", "family": 4}]), through)
     assert [d.signature for d in not_loaded.differences] == ["load.dual ours=error retail=ok"] and not_loaded.reference_problems == []
     retail_refused = judge_names_only(cell, names_only_ours(cell, other_family), names_only_through_the_proxy(cell, ("dual",) + cell.unreachable))
     assert retail_refused.differences == [] and len(retail_refused.reference_problems) == 1 and "did not load dual" in retail_refused.reference_problems[0], "a problem of the reference says nothing of the readings"
@@ -4244,7 +4269,7 @@ def test_a_green_outcome_of_a_cell_behind_the_proxy_that_takes_names_only_leaves
     assert equal.readings_ours["tcp.dual"] == "ok/4/h2" == equal.readings_retail["tcp.dual"] and equal.readings_ours["h3.dual"] == "no-h3", "the readings are the ones compared with the home line"
     other_family = judge_names_only(cell, names_only_ours(cell, 6), through)
     assert [d.signature for d in other_family.differences] == ["tcp.dual ours=ok/6/h2 retail=ok/4/h2"] and other_family.reference_problems == [], "a reading that differs from the home line is a difference"
-    other_protocol = judge_names_only(cell, run(record([visit("dual", 4, "h3")] + [visit(d, outcome="error:net_error") for d in cell.unreachable]), proxy_log=names_only_proxy_rows(), echo_log=[{"service": "echo", "family": 4}]), through)
+    other_protocol = judge_names_only(cell, run(record([with_no_lookup(visit("dual", 4, "h3"))] + [visit(d, outcome="error:net_error") for d in cell.unreachable]), proxy_log=names_only_proxy_rows(road=cell.road.name), echo_log=[{"service": "echo", "family": 4}]), through)
     assert {d.column for d in other_protocol.differences} == {"tcp.dual", "h3.dual"}, "the protocol and HTTP/3 are read too, where the outcome reads none"
     no_home = judge_names_only(cell, names_only_ours(cell), through, home={})
     assert no_home.differences == [] and len(no_home.reference_problems) == len(cell.references) - 1 and all("was not made" in p for p in no_home.reference_problems), no_home.reference_problems
@@ -4327,8 +4352,11 @@ def test_a_cell_of_the_plain_proxy_says_the_outcome_first_declares_what_the_exit
 
 
 def test_no_entry_of_the_file_of_known_differences_names_the_cells_of_the_proxy_that_takes_names_only():
-    """The outcome of these cells is the whole of what they say: a difference of ours there is red, never declared."""
-    assert not [e for e in m.read_known()["differences"] if e["cell"] in NAMES_ONLY_CELLS]
+    """The outcome of these cells is the whole of what they say: a difference of ours there is red, never declared. The two readings beside the outcome that ``_dualstack_page_lookup`` writes (``resolvers.<dest>``: the DoH of the session beside the proxy, the project decision engine-doh-tunnel;
+    ``dns.<dest>``: the phase of the lookup, closed by the engine 78) are the only columns of these cells an entry may declare."""
+    declared = [e for e in m.read_known()["differences"] if e["cell"] in NAMES_ONLY_CELLS]
+    assert not [e for e in declared if e["signature"].split(" ", 1)[0].split(".")[0] not in ("resolvers", "dns")]
+    assert {(e["signature"]) for e in declared} == {"resolvers.dual ours=browser-doh+proxy retail=proxy", "dns.dual ours=a-lookup retail=no-lookup", "dns.dual ours=ds=f,de=f retail=ds>f"}
 
 
 PRECONNECT_NAMES_CELL = "preconnect-socks5"

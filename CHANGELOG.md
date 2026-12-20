@@ -100,13 +100,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   proxy cannot be built the ping is not sent; before, it could leave directly.
 
 ### Known limits
-- **Open defect.** Behind an HTTP or HTTPS proxy, and behind a SOCKS5 proxy on a road that takes names only or was not measured, a connection waits for the session's own DNS lookup; when Firefox does not copy the timings of its DNS prefetch, a page reads a DNS phase of almost zero right before `connectStart`. The fix is in the next version.
+- **Open defect.** Behind a proxy that receives names (HTTP, HTTPS, and SOCKS5 on a road that takes names only), a connection waits for the session's own DNS lookup; a page reads a DNS phase of about 13 to 28 ms, where a retail Firefox through the same proxy reads a phase of zero length (the cells `socks5-names-only`, `http-names-only`, `names-only-literal` and `connect-5s-contexts` of `tests/test_dualstack_matrix_e2e.py` measure it). The fix is in the next version.
 - **Open defect.** Behind a proxy that takes names only, a resource written as an IP address does not load, where a user at home loads
   it; a retail Firefox through the same proxy does not load it either (cell `names-only-literal` of `tests/test_dualstack_matrix_e2e.py`).
+- **Known difference.** Behind a proxy that receives names, two resolvers answer for one name: the session's own DNS-over-HTTPS lookup through the proxy and the proxy itself, which
+  resolves the name to connect. This is measured on the cells of a proxy that takes names only (`tests/test_dualstack_matrix_e2e.py`), and it is the choice described in the entry below.
+  stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
 - **Open defect, not measured.** Behind a proxy that receives names, the proxy chooses the family of a name with both families, where a
-  user at home on a dual-stack line races the two; and two resolvers answer for one name (the browser's and the proxy's), the proxy's
-  answer chooses the server reached, and the connect time holds the proxy's lookup. No test measures these yet: the cells of a proxy
-  that takes names only have an exit with IPv4 only and no UDP.
+  user at home on a dual-stack line races the two; the proxy's answer chooses the server reached, and the connect time holds the proxy's
+  lookup. No test measures these yet: the cells of a proxy that takes names only have an exit with IPv4 only and no UDP.
 - Behind a proxy the session does its own DNS-over-HTTPS lookup of every name, through the proxy. On a road that carries the name to the
   proxy, a lookup with no answer (the proxy opens no tunnel to the DNS server, or the name is one only the proxy resolves) does not stop
   the page: the proxy receives the name and the page loads, later by the time the lookup takes, where a retail Firefox does no lookup of
