@@ -2197,6 +2197,50 @@
   "added": "2026-12-19"
  },
  {
+  "test": "tests/test_a_message_sent_with_no_reply_is_applied_before_the_next_e2e.py::test_the_subscription_of_the_file_chooser_arms_the_engine_before_the_click_that_follows_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "both transports ran the messages of one client connection on a pool of workers in no order, so a message the client sends with no reply (updateSubscription, which writes Page.setInterceptFileChooserDialog for fileChooser) could be applied after the next message of the connection (the click), so the click could reach the engine before the interception was armed (the native dialog could then open without being intercepted); a message with no reply is now applied, up to its handler's return, before the next one starts (transport.Turns). Defect proven in the product by this test; the loss of the event is excluded by construction as the cause of the red of run 50529768030, job 155913661767 (test_7b_in_process_a_fresh_page_hears_its_chooser_on_the_first_click, page 4): the engine notifies file-input-picker-opening (dom/html/HTMLInputElement.cpp, InitFilePicker) before the hook that chooses the interception (StealthFileChooserIntercepted, automation/file-chooser/hooks.patch, tag firefox-76), and Juggler sends the event without reading the interception (content/PageAgent.js _filePickerShown, protocol/PageHandler.js, tag firefox-76), so a late subscription changes only whether the native dialog opens, not whether the event comes; measured on the old code with the subscription applied after the click returned, the event still came (run 50538958902, jobs 155942508907 Linux and 155942425862 Windows), so this test proves the order, not the loss",
+  "fix": "oss-invisible/playwright@4cedb9f44de5f241f419da9c65c12f7aa8f96d6b",
+  "pr": "oss-invisible/playwright#710",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_message_sent_with_no_reply_holds_the_next_one.py::test_in_process_the_click_after_a_subscription_enters_its_handler_only_when_the_subscription_has_returned",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "both transports ran the messages of one client connection on a pool of workers in no order, so a message the client sends with no reply (updateSubscription, which writes Page.setInterceptFileChooserDialog for fileChooser) could be applied after the next message of the connection (the click), so the click could reach the engine before the interception was armed (the native dialog could then open without being intercepted); a message with no reply is now applied, up to its handler's return, before the next one starts (transport.Turns). Defect proven in the product by this test; the loss of the event is excluded by construction as the cause of the red of run 50529768030, job 155913661767 (test_7b_in_process_a_fresh_page_hears_its_chooser_on_the_first_click, page 4): the engine notifies file-input-picker-opening (dom/html/HTMLInputElement.cpp, InitFilePicker) before the hook that chooses the interception (StealthFileChooserIntercepted, automation/file-chooser/hooks.patch, tag firefox-76), and Juggler sends the event without reading the interception (content/PageAgent.js _filePickerShown, protocol/PageHandler.js, tag firefox-76), so a late subscription changes only whether the native dialog opens, not whether the event comes; measured on the old code with the subscription applied after the click returned, the event still came (run 50538958902, jobs 155942508907 Linux and 155942425862 Windows), so this test proves the order, not the loss (red on the old code, in process: the click entered its handler before the subscription's had returned, run 50538958902 of the branch red/no-reply-order-on-the-old-code)",
+  "fix": "oss-invisible/playwright@4cedb9f44de5f241f419da9c65c12f7aa8f96d6b",
+  "pr": "oss-invisible/playwright#710",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_a_message_sent_with_no_reply_holds_the_next_one.py::test_served_the_click_after_a_subscription_enters_its_handler_only_when_the_subscription_has_returned",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "both transports ran the messages of one client connection on a pool of workers in no order, so a message the client sends with no reply (updateSubscription, which writes Page.setInterceptFileChooserDialog for fileChooser) could be applied after the next message of the connection (the click), so the click could reach the engine before the interception was armed (the native dialog could then open without being intercepted); a message with no reply is now applied, up to its handler's return, before the next one starts (transport.Turns). Defect proven in the product by this test; the loss of the event is excluded by construction as the cause of the red of run 50529768030, job 155913661767 (test_7b_in_process_a_fresh_page_hears_its_chooser_on_the_first_click, page 4): the engine notifies file-input-picker-opening (dom/html/HTMLInputElement.cpp, InitFilePicker) before the hook that chooses the interception (StealthFileChooserIntercepted, automation/file-chooser/hooks.patch, tag firefox-76), and Juggler sends the event without reading the interception (content/PageAgent.js _filePickerShown, protocol/PageHandler.js, tag firefox-76), so a late subscription changes only whether the native dialog opens, not whether the event comes; measured on the old code with the subscription applied after the click returned, the event still came (run 50538958902, jobs 155942508907 Linux and 155942425862 Windows), so this test proves the order, not the loss (red on the old code, served: the click entered its handler before the subscription's had returned, run 50538958902 of the branch red/no-reply-order-on-the-old-code)",
+  "fix": "oss-invisible/playwright@4cedb9f44de5f241f419da9c65c12f7aa8f96d6b",
+  "pr": "oss-invisible/playwright#710",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_engine_error_of_a_file_chooser_subscription_is_kept.py::test_the_error_of_the_engine_on_the_subscription_is_kept_and_the_call_does_not_wait_for_it",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "op_update_subscription waited for the engine's answer to Page.setInterceptFileChooserDialog on the transport's worker and raised its error into a reply the client never reads (it sends updateSubscription with no reply); the command is now written with send_async, the answer is waited for on a thread of the browser's starter, and an engine error is kept in conn.handler_errors with the command's name (red on the old code: the call raised the error and handler_errors stayed empty, run 50538958902 of the branch red/no-reply-order-on-the-old-code)",
+  "fix": "oss-invisible/playwright@4cedb9f44de5f241f419da9c65c12f7aa8f96d6b",
+  "pr": "oss-invisible/playwright#710",
+  "added": "2026-12-19"
+ },
+ {
   "test": "tests/test_the_dns_timing_lab_holds.py::test_the_connection_accepted_first_is_held_until_the_second_connect_arrives",
   "os": [
    "linux",
@@ -2252,6 +2296,17 @@
   "added": "2026-12-19"
  },
  {
+  "test": "tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py::test_closing_a_context_ends_its_doh_lookups_closes_its_connections_and_starts_nothing",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "closing a browser context did not end the DoH lookups it had in flight: the resolver and the sockets did not hear the removal of the context, so the DoH connection of the road of the context stayed open with its queries held until the time of a lookup (network.trr.request_timeout_mode_trronly_ms), and nothing kept a lookup of a removed context from going on (engine 76, run 50549807773: red as blocked on linux pair 1, job 155976433963, and windows part 2, job 155976348148)",
+  "fix": "oss-invisible/firefox_antidetect_patch@b8a786c4c377fca110627267cd7ab6aed9f4a7ff",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
   "test": "tests/test_the_zone_follows_the_exit.py::test_an_exit_that_changed_moves_the_zone_and_the_position_of_the_session_and_of_the_contexts_that_took_them",
   "os": [
    "linux",
@@ -2281,6 +2336,17 @@
   ],
   "defect": "ExitFollow.born registered a context given a proxy of its own only after it had decided its zone and position: a check of another thread that moved the exit between that decision and the options of the birth sent the context the new zone, the options of the birth put the old one back, and the follower (already holding the new zone) never sent it again, so a page saw the old zone with the new exit; a command that failed because the context was not born yet made the check forget the context for good. The context is now registered before its check and marked while it is born, nothing is sent to it until the last command of the birth, and BrowserDispatcher calls birth_done to send what the exit it is at decides (red on the parent of the fix: the last zone sent was Europe/Rome while the exit was at Tokyo)",
   "fix": "oss-invisible/playwright@9a6092aa7ffa88d8d8a5391fc701a171a0112000",
+  "pr": "oss-invisible/playwright#713",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_persistent_context_measures_the_exit_once_per_change.py::test_one_change_of_the_exit_is_followed_once_in_a_persistent_context_with_a_proxy",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a persistent context launched with a proxy had its exit followed by two parties: the server (the default context is born with the proxy of the launch, as a context given a proxy of its own, and ExitFollow measures its exit on every page) and the client (_follow_exit_in_persistent_context registered it and measured the same exit again before each page, then sent setSessionGeo), so one change of the exit was measured twice through the proxy and the default context was sent the same zone and position twice; the client now leaves a persistent context that has a proxy to the server, the only owner of its exit (red on the parent of the fix: two checks of the exit through the proxy and two zone and two position commands for one change)",
+  "fix": "oss-invisible/playwright@3b615c5f40e12ca0923e12bc1d136f5ef4077873",
   "pr": "oss-invisible/playwright#713",
   "added": "2026-12-20"
  },

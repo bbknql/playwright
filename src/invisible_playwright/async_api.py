@@ -183,7 +183,13 @@ class InvisiblePlaywright(_session.CommonLaunch):
 
     def _follow_exit_in_persistent_context(self, context: BrowserContext) -> None:
         """See the sync twin in `launcher.py`: the persistent context is kept with the contexts that took the zone and the position of the session,
-        and the call that opens a page in it makes the check, with the page's number reserved before it as `_new_page_guarded` does."""
+        and the call that opens a page in it makes the check, with the page's number reserved before it as `_new_page_guarded` does.
+
+        A launch with a proxy does none of this, as in the sync twin: the server is the only owner of the exit of that context (the default context is
+        born with the proxy of the launch in `op_default_context`, as `own_proxy_context`, and `ExitFollow` measures the exit on every page it opens
+        and sends the zone and the position); a second follower here would measure the same exit twice per change."""
+        if self._proxy:
+            return
         self._take_session_geo(context, self._default_context_kwargs(), {})
         original = context.new_page
 

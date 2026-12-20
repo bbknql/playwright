@@ -70,6 +70,15 @@ GC_LIMITS: Dict[str, int] = {"JSHandle": 100000, "ElementHandle": 100000,
                              "Request": 2000, "Response": 2000, "Route": 2000}
 GC_MIN_AGE_S = 10.0
 
+#: The methods a client sends with no reply (`send_no_reply`: the fork's `_pw/_impl` and the stock client send exactly these), the ones
+#: a transport must apply, up to the return of their handler, before it starts the next message of the same connection (`transport.Turns`):
+#: the client does not wait for them, so the next message follows at once and, on a pool of workers, could be applied first. The
+#: `send` and `close` of `_json_pipe.py` are left out on purpose: they are the channel the driver's local process uses to talk to a
+#: remote server, and this server never creates a `JsonPipe` object, so no client sends them here (a test reads the clients' code and
+#: holds this set to what they send).
+NO_REPLY_METHODS = frozenset({"updateSubscription", "__waitInfo__", "unregisterLocatorHandler",
+                              "setTestIdAttributeName", "addStackToTracingNoReply"})
+
 
 def gc_limits_from_env(environ: Optional[Dict[str, str]] = None) -> Dict[str, int]:
     """`GC_LIMITS` with the default under "default", and what `INVPW_GC_LIMITS` overrides."""
