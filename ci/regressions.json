@@ -2030,5 +2030,16 @@
   "fix": "oss-invisible/playwright@e56a533040ae3f0129e7c145fff0e89282f0463b",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_orders_its_answers_by_events.py::test_the_negative_https_answer_of_an_aaaa_first_name_goes_after_the_accept_of_its_client_over_either_family",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on a network that sends the AAAA first the lab's DNS sent the negative HTTPS answer of dual.test (port form _<port>._https.dual.test) at once, and Happy Eyeballs of Firefox 159 starts its resolution delay from the first completed answer of any type (happy-eyeballs lib.rs :1227-1252); on Windows the system resolver hands the A and the AAAA over together after the A is answered, so a stall of the browser past the timer let the first address win and retail cli46 first startup connected over IPv4 (run 50559852258, Windows part 3, lab error retail outside the conditions of the lab); the negative HTTPS answer of such a name with no HTTPS record now waits for the accept of a connection of its client over either family",
+  "fix": "oss-invisible/playwright@fd9824bbc3dc2b08b1b7572357b909058391d90f",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
