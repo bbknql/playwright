@@ -6697,17 +6697,18 @@ class BrowserDispatcher(Dispatcher):
         result = self.conn.send("Browser.createBrowserContext",
                                 {"removeOnDetach": True}, timeout=None)
         context_id = result["browserContextId"]
-        follow = self._follows(params)
-        try:
-            self._apply_context_options(context_id, params)
-        except BaseException:
-            self.conn.send("Browser.removeBrowserContext",
-                           {"browserContextId": context_id}, timeout=None)
-            raise
-        context = BrowserContextDispatcher(self.server, self, params,
-                                           context_id)
-        context.follows = follow
-        self.contexts.append(context)
+        with self._values_held():
+            follow = self._follows(params)
+            try:
+                self._apply_context_options(context_id, params)
+            except BaseException:
+                self.conn.send("Browser.removeBrowserContext",
+                               {"browserContextId": context_id}, timeout=None)
+                raise
+            context = BrowserContextDispatcher(self.server, self, params,
+                                               context_id)
+            context.follows = follow
+            self.contexts.append(context)
         self.emit("context", {"context": context.channel})
         return {"context": context.channel}
 
@@ -6999,6 +7000,12 @@ class BrowserDispatcher(Dispatcher):
             self._download_contexts.pop(uuid, None)
 
     # ── the persona file ────────────────────────────────────────────────────
+    def _values_held(self):
+        """The session's values stay as they are while a context is made, from the values it follows to its place in `contexts`: a change of the
+        persona file is applied before the context or after it, never between (`LiveState.exclusive`, the one lock of both). No lock without a
+        persona file."""
+        return contextlib.nullcontext() if self.live is None else self.live.exclusive
+
     def _follows(self, options: Dict) -> frozenset:
         """Which of the session's values a context made with `options` follows: those its caller did not write for it, decided once, when the
         context is made, from the session's values at that moment."""
@@ -7069,11 +7076,12 @@ class BrowserDispatcher(Dispatcher):
         `browserContextId`. That is what this returns, with the same options
         applied the same way.
         """
-        follow = self._follows(params)
-        self._apply_context_options(None, params)
-        context = BrowserContextDispatcher(self.server, self, params, None)
-        context.follows = follow
-        self.contexts.append(context)
+        with self._values_held():
+            follow = self._follows(params)
+            self._apply_context_options(None, params)
+            context = BrowserContextDispatcher(self.server, self, params, None)
+            context.follows = follow
+            self.contexts.append(context)
         self.emit("context", {"context": context.channel})
         return {"context": context.channel}
 
