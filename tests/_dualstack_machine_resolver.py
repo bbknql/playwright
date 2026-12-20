@@ -119,6 +119,10 @@ class Expectation:
 #: with the DoH of the session and does not ask the resolver of the machine for it; behind an HTTP or an HTTPS proxy no datagram leaves outside the proxy, so ours does not resolve the name of the STUN server, which retail does. Behind a SOCKS5 proxy both send the name to the proxy: no difference.
 NOT_ASKED_BEHIND_SOCKS4 = "behind a SOCKS4 proxy retail resolves the name of a destination with the resolver of the machine and sends the address, and ours resolves it with the DoH of the session"
 NOT_ASKED_STUN_BEHIND_HTTP = "behind an HTTP or an HTTPS proxy no datagram leaves outside the proxy, so ours does not resolve the name of the STUN server, which retail does"
+#: The cell of the page of ``http`` at port 80 behind a proxy that accepts a CONNECT to port 80 (``connect-port-80-http-page``): ours sends the page in a tunnel (``request.form ours=connect retail=absolute``, the entry of the exceptions file that this rule
+#: stands on) and a channel that goes through a CONNECT does not ask for the HTTPS record of its origin (``!mConnectionInfo->UsingConnect()`` in ``httpsRRAllowed``, netwerk/protocol/http/nsHttpChannel.cpp:8334-8344), where retail sends the page in the absolute form to the proxy and asks the resolver of the machine for the record.
+NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT = ("ours sends the http page of the cell in a tunnel, a CONNECT to port 80 (request.form of the cell), and a channel in a CONNECT does not ask for the HTTPS record of its origin (nsHttpChannel.cpp:8334-8344), "
+                                       "which retail asks when it sends the page in the absolute form")
 
 PROBE_SUFFIX = ".machine-resolver-probe.test"
 _PROBE = re.compile(r"p[0-9a-f]{12}" + re.escape(PROBE_SUFFIX))

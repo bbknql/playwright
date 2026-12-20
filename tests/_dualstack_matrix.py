@@ -3484,12 +3484,34 @@ def _is_address(host: str) -> bool:
     return True
 
 
-def machine_expectation(cell: Cell, ports: Ports) -> "machine_resolver.Expectation":
+#: The reading of ``request.form`` that the entry of the page of ``http`` at port 80 declares (``tests/gates/dualstack_known_differences.json``, cell ``connect-port-80-http-page``): ours in a tunnel, retail in the absolute form.
+CONNECT_FOR_ABSOLUTE_SIGNATURE = "request.form ours=connect retail=absolute"
+#: The system where the cell reads the HTTPS record that retail asks and ours does not: Linux (the gate-only round 2, run 50643700903: ``machine.questions destination dual.test: ours did not ask it and retail through the same proxy did``). The Windows leg of the
+#: cell read no such row in that run, so no rule is written for it.
+CONNECT_FOR_ABSOLUTE_SYSTEM = "linux"
+
+
+def connect_for_absolute_is_declared(cell: Cell, system: Optional[str] = None) -> bool:
+    """Whether the questions of ``cell`` to the resolver of the machine are read with the HTTPS record of its destination asked by retail only (``machine_resolver.NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT``): the cell is the page of ``http`` at port 80
+    of the class that accepts a CONNECT to port 80 (``_proxy_class_port_80.PAGE_CELL_ID``, and no other cell), the system is the one the rule is measured on (``CONNECT_FOR_ABSOLUTE_SYSTEM``), and the file of exceptions holds, for that cell and that system, the entry
+    ``CONNECT_FOR_ABSOLUTE_SIGNATURE``: the question is not asked because the page goes in a tunnel, and the entry that says it does is the one the rule is tied to (its why and its closes, and the test that measures it), so with the entry gone the destination is judged as any other
+    and a question that retail asks and ours does not is a row again."""
+    import _proxy_class_port_80
+
+    cell_id = getattr(cell, "id", None)      # a stand-in of a test for the cell has no id: it is no cell of the catalogue
+    if cell_id != _proxy_class_port_80.PAGE_CELL_ID or (system_name() if system is None else system) != CONNECT_FOR_ABSOLUTE_SYSTEM:
+        return False
+    return any(entry.get("cell") == cell_id and entry.get("signature") == CONNECT_FOR_ABSOLUTE_SIGNATURE and entry_applies(entry, system=CONNECT_FOR_ABSOLUTE_SYSTEM) for entry in read_known().get("differences", []))
+
+
+def machine_expectation(cell: Cell, ports: Ports, system: Optional[str] = None) -> "machine_resolver.Expectation":
     """What the cell tells the judgement of ``machine.questions`` (``_dualstack_machine_resolver.check``), read from the cell and from its roads, never written by hand: the NAMES of the destinations its load reads (what its workload visits and reads, what its
     contexts visit, the name of the STUN when a page of the cell gathers with it; an address literal is no name), and, for each host NAME with which a road of the cell gives its proxy to the browser and to the core (``_road_json``: the road given by name, whatever the lab
     calls it), how many measures of the exit are made at a proxy given by it: one at the launch (``MEASURES_AT_LAUNCH``) and one for each endpoint of a context that is neither the endpoint of the launch nor one of an earlier context (the cache of exits of the browser
     holds it, ``MEASURES_PER_PROXY_OF_A_CONTEXT``). A road given by an address has no name to ask and counts none. And the destinations that the road of the LAUNCH says that ours does not ask the resolver of the machine for (``not_asked``, each with the rule): every destination behind
-    a SOCKS4 proxy (retail resolves it with the resolver of the machine, ours with the DoH of the session), the STUN server behind an HTTP or an HTTPS proxy (no datagram leaves outside the proxy); none behind a SOCKS5 proxy, where both send the name to it."""
+    a SOCKS4 proxy (retail resolves it with the resolver of the machine, ours with the DoH of the session), the STUN server behind an HTTP or an HTTPS proxy (no datagram leaves outside the proxy); none behind a SOCKS5 proxy, where both send the name to it. One cell more, on one system
+    (``connect_for_absolute_is_declared``): the destination of the page of ``http`` at port 80 behind a proxy that accepts the CONNECT to port 80, whose HTTPS record retail asks and ours does not while the entry ``request.form ours=connect retail=absolute`` of the cell stands. ``system`` is the one the
+    judgement runs on (None: this one)."""
     spec = WORKLOADS[cell.workload]
     keys = list(spec["destinations"]) + reads_of(cell.workload) + [dest for ctx in cell.contexts for dest in ctx.destinations]
     names = {destination_host(key).lower() for key in keys}
@@ -3515,6 +3537,8 @@ def machine_expectation(cell: Cell, ports: Ports) -> "machine_resolver.Expectati
         not_asked = {name: machine_resolver.NOT_ASKED_STUN_BEHIND_HTTP for name in destinations if name == services.STUN_HOST}
     else:
         not_asked = {}
+    if connect_for_absolute_is_declared(cell, system):      # the one cell whose page goes in a tunnel where retail sends it in the absolute form, and only while its entry of the exceptions file says so
+        not_asked = {**not_asked, **{name: machine_resolver.NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT for name in destinations}}
     return machine_resolver.Expectation(destinations, measures, not_asked)
 
 
