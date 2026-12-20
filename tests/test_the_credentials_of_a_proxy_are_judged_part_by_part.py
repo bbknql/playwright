@@ -766,3 +766,11 @@ def test_a_driver_of_retail_given_a_profile_that_has_run_does_not_copy_the_trust
     given, default = RecordedSession.made
     assert given["profile_model"] == tmp_path and "trust_model" not in given and given["marionette_recommended"] is True
     assert default["trust_model"] == "the trust model" and "profile_model" not in default, "the callers that pass no profile are given the launch they always got"
+
+
+def test_the_retail_arm_has_the_connectivity_and_captive_portal_checks_on_as_a_user_has_them():
+    """The control of a user's Firefox has both checks on (``firefox.js:1492``, ``all.js:3261``): the prefs the retail arm is launched with (``RETAIL_PREFS`` of the lab, then ``_road_prefs``, in ``_retail_driver``'s order) end on true."""
+    for kind in ("http", "https"):
+        for port in (1, 4433):
+            given = dict(_proxy_lab.RETAIL_PREFS, **e2e._road_prefs(kind, port))
+            assert given["network.captive-portal-service.enabled"] is True and given["network.connectivity-service.enabled"] is True

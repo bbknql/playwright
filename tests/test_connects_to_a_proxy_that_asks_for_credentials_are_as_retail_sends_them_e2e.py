@@ -60,13 +60,16 @@ stock-test: tests/test_connects_to_a_proxy_that_asks_for_credentials_are_as_reta
 (the test that measures it: it reads the default of the pref from retail, ``LOGIN_JS``, and runs retail with the pref).
 
 Every pref retail carries in this control, and which way each one moves the count of CONNECTs without credentials of retail. The profile of retail is ``_proxy_lab._retail_driver`` with ``native`` true and ``marionette_recommended`` true
-(``_dualstack_cells.CellRetailSession``): ``_retail_reference.PROFILE_PREFS``, ``_proxy_lab.RETAIL_PREFS``, the prefs of the road and of the login (this module), and the prefs that Marionette applies on the default branch at the start
+(``_dualstack_cells.CellRetailSession``): ``_retail_reference.PROFILE_PREFS``, ``_proxy_lab.RETAIL_PREFS`` with the connectivity and captive portal checks put back on, the prefs of the road and of the login (this module), and the prefs that Marionette applies on the default branch at the start
 (``remote.prefs.recommended`` is true by default, ``all.js:3927``; ``RecommendedPreferences.sys.mjs``). Defaults are read in the source of Firefox 159 (``modules/libpref/init/all.js``, ``StaticPrefList.yaml``, ``browser/app/profile/firefox.js``).
   * The login, saved by the first launch: ``signon.autologin.proxy`` true (default false): the 407 is answered from the saved login with no dialog and no wait for a user, so retail learns the credentials at once and sends FEWER CONNECTs
     without them than a user who types them. ``signon.rememberSignons`` true (default true, ``all.js:2970``; Marionette would set false): no move. ``signon.autofillForms`` is false by Marionette (default true, ``all.js:2971``): it fills forms of pages and is
     not read by a proxy demand: no move.
-  * The services of the background, off here and on in a retail user's Firefox: ``network.captive-portal-service.enabled`` false (``firefox.js:1492`` true), ``network.connectivity-service.enabled`` false (``all.js:3261`` true),
-    ``security.OCSP.enabled`` 0 (``StaticPrefList.yaml:19089`` 1 on the desktop), ``browser.safebrowsing.downloads.remote.enabled`` false (``all.js:3383`` true), ``browser.region.network.url`` empty (``all.js:3092`` an address of
+  * The connectivity check and the captive portal check are ON, as in a retail user's Firefox: ``network.captive-portal-service.enabled`` true (``firefox.js:1492``) and ``network.connectivity-service.enabled`` true (``all.js:3261``),
+    given on the user branch by ``_road_prefs`` from ``_dualstack_cells.RETAIL_RESTORED_PREFS``, because ``_proxy_lab.RETAIL_PREFS`` turns both off and Marionette's recommended prefs do too (``RecommendedPreferences.sys.mjs:372,375``,
+    on the default branch, which a pref of the user branch shadows). Their requests (the captive portal page, the connectivity check) go through the proxy of the lab as in a user's Firefox, so retail's count has them and the limit for
+    ours is retail's with them.
+  * The other services of the background, off here and on in a retail user's Firefox: ``security.OCSP.enabled`` 0 (``StaticPrefList.yaml:19089`` 1 on the desktop), ``browser.safebrowsing.downloads.remote.enabled`` false (``all.js:3383`` true), ``browser.region.network.url`` empty (``all.js:3092`` an address of
     Mozilla), ``browser.search.update`` false (``all.js:3459`` true), ``datareporting.policy.dataSubmissionEnabled`` false (``all.js:3741`` true), ``app.normandy.enabled`` false (``firefox.js:3093`` true),
     ``extensions.update.enabled`` false (``firefox.js:233`` true), ``app.update.auto`` false (``firefox.js:153`` true), and ``services.settings.server``, ``toolkit.telemetry.enabled`` and ``app.update.enabled`` off: each is a
     request of the browser to a server of Mozilla or of a certificate authority that goes through the proxy in a retail user's Firefox and is not sent here, so retail sends FEWER requests without credentials than a retail user.
@@ -79,8 +82,8 @@ Every pref retail carries in this control, and which way each one moves the coun
     ``browser.discovery.enabled``, the URLs of the extensions: FEWER. The rest of its list (scrolling, timeouts, dialogs, the permission of the tests) does not reach the proxy.
   * No move: ``network.proxy.*`` and the PAC (the road a user's settings write), ``network.lna.enabled`` false (``StaticPrefList.yaml:15918`` true: it asks the page for a permission to reach a local network, no request to the
     proxy), ``layout.css.devPixelsPerPx``, ``marionette.port``, ``browser.shell.checkDefaultBrowser``, ``browser.tabs.warnOnClose``, ``browser.startup.windowsLaunchOnLogin.*``.
-So every pref that moves the count moves it down: retail of this control sends fewer CONNECTs without credentials than the retail of a user, never more, and the limit for ours (retail's count) is stricter than a user's, not looser. A red of
-ours here is never the pref of the control.
+The connectivity and captive portal checks are those of a user's Firefox, and every other pref that moves the count moves it down: retail of this control sends no more CONNECTs without credentials than the retail of a user. The limit for
+ours is the count of retail measured in the same job, with the services on as a user has them.
 
 Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail) and part 1 of the jobs ``e2e-network-cells`` and ``e2e-network-cells-windows`` of .github/workflows/e2e.yml (part 2 is the DoH questions
 of a visit), with the retail build they fetch. The step has 15 minutes, an estimate to be set with the first measure.
@@ -398,8 +401,9 @@ def _closed_port() -> Iterator[int]:
 
 
 def _road_prefs(kind: str, port: int) -> Dict[str, Any]:
-    """The prefs of the retail road to a proxy of ``kind`` at ``port`` and the two prefs of the login (the condition of the reference)."""
-    return dict(cells.retail_road_prefs({"kind": kind, "host": "127.0.0.1", "port": port}), **{"signon.autologin.proxy": True, "signon.rememberSignons": True})
+    """The prefs of the retail road to a proxy of ``kind`` at ``port``, the two prefs of the login (the condition of the reference) and the connectivity and captive portal checks on, as in a user's Firefox (``RETAIL_PREFS``
+    of the lab and Marionette's recommended prefs turn them off)."""
+    return dict(cells.retail_road_prefs({"kind": kind, "host": "127.0.0.1", "port": port}), **{"signon.autologin.proxy": True, "signon.rememberSignons": True}, **cells.RETAIL_RESTORED_PREFS)
 
 
 def _open_dialog(session: Any) -> Optional[str]:
