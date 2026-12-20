@@ -90,9 +90,9 @@
       "what": {"command": ["UDP_ASSOCIATE"], "target_kind": ["lit4"]},
       "source": "firefox_antidetect_patch network/proxy-udp/FEATURE.md:51-55 (StealthWarmSocksUdp), network/proxy-udp/src/netwerk/socket/nsSOCKSUDPIOLayer.cpp:567 (the request), 1578-1588 (nsSOCKSUDPIOLayerWarm), 1758-1777 (only a proxy flagged coherent is warmed)",
       "why": "For a proxy measured coherent for UDP the engine opens a UDP association before the first socket asks for it, so the first datagram of a candidate is not late: retail opens one when a socket needs it, if at all.",
-      "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md; project decision of 2026-12-19: same families in 77, the road follows an exit that changes with the families of the launch",
+      "decided_by": "project decision of 2026-12-19: kept, with the fixes of that day; the Known limit is in CHANGELOG.md",
       "feeds": "The readiness of the first server-reflexive candidate and of the first HTTP/3 datagram of a page behind a SOCKS5 proxy measured coherent (network/proxy-udp FEATURE.md:42-44, 51-55).",
-      "without": "The association is made when the first socket asks for it (nsSOCKSUDPIOLayer.cpp:1033-1039) and the first datagrams, 16 at most, are held until it is ready, so the first candidate is later (network/proxy-udp FEATURE.md:42-44). A second measurement that fails, or a command that sends the road and fails, leaves the road as it was and the page opens, and the next check tries again (tests/test_the_road_follows_the_exit.py::test_a_measurement_that_fails_leaves_the_road_and_the_page_opens_and_the_next_check_measures_again, ::test_a_command_that_fails_leaves_the_road_and_the_page_opens_and_the_next_check_sends_it_again, ::test_a_measurement_that_fails_sends_the_contexts_no_road_and_the_page_opens_and_the_zone_follows).",
+      "without": "The association is made when the first socket asks for it (nsSOCKSUDPIOLayer.cpp:1033-1039) and the first datagrams, 16 at most, are held until it is ready, so the first candidate is later (network/proxy-udp FEATURE.md:42-44).",
       "cells": ["socks5-names-only", "names-only-literal"]
     },
     {
