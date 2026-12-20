@@ -149,8 +149,9 @@ IPv4 can be perfectly proxied while your IPv6 sits in the SDP in plain text.
 Set the preference, verify it changed nothing, and then go looking for an actual
 fix. In this library the browser does not read the machine's interfaces at all: the
 session declares one plausible home network, with IPv6 only when the exit of the session
-has it. With an IPv4-only exit no IPv6 candidate is produced and the browser does no AAAA
-lookups; with a dual-stack exit an IPv6 candidate can appear, and it is never an address of
+has it. With an IPv4-only exit no IPv6 candidate is produced, a lookup asks for both families
+(A and AAAA), and the connection uses the family the
+exit has; with a dual-stack exit an IPv6 candidate can appear, and it is never an address of
 the machine.
 
 ## Why a stock Firefox behind a proxy can gather nothing
