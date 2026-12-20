@@ -54,9 +54,9 @@ from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Set, Tuple
 from urllib.parse import parse_qs, urlsplit
 
-from _lab_echo import is_destination
+from _lab_echo import NoRoute, connect, is_destination, route
 from _servers import LISTEN_QUEUE
-from _socks_servers import EXIT, UNKNOWN_NAME_REASON, Gateway, WEB_NAME, WHOAMI4, WHOAMI6, _REQUEST
+from _socks_servers import EXIT, UNKNOWN_NAME_REASON, Gateway, WEB_NAME, WHOAMI4, WHOAMI6, _REQUEST, echo_source_of
 from _tcp_nodelay import no_delay
 
 try:  # the HTTP/2 side needs it; a test that wants h2 says pytest.importorskip("h2")
@@ -794,7 +794,10 @@ class DohGateway(Gateway):
     refuses, and every open tunnel is closed.
 
     It carries nothing past loopback, so the question of the exit cannot leave through it (``forwards_for_real`` is False: it declares
-    no exit, and the lab leaves that question to the discovery, which this gateway refuses).
+    no exit of its own, and a gateway nobody declared one for refuses that question). A test that declares the exit of this gateway
+    (``_socks_servers.declare_exit(gateway.server, exit_ip)``, and ``forget_exit`` after, which ``close`` does too) has the question of the exit
+    carried to the echo of the lab (``_lab_echo``) from the source address of the declaration, which answers that exit: the CONNECT of the question
+    is judged as any destination (the guard of the lab, on the echo it would go to) and is not refused as a destination past loopback.
     """
 
     forwards_for_real = False
@@ -879,6 +882,15 @@ class DohGateway(Gateway):
         if (host, port) in (WHOAMI4, WHOAMI6, (WEB_NAME, 80)):
             super()._connect(c, host, port)
             return
+        try:
+            echo = self._echo_route(host, port)
+        except NoRoute:
+            self.connects.append((host, port))
+            self._send(c, self._reply(4))      # host unreachable: an echo of IPv6 and the exit declared for this gateway has no IPv6
+            return
+        if echo is not None:
+            self._carry_the_question(c, host, port, echo)
+            return
         target = host
         if not _is_address(host):      # a name: resolved as a real proxy resolves it, with the zone of the FakeDoh and nothing else
             target = self.doh.address_of(host)
@@ -901,6 +913,30 @@ class DohGateway(Gateway):
         self.connects.append((host, port))
         try:
             upstream = socket.create_connection((target, port), timeout=30)
+        except OSError:
+            self._send(c, self._reply(5))
+            return
+        with self._live_lock:
+            self._live.append(upstream)
+        self._send(c, self._reply(0))
+        try:
+            relay(c, upstream, self.rtt / 2 if self.tcp_data_delay else 0.0)
+        finally:
+            upstream.close()
+
+    def _echo_route(self, host: str, port: int) -> Optional[Tuple[str, int]]:
+        """Where the question of the exit goes when ``host``:``port`` is a destination of the echo of the lab and a test declared the exit of this gateway; else None. Raises ``NoRoute`` for an echo of a family the exit lacks."""
+        source = echo_source_of(self.server)
+        return route(source, host, port) if source is not None else None
+
+    def _carry_the_question(self, c: socket.socket, host: str, port: int, echo: Tuple[str, int]) -> None:
+        """The CONNECT of the question of the exit, to ``echo`` (loopback, the lab's): judged by the guard on where it goes, then carried from the source address of the declared exit."""
+        self.connects.append((host, port))
+        if not self._admits(host, port, getattr(_REQUEST, "atyp", 3), "tcp", echo):
+            self._send(c, self._reply(2))
+            return
+        try:
+            upstream = connect(echo_source_of(self.server), echo)
         except OSError:
             self._send(c, self._reply(5))
             return

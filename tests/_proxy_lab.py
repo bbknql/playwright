@@ -28,6 +28,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
+from unittest import mock
 
 import pytest
 
@@ -36,6 +37,8 @@ import _dualstack_proxies as dsp
 import _lab_pki
 import _retail_reference as retail
 from _doh_servers import CONNECTIVITY_CHECK_NAME, CONNECTIVITY_CHECK_RDATA, DOH_BOOTSTRAP, DOH_HOST, QTYPE_HTTPS, FakeDoh
+from _lab_echo import NoRoute, route
+from _socks_servers import EXIT, declare_exit, echo_source_of, forget_exit
 from _servers import LocalServer
 from _session_end import EndingPlaywright
 from _tcp_nodelay import no_delay
@@ -200,6 +203,8 @@ class LabProxy(dsp.Proxy):
         #: The last number given to a record once :meth:`number_records` was called (None: the records carry no ``seq``, the default).
         self._record_seq: Optional[int] = None
         self._record_seq_lock = threading.Lock()
+        #: The ``scheme://127.0.0.1:port`` this proxy declared its exit under (:meth:`declare_exit`), None while it has declared none.
+        self._declared_at: Optional[str] = None
 
     def answer_after(self, port: int, accept_s: float, refuse_s: float, refuse_until_first_answer: bool = False) -> _Field:
         """The latencies of a real proxy, for the CONNECTs to ``port`` that arrive from now on (SOCKS5: the reply follows the record). A CONNECT the proxy serves is answered ``accept_s`` after it arrived
@@ -209,6 +214,26 @@ class LabProxy(dsp.Proxy):
         with self._guard:
             self._field = _Field(port, accept_s, refuse_s, refuse_until_first_answer)
             return self._field
+
+    @property
+    def server(self) -> str:
+        """The proxy as the core is given it: ``<scheme>://127.0.0.1:<port>`` (the proxy must be started)."""
+        return "%s://127.0.0.1:%d" % (self.config.kind, self.port)
+
+    def declare_exit(self, exit_ip: str = EXIT, exit_ip6: Optional[str] = None) -> None:
+        """This proxy leaves from ``exit_ip`` (and ``exit_ip6`` over IPv6, when it has that family too), as ``_socks_servers.declare_exit`` writes it for every proxy of the lab that relays CONNECTs: a row of the NAT of
+        the lab with a source address of its own. From then on a CONNECT (and a request of an HTTP proxy) to an echo of the core, on 443 or on 80, is carried to the echo of the lab (``_lab_echo``) from that source, which
+        answers this exit, after the rules this proxy applies to any destination (a proxy that takes names only still refuses the literal of an echo; a family its policy lacks is refused). A destination that is no echo
+        of the core, or an echo at another port, is what it was: refused as outside the lab, or a name the lab does not know. A host of :meth:`serve_hosts` is served as it asks. The proxy must be started. No call, no
+        exit: the question of the exit is refused as any other destination outside the lab."""
+        declare_exit(self.server, exit_ip, exit_ip6)
+        self._declared_at = self.server
+
+    def stop(self) -> List[str]:
+        if self._declared_at is not None:
+            forget_exit(self._declared_at)
+            self._declared_at = None
+        return super().stop()
 
     def serve_hosts(self, hosts: Iterable[str], at: Tuple[str, int], port: int) -> None:
         """From now on a CONNECT (and a request of an HTTP proxy) to ``port`` of each of ``hosts``, names and IP literals, is served by dialling ``at`` (the address and port of a server of the lab, on loopback) in place of the host, and
@@ -366,7 +391,10 @@ class LabProxy(dsp.Proxy):
         if refuse:
             return dsp.Dial(dsp.KIND_LIT4 if dsp.address_of(host) else dsp.KIND_NAME, host, REFUSED)
         routed = self._routes.get(_route_key(host))
-        dial = self._dial_routed(host, port, declared_name, *routed) if routed is not None else super()._dial(host, port, declared_name)
+        if routed is not None:
+            dial = self._dial_routed(host, port, declared_name, *routed)
+        else:
+            dial = self._dial_echo(host, port, declared_name) or super()._dial(host, port, declared_name)
         if dial.outcome == dsp.OK:
             with self._guard:
                 self._next_id += 1
@@ -374,9 +402,23 @@ class LabProxy(dsp.Proxy):
                 self._local.tunnels.append((port, self._next_id))
         return dial
 
-    def _dial_routed(self, host: str, port: int, declared_name: bool, at: Tuple[str, int], served: int) -> dsp.Dial:
+    def _dial_echo(self, host: str, port: int, declared_name: bool) -> Optional[dsp.Dial]:
+        """The Dial of the question of the exit (a destination of the echo of the core, ``_lab_echo.is_destination``) when this proxy declared its exit (:meth:`declare_exit`), None for any other request (the proxy
+        judges it as it always did). The destination is judged as a host of :meth:`serve_hosts` is, and the connection goes to the echo of the lab from the source address of this proxy, so that the echo reads the exit it declared. An
+        echo of a family the exit has not is a name without an address (SOCKS5 reply 4, HTTP 502)."""
+        source = echo_source_of(self.server) if self._declared_at is not None else None
+        if source is None:
+            return None
+        try:
+            target = route(source, host, port)
+        except NoRoute:
+            literal = dsp.address_of(host)
+            return dsp.Dial(dsp.KIND_NAME if literal is None or declared_name else dsp.kind_of(literal[0]), host, dsp.NO_ADDRESS)
+        return None if target is None else self._dial_routed(host, port, declared_name, target, port, source)
+
+    def _dial_routed(self, host: str, port: int, declared_name: bool, at: Tuple[str, int], served: int, source: Optional[str] = None) -> dsp.Dial:
         """The Dial of a host of :meth:`serve_hosts`: the destination is named as the request names it (a name, or an address; an address in an ATYP 3 is a name, as in ``Proxy._candidates``), and the connection goes to ``at``, loopback, when the
-        request is for the port the server serves. The literal of the request is never dialled."""
+        request is for the port the server serves, bound to ``source`` (an address of 127.0.0.0/8) when it is given. The literal of the request is never dialled."""
         literal = dsp.address_of(host)
         kind = dsp.KIND_NAME if literal is None or declared_name else dsp.kind_of(literal[0])
         if port != served:
@@ -387,6 +429,8 @@ class LabProxy(dsp.Proxy):
         try:
             no_delay(sock)
             sock.settimeout(dsp.CONNECT_SECONDS)
+            if source is not None:
+                sock.bind((source, 0))      # the echo reads who asks from the source of the connection (``_lab_echo``)
             sock.connect(at)
             sock.settimeout(None)
             with self._lock:
@@ -671,6 +715,16 @@ class Lab:
             self._trust_model = cells.prepare_trust_model(retail.retail_executable(), str(self.ca.ca_pem), self.directory / "trust-model")
         return self._trust_model
 
+    def echo_trust(self) -> Path:
+        """The file ``REQUESTS_CA_BUNDLE`` names for a launch of ours behind a lab proxy: what the core verifies its own requests against, the echo of the lab (the question of the exit, which the proxy carries to
+        ``_lab_echo``) and, for an HTTPS proxy, the proxy itself, whose certificate is a leaf of the CA of this lab. It holds the bundle of the echo (the CA of the echo joined to ``certifi``) and the CA of this lab; made once."""
+        import _lab_echo
+
+        path = self.directory / "lab-echo-trust.pem"
+        if not path.exists():
+            path.write_bytes(_lab_echo.current().bundle.read_bytes() + b"\n" + self.ca.ca_pem.read_bytes())
+        return path
+
     def resolve(self, name: str) -> List[Any]:
         """The names the lab proxies know: the zone, the top-level names and the DoH host, all at the loopback (the proxy of the lab never asks a resolver)."""
         name = name.lower().rstrip(".")
@@ -913,41 +967,51 @@ def retail_tab(lab: Lab, prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tup
         yield driver.eval, pause, driver.goto
 
 
-def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH, names_only: bool = False) -> LabProxy:
+def _start_proxy(lab: Lab, kind: str, name: str, udp: str = dsp.UDP_BOTH, names_only: bool = False, exit_ip: Optional[str] = EXIT) -> LabProxy:
     """A started lab proxy of ``kind``, which records into the log of the lab and into its own ``records``. With ``names_only`` (``http`` and ``socks5`` only) it takes a destination by name and refuses an address
-    (``ProxyConfig.names_only`` of ``_dualstack_proxies``); a caller that does not pass it gets the proxy it always got."""
+    (``ProxyConfig.names_only`` of ``_dualstack_proxies``). It declares its exit, ``exit_ip`` (:meth:`LabProxy.declare_exit`): the question of the exit that a launch of ours puts to it crosses it to the echo of the lab, which
+    answers that exit; with ``exit_ip`` None it declares none and refuses the question as any destination outside the lab."""
     config = dsp.ProxyConfig(name=name, kind=PROXY_KINDS[kind], host="127.0.0.1", udp=udp, names_only=names_only,
                              cert=str(lab.proxy_certificate[0]) if kind == "https" else None, key=str(lab.proxy_certificate[1]) if kind == "https" else None)
     proxy = LabProxy(config, lab.resolve, lab.proxy_log.append)
     proxy.start()
+    if exit_ip is not None:
+        proxy.declare_exit(exit_ip)
     return proxy
 
 
 @contextlib.contextmanager
 def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, start: bool = True, extra_prefs: Optional[Dict[str, Any]] = None,
-          before_context: Optional[Callable[[LabProxy], Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
+          before_context: Optional[Callable[[LabProxy], Any]] = None, exit_ip: Optional[str] = EXIT, udp_stun_servers: Optional[List[str]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy, LabProxy, Callable[[str], Any]]]:
     """Ours launched as the product launches it behind the lab proxy of ``kind`` (the proxy is the core's, the provider is the FakeDoh's), with the page of the lab open in the default context
     (``own_context`` false) or in a new context made through the product with a proxy of its own, of the same kind (true): ``(evaluate, pause, launch proxy, proxy of the page, goto)``; both proxies are
     the launch proxy when the page is in the default context. With ``start`` false the page is not taken to the page of the lab (``goto(url)`` loads a page of the test). Every proxy is stopped after the browser ended. ``extra_prefs`` are given to the core with the provider of the lab (``Lab.provider_prefs``), after it: none by default. With ``own_context``, ``before_context(proxy of the page)`` is called once the proxy of the page is started and before the context is made (None: nothing), for a test that arms the proxy from the birth of the context.
 
     ``kind`` :data:`DIRECT` is ours with no proxy and no pref of the lab: the product's own state, which resolves with the resolver of the machine (``netwerk/dns/StealthSessionResolver.h``: a context that has no
-    proxy has no TRR, the native resolver, as in retail). It has no launch proxy and no page proxy (both are None) and no context of its own."""
+    proxy has no TRR, the native resolver, as in retail). It has no launch proxy and no page proxy (both are None) and no context of its own.
+
+    ``exit_ip`` is the exit both proxies declare (:func:`_start_proxy`): the core measures it through them. None: they declare none and refuse the question of the exit, so the road is not measured.
+    ``udp_stun_servers`` are the STUN servers the core measures the UDP exit of a SOCKS5 proxy with (``"ip:port"``): None, the defaults of the core, which no relay of the lab carries (the measurement of the relay ends ``unmeasured`` at the end of its schedule and the road is
+    declared ``none``); a STUN server of the lab that the relay reaches (``_socks_servers.FakeStun`` on loopback, answering the exit the proxy declared) makes the road of the relay ``coherent``, and the core declares ``whole``."""
     direct = kind == DIRECT
     if direct and own_context:
         raise ValueError("ours with no proxy has no context of its own to give a proxy to")
-    launch_proxy = None if direct else _start_proxy(lab, kind, kind)
+    launch_proxy = None if direct else _start_proxy(lab, kind, kind, exit_ip=exit_ip)
     proxies = [] if direct else [launch_proxy]
     try:
         profile = cells.copy_trust_model(model, directory / ("profile-" + kind))
+        # The exit of the launch and of the context is MEASURED through the proxy (``measure_exit``): the question crosses it to the echo of the lab, and ``REQUESTS_CA_BUNDLE`` is the authority that echo and, for an HTTPS proxy,
+        # the proxy itself answer under. The zone and the language are the session's own parameters, as in every launch of the tests that names them.
         session = EndingPlaywright(42, headless=True, proxy=None if direct else {"server": "%s://127.0.0.1:%d" % (kind, launch_proxy.port)}, humanize=False, show_cursor=False,
+                                   timezone="America/New_York", locale="en-US", udp_stun_servers=udp_stun_servers,
                                    extra_prefs=None if direct else lab.provider_prefs(extra_prefs), binary_path=os.environ.get("INVPW_BINARY_PATH") or None, profile_dir=profile)
-        with session as launched:
+        with mock.patch.dict(os.environ, {"REQUESTS_CA_BUNDLE": str(lab.echo_trust())}), session as launched:
             root = launched.browser
             session._patch_new_context_defaults(root)
             if own_context:
                 # The proxy of the page's context refuses UDP at once (the core measures the UDP exit of a SOCKS5 proxy of a context when it is made, and a relay that never answers would make the
                 # test wait for that measurement); the page of the test makes TCP only.
-                page_proxy = _start_proxy(lab, kind, kind + "-context", dsp.UDP_NONE)
+                page_proxy = _start_proxy(lab, kind, kind + "-context", dsp.UDP_NONE, exit_ip=exit_ip)
                 proxies.append(page_proxy)
                 if before_context is not None:
                     before_context(page_proxy)
@@ -972,17 +1036,18 @@ def _ours(lab: Lab, kind: str, model: Path, directory: Path, own_context: bool, 
 
 
 @contextlib.contextmanager
-def ours_page(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy]]:
+def ours_page(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Optional[Dict[str, Any]] = None, exit_ip: Optional[str] = EXIT) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], LabProxy]]:
     """Ours behind the lab proxy of ``kind``, launched as the product launches it (the proxy is the core's, the provider is the FakeDoh's), on the page of the lab: ``(evaluate, pause, proxy)``; the proxy is None for
-    :data:`DIRECT`, ours with no proxy."""
-    with _ours(lab, kind, model, directory, own_context=False, extra_prefs=extra_prefs) as (evaluate, pause, proxy, _page_proxy, _goto):
+    :data:`DIRECT`, ours with no proxy. The proxy declares the exit ``exit_ip`` and the core measures it through the proxy (:func:`_start_proxy`); with ``exit_ip`` None the proxy declares none, refuses every echo, and the road of the
+    launch is not measured (every form ``unmeasured``)."""
+    with _ours(lab, kind, model, directory, own_context=False, extra_prefs=extra_prefs, exit_ip=exit_ip) as (evaluate, pause, proxy, _page_proxy, _goto):
         yield evaluate, pause, proxy
 
 
 @contextlib.contextmanager
-def ours_tab(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Optional[Dict[str, Any]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any], LabProxy]]:
-    """Ours as in :func:`ours_page`, on no page of the lab yet: ``(evaluate, pause, goto, proxy)``, ``goto(url)`` loads a top-level page in the one tab. ``extra_prefs`` as in :func:`ours_page`: none by default."""
-    with _ours(lab, kind, model, directory, own_context=False, start=False, extra_prefs=extra_prefs) as (evaluate, pause, proxy, _page_proxy, goto):
+def ours_tab(lab: Lab, kind: str, model: Path, directory: Path, extra_prefs: Optional[Dict[str, Any]] = None, udp_stun_servers: Optional[List[str]] = None) -> Iterator[Tuple[Callable[[str], Any], Callable[[], Any], Callable[[str], Any], LabProxy]]:
+    """Ours as in :func:`ours_page`, on no page of the lab yet: ``(evaluate, pause, goto, proxy)``, ``goto(url)`` loads a top-level page in the one tab. ``extra_prefs`` as in :func:`ours_page`: none by default. ``udp_stun_servers`` as in :func:`_ours`."""
+    with _ours(lab, kind, model, directory, own_context=False, start=False, extra_prefs=extra_prefs, udp_stun_servers=udp_stun_servers) as (evaluate, pause, proxy, _page_proxy, goto):
         yield evaluate, pause, goto, proxy
 
 

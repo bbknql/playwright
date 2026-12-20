@@ -49,12 +49,9 @@ from typing import Any, Dict, List, Tuple
 
 import pytest
 
-from invisible_core import SessionGeo, decide_session_locale
 from _stock_twin import BrokenControl
-from invisible_playwright import InvisiblePlaywright
 
 import _dualstack_proxies as dsp
-import _lab_egress
 import _proxy_lab as lab_of
 from _proxy_lab import KINDS, Lab, LabProxy, ours_page_in_a_context_of_its_own, ours_tab_in_a_context_of_its_own, retail_page, retail_tab, visit
 from _waits import wait_until
@@ -68,7 +65,6 @@ CLOSE_DEADLINE_S = 30
 ACCEPT_S = 2.42
 REFUSE_S = 2.66
 
-GEO = SessionGeo("America/New_York", _lab_egress.an_exit(), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
 
 
 @pytest.fixture(scope="module")
@@ -84,14 +80,6 @@ def lab(tmp_path_factory):
 def trust_model(lab):
     """The files of a profile that trusts the CA of the lab (``Lab.trust_model``, made once by the retail browser) and copied into the profile of every launch of ours."""
     return lab.trust_model()
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_session(monkeypatch):
-    """No egress lookup on the internet and no egress drift check through the proxy: this test is about the browser's lookup, so the exit is declared."""
-    monkeypatch.setattr("invisible_playwright.launcher.prepare_session_geo", lambda tz, proxy, locale, **_kw: GEO)
-    monkeypatch.setattr(InvisiblePlaywright, "_assert_uscita_invariata", lambda self: None)
-    monkeypatch.setattr("invisible_core._geo._http_get", _lab_egress.echoes_of(GEO.exit.v4))
 
 
 def _phases(reading: Dict[str, Any]) -> str:
