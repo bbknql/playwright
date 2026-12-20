@@ -31,6 +31,8 @@ HARNESS = 4000
 #: What a difference of the class ``other`` (and, with ``destination``, a destination) says: the name, the counts of ours and what retail asked.
 OTHER_MESSAGE = "machine.questions other %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)"
 DESTINATION_MESSAGE = "machine.questions destination %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)"
+#: What a difference of the types of a destination that both ask says: the name, the types and the numbers of ours, those of retail.
+TYPES_MESSAGE = "machine.questions destination %s: the types differ, ours asked it with %s (%s) and retail through the same proxy with %s (%s)"
 
 
 def machine_resolver():
@@ -368,7 +370,10 @@ def test_a_destination_of_the_load_that_ours_asks_and_retail_through_the_same_pr
     assert SHARED[:-2] in destinations, "the name the cell loads is one of its destinations, read from its workload"
     assert findings(counted(all={"dual.test/A": 2, "dual.test/AAAA": 1}), counted(all={"x.test/A": 1}), found.Expectation(destinations)) == [DESTINATION_MESSAGE % ("dual.test", "all A:2,AAAA:1", "x.test/A")]
     assert findings(counted(all={"x.test/A": 1}), counted(all={"x.test/A": 1, "dual.test/A": 1}), found.Expectation(destinations)) == [], "only retail asks it: no finding about ours"
-    assert findings(counted(all={"dual.test/A": 1}), counted(all={"dual.test/AAAA": 3}), found.Expectation(destinations)) == [], "the name is judged, not its type: retail asks it too"
+    assert findings(counted(all={"dual.test/A": 1}), counted(all={"dual.test/AAAA": 3}), found.Expectation(destinations)) == [TYPES_MESSAGE % ("dual.test", "A", "all A:1", "AAAA", "all AAAA:3")], "the type is judged: the sets of types of the two sides"
+    assert findings(counted(all={"dual.test/A": 1}), counted(all={"dual.test/A": 1, "dual.test/AAAA": 1}), found.Expectation(destinations)) == [TYPES_MESSAGE % ("dual.test", "A", "all A:1", "A,AAAA", "all A:1,AAAA:1")], "a type that only retail asks is a difference too"
+    assert findings(counted(all={"dual.test/A": 9, "dual.test/AAAA": 4, "dual.test/HTTPS": 1}), counted(all={"dual.test/A": 1, "dual.test/AAAA": 1, "dual.test/HTTPS": 2}), found.Expectation(destinations)) == [], "the same set of types: how many times is not judged for a destination"
+    assert findings(counted(all={"other.test/A": 1}), counted(all={"other.test/AAAA": 1}), found.Expectation(destinations)) == [], "only the destinations are judged by their types: any other name that retail asks too is judged by presence"
     cell_result = judged(cell, names_only_ours(counted(all={"dual.test/A": 1})), run(counted(all={"x.test/A": 1})))
     assert asked_by(cell_result) == [DESTINATION_MESSAGE % ("dual.test", "all A:1", "x.test/A")], "the cell gives its destinations to the judgement"
 

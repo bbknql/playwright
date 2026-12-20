@@ -6,8 +6,9 @@ against zero.
 
 WHAT IS JUDGED, BY NAME (the domain of the question, whatever its type), in ``check``:
 
-* THE NAMES OF THE DESTINATIONS the load of the cell reads (``Expectation.destinations``: what the workload visits and reads, those of its contexts and the name of the STUN): by PRESENCE. Ours asks the resolver of the machine for one and retail through the same proxy
-  does not: a difference, the class ``destination`` (a leak of the name of the site to the resolver of the user). A name that only retail asks is no finding about ours.
+* THE NAMES OF THE DESTINATIONS the load of the cell reads (``Expectation.destinations``: what the workload visits and reads, those of its contexts and the name of the STUN): by PRESENCE and by the SET OF TYPES. Ours asks the resolver of the machine for one and retail through the same proxy
+  does not: a difference, the class ``destination`` (a leak of the name of the site to the resolver of the user). Both ask for it: the set of the types (A, AAAA, HTTPS, ...) of ours against that of retail, and sets that are not the same are a difference of the class ``destination`` that says both
+  (the authoritative DNS server of the site sees the type of a question); how many times each type is asked is never judged for a destination. A name that only retail asks is no finding about ours.
 * THE NAMES OF THE BACKGROUND (``BACKGROUND_NAMES``): the services of Mozilla that Firefox asks for by itself, with no relation to the proxy of the run and to the page: REPORTED (the readings of the column and of its count, with the numbers) and never judged, because
   whether a run asks for one of them in the time it lasts is a race of Firefox itself (the measure is in the docstring of ``BACKGROUND_NAMES``).
 * THE NAME OF THE PROXY (``Expectation.proxy_measures``: the host name with which the road of the cell gives the proxy to the browser and to the core, found by the matrix in the road, never written here): by COUNT, for each type apart (A and AAAA), with the formula
@@ -452,6 +453,11 @@ def _shown(kinds: Dict[str, Dict[str, int]]) -> str:
     return "; ".join("%s %s" % (group, ",".join("%s:%d" % (kind, n) for kind, n in sorted(kinds[group].items()))) for group in COUNT_GROUPS if group in kinds) or "none"
 
 
+def _types_of(record: Dict[str, Any], name: str) -> List[str]:
+    """The types (A, AAAA, HTTPS, ...) of the questions of a record for ``name``, sorted, each once."""
+    return sorted({_type_of(pair) for pair in record.get("questions") or [] if _name_of(pair) == name})
+
+
 def _measures_text(measures: int) -> str:
     return "%d measure%s" % (measures, "" if measures == 1 else "s")
 
@@ -487,6 +493,7 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
     * retail with no record or with a lab error: a problem of the reference, ``lab error, no finding about ours``;
     * a name of a destination, or any name that is neither the proxy's nor of the background, that ours asked and retail did not: a difference (``destination`` or ``other``) that names it with its counts and says what retail asked;
     * the name of the proxy asked more times than retail and the lookups the core declares: a difference (``proxy name``) with the formula and its numbers;
+    * a name that both ask and that is a destination of the cell: the sets of types that are not the same are a difference (``destination``, with both sets);
     * the names of the background: shown, never a difference.
     The readings are the questions joined by ``,``, ``none`` for no question and ``unmeasured`` for a run that has no reading. Beside each there is ``COUNT_COLUMN``, how many times each pair was asked, by group (the browser and the core on Windows): the numbers the
     judgement reads, shown whatever it says."""
@@ -519,6 +526,11 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
             elif name not in retail_names:
                 kind = CLASS_DESTINATION if name in expectation.destinations else CLASS_OTHER
                 differences.append(Difference(COLUMN, "%s %s %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)" % (COLUMN, kind, name, _shown(_per_type(ours_groups, name)), readings_retail[COLUMN])))
+            elif name in expectation.destinations:
+                ours_types, retail_types = _types_of(mine, name), _types_of(theirs, name)
+                if ours_types != retail_types:
+                    differences.append(Difference(COLUMN, "%s %s %s: the types differ, ours asked it with %s (%s) and retail through the same proxy with %s (%s)" % (
+                        COLUMN, CLASS_DESTINATION, name, ",".join(ours_types), _shown(_per_type(ours_groups, name)), ",".join(retail_types), _shown(_per_type(retail_groups, name)))))
     readings_ours[COUNT_COLUMN] = _count_reading(mine)
     readings_retail[COUNT_COLUMN] = _count_reading(theirs)
     return differences, problems, readings_ours, readings_retail
