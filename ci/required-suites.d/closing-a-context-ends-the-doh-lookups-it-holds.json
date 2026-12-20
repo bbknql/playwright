@@ -1,0 +1,6 @@
+{
+ "wrapper.e2e.doh": 1,
+ "wrapper.unit.all.linux": 3,
+ "wrapper.unit.all.windows": 3,
+ "wrapper.unit.udp": 3
+}
