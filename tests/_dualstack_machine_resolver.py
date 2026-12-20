@@ -17,6 +17,10 @@ WHAT IS JUDGED, BY NAME (the domain of the question, whatever its type), in ``ch
   of measures of the run (``MEASURES_AT_LAUNCH`` and ``MEASURES_PER_PROXY_OF_A_CONTEXT``). The declared lookups are the core's, never the browser's: on Windows, where the processes of the tree are told apart, the browser is held to retail
   (``ours browser <= retail browser``) and the core to the declared lookups (``ours core <= the lookups``), each apart; on Linux, where the client of the network is one for the core and the browser (group ``all``), the total is held to ``retail + the lookups``.
   A type of the name of the proxy other than A and AAAA has no declared lookup. Red when ours is more.
+  THE PING PROCESSES (``GROUP_PINGS``) add to that, when the tree of the run was read (``record["processes"]``): one question of each of A and AAAA for each ``firefox --backgroundtask pingsender`` process of the tree, on Windows judged for the ping group alone (their questions are not the
+  browser's), on Linux added to the total. Retail is closed as a user closes it (``_dualstack_cells.close_retail``), so its close and its pings run as ours do. The number of ping processes does not come from the polling alone: a process of the browser whose command line was not read (it ended first) is counted in ``processes[UNREAD]`` and an excess beyond retail and the groups is then NOT MEASURED, never a difference of ours; on Linux the test is the subreaper of the tree (``become_subreaper``, ``tree_for_run``), so the orphan of a ping process stays in it. THE GENERATOR OF THE SECURITY STATE (``GROUP_GENERATOR``) asks none for a proxy (red if it does), and a name that only it or a ping process asks is theirs and not ``other``.
+  A group that is declared and gone is red: the lookups of the measures always (the core asks the name of the proxy at least once for each measure); the pings and the generator only where the rule of the cell says the run has them (``Expectation.pings_expected``, ``generator_expected``), which the matrix does not say: the
+  close of ours may cut the pings before they start, and the generator runs once for each cache.
 * ANY OTHER NAME (not a destination, not the proxy, not of the background): by PRESENCE as the destinations, the class ``other``.
 
 WHERE THE NUMBER OF MEASURES COMES FROM. The core installed does not export it (no constant, no function), so it is written here with the place in the core where each measure is made, read in the core at ``e77/candidate-2`` (``4dcb7ba``; ``invisible_core``):
@@ -52,6 +56,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import os
 import re
 import subprocess
 import sys
@@ -79,7 +84,22 @@ COUNT_COLUMN = COLUMN + ".count"
 #: The reading that says which names of the road were NOT judged as asked by retail because the system is Windows (``NOT_JUDGED_ON_WINDOWS``): shown with the readings of the cell, never judged, and present only where a name was left unjudged.
 NOT_JUDGED_COLUMN = COLUMN + ".not_judged"
 #: The groups of ``counts`` in the order a reading tells them: the browser, the core, and ``all`` (Linux: the client of the network does not tell the core from the browser).
-COUNT_GROUPS = ("browser", "core", "all")
+COUNT_GROUPS = ("browser", "ping", "generator", "core", "all")
+
+#: THE THREE GROUPS OF QUESTIONS OF OURS THAT RETAIL DOES NOT ASK. Each is wanted by the product, is read by nothing a page can reach, and has its own count from its own source; a question of ours outside them is a difference, and a declared one that is gone is one too.
+#: (a) THE MEASURE OF THE EXIT of the core: ``LOOKUPS_PER_MEASURE`` for each of A and AAAA for each measure (see the head of this module for the source and the tests).
+#: (b) THE PING PROCESSES: at the close the engine starts ``firefox --backgroundtask pingsender`` for each ping to send (new-profile, event, first-shutdown: at most three), and each of them asks the resolver of the machine for the name of the proxy once for each of A and AAAA
+#: (``toolkit/components/telemetry/app/StealthPingsender.sys.mjs`` ``invocation``, ``pings/StealthPingsenderRoute.sys.mjs``: the road gives the proxy BY NAME to a process whose DNS cache is empty). Retail starts ``pingsender`` (its own program, which does not read the proxy
+#: of the profile), so retail has none. The NUMBER OF PROCESSES is read from the run: the processes of its tree whose command line is that of a ping (``role_of_command``), never written here.
+#: (c) THE GENERATOR OF THE SECURITY STATE: the first browser of a cache of the core (``-headless -no-remote -profile <empty profile>``, ``invisible_core/_security_state_generate.py`` ``default_argv``) asks the resolver of the machine for the names of the services of Firefox and for no name of
+#: a proxy: it is given none. It runs once for each cache (the state it makes is kept and copied into every profile), so a run that has none is no regression; a run that has one is read from its tree, and the names it asks are its own (reported, never ``other``).
+GROUP_MEASURE, GROUP_PINGS, GROUP_GENERATOR = "exit-measure", "ping-processes", "security-state-generator"
+ROLE_PING, ROLE_GENERATOR = "ping", "generator"
+#: The key of ``record["machine_resolver"]["processes"]`` that counts the processes of the browser whose command line could not be read (``ProcessTree.unread``): a process that ended before the reader got to it, so that nothing says if it was a ping process, the generator or a
+#: process of the browser. Its questions are in the group of the browser (Windows) or in the total (Linux), and an excess of questions beyond the declared groups, with one such process in the run, is not measured (``check``, ``name_question_findings``) and no difference of ours.
+UNREAD = "unread"
+#: ``prctl(PR_SET_CHILD_SUBREAPER, 1)``: the process of the test adopts the orphans of its descendants instead of the init of the machine, so that a ping process started at the close, whose parent has ended before the tree read it, still has the test as its parent.
+PR_SET_CHILD_SUBREAPER = 36
 
 #: The classes of a difference of the column, as the message says them.
 CLASS_DESTINATION, CLASS_PROXY, CLASS_OTHER = "destination", "proxy name", "other"
@@ -116,6 +136,10 @@ class Expectation:
     destinations: FrozenSet[str] = frozenset()
     proxy_measures: Mapping[str, int] = dataclasses.field(default_factory=dict)
     not_asked: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    #: ``pings_expected`` / ``generator_expected``: True when the rule of the cell says that the run of ours has processes of that group (a ping process, the generator), so a tree with none is the declared group gone; None (the matrix gives none) when the run may have none:
+    #: the close of ours may cut the pings before they start, and the generator runs once for each cache of the core. Only read when the record of ours has its ``processes``.
+    pings_expected: Optional[bool] = None
+    generator_expected: Optional[bool] = None
 
 #: THE RULE of the roads (``netwerk/base/StealthRoute.h`` of the engine, the comment of the rule and the line that says what is resolved where): behind a SOCKS4 proxy retail resolves the name of a destination itself, with the resolver of the machine, and sends the address, while ours resolves it
 #: with the DoH of the session and does not ask the resolver of the machine for it; behind an HTTP or an HTTPS proxy no datagram leaves outside the proxy, so ours does not resolve the name of the STUN server, which retail does. Behind a SOCKS5 proxy both send the name to the proxy: no difference.
@@ -303,31 +327,112 @@ def _read_processes() -> List[Tuple[int, int, str, float]]:
     return found
 
 
+def _read_command(pid: int) -> Optional[List[str]]:
+    """The command line of the process ``pid`` now, None when it cannot be read (it ended, or the system does not say)."""
+    import psutil
+
+    try:
+        return [str(part) for part in psutil.Process(pid).cmdline()]
+    except psutil.Error:
+        return None
+
+
+def role_of_command(name: str, command: Optional[Sequence[str]]) -> Optional[str]:
+    """What a process of the tree of ours is for the groups of questions, from its image name and its command line alone: ``ROLE_PING`` for ``firefox --backgroundtask pingsender ...`` (the program of the pings, ``StealthPingsender.sys.mjs`` ``invocation``),
+    ``ROLE_GENERATOR`` for the line of the generator of the security state (``-headless -no-remote -profile <profile>``, and none of what the line of a browser of the session has: ``-juggler-pipe``, a marionette flag, a ``-contentproc`` child, a background task), None for
+    any other process. A process whose command line could not be read is None: it is a browser or the core, as before."""
+    if not command or not name.lower().startswith(BROWSER_IMAGE_PREFIX):
+        return None
+    args = [str(part) for part in command[1:]]
+    lowered = [part.lower() for part in args]
+    for index, part in enumerate(lowered):
+        if part in ("--backgroundtask", "-backgroundtask"):
+            return ROLE_PING if lowered[index + 1:index + 2] == ["pingsender"] else None
+    if any(part.startswith(("-juggler", "--juggler", "-marionette", "--marionette", "-contentproc", "--contentproc", "-remote-debugging", "--remote-debugging")) for part in lowered):
+        return None
+    return ROLE_GENERATOR if {"-headless", "-no-remote", "-profile"} <= set(lowered) else None
+
+
+def _reap_child(pid: int) -> None:
+    """Waits (without blocking) for the child ``pid`` of this process, so that an orphan the test adopted and that has ended does not stay a zombie. Not a child of this process, or still alive: nothing."""
+    with contextlib.suppress(ChildProcessError, OSError, AttributeError):
+        os.waitpid(pid, os.WNOHANG)
+
+
+def become_subreaper(platform: str = sys.platform, prctl: Optional[Callable[..., int]] = None) -> bool:
+    """Makes this process the adopter of the orphans of its descendants (Linux ``PR_SET_CHILD_SUBREAPER``): True when it is one. Not on another system (Windows keeps the ``ppid`` of an orphan: ``ProcessTree``), and False where the call is refused. The run of the lab is no
+    namespace of processes of its own (``ip netns exec`` changes the network and the mounts only: ``_dualstack_lab.exec_prefix``), so the orphan of a process of the run goes to the nearest subreaper above it, and that is the test. ``prctl`` is the call of the C library (the test gives one)."""
+    if not platform.startswith("linux"):
+        return False
+    if prctl is None:
+        import ctypes
+
+        try:
+            prctl = ctypes.CDLL(None, use_errno=True).prctl
+        except (OSError, AttributeError):
+            return False
+    return prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) == 0
+
+
+def tree_for_run(root_pid: int, linux: bool, subreaper: Callable[[], bool] = become_subreaper, **more: Any) -> "ProcessTree":
+    """The reader of the processes of the run whose root is ``root_pid``: on Linux the test is made a subreaper first and is the adopter of the tree (``ProcessTree``'s ``adopter_pid``), so a ping process whose parent ended before it was read is still in the tree; on Windows it is not asked."""
+    return ProcessTree(root_pid, adopter_pid=os.getpid() if linux and subreaper() else None, **more)
+
+
 class ProcessTree:
     """The processes of a run: the root and, each ``TREE_STEP_S``, every process whose parent is already in the set, to the fixed point of that reading. A parent that has ended does not take its child out of the set (the launcher of Firefox
     on Windows ends and leaves the browser an orphan whose ``ppid`` is still its pid), and the set only grows: a process that started and ended between two readings is missed, the reading that is made once more when ``stop`` is called is
-    the last. A process joins only if it was created after its parent, so a pid that the system gave again to a process that has nothing to do with the run is not taken for the parent of one."""
+    the last. A process joins only if it was created after its parent, so a pid that the system gave again to a process that has nothing to do with the run is not taken for the parent of one.
 
-    def __init__(self, root_pid: int, read: Callable[[], List[Tuple[int, int, str, float]]] = _read_processes, step_s: float = TREE_STEP_S) -> None:
+    The command line of each process is read once, when it joins (``read_command``; only the real reader of the processes of the machine reads them), so that ``roles`` can tell the processes of the pings and of the generator from the browser and the core. A process of the browser whose
+    command line could not be read (it ended first) is counted (``unread``), never put in the group of the browser in silence.
+
+    ``adopter_pid`` (Linux, the process of the test made a subreaper by ``become_subreaper``): a process of the browser whose parent is the adopter and that started after the root of the tree is an orphan of the run (the ping process that the browser started at its close, whose parent ended before
+    the reader saw the child) and joins the set; without it the orphan has the init of the machine as parent and is in no reading. ``reap`` (the adopted orphans that ended stay zombies of the test until it waits for them) is called once with each adopted pid when the reader ends."""
+
+    def __init__(self, root_pid: int, read: Callable[[], List[Tuple[int, int, str, float]]] = _read_processes, step_s: float = TREE_STEP_S,
+                 read_command: Optional[Callable[[int], Optional[List[str]]]] = None, adopter_pid: Optional[int] = None, reap: Optional[Callable[[int], None]] = None) -> None:
         self.root_pid = root_pid
         self._read = read
+        self._read_command = read_command if read_command is not None else (_read_command if read is _read_processes else (lambda pid: None))
+        self._adopter_pid = adopter_pid
+        self._reap = reap if reap is not None else (_reap_child if read is _read_processes else (lambda pid: None))
+        self._adopted: List[int] = []
         self._step_s = step_s
         self._members: Dict[int, Tuple[str, float]] = {}
+        self._parents: Dict[int, int] = {}
+        self._commands: Dict[int, Optional[List[str]]] = {}
         self._stopped = threading.Event()
         self._thread = threading.Thread(target=self._loop, name="process-tree-%d" % root_pid, daemon=True)
+
+    def _join(self, pid: int, ppid: int, name: str, created: float) -> None:
+        self._members[pid] = (name, created)
+        self._parents[pid] = ppid
+        self._commands[pid] = self._read_command(pid)
+
+    def _is_orphan_of_the_run(self, ppid: int, name: str, created: float) -> bool:
+        """A process of the browser that the adopter took when its parent ended and that started after the root of the tree: an orphan of the run (``adopter_pid``)."""
+        root = self._members.get(self.root_pid)
+        return self._adopter_pid is not None and ppid == self._adopter_pid and root is not None and created >= root[1] and name.lower().startswith(BROWSER_IMAGE_PREFIX)
 
     def observe(self) -> None:
         """One reading of the processes of the machine added to the set."""
         processes = self._read()
-        for pid, _ppid, name, created in processes:
+        for pid, ppid, name, created in processes:
             if pid == self.root_pid and pid not in self._members:
-                self._members[pid] = (name, created)
+                self._join(pid, ppid, name, created)
         grown = True
         while grown:
             grown = False
             for pid, ppid, name, created in processes:
-                if pid not in self._members and ppid in self._members and created >= self._members[ppid][1]:
-                    self._members[pid] = (name, created)
+                if pid in self._members:
+                    continue
+                if ppid in self._members and created >= self._members[ppid][1]:
+                    self._join(pid, ppid, name, created)
+                    grown = True
+                elif self._is_orphan_of_the_run(ppid, name, created):
+                    self._join(pid, ppid, name, created)
+                    self._adopted.append(pid)
                     grown = True
 
     def _loop(self) -> None:
@@ -345,7 +450,39 @@ class ProcessTree:
         if self._thread.is_alive():
             self._thread.join(TREE_JOIN_S)
         self.observe()
+        for pid in self._adopted:      # the orphans of the run that have ended are zombies of the test: waited for once the last reading has seen them
+            self._reap(pid)
         return {pid: name for pid, (name, _created) in self._members.items()}
+
+    def processes(self) -> Dict[str, int]:
+        """How many processes of the tree are of each role, by their own command line (``role_of_command``): ``{"ping": 3, "generator": 1}``, both always there, 0 for none. A process of the pings or of the generator is counted once, and so is not each ``-contentproc`` child of it."""
+        found = {ROLE_PING: 0, ROLE_GENERATOR: 0}
+        for pid, (name, _created) in self._members.items():
+            role = role_of_command(name, self._commands.get(pid))
+            if role is not None:
+                found[role] += 1
+        return found
+
+    def unread(self) -> int:
+        """How many processes of the tree are of the browser (the image name starts with ``BROWSER_IMAGE_PREFIX``) and have no command line read (it ended before the reader got to it, or the system did not say): nothing tells whether each was a ping process, the generator or a
+        process of the browser, and ``role_of_command`` gives them none. The count is kept in the record (``UNREAD``) and a run that has any does not judge an excess of questions beyond the declared groups."""
+        return sum(1 for pid, (name, _created) in self._members.items() if name.lower().startswith(BROWSER_IMAGE_PREFIX) and not self._commands.get(pid))
+
+    def process_counts(self) -> Dict[str, int]:
+        """``processes`` plus ``UNREAD``: what the record of the run keeps (``record["machine_resolver"]["processes"]``)."""
+        return dict(self.processes(), **{UNREAD: self.unread()})
+
+    def roles(self) -> Dict[int, str]:
+        """``{pid: role}`` of the processes that are of the pings or of the generator, a ``-contentproc`` child of one of them included (a socket process of a ping asks the resolver for its parent): the group of the questions of that process in ``windows_record``."""
+        found: Dict[int, str] = {}
+        for pid in sorted(self._members, key=lambda p: self._members[p][1]):
+            name, _created = self._members[pid]
+            role = role_of_command(name, self._commands.get(pid))
+            if role is None and any(part.lower().startswith(("-contentproc", "--contentproc")) for part in (self._commands.get(pid) or ())):
+                role = found.get(self._parents.get(pid, 0))
+            if role is not None:
+                found[pid] = role
+        return found
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the question of the test
@@ -382,12 +519,16 @@ def _pair(name: str, kind: str) -> str:
 
 
 def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harness_pid: int, probe: str, lab_dns_slice: Sequence[Dict[str, Any]],
-                   name_of: Callable[[int], Optional[str]] = lambda pid: None, channel: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                   name_of: Callable[[int], Optional[str]] = lambda pid: None, channel: Optional[Dict[str, Any]] = None, roles: Optional[Mapping[int, str]] = None,
+                   processes: Optional[Mapping[str, int]] = None) -> Dict[str, Any]:
     """The record of a run on Windows: ``questions`` (``name/TYPE``, sorted, once each, the probe left out) of the processes of ``tree``, ``other`` (the questions of the rest of the machine, ``name/TYPE <pid> <process if known>``, for the report
     and never judged), ``counts`` (``{"browser": {"name/TYPE": events}, "core": {...}}``: how many events 3006 each pair has from the processes of the tree whose image name starts with ``BROWSER_IMAGE_PREFIX`` and from every other process of the tree;
     reported and never judged), ``probe`` and ``lab_error`` (None, or what makes the reading worth nothing: see the guard in the head of this module). ``harness_pid`` is the process of the test that asked the probe; ``lab_dns_slice`` the records of the
     lab's DNS written during the run. ``channel``: the state of the channel when the run was read (``read_channel``), kept in the record. ``events`` as ``read_queries`` gives them tells how many events the channel gave (``raw_events``): events that were given and none parsed is
-    a lab error that says so (and so is a channel of which the reading understood fewer events than it gave: ``read N events of the channel and parsed M``), not a channel that is off."""
+    a lab error that says so (and so is a channel of which the reading understood fewer events than it gave: ``read N events of the channel and parsed M``), not a channel that is off.
+
+    ``roles`` (``ProcessTree.roles``) puts the questions of a ping process and of the generator of the security state in their own groups of ``counts`` (``ping``, ``generator``) and not in ``browser``: they are two of the three groups of ours that retail has no counterpart of
+    (``GROUP_PINGS``, ``GROUP_GENERATOR``). ``processes`` (``ProcessTree.processes``) is how many processes of each role the tree had, kept in the record; without them the record is as it always was."""
     asked = _name(probe)
     seen = [e for e in events if e["name"] == asked]
     pids = sorted({e["pid"] for e in seen})
@@ -412,24 +553,85 @@ def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harne
         if event["pid"] in tree:
             pair = _pair(event["name"], event["type"])
             counted.add(pair)
-            group = counts["browser" if tree[event["pid"]].lower().startswith(BROWSER_IMAGE_PREFIX) else "core"]
+            role = (roles or {}).get(event["pid"])
+            group = counts.setdefault(role, {}) if role in (ROLE_PING, ROLE_GENERATOR) else counts["browser" if tree[event["pid"]].lower().startswith(BROWSER_IMAGE_PREFIX) else "core"]
             group[pair] = group.get(pair, 0) + 1
         else:
             known = name_of(event["pid"])
             other.add("%s %d%s" % (_pair(event["name"], event["type"]), event["pid"], " " + known if known else ""))
-    return {"questions": sorted(counted), "counts": counts, "probe": asked, "lab_error": lab_error, "other": sorted(other), "channel": dict(channel) if channel is not None else None}
+    found = {"questions": sorted(counted), "counts": counts, "probe": asked, "lab_error": lab_error, "other": sorted(other), "channel": dict(channel) if channel is not None else None}
+    if processes is not None:
+        found["processes"] = dict(processes)
+    return found
 
 
-def linux_record(records: Sequence[Dict[str, Any]], client: str, probe: str) -> Dict[str, Any]:
+def linux_record(records: Sequence[Dict[str, Any]], client: str, probe: str, processes: Optional[Mapping[str, int]] = None) -> Dict[str, Any]:
     """The record of a run on Linux: the questions of ``client`` in ``records`` (the slice of the log of the resolver of the network of the run: the trap for the network of a browser behind a proxy, the lab's DNS otherwise), the probe left out;
     a lab error when the probe is not among them (the client did not reach that resolver). ``counts`` has the one group ``all``: how many questions each pair has in the log, the core and the browser together, because the client of a network is
-    the same for every process of the run and does not tell them apart."""
+    the same for every process of the run and does not tell them apart. ``processes`` (``ProcessTree.processes``): how many processes of each role the tree of the run had (the pings, the generator), kept in the record: the count of the second group of ours that retail has no counterpart of."""
     asked = _name(probe)
     mine = [r for r in records if r.get("client") == client and r.get("name")]
     if asked not in {_name(r["name"]) for r in mine}:
         return failed_record(asked, "the resolver of the network did not see the name %s that the test asked as the client %s: the log was not read or the question went elsewhere" % (asked, client))
     pairs = [_pair(_name(r["name"]), str(r.get("type", "TYPE?")).upper()) for r in mine if _name(r["name"]) != asked]
-    return {"questions": sorted(set(pairs)), "counts": {"all": {pair: pairs.count(pair) for pair in sorted(set(pairs))}}, "probe": asked, "lab_error": None, "other": []}
+    found = {"questions": sorted(set(pairs)), "counts": {"all": {pair: pairs.count(pair) for pair in sorted(set(pairs))}}, "probe": asked, "lab_error": None, "other": []}
+    if processes is not None:
+        found["processes"] = dict(processes)
+    return found
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the questions for the name of the gateway (``name.questions``)
+
+@dataclasses.dataclass(frozen=True)
+class DeclaredNameQuestions:
+    """The groups of questions of ours for the name of the proxy that retail has no counterpart of, as ``name.questions`` judges them: ``measures`` (the measures of the exit of the run at the road given by that name, from the cell: ``GROUP_MEASURE``, ``LOOKUPS_PER_MEASURE`` of each of
+    A and AAAA for each) and ``pings`` (the processes ``--backgroundtask pingsender`` the tree of ours had, read from the run: ``GROUP_PINGS``, one question of each of A and AAAA for each). The generator of the security state (``GROUP_GENERATOR``) asks none for the name of a proxy, so it adds
+    nothing here. Only built from a run whose tree was read (``record["machine_resolver"]["processes"]``): without that the groups are not told apart and the reading is the strict one."""
+    measures: int = 0
+    pings: int = 0
+    #: The processes of the browser of the tree of ours whose command line was not read (``ProcessTree.unread``): with any, an excess beyond the groups is not measured (the count of the ping processes may be short), and no difference of ours.
+    unread: int = 0
+
+
+def declared_text(declared: DeclaredNameQuestions) -> str:
+    """The groups as the readings of the cell show them: ``exit-measure 1 x A,AAAA; ping-processes 2 x A,AAAA; security-state-generator 0`` and, when the tree had processes whose command line was not read, ``; unread-processes 1``."""
+    kinds = ",".join(LOOKUP_TYPES)
+    text = "%s %d x %s; %s %d x %s; %s 0" % (GROUP_MEASURE, declared.measures * LOOKUPS_PER_MEASURE, kinds, GROUP_PINGS, declared.pings, kinds, GROUP_GENERATOR)
+    return text + ("; unread-processes %d" % declared.unread if declared.unread else "")
+
+
+def name_question_findings(ours: Mapping[str, int], retail: Mapping[str, int], declared: DeclaredNameQuestions, counted: bool = True) -> List[str]:
+    """What is wrong in the questions of ours for the name of the proxy once the declared groups are taken into account: the texts of ``name_question_judgement``."""
+    return [text for _excess, text in name_question_judgement(ours, retail, declared, counted)]
+
+
+def name_question_judgement(ours: Mapping[str, int], retail: Mapping[str, int], declared: DeclaredNameQuestions, counted: bool = True) -> List[Tuple[bool, str]]:
+    """``(excess, text)`` of each finding of ``name_question_findings``: ``excess`` is True for a question of ours beyond what retail and the declared groups ask (the count of the type above them, or a type that only a group-less ours put), the one direction in which a ping process that was
+    not counted (``DeclaredNameQuestions.unread``) makes the finding no measure of ours; False for fewer than retail and for a declared group gone, which no uncounted process explains.
+
+    The findings, ``ours`` and ``retail`` being ``{type: how many}`` (``counted``: Linux, where the trap sees each question once) or ``{type: 1}`` for each type that was
+    put (not ``counted``: Windows, where Dnscache sends a question again when its answer is late and a count is no reading of a browser):
+
+    * counted, for each type: fewer than retail is a finding; more than ``retail + the lookups of the measures + the ping processes`` (A and AAAA only: ``LOOKUPS_PER_MEASURE`` for each measure, one for each process) is a question outside the three groups; and in total ours must be at least retail's plus
+      one for each measure (a core that measures through the name asks it at least once for each, whatever the type): fewer is the declared group of the measures gone;
+    * presence: a type that retail put and ours did not is a finding; a type that ours put and retail did not is one, unless it is A or AAAA and a group of the run (a measure, a ping process) is declared to ask it."""
+    found: List[Tuple[bool, str]] = []
+    for kind in sorted(set(ours) | set(retail)):
+        asked, theirs = ours.get(kind, 0), retail.get(kind, 0)
+        per_measure = LOOKUPS_PER_MEASURE if kind in LOOKUP_TYPES else 0
+        pings = declared.pings if kind in LOOKUP_TYPES else 0
+        allowed = declared.measures * per_measure + pings
+        if counted and asked < theirs:
+            found.append((False, "%s: ours %d < retail %d" % (kind, asked, theirs)))
+        elif counted and asked > theirs + allowed:
+            found.append((True, "%s: ours %d > retail %d + %s %d + %s %d" % (kind, asked, theirs, GROUP_MEASURE, declared.measures * per_measure, GROUP_PINGS, pings)))
+        elif not counted and theirs and not asked:
+            found.append((False, "%s: ours did not put it and retail did" % kind))
+        elif not counted and asked and not theirs and not allowed:
+            found.append((True, "%s: ours put it, retail did not, and no declared group asks it" % kind))
+    if counted and declared.measures > 0 and sum(ours.values()) < sum(retail.values()) + declared.measures:
+        found.append((False, "%s gone: ours %d < retail %d + %d measure%s" % (GROUP_MEASURE, sum(ours.values()), sum(retail.values()), declared.measures, "" if declared.measures == 1 else "s")))
+    return found
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the verdict
@@ -484,19 +686,21 @@ def _measures_text(measures: int) -> str:
     return "%d measure%s" % (measures, "" if measures == 1 else "s")
 
 
-def _proxy_name_findings(name: str, measures: int, mine: Dict[str, Dict[str, int]], theirs: Dict[str, Dict[str, int]]) -> List[str]:
-    """What ours asks of the resolver of the machine for the name of the proxy beyond ``retail + the lookups the core declares``, for each type apart (see the head of this module): ``ours N > retail M + core L x K measures``.
-    Windows (the processes are told apart): the browser against retail's browser, the core against the lookups, each apart. Linux (the group ``all``, core and browser together): the total against retail's total plus the lookups."""
+def _proxy_name_findings(name: str, measures: int, mine: Dict[str, Dict[str, int]], theirs: Dict[str, Dict[str, int]], pings: int = 0) -> List[str]:
+    """What ours asks of the resolver of the machine for the name of the proxy beyond ``retail + the three groups it declares`` (the head of this module, ``GROUP_MEASURE``, ``GROUP_PINGS``, ``GROUP_GENERATOR``), for each type apart: ``ours N > retail M + core L x K measures``.
+    Windows (the processes are told apart): the browser against retail's browser, the core against the lookups, the ping processes against ``pings`` (their number, read from the tree: one question of each of A and AAAA for each) and the generator against none (it has no proxy), each apart.
+    Linux (the group ``all``, core, browser and pings together): the total against retail's total plus the lookups plus one for each ping process (``+ ping processes 1 x P``, only when the run had some)."""
     found: List[str] = []
     together = "all" in mine or "all" in theirs
     for kind in sorted({kind for group in mine.values() for kind in group}):
         per_measure = LOOKUPS_PER_MEASURE if kind in LOOKUP_TYPES else 0
         declared = per_measure * measures
+        ping_asks = pings if kind in LOOKUP_TYPES else 0
         core = "core %d x %s" % (per_measure, _measures_text(measures))
         if together:
             ours_n, retail_n = sum(group.get(kind, 0) for group in mine.values()), sum(group.get(kind, 0) for group in theirs.values())
-            if ours_n > retail_n + declared:
-                found.append("%s %s/%s: ours %d > retail %d + %s" % (CLASS_PROXY, name, kind, ours_n, retail_n, core))
+            if ours_n > retail_n + declared + ping_asks:
+                found.append("%s %s/%s: ours %d > retail %d + %s%s" % (CLASS_PROXY, name, kind, ours_n, retail_n, core, " + ping processes 1 x %d" % pings if pings else ""))
             continue
         browser_n, retail_browser = mine.get("browser", {}).get(kind, 0), theirs.get("browser", {}).get(kind, 0)
         if browser_n > retail_browser:
@@ -504,7 +708,24 @@ def _proxy_name_findings(name: str, measures: int, mine: Dict[str, Dict[str, int
         core_n = mine.get("core", {}).get(kind, 0)
         if core_n > declared:
             found.append("%s %s/%s of the core: ours %d > %s" % (CLASS_PROXY, name, kind, core_n, core))
+        ping_n = mine.get(ROLE_PING, {}).get(kind, 0)
+        if ping_n > ping_asks:
+            found.append("%s %s/%s of the ping processes: ours %d > 1 x %s" % (CLASS_PROXY, name, kind, ping_n, "%d process%s" % (pings, "" if pings == 1 else "es")))
+        if mine.get(ROLE_GENERATOR, {}).get(kind, 0):
+            found.append("%s %s/%s of the generator of the security state: ours %d > 0, it is given no proxy" % (CLASS_PROXY, name, kind, mine[ROLE_GENERATOR][kind]))
     return found
+
+
+def _lookups_gone_findings(name: str, measures: int, mine: Dict[str, Dict[str, int]], theirs: Dict[str, Dict[str, int]]) -> List[str]:
+    """The group of the measures of the exit is declared, so it must be there: the core asks the resolver of the machine for the name of the proxy at least once for each measure (``measures``, whatever the type: a machine with no IPv6 asks for A alone). Windows: the questions of the core
+    alone; Linux (the group ``all``): ours in total against retail's in total plus the measures. Fewer is the declared group gone (the core measures no more, or no longer through the name), and the declaration is to be taken out with the change that did it."""
+    if measures <= 0:
+        return []
+    if "all" in mine or "all" in theirs:
+        ours_n, retail_n = sum(sum(group.values()) for group in mine.values()), sum(sum(group.values()) for group in theirs.values())
+        return ["%s %s: the lookups of the measures of the exit are gone, ours %d < retail %d + %s" % (CLASS_PROXY, name, ours_n, retail_n, _measures_text(measures))] if ours_n < retail_n + measures else []
+    core_n = sum(mine.get("core", {}).values())
+    return ["%s %s of the core: the lookups of the measures of the exit are gone, ours %d < %s" % (CLASS_PROXY, name, core_n, _measures_text(measures))] if core_n < measures else []
 
 
 def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[str, Any]], expected: Optional[Expectation] = None, retail_sound: bool = True) -> Tuple[List[Any], List[str], Dict[str, str], Dict[str, str]]:
@@ -540,6 +761,10 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
         readings_retail[COLUMN] = _reading(theirs.get("questions") or [])
     if mine is not None and theirs is not None and readings_ours[COLUMN] != UNMEASURED and readings_retail[COLUMN] != UNMEASURED:
         ours_groups, retail_groups = _groups_of(mine), _groups_of(theirs)
+        processes = mine.get("processes")      # how many processes of the groups of pings and of the generator the tree of ours had (None: not measured, the groups are then not told from the browser and the core)
+        pings = (processes or {}).get(ROLE_PING, 0)
+        unread = int((processes or {}).get(UNREAD, 0))      # the processes of the browser whose command line was not read: a ping process that ended first is one of them, and its questions are in the group of the browser
+        excess: List[Any] = []      # what ours asks beyond retail and the declared groups: with ``unread`` processes in the tree it is not told from the questions of a ping that was not counted
         background = set(mine.get("background") or {})      # the hosts the binary under test makes Firefox ask for by itself, read from it (``_firefox_background_hosts.service_background_hosts``)
         ours_names = sorted({_name_of(pair) for pair in mine.get("questions") or []})
         retail_names = {_name_of(pair) for pair in theirs.get("questions") or []}
@@ -547,17 +772,30 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
             if name in expectation.not_asked:      # a name that the road says ours does not ask, and that ours asks: the road says one thing and the browser does another
                 differences.append(Difference(COLUMN, "%s %s %s: ours asked it, which the road of the cell says it does not (%s)" % (COLUMN, CLASS_DESTINATION, name, expectation.not_asked[name])))
             elif name in expectation.proxy_measures:
-                differences += [Difference(COLUMN, "%s %s" % (COLUMN, finding)) for finding in _proxy_name_findings(name, expectation.proxy_measures[name], _per_type(ours_groups, name), _per_type(retail_groups, name))]
+                excess += [Difference(COLUMN, "%s %s" % (COLUMN, finding)) for finding in _proxy_name_findings(name, expectation.proxy_measures[name], _per_type(ours_groups, name), _per_type(retail_groups, name), pings)]
             elif name in background and name not in expectation.destinations:
+                continue
+            elif name not in expectation.destinations and set(_per_type(ours_groups, name)) <= {ROLE_PING, ROLE_GENERATOR}:      # a name that only a ping process or the generator of the security state asks: ours has them and retail has not, and they are declared (``GROUP_PINGS``, ``GROUP_GENERATOR``), shown in the counts
                 continue
             elif name not in retail_names:
                 kind = CLASS_DESTINATION if name in expectation.destinations else CLASS_OTHER
-                differences.append(Difference(COLUMN, "%s %s %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)" % (COLUMN, kind, name, _shown(_per_type(ours_groups, name)), readings_retail[COLUMN])))
+                excess.append(Difference(COLUMN, "%s %s %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)" % (COLUMN, kind, name, _shown(_per_type(ours_groups, name)), readings_retail[COLUMN])))
             elif name in expectation.destinations:
                 ours_types, retail_types = _types_of(mine, name), _types_of(theirs, name)
                 if ours_types != retail_types:
-                    differences.append(Difference(COLUMN, "%s %s %s: the types differ, ours asked it with %s (%s) and retail through the same proxy with %s (%s)" % (
+                    excess.append(Difference(COLUMN, "%s %s %s: the types differ, ours asked it with %s (%s) and retail through the same proxy with %s (%s)" % (
                         COLUMN, CLASS_DESTINATION, name, ",".join(ours_types), _shown(_per_type(ours_groups, name)), ",".join(retail_types), _shown(_per_type(retail_groups, name)))))
+        if excess and unread:      # not a difference of ours: the lab did not count every process that could have asked (the reference of the lab is short), and that is told as not measured
+            differences.append(_unmeasured(COLUMN, "the questions of the processes of ours beyond retail and the declared groups cannot be told from those of %d process%s of the browser whose command line was not read (it ended first): %s" % (
+                unread, "" if unread == 1 else "es", "; ".join(difference.signature for difference in excess))))
+        else:
+            differences += excess
+        if processes is not None:      # the groups are measured: a group that is declared and is not there is a difference (the measures of the exit always; the others only where the rule of the cell says the run has them)
+            for name, measures in sorted(expectation.proxy_measures.items()):
+                differences += [Difference(COLUMN, "%s %s" % (COLUMN, finding)) for finding in _lookups_gone_findings(name, measures, _per_type(ours_groups, name), _per_type(retail_groups, name))]
+            for group, role, expected in ((GROUP_PINGS, ROLE_PING, expectation.pings_expected), (GROUP_GENERATOR, ROLE_GENERATOR, expectation.generator_expected)):
+                if expected and not processes.get(role, 0):
+                    differences.append(Difference(COLUMN, "%s declared group %s is gone: the tree of ours has no %s process" % (COLUMN, group, role)))
         for name in sorted(set(expectation.not_asked) - retail_names if retail_sound and not _tells_the_processes_apart(theirs) else ()):      # a name that the road says retail asks and that retail did not ask: the difference is declared where it does not show; on Windows it is not judged (``NOT_JUDGED_ON_WINDOWS``)
             differences.append(Difference(COLUMN, "%s %s %s: retail through the same proxy did not ask it, which the road of the cell says it does (%s)" % (COLUMN, CLASS_DESTINATION, name, expectation.not_asked[name])))
         for name in sorted(expectation.destinations & retail_names - set(ours_names) - set(expectation.not_asked)):      # a destination of the cell that retail asks and ours does not: less than retail, and the authoritative DNS server of the site sees the question of retail and not ours; but a name of ``not_asked`` that only retail asks is the difference the road gives, and has no row

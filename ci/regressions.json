@@ -3536,7 +3536,7 @@
    "linux",
    "windows"
   ],
-  "defect": "the measures of the exit made at the proxy given by the name of the gateway were not read from the roads of the cell for name.questions; they are (one at the launch, one for each endpoint of a context that is new), and by-name-http 7 against 2, by-name-socks5-udp 5 against 1 and by-name-socks5-context 6 against 3 stay over the formula and red, only gateway-several-addresses-context 5 against 3 is within it (red on the parent 44f7ee30: name_questions_measures does not exist)",
+  "defect": "the measures of the exit made at the proxy given by the name of the gateway were not read from the roads of the cell for name.questions; they are (one at the launch, one for each endpoint of a context that is new), and by-name-http 7 against 2, by-name-socks5-udp 5 against 1 and by-name-socks5-context 6 against 3 stay over the formula and red, only gateway-several-addresses-context 5 against 3 is within it (red on the parent 44f7ee30: gateway_measures does not exist)",
   "fix": "oss-invisible/playwright@6ddf6ec34576e0fd7cb57bc36630ca0a4291954b",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
@@ -3883,17 +3883,6 @@
   "added": "2026-12-20"
  },
  {
-  "test": "tests/test_dualstack_cells.py::test_the_retail_browser_of_a_road_given_by_name_ends_as_a_users_does_before_the_session_kills_what_is_left_and_the_other_roads_keep_the_kill",
-  "os": [
-   "linux",
-   "windows"
-  ],
-  "defect": "the retail browser of the cells given by name was ended by the kill of its whole tree while ours closes itself, so the close of the two could not be compared, and a user closes Firefox; it ends with Marionette:Quit (eAttemptQuit) and the kill stays as the guard (red on the parent fae96135: the session was only killed, no quit)",
-  "fix": "oss-invisible/playwright@1119a5d30ef0910345d6cdb47e905077f788de25",
-  "pr": "oss-invisible/playwright#707",
-  "added": "2026-12-20"
- },
- {
   "test": "tests/test_dualstack_cells.py::test_the_moment_the_visits_of_each_destination_ended_is_recorded_in_the_order_they_ended_for_the_default_context_and_for_each_context",
   "os": [
    "linux",
@@ -3957,6 +3946,94 @@
   "defect": "the rule of the flag could diverge from what ours does (returns_cell) and no test saw it: the pair of the run of ours of every cell is read against returns_cell (red on the parent 2898eef1: the references through a road have no flag while ours is on a new profile)",
   "fix": "oss-invisible/playwright@c8900c32a14cad725a7f8fd3b386aa30ecab8cf7",
   "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_retail_browser_of_every_road_ends_as_a_users_does_once_before_the_session_kills_what_is_left_and_a_road_given_by_name_is_told_from_the_others",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail browser of the cells given by name was ended by the kill of its whole tree while ours closes itself, so the close of the two could not be compared, and a user closes Firefox; it ends with Marionette:Quit (eAttemptQuit) and the kill stays as the guard (red on the parent fae96135: the session was only killed, no quit)",
+  "fix": "oss-invisible/playwright@1119a5d30ef0910345d6cdb47e905077f788de25",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_count_of_the_ping_processes_of_a_run_does_not_depend_on_the_polling_alone.py::test_a_process_of_the_browser_that_ended_before_its_command_line_was_read_is_counted_as_unread_and_one_that_was_read_is_not",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab put a process of the browser whose command line was not read (it ended before the reader got to it) in the group of the browser in silence, and its ping questions made a red \"ours > retail\" that was the lab's miss; ProcessTree.unread counts them and process_counts keeps the count",
+  "fix": "oss-invisible/playwright@6d85b702e5ef5302826547c576b85cb73025aaf6",
+  "pr": "oss-invisible/playwright#720",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_count_of_the_ping_processes_of_a_run_does_not_depend_on_the_polling_alone.py::test_an_excess_of_machine_questions_beyond_retail_and_the_groups_is_not_measured_when_a_process_of_the_browser_was_not_read_and_a_difference_when_every_process_was",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab put a process of the browser whose command line was not read (it ended before the reader got to it) in the group of the browser in silence, and its ping questions made a red \"ours > retail\" that was the lab's miss; an excess of machine.questions beyond retail and the declared groups, in a run that has an unread process, is not measured (red as any not measured, no difference of ours) and a difference when every process was read",
+  "fix": "oss-invisible/playwright@6d85b702e5ef5302826547c576b85cb73025aaf6",
+  "pr": "oss-invisible/playwright#720",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_count_of_the_ping_processes_of_a_run_does_not_depend_on_the_polling_alone.py::test_an_unread_process_hides_no_other_finding_a_name_the_road_says_ours_does_not_ask_and_a_declared_group_gone_stay_differences",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab put a process of the browser whose command line was not read (it ended before the reader got to it) in the group of the browser in silence, and its ping questions made a red \"ours > retail\" that was the lab's miss; an unread process hides no other finding: a name the road says ours does not ask and a declared group gone stay differences",
+  "fix": "oss-invisible/playwright@6d85b702e5ef5302826547c576b85cb73025aaf6",
+  "pr": "oss-invisible/playwright#720",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_count_of_the_ping_processes_of_a_run_does_not_depend_on_the_polling_alone.py::test_the_questions_for_the_name_beyond_retail_and_the_groups_are_not_measured_when_a_process_was_not_read_and_fewer_than_retail_is_still_a_difference",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab put a process of the browser whose command line was not read (it ended before the reader got to it) in the group of the browser in silence, and its ping questions made a red \"ours > retail\" that was the lab's miss; the name.questions of the cell are not measured beyond retail and the declared groups when a process was not read, and fewer than retail stays a difference",
+  "fix": "oss-invisible/playwright@6d85b702e5ef5302826547c576b85cb73025aaf6",
+  "pr": "oss-invisible/playwright#720",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_count_of_the_ping_processes_of_a_run_does_not_depend_on_the_polling_alone.py::test_the_processes_not_read_of_the_runs_of_ours_are_summed_into_the_declared_groups_of_the_cell",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lab put a process of the browser whose command line was not read (it ended before the reader got to it) in the group of the browser in silence, and its ping questions made a red \"ours > retail\" that was the lab's miss; the processes not read of the runs of ours are summed into the declared groups of the cell",
+  "fix": "oss-invisible/playwright@6d85b702e5ef5302826547c576b85cb73025aaf6",
+  "pr": "oss-invisible/playwright#720",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_count_of_the_ping_processes_of_a_run_does_not_depend_on_the_polling_alone.py::test_a_ping_process_whose_parent_ended_before_the_reader_saw_it_stays_in_the_tree_when_the_test_is_its_adopter_and_is_lost_when_it_is_not",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a ping process whose parent ended before the reader saw the child was an orphan of the init of the machine and in no reading, so the count of the ping processes of a Linux run missed it; the test is now the adopter of the run and the orphan of the browser that started after the root joins the tree",
+  "fix": "oss-invisible/playwright@6d85b702e5ef5302826547c576b85cb73025aaf6",
+  "pr": "oss-invisible/playwright#720",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_count_of_the_ping_processes_of_a_run_does_not_depend_on_the_polling_alone.py::test_the_test_is_made_the_subreaper_of_the_run_on_linux_only_and_the_tree_takes_it_as_its_adopter",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a ping process whose parent ended before the reader saw the child was an orphan of the init of the machine and in no reading, so the count of the ping processes of a Linux run missed it; the test is made the subreaper of the run on Linux only (PR_SET_CHILD_SUBREAPER) and the tree takes it as its adopter",
+  "fix": "oss-invisible/playwright@6d85b702e5ef5302826547c576b85cb73025aaf6",
+  "pr": "oss-invisible/playwright#720",
   "added": "2026-12-20"
  }
 ]

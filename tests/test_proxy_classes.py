@@ -1301,11 +1301,19 @@ def _write_record(path: Path, /, **fields: Any) -> None:
         handle.write(json.dumps(fields) + "\n")
 
 
+class _QuitSession:
+    """The ``RetailSession`` of the double, as ``close_retail`` uses it (``RetailTab.session``): ``quit`` ends the browser and answers its exit code."""
+
+    def quit(self, seconds: float) -> int:
+        return 0
+
+
 class _Looks(cells.Tab):
-    """A tab whose looks are the steps of the wait: ``at_look`` says what happens in the logs at each one; ``goto`` says that a page was loaded."""
+    """A tab whose looks are the steps of the wait: ``at_look`` says what happens in the logs at each one; ``goto`` says that a page was loaded. It has a ``session`` as the real ``cells.RetailTab`` has, for ``run_side`` closes the retail browser."""
 
     def __init__(self, events: List[str], at_look: Dict[int, Callable[[], None]], load_problem: Optional[str] = None) -> None:
         self.events, self.at_look, self.looks, self.load_problem = events, at_look, 0, load_problem
+        self.session = _QuitSession()
 
     def pause(self) -> None:
         self.looks += 1
@@ -1991,13 +1999,13 @@ def test_the_questions_of_ours_are_held_to_retail_plus_one_lookup_of_the_core_fo
 
 def test_the_measures_of_the_name_of_the_gateway_come_from_the_roads_of_the_cell_and_the_sister_cells_that_exceed_the_formula_stay_red():
     ports = by_name_ports()
-    counts = {cell_id: m.name_questions_measures(m.cell_by_id(cell_id), ports) for cell_id in ("gateway-several-addresses-context", "by-name-http", "by-name-socks5-udp", "by-name-socks5-context")}
+    counts = {cell_id: m.gateway_measures(m.cell_by_id(cell_id), ports) for cell_id in ("gateway-several-addresses-context", "by-name-http", "by-name-socks5-udp", "by-name-socks5-context")}
     assert counts == {"gateway-several-addresses-context": 2, "by-name-http": 1, "by-name-socks5-udp": 1, "by-name-socks5-context": 2}, "one at the launch and one for each endpoint of a context that is new"
     for cell_id, mine, theirs in (("gateway-several-addresses-context", 5, 3), ("by-name-http", 7, 2), ("by-name-socks5-udp", 5, 1), ("by-name-socks5-context", 6, 3)):
         found = m.check_name_questions(_count_asked(mine, mine), _count_asked(theirs, theirs), measures=counts[cell_id])[0]
         assert [d.column for d in found] == ([] if cell_id == "gateway-several-addresses-context" else ["name.questions"]), (cell_id, mine, theirs)
-    assert m.name_questions_measures(m.cell_by_id("socks5-names-only"), ports) == 0, "a road given by an address has no name to ask"
-    assert m.name_questions_measures(m.cell_by_id("gateway-several-addresses"), ports) == 1, "the launch alone: one"
+    assert m.gateway_measures(m.cell_by_id("socks5-names-only"), ports) == 0, "a road given by an address has no name to ask"
+    assert m.gateway_measures(m.cell_by_id("gateway-several-addresses"), ports) == 1, "the launch alone: one"
 
 
 def test_a_leg_with_no_question_for_the_name_is_not_measured_and_red_ours_as_unmeasured_and_retail_as_a_problem_of_the_reference():
