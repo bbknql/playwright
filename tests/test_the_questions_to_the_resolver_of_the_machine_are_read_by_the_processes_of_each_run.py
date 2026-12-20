@@ -468,3 +468,87 @@ def test_a_cell_gives_the_names_of_the_background_without_judgement_and_a_destin
     assert asked_in("socks5-names-only", counted(all={pair: 4 for pair in background + [SHARED]}), counted(all={"support.mozilla.org/A": 4, SHARED: 1})) == [], "a service of the background on one side only is shown and never a difference"
     both = asked_in("socks5-names-only", counted(all={"dual.test/A": 1, "elsewhere.test/A": 2, "addons.mozilla.org/A": 3}), counted(all={"addons.mozilla.org/A": 1}))
     assert both == [DESTINATION_MESSAGE % ("dual.test", "all A:1", "addons.mozilla.org/A"), OTHER_MESSAGE % ("elsewhere.test", "all A:2", "addons.mozilla.org/A")]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the event log as wevtutil writes it, and the channel that is turned on
+
+#: An event as ``wevtutil qe ... /f:xml`` writes it on Windows (read on this machine with ``wevtutil qe System /c:1 /rd:true /f:xml``): the attributes, the declaration of the namespace included, between SINGLE quotes.
+REAL_EVENT = ("<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Microsoft-Windows-DNS-Client' Guid='{1c95126e-7eea-49a9-a3fe-a378b03ddb4d}'/><EventID>%d</EventID><Version>0</Version><Level>4</Level>"
+              "<Task>0</Task><Opcode>0</Opcode><Keywords>0x8000000000000000</Keywords><TimeCreated SystemTime='2026-12-20T06:08:08.9344373Z'/><EventRecordID>%d</EventRecordID><Correlation/><Execution ProcessID='%d' ThreadID='9'/>"
+              "<Channel>Microsoft-Windows-DNS-Client/Operational</Channel><Computer>HOST</Computer><Security UserID='S-1-5-20'/></System><EventData><Data Name='QueryName'>%s</Data><Data Name='QueryType'>%d</Data>"
+              "<Data Name='QueryOptions'>1073741824</Data></EventData></Event>")
+
+
+def test_the_events_as_wevtutil_writes_them_with_single_quotes_are_read_with_the_name_the_type_and_the_process():
+    found = machine_resolver()
+    text = REAL_EVENT % (3006, 17, 812, "Dual.Test.", 1) + "\r\n" + REAL_EVENT % (3006, 18, 4242, "aus5.mozilla.org", 28) + "\r\n" + REAL_EVENT % (3008, 19, 812, "dual.test", 1)
+    assert found.queries_of(found.parse_events(text)) == [{"name": "dual.test", "type": "A", "pid": 812, "record": 17}, {"name": "aus5.mozilla.org", "type": "AAAA", "pid": 4242, "record": 18}]
+    assert [e["event"] for e in found.parse_events(text)] == [3006, 3006, 3008] and found.parse_events(text)[0]["data"] == {"QueryName": "Dual.Test.", "QueryType": "1", "QueryOptions": "1073741824"}
+    assert found.count_raw_events(text) == 3
+    both = found.parse_events(REAL_EVENT % (3006, 1, 5, "a.test", 1) + EVENT % (3006, 2, 6, "b.test", 28))
+    assert [(e["pid"], e["data"]["QueryName"]) for e in both] == [(5, "a.test"), (6, "b.test")], "the form with double quotes is read as well, and both in one text"
+    bare = found.parse_events("<Event><System><EventID>3006</EventID><EventRecordID>3</EventRecordID><Execution ProcessID='7'/></System><EventData><Data Name='QueryName'>c.test</Data></EventData></Event>")
+    assert [(e["pid"], e["record"]) for e in bare] == [(7, 3)], "an event with no namespace is read too, never dropped"
+
+
+class FakeWevtutil:
+    """A ``wevtutil`` that answers what the lab asks of it: the state of the channel (``gl``), its changes (``sl``) and the events (``qe``); ``stubborn``: an ``sl /ms:`` that changes nothing."""
+
+    def __init__(self, enabled: bool = False, max_size: int = 1052672, events: str = "", stubborn: bool = False) -> None:
+        self.state = {"enabled": enabled, "max_size": max_size}
+        self.events, self.stubborn, self.calls = events, stubborn, []
+
+    def __call__(self, argv: List[str]) -> str:
+        self.calls.append(list(argv))
+        if argv[0] == "gl":
+            return "name: Microsoft-Windows-DNS-Client/Operational\nenabled: %s\nmaxSize: %d\n" % ("true" if self.state["enabled"] else "false", self.state["max_size"])
+        if argv[0] == "sl":
+            option = argv[2]
+            if option.startswith("/e:"):
+                self.state["enabled"] = option == "/e:true"
+            elif option.startswith("/ms:") and not self.stubborn:
+                self.state["max_size"] = int(option[4:])
+            return ""
+        return self.events
+
+
+def test_a_channel_that_gave_events_the_reading_parsed_none_of_is_a_lab_error_that_says_so_and_an_empty_channel_is_the_channel_that_is_off(monkeypatch):
+    found = machine_resolver()
+    not_events = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><Other/></Event>\n<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><Other/></Event>"
+    monkeypatch.setattr(found, "_wevtutil", FakeWevtutil(events=not_events))
+    given = found.read_queries(0)
+    assert list(given) == [] and given.raw_events == 2
+    blind = machine_resolver().windows_record(given, TREE, HARNESS, PROBE, lab_dns(PROBE))
+    assert blind["lab_error"] is not None and blind["lab_error"].startswith("read 2 events of the channel") and "and parsed none" in blind["lab_error"] and "is off" not in blind["lab_error"]
+    monkeypatch.setattr(found, "_wevtutil", FakeWevtutil(events=""))
+    empty = found.read_queries(0)
+    assert list(empty) == [] and empty.raw_events == 0
+    off = found.windows_record(empty, TREE, HARNESS, PROBE, lab_dns(PROBE))
+    assert off["lab_error"] is not None and "no event 3006" in off["lab_error"] and "is off" in off["lab_error"] and "parsed none" not in off["lab_error"]
+    monkeypatch.setattr(found, "_wevtutil", FakeWevtutil(events=REAL_EVENT % (3006, 1, HARNESS, PROBE, 1) + REAL_EVENT % (3006, 2, 300, "dual.test", 1)))
+    read = found.windows_record(found.read_queries(0), TREE, HARNESS, PROBE, lab_dns(PROBE))
+    assert read["lab_error"] is None and read["questions"] == ["dual.test/A"], "events in the form wevtutil writes them are a reading"
+
+
+def test_the_channel_that_was_turned_on_is_read_back_and_a_channel_that_is_off_or_smaller_than_asked_is_a_lab_error_with_its_state(monkeypatch):
+    found = machine_resolver()
+    fake = FakeWevtutil(enabled=False, max_size=1052672)
+    monkeypatch.setattr(found, "_wevtutil", fake)
+    previous = found.enable_channel()
+    assert previous == {"enabled": False, "max_size": 1052672} and fake.state == {"enabled": True, "max_size": found.CHANNEL_MAX_SIZE}
+    assert fake.calls[-1] == ["gl", found.CHANNEL], "read back after the changes"
+    assert found.read_channel() == {"enabled": True, "max_size": found.CHANNEL_MAX_SIZE}
+    found.restore_channel(previous)
+    assert fake.state == {"enabled": False, "max_size": 1052672}, "restored as it was"
+    stubborn = FakeWevtutil(enabled=True, max_size=1052672, stubborn=True)
+    monkeypatch.setattr(found, "_wevtutil", stubborn)
+    with pytest.raises(found.lab.LabError) as failure:
+        found.enable_channel()
+    assert "maxSize 1052672" in str(failure.value) and str(found.CHANNEL_MAX_SIZE) in str(failure.value) and "enabled: true" in str(failure.value), "it says the state the channel is in"
+    assert stubborn.state["enabled"] is True and stubborn.state["max_size"] == 1052672, "what was changed is put back"
+
+
+def test_the_record_of_a_run_on_windows_keeps_the_state_of_the_channel_it_was_read_from():
+    kept = machine_resolver().windows_record(events(question("dual.test", "A", 300)), TREE, HARNESS, PROBE, lab_dns(PROBE), channel={"enabled": True, "max_size": 67108864})
+    assert kept["channel"] == {"enabled": True, "max_size": 67108864} and kept["lab_error"] is None
+    assert windows(events())["channel"] is None, "a reading made with no channel says none"

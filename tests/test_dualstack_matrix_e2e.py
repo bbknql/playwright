@@ -560,7 +560,8 @@ def machine_questions(world: World, net: str, marks: Dict[Path, int], mark_id: i
                     return psutil.Process(pid).name()
                 except psutil.Error:
                     return None
-            return machine_questions_read.windows_record(machine_questions_read.read_queries(mark_id), tree, os.getpid(), probe, world.since(marks, world.dns_log) if world.dns_log is not None else [], name_of)
+            return machine_questions_read.windows_record(machine_questions_read.read_queries(mark_id), tree, os.getpid(), probe, world.since(marks, world.dns_log) if world.dns_log is not None else [], name_of,
+                                                           machine_questions_read.read_channel())
         log = world.trap_log if net == lab.PROXY_CLIENT else world.dns_log
         if log is None:
             return machine_questions_read.failed_record(probe, "the lab has no log of the resolver of the network %s" % net)

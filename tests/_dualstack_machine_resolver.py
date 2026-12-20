@@ -24,6 +24,19 @@ makes one more through ``own_proxy_context`` (``_juggler/server.py:6758`` of the
 held by ``ExitCache.remember``, and a second context with the same proxy waits for the first), so the measures of a cell are the launch and each endpoint of a context that is not the one of the launch nor one of another context. The periodic check of the exit
 (``_session.py:454``, every 120 s, ``measure_exit(proxy, (), known_forms=...)``) is one more measure of the same kind and is not counted: no cell of the matrix lasts that long.
 
+THE TESTS THAT MEASURE EACH CONSTANT (the numbers are theirs; if they change, the constants change with them). After the merge of core PR 448 and of core PR 449 and wrapper PR 715, these tests hold ONE lookup for each measure, ONE measure at the launch and ONE for each context with a proxy of its own:
+
+* ``LOOKUPS_PER_MEASURE`` (1, for each of A and AAAA): oss-invisible/core PR 448, ``tests/test_one_measure_of_the_exit_resolves_the_proxy_name_once.py``: ``test_one_measure_of_the_exit_behind_an_http_proxy_by_name_asks_the_resolver_for_the_name_once``,
+  ``test_one_measure_of_the_exit_behind_a_socks5_proxy_by_name_with_the_udp_exchange_asks_the_resolver_for_the_name_once``, ``test_one_measure_of_the_exit_behind_a_socks5_proxy_by_name_without_the_udp_exchange_asks_the_resolver_for_the_name_once``
+  and ``test_one_measure_of_the_exit_behind_an_https_proxy_by_name_asks_the_resolver_for_the_name_once``.
+* ``MEASURES_AT_LAUNCH`` (1): oss-invisible/playwright PR 715, ``tests/test_a_launch_behind_a_proxy_measures_the_exit_once.py::test_a_launch_behind_a_proxy_that_shows_no_address_measures_the_exit_once``; oss-invisible/core PR 449,
+  ``tests/test_the_udp_verdict_is_final_before_the_proxy_is_declared.py::test_the_default_context_of_a_launch_takes_the_exit_the_launch_measured_even_unseen``.
+* ``MEASURES_PER_PROXY_OF_A_CONTEXT`` (1): oss-invisible/core PR 449, ``tests/test_the_udp_verdict_is_final_before_the_proxy_is_declared.py::test_a_context_born_after_the_launch_measures_an_exit_the_launch_did_not_see``.
+
+THE EVENT LOG OF WINDOWS IS READ WITH ITS NAMESPACE (``parse_events``): ``wevtutil qe /f:xml`` writes ``<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'>`` with single quotes, and a reading that took off only the double-quoted form read no event at all (run 50586579546: 67 records
+of Windows with no question, while the lab's DNS saw the name of the test 67 times in 67). The fields of the event 3006 are ``QueryName``, ``QueryType``, ``QueryOptions`` (the template of the provider ``Microsoft-Windows-DNS-Client`` in ``dnsapi.dll``, build 10.0.26100.9278, sha256 25F2DB4E1B757D044F9E4932DEFDD012244D46DC5E729E1866558867DFB1EC47: its ``QueryName``, ``QueryType`` and ``QueryOptions`` follow one another)
+and the process that asked is the ``ProcessID`` of ``System/Execution`` in the header (as ``scripts/ci_runner_dns_names.py`` read them, ``15299c14``). A reading that was given events and parsed none is a lab error that says so (``windows_record``), and the channel that was turned on is read back (``enable_channel``).
+
 WHERE EACH SYSTEM READS THEM. Linux: the questions of the client of the run in the log of the resolver of its network (the trap of the lab for the network of a browser behind a proxy, the lab's DNS otherwise); the namespace of the run has one client, so
 the client says whose question it is. Windows: the lab's DNS is the one resolver of the whole machine and writes the client ``unknown`` for every process, so it cannot say who asked; the questions are read from the event log of the DNS
 client of the system itself (``CHANNEL``, event 3006, the name, the type and, in the header of the event, the id of the process that asked), and the questions that count are those of the processes of the tree of the run (``ProcessTree``),
@@ -68,10 +81,15 @@ COUNT_GROUPS = ("browser", "core", "all")
 #: The classes of a difference of the column, as the message says them.
 CLASS_DESTINATION, CLASS_PROXY, CLASS_OTHER = "destination", "proxy name", "other"
 #: The core asks the resolver of the machine for the name of the proxy ONCE for each measure of the exit, for each of these types (``getaddrinfo`` with no family: an A and an AAAA): ``_geo._proxy_addresses`` (see the head of this module for where the measures are made).
+#: Held by core PR 448, ``tests/test_one_measure_of_the_exit_resolves_the_proxy_name_once.py``: ``test_one_measure_of_the_exit_behind_an_http_proxy_by_name_asks_the_resolver_for_the_name_once``, ``..._behind_a_socks5_proxy_by_name_with_the_udp_exchange_asks_the_resolver_for_the_name_once``,
+#: ``..._behind_a_socks5_proxy_by_name_without_the_udp_exchange_asks_the_resolver_for_the_name_once`` and ``..._behind_an_https_proxy_by_name_asks_the_resolver_for_the_name_once``: after the merge of 448 they hold 1 lookup for each measure; if they change, this changes with them.
 LOOKUPS_PER_MEASURE = 1
 LOOKUP_TYPES = ("A", "AAAA")
 #: The measures of the exit of a run: one at the launch, and one for each endpoint that a context has as its own proxy (the endpoint of the launch is held by the cache of the browser and is not measured again).
+#: Held by wrapper PR 715, ``tests/test_a_launch_behind_a_proxy_measures_the_exit_once.py::test_a_launch_behind_a_proxy_that_shows_no_address_measures_the_exit_once``, and core PR 449, ``tests/test_the_udp_verdict_is_final_before_the_proxy_is_declared.py::test_the_default_context_of_a_launch_takes_the_exit_the_launch_measured_even_unseen``:
+#: after their merge they hold 1 measure at the launch; if they change, this changes with them.
 MEASURES_AT_LAUNCH = 1
+#: Held by core PR 449, ``tests/test_the_udp_verdict_is_final_before_the_proxy_is_declared.py::test_a_context_born_after_the_launch_measures_an_exit_the_launch_did_not_see``: after its merge it holds 1 measure for each context with a proxy of its own; if it changes, this changes with it.
 MEASURES_PER_PROXY_OF_A_CONTEXT = 1
 #: The services of Mozilla that Firefox asks the resolver of the machine for in the background, in the run of ours and in the one of retail through the same proxy: reported and never judged (``check``). THE MEASURE that sees them on both sides: the Linux legs
 #: of the run 50586579546 of ``dualstack`` (54 cells with a proxy at the launch, each read on ours and on retail through the same proxy; the table ``mq-table.tsv`` of that run), with the cells where each name was asked, ours / retail:
@@ -152,8 +170,13 @@ def _configure(enabled: bool, max_size: int) -> None:
 def enable_channel() -> Dict[str, Any]:
     """The channel of the DNS client turned on with room for a whole run; the state it had (``restore_channel``). ``lab.LabError`` with the text of ``wevtutil`` when it cannot be turned on; what was changed is put back first."""
     previous = channel_state(_wevtutil(["gl", CHANNEL]))
+    wanted = max(CHANNEL_MAX_SIZE, previous["max_size"])
     try:
-        _configure(True, max(CHANNEL_MAX_SIZE, previous["max_size"]))
+        _configure(True, wanted)
+        now_text = _wevtutil(["gl", CHANNEL])      # read back: a channel that is not on, or is smaller than asked, would read no question in silence
+        now = channel_state(now_text)
+        if not now["enabled"] or now["max_size"] < wanted:
+            raise lab.LabError("the channel %s is not as it was turned on: enabled %s (asked true), maxSize %d (asked %d at least): %s" % (CHANNEL, now["enabled"], now["max_size"], wanted, now_text.strip()))
     except lab.LabError:
         with contextlib.suppress(lab.LabError):      # the error to report is the one that could not turn it on
             _configure(previous["enabled"], previous["max_size"])
@@ -166,20 +189,43 @@ def restore_channel(previous: Dict[str, Any]) -> None:
     _configure(bool(previous["enabled"]), int(previous["max_size"]))
 
 
+EVENT_NAMESPACE = "http://schemas.microsoft.com/win/2004/08/events/event"
+_NS = {"e": EVENT_NAMESPACE}
+
+
+def count_raw_events(text: str) -> int:
+    """How many ``<Event`` elements the output of ``wevtutil qe ... /f:xml`` holds, whatever the quotes of its attributes and whether they are understood: the number the reading is checked against."""
+    return len(re.findall(r"<Event[\s>/]", text))
+
+
+def _one(parent: Any, path: str) -> Any:
+    """The element at ``path`` (names separated by ``/``) under ``parent``, in the namespace of the events and, failing that, with no namespace."""
+    for names in ("/".join("e:" + name for name in path.split("/")), path):
+        found = parent.find(names, _NS)
+        if found is not None:
+            return found
+    return None
+
+
+def _all(parent: Any, path: str) -> List[Any]:
+    return parent.findall("/".join("e:" + name for name in path.split("/")), _NS) or parent.findall(path)
+
+
 def parse_events(text: str) -> List[Dict[str, Any]]:
-    """The events of the output of ``wevtutil qe ... /f:xml`` (a sequence of ``Event`` elements with no root): ``{"record", "event", "pid", "data"}`` each, ``data`` the ``Data`` items of the event by name. The default namespace each
-    ``Event`` declares is taken off first, so an element is found by its own name."""
-    body = re.sub(r"\sxmlns=\"[^\"]*\"", "", re.sub(r"<\?xml[^>]*\?>", "", text))
+    """The events of the output of ``wevtutil qe ... /f:xml`` (a sequence of ``Event`` elements with no root): ``{"record", "event", "pid", "data"}`` each, ``data`` the ``Data`` items of the event by name. The XML is read with the namespace of the events, whatever
+    the quotes of its attributes (``wevtutil`` writes ``xmlns='...'`` with single quotes), never by taking the declaration off with a pattern."""
+    body = re.sub(r"<\?xml[^>]*\?>", "", text)
     if not body.strip():
         return []
     found = []
     for event in ET.fromstring("<Events>%s</Events>" % body):
-        system = event.find("System")
+        system = _one(event, "System")
         if system is None:
             continue
-        execution = system.find("Execution")
-        data = {item.get("Name", ""): item.text or "" for item in event.findall("EventData/Data")}
-        found.append({"record": int(system.findtext("EventRecordID", "0")), "event": int(system.findtext("EventID", "0")),
+        execution = _one(system, "Execution")
+        data = {item.get("Name", ""): item.text or "" for item in _all(event, "EventData/Data")}
+        record, number = _one(system, "EventRecordID"), _one(system, "EventID")
+        found.append({"record": int((record.text if record is not None else "") or "0"), "event": int((number.text if number is not None else "") or "0"),
                       "pid": int(execution.get("ProcessID", "0")) if execution is not None else 0, "data": data})
     return found
 
@@ -202,9 +248,23 @@ def last_record_id() -> int:
     return max([e["record"] for e in events] or [0])
 
 
-def read_queries(after: int) -> List[Dict[str, Any]]:
-    """The questions the channel holds with an event id greater than ``after`` (``queries_of``)."""
-    return queries_of(parse_events(_wevtutil(["qe", CHANNEL, "/q:*[System[(EventID=%d) and (EventRecordID>%d)]]" % (EVENT_DNS_QUERY, after), "/f:xml"])))
+class Queries(List[Dict[str, Any]]):
+    """The questions of ``read_queries``, with ``raw_events``: how many ``<Event`` elements the channel gave, whether they were understood or not (``windows_record`` tells a channel with no event from one whose events were not read)."""
+
+    raw_events: int = 0
+
+
+def read_queries(after: int) -> Queries:
+    """The questions the channel holds with an event id greater than ``after`` (``queries_of``), with the number of events it gave (``Queries.raw_events``)."""
+    text = _wevtutil(["qe", CHANNEL, "/q:*[System[(EventID=%d) and (EventRecordID>%d)]]" % (EVENT_DNS_QUERY, after), "/f:xml"])
+    found = Queries(queries_of(parse_events(text)))
+    found.raw_events = count_raw_events(text)
+    return found
+
+
+def read_channel() -> Dict[str, Any]:
+    """The state of the channel now (``channel_state``): the one a run is read with, kept in its record."""
+    return channel_state(_wevtutil(["gl", CHANNEL]))
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the processes of a run
@@ -299,16 +359,20 @@ def _pair(name: str, kind: str) -> str:
 
 
 def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harness_pid: int, probe: str, lab_dns_slice: Sequence[Dict[str, Any]],
-                   name_of: Callable[[int], Optional[str]] = lambda pid: None) -> Dict[str, Any]:
+                   name_of: Callable[[int], Optional[str]] = lambda pid: None, channel: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The record of a run on Windows: ``questions`` (``name/TYPE``, sorted, once each, the probe left out) of the processes of ``tree``, ``other`` (the questions of the rest of the machine, ``name/TYPE <pid> <process if known>``, for the report
     and never judged), ``counts`` (``{"browser": {"name/TYPE": events}, "core": {...}}``: how many events 3006 each pair has from the processes of the tree whose image name starts with ``BROWSER_IMAGE_PREFIX`` and from every other process of the tree;
     reported and never judged), ``probe`` and ``lab_error`` (None, or what makes the reading worth nothing: see the guard in the head of this module). ``harness_pid`` is the process of the test that asked the probe; ``lab_dns_slice`` the records of the
-    lab's DNS written during the run."""
+    lab's DNS written during the run. ``channel``: the state of the channel when the run was read (``read_channel``), kept in the record. ``events`` as ``read_queries`` gives them tells how many events the channel gave (``raw_events``): events that were given and none parsed is
+    a lab error that says so, not a channel that is off."""
     asked = _name(probe)
     seen = [e for e in events if e["name"] == asked]
     pids = sorted({e["pid"] for e in seen})
     lab_error: Optional[str] = None
-    if not seen:
+    raw_events = getattr(events, "raw_events", 0)
+    if not events and raw_events:
+        lab_error = "read %d events of the channel %s and parsed none: the events are in a form that the reading does not understand, so a question of the run would read as none in silence" % (raw_events, CHANNEL)
+    elif not seen:
         lab_error = "no event %d of %s carries the name %s that the test asked: the channel is off, was cut or does not log this process" % (EVENT_DNS_QUERY, CHANNEL, asked)
     elif harness_pid not in pids:
         lab_error = "the events of the name %s carry the process ids %s and none is the process of the test (%d): the id in the header of an event is not the process that asked, so a reading by process would find no question in silence" % (asked, pids, harness_pid)
@@ -329,7 +393,7 @@ def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harne
         else:
             known = name_of(event["pid"])
             other.add("%s %d%s" % (_pair(event["name"], event["type"]), event["pid"], " " + known if known else ""))
-    return {"questions": sorted(counted), "counts": counts, "probe": asked, "lab_error": lab_error, "other": sorted(other)}
+    return {"questions": sorted(counted), "counts": counts, "probe": asked, "lab_error": lab_error, "other": sorted(other), "channel": dict(channel) if channel is not None else None}
 
 
 def linux_record(records: Sequence[Dict[str, Any]], client: str, probe: str) -> Dict[str, Any]:
