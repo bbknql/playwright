@@ -105,9 +105,15 @@ def test_a_launch_without_a_proxy_gives_the_core_the_explicit_no_proxy_with_the_
     monkeypatch.setattr(module, "session_exit", lambda prefs: None)
     seen = _launch(monkeypatch, _Engine())
     seen["server"].shutdown()
+    from invisible_core._exit import Exit
+    from invisible_core._proxy import road_of
+    # The expected road is the one the core builds for that exit (`Exit.to_road`), so it holds for every shape its `exit.v6` has (the boolean of
+    # one line of the core, the address or None of another); what the test proves of its own is asserted out loud below.
+    road = Exit.unmeasured(proxied=False).to_road(road_of(None))
+    assert seen["proxy_command"] == ("Browser.setNoBrowserProxy", {"road": road})
     accepted = {"name": "accepted", "address": "accepted", "port_80": "accepted"}
-    assert seen["proxy_command"] == ("Browser.setNoBrowserProxy", {"road": {
-        "forms": accepted, "exit": {"v4": True, "v6": False, "udp": "whole"}}})
+    assert road["forms"] == accepted and road["exit"]["v4"] is True and road["exit"]["udp"] == "whole"
+    assert not road["exit"]["v6"], "an exit nobody measured has no IPv6"
 
 
 @pytest.mark.unit

@@ -98,13 +98,15 @@ def test_default_context_viewport_subtracts_window_chrome():
 @pytest.mark.unit
 def test_default_context_viewport_follows_a_pinned_taskbar():
     """A pinned taskbar has to move the viewport, or the wrapper is still
-    deriving it from a constant of its own."""
-    ip = InvisiblePlaywright(seed=42, pin={"screen.taskbar_px": 72})
+    deriving it from a constant of its own. The pin is in CSS pixels, and a Windows 11 taskbar is 48 at every scale or it
+    hides and the work area is the whole screen (https://learn.microsoft.com/dotnet/api/system.windows.forms.screen.workingarea):
+    0 is a taskbar that hides, so the viewport is taller than with the 48 of the seed; 72 is a taskbar no Windows 11 draws."""
+    ip = InvisiblePlaywright(seed=42, pin={"screen.taskbar_px": 0})
     kw = ip._default_context_kwargs()
     p = ip._profile
-    assert p.screen.taskbar_px == 72
+    assert p.screen.taskbar_px == 0
     unpinned = InvisiblePlaywright(seed=42)._default_context_kwargs()
-    assert kw["viewport"]["height"] < unpinned["viewport"]["height"]
+    assert kw["viewport"]["height"] > unpinned["viewport"]["height"]
     assert (kw["viewport"]["width"], kw["viewport"]["height"]) == p.screen.viewport
 
 

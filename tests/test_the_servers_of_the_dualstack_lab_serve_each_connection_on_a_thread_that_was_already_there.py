@@ -236,6 +236,7 @@ ALLOWED: Dict[Tuple[str, str], str] = {
     ("_dualstack_services.py", "SiteServer.start"): "the QUIC thread of a site, started with the server",
     ("_dualstack_services.py", "StunServer.__init__"): "the STUN threads, one for each socket, started with the server",
     ("_dualstack_proxies.py", "Proxy._spawn"): "the accept loop of a proxy, started with the server (the connections go to the pool)",
+    ("_dualstack_proxies.py", "serve"): "the reader of the standard input of the process (the reset and mark commands of the harness, one line each), started once with the server and read until the input ends: no connection is given to it",
     ("_dualstack_dns.py", "ZoneServer.start"): "the log writer of the DNS, started with the server",
     ("_dualstack_dns.py", "ZoneServer._spawn"): "the UDP and TCP loops of the DNS, started with the server",
     ("_dualstack_echo.py", "main"): "the thread of serve_forever of the echo server, started with the server",
