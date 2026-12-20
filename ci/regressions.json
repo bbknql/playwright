@@ -3251,5 +3251,27 @@
   "fix": "oss-invisible/playwright@6ddf6ec34576e0fd7cb57bc36630ca0a4291954b",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_unit_job_installs_its_packages_from_the_hashed_lock_before_the_core_and_the_package.py::test_the_unit_job_installs_the_hashed_lock_of_the_wrapper_with_require_hashes",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the unit job of tests.yml installed its packages from whatever the index held when the job started: hyperframe 6.2.0 came out 38 minutes after a green round on 6.1.0 and turned a test of the h2 reader red in every branch round with no change of ours; the job installs ci/py-lock/gate.txt with --require-hashes (red on the parent e92df8fd: no step installs the lock)",
+  "fix": "oss-invisible/playwright@6f174bef2e089522d6df2136a06d2cff325c8ae0",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_unit_job_installs_its_packages_from_the_hashed_lock_before_the_core_and_the_package.py::test_the_lock_is_installed_before_the_core_of_the_branch_and_before_the_package",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the lock must come before the core built from the branch and before the package, or what they ask for (h2>=4,<5, cryptography>=41) is chosen by the index first and the lock changes nothing (red on the parent e92df8fd: no step installs the lock, so no order)",
+  "fix": "oss-invisible/playwright@6f174bef2e089522d6df2136a06d2cff325c8ae0",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
