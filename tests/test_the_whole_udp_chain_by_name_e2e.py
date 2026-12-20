@@ -46,7 +46,8 @@ import pytest
 import _turn_chain as chain_mod
 from _doh_servers import DOH_PROVIDER_PREFS
 from _e2e_verdicts import turn_chain_problem
-from _udp_line import declared_udp, egress_by_proxy, measure_servers
+from _socks_servers import declare_exit
+from _udp_line import declared_udp, measure_servers
 from _waits import wait_until
 
 pytestmark = pytest.mark.e2e
@@ -63,39 +64,29 @@ PREFS = {"network.proxy.allow_hijacking_localhost": True, "network.proxy.no_prox
 PREFS_LOOPBACK_EXIT = {**PREFS, "media.peerconnection.ice.loopback": True}
 
 
-def _the_core_is_told_the_exit(monkeypatch, chain):
-    # The probe of the core that asks for the TCP exit goes nowhere (the world has no network but the gateway): it is told
-    # the exit of the chain, the address its datagrams leave from. The core's UDP measurement that follows is NOT replaced:
-    # it asks the chain's relay for a STUN Binding for real and compares what comes back with that exit, so the road
+def _the_chain_declares_its_exit(chain):
+    # The chain declares the exit its datagrams leave from (``declared_exit``): the core's question of the TCP exit crosses the chain, as a launch's does, to the echo of the lab, which answers that exit. Nothing of the
+    # measurement is replaced: the core's UDP measurement that follows asks the chain's relay for a STUN Binding for real and compares what comes back with that exit, so the road
     # is declared ``coherent`` by measurement and the engine sends the page's UDP to the relay.
-    try:
-        from invisible_core import _geo
-        monkeypatch.setattr(_geo, "_http_get", egress_by_proxy(chain), raising=False)
-    except Exception:   # noqa: BLE001
-        pass
-    try:
-        from invisible_playwright import InvisiblePlaywright
-        monkeypatch.setattr(InvisiblePlaywright, "_segui_uscita", lambda self: None, raising=False)
-    except Exception:   # noqa: BLE001
-        pass
+    declare_exit(chain.server, chain.declared_exit)
 
 
 @pytest.fixture
-def gateway(monkeypatch):
+def gateway():
     # ⛔ THE EXIT OF THE LAB IS NOT A LOOPBACK ADDRESS. The TURN server tells the browser, in the XOR-MAPPED-ADDRESS of its answer, the
     # address it heard the Allocate from: the gateway's exit. nICEr throws away an answer whose mapped address is loopback as "bogus"
     # (stun_client_ctx.cpp nr_stun_transport_addr_check, unless the pref `media.peerconnection.ice.loopback` is on, which it is not in a
     # product), so the exit is a documentation address held on `lo` (root, Linux: the suite of this test is listed for Linux only).
     with chain_mod.lab_exit_address() as exit_ip, chain_mod.Chain(rtt_ms=130, exit_host=exit_ip) as chain:
-        _the_core_is_told_the_exit(monkeypatch, chain)
+        _the_chain_declares_its_exit(chain)
         yield chain
 
 
 @pytest.fixture
-def gateway_on_loopback(monkeypatch):
+def gateway_on_loopback():
     # The datagrams leave from chain_mod.EXIT_HOST (127.0.0.2); the gateway declares chain_mod.LAB_EXIT, an address the core accepts as an exit.
     with chain_mod.Chain(rtt_ms=130, declared_exit=chain_mod.LAB_EXIT) as chain:
-        _the_core_is_told_the_exit(monkeypatch, chain)
+        _the_chain_declares_its_exit(chain)
         yield chain
 
 

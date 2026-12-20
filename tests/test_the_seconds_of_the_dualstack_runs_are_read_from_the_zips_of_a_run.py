@@ -1,5 +1,6 @@
-"""The seconds of the file ``tests/gates/dualstack_run_seconds.json`` are made by ``scripts/dualstack_run_seconds.py`` from the zips of the report artifacts of a run, never by hand: a run takes the time of its
-``out.json`` minus the time of its ``stderr.txt`` as the zip keeps them, and a run that two legs both made keeps the longer of the two."""
+"""The seconds of the file ``tests/gates/dualstack_run_seconds.json`` (and of its Windows twin) are made by ``scripts/dualstack_run_seconds.py`` from the zips of the report artifacts of one or more runs, never by
+hand: a run takes the time of its ``out.json`` minus the time of its ``stderr.txt`` as the zip keeps them, and a run that two legs, or two runs, both made keeps the longer of the two. The file names its runs and
+their heads and the commit each of them contains; the names of a cell the matrix no longer has are left out."""
 from __future__ import annotations
 
 import json
@@ -107,7 +108,7 @@ def test_the_file_of_windows_says_windows_and_its_parts():
 
 def test_each_system_has_its_artifacts_its_parts_and_its_file():
     assert seconds.artifact_prefix("linux") == "dualstack-linux-" and seconds.artifact_prefix("windows") == "dualstack-windows-"
-    assert seconds.PARTS == {"linux": 8, "windows": 4}
+    assert seconds.PARTS == {"linux": 8, "windows": 6}
     assert seconds.OUTPUTS["linux"] == seconds.OUTPUT == seconds.ROOT / "tests" / "gates" / "dualstack_run_seconds.json"
     assert seconds.OUTPUTS["windows"] == seconds.ROOT / "tests" / "gates" / "dualstack_run_seconds_windows.json"
 
@@ -138,6 +139,8 @@ def test_the_file_of_a_system_is_written_where_that_system_keeps_it_and_the_othe
     monkeypatch.setitem(seconds.OUTPUTS, "linux", linux)
     asked = []
     monkeypatch.setattr(seconds, "unmeasured", lambda got, platform="linux": asked.append(platform) or [])
+    monkeypatch.setattr(seconds, "catalogue_names", lambda platform="linux": ["ours-a"])
+    monkeypatch.setattr(seconds, "heads_after", lambda repo, runs, after: {run: "b" * 40 for run in runs})
     assert seconds.main(["3", "--platform", "windows", "--zips-dir", str(zips), "--no-download"]) == 0
     assert asked == ["windows"], "the runs the matrix makes are listed for the system asked"
     assert json.loads(windows.read_text(encoding="utf-8"))["platform"] == "windows" and json.loads(windows.read_text(encoding="utf-8"))["seconds"] == {"ours-a": 6.0}
@@ -150,3 +153,75 @@ def test_the_runs_with_no_seconds_are_those_of_the_division_of_the_system_asked(
     assert names and len(names) == len(set(names))
     assert seconds.unmeasured({name: 2.0 for name in names}, platform) == []
     assert seconds.unmeasured({name: 2.0 for name in names[1:]}, platform) == names[:1]
+
+
+FIX = "a" * 40
+AFTER_FIX, BEFORE_FIX = "c" * 40, "d" * 40
+
+
+def fake_github(monkeypatch, heads, statuses):
+    """The runs of the workflow (``heads``: run id -> head commit) and the comparison of FIX with each head (``statuses``: head -> status of GitHub); every call is kept in the list it returns."""
+    asked = []
+
+    def fake_gh(*args):
+        asked.append(args[0])
+        if "/compare/" in args[0]:
+            head = args[0].rpartition("...")[2]
+            return json.dumps({"status": statuses[head]}).encode()
+        return json.dumps({"head_sha": heads[args[0].rpartition("/")[2]]}).encode()
+
+    monkeypatch.setattr(seconds, "gh", fake_gh)
+    return asked
+
+
+def test_a_run_made_before_the_commit_of_the_correction_stops_the_script_and_nothing_is_written_or_downloaded(tmp_path, monkeypatch):
+    asked = fake_github(monkeypatch, {"1": AFTER_FIX, "2": BEFORE_FIX}, {AFTER_FIX: "ahead", BEFORE_FIX: "diverged"})
+    out = tmp_path / "out.json"
+    with pytest.raises(SystemExit) as stopped:
+        seconds.main(["1", "2", "--platform", "windows", "--after", FIX, "--zips-dir", str(tmp_path / "zips"), "--output", str(out)])
+    assert "run 2 was made before the commit " + FIX in str(stopped.value) and "run 1" not in str(stopped.value)
+    assert not out.exists() and not (tmp_path / "zips").exists() and not any("/artifacts" in call for call in asked), "no zip was asked for and nothing was written"
+    for status, contained in (("ahead", True), ("identical", True), ("behind", False), ("diverged", False)):
+        fake_github(monkeypatch, {}, {AFTER_FIX: status})
+        assert seconds.contains("o/r", FIX, AFTER_FIX) is contained
+
+
+def test_the_file_of_several_runs_names_them_with_their_heads_and_the_commit_they_contain_and_keeps_the_longest_second_of_each_name(tmp_path, monkeypatch):
+    fake_github(monkeypatch, {"1": AFTER_FIX, "2": "e" * 40}, {AFTER_FIX: "ahead", "e" * 40: "identical"})
+    zips = tmp_path / "zips"
+    made = {}
+
+    def fake_download(repo, run, folder, platform="linux"):
+        made[run] = make_zip(folder / ("dualstack-windows-1-%s-1.zip" % run), {"r/runs/ours-a.stderr.txt": (9, 0, 0), "r/runs/ours-a.out.json": (9, 0, 6 if run == "1" else 20), "r/runs/ours-b.stderr.txt": (9, 0, 0), "r/runs/ours-b.out.json": (9, 0, 4)})
+        return [made[run]]
+
+    monkeypatch.setattr(seconds, "download", fake_download)
+    monkeypatch.setattr(seconds, "catalogue_names", lambda platform="linux": ["ours-a", "ours-b"])
+    out = tmp_path / "out.json"
+    assert seconds.main(["1", "2", "--platform", "windows", "--after", FIX, "--zips-dir", str(zips), "--output", str(out)]) == 0
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert list(data) == ["source", "run", "runs", "after", "platform", "step_seconds", "seconds"]
+    assert data["run"] == "1, 2" and data["runs"] == [{"run": "1", "head": AFTER_FIX}, {"run": "2", "head": "e" * 40}] and data["after"] == FIX
+    assert data["seconds"] == {"ours-a": 20.0, "ours-b": 4.0}, "the longest of each name across the runs"
+    assert "runs 1, 2" in data["source"] and "(2 legs)" in data["source"]
+
+
+def test_the_names_of_a_cell_the_matrix_no_longer_has_are_left_out_and_said(tmp_path, monkeypatch, capsys):
+    fake_github(monkeypatch, {"1": AFTER_FIX}, {AFTER_FIX: "ahead"})
+    zips = tmp_path / "zips"
+    zips.mkdir()
+    make_zip(zips / "dualstack-windows-1-1-1.zip", {"r/runs/ours-a.stderr.txt": (9, 0, 0), "r/runs/ours-a.out.json": (9, 0, 6), "r/runs/ours-gone.stderr.txt": (9, 0, 0), "r/runs/ours-gone.out.json": (9, 1, 0)})
+    monkeypatch.setattr(seconds, "catalogue_names", lambda platform="linux": ["ours-a", "ours-new"])
+    out = tmp_path / "out.json"
+    assert seconds.main(["1", "--platform", "windows", "--after", FIX, "--zips-dir", str(zips), "--no-download", "--output", str(out)]) == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["seconds"] == {"ours-a": 6.0}, "the run of the cell that left the matrix does not enter the file"
+    err = capsys.readouterr().err
+    assert "left out: ours-gone" in err and "no seconds for ours-new" in err
+
+
+def test_the_catalogue_names_are_the_runs_of_the_division_of_the_system_and_the_file_of_windows_has_only_them():
+    for platform in ("linux", "windows"):
+        names = seconds.catalogue_names(platform)
+        assert names and len(names) == len(set(names))
+    held = json.loads(seconds.OUTPUTS["windows"].read_text(encoding="utf-8"))
+    assert set(held["seconds"]) <= set(seconds.catalogue_names("windows")), "a name in the file of Windows that the matrix does not run on Windows"

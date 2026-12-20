@@ -2,7 +2,7 @@
 
 ``scripts/ci_host_gate.py`` holds every CSS system color keyword (``surface.systemColors``) of each leg to the reading of retail Firefox 159 on Windows, kept in
 ``scripts/host_gate/reference/firefox-159/dpr<x>.json.gz``. Candidate 46941424205's host gate was red on 8 leaves (Highlight and SelectedItem, linux and win, DPR 1.0 and 1.5): the reference said
-the value of a Windows build no current Windows runs, and nobody had read it from the two captures of RetailCaptures (``syscolors``, build 26100 on 2026-12-01 and client build 26200 on 2026-12-02,
+the value of a Windows build no current Windows runs, and nobody had read it from the two retail captures (``syscolors``, build 26100 on 2026-12-01 and client build 26200 on 2026-12-02,
 run 46828919060), which agree. ``scripts/extract_retail_syscolors.py`` now writes ``surface.systemColors`` of every reference file from them. With no browser and no capture:
 
 1. the extraction runs on two small captures made here (the shape of ``result.json`` and ``meta.json``): it gives their colors, with the sha256 of the files read;

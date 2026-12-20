@@ -54,9 +54,9 @@ from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
 from urllib.parse import parse_qs, urlsplit
 
-from _lab_echo import is_destination
+from _lab_echo import NoRoute, connect, is_destination, route
 from _servers import LISTEN_QUEUE
-from _socks_servers import EXIT, UNKNOWN_NAME_REASON, Gateway, WEB_NAME, WHOAMI4, WHOAMI6, _REQUEST
+from _socks_servers import EXIT, UNKNOWN_NAME_REASON, Gateway, WEB_NAME, WHOAMI4, WHOAMI6, _REQUEST, echo_source_of
 from _tcp_nodelay import no_delay
 
 try:  # the HTTP/2 side needs it; a test that wants h2 says pytest.importorskip("h2")
@@ -893,7 +893,10 @@ class DohGateway(Gateway):
     refuses, and every open tunnel is closed.
 
     It carries nothing past loopback, so the question of the exit cannot leave through it (``forwards_for_real`` is False: it declares
-    no exit, and the lab leaves that question to the discovery, which this gateway refuses).
+    no exit of its own, and a gateway nobody declared one for refuses that question). A test that declares the exit of this gateway
+    (``_socks_servers.declare_exit(gateway.server, exit_ip)``, and ``forget_exit`` after, which ``close`` does too) has the question of the exit
+    carried to the echo of the lab (``_lab_echo``) from the source address of the declaration, which answers that exit: the CONNECT of the question
+    is judged as any destination (the guard of the lab, on the echo it would go to) and is not refused as a destination past loopback.
     """
 
     forwards_for_real = False
@@ -978,6 +981,15 @@ class DohGateway(Gateway):
         if (host, port) in (WHOAMI4, WHOAMI6, (WEB_NAME, 80)):
             super()._connect(c, host, port)
             return
+        try:
+            echo = self._echo_route(host, port)
+        except NoRoute:
+            self.connects.append((host, port))
+            self._send(c, self._reply(4))      # host unreachable: an echo of IPv6 and the exit declared for this gateway has no IPv6
+            return
+        if echo is not None:
+            self._carry_the_question(c, host, port, echo)
+            return
         target = host
         if not _is_address(host):      # a name: resolved as a real proxy resolves it, with the zone of the FakeDoh and nothing else
             target = self.doh.address_of(host)
@@ -1000,6 +1012,30 @@ class DohGateway(Gateway):
         self.connects.append((host, port))
         try:
             upstream = socket.create_connection((target, port), timeout=30)
+        except OSError:
+            self._send(c, self._reply(5))
+            return
+        with self._live_lock:
+            self._live.append(upstream)
+        self._send(c, self._reply(0))
+        try:
+            relay(c, upstream, self.rtt / 2 if self.tcp_data_delay else 0.0)
+        finally:
+            upstream.close()
+
+    def _echo_route(self, host: str, port: int) -> Optional[Tuple[str, int]]:
+        """Where the question of the exit goes when ``host``:``port`` is a destination of the echo of the lab and a test declared the exit of this gateway; else None. Raises ``NoRoute`` for an echo of a family the exit lacks."""
+        source = echo_source_of(self.server)
+        return route(source, host, port) if source is not None else None
+
+    def _carry_the_question(self, c: socket.socket, host: str, port: int, echo: Tuple[str, int]) -> None:
+        """The CONNECT of the question of the exit, to ``echo`` (loopback, the lab's): judged by the guard on where it goes, then carried from the source address of the declared exit."""
+        self.connects.append((host, port))
+        if not self._admits(host, port, getattr(_REQUEST, "atyp", 3), "tcp", echo):
+            self._send(c, self._reply(2))
+            return
+        try:
+            upstream = connect(echo_source_of(self.server), echo)
         except OSError:
             self._send(c, self._reply(5))
             return
@@ -1055,6 +1091,14 @@ def _recv_exact(s: socket.socket, n: int) -> bytes:
 
 
 # ------------------------------------------------------------------------------------- the form of the road, in one place
+def _declared_exit(double: object) -> Optional[str]:
+    """The exit the lab declared for ``double``: the one it declares now, or, for a double that was closed (a gateway killed by the test: ``close`` takes the declaration away), the one it had declared when it was closed (``exit_when_closed``),
+    which is the exit the core measured through it while it was alive."""
+    from _socks_servers import declared_exit_of
+
+    return declared_exit_of(double.server) or getattr(double, "exit_when_closed", None)
+
+
 def expected_form(double: object) -> str:
     """The form in which the engine names the destination of a page to ``double`` (a :class:`DohGateway` or an ``HttpProxy``): the ONE
     expectation of the lab, read by every assertion about it.
@@ -1063,9 +1107,7 @@ def expected_form(double: object) -> str:
     measures that the road accepts addresses and the engine sends the address the DoH answered. ``"name"`` otherwise: the double answered no
     echo, so the road is unmeasured and the engine names the destination, as a retail Firefox does, and only after its own DoH lookup of
     that name through the proxy has finished."""
-    from _socks_servers import declared_exit_of
-
-    return "address" if declared_exit_of(double.server) is not None else "name"
+    return "address" if _declared_exit(double) is not None else "name"
 
 
 def page_target(double: object, doh: FakeDoh, host: str, port: int) -> Tuple[str, int]:
@@ -1081,9 +1123,7 @@ def page_target(double: object, doh: FakeDoh, host: str, port: int) -> Tuple[str
 
 def _lab_has_ipv4(double: object) -> bool:
     """True when the exit the lab declared for ``double.server`` (``declared_exit_of``) is an IPv4 address; False for no declared exit or an IPv6 one."""
-    from _socks_servers import declared_exit_of
-
-    exit_ip = declared_exit_of(double.server)
+    exit_ip = _declared_exit(double)
     if exit_ip is None:
         return False
     try:
@@ -1147,10 +1187,8 @@ def declared_forms_problems(double: object) -> List[str]:
                    "it answered the exit echoes of that proxy" if form == "address" else "it answered no exit echo of that proxy: the road is unmeasured",
                    dict(forms))]
     if form == "address" and bool(road["exit"]["v4"]) != _lab_has_ipv4(double):
-        from _socks_servers import declared_exit_of
-
         return ["the lab says the exit of %s is %s (IPv4: %s) but the road the core put on the wire says exit %s; the form in which the engine reaches the DoH server depends on it"
-                % (double.server, declared_exit_of(double.server), _lab_has_ipv4(double), dict(road["exit"]))]
+                % (double.server, _declared_exit(double), _lab_has_ipv4(double), dict(road["exit"]))]
     return []
 
 

@@ -1035,7 +1035,10 @@ def test_a_navigation_that_failed_with_no_error_page_is_an_outcome_with_the_name
     record = measure(FakeTab(behaviour), destinations=["v6only", "v4only"], h3_visits=3)
     rows = {r["dest"]: r for r in record["visits"] if r["n"] == 1}
     assert rows["v6only"]["outcome"] == "error:NS_ERROR_UNKNOWN_HOST" and rows["v6only"]["family"] is None
-    assert len([r for r in record["visits"] if r["dest"] == "v6only"]) == 1 and record["errors"] == []
+    assert len([r for r in record["visits"] if r["dest"] == "v6only"]) == 1
+    # NS_ERROR_UNKNOWN_HOST is in the list of the failures of the top level that bring the page of the error (nsDocShell.cpp:6178, ``FilterStatusForErrorPage``; shown when the status is filtered as an error, :6359-6366): a tab that
+    # never shows it within the guard is a blocked error that names the failure, and the row keeps the name
+    assert len(record["errors"]) == 1 and record["errors"][0].startswith("blocked:") and "NS_ERROR_UNKNOWN_HOST" in record["errors"][0] and "default/v6only/1" in record["errors"][0], record["errors"]
     # the error page, when there is one, is read first: it is what the retail browser says too
     assert cells.read_visit(FakeTab(lambda url: {"error": "dnsNotFound"}), "default", "dual", 1, "x", [])["outcome"] == "error:dnsNotFound"
 
@@ -1497,7 +1500,8 @@ def test_the_next_navigation_waits_for_the_page_of_the_error_of_the_last_one(mon
     monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 30.0)
     tab = SlowErrorPage(looks_until_the_page=3)
     record = measure(tab, destinations=["v6only", "v4only"])
-    assert [(r["dest"], r["outcome"]) for r in record["visits"]] == [("v6only", "error:NS_ERROR_UNKNOWN_HOST"), ("v4only", "ok")]
+    assert [(r["dest"], r["outcome"]) for r in record["visits"]] == [("v6only", "error:dnsNotFound"), ("v4only", "ok")], "the code of the page that came, as retail reads it"
+    assert [(r["error_page"], r["error_name"]) for r in record["visits"] if r["dest"] == "v6only"] == [("dnsNotFound", "NS_ERROR_UNKNOWN_HOST")]
     assert tab.interrupted == [], "the next navigation came while the page of the error was still on its way"
     assert record["errors"] == []
 
@@ -2264,11 +2268,154 @@ def test_a_navigation_that_named_the_error_page_and_never_showed_it_is_a_blocked
     assert shown == [], "the page of the error is in the tab: nothing is blocked"
 
 
-def test_a_navigation_that_left_no_page_of_the_error_is_not_a_blocked_error():
-    """No event says that such a page was to come (a refused navigation leaves the tab where it was): the wait ends at its deadline and the visit reads the name Mozilla gave."""
+def test_a_navigation_that_named_a_failure_and_left_no_page_of_the_error_is_a_blocked_error_and_the_row_keeps_the_name():
+    """NS_ERROR_CONNECTION_REFUSED is in the list of the failures of the top level that bring the page of the error (nsDocShell.cpp:6178-6180, ``FilterStatusForErrorPage``; shown when the status is filtered as an error, :6359-6366,
+    and its ``document.documentURI`` holds the code: juggler/tests/navigation_refused_before_a_channel.test.mjs), so a tab that shows none within the guard is a blocked error that names the failure; the row keeps the name Mozilla gave."""
     errors: List[str] = []
     row = cells.read_visit(UrlTab("Page.goto: NS_ERROR_CONNECTION_REFUSED", "about:blank"), "default", "dual", 1, "https://dual.test/family?v=1", errors)
-    assert row["outcome"] == "error:NS_ERROR_CONNECTION_REFUSED" and errors == []
+    assert row["outcome"] == "error:NS_ERROR_CONNECTION_REFUSED" and (row["error_page"], row["error_name"]) == (None, "NS_ERROR_CONNECTION_REFUSED")
+    assert len(errors) == 1 and errors[0].startswith("blocked:") and "NS_ERROR_CONNECTION_REFUSED" in errors[0] and "default/dual/1" in errors[0], errors
+
+
+class EngineTab(cells.Tab):
+    """A side that answers a refused navigation with the name of the failure alone, and puts the page of the error in the tab after the answer (``looks`` looks of the address later), as the engine does."""
+
+    def __init__(self, name: str, page: str, looks: int = 2) -> None:
+        self.name, self.page, self.looks, self.seen = name, page, looks, 0
+        self.url = "about:blank"
+
+    def goto(self, url: str) -> Optional[str]:
+        return "Page.goto: %s\nCall log:\n  - navigating to %s" % (self.name, url)
+
+    def current_url(self) -> Optional[str]:
+        self.seen += 1
+        if self.seen > self.looks:
+            self.url = self.page
+        return self.url
+
+    def pause(self) -> None:
+        pass
+
+
+def test_a_side_that_names_the_failure_and_shows_the_page_after_it_reads_the_code_of_the_page_as_the_side_whose_answer_holds_it(monkeypatch):
+    """RED on the code that read the address of the tab at the moment of the answer, before the page of the error was in it: the row said the name of the failure where retail said the code of the page."""
+    monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 30.0)
+    page = "about:neterror?e=httpErrorPage&u=https%3A//dual.test/&c=UTF-8&d=x"
+    url = "https://dual.test/family?v=1"
+    engine_errors: List[str] = []
+    engine = cells.read_visit(EngineTab("NS_ERROR_NET_EMPTY_RESPONSE", page), "default", "dual", 1, url, engine_errors)
+    marionette = cells.read_visit(UrlTab("unknown error: Reached error page: " + page, "about:blank"), "default", "dual", 1, url, [])
+    assert engine["outcome"] == marionette["outcome"] == "error:httpErrorPage", (engine, marionette)
+    assert (engine["error_page"], engine["error_name"]) == ("httpErrorPage", "NS_ERROR_NET_EMPTY_RESPONSE"), "both the code of the page and the name of the failure are written"
+    assert (marionette["error_page"], marionette["error_name"]) == ("httpErrorPage", None), "a side whose answer has no name writes none"
+    assert engine_errors == [], "the page was in the tab: nothing is blocked"
+
+
+def test_a_failure_with_no_page_in_the_tab_is_written_by_its_name_and_the_row_has_no_code():
+    row = cells.read_visit(UrlTab("Page.goto: NS_ERROR_NET_EMPTY_RESPONSE", "about:blank"), "default", "dual", 1, "https://dual.test/family?v=1", [])
+    assert (row["outcome"], row["error_page"], row["error_name"]) == ("error:NS_ERROR_NET_EMPTY_RESPONSE", None, "NS_ERROR_NET_EMPTY_RESPONSE")
+
+
+class PlaywrightPage:
+    """The page object of the wrapper's client as the engine answers it after a refused navigation: ``url`` is the address Juggler committed (``docShell.currentURI``, juggler/content/FrameTree.js:459, which on an error
+    page stays the refused address), and ``document.documentURI`` is the one that holds the page of the error (``about:neterror?e=<code>``: the test juggler/tests/navigation_refused_before_a_channel.test.mjs records it). It shows
+    that page after ``looks`` reads of the document, and a ``None`` for ``looks`` is a page that never shows it. A read of the document that ``fails`` raises, as a page with no context does. The clock is the fake one of the wait:
+    the pause of the tab moves it, nothing sleeps."""
+
+    def __init__(self, refused: str, failure: Optional[str], page: Optional[str] = None, looks: Optional[int] = 2, fails: bool = False, document: Optional[str] = None) -> None:
+        self.url, self.failure, self.page, self.looks, self.fails, self.document = refused, failure, page, looks, fails, document
+        self.reads, self.clock = 0, FakeClock()
+
+    def goto(self, url: str, wait_until: str = "load", timeout: float = 0) -> None:
+        if self.failure is not None:
+            raise RuntimeError("Page.goto: %s\nCall log:\n  - navigating to %s" % (self.failure, url))
+        self.url = url
+
+    def evaluate(self, expression: str) -> Any:
+        if expression == "document.documentURI":
+            if self.fails:
+                raise RuntimeError("Page.evaluate: Execution context was destroyed")
+            self.reads += 1
+            if self.document is not None:
+                return self.document
+            return self.page if self.page is not None and self.looks is not None and self.reads > self.looks else "about:blank"
+        assert expression.startswith("() => "), expression
+        return json.dumps({"ok": True, "value": {"uri": self.url, "text": json.dumps({"family": 4, "protocol": "h2"}), "hop": "h2"}})
+
+    def wait_for_timeout(self, milliseconds: float) -> None:
+        self.clock.now += milliseconds / 1000.0
+
+
+@pytest.fixture
+def fake_clock_of_the_wait(monkeypatch):
+    """A guard of the wait that ends by the clock of the page (the pause moves it), so a wait that never ends costs no time."""
+    monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 6.0)
+
+    def tab_of(page: PlaywrightPage) -> cells.OursTab:
+        real = cells.wait_until
+        monkeypatch.setattr(cells, "wait_until", lambda condition, seconds, pump, clock=None: real(condition, seconds, pump, page.clock))
+        return cells.OursTab(page)
+
+    return tab_of
+
+
+REFUSED = "https://dual.test:40001/"
+ERROR_PAGE = "about:neterror?e=httpErrorPage&u=https%3A//dual.test%3A40001/&c=UTF-8&d=x"
+
+
+def test_the_leg_of_ours_reads_the_code_of_the_error_page_from_the_document_when_the_tab_keeps_the_refused_address(fake_clock_of_the_wait):
+    """RED on the code that read the address of the tab (``page.url``, the refused address) for the code of the page: the wait ended at the guard and the row had the name of the failure with no code, where retail
+    (``document.documentURI``) writes ``httpErrorPage``."""
+    page = PlaywrightPage(REFUSED, "NS_ERROR_NET_EMPTY_RESPONSE", ERROR_PAGE)
+    errors: List[str] = []
+    row = cells.read_visit(fake_clock_of_the_wait(page), "default", "dual", 1, REFUSED, errors)
+    assert row["outcome"] == "error:httpErrorPage", row
+    assert (row["error_page"], row["error_name"]) == ("httpErrorPage", "NS_ERROR_NET_EMPTY_RESPONSE")
+    assert errors == [], "the page of the error was in the document: nothing is blocked"
+    assert page.url == REFUSED, "the address of the tab is the refused one: it is not where the code is"
+
+
+def test_a_visit_that_failed_by_a_name_and_whose_document_never_shows_the_page_is_a_blocked_error(fake_clock_of_the_wait):
+    """RED on the code that went on in silence on the name when the guard ended the wait: the record had no error, as if the page of the error was never to come."""
+    page = PlaywrightPage(REFUSED, "NS_ERROR_NET_EMPTY_RESPONSE", fails=True)
+    errors: List[str] = []
+    row = cells.read_visit(fake_clock_of_the_wait(page), "default", "dual", 1, REFUSED, errors)
+    assert row["outcome"] == "error:NS_ERROR_NET_EMPTY_RESPONSE" and (row["error_page"], row["error_name"]) == (None, "NS_ERROR_NET_EMPTY_RESPONSE"), row
+    assert len(errors) == 1 and errors[0].startswith("blocked:"), errors
+    assert "NS_ERROR_NET_EMPTY_RESPONSE" in errors[0] and "default/dual/1" in errors[0] and "the guard of %d s" % cells.SETTLE_DEADLINE_S in errors[0], errors
+
+
+def test_a_visit_that_failed_by_a_name_that_brings_no_page_of_the_error_is_read_by_the_name_with_no_wait_and_no_error(fake_clock_of_the_wait):
+    """RED on the code that waited for the page of the error after every name: for a status the docshell filters to NS_OK (``FilterStatusForErrorPage``, nsDocShell.cpp:6252: the tab is left where it was, and
+    ``DisplayLoadError`` is only called for a filtered error, :6359-6366) the wait ended at the guard and the record had a blocked error for a page that was never to come."""
+    name = "NS_ERROR_ABORT"      # in no list of the filter: the test below holds it out of ERROR_PAGE_NAMES
+    page = PlaywrightPage(REFUSED, name)
+    errors: List[str] = []
+    row = cells.read_visit(fake_clock_of_the_wait(page), "default", "dual", 1, REFUSED, errors)
+    assert row["outcome"] == "error:" + name and (row["error_page"], row["error_name"]) == (None, name), row
+    assert errors == [], errors
+    assert page.clock.now == 0.0, "the wait never paused: the fake clock did not move (the old code waited the whole guard, %d s)" % cells.SETTLE_DEADLINE_S
+    assert page.reads == 1, "the document was read once, before the answer of the visit, and never again"
+
+
+def test_the_names_that_bring_the_page_of_the_error_are_those_of_the_filter_of_the_docshell():
+    """The set is bound to the source (nsDocShell.cpp:6178-6219 and :3605/:9028 of the build 159) as far as a runner with no Mozilla can: the four names the run 50582651340 and its neighbours showed are in it (each is in a list
+    of ``FilterStatusForErrorPage``: UNKNOWN_HOST and CONNECTION_REFUSED :6179-6180, NET_ERROR_RESPONSE and NET_EMPTY_RESPONSE :6196-6197), the name Juggler reports for a navigation the browser itself interrupted
+    (NS_BINDING_ABORTED, FrameTree.js:517-551) is not, and neither is a name that the filter returns as NS_OK, nor the unknown protocol of a page-triggered load (:6224-6240). The count is that of the extraction (42 + 1)."""
+    names = getattr(cells, "ERROR_PAGE_NAMES", frozenset())
+    for shown in ("NS_ERROR_UNKNOWN_HOST", "NS_ERROR_CONNECTION_REFUSED", "NS_ERROR_NET_ERROR_RESPONSE", "NS_ERROR_NET_EMPTY_RESPONSE", "NS_ERROR_PORT_ACCESS_NOT_ALLOWED"):
+        assert shown in names, shown
+    for left in ("NS_BINDING_ABORTED", "NS_ERROR_ABORT", "NS_ERROR_UNKNOWN_PROTOCOL", "NS_ERROR_DOCUMENT_NOT_CACHED", "NS_OK"):
+        assert left not in names, left
+    assert len(names) == 43 and all(re.fullmatch(r"NS_ERROR_[A-Z0-9_]+", n) for n in names), sorted(names)
+
+
+def test_a_visit_that_came_reads_the_page_after_the_address_of_the_document_as_before(fake_clock_of_the_wait):
+    page = PlaywrightPage(REFUSED, None, document=REFUSED)
+    errors: List[str] = []
+    row = cells.read_visit(fake_clock_of_the_wait(page), "default", "dual", 1, REFUSED, errors)
+    assert (row["outcome"], row["family"], row["protocol"]) == ("ok", 4, "h2") and "error_page" not in row, row
+    assert errors == []
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the prefs of the build
