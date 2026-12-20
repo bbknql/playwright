@@ -1623,7 +1623,9 @@ class Proxy:
             self._record("UDP_ASSOCIATE", CLOSED, kind=requested, atyp=atyp, seq=seq)
 
     def _udp_loop(self, control: socket.socket, association: _Association) -> None:
-        """One worker (the job of the control connection) for each association: the client's datagrams, the replies of the exit sockets, and the control connection, until the control connection ends or the proxy stops."""
+        """One worker (the job of the control connection) for each association: the client's datagrams, the replies of the exit sockets, and the control connection, until the control connection ends or the proxy stops. When the control connection ends by its EOF the datagrams the relay already
+        received belong to the association (RFC 1928 section 7: it lasts as long as the control connection, and a datagram that arrived while it was alive was sent to it), so they are read before the loop returns (``_udp_drain``): the order in which the EOF and the datagrams become
+        readable is the order of the kernel, and a relay that guarded the control first lost the datagrams that were already there. A stop of the proxy returns at once."""
         while True:
             watched = [control, association.relay, self._stop_r] + list(association.exits.values())
             ready, _, _ = select.select(watched, [], [])
@@ -1632,6 +1634,7 @@ class Proxy:
             if control in ready:
                 try:
                     if not control.recv(4096):
+                        self._udp_drain(association)
                         return
                 except OSError:
                     return
@@ -1639,6 +1642,14 @@ class Proxy:
                 self._udp_out(association)
             for sock in [s for s in association.exits.values() if s in ready]:
                 self._udp_in(association, sock)
+
+    def _udp_drain(self, association: _Association) -> None:
+        """Every datagram the relay already holds goes through ``_udp_out`` as the ones of the loop do (the same records), each read once ``select`` says it is there (a look with no wait, so the socket keeps its mode), until the relay holds none; an error of the socket ends it."""
+        try:
+            while select.select([association.relay], [], [], 0)[0]:
+                self._udp_out(association)
+        except (OSError, ValueError):
+            return
 
     def _udp_record(self, direction: str, outcome: str, *, atyp: Optional[int] = None, host: Optional[str] = None, kind: Optional[str] = None, port: Optional[int] = None,
                     family: Optional[int] = None, size: int = 0, **extra: Any) -> None:

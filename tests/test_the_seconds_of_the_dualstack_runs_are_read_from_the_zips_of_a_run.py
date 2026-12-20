@@ -68,3 +68,85 @@ def test_the_zips_go_in_a_new_folder(tmp_path):
     (tmp_path / "taken" / "a.zip").write_bytes(b"")
     with pytest.raises(SystemExit):
         seconds.main(["1", "--zips-dir", str(tmp_path / "taken"), "--output", str(tmp_path / "out.json")])
+
+
+def test_a_windows_leg_has_its_runs_in_the_report_folder_with_no_part_folders_and_is_one_part(tmp_path):
+    """The zip of a Windows leg holds ``dualstack-report/runs/<name>.*`` (one part a job), the zip of a Linux leg ``<report>/part-<n>/runs/<name>.*`` (two parts a job): a part is the folder ``part-<n>`` when the zip has
+    them and the zip itself when it has none."""
+    one = make_zip(tmp_path / "dualstack-windows-1-7-1.zip", {
+        "dualstack-report/runs/ours-a.stderr.txt": (9, 0, 0), "dualstack-report/runs/ours-a.out.json": (9, 0, 12),
+        "dualstack-report/runs/retail-clipx_socks5-x_standard.stderr.txt": (9, 1, 0), "dualstack-report/runs/retail-clipx_socks5-x_standard.out.json": (9, 2, 36),
+    })
+    other = make_zip(tmp_path / "dualstack-windows-2-7-1.zip", {
+        "dualstack-report/runs/ours-b.stderr.txt": (9, 0, 0), "dualstack-report/runs/ours-b.out.json": (9, 0, 4),
+        "dualstack-report/runs/ours-a.stderr.txt": (9, 5, 0), "dualstack-report/runs/ours-a.out.json": (9, 5, 20),
+    })
+    got, held = seconds.read_zip(one)
+    assert got == {"ours-a": 12.0, "retail-clipx_socks5-x_standard": 96.0} and held == {one.name}, "the runs of a zip with no part folder are one part, the zip"
+    got, parts = seconds.read_zips([one, other])
+    assert got == {"ours-a": 20.0, "retail-clipx_socks5-x_standard": 96.0, "ours-b": 4.0}, "a run that two legs made keeps the longer"
+    assert parts == 2, "two zips with no part folder are two parts"
+
+
+def test_a_zip_with_part_folders_counts_the_folders_and_not_the_zip(tmp_path):
+    path = make_zip(tmp_path / "leg.zip", {
+        "dualstack-report/part-1/runs/ours-a.stderr.txt": (9, 0, 0), "dualstack-report/part-1/runs/ours-a.out.json": (9, 0, 2),
+        "dualstack-report/part-2/runs/ours-b.stderr.txt": (9, 0, 0), "dualstack-report/part-2/runs/ours-b.out.json": (9, 0, 2),
+    })
+    assert seconds.read_zip(path)[1] == {"part-1", "part-2"}
+    assert seconds.read_zips([path])[1] == 2
+
+
+def test_the_file_of_windows_says_windows_and_its_parts():
+    data = json.loads(seconds.document("456", {"ours-a": 2.0}, 4, "windows"))
+    assert list(data) == ["source", "run", "platform", "step_seconds", "seconds"]
+    assert data["platform"] == "windows" and data["run"] == "456" and "The Windows legs of run 456" in data["source"] and "(4 parts)" in data["source"] and "Linux" not in data["source"]
+    assert json.loads(seconds.document("456", {"ours-a": 2.0}, 8))["platform"] == "linux", "the system is Linux when none is said"
+    assert "The Linux legs of run 456" in json.loads(seconds.document("456", {}, 8))["source"]
+
+
+def test_each_system_has_its_artifacts_its_parts_and_its_file():
+    assert seconds.artifact_prefix("linux") == "dualstack-linux-" and seconds.artifact_prefix("windows") == "dualstack-windows-"
+    assert seconds.PARTS == {"linux": 8, "windows": 4}
+    assert seconds.OUTPUTS["linux"] == seconds.OUTPUT == seconds.ROOT / "tests" / "gates" / "dualstack_run_seconds.json"
+    assert seconds.OUTPUTS["windows"] == seconds.ROOT / "tests" / "gates" / "dualstack_run_seconds_windows.json"
+
+
+def test_the_artifacts_downloaded_are_those_of_the_system_asked(tmp_path, monkeypatch):
+    listed = [{"name": name, "id": n, "expired": expired} for n, (name, expired) in enumerate([
+        ("dualstack-linux-1-9-1", False), ("dualstack-windows-1-9-1", False), ("dualstack-windows-2-9-1", False), ("dualstack-windows-3-9-1", True), ("dualstack-run-seconds-9-1", False)])]
+    asked = []
+
+    def fake_gh(*args):
+        asked.append(args[0])
+        return json.dumps({"artifacts": listed}).encode() if "/artifacts?" in args[0] else b"zip"
+
+    monkeypatch.setattr(seconds, "gh", fake_gh)
+    got = seconds.download("o/r", "9", tmp_path, "windows")
+    assert [p.name for p in got] == ["dualstack-windows-1-9-1.zip", "dualstack-windows-2-9-1.zip"], "Windows: its artifacts that have not expired, and no other"
+    other = tmp_path / "linux"
+    other.mkdir()
+    assert [p.name for p in seconds.download("o/r", "9", other)] == ["dualstack-linux-1-9-1.zip"], "Linux is the system when none is said"
+
+
+def test_the_file_of_a_system_is_written_where_that_system_keeps_it_and_the_other_is_left_alone(tmp_path, monkeypatch):
+    zips = tmp_path / "zips"
+    zips.mkdir()
+    make_zip(zips / "dualstack-windows-1-3-1.zip", {"dualstack-report/runs/ours-a.stderr.txt": (9, 0, 0), "dualstack-report/runs/ours-a.out.json": (9, 0, 6)})
+    windows, linux = tmp_path / "windows.json", tmp_path / "linux.json"
+    monkeypatch.setitem(seconds.OUTPUTS, "windows", windows)
+    monkeypatch.setitem(seconds.OUTPUTS, "linux", linux)
+    asked = []
+    monkeypatch.setattr(seconds, "unmeasured", lambda got, platform="linux": asked.append(platform) or [])
+    assert seconds.main(["3", "--platform", "windows", "--zips-dir", str(zips), "--no-download"]) == 0
+    assert asked == ["windows"], "the runs the matrix makes are listed for the system asked"
+    assert json.loads(windows.read_text(encoding="utf-8"))["platform"] == "windows" and json.loads(windows.read_text(encoding="utf-8"))["seconds"] == {"ours-a": 6.0}
+    assert not linux.exists(), "the file of the other system is not written"
+
+
+@pytest.mark.parametrize("platform", ["linux", "windows"])
+def test_the_runs_with_no_seconds_are_those_of_the_division_of_the_system_asked(platform):
+    names = seconds.unmeasured({}, platform)
+    assert names and len(names) == len(set(names))
+    assert seconds.unmeasured({name: 2.0 for name in names}, platform) == []
+    assert seconds.unmeasured({name: 2.0 for name in names[1:]}, platform) == names[:1]
