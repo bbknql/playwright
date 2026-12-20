@@ -5,18 +5,19 @@ WHAT A SITE SEES. The request of the document that a client's `goto` makes. Reta
 (a URL typed in the address bar, a reload, a click on a link) and does not send it for the page it opens on its own (the homepage at startup, the restore of a session).
 A `goto` is not a gesture of a user, and a request that claims one is a signal: the client navigates with no gesture, always.
 
-THE SOURCE. The three launches of the capture of the startup homepage in retail Firefox 159.0.1 (BuildID 20261102144711, Windows 11), kept in
-`tests/data/retail_navigation_sec_fetch/` as the keys of each capture the test reads (`document_requests`, `firefox`, `format`, `launch`, `path`, `path_id`), verbatim, without the
+THE SOURCE. The three launches of the capture of the startup homepage (`4-homepage-*`) and the three of the URL typed in the address bar (`1-typed-reload-*`) in retail
+Firefox 159.0.1 (BuildID 20261102144711, Windows 11), kept in `tests/data/retail_navigation_sec_fetch/` as the keys of each capture the test reads (`document_requests`, `firefox`, `format`, `launch`, `path`, `path_id`), verbatim, without the
 keys that name the capture host (`sources.json`: repository, path, commit, sha256 of the whole capture and of the kept keys). The test reads the expected header names and `Sec-Fetch-*` values from
-those files, not from a table typed here, and asserts that the three launches agree (the names, in order, and the `Sec-Fetch-*` lines). The server of the capture wrote
+those files, not from a table typed here, and asserts that the three launches of each path agree (the names, in order, and the `Sec-Fetch-*` lines). The server of the capture wrote
 the request as it arrived, in a raw socket; this test's server does the same, so the order of the names is the order on the wire. Values of the other headers
 (`User-Agent`, `Accept-Language`, `Host`) are not compared: only their names.
 
 THE CASES.
  1. one `goto` to a page of the local server: `Sec-Fetch-Site` none, `-Mode` navigate, `-Dest` document, `Sec-Fetch-User` absent, the header names equal to retail's, in order.
- 2. two `goto` in the same tab, one after the other: the second request too has no `Sec-Fetch-User`, `Sec-Fetch-Mode` navigate and `Sec-Fetch-Dest` document. A user who types
-    the second URL in the address bar would send `?1` (RetailCaptures `notes/navigation-sec-fetch.md`, path 1): this case is the declared expectation of that gap, the client's
-    navigation is never a gesture. Its `Sec-Fetch-Site` is not asserted: it is not decided.
+ 2. two `goto` in the same tab, one after the other: the second request too has no `Sec-Fetch-User`, `Sec-Fetch-Mode` navigate and `Sec-Fetch-Dest` document, and
+    `Sec-Fetch-Site` none. A user who types the second URL in the address bar sends `?1` and `Sec-Fetch-Site: none` (capture `1-typed-reload-*`, RetailCaptures
+    `notes/navigation-sec-fetch.md`, path 1): this case is the declared expectation of that gap. The request of the client is the one of the capture of the typed URL in everything
+    but `Sec-Fetch-User` (which the capture has, `?1`, and the client never sends: its navigation is never a gesture).
 
 RED BY CONSTRUCTION ON THE ENGINE OF firefox-76. Juggler's navigation passes a valid gesture (`hasValidUserGestureActivation: true`), so the engine sends `Sec-Fetch-User: ?1`
 and both cases are red there. The change is in the engine (Juggler, series final 6); the cases turn green with it, and are read at the first round that runs the engine that has it.
@@ -50,8 +51,9 @@ def _sec_fetch(header_lines):
     return found
 
 
-def _retail():
-    """The header names, in order, and the `Sec-Fetch-*` of the document request of retail's startup homepage: the three launches of the capture, which must agree."""
+def _retail(path, label):
+    """The header names, in order, and the `Sec-Fetch-*` of the document request `label` of the capture `path` of retail (`homepage`: the page it opens on its own; `typed-reload`:
+    the URL typed in the address bar): the three launches of the capture, which must agree."""
     sources = json.loads((DATA / "sources.json").read_text(encoding="utf-8"))
     assert sorted(sources) == sorted(p.name for p in DATA.iterdir() if p.name != "sources.json"), "the folder holds files that sources.json does not list"
     launches = []
@@ -59,16 +61,31 @@ def _retail():
         raw = (DATA / name).read_bytes()
         assert hashlib.sha256(raw).hexdigest() == sources[name]["sha256"], "%s is not the copy of its source" % name
         capture = json.loads(raw)
-        assert capture["firefox"]["Version"] == "159.0.1" and capture["path"] == "homepage", name
-        requests = capture["document_requests"]
-        assert len(requests) == 1, "%s holds %d document requests" % (name, len(requests))
+        assert capture["firefox"]["Version"] == "159.0.1", name
+        if capture["path"] != path:
+            continue
+        requests = [r for r in capture["document_requests"] if r["label"] == label]
+        assert len(requests) == 1, "%s holds %d document requests labelled %s" % (name, len(requests), label)
         launches.append((name, requests[0]["header_names"], _sec_fetch(requests[0]["header_lines"])))
+    assert len(launches) == 3, "the capture %s has %d launches, not 3" % (path, len(launches))
     first = launches[0]
     for name, names, sec in launches[1:]:
         assert names == first[1], "the launches of retail do not agree on the header names: %s %r, %s %r" % (first[0], first[1], name, names)
         assert sec == first[2], "the launches of retail do not agree on Sec-Fetch-*: %s %r, %s %r" % (first[0], first[2], name, sec)
-    assert first[2] == {"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none"}, "the capture of retail says %r" % (first[2],)
     return first[1], first[2]
+
+
+def _retail_homepage():
+    names, sec = _retail("homepage", "homepage")
+    assert sec == {"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none"}, "the capture of retail says %r" % (sec,)
+    return names, sec
+
+
+def _retail_typed():
+    """What retail sends for a URL typed in the address bar: the same request as the page it opens on its own, plus `Sec-Fetch-User: ?1`."""
+    names, sec = _retail("typed-reload", "typed")
+    assert sec == {"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Site": "none", "Sec-Fetch-User": "?1"}, "the capture of retail says %r" % (sec,)
+    return names, sec
 
 
 class _Site:
@@ -143,7 +160,7 @@ def test_a_goto_sends_the_request_of_the_first_page_of_retail_with_no_sec_fetch_
     """One `goto` to a page of the local server: the document request is the one retail sends for the page it opens on its own, header names and `Sec-Fetch-*`."""
     from invisible_playwright import InvisiblePlaywright
 
-    names, retail_sec = _retail()
+    names, retail_sec = _retail_homepage()
     with _Site() as site:
         with InvisiblePlaywright(seed=7651, binary_path=firefox_binary, headless=True) as browser:
             page = browser.new_context().new_page()
@@ -164,7 +181,9 @@ def test_a_second_goto_in_the_same_tab_sends_no_sec_fetch_user_either(firefox_bi
     never a gesture of a user; a user who types the second URL would send `?1`. The expectation of that declared gap, stated in `docs/client-hints-sec-fetch.md`."""
     from invisible_playwright import InvisiblePlaywright
 
-    _retail()  # the source of the expectation is the capture: it must be intact before the case reads anything
+    _, typed = _retail_typed()  # the source of the expectation is the capture of the typed URL: it must be intact before the case reads anything
+    # What retail sends for a typed URL, less the header of the gesture the client never makes: the declared gap is this header and no other.
+    expected = {name.lower(): value for name, value in typed.items() if name.lower() != USER}
     with _Site() as site:
         with InvisiblePlaywright(seed=7652, binary_path=firefox_binary, headless=True) as browser:
             page = browser.new_context().new_page()
@@ -176,5 +195,5 @@ def test_a_second_goto_in_the_same_tab_sends_no_sec_fetch_user_either(firefox_bi
     for n, request in enumerate(seen, 1):
         got = _read(request)
         assert USER not in got, "the document request %d of a tab carries Sec-Fetch-User: %r (received, in order: %r)" % (n, got[USER], request["lines"])
-        assert got["sec-fetch-mode"] == "navigate" and got["sec-fetch-dest"] == "document", (
-            "the document request %d of a tab: Sec-Fetch-Mode %r, Sec-Fetch-Dest %r (received, in order: %r)" % (n, got.get("sec-fetch-mode"), got.get("sec-fetch-dest"), request["lines"]))
+        assert got == expected, ("the document request %d of a tab: Sec-Fetch-* %r, the URL typed in retail sends %r less Sec-Fetch-User (received, in order: %r)"
+                                 % (n, got, expected, request["lines"]))
