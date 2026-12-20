@@ -2334,7 +2334,7 @@
    "linux",
    "windows"
   ],
-  "defect": "the column of the questions to the resolver of the machine compared the SET of the pairs name/type of ours with retail's, so it did not see how many times ours asked for the name of the proxy (31 A and 31 AAAA against retail's 2 and 2 in the cells given by name, 7 against 1 behind SOCKS5 with UDP, 4 against 1 with the first address dead: the same pairs, green) and it was red on the names of the background services of Mozilla that appear now on one side and now on the other (18 cells of the Linux legs of run 50586579546): the name of the proxy is now counted for each type against retail plus the lookups the core declares (one for each measure of the exit), the destinations are judged by presence and the services of the background are only shown",
+  "defect": "the column of the questions to the resolver of the machine compared the SET of the pairs name/type of ours with retail's, so it did not see how many times ours asked for the name of the proxy (31 A and 31 AAAA against retail's 2 and 2 in the cells given by name, 7 against 1 behind SOCKS5 with UDP, 4 against 1 with the first address dead: the same pairs, green): the name of the proxy is now counted for each type against retail plus the lookups the core declares (one for each measure of the exit)",
   "fix": "oss-invisible/playwright@637a7695aa614bdb0e3953cf15c31cb293f256a0",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
@@ -2345,7 +2345,7 @@
    "linux",
    "windows"
   ],
-  "defect": "on Windows every run read no question of its processes to the resolver of the machine: the reading of the event log of the DNS client took off only the declaration of the namespace written with double quotes, while wevtutil qe /f:xml writes <Event xmlns='...'> with single quotes, so no event had its System element, every event was dropped and the record was empty (run 50586579546: 67 empty records of Windows, while the lab's DNS saw the name of the test 67 times in 67); a channel that gave events and none was parsed was told as a channel that is off, and the channel that was turned on was never read back",
+  "defect": "on Windows every run read no question of its processes to the resolver of the machine: the reading of the event log of the DNS client took off only the declaration of the namespace written with double quotes, while wevtutil qe /f:xml writes <Event xmlns='...'> with single quotes, so no event had its System element, every event was dropped and the record was empty (run 50586579546: 67 empty records of Windows, while the lab's DNS saw the name of the test 67 times in 67)",
   "fix": "oss-invisible/playwright@a70f0b50f56e117369e848d2bb6e460b15e4621d",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
