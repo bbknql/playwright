@@ -883,38 +883,41 @@ class Gateway:
         up.close()
 
     # --- the UDP side --------------------------------------------------------
-    def _later(self, fn, what: str = "a datagram", association: Optional["_Association"] = None) -> None:
+    def _later(self, fn, what: str = "a datagram") -> None:
         """Run ``fn`` after half the round trip (at once on loopback). A send that fails is RECORDED in ``send_errors`` (a
         silent one hid that Windows cannot send from 127.0.0.1 to an address of its own host: WinError 10051), except on a gateway
-        that is already closed.
-
-        ``association`` is the association whose socket ``fn`` sends through. ``fn`` runs under its lock and only while it is alive: when the control
-        connection has ended (``_associate`` marks it finished before it closes the sockets) the datagram is dropped, as a real relay drops it, and
-        recorded in ``dropped_after_end``, never in ``send_errors``. Without it (a send that belongs to no association) ``fn`` runs as it is."""
+        that is already closed. A send through the sockets of an association goes by ``_through``, which keeps it from meeting their close."""
         def run() -> None:
-            if association is None:
-                self._send_now(fn, what)
-                return
+            try:
+                fn()
+            except OSError as e:
+                if not self._closed:
+                    self.send_errors.append("%s: %s %s" % (what, type(e).__name__, e))
+        threading.Timer(self.rtt / 2, run).start() if self.rtt else run()
+
+    def _through(self, association: Optional["_Association"], fn, what: str) -> None:
+        """``_later`` for a send through the sockets of ``association`` (None: one that belongs to none, which is ``_later`` as it is). ``fn`` runs under the
+        lock of the association and only while it is alive: when its control connection has ended (``_associate`` marks it finished before it closes the
+        sockets) the datagram is dropped, as a real relay drops it (RFC 1928 section 7), and recorded in ``dropped_after_end``, never in ``send_errors``.
+        An OSError of a send of a live association is still recorded in ``send_errors``."""
+        if association is None:
+            self._later(fn, what)
+            return
+
+        def guarded() -> None:
             with association.lock:
                 if association.finished:
                     self.dropped_after_end.append((association.index, what))
                     return
-                self._send_now(fn, what)
-        threading.Timer(self.rtt / 2, run).start() if self.rtt else run()
-
-    def _send_now(self, fn, what: str) -> None:
-        try:
-            fn()
-        except OSError as e:
-            if not self._closed:
-                self.send_errors.append("%s: %s %s" % (what, type(e).__name__, e))
+                fn()
+        self._later(guarded, what)
 
     def _deliver(self, relay: socket.socket, to: Tuple[str, int], host: str, port: int, payload: bytes) -> None:
         """Wrap ``payload`` as coming from ``host``:``port`` (an IPv4 literal, or an IPv6 one: ATYP 4) and send it back to the client from ``relay``.
         The association of ``relay`` decides whether it leaves: one that has ended (its control connection closed) drops it, recorded in ``dropped_after_end``."""
         header = (b"\x00\x00\x00\x04" + socket.inet_pton(socket.AF_INET6, host)) if ":" in host else (b"\x00\x00\x00\x01" + socket.inet_aton(host))
         data = header + struct.pack("!H", port) + payload
-        self._later(lambda: relay.sendto(data, to), "the answer to the client", self._ends.get(relay))
+        self._through(self._ends.get(relay), lambda: relay.sendto(data, to), "the answer to the client")
 
     def _route(self, host: str, dport: int, atyp: int, payload: bytes, out_port: int,
                answer) -> Optional[Tuple[Tuple[str, int], Optional[Tuple[str, int]]]]:
@@ -1026,7 +1029,7 @@ class Gateway:
                     target, reported = routed
                     if reported is not None:
                         asked_at[target] = reported
-                    self._later(lambda p=payload, t=target: out.sendto(p, t), "the datagram to %s:%d" % target, end)
+                    self._through(end, lambda p=payload, t=target: out.sendto(p, t), "the datagram to %s:%d" % target)
                 except OSError:
                     return
 
