@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -147,9 +148,7 @@ def test_the_division_the_windows_job_ran_before_is_over_the_limit_of_the_job_so
 #: does not control. The longest part of a pair, what the job does around the runs (``JOB_AROUND_THE_RUNS_S``) and nothing else have to fit in it.
 PAIR_LIMIT_SECONDS = 12 * 60
 LINUX_JOB = "e2e-dualstack-linux"
-#: The entry of the matrix of the Linux job that runs the three steps made once for the system, and no part.
-EXTRAS = "extras"
-#: The files the three steps of the entry ``extras`` run (one step each).
+#: The files the three steps made once for the system run (one step each), in the entries of the matrix that are no pair of parts (``extras-a``, ``extras-b``).
 EXTRAS_FILES = ("tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py",
                 "tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py",
                 "tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py")
@@ -165,8 +164,18 @@ def linux_matrix_entries() -> List[str]:
     """The values of ``matrix.pair`` of the Linux job as GitHub makes them: the list ``pair: [..]`` and then each ``include`` entry ``- pair: <value>``."""
     body = job_text(LINUX_JOB)
     body = body[:body.index("\n    steps:")]
-    listed = [x.strip() for x in re.search(r"\n        pair: \[([0-9a-z, ]+)\]", body).group(1).split(",")]
-    return listed + re.findall(r"\n          - pair: (\w+)", body)
+    listed = [x.strip() for x in re.search(r"\n        pair: \[([0-9, ]+)\]", body).group(1).split(",")]
+    return listed + re.findall(r"\n          - pair: ([\w-]+)", body)
+
+
+def pairs_of_parts() -> List[str]:
+    """The entries of the matrix that run the parts: the numbered pairs."""
+    return [entry for entry in linux_matrix_entries() if entry.isdigit()]
+
+
+def extras_entries() -> List[str]:
+    """The entries of the matrix that are no pair of parts: the ones that run the steps made once for the system."""
+    return [entry for entry in linux_matrix_entries() if not entry.isdigit()]
 
 
 def linux_steps() -> List[Dict[str, str]]:
@@ -188,10 +197,10 @@ def runs_under(condition: str, pair: str) -> bool:
     """Whether a step with this ``if`` runs in the job of the entry ``pair`` when the steps before it are green or red (``success() || failure()`` and ``always()`` are true, an input that is off is false)."""
     if not condition:
         return True
-    expression = re.sub(r"matrix\.pair (==|!=) (\w+|'\w+')", lambda found: "%r %s %r" % (pair, found.group(1), found.group(2).strip("'")), condition)
+    expression = re.sub(r"matrix\.pair (==|!=) (\w+|'[\w-]+')", lambda found: "%r %s %r" % (pair, found.group(1), found.group(2).strip("'")), condition)
     expression = re.sub(r"\binputs\.[a-z_]+( == '[a-z-]+'| != '[a-z-]+')?", "False", expression)
     expression = re.sub(r"(success|failure|always)\(\)", "True", expression).replace("&&", " and ").replace("||", " or ")
-    assert re.fullmatch(r"[A-Za-z_0-9 ()'!=]+", expression), expression
+    assert re.fullmatch(r"[A-Za-z_0-9 ()'!=-]+", expression), expression
     return bool(eval(expression, {"__builtins__": {}}, {}))      # noqa: S307  (the expression above, checked to be made of comparisons and True/False)
 
 
@@ -199,7 +208,7 @@ def test_the_linux_job_runs_as_many_pairs_as_its_rows_and_each_pair_fits_the_lim
     """The pairs of the matrix of the job are the rows ``wrapper.e2e.dualstack.linux.*`` of ci/required-suites.json, one pair of parts each (``PARTS`` is the rows times the labs of a job), and the longest of the two parts of every
     pair, by the seconds of the file, and what the job does around the runs are within ``PAIR_LIMIT_SECONDS``: the two parts run at the same time, so the pair takes the longer."""
     rows = parts_of_the_rows("linux")
-    assert [e for e in linux_matrix_entries() if e != EXTRAS] == [str(i) for i in range(1, rows + 1)], "the pairs of the matrix of the job are the rows of the registry"
+    assert pairs_of_parts() == [str(i) for i in range(1, rows + 1)], "the pairs of the matrix of the job are the rows of the registry"
     per_job = len(linux_prefixes())
     assert PARTS == rows * per_job, "PARTS is the parts of the rows"
     parts = m.plan_parts(m.cells_catalogue(), rows * per_job, "linux")
@@ -224,33 +233,115 @@ def test_the_division_in_three_pairs_is_over_the_limit_of_a_pair_so_the_limit_ca
     assert longest_pair(4) < longest_pair(3) and longest_pair(4) + JOB_AROUND_THE_RUNS_S <= PAIR_LIMIT_SECONDS
 
 
-def test_no_pair_that_runs_the_matrix_runs_the_three_steps_made_once_for_the_system_and_the_entry_extras_runs_all_three():
+def test_no_pair_that_runs_the_matrix_runs_the_three_steps_made_once_for_the_system_and_each_runs_in_one_extras_entry():
     """The three files that the job runs once for the system were steps of the pair 1, whose job took its matrix and 450 s of them (70 + 322 s in run 50592152099, 15 + 136 + 66 s in run 50596823482, 423 s of the second
-    alone in run 50598983373): more than a pair may take. Each is now a step of the entry ``extras`` of the matrix, and that entry runs no part."""
-    entries = linux_matrix_entries()
+    alone in run 50598983373): more than a pair may take. Each is now a step of one entry of the matrix that is no pair, and no entry that runs the parts runs any of them, and no entry that is no pair runs the parts."""
+    pairs, extras = pairs_of_parts(), extras_entries()
     steps = linux_steps()
     matrix = [s for s in steps if MATRIX_FILE in s["text"] and "DUALSTACK_PART=" in s["text"]]
     assert len(matrix) == 1, "one step runs the parts of a pair"
     for file in EXTRAS_FILES:
         mine = [s for s in steps if "-m pytest %s " % file in s["text"]]
         assert len(mine) == 1, "one step runs %s" % file
-        for entry in entries:
-            if entry != EXTRAS:
-                assert not runs_under(mine[0]["if"], entry), "the step of %s runs in the job of the pair %s, which runs the parts" % (file, entry)
-        assert EXTRAS in entries, "the matrix of the job has the entry %r" % EXTRAS
-        assert runs_under(mine[0]["if"], EXTRAS), "the step of %s does not run in the entry %r" % (file, EXTRAS)
+        for pair in pairs:
+            assert not runs_under(mine[0]["if"], pair), "the step of %s runs in the job of the pair %s, which runs the parts" % (file, pair)
+        where = [entry for entry in extras if runs_under(mine[0]["if"], entry)]
+        assert len(where) == 1, "the step of %s runs in %d entries of the matrix that are no pair (%r), not in one" % (file, len(where), where)
+    for entry in extras:
+        assert not runs_under(matrix[0]["if"], entry), "the step of the parts runs in the entry %r" % entry
+    for pair in pairs:
+        assert runs_under(matrix[0]["if"], pair), "the step of the parts does not run in the pair %s" % pair
+
+
+def test_each_extras_entry_of_the_linux_job_stays_in_the_limit_of_a_pair_with_the_limits_of_its_steps():
+    """What the job does besides its steps (``JOB_AROUND_THE_RUNS_S``) and the ``timeout-minutes`` of the steps that run in an entry that is no pair (read from the workflow) are within ``PAIR_LIMIT_SECONDS``, which is under the
+    ``timeout-minutes`` of the job: the three steps in one entry (3 + 8 + 2 minutes and 120 s are exactly the 15 minutes of the job) are not."""
+    extras = extras_entries()
+    assert extras, "the matrix of the job has entries that are no pair, for the three steps made once for the system"
+    assert PAIR_LIMIT_SECONDS < job_limit_seconds(LINUX_JOB)
+    total = 0
+    for entry in extras:
+        limits = [(s["name"], s["timeout"]) for s in linux_steps() if s["timeout"] and runs_under(s["if"], entry)]
+        assert limits, "the entry %r runs no step with a limit of its own" % entry
+        total += len(limits)
+        assert 60 * sum(minutes for _name, minutes in limits) + JOB_AROUND_THE_RUNS_S <= PAIR_LIMIT_SECONDS, "the limits of the steps of the entry %r (%r) and %d s around them are over the %d s of a pair" % (
+            entry, limits, JOB_AROUND_THE_RUNS_S, PAIR_LIMIT_SECONDS)
+    assert total == len(EXTRAS_FILES), "each of the three steps is in one entry"
+
+
+def check_name(entry: str) -> str:
+    """The name of the check of the job of one entry of the matrix: the ``name:`` of the job with ``matrix.pair`` filled in."""
+    template = re.search(r"\n    name: (.*)", job_text(LINUX_JOB)).group(1)
+    return template.replace("${{ matrix.pair }}", entry)
+
+
+def test_the_gate_of_the_release_reads_the_check_of_every_entry_of_the_linux_job_and_is_red_when_any_entry_is_not_green():
+    """``scripts/e2e_is_green.py`` judges every check of the commit whose name starts with ``e2e``: the job of each entry, a pair of parts or one of the steps made once for the system, is a check of that name, and the
+    gate is red when any of them ends in anything but success, as it is for the pair 1 that ran those steps before."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import e2e_is_green as gate
+
+    entries = linux_matrix_entries()
+    assert extras_entries() and len(set(check_name(e) for e in entries)) == len(entries), "each entry is a check of its own"
+    assert all(check_name(e).startswith("e2e") for e in entries)
+    green = [{"name": check_name(e), "status": "completed", "conclusion": "success"} for e in entries]
+    assert gate.verdict(green, "e2e")[0] == 0
     for entry in entries:
-        assert runs_under(matrix[0]["if"], entry) == (entry != EXTRAS), "the step of the parts %s in the entry %r" % ("runs" if runs_under(matrix[0]["if"], entry) else "does not run", entry)
+        for conclusion in ("failure", "cancelled", "timed_out"):
+            runs = [dict(run, conclusion=conclusion) if run["name"] == check_name(entry) else run for run in green]
+            code, message = gate.verdict(runs, "e2e")
+            assert code == gate.REFUSED_RED and check_name(entry) in message, (entry, conclusion, code, message)
 
 
-def test_the_entry_extras_of_the_linux_job_stays_in_the_limit_of_the_job_with_the_limits_of_its_three_steps():
-    """What the job does besides its steps (``JOB_AROUND_THE_RUNS_S``: the steps before them, which the other entries do too, and those after) and the ``timeout-minutes`` of each step that runs in the entry ``extras`` are within the
-    ``timeout-minutes`` of the job."""
-    assert EXTRAS in linux_matrix_entries(), "the matrix of the job has the entry %r" % EXTRAS
-    limits = [(s["name"], s["timeout"]) for s in linux_steps() if s["timeout"] and runs_under(s["if"], EXTRAS)]
-    assert len(limits) == 3, limits
-    assert 60 * sum(minutes for _name, minutes in limits) + JOB_AROUND_THE_RUNS_S <= job_limit_seconds(LINUX_JOB), "the limits of the steps of the entry %r (%r) and %d s around them are over the %d s of the job" % (
-        EXTRAS, limits, JOB_AROUND_THE_RUNS_S, job_limit_seconds(LINUX_JOB))
+def test_no_step_of_the_entries_that_are_no_pair_reads_the_number_of_a_pair_and_the_job_of_the_seconds_runs_after_all_of_them():
+    """What counts by the number of the pair (the parts it runs, the row ``wrapper.e2e.dualstack.linux.<pair>`` its junits are held to, the GeoIP records of its parts) runs only in the pairs of parts; the steps of the entries
+    that are no pair never read ``$PAIR``, the parts or that row. The job that reads the seconds of the runs needs the whole job, so every entry, and runs whether its legs were green or red."""
+    steps = linux_steps()
+    reads_the_pair = [s for s in steps if "$PAIR" in s["text"] or "PAIR: ${{ matrix.pair }}" in s["text"] or "DUALSTACK_PART=" in s["text"] or '"wrapper.e2e.dualstack.linux." + pair' in s["text"]]
+    assert len(reads_the_pair) == 2, "the steps that count by the number of the pair are found: the parts of the pair and the check of the GeoIP records of its parts"
+    for entry in extras_entries():
+        for step in reads_the_pair:
+            assert not runs_under(step["if"], entry), "the step %r reads the number of the pair and runs in the entry %r" % (step["name"], entry)
+        for step in steps:
+            outside_the_condition = step["text"].replace(step["if"], "") if step["if"] else step["text"]
+            if runs_under(step["if"], entry) and "matrix.pair" in outside_the_condition:
+                assert outside_the_condition.count("matrix.pair") == outside_the_condition.count("${{ matrix.pair }}") and "name: dualstack-linux-${{ matrix.pair }}-" in outside_the_condition, (
+                    "the step %r, which runs in the entry %r, uses the pair other than as the name of its artifact" % (step["name"], entry))
+    job = re.search(r"\n  e2e-dualstack-run-seconds:\n(.*?)\n    runs-on", job_text("e2e-dualstack-run-seconds"), re.S).group(1)
+    assert "needs: [core-on-index, e2e-dualstack-linux]" in job and "needs.e2e-dualstack-linux.result != 'skipped'" in job and "always()" in job
+
+
+def test_the_three_steps_made_once_for_the_system_count_the_tests_they_counted_in_the_pair_1_and_are_red_for_a_failure_an_error_or_a_skip():
+    """The numbers are those of the steps as they were in the job of pair 1 (the page behind a proxy that takes the name 2 tests, a new context behind a proxy 16, closing a context 1): the same files and the same exact
+    counts, with no failure, error or skip allowed, so no test of them leaves the verdict and none enters it."""
+    expected = {EXTRAS_FILES[0]: 2, EXTRAS_FILES[1]: 16, EXTRAS_FILES[2]: 1}
+    for file, count in expected.items():
+        (step,) = [s for s in linux_steps() if "-m pytest %s " % file in s["text"]]
+        assert 'counts == {"tests": %d, "failures": 0, "errors": 0, "skipped": 0}' % count in step["text"], file
+        assert "-m e2e" in step["text"] and "--junitxml" in step["text"] and "-p no:rerunfailures" in step["text"], file
+
+
+def test_the_artifact_of_an_entry_that_is_no_pair_holds_no_run_and_the_seconds_of_the_other_entries_are_read_as_before(tmp_path):
+    """The artifacts of the job are ``dualstack-linux-<entry>-<run>-<attempt>``; the zip of an entry that is no pair has the junits of its steps and an empty folder of the report, and ``dualstack_run_seconds`` reads no run
+    and no part in it, so the seconds and the parts counted from the zips of the pairs are those they were."""
+    import zipfile
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import dualstack_run_seconds as reader
+
+    entry = extras_entries()[0]
+    assert "name: dualstack-linux-${{ matrix.pair }}-${{ github.run_id }}-${{ github.run_attempt }}" in job_text(LINUX_JOB)
+    assert "dualstack-linux-%s-9-1" % entry == "dualstack-linux-%s-9-1" % entry and ("dualstack-linux-%s-9-1" % entry).startswith(reader.artifact_prefix("linux"))
+    extras = tmp_path / ("dualstack-linux-%s-9-1.zip" % entry)
+    with zipfile.ZipFile(extras, "w") as archive:
+        for name in ("lookup-e2e.xml", "doh-warm-e2e.xml", "doh-close-e2e.xml", "doh-warm-report/doh-warm.json"):
+            archive.writestr(zipfile.ZipInfo(name, date_time=(2026, 12, 16, 9, 0, 0)), b"x")
+    pair = tmp_path / "dualstack-linux-1-9-1.zip"
+    with zipfile.ZipFile(pair, "w") as archive:
+        for name, second in (("dualstack-report/part-1/runs/ours-a.stderr.txt", 10), ("dualstack-report/part-1/runs/ours-a.out.json", 52)):
+            archive.writestr(zipfile.ZipInfo(name, date_time=(2026, 12, 16, 9, 26, second)), b"x")
+    assert reader.read_zips([extras]) == ({}, 0)
+    assert reader.read_zips([pair]) == reader.read_zips([pair, extras]) == ({"ours-a": 42.0}, 1)
 
 
 @pytest.mark.parametrize("total", range(1, 13))
