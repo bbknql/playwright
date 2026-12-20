@@ -3251,5 +3251,16 @@
   "fix": "oss-invisible/playwright@3f054b8a224fd4a50b44049e4f48512bd7ac890b",
   "pr": "oss-invisible/playwright#716",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_retail_maximized_cells_reproduce_the_captures.py::test_at_175_percent_the_page_reads_the_scale_firefox_makes_of_it_in_whole_app_units_per_device_pixel",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the script that extracts the retail maximized cells multiplied what the page measured by the scale the runner asked of Windows (1.75) and not by the scale the page lives (devicePixelRatio 60 / 34 = 1.7647, because Firefox keeps whole app units per device pixel: lround(60 / 1.75) = 34), and one value had been decided by hand (191): the chrome in device pixels of the cell 1920x1080@1.75 was 127 (72.5333 x 1.75) and the window 1111 wide, where a retail page reads 128 and 1102 (red on the parent 73f84173: the cell read at the scale the runner asked gives 127 and 1111; the cell extracted over the scale of the page gives 128 and 1102)",
+  "fix": "oss-invisible/playwright@667e75348309e1a1f1f664b2d8f274dfb6274184",
+  "pr": "oss-invisible/playwright#717",
+  "added": "2026-12-20"
  }
 ]
