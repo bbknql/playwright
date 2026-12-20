@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Writes ``surface.systemColors`` of the host-gate retail reference from the retail captures of the system colors, never typed.
+"""Writes ``surface.systemColors`` and ``surface.mq`` ``prefers-color-scheme`` of the host-gate retail reference from the retail captures of the system colors, never typed.
 
 The host gate (``scripts/ci_host_gate.py``) holds each leg's reading of every CSS system color keyword to the reading of RETAIL Firefox 159 on Windows. The reference it reads is
 ``scripts/host_gate/reference/firefox-159/dpr<x>.json.gz``; its item ``surface.systemColors`` (the computed ``color`` of an element given each keyword, light scheme: the way
 ``host_gate_page.html`` reads it) is written by this script from the retail captures of RetailCaptures, in the folder ``captures/firefox-159.0/<image>/syscolors/<date>``: ``result.json`` (the page's
-whole reading, ``element.light.<keyword>.color``) and ``meta.json`` (the sha256 of every file of the capture, the browser).
+whole reading, ``element.light.<keyword>.color``, and ``media.prefersLight`` / ``media.prefersDark``, which the capture page reads with ``matchMedia('(prefers-color-scheme: light|dark)').matches``, the
+reading of ``host_gate_page.html`` for ``surface.mq``) and ``meta.json`` (the sha256 of every file of the capture, the browser).
 
 Two captures at least are read, on different Windows builds (build 26100 and client build 26200), and they must agree on every keyword: a keyword the captures read two ways is refused, not chosen.
 What is refused rather than filled in: a ``result.json`` whose sha256 is not the one ``meta.json`` lists; a capture that is not Windows (``navigator.platform`` Win32); a capture of another Firefox than the
-reference's; a keyword of the reference that a capture does not read (a keyword Firefox refuses reads the element's own color, as on the page, and the captures must agree on that too). The CSS colors do not depend on the DPR, so the same values go into every ``dpr<x>.json.gz``; only
-``surface.systemColors`` of each is written, and the key order of the reference is kept. The sources (folder, sha256 of ``result.json``, the browser's build and ``xul.dll`` sha256, the RetailCaptures commit) are recorded in
+reference's; a keyword of the reference that a capture does not read (a keyword Firefox refuses reads the element's own color, as on the page, and the captures must agree on that too). The captures must agree on the scheme too, and each must read exactly one
+(``media.prefersLight`` and ``media.prefersDark`` booleans, one of them true): a capture without ``media``, with a value that is not a boolean, or that reads no scheme or both is refused, and so are two captures that read two schemes.
+The CSS colors and the scheme of the system do not depend on the DPR, so the same values go into every ``dpr<x>.json.gz``; only ``surface.systemColors`` and the key ``prefers-color-scheme`` of ``surface.mq``
+of each are written (the list of the schemes that match, in the order ``light``, ``dark``, the one the page makes), and the key order of the reference is kept. The sources (folder, sha256 of ``result.json``, the browser's build and ``xul.dll`` sha256, the RetailCaptures commit) are recorded in
 ``scripts/host_gate/reference/firefox-159/syscolors-source.json``. One command regenerates both:
 
     python scripts/extract_retail_syscolors.py --capture <RetailCaptures>/captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01 \\
@@ -31,6 +34,9 @@ ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "scripts" / "host_gate" / "reference" / "firefox-159"
 SOURCE_PATH = REFERENCE / "syscolors-source.json"
 ITEM = "surface.systemColors"
+MQ_ITEM = "surface.mq"
+MQ_KEY = "prefers-color-scheme"
+SCHEMES = (("light", "prefersLight"), ("dark", "prefersDark"))  # the order of the page: ['light', 'dark'].filter(v => matchMedia(...).matches)
 FORMAT = "retail-syscolors/1"
 FIREFOX = "159.0"
 SCHEME = "light"
@@ -71,14 +77,23 @@ def read_capture(folder: Path, keywords: List[str]) -> Dict[str, Any]:
             raise ExtractError("%s: the keyword %r is %r in the capture: no retail value, none invented" % (result_path, keyword, read))
         # a keyword Firefox refuses (accepted false) leaves the element's own color: that is what the page reads, and what the reference holds
         colors[keyword] = (read["color"], read["accepted"])
+    media = result.get("media")
+    if not isinstance(media, dict):
+        raise ExtractError("%s has no media: no retail value of %s, none invented" % (result_path, MQ_KEY))
+    for _, field in SCHEMES:
+        if not isinstance(media.get(field), bool):
+            raise ExtractError("%s: media.%s is %r, not a boolean: no retail value of %s, none invented" % (result_path, field, media.get(field), MQ_KEY))
+    schemes = [name for name, field in SCHEMES if media[field]]
+    if len(schemes) != 1:
+        raise ExtractError("%s reads %s as %s: a page reads exactly one scheme, none is invented" % (result_path, MQ_KEY, schemes))
     binaries = meta.get("binaries", {})
-    return {"colors": colors, "source": {"folder": "captures/firefox-159.0/%s/syscolors/%s" % (folder.parent.parent.name, folder.name), "result_sha256": listed,
+    return {"colors": colors, "schemes": schemes, "source": {"folder": "captures/firefox-159.0/%s/syscolors/%s" % (folder.parent.parent.name, folder.name), "result_sha256": listed,
                                           "build_id": meta.get("build_id"), "xul_dll_sha256": binaries.get("xul_dll_sha256"),
                                           "firefox_exe_sha256": binaries.get("firefox_exe_sha256")}}
 
 
 def build(captures: List[Path], reference_keywords: List[str], commit: str) -> Dict[str, Any]:
-    """The values of ``surface.systemColors`` and their sources, from two captures that agree."""
+    """The values of ``surface.systemColors`` and ``surface.mq`` ``prefers-color-scheme`` and their sources, from two captures that agree."""
     if len(captures) < 2:
         raise ExtractError("%d capture: the reference is read from two captures on two Windows builds that agree, not from one" % len(captures))
     read = [read_capture(folder, reference_keywords) for folder in captures]
@@ -88,8 +103,11 @@ def build(captures: List[Path], reference_keywords: List[str], commit: str) -> D
         if len({reading for _, reading in seen}) != 1:
             raise ExtractError("the captures read %s two ways: %s: none is chosen" % (keyword, "; ".join("%s %s" % (folder, reading) for folder, reading in seen)))
         values[keyword] = seen[0][1][0]
-    return {"about": "Where surface.systemColors of dpr1.0.json.gz and dpr1.5.json.gz comes from: retail Firefox 159 on Windows, written by scripts/extract_retail_syscolors.py from these captures. Never edited by hand.",
-            "retail_captures_commit": commit, "captures": [r["source"] for r in read], "values": values}
+    schemes = [(r["source"]["folder"], r["schemes"]) for r in read]
+    if len({tuple(s) for _, s in schemes}) != 1:
+        raise ExtractError("the captures read %s two ways: %s: none is chosen" % (MQ_KEY, "; ".join("%s %s" % (folder, s) for folder, s in schemes)))
+    return {"about": "Where surface.systemColors and the key prefers-color-scheme of surface.mq of dpr1.0.json.gz and dpr1.5.json.gz come from: retail Firefox 159 on Windows, written by scripts/extract_retail_syscolors.py from these captures. Never edited by hand.",
+            "retail_captures_commit": commit, "captures": [r["source"] for r in read], "values": values, "media": {MQ_KEY: schemes[0][1]}}
 
 
 def _load(path: Path) -> Dict[str, Any]:
@@ -106,14 +124,17 @@ def reference_files(reference: Path = REFERENCE) -> List[Path]:
 
 
 def apply(reference: Path, source: Dict[str, Any]) -> Dict[Path, Dict[str, Any]]:
-    """Each reference file as it is with ``surface.systemColors`` set from ``source['values']``, key order kept."""
+    """Each reference file as it is with ``surface.systemColors`` set from ``source['values']`` and ``surface.mq`` ``prefers-color-scheme`` from ``source['media']``, key order kept."""
     out = {}
     for path in reference_files(reference):
         data = _load(path)
         old = data["items"].get(ITEM)
         if old is None or list(old) != list(source["values"]):
             raise ExtractError("%s has no %s with the keywords of the captures" % (path, ITEM))
+        if not isinstance(data["items"].get(MQ_ITEM), dict) or MQ_KEY not in data["items"][MQ_ITEM]:
+            raise ExtractError("%s has no %s with %s" % (path, MQ_ITEM, MQ_KEY))
         data["items"][ITEM] = dict(source["values"])
+        data["items"][MQ_ITEM][MQ_KEY] = list(source["media"][MQ_KEY])
         out[path] = data
     return out
 

@@ -1,5 +1,5 @@
 {
-  "about": "Where surface.systemColors of dpr1.0.json.gz and dpr1.5.json.gz comes from: retail Firefox 159 on Windows, written by scripts/extract_retail_syscolors.py from these captures. Never edited by hand.",
+  "about": "Where surface.systemColors and the key prefers-color-scheme of surface.mq of dpr1.0.json.gz and dpr1.5.json.gz come from: retail Firefox 159 on Windows, written by scripts/extract_retail_syscolors.py from these captures. Never edited by hand.",
   "retail_captures_commit": "d5f8e27",
   "captures": [
     {
@@ -66,5 +66,10 @@
     "-moz-dialog": "rgb(255, 255, 255)",
     "-moz-dialogtext": "rgb(0, 0, 0)",
     "-moz-oddtreerow": "rgb(255, 255, 255)"
+  },
+  "media": {
+    "prefers-color-scheme": [
+      "light"
+    ]
   }
 }
