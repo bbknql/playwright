@@ -2283,5 +2283,16 @@
   "fix": "oss-invisible/playwright@9a6092aa7ffa88d8d8a5391fc701a171a0112000",
   "pr": "oss-invisible/playwright#713",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_persistent_context_measures_the_exit_once_per_change.py::test_one_change_of_the_exit_is_followed_once_in_a_persistent_context_with_a_proxy",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a persistent context launched with a proxy had its exit followed by two parties: the server (the default context is born with the proxy of the launch, as a context given a proxy of its own, and ExitFollow measures its exit on every page) and the client (_follow_exit_in_persistent_context registered it and measured the same exit again before each page, then sent setSessionGeo), so one change of the exit was measured twice through the proxy and the default context was sent the same zone and position twice; the client now leaves a persistent context that has a proxy to the server, the only owner of its exit (red on the parent of the fix: two checks of the exit through the proxy and two zone and two position commands for one change)",
+  "fix": "oss-invisible/playwright@3b615c5f40e12ca0923e12bc1d136f5ef4077873",
+  "pr": "oss-invisible/playwright#713",
+  "added": "2026-12-20"
  }
 ]
