@@ -220,6 +220,7 @@ def test_a_remote_clients_context_with_a_proxy_gets_no_exit_facts_of_the_launch(
 
     class _Browser:
         guid = "browser"
+        live = None     # the real dispatcher always has it (`BrowserDispatcher.live`): None is a launch with no persona file
 
     endpoint = remote.RemoteEndpoint.__new__(remote.RemoteEndpoint)
     endpoint.context_defaults = _protocol(LAUNCH)
