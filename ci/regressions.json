@@ -2307,13 +2307,13 @@
   "added": "2026-12-19"
  },
  {
-  "test": "tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py::test_closing_a_context_ends_its_doh_lookups_closes_its_connections_and_starts_nothing",
+  "test": "tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py::test_closing_a_context_is_answered_starts_nothing_for_it_afterwards_and_a_later_context_loads",
   "os": [
    "linux",
    "windows"
   ],
-  "defect": "closing a browser context did not end the DoH lookups it had in flight: the resolver and the sockets did not hear the removal of the context, so the DoH connection of the road of the context stayed open with its queries held until the time of a lookup (network.trr.request_timeout_mode_trronly_ms), and nothing kept a lookup of a removed context from going on (engine 76, run 50549807773: red as blocked on linux pair 1, job 155976433963, and windows part 2, job 155976348148)",
-  "fix": "oss-invisible/firefox_antidetect_patch@b8a786c4c377fca110627267cd7ab6aed9f4a7ff",
+  "defect": "a lookup of a context that was removed was asked again: when a browser context is removed, nothing new may be started for it (no query on a DoH connection opened after the answer to the close, no CONNECT to the gateway of its road after it), and the engine before the correction D9 of the final 5 did not keep that (a failed lookup of the removed context was retried); the first form of this row asked for more, that the connections were closed and the held queries given up at the removal (correction b8a786c4), but that lost the beacon of pagehide, which a page sees (the 4 gtest rows TestStealthSessionClosed of D9 were red on the old engine, run 50609740570), so the correction D9 marks the removed context and cuts nothing that is out: a connection may stay open, and the row keeps only that nothing new starts; red on the old engine: not measured, read at the gate-only of the final 6",
+  "fix": "oss-invisible/firefox_antidetect_patch@66c912adf8bf7e00f3f13bfd175d16776eb07c59",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
  },
