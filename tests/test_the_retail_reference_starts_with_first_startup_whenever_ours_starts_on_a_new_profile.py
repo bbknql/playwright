@@ -9,6 +9,8 @@ Without a browser and without the lab (the catalogue and the cases it builds):
 
 * every reference of the catalogue has the flag exactly when the run it stands for is not one that comes back from a model (``observed_by_the_control``), but for the one reference that is a new profile although it could come back (remote-cli46);
 * the reference of the outcome of every cell through a road, the run ``launch.deadline`` takes as its meter, has the flag and its case carries it; the two cells of the measure are in the list by that rule;
+* the rule is tied to what ours really does (``returns_cell``: ours comes back from a model only when the side is ours in process and the control observes the run): the pair of the run of ours of every cell has the flag exactly
+  when ours is on a new profile, remote-cli46 included, and the one cell whose reference is no pair of its run is named;
 * the id of a run is what it was (the flag is in it only where it is not what the rule gives) and a run that only starts with the flag makes no read of the rollouts;
 * a value written in the constructor says otherwise, and the case of every reference is one the lab accepts.
 """
@@ -61,6 +63,39 @@ def test_the_outcome_reference_of_every_cell_through_a_road_starts_as_ours_does_
         assert cell.ref_outcome.first_startup is True, "%s: the retail it is read against starts as ours does" % cell.id
         case = matrix.build_reference_case(cell.ref_outcome, verdict.fake_ports(), "ca.pem")
         assert case["first_startup"] is True and "model_reads" not in case, cell.id
+
+
+#: The one cell whose ``ref_family`` is not read against the run of ours of the cell: its workload (``contexts``) is no workload the control observes, so ours is on a new profile, while its home-line reference is the run of another
+#: workload (``dual-only``) that every cell of the family shares and that comes back from a model. A known difference of the pairing, named here and nowhere else: a second such cell is red.
+FAMILY_NOT_A_PAIR = {"context-a"}
+
+
+def pairs_of_ours(cell: matrix.Cell) -> List[matrix.Reference]:
+    """The references that stand for the run of ours of ``cell``: the one of the outcome of a cell through a road, the one of each of its contexts, and the home-line reference of a cell with no road whose run is of the same kind
+    (executor and workload). The home line of a cell with a road (``ref_family``, ``ref_udp``) is a baseline of another run and no pair."""
+    found = [r for r in (cell.ref_outcome, cell.ref_context_outcome) if r is not None]
+    family = cell.ref_family
+    if family is not None and cell.road is None and (family.executor, family.workload) == (cell.executor, cell.workload):
+        found.append(family)
+    return found
+
+
+def test_the_flag_of_the_reference_of_every_cell_is_the_state_of_ours_not_the_rule_read_again() -> None:
+    covered, not_pairs = 0, set()
+    for cell in matrix.cells_catalogue():
+        ours_is_new = not e2e.returns_cell(cell)      # the run of ours has a compatibility.ini only where it comes back from a model: the side ours in process, observed by the control
+        for ref in pairs_of_ours(cell):
+            covered += 1
+            assert ref.first_startup is ours_is_new, "%s: retail %s %s -first-startup and ours is %s" % (cell.id, ref.id, "starts with" if ref.first_startup else "starts without", "on a new profile" if ours_is_new else "a browser that came back")
+        family = cell.ref_family
+        if family is not None and cell.road is None and cell.side == e2e.RETURNING_CELL_SIDE and family not in pairs_of_ours(cell):
+            not_pairs.add(cell.id)
+    assert covered > 70, "the pairs of the catalogue are read: %d" % covered
+    assert not_pairs == FAMILY_NOT_A_PAIR, "the cells whose home-line reference is read against another kind of run: %s" % sorted(not_pairs)
+    remote = matrix.cell_by_id("remote-cli46")
+    assert remote.side == "ours-remote" and e2e.returns_cell(remote) is False and remote.ref_family.first_startup is True, "remote-cli46: ours-remote serves no persistent profile, so ours is new and its reference starts with the flag (the one explicit value)"
+    direct = matrix.cell_by_id("direct-cli46")
+    assert e2e.returns_cell(direct) is True and direct.ref_family.first_startup is False, "the cell that comes back is read against the reference that comes back"
 
 
 @pytest.mark.parametrize("cell_id", THE_TWO_CELLS)
