@@ -41,6 +41,7 @@ import _dualstack_proxies as px
 import _dualstack_services as services
 import _proxy_class_proxy_by_name as by_name
 import _proxy_class_several_addresses as several
+import _proxy_class_socks5_unreachable as unreach
 import _proxy_class_takes_addresses as takes
 import _proxy_classes as pc
 
@@ -51,7 +52,7 @@ LOOP4 = "127.0.0.1"
 #: A socket or a wait that has not finished in this many seconds is stuck, not slow: a bound for a failure, never a pace.
 DEAD_MAN = 20.0
 
-#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``; 29 files, ``classes/*.json`` on main of the catalogue of the classes, which is the source), ``proxy-given-by-name``, the road variant of the cells that give the proxy by name, which has no file of its own, and the one class of the lab that has its measure on retail 159.0.1 and no file of the catalogue yet, as the registry must have them: no more, no fewer.
+#: The ids of the catalogue of proxy classes (the files ``classes/<id>.json``; 30 files, ``classes/*.json`` on main of the catalogue of the classes, which is the source), ``proxy-given-by-name``, the road variant of the cells that give the proxy by name, which has no file of its own, and the class of the lab that has no file of the catalogue yet (the one measured on retail 159.0.1; the one of the run of tf-crawl through the proxy ISP-A of 20/12 has its file since 20/12, among the 30), as the registry must have them: no more, no fewer.
 EXPECTED_IDS = (
     "accepts-connect-after-about-five-seconds", "accepts-connect-by-address-and-name", "accepts-connect-to-port-80", "accepts-udp-associate-returns-no-datagram", "dual-stack-name-family-varies",
     "dual-stack-name-resolves-to-ipv4", "dual-stack-name-resolves-to-ipv6", "exit-changes-every-connection-without-session", "exit-changes-inside-session", "exit-without-ipv6-family",
@@ -60,7 +61,7 @@ EXPECTED_IDS = (
     "refuses-connect-to-address-accepts-name", "refuses-udp-associate", "resolves-names-at-resolver-in-another-country", "response-chunked-to-content-length", "response-headers-reordered",
     "rewrites-request-headers-absolute-form", "socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-unanswered-within-three-seconds", "udp-carries-every-port", "udp-only-to-port-443",
     "udp-returns-unexpected-datagram",
-    "socks-reply-4-after-three-seconds-to-a-service-of-mozilla", "socks5-takes-addresses",
+    "socks-reply-4-after-three-seconds-to-a-service-of-mozilla", "socks5-takes-addresses", "socks-reply-4-to-connect-by-name-and-by-address",
 )
 #: The classes ON THE PATH of the release: the 17 that the catalogue (``classes/<id>.json`` on main of the catalogue of the classes, ``seen[].provider`` and ``seen[].ingress``) has seen on P2 or on P5 over SOCKS5, and three defects that the release corrects,
 #: and the class "UDP to port 443 only", a prediction from the public documentation of a provider, never seen on a real proxy, not a measurement (a class with no double until then; the class itself is measured, seen on P1 and P3 over SOCKS5).
@@ -83,7 +84,7 @@ def cell_ids_without_classes() -> set:
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the registry
 
 def test_the_registry_has_the_ids_of_the_catalogue_and_no_other():
-    assert len(EXPECTED_IDS) == 32 and len(set(EXPECTED_IDS)) == 32
+    assert len(EXPECTED_IDS) == 33 and len(set(EXPECTED_IDS)) == 33
     assert sorted(k for k in pc.CLASSES if k not in pc.CLASSES_OF_THE_DECLARED_LIST) == sorted(EXPECTED_IDS), "an id in the registry that the catalogue has not, or one of the catalogue the registry has not"
     assert not set(EXPECTED_IDS) & pc.CLASSES_OF_THE_DECLARED_LIST, "a class of the declared list is not a class of the catalogue"
     assert all(entry.id == klass for klass, entry in pc.CLASSES.items())
@@ -2082,3 +2083,147 @@ def test_a_log_of_the_resolver_that_is_there_and_empty_is_zero_questions_and_not
     asked = {"linux": dict(trap=[_asked(names[0])]), "windows": dict(trap=None, dns=[_asked(names[0], client=WINDOWS_CLIENT)])}[platform]
     result = _judged(_run([_refusal(names[0])], logs["trap_log"], dns=logs["dns_log"], unread=logs["unread"]), _run([_refusal(names[0])], **asked))
     assert result.readings_ours[m.DIRECT_AFTER_REFUSAL_COLUMN] == "0 of 1" and [d.signature for d in result.differences if d.column == m.DIRECT_AFTER_REFUSAL_COLUMN] == ["direct.after_refusal ours=0 retail=at least 1"]
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the class of the SOCKS5 proxy that answers 0x04 (tf-crawl, 20/12)
+
+UNREACH_ADDRESS_CELL, UNREACH_NAME_CELL = unreach.BY_ADDRESS_CELL, unreach.BY_NAME_CELL
+NAME_U, NAME_N = lab.NAMES["v4only"], lab.NXDOMAIN_NAME
+DNS_NOT_FOUND = "error:dnsNotFound"
+
+
+def _unreach_cell(cell_id: str = UNREACH_ADDRESS_CELL) -> m.Cell:
+    return next(c for c in unreach.cells() if c.id == cell_id)
+
+
+def _answered_4(target: str, kind: str, proxy: str = "road") -> Dict[str, Any]:
+    return {"proxy": proxy, "command": "CONNECT", "target_kind": kind, "target": target, "port": FORM_SITE_PORT, "outcome": px.SCRIPTED_REPLY, "code": 4, "delay_ms": 0}
+
+
+def _visits(**outcomes: str) -> Dict[str, Any]:
+    """The record of a run that visited each destination once (``dest=outcome``), as the executor writes it."""
+    return {"visits": [{"context": cells.DEFAULT_CONTEXT, "dest": dest, "n": 1, "outcome": outcome} for dest, outcome in outcomes.items()]}
+
+
+def _unreach_judged(ours: Dict[str, Any], retail: Dict[str, Any], cell_id: str = UNREACH_ADDRESS_CELL) -> m.CellResult:
+    cell = _unreach_cell(cell_id)
+    result = m.CellResult(cell.id, [])
+    result.readings_ours, result.readings_retail = {}, {}
+    m.check_navigation_error(cell, _run([], [], record=ours), _run([], [], record=retail), result)
+    return result
+
+
+def test_the_class_that_answers_0x04_is_registered_with_its_module_and_its_two_cells_on_the_road_by_addresses_and_the_road_by_names_and_declares_no_difference():
+    entry = pc.CLASSES[unreach.KLASS]
+    assert unreach.KLASS == "socks-reply-4-to-connect-by-name-and-by-address" and entry.module == "_proxy_class_socks5_unreachable" and not entry.pending and not entry.reason and not entry.covered_by and not entry.cellless
+    assert "_proxy_class_socks5_unreachable" in m.CELL_MODULES and "_proxy_class_socks5_unreachable" in pc.modules() and unreach.KLASS in EXPECTED_IDS
+    found = unreach.cells()
+    assert [c.id for c in found] == [UNREACH_ADDRESS_CELL, UNREACH_NAME_CELL] == ["socks5-unreachable-by-address", "socks5-unreachable-by-name"] and pc.check_cells("_proxy_class_socks5_unreachable", list(found)) == list(found)
+    by_address, by_name_cell = found
+    for cell in found:
+        road = cell.road
+        assert (road.kind, road.policy, road.udp, road.by_name, road.klass, road.where) == ("socks5", "v4", "none", False, unreach.KLASS, m.WHERE_PX)
+        assert cell.workload == unreach.WORKLOAD == "v4only-nxdomain" and m.WORKLOADS[cell.workload] == {"destinations": ["v4only", "nxdomain"], "h3_visits": 0, "session": False, "webrtc": None}
+        assert cell.ref_outcome == m.Reference("clipx", unreach.WORKLOAD, road=road) and cell.checks == ("exit-asked", m.NAVIGATION_ERROR_CHECK) and cell.unreachable == unreach.UNREACHABLE == ("v4only", "nxdomain")
+    assert not by_address.road.names_only and by_name_cell.road.names_only, "the road by addresses takes them (the core measures \"address accepted\"), the road by names refuses them with 0x02 (the core chooses names)"
+    assert by_address.road != by_name_cell.road and pc.proxy_class(unreach.KLASS) is unreach.PROXY
+    known = [e for e in m.read_known()["differences"] if e["cell"] in (UNREACH_ADDRESS_CELL, UNREACH_NAME_CELL)]
+    assert known == [], "the cells declare no difference: ours reads what retail reads, and a cell where it does not is red"
+
+
+def test_the_double_of_the_class_answers_0x04_at_once_to_the_two_names_by_name_and_to_the_address_of_the_site_and_serves_every_other_connect():
+    assert unreach.PROXY.__mro__[1] is px.Proxy and [name for name in vars(unreach.PROXY) if not name.startswith("__")] == ["decide_connect"], "it overrides decide_connect and nothing else"
+    assert unreach.unreachable_names() == (NAME_U, NAME_N) and unreach.unreachable_addresses() == (lab.SITE4,) and NAME_N not in lab.ZONE_RECORDS and lab.ZONE_RECORDS[NAME_U]["A"] == [lab.SITE4]
+    with running(pc.proxy_class(unreach.KLASS), px.SOCKS5, klass=unreach.KLASS) as (proxy, records):
+        with listening() as site:
+            port = site.getsockname()[1]
+            for atyp, host in ((3, NAME_U), (3, NAME_N.upper() + "."), (1, lab.SITE4)):
+                client, answer = socks5_connect(proxy, atyp, host, port)
+                with contextlib.closing(client):
+                    assert answer[1] == 4, "the CONNECT to %s is answered 0x04" % host
+            for atyp, host in ((3, lab.NAMES["dual"]), (1, LOOP4)):
+                client, answer = socks5_connect(proxy, atyp, host, port)
+                with contextlib.closing(client):
+                    assert answer[1] == 0, "the CONNECT to %s is served" % host
+                    peer, _ = site.accept()
+                    peer.close()
+    connects = [r for r in records if r["command"] == "CONNECT"]
+    assert [(r["target_kind"], r["outcome"], r.get("code"), r.get("delay_ms")) for r in connects] == [("name", px.SCRIPTED_REPLY, 4, 0)] * 2 + [("lit4", px.SCRIPTED_REPLY, 4, 0), ("name", px.OK, None, None), ("lit4", px.OK, None, None)], "no wait: the double answers at once"
+    with running(pc.proxy_class(unreach.KLASS), px.SOCKS5, klass=unreach.KLASS, names_only=True) as (proxy, records):
+        for atyp, host, reply in ((1, lab.SITE4, 2), (3, NAME_U, 4)):
+            client, answer = socks5_connect(proxy, atyp, host, 443)
+            with contextlib.closing(client):
+                assert answer[1] == reply, "on the road that takes names only the address is refused (0x02) before the class is asked, and the name is answered 0x04"
+
+
+def test_the_rule_of_the_class_that_answers_0x04_fired_when_the_name_was_answered_and_for_ours_on_the_road_by_addresses_the_address_was_answered():
+    by_address, by_name_cell = _unreach_cell(UNREACH_ADDRESS_CELL), _unreach_cell(UNREACH_NAME_CELL)
+    assert unreach.LEGS_WITHOUT_THE_REQUEST == {}
+    name_u, name_n, address = _answered_4(NAME_U, "name"), _answered_4(NAME_N, "name"), _answered_4(lab.SITE4, "lit4")
+    for cell, leg, records in ((by_address, "retail", [name_u]), (by_address, "retail", [name_n]), (by_address, "ours", [address]), (by_name_cell, "retail", [name_u]), (by_name_cell, "ours", [name_n.copy()])):
+        assert unreach.rule_fired(cell, leg, records) is None, (cell.id, leg)
+    for cell, leg, records, why in ((by_address, "ours", [name_u, name_n], "ours on the road by addresses that sent only names: the cell would be green for nothing"), (by_address, "retail", [address], "retail sends names"),
+                                    (by_name_cell, "ours", [address], "the road by names carries no address"), (by_address, "ours", [], "no record"),
+                                    (by_address, "ours", [dict(address, outcome=px.OK)], "served, not answered"), (by_address, "ours", [dict(address, code=2)], "another reply"),
+                                    (by_address, "ours", [dict(address, command="UDP_ASSOCIATE")], "not a CONNECT"), (by_name_cell, "retail", [_answered_4("echo.test", "name")], "a name of another service")):
+        text = unreach.rule_fired(cell, leg, records)
+        assert text and leg in text and cell.id in text and unreach.KLASS in text, why
+    with pytest.raises(ValueError, match="a leg is ours or retail"):
+        unreach.rule_fired(by_address, "both", [])
+    with pytest.raises(ValueError, match="rule_fired is the rule of the cells"):
+        unreach.rule_fired(takes.cells()[0], "ours", [])
+
+
+def test_the_destination_of_the_name_the_zone_does_not_have_is_a_site_of_the_case_and_no_workload_of_the_matrix_visits_it_but_the_cell_of_the_class():
+    assert lab.destination_host(lab.NXDOMAIN_KEY) == NAME_N and lab.NXDOMAIN_KEY not in lab.DESTINATIONS and lab.NXDOMAIN_KEY not in cells.DESTINATIONS and cells.NXDOMAIN_DESTINATION == lab.NXDOMAIN_KEY
+    assert NAME_N.endswith(lab.ZONE_SUFFIX) and NAME_N not in lab.ZONE_RECORDS, "the zone answers NXDOMAIN for it, as for every name outside it"
+    assert [name for name, spec in m.WORKLOADS.items() if lab.NXDOMAIN_KEY in spec["destinations"]] == [unreach.WORKLOAD]
+    assert cells.parse_destinations("destinations", ["v4only", lab.NXDOMAIN_KEY]) == ["v4only", lab.NXDOMAIN_KEY]
+    case = cells.parse_case({"name": "n", "destinations": [lab.NXDOMAIN_KEY], "site_port": 4443}, "ours")
+    assert case["site_port"] == 4443 and cells.destination_netloc(case, lab.NXDOMAIN_KEY) == "%s:4443" % NAME_N and cells.visit_url(case, lab.NXDOMAIN_KEY, 1).startswith("https://%s:4443/" % NAME_N)
+    assert m.NAVIGATION_ERROR_CHECK == "navigation-error" and m.NAVIGATION_ERROR_CHECK in m.OUTCOME_CHECKS and m.EXPECTED_NAVIGATION_ERROR == DNS_NOT_FOUND
+
+
+@pytest.mark.parametrize("cell_id", [UNREACH_ADDRESS_CELL, UNREACH_NAME_CELL])
+def test_the_cell_that_reads_dnsNotFound_in_both_legs_for_both_destinations_is_green_and_shows_the_two_readings(cell_id):
+    both = _visits(v4only=DNS_NOT_FOUND, nxdomain=DNS_NOT_FOUND)
+    result = _unreach_judged(both, both, cell_id)
+    assert result.differences == [] and result.reference_problems == []
+    for column in ("navigation.error.v4only", "navigation.error.nxdomain"):
+        assert result.readings_ours[column] == result.readings_retail[column] == DNS_NOT_FOUND
+    verdict = m.judge([result], [], {}, [cell_id], engine=77, system="linux")
+    assert verdict.red == [] and verdict.rows == []
+
+
+def test_a_browser_of_ours_that_reads_connectionFailure_where_retail_reads_dnsNotFound_is_a_difference_of_the_product_per_destination_and_red_with_no_entry_to_declare_it():
+    """The defect the cell is there to show: tf-crawl, 20/12, ours behind the proxy of the road by addresses read ``connectionFailure`` for a destination that retail read ``dnsNotFound``."""
+    result = _unreach_judged(_visits(v4only="error:connectionFailure", nxdomain=DNS_NOT_FOUND), _visits(v4only=DNS_NOT_FOUND, nxdomain=DNS_NOT_FOUND))
+    assert [(d.column, d.signature, d.unmeasured) for d in result.differences] == [("navigation.error.v4only", "navigation.error.v4only ours=error:connectionFailure retail=error:dnsNotFound expected=error:dnsNotFound", False)] and not result.reference_problems
+    verdict = m.judge([result], [], {}, [UNREACH_ADDRESS_CELL], engine=77, system="linux")
+    assert [row["status"] for row in verdict.rows] == ["differs"] and len(verdict.red) == 1 and "navigation.error.v4only ours=error:connectionFailure" in verdict.red[0]
+    both = _unreach_judged(_visits(v4only="error:connectionFailure", nxdomain="error:connectionFailure"), _visits(v4only=DNS_NOT_FOUND, nxdomain=DNS_NOT_FOUND))
+    assert [d.column for d in both.differences] == ["navigation.error.v4only", "navigation.error.nxdomain"]
+
+
+def test_a_retail_that_does_not_read_dnsNotFound_is_a_lab_error_and_a_leg_with_no_visit_is_unmeasured_and_never_an_agreement():
+    wrong_retail = _unreach_judged(_visits(v4only=DNS_NOT_FOUND, nxdomain=DNS_NOT_FOUND), _visits(v4only="error:connectionFailure", nxdomain=DNS_NOT_FOUND))
+    assert wrong_retail.differences == [] and len(wrong_retail.reference_problems) == 1 and "v4only" in wrong_retail.reference_problems[0] and "error:connectionFailure" in wrong_retail.reference_problems[0], "the double did not make what Mozilla's code gives a CONNECT answered 0x04"
+    same_wrong = _unreach_judged(_visits(v4only="error:connectionFailure", nxdomain=DNS_NOT_FOUND), _visits(v4only="error:connectionFailure", nxdomain=DNS_NOT_FOUND))
+    assert same_wrong.differences == [] and len(same_wrong.reference_problems) == 1, "two legs that agree on another error are not green: the cell expects dnsNotFound"
+    missing = _unreach_judged(_visits(nxdomain=DNS_NOT_FOUND), _visits(v4only=DNS_NOT_FOUND, nxdomain=DNS_NOT_FOUND))
+    assert [(d.column, d.unmeasured) for d in missing.differences] == [("navigation.error.v4only", True)] and "ours=unmeasured" in missing.differences[0].signature and missing.readings_ours["navigation.error.v4only"] == m.UNMEASURED
+    no_retail = _unreach_judged(_visits(v4only=DNS_NOT_FOUND, nxdomain=DNS_NOT_FOUND), {})
+    assert [d.unmeasured for d in no_retail.differences] == [True, True] and no_retail.reference_problems == []
+
+
+def test_the_check_is_read_with_the_outcome_by_the_matrix_on_the_cell_of_the_class_and_the_lab_error_of_a_rule_that_did_not_fire_is_the_one_of_the_registry():
+    cell = _unreach_cell(UNREACH_ADDRESS_CELL)
+    ours = _run([dict(_form_connect("echo.test", "name", port=443), proxy=cell.road.name)], [], record=_visits(v4only="error:connectionFailure", nxdomain=DNS_NOT_FOUND))
+    ours.echo_log = [{"service": "echo"}]
+    result = m.CellResult(cell.id, [])
+    result.readings_ours, result.readings_retail = {}, {}
+    m.verify_outcome_checks(cell, ours, _run([], [], record=_visits(v4only=DNS_NOT_FOUND, nxdomain=DNS_NOT_FOUND)), by_name_ports(), result)
+    assert [d.column for d in result.differences] == ["navigation.error.v4only"], "read by verify_outcome_checks, where exit-asked is read too"
+    module = m.class_module(cell)
+    assert module is not None and module[0] == "_proxy_class_socks5_unreachable" and module[1] is pc.load_module("_proxy_class_socks5_unreachable")
+

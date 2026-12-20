@@ -408,9 +408,17 @@ def client_of_source(address: str) -> str:
 DESTINATIONS = ("dual", "v6only", "v4only", "lit6", "lit4")
 
 
+#: The destination of the name the zone does not have: the DNS of the lab answers NXDOMAIN for it (``ZONE_RECORDS`` has no record of it), as it does for every name outside the zone. It is NOT one of ``DESTINATIONS`` (no case of the matrix visits it unless it asks for it:
+#: the cell of the SOCKS5 proxy that answers 0x04, ``_proxy_class_socks5_unreachable``).
+NXDOMAIN_KEY = "nxdomain"
+NXDOMAIN_NAME = "nx.test"
+
+
 def destination_host(key: str) -> str:
     if key in NAMES:
         return NAMES[key]
+    if key == NXDOMAIN_KEY:
+        return NXDOMAIN_NAME
     if key == "lit6":
         return "[%s]" % SITE6
     if key == "lit4":

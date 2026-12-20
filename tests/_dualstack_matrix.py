@@ -297,12 +297,19 @@ H3_IDLE_TIMEOUT_MS_PER_UNIT = 1000
 ABSOLUTE_FORM_CHECK = "absolute-form"
 #: The check of the https page behind an HTTP proxy that refuses the CONNECT to its port, in ours and in retail through the same road (``check_connect_refused``): the error each shows and the refused CONNECT in the proxy's record.
 CONNECT_REFUSED_CHECK = "connect-refused"
+#: The check of the cell of the class ``socks-reply-4-to-connect-by-name-and-by-address`` (and of no other cell): the error of the navigation to each destination the road cannot carry (``Cell.unreachable``), read in the records of ours and of retail through the same double
+#: (``check_navigation_error``). The proxy answers 0x04 (host unreachable) to the CONNECT, and retail reads it as a name that does not exist: nsSOCKSIOLayer.cpp:937-939 (0x04 is ``PR_BAD_ADDRESS_ERROR``), nsSocketTransport2.cpp:237-238 (it becomes ``NS_ERROR_UNKNOWN_HOST``),
+#: nsDocShell.cpp:3377-3385 (the error page ``dnsNotFound``), Firefox 159.
+NAVIGATION_ERROR_CHECK = "navigation-error"
+#: The column of that check (one for each destination: ``navigation.error.<dest>``) and the outcome both legs must read: the error page ``dnsNotFound``.
+NAVIGATION_ERROR_COLUMN = "navigation.error."
+EXPECTED_NAVIGATION_ERROR = "error:dnsNotFound"
 #: The checks a cell judged on the outcome (``Cell.ref_outcome``) may carry: each reads the records of ours only (its launch, the declaration, the log of the proxy, the echo, the DoH, the trap, the HTTPS record behind
 #: a proxy that takes names only), never a reading of retail (``CONNECT_START_CHECK`` reads one reading of retail, the meter of the load, and the records of ours; ``DIRECT_AFTER_REFUSAL_CHECK``, ``ABSOLUTE_FORM_CHECK``, ``NAME_ADDRESS_CHECK`` and ``CONNECT_FORM_CHECK`` read the records of the double of both legs, retail's the meter).
 #: ``exit-asked`` is read with the outcome (``verify_outcome_checks``); the others are read by ``judge_cell`` once the outcome is green, as in every other cell. ``doh`` is the one whose dispatcher also runs, on Windows, the control
 #: of the home line a cell keeps (``reference_resolution_problems``): that control reads ``ref_family``, which says only that the reference is broken and decides nothing about ours.
 #: The check ``preconnect`` of a cell run by the preconnect executor is the one other check allowed: it reads ours against the home line (``ref_family``), as every reading of a cell behind a proxy; the run of ``ref_outcome`` is judged on the outcome only (the real request reached the site).
-OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK, ABSOLUTE_FORM_CHECK, NAME_ADDRESS_CHECK, CONNECT_FORM_CHECK, CONNECT_REFUSED_CHECK)
+OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK, ABSOLUTE_FORM_CHECK, NAME_ADDRESS_CHECK, CONNECT_FORM_CHECK, CONNECT_REFUSED_CHECK, NAVIGATION_ERROR_CHECK)
 
 
 @dataclass(frozen=True)
@@ -549,6 +556,9 @@ WORKLOADS: Dict[str, Dict[str, Any]] = {
     "dual-lit4": {"destinations": ["dual", "lit4"], "h3_visits": 0, "session": False, "webrtc": None},
     #: The two names that lead to an IPv4 address of the site and its IPv4 literal, one visit each: the cell behind a proxy that takes addresses, where each CONNECT to the site names the site by its name or by an address (``socks5-takes-addresses-form``).
     "dual-v4only-lit4": {"destinations": ["dual", "v4only", "lit4"], "h3_visits": 0, "session": False, "webrtc": None},
+    #: The name that leads to an IPv4 address of the site (``v4only``, which the zone gives A ``lab.SITE4``) and the name the zone does not have (``nxdomain``, NXDOMAIN), one visit each: the cell behind a SOCKS5 proxy that answers 0x04 to the CONNECT of the first by name and by address and to the CONNECT of the
+    #: second by name (``socks5-unreachable-by-address``, ``socks5-unreachable-by-name``): neither page loads and the error of the navigation is the reading.
+    "v4only-nxdomain": {"destinations": ["v4only", "nxdomain"], "h3_visits": 0, "session": False, "webrtc": None},
     "lit6": {"destinations": ["lit6"], "h3_visits": 0, "session": False, "webrtc": None},
     #: The diagnosis of the HTTP/2 proxy: the IPv6 literal of the site first, then the name that resolves only to IPv6, one visit each (the order is the one the proxy's record is read in, ``h2_authority_readings``).
     "h2-authority": {"destinations": list(H2_DESTINATIONS), "h3_visits": 0, "session": False, "webrtc": None},
@@ -934,6 +944,7 @@ CELL_MODULES: Tuple[str, ...] = (
     "_proxy_class_udp_every_port",
     "_proxy_class_proxy_by_name",
     "_proxy_class_takes_addresses",
+    "_proxy_class_socks5_unreachable",
     "_proxy_class_udp_443",
     "_proxy_class_rewrites_headers",
 )
@@ -3130,6 +3141,25 @@ def check_connect_refused(ours: RunData, retail: Optional[RunData], ports: Ports
     return found
 
 
+def check_navigation_error(cell: Cell, ours: RunData, retail: Optional[RunData], result: CellResult) -> None:
+    """``navigation.error.<dest>`` (``NAVIGATION_ERROR_CHECK``) for each destination of ``Cell.unreachable``: the outcome of the first visit of the destination in ours and in retail through the same double (``visit_outcome``), both ``EXPECTED_NAVIGATION_ERROR``
+    (``error:dnsNotFound``, the error page of Mozilla for a CONNECT answered 0x04: see ``NAVIGATION_ERROR_CHECK``). The cell declares no difference: it is red when ours reads another error than retail (the difference ``navigation.error.<dest> ours=<error> retail=<error>
+    expected=<error>``, a finding about ours), red as unmeasured when a leg holds no visit of the destination, and a lab error (``result.reference_problems``) when retail does not read the error Mozilla's code gives (the double did not make it). Both readings are shown in
+    ``result.readings_ours`` and ``result.readings_retail``."""
+    for dest in cell.unreachable:
+        column = NAVIGATION_ERROR_COLUMN + dest
+        mine = visit_outcome(ours.record, dest)
+        theirs = visit_outcome(retail.record, dest) if retail is not None else UNMEASURED
+        result.readings_ours[column], result.readings_retail[column] = mine, theirs
+        text = "%s ours=%s retail=%s expected=%s" % (column, mine, theirs, EXPECTED_NAVIGATION_ERROR)
+        if UNMEASURED in (mine, theirs):
+            result.differences.append(Difference(column, text, unmeasured=True))
+        elif theirs != EXPECTED_NAVIGATION_ERROR:
+            result.reference_problems.append("the retail run through the same proxy read %s for %s, not %s: the double did not make the error Mozilla's code gives a CONNECT answered 0x04, so the cell proves nothing" % (theirs, dest, EXPECTED_NAVIGATION_ERROR))
+        elif mine != theirs:
+            result.differences.append(Difference(column, text))
+
+
 def address_seen(label: str, family: int) -> str:
     """The address a server of the lab sees of the client ``label`` over ``family`` (its router's exit when the router translates IPv4)."""
     home = lab.client(label)
@@ -3810,6 +3840,8 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
                     shown[REQUEST_SITE_COLUMN] = UNMEASURED if seen is None else site_request_text(site_request_reading(seen))
         elif check == CONNECT_REFUSED_CHECK:
             result.differences += check_connect_refused(ours, outcome_run, ports)
+        elif check == NAVIGATION_ERROR_CHECK:
+            check_navigation_error(cell, ours, outcome_run, result)
         elif check == NAME_ADDRESS_CHECK:
             record_name_address(result, ours.proxy_log, outcome_run.proxy_log, cell.road.name)
             if other_road_context(cell) is None:      # a cell with a second context on another road reads the questions of the name in ``judge_outcome``: ours asks for both roads in one browser, retail in two
