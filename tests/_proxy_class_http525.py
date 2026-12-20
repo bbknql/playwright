@@ -25,9 +25,7 @@ Nothing of this module waits or reads a clock: the wait is the one of ``ConnectD
 STATE. The count of the IPv4 literals asked at port 443 (``_literals``) is what decides the two that are served; ``reset_state`` puts it back (the lab calls it at the birth of every browser run).
 
 THE CELL (``cells``): the dual-name page loaded through the double on the HTTP road with an exit that has IPv4 only (the policy ``v4``: ``exit_families_seen_by_the_core`` of the entry is v4 in 3 of 3 sessions and v6 in none).
-The outcome is judged against retail through THE SAME double. The cell ``http-525-late-context`` is the same cell with a second context of the same browser on the road of the cell (``Cell.contexts``: ``SECOND_CONTEXT``
-loading the same page, as the cell of the HTTPS record has): ``_dualstack_deadlines`` reads, for it and for ``http-525-late`` and ``gateway-several-addresses``, how long the launch and the opening of the context took against
-the deadline of the core for the measurement of the exit, with retail through the same double as the meter. Its retail leg is declared without the request like the one of the first cell: the retail run is the same run.
+The outcome is judged against retail through THE SAME double.
 
 WHAT THE CELL SAID (measured, the same double on both cores). Core c569679: red, ``load.dual ours=error retail=ok`` (branch run 50527066501, cell http-525-late on Linux and on Windows). Core df4818cf: green on Linux and on
 Windows, the outcome of retail (dispatch run 50525539956, e2e ``only=dualstack`` with ``core_ref`` df4818cf, cell http-525-late on each system: ``same``). The cell is the test that is red on the old core and green on the new one.
@@ -45,8 +43,6 @@ import _dualstack_proxies as proxies  # noqa: E402
 
 KLASS = "http-525-after-about-ten-seconds"
 CELL_ID = "http-525-late"
-#: The cell that also opens a second context of the same browser on the road of the cell (``cells``): ``_dualstack_deadlines`` reads how long that opening took.
-CONTEXT_CELL_ID = "http-525-late-context"
 
 #: The ports of the class: classes/http-525-after-about-ten-seconds.json, request.ports ([80, 443]).
 PORTS = (80, 443)
@@ -117,10 +113,11 @@ PROXY = Http525
 #: The legs that, by the way the road is built, never send the request the rule acts on: ``{cell id: {leg: why}}``. The requests of the class are a CONNECT to an IPv4 literal, to an IPv4-only name or to the IPv6 family, at port 80
 #: or 443; retail, which asks the page and the hosts of the browser by name, asks names that have both families and the double serves them at once (``Http525.decide_connect``, the last branch; ``stock.retail_connects_by_reply``
 #: of the entry: 22 CONNECTs, all 200), while the product's measurement of its exit sends the IPv4 literals and the names of the echo services (``request.sent_by.product``).
-_RETAIL_WITHOUT_THE_REQUEST = {"retail": "retail asks the page and the hosts of the browser by name, names that have both families, which the double serves at once (_proxy_class_http525.py:95-101, the names with both families fall to the plain decision; "
+LEGS_WITHOUT_THE_REQUEST = {
+    CELL_ID: {"retail": "retail asks the page and the hosts of the browser by name, names that have both families, which the double serves at once (_proxy_class_http525.py:95-101, the names with both families fall to the plain decision; "
                         "classes/http-525-after-about-ten-seconds.json, stock.retail_connects_by_reply: 22 CONNECTs, all 200); the CONNECTs to IPv4 literals and IPv4-only names are the product's measurement of its exit "
-                        "(request.sent_by.product)"}
-LEGS_WITHOUT_THE_REQUEST = {CELL_ID: _RETAIL_WITHOUT_THE_REQUEST, CONTEXT_CELL_ID: _RETAIL_WITHOUT_THE_REQUEST}
+                        "(request.sent_by.product)"},
+}
 
 
 def rule_fired(cell: "Cell", leg: str, records: List[dict]) -> Optional[str]:    # noqa: F821
@@ -140,13 +137,8 @@ def rule_fired(cell: "Cell", leg: str, records: List[dict]) -> Optional[str]:   
 
 
 def cells() -> List["Cell"]:    # noqa: F821
-    """The cells of the class: the dual-name page through the HTTP road of the class with an exit that has IPv4 only, the workload ``dual-only`` (the response kind of the entry is a late answer: the page the proxy does tunnel is
-    what the cell reads) and the outcome judged against retail through the same double; and ``CONTEXT_CELL_ID``, the same cell with a second context of the same browser on the same road (``SECOND_CONTEXT``, the same
-    destinations)."""
-    import dataclasses
-
+    """The cell of the class: the dual-name page through the HTTP road of the class with an exit that has IPv4 only, the workload ``dual-only`` (the response kind of the entry is a late answer: the page the proxy does tunnel is
+    what the cell reads) and the outcome judged against retail through the same double."""
     import _dualstack_matrix as m
     from _proxy_classes import class_cell
-    road = m.road(proxies.HTTP, proxies.V4, klass=KLASS)
-    cell = class_cell(CELL_ID, road, "dual-only")
-    return [cell, dataclasses.replace(cell, id=CONTEXT_CELL_ID, contexts=(m.Context(m.SECOND_CONTEXT, road, tuple(m.reads_of(cell.workload))),))]
+    return [class_cell(CELL_ID, m.road(proxies.HTTP, proxies.V4, klass=KLASS), "dual-only")]

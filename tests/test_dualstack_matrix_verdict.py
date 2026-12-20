@@ -84,8 +84,13 @@ def candidate(kind: str, family: Optional[int], address_class: str, protocol: st
 
 
 def record(visits: Optional[List[Dict[str, Any]]] = None, rtc: Any = None, session: Any = None, launch_ok: bool = True) -> Dict[str, Any]:
-    return {"side": "ours", "case": "x", "launch": {"ok": launch_ok, "error": None if launch_ok else {"class": "GeoTimezoneError", "message": "refused"}}, "visits": visits or [],
-            "webrtc": rtc, "session": session, "errors": [], "prefs_that_differ": {}}
+    """A record as the executor leaves it, with what it registers of the time: ``launch.returned_seconds`` and, for each context the visits name, ``contexts_opened`` (both quick: the deadline of the launch is read by ``_dualstack_deadlines``)."""
+    found = {"side": "ours", "case": "x", "launch": {"ok": launch_ok, "error": None if launch_ok else {"class": "GeoTimezoneError", "message": "refused"}, "returned_seconds": 1.0}, "visits": visits or [],
+             "webrtc": rtc, "session": session, "errors": [], "prefs_that_differ": {}}
+    contexts = sorted({str(v["context"]) for v in visits or [] if v.get("context") not in (None, "default")})
+    if contexts:
+        found["contexts_opened"] = {name: 0.5 for name in contexts}
+    return found
 
 
 def lab_rows(rec: Dict[str, Any], types: Sequence[str] = ("A", "AAAA")) -> List[Dict[str, Any]]:
@@ -3369,7 +3374,7 @@ CLASS_CELLS_OF_AN_EXIT_WITH_ONE_FAMILY_AND_NO_UDP_RELAY = [
     "socks5-takes-addresses-form",      # SOCKS5, udp none, v4
     "by-name-socks5-context", "by-name-http", "by-name-socks5-first-dead",      # HTTP by name (with the SOCKS5 proxy of a second context, udp none), HTTP by name, and SOCKS5 by name with udp none and the first address dead, v4 (the SOCKS5 one with a relay, by-name-socks5-udp, has udp both: no reference of the UDP)
     "udp-associate-refused-names-only", "udp-associate-silent-names-only",      # SOCKS5 that takes names only, udp none and udp both with every datagram dropped (cli46u by the cell), v4
-    "http-525-late", "http-525-late-context",      # HTTP, v4 (the second with a second context on the same road)
+    "http-525-late",      # HTTP, v4
     "http-522-late-names-only",      # HTTP that takes names only, v4
     "fails-sometimes-socks5-names-only",      # SOCKS5 that takes names only, udp none, v4
 ]

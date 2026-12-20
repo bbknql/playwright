@@ -16,6 +16,7 @@ import _dualstack_cells as cells
 import _dualstack_deadlines as dl
 import _dualstack_matrix as m
 import _proxy_class_http525 as http525
+import _proxy_class_proxy_by_name as proxy_by_name
 import _proxy_class_several_addresses as several_addresses
 
 pytestmark = pytest.mark.unit
@@ -46,7 +47,7 @@ def columns(result: m.CellResult) -> List[str]:
 
 
 def test_the_cells_of_the_list_are_read_from_the_modules_of_the_classes():
-    assert dl.DEADLINE_CELLS == (http525.CELL_ID, several_addresses.CELL_ID, http525.CONTEXT_CELL_ID) == ("http-525-late", "gateway-several-addresses", "http-525-late-context")
+    assert dl.DEADLINE_CELLS == (http525.CELL_ID, several_addresses.CELL_ID, proxy_by_name.CELL_CONTEXT) == ("http-525-late", "gateway-several-addresses", "by-name-socks5-context")
 
 
 def test_the_deadline_is_the_default_of_the_budget_of_measure_exit_of_the_installed_core():
@@ -62,7 +63,7 @@ def test_green_when_ours_took_about_what_retail_took(cell_id):
 
 
 def test_green_with_a_context_that_opened_quickly():
-    result = judge(http525.CONTEXT_CELL_ID, record(3.4, opened={CTX: 0.5}), record(3.0), (CTX,))
+    result = judge(proxy_by_name.CELL_CONTEXT, record(3.4, opened={CTX: 0.5}), record(3.0), (CTX,))
     assert result.differences == [] and result.reference_problems == []
 
 
@@ -88,13 +89,13 @@ def test_the_case_of_62_seconds_is_red_with_the_deadline_of_15():
 
 
 def test_red_by_the_context_when_its_opening_took_the_deadline_or_more():
-    result = judge(http525.CONTEXT_CELL_ID, record(3.4, opened={CTX: T}), record(3.0), (CTX,))
+    result = judge(proxy_by_name.CELL_CONTEXT, record(3.4, opened={CTX: T}), record(3.0), (CTX,))
     assert columns(result) == ["context.deadline." + CTX] and not result.differences[0].unmeasured
     assert result.differences[0].signature.startswith("context.deadline.%s ours=%g s: " % (CTX, T))
 
 
 def test_the_launch_and_the_context_are_both_named_when_both_are_late():
-    result = judge(http525.CONTEXT_CELL_ID, record(3.0 + T, opened={CTX: T + 1}), record(3.0), (CTX,))
+    result = judge(proxy_by_name.CELL_CONTEXT, record(3.0 + T, opened={CTX: T + 1}), record(3.0), (CTX,))
     assert columns(result) == ["launch.deadline", "context.deadline." + CTX]
 
 
@@ -121,7 +122,7 @@ def test_not_measured_when_ours_has_no_launch_reading():
 
 
 def test_not_measured_when_a_context_of_the_cell_has_no_reading():
-    result = judge(http525.CONTEXT_CELL_ID, record(3.0), record(3.0), (CTX,))
+    result = judge(proxy_by_name.CELL_CONTEXT, record(3.0), record(3.0), (CTX,))
     assert columns(result) == ["context.deadline." + CTX] and result.differences[0].unmeasured
 
 
@@ -175,3 +176,9 @@ def test_the_columns_of_the_deadline_cannot_be_declared():
 def test_the_row_is_the_last_of_the_verifications_of_an_outcome_and_resolves():
     assert m.OUTCOME_VERIFICATIONS[-1] == ("_dualstack_deadlines", "verify_launch_deadline")
     assert m.outcome_verifications()[-1][1] is dl.verify_launch_deadline
+
+
+def test_the_context_is_read_on_a_cell_whose_second_context_goes_through_another_proxy():
+    cell = m.cell_by_id(proxy_by_name.CELL_CONTEXT)
+    assert [c.name for c in cell.contexts] == [CTX] and cell.contexts[0].road != cell.road, "the core measures the exit of the proxy of that context"
+    assert cell.ref_context_outcome is not None

@@ -1,13 +1,14 @@
 """The verification of the deadline of the launch and of the opening of a context: how long ours took to launch and to give a context its own road, against the deadline the core declares for the measurement of the exit,
 with retail behind the same double, in the same job, as the meter of the load of the machine. The row ``("_dualstack_deadlines", "verify_launch_deadline")`` of ``_dualstack_matrix.OUTCOME_VERIFICATIONS``.
 
-WHAT IT PROVES. Two cases of the field, each a defect of the core of b2d31a1 that no outcome showed, because the page loaded in the end:
+WHAT IT PROVES. Two cases of the field, each a defect of the core of b2d31a1 that no outcome showed, because the page loaded in the end. Both are read on the launch:
 
-* the case of 62 seconds (cell ``gateway-several-addresses``): the gateway's name had several addresses and the core sent the same held CONNECT again to every one of them, so the launch returned after 34 s where retail's returned
-  after 3 s (``L`` 34, ``R`` 3, ``T`` 15: red);
-* the case 525 (cells ``http-525-late`` and ``http-525-late-context``): the gateway answers 525 after about ten seconds, and the core of b2d31a1 read the reply at five seconds and gave up.
-The cells say how long the launch of ours took (``record["launch"]["returned_seconds"]``, ``run_side``) and how long the page of each context with a road of its own took to open (``record["contexts_opened"]``, ``measure_tabs``); this module
-judges them. The cells only register.
+* the case of 62 seconds (cell ``gateway-several-addresses``): the gateway's name had several addresses and b2d31a1 sent the same held CONNECT again to each of them. The value expected on b2d31a1 comes from that retry on each of the
+  ten addresses of the double (``_proxy_class_several_addresses.ADDRESSES``), not from a measured number; as an example of the calculation, ``L`` 34, ``R`` 3, ``T`` 15 is red (``L - R`` = 31 s, over ``T``);
+* the case 525 (cell ``http-525-late``): the gateway answers 525 after about ten seconds, and b2d31a1 read the reply at five seconds.
+The context is read on ``by-name-socks5-context``: its second context (``SECOND_CONTEXT``, in ``cell.contexts``) goes through ANOTHER proxy, given by name, so the core measures the exit of that proxy for real (``_proxy_class_proxy_by_name``,
+its docstring on that cell). The cells say how long the launch of ours took (``record["launch"]["returned_seconds"]``, ``run_side``) and how long the page of each context with a road of its own took to open (``record["contexts_opened"]``,
+``measure_tabs``); this module judges them. The cells only register.
 
 THE DEADLINE ``T`` is the default of the parameter ``budget`` of ``invisible_core._geo.measure_exit``, read with ``inspect.signature`` from the core that is installed: the time the core declares it may take to measure the exit through
 the proxy. No number of seconds is written here. A core that has no such parameter is a problem of the reference (``CellResult.reference_problems``, text that says so), never a green.
@@ -23,9 +24,9 @@ number alone. ``L`` is the launch of ours, ``C`` each opening of a context of ou
 * otherwise nothing.
 The columns ``launch.deadline`` and ``context.deadline.*`` can never be entered in tests/gates/dualstack_known_differences.json (``_dualstack_matrix.is_deadline_column``, read by ``is_time_column``): a deadline missed is a defect to correct.
 
-WHAT IT DOES NOT PROVE. That the core measures the exit of a context whose road is the road of the launch: the core measures it only when the endpoint of the proxy is not already in the cache of the browser, so the second context of
-``http-525-late-context`` on the road of the cell shows the opening of a context through a proxy the browser already knows; the measurement of a context on ANOTHER road is not read here. It reads the time between two readings of the
-wall clock made by the cell, with the resolution of those readings; it does not say where the time was spent. The module reads no clock, waits for nothing and imports no network.
+WHAT IT DOES NOT PROVE. A context behind a gateway that holds (the case of the launch of ``gateway-several-addresses`` or of the 525 for a context): no cell has one, so the opening of a context is read only against a proxy that answers.
+A context on the road of the launch would prove nothing: the core measures the exit of a context only when the endpoint of its proxy is not already in the cache of the browser. It reads the time between two readings of the wall clock made
+by the cell, with the resolution of those readings; it does not say where the time was spent. The module reads no clock, waits for nothing and imports no network.
 """
 from __future__ import annotations
 
@@ -39,10 +40,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _dualstack_cells as cells  # noqa: E402
 import _dualstack_matrix as m  # noqa: E402
 import _proxy_class_http525 as http525  # noqa: E402
+import _proxy_class_proxy_by_name as proxy_by_name  # noqa: E402
 import _proxy_class_several_addresses as several_addresses  # noqa: E402
 
 #: The cells this verification acts on: the ids are those of the modules of the classes, never written again here.
-DEADLINE_CELLS: Tuple[str, ...] = (http525.CELL_ID, several_addresses.CELL_ID, http525.CONTEXT_CELL_ID)
+DEADLINE_CELLS: Tuple[str, ...] = (http525.CELL_ID, several_addresses.CELL_ID, proxy_by_name.CELL_CONTEXT)
 
 #: What the record of a run holds that this module reads: ``record["launch"]["returned_seconds"]`` and ``record["contexts_opened"]`` (``_dualstack_cells.run_side``, ``measure_tabs``).
 RETURNED_KEY, OPENED_KEY = "returned_seconds", "contexts_opened"

@@ -154,29 +154,8 @@ def test_the_cell_of_the_class_goes_through_the_http_road_with_an_exit_that_has_
     assert pc.proxy_class(http525.KLASS) is http525.PROXY and http525.PROXY.__mro__[1] is px.Proxy
     assert {name for name in vars(http525.PROXY) if not name.startswith("__")} == {"decide_connect", "reset_state", "_name_families"}, "it overrides decide_connect and reset_state, and keeps one helper"
     found = http525.cells()
-    assert [c.id for c in found] == [http525.CELL_ID, http525.CONTEXT_CELL_ID] and found[0].workload == "dual-only" and found[0].checks == ("exit-asked",)
+    assert [c.id for c in found] == [http525.CELL_ID] and found[0].workload == "dual-only" and found[0].checks == ("exit-asked",)
     road = found[0].road
     assert (road.kind, road.policy, road.udp, road.names_only, road.by_name, road.klass, road.where) == ("http", "v4", "none", False, False, http525.KLASS, m.WHERE_PX)
     assert found[0].ref_outcome == m.Reference("clipx", "dual-only", road=road)
     assert "_proxy_class_http525" in m.CELL_MODULES and http525.CELL_ID in [c.id for c in m.cells_catalogue()]
-
-
-def test_the_cell_with_a_second_context_is_the_cell_of_the_class_with_a_context_on_the_same_road():
-    first, second = http525.cells()
-    assert (first.id, second.id) == ("http-525-late", "http-525-late-context") == (http525.CELL_ID, http525.CONTEXT_CELL_ID)
-    assert first.contexts == () and len(second.contexts) == 1
-    context = second.contexts[0]
-    assert (context.name, context.road, context.destinations) == (m.SECOND_CONTEXT, second.road, tuple(m.reads_of(second.workload))) and second.road == first.road and second.road.klass == http525.KLASS
-    assert second.ref_context_outcome is None and second.ref_outcome == first.ref_outcome and second.ref_outcome.road == second.road
-    assert [f for f in second.__dataclass_fields__ if getattr(second, f) != getattr(first, f)] == ["id", "contexts"], "it differs from the cell of the class by its id and its context only"
-    assert pc.check_cells("_proxy_class_http525", [first, second]) == [first, second]
-    assert set(http525.LEGS_WITHOUT_THE_REQUEST) == {first.id, second.id} and all(set(legs) == {"retail"} for legs in http525.LEGS_WITHOUT_THE_REQUEST.values())
-    assert {c.id for c in m.cells_catalogue()} >= {first.id, second.id}
-
-
-def test_the_rule_of_the_class_reads_the_second_cell_as_the_first():
-    first, second = http525.cells()
-    records = [{"command": "CONNECT", "port": 443, "outcome": px.SCRIPTED_REPLY, "code": http525.REFUSE_STATUS, "delay_ms": http525.REFUSE_AFTER_MS}]
-    assert http525.rule_fired(first, "ours", records) is None and http525.rule_fired(second, "ours", records) is None
-    text = http525.rule_fired(second, "ours", [])
-    assert text is not None and second.id in text
