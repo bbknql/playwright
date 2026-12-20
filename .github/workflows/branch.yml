@@ -46,6 +46,12 @@ jobs:
     outputs:
       run: ${{ steps.pr.outputs.run }}
     steps:
+      # Only the script of the step below, of the commit of the push; no credential is kept.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci_open_pull_requests.sh
+          sparse-checkout-cone-mode: false
       - name: look for an open pull request of this branch against main
         id: pr
         env:
@@ -55,7 +61,8 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          open=$(gh api -X GET "repos/$REPO/pulls" -f state=open -f base=main -f head="$OWNER:$BRANCH" --jq 'map(.number|tostring)|join(" ")')
+          # A 5xx of the API or a reply that is not JSON is tried again, three tries in all; any other error ends here, red (scripts/ci_open_pull_requests.sh).
+          open=$(bash scripts/ci_open_pull_requests.sh)
           if [ -n "$open" ]; then
             echo "pull request(s) against main already run the round on this commit: $open"
             echo "run=false" >> "$GITHUB_OUTPUT"
