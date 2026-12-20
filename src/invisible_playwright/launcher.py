@@ -409,7 +409,15 @@ class InvisiblePlaywright(_session.CommonLaunch):
     def _follow_exit_in_persistent_context(self, context: BrowserContext) -> None:
         """The persistent context follows the exit like the others (wrapper-08): it was made with the zone and the position of the session, so it
         is kept with the contexts that took them (`_take_session_geo`), and the call that opens a page in it makes the check (`_segui_uscita`),
-        as `context.new_page` of a context of `_patch_new_context_defaults` does. It has no `browser.new_context`, so without this it would never be asked."""
+        as `context.new_page` of a context of `_patch_new_context_defaults` does. It has no `browser.new_context`, so without this it would never be asked.
+
+        A launch with a proxy does none of this: the server has the only owner of the exit of that context. The default context is born with the proxy
+        of the launch (`op_launch_persistent` hands the same params to `op_default_context`, which makes it `own_proxy_context` and registers it with
+        `ExitFollow`), `ExitFollow.check_context` measures the exit on every page it opens and sends the zone and the position, and a session command of
+        the client (`setSessionGeo`) does not touch a context that has a proxy of its own. A second follower here would measure the same exit twice
+        per change and send the same two commands twice."""
+        if self._proxy:
+            return
         self._take_session_geo(context, self._persistent_context_kwargs(), {})
         original = context.new_page
 
