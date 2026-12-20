@@ -2,8 +2,10 @@
 
 What is held, with no browser, no lab and no event log of Windows:
 
-* THE VERDICT of a cell: a question that ours puts and retail through the same proxy does not is the difference of the column; a question that only retail puts is not; a run of ours that could not be read is not measured; a run of retail
-  that could not be read is a problem of the reference; a cell with no proxy at its launch, or with no retail through the same proxy, reads nothing;
+* THE VERDICT of a cell, by NAME: a destination of the load (or any name that is neither the proxy's nor of the background) that ours asks and retail through the same proxy does not is a difference (presence); a name of the background of Firefox is reported and never judged; the name of
+  the proxy is judged by COUNT, ``ours <= retail + the lookups the core declares`` (one for each type, A and AAAA, for each measure of the exit of the run), on Windows the browser against retail and the core against the lookups, apart; a name that only retail asks is no finding;
+  a run of ours that could not be read is not measured; a run of retail that could not be read is a problem of the reference; a cell with no proxy at its launch, or with no retail through the same proxy, reads nothing;
+* WHAT THE CELL SAYS: its destinations and, from its roads, the names with which its proxy is given and the measures of the exit made at them (``machine_expectation``);
 * THE READING on Windows: the events of the DNS client (the name, the type, the process in the header), the processes of the run (a child whose parent ended stays in it) and the record of a run, whose guard turns a reading that could
   not see a question at all into a lab error and never into an empty list;
 * THE READING on Linux: the questions of the client of the run in the log of the resolver of its network, the probe left out.
@@ -11,6 +13,7 @@ What is held, with no browser, no lab and no event log of Windows:
 from __future__ import annotations
 
 import dataclasses
+import types
 from typing import Any, Dict, List, Optional
 
 import pytest
@@ -25,6 +28,9 @@ COLUMN = "machine.questions"
 EXTRA = "aus5.mozilla.org/A"
 SHARED = "dual.test/A"
 HARNESS = 4000
+#: What a difference of the class ``other`` (and, with ``destination``, a destination) says: the name, the counts of ours and what retail asked.
+OTHER_MESSAGE = "machine.questions other %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)"
+DESTINATION_MESSAGE = "machine.questions destination %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)"
 
 
 def machine_resolver():
@@ -73,7 +79,7 @@ def test_a_question_ours_asks_the_resolver_of_the_machine_that_retail_through_th
     cell = m.cell_by_id("socks5-names-only")
     assert cell.road is not None and cell.ref_outcome is not None
     result = judged(cell, names_only_ours(reading([SHARED, EXTRA])), run(reading([SHARED])))
-    assert asked_by(result) == ["machine.questions ours asked %s that retail through the same proxy did not (retail asked: %s)" % (EXTRA, SHARED)], result
+    assert asked_by(result) == [OTHER_MESSAGE % ("aus5.mozilla.org", "all A:1", SHARED)], result
     assert result.readings_ours[COLUMN] == "%s,%s" % (SHARED, EXTRA) and result.readings_retail[COLUMN] == SHARED
 
 
@@ -252,7 +258,7 @@ def test_a_run_on_linux_whose_probe_is_not_in_the_log_of_its_client_is_a_lab_err
 def test_the_check_reads_what_ours_asks_beyond_retail_and_nothing_else():
     found = machine_resolver()
     differences, problems, mine, theirs = found.check(reading([SHARED, EXTRA]), reading([SHARED]))
-    assert [d.signature for d in differences] == ["machine.questions ours asked %s that retail through the same proxy did not (retail asked: %s)" % (EXTRA, SHARED)] and problems == []
+    assert [d.signature for d in differences] == [OTHER_MESSAGE % ("aus5.mozilla.org", "all A:1", SHARED)] and problems == []
     assert (mine[COLUMN], theirs[COLUMN]) == ("%s,%s" % (SHARED, EXTRA), SHARED)
     assert found.check(reading([SHARED]), reading([SHARED, EXTRA]))[0] == [] and found.check(reading([SHARED]), reading([SHARED]))[0] == []
     assert found.check(reading([]), reading([]))[2:] == ({COLUMN: "none", COLUMN + ".count": "none"}, {COLUMN: "none", COLUMN + ".count": "none"})
@@ -322,7 +328,7 @@ def test_a_difference_of_the_questions_to_the_resolver_of_the_machine_does_not_s
     ours.record["visits"] = record_of_families(cell, 4)["visits"]
     retail = run(reading([SHARED]))
     result = m.judge_cell(cell, ours, {**home, cell.ref_outcome.id: retail}, fake_ports(), lambda address: None)
-    assert asked_by(result) != [] and EXTRA in asked_by(result)[0], result.differences
+    assert asked_by(result) != [] and "other aus5.mozilla.org" in asked_by(result)[0], result.differences
     assert any(d.signature == "tcp.dual ours=ok/4/h2 retail=ok/6/h2" for d in result.differences), "the family of the first visit is judged as well: %s" % [d.signature for d in result.differences]
 
 
@@ -335,3 +341,130 @@ def record_of_families(cell: m.Cell, family: int) -> Dict[str, Any]:
     found = record()
     found["visits"] = [visit_of(dest, family) for dest in m.reads_of(cell.workload)]
     return found
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the judgement by name
+
+GATEWAY = services.GATEWAY_HOST
+
+
+def counted(**groups: Dict[str, int]) -> Dict[str, Any]:
+    """A reading with the numbers of each group (``all``, or ``browser`` and ``core``), the questions being the pairs they hold."""
+    return dict(reading(sorted({pair for group in groups.values() for pair in group})), counts=groups)
+
+
+def findings(ours: Dict[str, Any], retail: Dict[str, Any], expected: Any = None) -> List[str]:
+    return [d.signature for d in machine_resolver().check(ours, retail, expected)[0]]
+
+
+def expectation(destinations: Any = (), measures: Optional[Dict[str, int]] = None) -> Any:
+    return machine_resolver().Expectation(frozenset(destinations), dict(measures or {}))
+
+
+def test_a_destination_of_the_load_that_ours_asks_and_retail_through_the_same_proxy_does_not_is_a_difference_and_one_that_only_retail_asks_is_not():
+    found = machine_resolver()
+    cell = m.cell_by_id("socks5-names-only")
+    destinations = m.machine_expectation(cell, fake_ports()).destinations
+    assert SHARED[:-2] in destinations, "the name the cell loads is one of its destinations, read from its workload"
+    assert findings(counted(all={"dual.test/A": 2, "dual.test/AAAA": 1}), counted(all={"x.test/A": 1}), found.Expectation(destinations)) == [DESTINATION_MESSAGE % ("dual.test", "all A:2,AAAA:1", "x.test/A")]
+    assert findings(counted(all={"x.test/A": 1}), counted(all={"x.test/A": 1, "dual.test/A": 1}), found.Expectation(destinations)) == [], "only retail asks it: no finding about ours"
+    assert findings(counted(all={"dual.test/A": 1}), counted(all={"dual.test/AAAA": 3}), found.Expectation(destinations)) == [], "the name is judged, not its type: retail asks it too"
+    cell_result = judged(cell, names_only_ours(counted(all={"dual.test/A": 1})), run(counted(all={"x.test/A": 1})))
+    assert asked_by(cell_result) == [DESTINATION_MESSAGE % ("dual.test", "all A:1", "x.test/A")], "the cell gives its destinations to the judgement"
+
+
+def test_a_name_of_the_background_of_firefox_asked_on_one_side_only_is_reported_and_never_a_difference():
+    found = machine_resolver()
+    assert {"addons.mozilla.org", "support.mozilla.org", "incoming.telemetry.mozilla.org", "www.youtube.com", "merino.services.mozilla.com"} <= found.BACKGROUND_NAMES
+    ours = counted(all={"addons.mozilla.org/A": 4, "www.youtube.com/A": 4, "dual.test/A": 1})
+    retail = counted(all={"support.mozilla.org/A": 4, "merino.services.mozilla.com/A": 2, "dual.test/A": 1})
+    differences, problems, shown_ours, shown_retail = found.check(ours, retail, expectation({"dual.test"}))
+    assert differences == [] and problems == []
+    assert shown_ours[COLUMN] == "addons.mozilla.org/A,dual.test/A,www.youtube.com/A" and shown_retail[COLUMN] == "dual.test/A,merino.services.mozilla.com/A,support.mozilla.org/A", "the readings show them"
+    assert shown_ours[COLUMN + ".count"] == "all addons.mozilla.org/A:4,dual.test/A:1,www.youtube.com/A:4" and "support.mozilla.org/A:4" in shown_retail[COLUMN + ".count"], "and so do the numbers"
+
+
+def test_a_name_that_is_no_destination_no_proxy_and_no_background_is_judged_by_presence_and_the_name_of_a_destination_is_never_taken_for_the_background():
+    assert findings(counted(all={"elsewhere.test/A": 1}), counted(all={}), expectation({"dual.test"})) == [OTHER_MESSAGE % ("elsewhere.test", "all A:1", "none")]
+    assert findings(counted(all={"elsewhere.test/A": 1}), counted(all={"elsewhere.test/AAAA": 1}), expectation({"dual.test"})) == []
+    assert findings(counted(all={"elsewhere.test/A": 1}), counted(all={})) == [OTHER_MESSAGE % ("elsewhere.test", "all A:1", "none")], "with no expectation no name is a destination and none is the name of a proxy: the presence judges"
+    assert findings(counted(all={"example.org/A": 1}), counted(all={}), expectation({"example.org"})) == [DESTINATION_MESSAGE % ("example.org", "all A:1", "none")]
+
+
+def test_the_name_of_the_proxy_is_counted_for_each_type_apart_against_retail_and_the_lookups_the_core_declares_and_the_numbers_of_the_run_of_today_are_red():
+    today = counted(all={GATEWAY + "/A": 31, GATEWAY + "/AAAA": 31, "dual.test/A": 1})
+    retail = counted(all={GATEWAY + "/A": 2, GATEWAY + "/AAAA": 2, "dual.test/A": 1})
+    assert findings(today, retail, expectation({"dual.test"}, {GATEWAY: 2})) == ["machine.questions proxy name %s/A: ours 31 > retail 2 + core 1 x 2 measures" % GATEWAY,
+                                                                                         "machine.questions proxy name %s/AAAA: ours 31 > retail 2 + core 1 x 2 measures" % GATEWAY]
+    assert findings(counted(all={GATEWAY + "/A": 7, GATEWAY + "/AAAA": 7}), counted(all={GATEWAY + "/A": 1, GATEWAY + "/AAAA": 1}), expectation(measures={GATEWAY: 1})) == [
+        "machine.questions proxy name %s/A: ours 7 > retail 1 + core 1 x 1 measure" % GATEWAY, "machine.questions proxy name %s/AAAA: ours 7 > retail 1 + core 1 x 1 measure" % GATEWAY]
+    assert len(findings(counted(all={GATEWAY + "/A": 4, GATEWAY + "/AAAA": 4}), counted(all={GATEWAY + "/A": 1, GATEWAY + "/AAAA": 1}), expectation(measures={GATEWAY: 1}))) == 2, "4 against 1 + 1"
+
+
+def test_the_name_of_the_proxy_is_green_when_ours_is_retail_plus_the_lookups_of_the_measures_and_each_type_is_judged_alone():
+    found = machine_resolver()
+    both = counted(all={GATEWAY + "/A": 4, GATEWAY + "/AAAA": 4})
+    assert findings(both, counted(all={GATEWAY + "/A": 2, GATEWAY + "/AAAA": 2}), expectation(measures={GATEWAY: 2})) == [], "4 = 2 + 1 x 2"
+    assert findings(counted(all={GATEWAY + "/A": 3, GATEWAY + "/AAAA": 3}), counted(all={GATEWAY + "/A": 2, GATEWAY + "/AAAA": 2}), expectation(measures={GATEWAY: 1})) == [], "3 = 2 + 1 x 1"
+    assert findings(counted(all={GATEWAY + "/A": 1}), counted(all={GATEWAY + "/A": 2}), expectation(measures={GATEWAY: 1})) == [] and findings(counted(all={}), counted(all={GATEWAY + "/A": 2}), expectation(measures={GATEWAY: 1})) == []
+    only_aaaa = findings(counted(all={GATEWAY + "/A": 3, GATEWAY + "/AAAA": 4}), counted(all={GATEWAY + "/A": 2, GATEWAY + "/AAAA": 2}), expectation(measures={GATEWAY: 1}))
+    assert only_aaaa == ["machine.questions proxy name %s/AAAA: ours 4 > retail 2 + core 1 x 1 measure" % GATEWAY], "A is within its bound, AAAA is not"
+    https = findings(counted(all={GATEWAY + "/HTTPS": 1}), counted(all={}), expectation(measures={GATEWAY: 1}))
+    assert https == ["machine.questions proxy name %s/HTTPS: ours 1 > retail 0 + core 0 x 1 measure" % GATEWAY], "the core declares a lookup of A and of AAAA, never of another type"
+    assert found.LOOKUPS_PER_MEASURE == 1 and found.LOOKUP_TYPES == ("A", "AAAA") and found.MEASURES_AT_LAUNCH == 1 and found.MEASURES_PER_PROXY_OF_A_CONTEXT == 1
+
+
+def test_on_windows_the_browser_is_held_to_retail_and_the_core_to_the_lookups_apart_and_one_does_not_make_up_for_the_other():
+    name = GATEWAY
+    retail = counted(browser={name + "/A": 2, name + "/AAAA": 2})
+    assert findings(counted(browser={name + "/A": 2, name + "/AAAA": 2}, core={name + "/A": 1, name + "/AAAA": 1}), retail, expectation(measures={GATEWAY: 1})) == [], "the browser as retail, the core at its one lookup"
+    assert findings(counted(browser={name + "/A": 1}, core={name + "/A": 1}), retail, expectation(measures={GATEWAY: 1})) == [], "less than retail is no finding"
+    assert findings(counted(browser={name + "/A": 3}), retail, expectation(measures={GATEWAY: 1})) == ["machine.questions proxy name %s/A of the browser: ours 3 > retail 2" % name], "the lookup of the core is not the browser's"
+    assert findings(counted(browser={name + "/A": 2}, core={name + "/A": 25}), retail, expectation(measures={GATEWAY: 1})) == ["machine.questions proxy name %s/A of the core: ours 25 > core 1 x 1 measure" % name]
+    assert findings(counted(browser={name + "/A": 0}, core={name + "/A": 2}), counted(browser={name + "/A": 9}), expectation(measures={GATEWAY: 1})) == ["machine.questions proxy name %s/A of the core: ours 2 > core 1 x 1 measure" % name], "retail's browser does not give the core more lookups"
+    assert findings(counted(core={name + "/A": 2}), counted(browser={name + "/A": 1}), expectation(measures={GATEWAY: 2})) == [], "two measures, two lookups"
+    both = findings(counted(browser={name + "/A": 5}, core={name + "/A": 5}), retail, expectation(measures={GATEWAY: 1}))
+    assert both == ["machine.questions proxy name %s/A of the browser: ours 5 > retail 2" % name, "machine.questions proxy name %s/A of the core: ours 5 > core 1 x 1 measure" % name], "both are red, each with its own formula"
+
+
+def test_the_measures_of_a_cell_are_the_launch_and_each_other_endpoint_a_context_has_as_its_own_proxy_and_a_road_given_by_an_address_has_no_name_to_ask():
+    ports = fake_ports()
+    for cell_id, measures in (("by-name-http", 1), ("by-name-socks5-udp", 1), ("by-name-socks5-first-dead", 1), ("gateway-several-addresses", 1), ("by-name-socks5-context", 2)):
+        assert dict(m.machine_expectation(m.cell_by_id(cell_id), ports).proxy_measures) == {GATEWAY: measures}, cell_id
+    assert dict(m.machine_expectation(m.cell_by_id("socks5-names-only"), ports).proxy_measures) == {}, "the proxy is given by its address: nothing to ask"
+    cell = m.cell_by_id("by-name-socks5-context")      # the cells do not allow a context on the road of the launch with a context of the other road: the judgement reads only these three fields of a cell
+    same = types.SimpleNamespace(workload=cell.workload, road=cell.road, contexts=tuple(dataclasses.replace(ctx, road=cell.road) for ctx in cell.contexts))
+    assert dict(m.machine_expectation(same, ports).proxy_measures) == {GATEWAY: 1}, "a context with the proxy of the launch is held by the cache of exits of the browser: not measured again"
+    twice = types.SimpleNamespace(workload=cell.workload, road=cell.road, contexts=cell.contexts + cell.contexts)
+    assert dict(m.machine_expectation(twice, ports).proxy_measures) == {GATEWAY: 2}, "two contexts with the same other proxy: one measure"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the cells given by name, judged as a cell
+
+#: The cells that give the proxy to the browser by the name of a gateway, with the questions of ``multi-gateway.test`` that the run 50586579546 measured on Linux (the core before core PR 448): ours, retail through the same proxy (A and AAAA each), and the measures of the exit of the cell
+#: (the launch, and the context that has a proxy of its own in ``by-name-socks5-context``).
+MEASURED_ON_LINUX = (("by-name-http", 31, 2, 1), ("by-name-socks5-context", 31, 2, 2), ("by-name-socks5-udp", 7, 1, 1), ("gateway-several-addresses", 6, 1, 1), ("by-name-socks5-first-dead", 4, 1, 1))
+
+
+def asked_in(cell_id: str, ours: Dict[str, Any], retail: Dict[str, Any]) -> List[str]:
+    """The differences of the column ``machine.questions`` of a cell judged as the matrix judges it (the expectation the cell gives, the check of the module)."""
+    return asked_by(judged(m.cell_by_id(cell_id), run(ours), run(retail)))
+
+
+def of_the_gateway(n: int) -> Dict[str, Any]:
+    return counted(all={GATEWAY + "/A": n, GATEWAY + "/AAAA": n, "dual.test/A": 1})
+
+
+def test_the_name_of_the_proxy_asked_beyond_retail_and_the_lookups_of_the_core_is_a_difference_in_each_cell_given_by_name_and_the_numbers_measured_stay_red():
+    for cell_id, ours_n, retail_n, measures in MEASURED_ON_LINUX:
+        sought = ["machine.questions proxy name %s/%s: ours %d > retail %d + core 1 x %s" % (GATEWAY, kind, ours_n, retail_n, "%d measure%s" % (measures, "" if measures == 1 else "s")) for kind in ("A", "AAAA")]
+        assert asked_in(cell_id, of_the_gateway(ours_n), of_the_gateway(retail_n)) == sought, cell_id
+        assert asked_in(cell_id, of_the_gateway(retail_n + measures), of_the_gateway(retail_n)) == [], "ours = retail + the lookups of the measures of the cell: %s" % cell_id
+        assert asked_in(cell_id, of_the_gateway(retail_n + measures + 1), of_the_gateway(retail_n)) != [], "one lookup more than that: %s" % cell_id
+
+
+def test_a_cell_gives_the_names_of_the_background_without_judgement_and_a_destination_or_an_unknown_name_with_presence_in_the_same_judgement():
+    background = ["addons.mozilla.org/A", "www.youtube.com/A", "incoming.telemetry.mozilla.org/AAAA"]
+    assert asked_in("socks5-names-only", counted(all={pair: 4 for pair in background + [SHARED]}), counted(all={"support.mozilla.org/A": 4, SHARED: 1})) == [], "a service of the background on one side only is shown and never a difference"
+    both = asked_in("socks5-names-only", counted(all={"dual.test/A": 1, "elsewhere.test/A": 2, "addons.mozilla.org/A": 3}), counted(all={"addons.mozilla.org/A": 1}))
+    assert both == [DESTINATION_MESSAGE % ("dual.test", "all A:1", "addons.mozilla.org/A"), OTHER_MESSAGE % ("elsewhere.test", "all A:2", "addons.mozilla.org/A")]

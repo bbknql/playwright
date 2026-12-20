@@ -2,7 +2,27 @@
 
 Behind a proxy the browser has no reason to ask the resolver of its own machine for the names of the page: the proxy names the site, and the core resolves what it needs through its DoH. A question that ours puts to the
 resolver of the machine and that retail through the SAME proxy does not put is a request to the user's environment that retail does not make (the fourth question of the repository), so the column is read against retail, never
-against zero: a name the machine is asked for by retail too (the connectivity service of Firefox, the name of the proxy) is not a difference.
+against zero.
+
+WHAT IS JUDGED, BY NAME (the domain of the question, whatever its type), in ``check``:
+
+* THE NAMES OF THE DESTINATIONS the load of the cell reads (``Expectation.destinations``: what the workload visits and reads, those of its contexts and the name of the STUN): by PRESENCE. Ours asks the resolver of the machine for one and retail through the same proxy
+  does not: a difference, the class ``destination`` (a leak of the name of the site to the resolver of the user). A name that only retail asks is no finding about ours.
+* THE NAMES OF THE BACKGROUND (``BACKGROUND_NAMES``): the services of Mozilla that Firefox asks for by itself, with no relation to the proxy of the run and to the page: REPORTED (the readings of the column and of its count, with the numbers) and never judged, because
+  whether a run asks for one of them in the time it lasts is a race of Firefox itself (the measure is in the docstring of ``BACKGROUND_NAMES``).
+* THE NAME OF THE PROXY (``Expectation.proxy_measures``: the host name with which the road of the cell gives the proxy to the browser and to the core, found by the matrix in the road, never written here): by COUNT, for each type apart (A and AAAA), with the formula
+  ``ours <= retail + the lookups the core declares``. The core asks the resolver of the machine for the name of the proxy ONCE for each measure of the exit (decision H5 of the owner: the measure of the exit, the proof of the UDP and the tunnel of the DoH stay;
+  core PR 448, ``fix/one-measure-asks-the-proxy-name-once``: ``_geo._proxy_addresses`` is called once by ``_measure_exit`` and every connection of the measure opens its TCP connection at those addresses): ``LOOKUPS_PER_MEASURE`` (1 for each of A and AAAA) times the number
+  of measures of the run (``MEASURES_AT_LAUNCH`` and ``MEASURES_PER_PROXY_OF_A_CONTEXT``). The declared lookups are the core's, never the browser's: on Windows, where the processes of the tree are told apart, the browser is held to retail
+  (``ours browser <= retail browser``) and the core to the declared lookups (``ours core <= the lookups``), each apart; on Linux, where the client of the network is one for the core and the browser (group ``all``), the total is held to ``retail + the lookups``.
+  A type of the name of the proxy other than A and AAAA has no declared lookup. Red when ours is more.
+* ANY OTHER NAME (not a destination, not the proxy, not of the background): by PRESENCE as the destinations, the class ``other``.
+
+WHERE THE NUMBER OF MEASURES COMES FROM. The core installed does not export it (no constant, no function), so it is written here with the place in the core where each measure is made, read in the core at ``e77/candidate-2`` (``4dcb7ba``; ``invisible_core``):
+the launch makes ONE measure of the exit of the proxy of the session (``prepare_session_geo``, ``_geo.py:2030`` ``measure_exit(proxy, stun_servers)``, called once by ``launcher.py:272`` and by ``async_api.py:121``); each context of the browser that has a proxy of its own
+makes one more through ``own_proxy_context`` (``_juggler/server.py:6758`` of the wrapper, then ``_udp_exit.context_exit``, ``_udp_exit.py:715``) unless the ``ExitCache`` of the browser already holds the exit of that endpoint (``_udp_exit.py:676``: the proxy of the launch is
+held by ``ExitCache.remember``, and a second context with the same proxy waits for the first), so the measures of a cell are the launch and each endpoint of a context that is not the one of the launch nor one of another context. The periodic check of the exit
+(``_session.py:454``, every 120 s, ``measure_exit(proxy, (), known_forms=...)``) is one more measure of the same kind and is not counted: no cell of the matrix lasts that long.
 
 WHERE EACH SYSTEM READS THEM. Linux: the questions of the client of the run in the log of the resolver of its network (the trap of the lab for the network of a browser behind a proxy, the lab's DNS otherwise); the namespace of the run has one client, so
 the client says whose question it is. Windows: the lab's DNS is the one resolver of the whole machine and writes the client ``unknown`` for every process, so it cannot say who asked; the questions are read from the event log of the DNS
@@ -17,13 +37,14 @@ see the browser proves nothing: the executor and any child, the console host or 
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import re
 import subprocess
 import sys
 import threading
 import uuid
 import xml.etree.ElementTree as ET
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Tuple
 
 import _dualstack_lab as lab
 
@@ -43,6 +64,33 @@ BROWSER_IMAGE_PREFIX = "firefox"
 COUNT_COLUMN = COLUMN + ".count"
 #: The groups of ``counts`` in the order a reading tells them: the browser, the core, and ``all`` (Linux: the client of the network does not tell the core from the browser).
 COUNT_GROUPS = ("browser", "core", "all")
+
+#: The classes of a difference of the column, as the message says them.
+CLASS_DESTINATION, CLASS_PROXY, CLASS_OTHER = "destination", "proxy name", "other"
+#: The core asks the resolver of the machine for the name of the proxy ONCE for each measure of the exit, for each of these types (``getaddrinfo`` with no family: an A and an AAAA): ``_geo._proxy_addresses`` (see the head of this module for where the measures are made).
+LOOKUPS_PER_MEASURE = 1
+LOOKUP_TYPES = ("A", "AAAA")
+#: The measures of the exit of a run: one at the launch, and one for each endpoint that a context has as its own proxy (the endpoint of the launch is held by the cache of the browser and is not measured again).
+MEASURES_AT_LAUNCH = 1
+MEASURES_PER_PROXY_OF_A_CONTEXT = 1
+#: The services of Mozilla that Firefox asks the resolver of the machine for in the background, in the run of ours and in the one of retail through the same proxy: reported and never judged (``check``). THE MEASURE that sees them on both sides: the Linux legs
+#: of the run 50586579546 of ``dualstack`` (54 cells with a proxy at the launch, each read on ours and on retail through the same proxy; the table ``mq-table.tsv`` of that run), with the cells where each name was asked, ours / retail:
+#: in all 54 / 54: ads.mozilla.org, cloudflare-dns.com, example.org, firefox-portal-detection.com, firefox.settings.services.mozilla.com, ipv4only.arpa, location.services.mozilla.com, normandy.cdn.mozilla.net, push.services.mozilla.com;
+#: in some cells of a side and in others of the other, or on one side only in the run: addons.mozilla.org 18 / 24, support.mozilla.org 18 / 24, www.reddit.com 18 / 24, www.wikipedia.org 18 / 24, www.youtube.com 18 / 24 (the shortcuts of the page of a new tab),
+#: incoming.telemetry.mozilla.org 33 / 29, firefox-settings.mozilla-backup.org 1 / 3, content-signature-2.cdn.mozilla.net 0 / 5, merino.services.mozilla.com 0 / 2, prod-games-particle.merino.prod.webservices.mozgcp.net 0 / 2.
+#: A name of the list that ours asks and retail does not, in a cell, is the race of Firefox and no leak of the run: that is why they are reported and never judged.
+BACKGROUND_NAMES = frozenset({
+    "ads.mozilla.org", "cloudflare-dns.com", "example.org", "firefox-portal-detection.com", "firefox.settings.services.mozilla.com", "ipv4only.arpa", "location.services.mozilla.com", "normandy.cdn.mozilla.net", "push.services.mozilla.com",
+    "addons.mozilla.org", "support.mozilla.org", "www.reddit.com", "www.wikipedia.org", "www.youtube.com", "incoming.telemetry.mozilla.org", "firefox-settings.mozilla-backup.org", "content-signature-2.cdn.mozilla.net",
+    "merino.services.mozilla.com", "prod-games-particle.merino.prod.webservices.mozgcp.net"})
+
+
+@dataclasses.dataclass(frozen=True)
+class Expectation:
+    """What a cell tells the judgement of the column (``check``). ``destinations``: the names the load of the cell reads (lower case, no address literal). ``proxy_measures``: for each host NAME with which a road of the cell (the launch's and its contexts') gives the proxy
+    to the browser and to the core, the number of measures of the exit made at a proxy given by that name (a road given by an address has no name to ask: it is not here). Both are made by the matrix from the cell (``_dualstack_matrix.machine_expectation``)."""
+    destinations: FrozenSet[str] = frozenset()
+    proxy_measures: Mapping[str, int] = dataclasses.field(default_factory=dict)
 
 PROBE_SUFFIX = ".machine-resolver-probe.test"
 _PROBE = re.compile(r"p[0-9a-f]{12}" + re.escape(PROBE_SUFFIX))
@@ -314,17 +362,72 @@ def _count_reading(record: Optional[Dict[str, Any]]) -> str:
     return "; ".join(groups) if groups else "none"
 
 
-def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[str, Any]]) -> Tuple[List[Any], List[str], Dict[str, str], Dict[str, str]]:
-    """``(the differences, what is wrong with the reference, the readings of ours, the readings of retail)`` of the column ``COLUMN``: the questions ours put to the resolver of the machine that retail through the same proxy did not. Retail is
-    the meter, not zero: a question that both put is no difference, and one that only retail puts is not a finding about ours.
+def _name_of(pair: str) -> str:
+    return pair.rsplit("/", 1)[0]
+
+
+def _type_of(pair: str) -> str:
+    return pair.rsplit("/", 1)[1]
+
+
+def _groups_of(record: Dict[str, Any]) -> Dict[str, Dict[str, int]]:
+    """``{group: {name/TYPE: events}}`` of a record: its ``counts``; a record that has none (a reading made of the questions alone) asks each of its pairs once, in the group ``all``."""
+    counts = {group: dict(pairs) for group, pairs in (record.get("counts") or {}).items() if pairs}
+    return counts or {"all": {pair: 1 for pair in record.get("questions") or []}}
+
+
+def _per_type(groups: Dict[str, Dict[str, int]], name: str) -> Dict[str, Dict[str, int]]:
+    """``{group: {type: events}}`` of the questions for ``name`` (the groups that have none are left out)."""
+    found = {group: {_type_of(pair): n for pair, n in pairs.items() if _name_of(pair) == name} for group, pairs in groups.items()}
+    return {group: kinds for group, kinds in found.items() if kinds}
+
+
+def _shown(kinds: Dict[str, Dict[str, int]]) -> str:
+    """``all A:2,AAAA:1`` or ``browser A:1; core A:3``: the events of one name by group and type."""
+    return "; ".join("%s %s" % (group, ",".join("%s:%d" % (kind, n) for kind, n in sorted(kinds[group].items()))) for group in COUNT_GROUPS if group in kinds) or "none"
+
+
+def _measures_text(measures: int) -> str:
+    return "%d measure%s" % (measures, "" if measures == 1 else "s")
+
+
+def _proxy_name_findings(name: str, measures: int, mine: Dict[str, Dict[str, int]], theirs: Dict[str, Dict[str, int]]) -> List[str]:
+    """What ours asks of the resolver of the machine for the name of the proxy beyond ``retail + the lookups the core declares``, for each type apart (see the head of this module): ``ours N > retail M + core L x K measures``.
+    Windows (the processes are told apart): the browser against retail's browser, the core against the lookups, each apart. Linux (the group ``all``, core and browser together): the total against retail's total plus the lookups."""
+    found: List[str] = []
+    together = "all" in mine or "all" in theirs
+    for kind in sorted({kind for group in mine.values() for kind in group}):
+        per_measure = LOOKUPS_PER_MEASURE if kind in LOOKUP_TYPES else 0
+        declared = per_measure * measures
+        core = "core %d x %s" % (per_measure, _measures_text(measures))
+        if together:
+            ours_n, retail_n = sum(group.get(kind, 0) for group in mine.values()), sum(group.get(kind, 0) for group in theirs.values())
+            if ours_n > retail_n + declared:
+                found.append("%s %s/%s: ours %d > retail %d + %s" % (CLASS_PROXY, name, kind, ours_n, retail_n, core))
+            continue
+        browser_n, retail_browser = mine.get("browser", {}).get(kind, 0), theirs.get("browser", {}).get(kind, 0)
+        if browser_n > retail_browser:
+            found.append("%s %s/%s of the browser: ours %d > retail %d" % (CLASS_PROXY, name, kind, browser_n, retail_browser))
+        core_n = mine.get("core", {}).get(kind, 0)
+        if core_n > declared:
+            found.append("%s %s/%s of the core: ours %d > %s" % (CLASS_PROXY, name, kind, core_n, core))
+    return found
+
+
+def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[str, Any]], expected: Optional[Expectation] = None) -> Tuple[List[Any], List[str], Dict[str, str], Dict[str, str]]:
+    """``(the differences, what is wrong with the reference, the readings of ours, the readings of retail)`` of the column ``COLUMN``: what ours put to the resolver of the machine that retail through the same proxy did not, judged BY NAME as the head of this module
+    says (``expected`` is what the cell says: its destinations and the measures of the exit made at a proxy given by a name; none: no name is a destination and none is the name of a proxy). Retail is the meter, not zero.
 
     * ours with no record or with a lab error: not measured (``unmeasured``, red), never an agreement;
     * retail with no record or with a lab error: a problem of the reference, ``lab error, no finding about ours``;
-    * a question ours put and retail did not: a difference that names it and says what retail asked.
-    The readings are the questions joined by ``,``, ``none`` for no question and ``unmeasured`` for a run that has no reading. Beside each there is ``COUNT_COLUMN``, how many times each pair was asked, by group (the browser and the core on Windows):
-    reported and never judged, no difference is made of a number."""
+    * a name of a destination, or any name that is neither the proxy's nor of the background, that ours asked and retail did not: a difference (``destination`` or ``other``) that names it with its counts and says what retail asked;
+    * the name of the proxy asked more times than retail and the lookups the core declares: a difference (``proxy name``) with the formula and its numbers;
+    * the names of the background: shown, never a difference.
+    The readings are the questions joined by ``,``, ``none`` for no question and ``unmeasured`` for a run that has no reading. Beside each there is ``COUNT_COLUMN``, how many times each pair was asked, by group (the browser and the core on Windows): the numbers the
+    judgement reads, shown whatever it says."""
     from _dualstack_matrix import UNMEASURED, Difference, _unmeasured
 
+    expectation = expected if expected is not None else Expectation()
     differences: List[Any] = []
     problems: List[str] = []
     mine = ours_record if isinstance(ours_record, dict) else None
@@ -339,10 +442,18 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
         problems.append("lab error, no finding about ours: the retail run through the same proxy has no reading of %s (%s)" % (COLUMN, theirs.get("lab_error") if theirs is not None else "the run has no record of them"))
     else:
         readings_retail[COLUMN] = _reading(theirs.get("questions") or [])
-    if readings_ours[COLUMN] != UNMEASURED and readings_retail[COLUMN] != UNMEASURED:
-        extra = [pair for pair in (mine or {}).get("questions") or [] if pair not in ((theirs or {}).get("questions") or [])]
-        if extra:
-            differences.append(Difference(COLUMN, "%s ours asked %s that retail through the same proxy did not (retail asked: %s)" % (COLUMN, ",".join(extra), readings_retail[COLUMN])))
+    if mine is not None and theirs is not None and readings_ours[COLUMN] != UNMEASURED and readings_retail[COLUMN] != UNMEASURED:
+        ours_groups, retail_groups = _groups_of(mine), _groups_of(theirs)
+        ours_names = sorted({_name_of(pair) for pair in mine.get("questions") or []})
+        retail_names = {_name_of(pair) for pair in theirs.get("questions") or []}
+        for name in ours_names:
+            if name in expectation.proxy_measures:
+                differences += [Difference(COLUMN, "%s %s" % (COLUMN, finding)) for finding in _proxy_name_findings(name, expectation.proxy_measures[name], _per_type(ours_groups, name), _per_type(retail_groups, name))]
+            elif name in BACKGROUND_NAMES and name not in expectation.destinations:
+                continue
+            elif name not in retail_names:
+                kind = CLASS_DESTINATION if name in expectation.destinations else CLASS_OTHER
+                differences.append(Difference(COLUMN, "%s %s %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)" % (COLUMN, kind, name, _shown(_per_type(ours_groups, name)), readings_retail[COLUMN])))
     readings_ours[COUNT_COLUMN] = _count_reading(mine)
     readings_retail[COUNT_COLUMN] = _count_reading(theirs)
     return differences, problems, readings_ours, readings_retail

@@ -25,7 +25,7 @@ nsHttpTransaction.cpp:3816 ``if (mActivated)`` discards a record that arrives la
 of ours behind any proxy (http, https, socks: Juggler sets ALWAYS_TUNNEL_VIA_PROXY on the http and https proxy of the session, the browser resolves every name by the DoH of the core and the CONNECT names the address, ``network/doh/FEATURE.md`` of the series), against the reference of the families; ``n/a`` on both sides where either first visit failed; judged behind an HTTP or an HTTPS proxy too: the channel asks no record for a CONNECT in the engines before the 75 (nsHttpChannel.cpp:8334-8344, ``httpsRRAllowed`` needs ``!UsingConnect()``), declared there with ``until_engine``, and the engine 75 asks it inside the tunnel as retail does without a proxy), ``h3.<dest>`` (the family QUIC arrived by, or none), and, for the cell of the question of HTTP/3 by the families (``Cell.sync``), reported and never judged: ``won.<dest>`` and ``sync.<dest>`` (the family that won the first visit, a race between the families), ``attempt.first.<dest>`` and ``attempt.families.<dest>`` (the family of the first connection attempt that reached the site for the name and the families attempted, read from the order of the server's record; see ``ATTEMPT_FIRST``), ``webrtc.host``
 and ``webrtc.reflexive`` (candidate tokens ``type/protocol/family/role``; the role is what a page can tell: ``mdns``, ``private``, ``public``), ``webrtc.relation.host`` (the host address against the public address
 of each family, read against the reference of the families) and ``webrtc.relation.srflx`` (whether a server-reflexive candidate exists, read against the reference of the UDP), and the checks beside them: ``declaration.v6``, ``atyp.family``, ``doh.types`` (each name of the page that has an A record asked for A and AAAA, ``RESOLVED_TYPES``, whatever the exit), ``doh.home`` (where the exit has no IPv4, the resolver of the machine of the browser is never asked the name of the DoH: the trap of the lab, Linux),
-``machine.questions`` (the questions the processes of each run put to the resolver of the machine, a proxy at the launch: the pairs name/type that ours asks and retail through the same proxy does not, read by process on Windows from the event log of the DNS client and by client on Linux from the log of the resolver of the network; ``_dualstack_machine_resolver``), ``zone.timezone``, ``order.atyp``, ``leak.site`` (a direct IPv6 connection of the home), ``zone.context``, ``connect.target`` (the preconnect cell: the target of the CONNECT is an address, not a name), ``h2.authority.<dest>`` (the diagnosis: the raw ``:authority`` is ``[address]:port`` for the IPv6 literal and for a name that resolves only to IPv6). An outcome is a class (``ok`` with its family, or ``error``: Firefox's own error page codes differ between a refused proxy and a missing
+``machine.questions`` (the questions the processes of each run put to the resolver of the machine, a proxy at the launch, judged by name: a destination or an unknown name that ours asks and retail through the same proxy does not, and the name of the proxy by count (``ours <= retail + the lookups of the measures of the exit``), the services of the background of Firefox only shown; read by process on Windows from the event log of the DNS client and by client on Linux from the log of the resolver of the network; ``_dualstack_machine_resolver``), ``zone.timezone``, ``order.atyp``, ``leak.site`` (a direct IPv6 connection of the home), ``zone.context``, ``connect.target`` (the preconnect cell: the target of the CONNECT is an address, not a name), ``h2.authority.<dest>`` (the diagnosis: the raw ``:authority`` is ``[address]:port`` for the IPv6 literal and for a name that resolves only to IPv6). An outcome is a class (``ok`` with its family, or ``error``: Firefox's own error page codes differ between a refused proxy and a missing
 address, a page cannot tell and neither does this). A value that was not measured is a failure, never an agreement.
 
 THE VISITS. A destination gets the extra visits that look for HTTP/3 (``H3_VISITS``, and one QUIC wait after the first visit) only where UDP reaches the site (``quic_road``: the network of the UDP reference carries UDP and has
@@ -2970,6 +2970,39 @@ def names_control_problems(runs: Dict[str, RunData], known: Iterable[str], diagn
     return found
 
 
+def _is_address(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    return True
+
+
+def machine_expectation(cell: Cell, ports: Ports) -> "machine_resolver.Expectation":
+    """What the cell tells the judgement of ``machine.questions`` (``_dualstack_machine_resolver.check``), read from the cell and from its roads, never written by hand: the NAMES of the destinations its load reads (what its workload visits and reads, what its
+    contexts visit, the name of the STUN when a page of the cell gathers with it; an address literal is no name), and, for each host NAME with which a road of the cell gives its proxy to the browser and to the core (``_road_json``: the road given by name, whatever the lab
+    calls it), how many measures of the exit are made at a proxy given by it: one at the launch (``MEASURES_AT_LAUNCH``) and one for each endpoint of a context that is neither the endpoint of the launch nor one of an earlier context (the cache of exits of the browser
+    holds it, ``MEASURES_PER_PROXY_OF_A_CONTEXT``). A road given by an address has no name to ask and counts none."""
+    spec = WORKLOADS[cell.workload]
+    keys = list(spec["destinations"]) + reads_of(cell.workload) + [dest for ctx in cell.contexts for dest in ctx.destinations]
+    names = {destination_host(key).lower() for key in keys}
+    if (spec["webrtc"] is not None and "name" in spec["webrtc"]["stun"]) or any(ctx.webrtc for ctx in cell.contexts):
+        names.add(services.STUN_HOST)
+    measures: Dict[str, int] = {}
+    endpoints: Set[Tuple[str, str, int]] = set()
+    for index, r in enumerate([cell.road] + [ctx.road for ctx in cell.contexts]):
+        if r is None or r.kind not in proxies.KINDS:
+            continue
+        road = _road_json(r, ports)
+        endpoint = (road["kind"], road["host"], road["port"])
+        if endpoint in endpoints:
+            continue
+        endpoints.add(endpoint)
+        if not _is_address(road["host"]):
+            measures[road["host"].lower()] = measures.get(road["host"].lower(), 0) + (machine_resolver.MEASURES_AT_LAUNCH if index == 0 else machine_resolver.MEASURES_PER_PROXY_OF_A_CONTEXT)
+    return machine_resolver.Expectation(frozenset(name for name in names if not _is_address(name)), measures)
+
+
 def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports: Ports, zone_of: Callable[[str], Optional[str]], skip: Sequence[str] = (),
                echo_names: Optional[Sequence[str]] = None) -> CellResult:
     """The differences of ``cell`` against its references (``references`` maps a ``Reference.id`` to its run), and what is wrong with the references themselves."""
@@ -2999,7 +3032,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
         outcome_red = bool(result.differences or result.reference_problems)      # only the outcome stops the comparison of the other columns: a difference of the questions to the resolver of the machine is one more, never the end of the cell
         outcome_run = references.get(cell.ref_outcome.id)
         if cell.road is not None and cell.road.kind in proxies.KINDS and outcome_run is not None:      # the questions the processes of each run put to the resolver of the machine, read against retail through the same proxy (a run of it that was not made is the problem ``judge_outcome`` says)
-            found, broken, asked_ours, asked_retail = machine_resolver.check(ours.record.get("machine_resolver"), outcome_run.record.get("machine_resolver"))
+            found, broken, asked_ours, asked_retail = machine_resolver.check(ours.record.get("machine_resolver"), outcome_run.record.get("machine_resolver"), machine_expectation(cell, ports))
             result.differences += found
             result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
             result.readings_ours.update(asked_ours)
