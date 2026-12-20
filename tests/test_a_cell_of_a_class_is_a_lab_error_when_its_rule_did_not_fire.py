@@ -313,6 +313,7 @@ def test_the_cell_of_every_name_is_in_the_catalogue_on_a_road_of_names_only_with
     assert cell.id in {c.id for c in reply4.cells()} and road.name not in {c.road.name for c in m.cells_catalogue() if c.id != cell.id and c.road is not None}, "the road, so the double, is the cell's own"
     assert [c.id for c in m.cells_catalogue() if c.road is not None and c.road.klass == EVERY_NAME_CLASS] == [EVERY_NAME_CELL], "only the road of names has the variant: on the road of addresses the DoH goes by address and the rule would not fire"
     assert pc.CLASSES[EVERY_NAME_CLASS].module == "_proxy_class_reply4_late" and not pc.CLASSES[EVERY_NAME_CLASS].path and pc.proxy_class(EVERY_NAME_CLASS) is reply4.PROXY
+    assert EVERY_NAME_CLASS in pc.CLASSES_OF_THE_DECLARED_LIST and pc.CLASSES[EVERY_NAME_CLASS].declared_list == "engine-doh-tunnel" and not pc.CLASSES[EVERY_NAME_CLASS].sometimes, "a class of the declared list, never presented as a class seen"
     assert getattr(reply4, "LEGS_WITHOUT_THE_REQUEST", {}) == {}, "no leg is declared without the request"
     assert not [e for e in m.read_known()["differences"] if e["cell"] == cell.id], "no difference and no expectation is declared for the cell: if ours does not load where retail loads, the cell is red"
     assert EVERY_NAME_CELL not in (Path(m.__file__).resolve().parent.parent / "ci" / "differences-have-a-stock-test.json").read_text(encoding="utf-8"), "and no test of stock stands for a difference of the cell"
@@ -350,11 +351,11 @@ def test_the_leg_of_ours_of_the_second_rule_needs_a_refusal_of_the_name_of_the_d
     mozilla = reply4._mozilla_hosts()[0]
     by_doh, doh_left, only_mozilla, only_page = [], [], [], []
     refusal(by_doh, doh.DOH_HOST, 3)
-    refusal(doh_left, doh.DOH_HOST, 3, px.CLIENT_GONE)
+    refusal(doh_left, doh.DOH_HOST, 3, px.CLIENT_GONE)      # a client that left during the wait is not a refusal of the proxy
     refusal(only_mozilla, mozilla, 3)
     connect(only_page, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test", seq=1)
-    assert reply4.rule_fired(cell, "ours", by_doh) is None and reply4.rule_fired(cell, "ours", doh_left) is None
-    for records in (only_mozilla, only_page, []):
+    assert reply4.rule_fired(cell, "ours", by_doh) is None
+    for records in (doh_left, only_mozilla, only_page, []):
         text = reply4.rule_fired(cell, "ours", records)
         assert text is not None and text.startswith("not measured") and cell.id in text and doh.DOH_HOST in text and "ours" in text
     wrong_code, wrong_wait, document, start, literal = [], [], [], [], []
@@ -370,11 +371,12 @@ def test_the_leg_of_ours_of_the_second_rule_needs_a_refusal_of_the_name_of_the_d
 def test_the_leg_of_retail_of_the_second_rule_is_due_when_any_name_it_fails_was_refused(start_names):
     the_cell_of_every_name()
     cell = types.SimpleNamespace(id=EVERY_NAME_CELL)
-    mozilla_refused, document_only = [], []
+    mozilla_refused, document_only, mozilla_left = [], [], []
     refusal(mozilla_refused, reply4._mozilla_hosts()[0], 4)
+    refusal(mozilla_left, reply4._mozilla_hosts()[0], 4, px.CLIENT_GONE)
     connect(document_only, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test", seq=1)
     assert reply4.rule_fired(cell, "retail", mozilla_refused) is None
-    for records in (document_only, []):
+    for records in (document_only, mozilla_left, []):
         text = reply4.rule_fired(cell, "retail", records)
         assert text is not None and text.startswith("not measured") and "retail" in text and cell.id in text
 
@@ -396,6 +398,7 @@ def test_the_readings_of_the_second_rule_count_the_refusals_and_order_the_docume
     the_cell_of_every_name()
     cell = types.SimpleNamespace(id=EVERY_NAME_CELL)
     mozilla = reply4._mozilla_hosts()[0]
+    column = m.CLASS_READINGS_COLUMN
 
     def read(*steps: Any) -> Dict[str, str]:
         records: List[Dict[str, Any]] = []
@@ -409,23 +412,24 @@ def test_the_readings_of_the_second_rule_count_the_refusals_and_order_the_docume
     def refused(target: str, seq: int, outcome: str = px.SCRIPTED_REPLY):
         return lambda records: refusal(records, target, seq, outcome)
 
-    assert read() == {"connect.names.refused": "0", "connect.names.refused.doh": "0", "connect.names.left": "0", "connect.document": "not reached"}
+    assert read() == {column + "names.refused": "0", column + "names.refused.doh": "0", column + "names.left": "0", column + "document": "not reached"}
     assert read(page(seq=1), refused(doh.DOH_HOST, 2), refused(mozilla, 3), refused(OTHER_NAME, 4, px.CLIENT_GONE), refused(START_NAMES[0], 5), refused("dual.test", 6, px.CLIENT_GONE)) == {
-        "connect.names.refused": "2", "connect.names.refused.doh": "1", "connect.names.left": "1", "connect.document": "served before the first refusal"}
-    assert read(refused(mozilla, 1), page(seq=2))["connect.document"] == "served after the first refusal"
-    assert read(page(seq=4), refused(doh.DOH_HOST, 2))["connect.document"] == "served after the first refusal", "by the arrival of the requests, whatever the order the records were written in"
-    assert read(refused(mozilla, 5, px.CLIENT_GONE), refused(doh.DOH_HOST, 4), page(seq=3))["connect.document"] == "served before the first refusal", "the first refusal is the first to arrive, whatever the order the records were written in"
-    assert read(page())["connect.document"] == "served no refusal"
-    assert read(page(px.NO_ADDRESS, 4), refused(doh.DOH_HOST, 2))["connect.document"] == "not served (%s) after the first refusal" % px.NO_ADDRESS
+        column + "names.refused": "2", column + "names.refused.doh": "1", column + "names.left": "1", column + "document": "served before the first refusal"}
+    assert read(refused(mozilla, 1), page(seq=2))[column + "document"] == "served after the first refusal"
+    assert read(page(seq=4), refused(doh.DOH_HOST, 2))[column + "document"] == "served after the first refusal", "by the arrival of the requests, whatever the order the records were written in"
+    assert read(refused(mozilla, 5, px.CLIENT_GONE), refused(doh.DOH_HOST, 4), page(seq=3))[column + "document"] == "served before the first refusal", "the first refusal is the first to arrive, whatever the order the records were written in"
+    assert read(page())[column + "document"] == "served no refusal"
+    assert read(page(px.NO_ADDRESS, 4), refused(doh.DOH_HOST, 2))[column + "document"] == "not served (%s) after the first refusal" % px.NO_ADDRESS
     unordered: List[Dict[str, Any]] = []
     connect(unordered, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test")
     connect(unordered, px.SCRIPTED_REPLY, proxy_kind=px.SOCKS5, target=doh.DOH_HOST, code=reply4.REPLY_CODE, delay_ms=reply4.REPLY_AFTER_MS)
-    assert reply4.readings(cell, "retail", unordered)["connect.document"] == "served order unknown"
+    assert reply4.readings(cell, "retail", unordered)[column + "document"] == "served order unknown"
 
 
 def test_the_matrix_puts_the_readings_of_a_class_in_the_readings_of_each_leg_and_the_missing_precondition_is_a_lab_error_that_names_the_cell(start_names):
     cell = the_cell_of_every_name()
     name = cell.road.name
+    column = m.CLASS_READINGS_COLUMN
     ours: List[Dict[str, Any]] = []
     retail: List[Dict[str, Any]] = []
     refusal(ours, doh.DOH_HOST, 2, name=name)
@@ -435,12 +439,32 @@ def test_the_matrix_puts_the_readings_of_a_class_in_the_readings_of_each_leg_and
     result = m.CellResult(cell.id, [])
     m.verify_class_rule_fired(cell, types.SimpleNamespace(proxy_log=ours), types.SimpleNamespace(proxy_log=retail), object(), result)
     assert result.reference_problems == [] and result.differences == []
-    assert result.readings_ours["connect.document"] == result.readings_retail["connect.document"] == "served before the first refusal"
-    assert (result.readings_ours["connect.names.refused.doh"], result.readings_retail["connect.names.refused.doh"]) == ("1", "0")
+    assert result.readings_ours[column + "document"] == result.readings_retail[column + "document"] == "served before the first refusal"
+    assert (result.readings_ours[column + "names.refused.doh"], result.readings_retail[column + "names.refused.doh"]) == ("1", "0")
     without_doh = m.CellResult(cell.id, [])
     m.verify_class_rule_fired(cell, types.SimpleNamespace(proxy_log=retail), types.SimpleNamespace(proxy_log=retail), object(), without_doh)
     assert len(without_doh.reference_problems) == 1 and without_doh.reference_problems[0].startswith("lab error: the rule of the class %s did not fire in the leg ours of the cell %s" % (EVERY_NAME_CLASS, cell.id))
     assert "not measured" in without_doh.reference_problems[0]
+
+
+def test_the_declared_list_names_the_cell_of_the_second_rule_for_the_tunnel_of_the_doh_and_for_no_other_entry(start_names):
+    """RED before: the entry ``engine-doh-tunnel`` named no cell in which the proxy refuses the DoH tunnel. The rule of the list: for every entry, the DoH tunnel included, a cell in which the proxy refuses it."""
+    import _proxy_requests_beyond_stock as listed
+    cell = the_cell_of_every_name()
+    entries = {entry["id"]: entry for entry in listed.load_declared()}
+    assert cell.id in entries["engine-doh-tunnel"]["cells"], "the cell that has the proxy refuse the name of the DoH is a cell of the entry that declares the tunnel"
+    assert [i for i, entry in entries.items() if cell.id in entry["cells"]] == ["engine-doh-tunnel"], "and of no other entry: its refusals are of the tunnel of the DoH"
+    assert cell.ref_outcome is not None, "a cell of the list is judged against retail through the same proxy (test_proxy_requests_beyond_stock_judge)"
+
+
+def test_the_columns_a_class_adds_have_a_prefix_of_their_own_that_the_matrix_keeps_and_does_not_judge_as_the_time_of_the_page(start_names):
+    """RED before: the columns started with ``connect.``, the prefix of the time of the page, which ``judge_cell`` judges; the prefix of a class is its own and is held by name."""
+    cell = types.SimpleNamespace(id=EVERY_NAME_CELL)
+    assert m.CLASS_READINGS_COLUMN in m.SHOWN_WITH_THE_READINGS and m.CONNECT_START_COLUMN in m.SHOWN_WITH_THE_READINGS
+    assert not m.CLASS_READINGS_COLUMN.startswith(m.CONNECT_START_COLUMN) and not m.CONNECT_START_COLUMN.startswith(m.CLASS_READINGS_COLUMN)
+    found = reply4.readings(cell, "ours", [])
+    assert found and all(column.startswith(m.CLASS_READINGS_COLUMN) for column in found), sorted(found)
+    assert not [column for column in found if column.startswith(m.CONNECT_START_COLUMN)], "none of its columns is read as the time of the page"
 
 
 def test_the_contract_of_a_module_checks_the_signature_of_its_readings(start_names):

@@ -15,15 +15,16 @@ Which names. The rule is fixed, by name, never random (how it stands for the "so
 The name of the page (``dual.test``) is never among them: a proxy that failed it would fail retail too, and the cell would prove nothing (``judge_outcome``: a problem of the reference). Nothing here sleeps: the wait is
 the ``delay_ms`` of the decision, carried out by the proxy in the thread of the connection and ended when the proxy closes.
 
-THE SECOND RULE (``Reply4EveryNameButTheDocument``, the class ``KLASS_EVERY_NAME``, the cell ``CELL_EVERY_NAME``). Source: the catalogue of the classes, class ``socks-reply-4-after-three-seconds-to-connect-by-name``, the observation
-behind ``p5-socks5-b``: the entry answers reply 4 after about three seconds to the CONNECT by name of several names (the resources of the page, the hosts of Firefox's own, the name of the DoH server) and tunnels the document; retail
-loads the page there (the document is tunnelled, 7 names are refused), and the product does not when the name of the DoH is among the refused ones, because every lookup of the product goes through the DoH. The first rule fails
-the names that a browser of the lab asks and never the name of the DoH; this one fails EVERY CONNECT by name, the name of the DoH server and the hosts of Mozilla included, with the same answer (reply ``REPLY_CODE`` after ``REPLY_AFTER_MS``,
-no number of its own), for the whole of the cell (no window of time). Two names are served, and only two:
+THE SECOND RULE (``Reply4EveryNameButTheDocument``, the class ``KLASS_EVERY_NAME``, the cell ``CELL_EVERY_NAME``). It is not a class seen on a real proxy: it is the variant of ``KLASS`` that the declared list of the requests beyond
+retail asks for (``tests/gates/proxy_requests_beyond_stock.json``, the entry ``engine-doh-tunnel``, which the cell proves). THE SOURCE is the rule of that list: for every entry of it, the DoH tunnel included, there is a cell in which
+the proxy refuses the request, and where retail loads the page, ours loads it; the DoH through the proxy does not decide whether the page loads. The class seen that it is near (the census) is ``KLASS``: its real entries answered reply 4 after
+about three seconds to the CONNECT by name of several names (the resources of the page, the hosts of Firefox's own, the name of the DoH server) and tunnelled the document, and retail loaded the page there. The first rule fails the names
+that a browser of the lab asks and never the name of the DoH; this one fails EVERY CONNECT by name, the name of the DoH server and the hosts of Mozilla included, with the same answer (reply ``REPLY_CODE`` after ``REPLY_AFTER_MS``, no
+number of its own), for the whole of the cell (no window of time). Two kinds of names are served, and only two:
 
-* the name of the document of the cell (``lab.NAMES[DOCUMENT_DESTINATION]``, the destination of its workload): the entry tunnels it;
-* the names the core asks at its start to learn its exit (``_core_start_names``, the same as the first rule): in the two windows of the catalogue where the product was behind this class the context was born, so the measure of
-  the exit had passed; a double that failed them would stop the product before its page, and the cell would read a launch that the real entries did not stop.
+* the name of the document of the cell (``lab.NAMES[DOCUMENT_DESTINATION]``, the destination of its workload): the proxy tunnels it;
+* the names the core asks at its start to learn its exit (``_core_start_names``, the same as the first rule). They have entries of their own in the declared list (``exit-probe-ipv4-by-name`` and ``exit-probe-ipv6-by-address-and-by-name``), each
+  with the cells that prove it, so they are not this cell's to refuse; and a double that failed them would stop the launch before the page, and the cell would read a launch that does not reach the DoH.
 
 Firefox 159, which the retail leg runs: reply 4 becomes ``PR_BAD_ADDRESS_ERROR`` (netwerk/socket/nsSOCKSIOLayer.cpp:934-936) and then ``NS_ERROR_UNKNOWN_HOST`` (netwerk/base/nsSocketTransport2.cpp:236); ``RecoverFromError`` tries
 only the next address of the name of the PROXY (netwerk/base/nsSocketTransport2.cpp:1811 and :1858-1862), so the name of the destination is not tried again by another road.
@@ -47,8 +48,8 @@ REPLY_AFTER_MS = 3030
 #: The questions of the core by name whose first name fails: the families of its exit (``invisible_core._geo._NAME_ECHOES`` has the keys ``v4`` and ``v6``).
 CORE_START_QUESTIONS = ("v4", "v6")
 
-#: The class of the second rule (the variant of ``KLASS`` that fails every name but the document), the cell that judges it, and the workload of the cell with the destination of it that is the document. The class has no file of
-#: its own in the catalogue: it is the road variant of ``KLASS`` (as ``proxy-given-by-name`` is of the cells that give the proxy by name), its observation is the one of ``KLASS`` (``p5-socks5-b``).
+#: The class of the second rule (the variant of ``KLASS`` that fails every name but the document), the cell that judges it, and the workload of the cell with the destination of it that is the document. The class is no class of the catalogue
+#: of the classes seen: it is one of ``_proxy_classes.CLASSES_OF_THE_DECLARED_LIST``, for the entry ``engine-doh-tunnel`` of the declared list.
 KLASS_EVERY_NAME = "socks-reply-4-to-every-name-but-the-document"
 CELL_EVERY_NAME = "socks5-reply4-every-name-but-the-document-names-only"
 WORKLOAD = "dual-only"
@@ -137,38 +138,37 @@ def _by_name(record: dict) -> bool:
     return record.get("command") == "CONNECT" and record.get("target_kind") == proxies.KIND_NAME and isinstance(record.get("target"), str)
 
 
-def _answered_by_the_rule(record: dict) -> bool:
-    """A CONNECT by name that the rule answered with reply ``REPLY_CODE`` after ``REPLY_AFTER_MS`` (``scripted_reply``), or whose client left during that wait (``client_gone``: the core's questions have a timeout of about three seconds)."""
-    return _by_name(record) and (record.get("outcome") == proxies.SCRIPTED_REPLY and record.get("code") == REPLY_CODE and record.get("delay_ms") == REPLY_AFTER_MS
-                                 or record.get("outcome") == proxies.CLIENT_GONE)
+def _refused_by_the_rule(record: dict) -> bool:
+    """A CONNECT by name that the rule answered with reply ``REPLY_CODE`` after ``REPLY_AFTER_MS`` (``scripted_reply``). A client that left during the wait (``client_gone``) is not a refusal of the proxy: it is counted apart (``readings``)."""
+    return _by_name(record) and record.get("outcome") == proxies.SCRIPTED_REPLY and record.get("code") == REPLY_CODE and record.get("delay_ms") == REPLY_AFTER_MS
 
 
 def _every_name_fired(cell: "object", leg: str, connects: List[dict]) -> Optional[str]:
     """``rule_fired`` of ``CELL_EVERY_NAME``. Ours: the PRECONDITION of the cell is that the double refused a CONNECT by name to the name of the DoH (``doh_name``), because that is the refusal the cell is about: without it the cell has
     measured nothing and says so (``not measured``). Retail never asks the DoH: its leg is due when the double refused any name the rule fails."""
-    refused = [r for r in connects if _answered_by_the_rule(r) and fails_every_name_but_the_document(r["target"])]
+    refused = [r for r in connects if _refused_by_the_rule(r) and fails_every_name_but_the_document(r["target"])]
     if leg == "ours":
         if any(_clean(r["target"]) == doh_name() for r in refused):
             return None
-        return ("not measured: the ours leg of the cell %s sent %d CONNECTs to the double of %s and none by name to the DoH %s was refused by the rule (reply %d after %d ms, or left by the client during that wait); names refused: %s"
+        return ("not measured: the ours leg of the cell %s sent %d CONNECTs to the double of %s and none by name to the DoH %s was refused by the rule (reply %d after %d ms); names refused: %s"
                 % (cell.id, len(connects), KLASS_EVERY_NAME, doh_name(), REPLY_CODE, REPLY_AFTER_MS, sorted({_clean(r["target"]) for r in refused}) or "none"))
     if refused:
         return None
-    return ("not measured: the retail leg of the cell %s sent %d CONNECTs to the double of %s and none by name to a name the rule fails (every name but %s) was refused (reply %d after %d ms, or left by the client during that wait)"
+    return ("not measured: the retail leg of the cell %s sent %d CONNECTs to the double of %s and none by name to a name the rule fails (every name but %s) was refused (reply %d after %d ms)"
             % (cell.id, len(connects), KLASS_EVERY_NAME, document_name(), REPLY_CODE, REPLY_AFTER_MS))
 
 
 def readings(cell: "object", leg: str, records: List[dict]) -> Dict[str, str]:
     """The readings of ``CELL_EVERY_NAME`` for a leg, from the records of its double (``verify_class_rule_fired`` puts them in the readings of the leg; they are shown and never compared). The load, with the name of the error, is the column
-    ``tcp.dual`` that every cell has. The proxy has no mark of the end of the load, so the counts are those of the records of the leg when the run closed, in the order the events happened, never in seconds:
+    ``tcp.dual`` that every cell has. The columns start with ``_dualstack_matrix.CLASS_READINGS_COLUMN``, the prefix the matrix keeps with the readings of a green cell, and not with ``connect.``, whose columns are the time of the page and are judged. The proxy has no mark of the end of the load, so the counts are those of the records of the leg when the run closed, in the order the events happened, never in seconds:
 
-    * ``connect.names.refused``: how many CONNECTs by name the double answered with reply ``REPLY_CODE`` (``scripted_reply``) for a name the rule fails, and ``.doh`` how many of them were to the name of the DoH;
-    * ``connect.names.left``: how many CONNECTs by name to a name the rule fails the client left during the wait (``client_gone``);
-    * ``connect.document``: whether the CONNECT to the document reached the double and was served, and whether it came before or after the first refusal, by ``seq`` (the number of the request at its arrival, ``Proxy._arrived``)."""
+    * ``double.names.refused``: how many CONNECTs by name the double answered with reply ``REPLY_CODE`` (``scripted_reply``) for a name the rule fails, and ``.doh`` how many of them were to the name of the DoH;
+    * ``double.names.left``: how many CONNECTs by name to a name the rule fails the client left during the wait (``client_gone``);
+    * ``double.document``: whether the CONNECT to the document reached the double and was served, and whether it came before or after the first refusal, by ``seq`` (the number of the request at its arrival, ``Proxy._arrived``)."""
     if cell.id != CELL_EVERY_NAME:
         return {}
     failing = [r for r in records if _by_name(r) and fails_every_name_but_the_document(r["target"])]
-    refused = [r for r in failing if r.get("outcome") == proxies.SCRIPTED_REPLY and r.get("code") == REPLY_CODE and r.get("delay_ms") == REPLY_AFTER_MS]
+    refused = [r for r in failing if _refused_by_the_rule(r)]
     left = [r for r in failing if r.get("outcome") == proxies.CLIENT_GONE]
     document = [r for r in records if _by_name(r) and _clean(r["target"]) == document_name()]
     if not document:
@@ -184,8 +184,10 @@ def readings(cell: "object", leg: str, records: List[dict]) -> Dict[str, str]:
         else:
             when = "before the first refusal" if min(document_seq) < min(first_refusal) else "after the first refusal"
         said = "%s %s" % ("served" if served else "not served (%s)" % sorted({str(r.get("outcome")) for r in document})[0], when)
-    return {"connect.names.refused": str(len(refused)), "connect.names.refused.doh": str(sum(1 for r in refused if _clean(r["target"]) == doh_name())),
-            "connect.names.left": str(len(left)), "connect.document": said}
+    import _dualstack_matrix as m
+    column = m.CLASS_READINGS_COLUMN
+    return {column + "names.refused": str(len(refused)), column + "names.refused.doh": str(sum(1 for r in refused if _clean(r["target"]) == doh_name())),
+            column + "names.left": str(len(left)), column + "document": said}
 
 
 def rule_fired(cell: "object", leg: str, records: List[dict]) -> Optional[str]:

@@ -2269,6 +2269,10 @@ def compare_connect_form(ours_log: Sequence[Dict[str, Any]], retail_log: Sequenc
 
 
 CONNECT_START_COLUMN = "connect."
+#: The prefix of the columns that the module of a class adds to the readings of a leg (``readings`` of ``_proxy_classes``): ``judge_cell`` keeps them with the readings of a green cell. It is not ``CONNECT_START_COLUMN``, whose columns are the time of the page and are judged.
+CLASS_READINGS_COLUMN = "double."
+#: The columns of the outcome that ``judge_cell`` shows with the readings, never compared.
+SHOWN_WITH_THE_READINGS = (CONNECT_START_COLUMN, NAME_ADDRESS_COLUMN, NAME_QUESTIONS_COLUMN, CLASS_READINGS_COLUMN)
 
 
 def build_pref_ms(record: Dict[str, Any], name: str) -> Optional[float]:
@@ -3511,7 +3515,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     result.readings_ours = dict(mine)
     result.readings_retail = {**{k: v for k, v in udp_ref.items() if slot_of(k.split("/")[-1]) == UDP}, **{k: v for k, v in family_ref.items() if slot_of(k.split("/")[-1]) in (FAMILY, RESOLVER)}}
     for side, shown in (("ours", result.readings_ours), ("retail", result.readings_retail)):      # the time of the page, shown with the readings (``check_connect_start`` judged it)
-        shown.update({column: value for column, value in outcome[side].items() if column.startswith((CONNECT_START_COLUMN, NAME_ADDRESS_COLUMN, NAME_QUESTIONS_COLUMN))})
+        shown.update({column: value for column, value in outcome[side].items() if column.startswith(SHOWN_WITH_THE_READINGS)})
     problems, he_ours, he_retail = he_control(cell, ours, family_run)      # the network each browser was given (the control of ``tcp.<dest>``), shown and never compared
     result.reference_problems += problems
     result.readings_ours.update(he_ours)
