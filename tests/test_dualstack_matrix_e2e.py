@@ -516,6 +516,8 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     mark_failures: List[str] = []
     relay: Optional[threading.Thread] = None
     processes: Dict[int, str] = {}
+    roles: Dict[int, str] = {}
+    process_counts: Optional[Dict[str, int]] = None
     with open(stderr_file, "w", encoding="utf-8") as stderr:
         if channel:      # the executor asks on its standard output and is answered on its standard input (``_relay_marks``); it prints nothing else, and what its browser prints there is read and dropped
             process = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True)
@@ -526,7 +528,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
         watcher = DeclarationWatch(process.pid) if watch else None
         if watcher is not None:
             watcher.start()
-        tree = machine_questions_read.ProcessTree(process.pid) if asks and world.platform == WINDOWS else None
+        tree = machine_questions_read.tree_for_run(process.pid, world.platform == LINUX) if asks else None      # on both systems: the processes of the pings and of the generator are counted from it (``process_counts``), and on Windows each question is read by the process that asked; on Linux the test is the subreaper of the tree, so a ping process whose parent ended before it was read stays in it
         if tree is not None:
             tree.start()
         try:
@@ -546,6 +548,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
                 value = watcher.stop()
             if tree is not None:
                 processes = tree.stop()
+                roles, process_counts = tree.roles(), tree.process_counts()
     if relay is not None:
         relay.join(MARK_RELAY_JOIN_S)      # it ends at the end of the standard output of the executor
         with contextlib.suppress(OSError, ValueError):
@@ -572,7 +575,7 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     if probe is not None:      # and whether the wait for the listener to hear the probe ended by itself or by its guard
         record["udp_probe"] = probe
     if asks:      # the questions the processes of the run put to the resolver of the machine (kept in the report with the rest of the record)
-        record["machine_resolver"] = machine_questions(world, net, marks, mark_id, question, question_sent, processes)
+        record["machine_resolver"] = machine_questions(world, net, marks, mark_id, question, question_sent, processes, roles, process_counts)
     names = {r.name for r in roads}
     slices = matrix.slices_of(world.since(marks, world.services_log), [world.since(marks, path) for path in world.proxy_logs], names)
     data = matrix.RunData(record=record, declared=value, extra=dict(record.get("extra") or {}), mozlog=carried, dns_path=lab.dns_path_of(world.description), relay_probe=relay_probe, **resolver_logs(world, marks), **slices)
@@ -591,8 +594,10 @@ def background_of_the_binary(binary: str) -> Dict[str, Any]:
     return dict(_background_of(binary))
 
 
-def machine_questions(world: World, net: str, marks: Dict[Path, int], mark_id: int, probe: str, sent: Optional[str], tree: Dict[int, str]) -> Dict[str, Any]:
-    """The record ``machine_resolver`` of a run (``_dualstack_machine_resolver``): the questions its processes put to the resolver of the machine. Never raises: a reading that fails is a record with a lab error."""
+def machine_questions(world: World, net: str, marks: Dict[Path, int], mark_id: int, probe: str, sent: Optional[str], tree: Dict[int, str], roles: Optional[Dict[int, str]] = None,
+                      process_counts: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
+    """The record ``machine_resolver`` of a run (``_dualstack_machine_resolver``): the questions its processes put to the resolver of the machine, and how many processes of the pings and of the generator of the security state its tree had (``process_counts``; ``roles`` tells
+    Windows which process asked as which). Never raises: a reading that fails is a record with a lab error."""
     try:
         if sent is not None:
             return machine_questions_read.failed_record(probe, "the question of the test for the name %s was not put: %s" % (probe, sent))
@@ -603,12 +608,12 @@ def machine_questions(world: World, net: str, marks: Dict[Path, int], mark_id: i
                 except psutil.Error:
                     return None
             found = machine_questions_read.windows_record(machine_questions_read.read_queries(mark_id), tree, os.getpid(), probe, world.since(marks, world.dns_log) if world.dns_log is not None else [], name_of,
-                                                          machine_questions_read.read_channel())
+                                                          machine_questions_read.read_channel(), roles, process_counts)
         else:
             log = world.trap_log if net == lab.PROXY_CLIENT else world.dns_log
             if log is None:
                 return machine_questions_read.failed_record(probe, "the lab has no log of the resolver of the network %s" % net)
-            found = machine_questions_read.linux_record(world.since(marks, log), net, probe)
+            found = machine_questions_read.linux_record(world.since(marks, log), net, probe, process_counts)
         found["background"] = background_of_the_binary(os.environ.get(BINARY_VARIABLE, ""))      # the names the binary under test makes Firefox ask for by itself, each with its source: the judgement reports them and never judges them
         return found
     except Exception as failure:      # a reading that fails is the lab's error, never the end of the run

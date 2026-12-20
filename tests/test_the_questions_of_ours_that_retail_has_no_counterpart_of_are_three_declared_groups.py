@@ -1,0 +1,247 @@
+"""``name.questions`` and ``machine.questions`` count the same perimeter on both sides: ours is retail plus three declared groups, each with the count of its own source, and red both ways (a question beyond them, a declared group gone).
+
+THE THREE GROUPS (``_dualstack_machine_resolver``, ``GROUP_MEASURE``, ``GROUP_PINGS``, ``GROUP_GENERATOR``), all wanted by the product and none readable by a page:
+
+* (a) THE MEASURE OF THE EXIT of the core: ``LOOKUPS_PER_MEASURE`` of each of A and AAAA for each measure, the measures of a cell read from its roads (``gateway_measures``, ``machine_expectation``), never written by hand;
+* (b) THE PING PROCESSES: ``firefox --backgroundtask pingsender`` processes the close of ours starts, at most one question of each of A and AAAA for each, their NUMBER read from the tree of the run (``ProcessTree.processes``, ``record["machine_resolver"]["processes"]``);
+* (c) THE GENERATOR OF THE SECURITY STATE: the first browser of a cache of the core (``-headless -no-remote -profile <empty>``), identified by its command line (``role_of_command``), which asks the names of the services of Firefox and none of a proxy.
+
+Each group has its tests below: the declared count is green, a question beyond it is red, and the group gone is red. Where the tree was not read (``processes`` is not in the record) the groups are not told apart and the column is read strictly, as before.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+import pytest
+
+import _dualstack_machine_resolver as mr
+import _dualstack_matrix as m
+import _dualstack_services as services
+
+pytestmark = pytest.mark.unit
+
+GATEWAY = services.GATEWAY_HOST.lower()
+PROBE = "p0123456789ab.machine-resolver-probe.test"
+HARNESS = 4000
+CORE, BROWSER, PING_1, PING_2, GENERATOR, SOCKET_OF_PING = 100, 200, 300, 400, 500, 410
+TREE = {CORE: "python.exe", BROWSER: "firefox.exe", PING_1: "firefox.exe", PING_2: "firefox.exe", GENERATOR: "firefox.exe", SOCKET_OF_PING: "firefox.exe"}
+ROLES = {PING_1: mr.ROLE_PING, PING_2: mr.ROLE_PING, SOCKET_OF_PING: mr.ROLE_PING, GENERATOR: mr.ROLE_GENERATOR}
+#: The command lines of a run of ours: the core, the browser of the session, two ping processes with a socket process of the second, and the generator (``default_argv`` of the core and the profile it adds).
+COMMANDS = {
+    CORE: ["python", "-m", "pytest"],
+    BROWSER: ["firefox.exe", "-no-remote", "-profile", "P", "-juggler-pipe", "-headless", "about:blank"],
+    PING_1: ["firefox.exe", "--backgroundtask", "pingsender", "https://incoming.telemetry.mozilla.org/submit/x", "C:/ping1"],
+    PING_2: ["firefox.exe", "--backgroundtask", "pingsender", "https://incoming.telemetry.mozilla.org/submit/y", "C:/ping2"],
+    SOCKET_OF_PING: ["firefox.exe", "-contentproc", "--channel=1", "socket"],
+    GENERATOR: ["firefox.exe", "-headless", "-no-remote", "-profile", "W"],
+}
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the processes of each group are told apart by their command line
+
+def test_a_ping_process_the_generator_and_a_browser_of_the_session_are_told_apart_by_their_command_line():
+    from invisible_core import _security_state_generate as generation
+
+    generator_line = generation.default_argv("firefox.exe") + ["-profile", "W"]
+    assert mr.role_of_command("firefox.exe", generator_line) == mr.ROLE_GENERATOR, "the line the core launches for the generation of the security state (``default_argv`` and the profile it adds)"
+    assert mr.role_of_command("firefox.exe", COMMANDS[BROWSER]) is None, "the browser of the session has -juggler-pipe: it is a browser, headless or not"
+    assert mr.role_of_command("firefox.exe", ["firefox.exe", "-no-remote", "-profile", "P", "-marionette"]) is None
+    assert mr.role_of_command("firefox.exe", COMMANDS[PING_1]) == mr.ROLE_PING == mr.role_of_command("firefox", ["firefox", "-backgroundtask", "pingsender", "u", "p"])
+    assert mr.role_of_command("firefox.exe", ["firefox.exe", "--backgroundtask", "other"]) is None, "another background task is no ping process"
+    assert mr.role_of_command("pingsender.exe", ["pingsender.exe", "https://x", "p"]) is None, "retail's own program of the pings is not the engine's background task"
+    assert mr.role_of_command("python.exe", ["python", "-headless", "-no-remote", "-profile", "x"]) is None, "only the browser's image can be one of them"
+    assert mr.role_of_command("firefox.exe", None) is None and mr.role_of_command("firefox.exe", []) is None, "a command line that could not be read is a browser or the core, as before"
+    assert mr.role_of_command("firefox.exe", COMMANDS[SOCKET_OF_PING]) is None, "a child of a ping process has no role of its own: it takes its parent's (ProcessTree.roles)"
+
+
+def snapshot() -> List[Any]:
+    return [(CORE, 1, "python.exe", 10.0), (BROWSER, CORE, "firefox.exe", 11.0), (PING_1, BROWSER, "firefox.exe", 12.0), (PING_2, BROWSER, "firefox.exe", 12.1), (SOCKET_OF_PING, PING_2, "firefox.exe", 12.2),
+            (GENERATOR, CORE, "firefox.exe", 13.0), (777, 1, "svchost.exe", 5.0)]
+
+
+def test_the_number_of_ping_processes_and_of_generators_is_read_from_the_tree_of_the_run_and_a_child_of_a_ping_takes_its_role():
+    tree = mr.ProcessTree(CORE, read=snapshot, read_command=lambda pid: COMMANDS.get(pid))
+    tree.observe()
+    assert tree.stop() == {pid: name for pid, name in TREE.items()}
+    assert tree.processes() == {mr.ROLE_PING: 2, mr.ROLE_GENERATOR: 1}, "the socket process of a ping is one process of the ping group's tree and not a third ping"
+    assert tree.roles() == ROLES
+    blind = mr.ProcessTree(CORE, read=snapshot)
+    blind.observe()
+    assert blind.processes() == {mr.ROLE_PING: 0, mr.ROLE_GENERATOR: 0} and blind.roles() == {}, "a reader of the processes that is not the real one reads no command line: no role is given"
+    one = mr.ProcessTree(CORE, read=lambda: [row for row in snapshot() if row[0] not in (PING_2, SOCKET_OF_PING)], read_command=lambda pid: COMMANDS.get(pid))
+    one.observe()
+    assert one.processes()[mr.ROLE_PING] == 1, "the number is what the run had, not a constant"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the readings of Windows: each question goes to the group of the process that asked
+
+def event(name: str, kind: str, pid: int) -> Dict[str, Any]:
+    return {"name": name, "type": kind, "pid": pid, "record": 1}
+
+
+def windows(*asked: Dict[str, Any], with_roles: bool = True, processes: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
+    events = [event(PROBE, "A", HARNESS)] + list(asked)
+    found = mr.windows_record(events, TREE, HARNESS, PROBE, [{"name": PROBE}], roles=ROLES if with_roles else None, processes=processes)
+    assert found["lab_error"] is None, found
+    return found
+
+
+def both_types(name: str, pid: int, times: int = 1) -> List[Dict[str, Any]]:
+    return [event(name, kind, pid) for _ in range(times) for kind in ("A", "AAAA")]
+
+
+def expectation(measures: int = 1, **more: Any) -> Any:
+    return mr.Expectation(frozenset({"dual.test"}), {GATEWAY: measures}, **more)
+
+
+def findings(ours: Dict[str, Any], retail: Dict[str, Any], wanted: Any) -> List[str]:
+    return [d.signature for d in mr.check(ours, retail, wanted)[0]]
+
+
+def retail_record() -> Dict[str, Any]:
+    return windows(*both_types(GATEWAY, BROWSER), event("dual.test", "A", BROWSER), with_roles=False)
+
+
+COUNTS = {mr.ROLE_PING: 2, mr.ROLE_GENERATOR: 1}
+
+
+def test_the_questions_of_a_ping_process_and_of_the_generator_are_counted_in_a_group_of_their_own_on_windows():
+    found = windows(*both_types(GATEWAY, PING_1), *both_types(GATEWAY, SOCKET_OF_PING), event("incoming.telemetry.mozilla.org", "A", GENERATOR), event("dual.test", "A", BROWSER), processes=COUNTS)
+    assert found["counts"] == {"browser": {"dual.test/A": 1}, "core": {}, mr.ROLE_PING: {GATEWAY + "/A": 2, GATEWAY + "/AAAA": 2}, mr.ROLE_GENERATOR: {"incoming.telemetry.mozilla.org/A": 1}}
+    assert found["processes"] == COUNTS
+    plain = windows(event("dual.test", "A", BROWSER))
+    assert "processes" not in plain and set(plain["counts"]) == {"browser", "core"}, "a record made with no reading of the processes is as it always was"
+    unseparated = windows(*both_types(GATEWAY, PING_1), with_roles=False)
+    assert unseparated["counts"]["browser"] == {GATEWAY + "/A": 1, GATEWAY + "/AAAA": 1}, "with no roles the question of a ping process is a question of a browser"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- group (a): the measure of the exit of the core
+
+def asked_of_the_gateway(*kinds: str) -> List[Dict[str, Any]]:
+    return [{"name": GATEWAY, "type": kind, "client": m.lab.PROXY_CLIENT} for kind in kinds]
+
+
+def test_a_measure_of_the_exit_is_declared_one_lookup_of_each_type_for_each_measure_and_the_cell_says_how_many_measures_it_makes():
+    declared = mr.DeclaredNameQuestions(measures=1, pings=0)
+    green, problems, ours, retail = m.check_name_questions(asked_of_the_gateway("A", "A"), asked_of_the_gateway("A"), declared=declared)
+    assert green == [] and problems == [] and ours["name.questions"] == "A:2" and retail["name.questions"] == "A:1", "retail asks once, the measure of the exit asks once more"
+    assert ours["name.questions.declared"] == "exit-measure 1 x A,AAAA; ping-processes 0 x A,AAAA; security-state-generator 0" and retail["name.questions.declared"] == "none"
+    beyond, _problems, _ours, _retail = m.check_name_questions(asked_of_the_gateway("A", "A", "A"), asked_of_the_gateway("A"), declared=declared)
+    assert [d.signature for d in beyond] == ["name.questions ours=A:3 retail=A:1"], "one question beyond retail and the measure is outside the three groups"
+    gone, _problems, _ours, _retail = m.check_name_questions(asked_of_the_gateway("A"), asked_of_the_gateway("A"), declared=declared)
+    assert [d.signature for d in gone] == ["name.questions ours=A:1 retail=A:1"], "the lookup of the measure is not there: the declared group is gone, and the declaration is to be taken out with the change that did it"
+    two = mr.DeclaredNameQuestions(measures=2, pings=0)
+    assert m.check_name_questions(asked_of_the_gateway("A", "AAAA", "A", "AAAA", "A", "AAAA"), asked_of_the_gateway("A", "AAAA"), declared=two)[0] == [], "two measures, two lookups of each type"
+    assert m.check_name_questions(asked_of_the_gateway("A", "A", "A"), asked_of_the_gateway("A"), declared=two)[0] == [], "a type of which the machine asks no AAAA is no finding: the total is what has to be there"
+    assert m.check_name_questions(asked_of_the_gateway("A", "A"), asked_of_the_gateway("A"), declared=two)[0] != [], "two measures need two lookups in total"
+    strict = m.check_name_questions(asked_of_the_gateway("A", "A"), asked_of_the_gateway("A"))[0]
+    assert [d.signature for d in strict] == ["name.questions ours=A:2 retail=A:1"], "without a reading of the processes the column is strict, as it was"
+
+
+def test_the_measures_of_a_cell_are_read_from_its_roads_and_not_written():
+    ports = m.Ports(40001, 443, 40002, 40003, {r.name: ("192.0.2.1", 41000 + n) for n, r in enumerate(m.all_roads())}, 40004, 40005)
+    for cell_id, measures in (("by-name-http", 1), ("by-name-socks5-udp", 1), ("gateway-several-addresses", 1), ("by-name-socks5-context", 2), ("socks5-names-only", 0)):
+        assert m.gateway_measures(m.cell_by_id(cell_id), ports) == measures, cell_id
+    assert m.gateway_measures(m.cell_by_id("direct-cli46"), ports) == 0, "no proxy, no measure"
+
+
+def test_the_questions_for_the_name_are_judged_against_the_declared_groups_through_the_cell_and_a_run_whose_tree_was_not_read_is_judged_strictly():
+    cell = m.cell_by_id("by-name-socks5-udp")
+    client = m.machine_client(cell, "windows")
+
+    def linux(kinds: List[str], processes: Optional[Dict[str, int]]) -> m.RunData:
+        record = {"machine_resolver": {"questions": [], "processes": processes}} if processes is not None else {}
+        return m.RunData(record, trap_log=[dict(r, **{m.lab.TRAP_GATEWAY_FIELD: True}) for r in asked_of_the_gateway(*kinds)])
+
+    def judged(ours: m.RunData, retail: m.RunData, measures: int = 1) -> m.CellResult:
+        result = m.CellResult(cell.id, [])
+        m.record_name_questions(result, [ours], [retail], client, measures=measures)
+        return result
+
+    retail = linux(["A"], None)
+    green = judged(linux(["A", "A", "A", "A"], {mr.ROLE_PING: 2, mr.ROLE_GENERATOR: 0}), retail)
+    assert [d for d in green.differences if d.column == "name.questions"] == [] and green.readings_ours["name.questions"] == "A:4" and green.readings_retail["name.questions"] == "A:1", "ours = retail 1 + 1 measure + 2 ping processes"
+    assert green.readings_ours["name.questions.declared"].startswith("exit-measure 1 x A,AAAA; ping-processes 2 x A,AAAA")
+    red = judged(linux(["A"] * 5, {mr.ROLE_PING: 2, mr.ROLE_GENERATOR: 0}), retail)
+    assert [d.signature for d in red.differences] == ["name.questions ours=A:5 retail=A:1"]
+    strict = judged(linux(["A"] * 4, None), retail)
+    assert [d.signature for d in strict.differences] == ["name.questions ours=A:4 retail=A:1"] and "name.questions.declared" not in strict.readings_ours, "no reading of the tree: no group is told apart"
+    assert m.declared_name_questions([linux(["A"], {mr.ROLE_PING: 3})], 2) == mr.DeclaredNameQuestions(2, 3), "the processes are the run's, the measures the cell's"
+    assert m.declared_name_questions([linux(["A"], {mr.ROLE_PING: 3}), linux(["A"], {mr.ROLE_PING: 1})], 0) == mr.DeclaredNameQuestions(0, 4)
+    assert m.declared_name_questions([linux(["A"], None)], 1) is None and m.declared_name_questions([], 1) is None
+
+
+def test_on_windows_the_name_for_the_proxy_is_read_by_the_types_put_and_a_declared_group_adds_the_types_it_asks_and_no_other():
+    declared = mr.DeclaredNameQuestions(measures=1, pings=2)
+    pairs = lambda *kinds: [{"name": GATEWAY, "type": kind, "client": "home"} for kind in kinds]
+    assert m.check_name_questions(pairs("A", "AAAA", "A"), pairs("A"), counted=False, declared=declared)[0] == [], "the core and the ping processes ask A and AAAA: a type beyond retail's that a declared group asks"
+    assert m.check_name_questions(pairs("A", "AAAA"), pairs("A"), counted=False, declared=mr.DeclaredNameQuestions(0, 0))[0] != [], "no declared group asks AAAA"
+    assert m.check_name_questions(pairs("A", "HTTPS"), pairs("A"), counted=False, declared=declared)[0] != [], "a type that no group asks is outside them"
+    assert m.check_name_questions(pairs("A"), pairs("A", "AAAA"), counted=False, declared=declared)[0] != [], "a type that retail put and ours did not is less than retail"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- group (b): the ping processes of the close
+
+def test_the_ping_processes_are_declared_one_question_of_each_type_for_each_process_and_the_number_is_the_runs():
+    ours = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), *both_types(GATEWAY, PING_1), *both_types(GATEWAY, PING_2), event("dual.test", "A", BROWSER), processes=COUNTS)
+    assert findings(ours, retail_record(), expectation()) == [], "the browser as retail, the core at its one lookup, each of the two ping processes at one question of each type"
+    beyond = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), *both_types(GATEWAY, PING_1, 2), *both_types(GATEWAY, PING_2), event("dual.test", "A", BROWSER), processes=COUNTS)
+    assert findings(beyond, retail_record(), expectation()) == ["machine.questions proxy name %s/A of the ping processes: ours 3 > 1 x 2 processes" % GATEWAY, "machine.questions proxy name %s/AAAA of the ping processes: ours 3 > 1 x 2 processes" % GATEWAY]
+    fewer_processes = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), *both_types(GATEWAY, PING_1), *both_types(GATEWAY, PING_2), event("dual.test", "A", BROWSER), processes={mr.ROLE_PING: 1, mr.ROLE_GENERATOR: 0})
+    assert len(findings(fewer_processes, retail_record(), expectation())) == 2, "the allowance is the number of processes the run had: two processes' questions, one process seen"
+    unread = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), *both_types(GATEWAY, PING_1), event("dual.test", "A", BROWSER), with_roles=False)
+    assert findings(unread, retail_record(), expectation()) == ["machine.questions proxy name %s/A of the browser: ours 2 > retail 1" % GATEWAY, "machine.questions proxy name %s/AAAA of the browser: ours 2 > retail 1" % GATEWAY], "with no reading of the tree a ping process is a browser: the old verdict"
+
+
+def test_on_linux_the_ping_processes_add_one_question_of_each_type_each_to_the_total_of_ours():
+    def linux(kinds: List[str], processes: Optional[Dict[str, int]]) -> Dict[str, Any]:
+        records = [{"client": "clipx", "name": PROBE, "type": "A"}] + [{"client": "clipx", "name": GATEWAY, "type": kind} for kind in kinds]
+        return mr.linux_record(records, "clipx", PROBE, processes)
+
+    retail = linux(["A"], None)
+    assert findings(linux(["A"] * 4, COUNTS), retail, expectation()) == [], "retail 1 + 1 lookup of the measure + 2 ping processes"
+    assert findings(linux(["A"] * 5, COUNTS), retail, expectation()) == ["machine.questions proxy name %s/A: ours 5 > retail 1 + core 1 x 1 measure + ping processes 1 x 2" % GATEWAY]
+    assert findings(linux(["A"] * 4, None), retail, expectation()) == ["machine.questions proxy name %s/A: ours 4 > retail 1 + core 1 x 1 measure" % GATEWAY], "no reading of the tree: no ping process is declared"
+    assert linux(["A"], COUNTS)["processes"] == COUNTS and "processes" not in linux(["A"], None)
+
+
+def test_a_declared_group_of_the_pings_that_is_gone_is_a_difference_where_the_rule_of_the_cell_says_the_run_has_them_and_not_otherwise():
+    ours = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), event("dual.test", "A", BROWSER), processes={mr.ROLE_PING: 0, mr.ROLE_GENERATOR: 0})
+    assert findings(ours, retail_record(), expectation()) == [], "the rule of the cell does not say the run has ping processes (the close may cut them before they start): none is no finding"
+    gone = findings(ours, retail_record(), expectation(pings_expected=True))
+    assert gone == ["machine.questions declared group ping-processes is gone: the tree of ours has no ping process"]
+    there = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), event("dual.test", "A", BROWSER), processes=COUNTS)
+    assert findings(there, retail_record(), expectation(pings_expected=True)) == [], "two ping processes are there, whatever they asked"
+
+
+def test_the_lookups_of_the_measures_that_the_core_no_longer_makes_are_a_difference_once_the_groups_are_measured():
+    no_core = windows(*both_types(GATEWAY, BROWSER), event("dual.test", "A", BROWSER), processes=COUNTS)
+    assert findings(no_core, retail_record(), expectation()) == ["machine.questions proxy name %s of the core: the lookups of the measures of the exit are gone, ours 0 < 1 measure" % GATEWAY]
+    assert findings(no_core, retail_record(), expectation(measures=0)) == [], "a cell with no measure at that name declares no lookup"
+    unmeasured = windows(*both_types(GATEWAY, BROWSER), event("dual.test", "A", BROWSER))
+    assert findings(unmeasured, retail_record(), expectation()) == [], "where the tree was not read the old verdict stands: the ceiling alone"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- group (c): the generator of the security state
+
+def test_the_generator_of_the_security_state_asks_its_own_names_and_none_of_a_proxy():
+    own = "incoming.telemetry.mozilla.org"
+    ours = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), event(own, "A", GENERATOR), event(own, "A", GENERATOR), event("dual.test", "A", BROWSER), processes=COUNTS)
+    assert findings(ours, retail_record(), expectation()) == [], "a name that only the generator asks is its own: shown in the counts, not a name of ours that retail does not ask"
+    assert ours["counts"][mr.ROLE_GENERATOR] == {own + "/A": 2}
+    by_the_browser = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), event(own, "A", BROWSER), event("dual.test", "A", BROWSER), processes=COUNTS)
+    other = findings(by_the_browser, retail_record(), expectation())
+    assert len(other) == 1 and other[0].startswith("machine.questions other %s: ours asked it" % own), "the same name asked by the browser is outside the groups"
+    shared = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), event(own, "A", GENERATOR), event(own, "A", BROWSER), event("dual.test", "A", BROWSER), processes=COUNTS)
+    assert len(findings(shared, retail_record(), expectation())) == 1, "a name that the browser asks too is not the generator's alone"
+    proxy = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), event(GATEWAY, "A", GENERATOR), event("dual.test", "A", BROWSER), processes=COUNTS)
+    assert findings(proxy, retail_record(), expectation()) == ["machine.questions proxy name %s/A of the generator of the security state: ours 1 > 0, it is given no proxy" % GATEWAY]
+
+
+def test_a_generator_that_is_gone_is_a_difference_only_where_the_cell_says_the_run_has_one_because_it_runs_once_for_each_cache():
+    no_generator = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), event("dual.test", "A", BROWSER), processes={mr.ROLE_PING: 0, mr.ROLE_GENERATOR: 0})
+    assert findings(no_generator, retail_record(), expectation()) == [], "the state it makes is kept and copied into every profile: a run that has no generation is no regression"
+    gone = findings(no_generator, retail_record(), expectation(generator_expected=True))
+    assert gone == ["machine.questions declared group security-state-generator is gone: the tree of ours has no generator process"]
+    has_one = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), event("dual.test", "A", BROWSER), processes={mr.ROLE_PING: 0, mr.ROLE_GENERATOR: 1})
+    assert findings(has_one, retail_record(), expectation(generator_expected=True)) == []

@@ -48,11 +48,19 @@ def write(path: Path, road: str, target: str, outcome: str = px.SCRIPTED_REPLY, 
         handle.write(json.dumps(records[0]) + "\n")
 
 
+class QuitSession:
+    """The ``RetailSession`` of the double, as ``close_retail`` uses it (``RetailTab.session``): ``quit`` ends the browser and answers its exit code; the order of the close is the ``closed`` of ``events``."""
+
+    def quit(self, seconds: float) -> int:
+        return 0
+
+
 class RetailTab(cells.Tab):
-    """A retail tab whose looks are the steps of the wait: ``at_look`` says what the browser's background does at each one."""
+    """A retail tab whose looks are the steps of the wait: ``at_look`` says what the browser's background does at each one. It has a ``session`` as the real ``cells.RetailTab`` has, for ``run_side`` closes it."""
 
     def __init__(self, events: List[str], at_look: Dict[int, Any]) -> None:
         self.events, self.at_look, self.looks = events, at_look, 0
+        self.session = QuitSession()
 
     def pause(self) -> None:
         self.looks += 1

@@ -654,7 +654,7 @@ def test_the_moment_the_visits_of_each_destination_ended_is_recorded_in_the_orde
     assert "visits_ended" not in cells.new_record("ours", "unit"), "a record that made no visit has none"
 
 
-def test_the_retail_browser_of_a_road_given_by_name_ends_as_a_users_does_before_the_session_kills_what_is_left_and_the_other_roads_keep_the_kill(monkeypatch):
+def test_the_retail_browser_of_every_road_ends_as_a_users_does_once_before_the_session_kills_what_is_left_and_a_road_given_by_name_is_told_from_the_others(monkeypatch):
     seen: List[str] = []
 
     class Fake(cells.CellRetailSession):
@@ -672,7 +672,7 @@ def test_the_retail_browser_of_a_road_given_by_name_ends_as_a_users_does_before_
     monkeypatch.setattr(cells, "CellRetailSession", Fake)
     monkeypatch.setattr(cells.retail, "retail_executable", lambda: "firefox")
     monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: seen.append("measured"))
-    for host, expected in ((services.GATEWAY_HOST, ["open", "measured", "quit", "exit"]), ("px.test", ["open", "measured", "exit"]), (None, ["open", "measured", "exit"])):
+    for host, expected in ((services.GATEWAY_HOST, ["open", "measured", "quit", "exit"]), ("px.test", ["open", "measured", "quit", "exit"]), (None, ["open", "measured", "quit", "exit"])):
         del seen[:]
         road = {"kind": "direct"} if host is None else {"kind": "http", "host": host, "port": 7}
         cells.run_side("retail", parsed("retail", road=road), cells.new_record("retail", "unit"))
@@ -680,7 +680,7 @@ def test_the_retail_browser_of_a_road_given_by_name_ends_as_a_users_does_before_
     assert cells.road_is_given_by_name({"kind": "socks5", "host": services.GATEWAY_HOST, "port": 1}) and not cells.road_is_given_by_name({"kind": "direct"})
 
 
-def test_the_retail_browser_of_a_road_given_by_name_that_does_not_end_is_a_run_that_fails_with_the_word_of_its_quit_and_the_tree_is_still_ended(monkeypatch):
+def test_the_retail_browser_of_a_road_given_by_name_that_does_not_end_is_recorded_as_killed_with_the_word_of_its_quit_and_the_tree_is_still_ended(monkeypatch):
     seen: List[str] = []
 
     class Fake(cells.CellRetailSession):
@@ -696,8 +696,9 @@ def test_the_retail_browser_of_a_road_given_by_name_that_does_not_end_is_a_run_t
     monkeypatch.setattr(cells, "CellRetailSession", Fake)
     monkeypatch.setattr(cells.retail, "retail_executable", lambda: "firefox")
     monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
-    with pytest.raises(RuntimeError, match="did not end in 90 s after Marionette:Quit"):
-        cells.run_side("retail", parsed("retail", road={"kind": "http", "host": services.GATEWAY_HOST, "port": 7}), cells.new_record("retail", "unit"))
+    record = cells.new_record("retail", "unit")
+    cells.run_side("retail", parsed("retail", road={"kind": "http", "host": services.GATEWAY_HOST, "port": 7}), record)
+    assert record["retail_close"]["how"] == cells.CLOSED_BY_KILL and "did not end in 90 s after Marionette:Quit" in record["retail_close"]["error"]["message"], "the run says so with the word of the quit (the cell then reads it: retail_close_problems)"
     assert seen == ["exit"], "the session's own exit ends the tree whatever quit did"
 
 

@@ -906,7 +906,7 @@ FIRST_STARTUP_FLAG = "-first-startup"
 
 class CellRetailSession(retail.RetailSession):
     """The retail session of the twins with two things more: the prefs of the case in its profile, and the capabilities of the Marionette session (``acceptInsecureCerts``). The launch is that of
-    ``RetailSession.__enter__`` (the same command line, display and profile); the session is closed by its ``__exit__``, with the whole tree (after a ``quit`` as a user's ends the browser, for a road given by name: ``closes_as_a_user_does``).
+    ``RetailSession.__enter__`` (the same command line, display and profile); the session is closed by its ``__exit__``, with the whole tree (after a ``quit`` as a user's ends the browser, in every run of retail: ``close_retail``).
 
     The roots of the lab come one of two ways. ``trusted_ca`` imports them through Marionette after the start (``trust_roots``): right for a browser that makes no TLS connection to the lab before the import.
     A browser whose prefs make it connect to a server of the lab CA at start (DoH, ``network.trr.mode`` 3) must not import that way: ``NSSCertDBTrustDomain::GetCertTrust`` reads the trust on the socket thread and
@@ -1942,13 +1942,11 @@ def open_retail(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
     if case["first_startup"]:
         # A new profile, as every retail run with no model (the trust model), started with ``-first-startup``: no wait for any pref, the first window is the event (Marionette answers once it exists). The rollout pref is read once.
         session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trusting_retail_model(stack, executable, case), first_startup=True))
-        closes_as_a_user_does(stack, session, case)
         opened = Opened(RetailTab(session))
         opened.rollout_at_first_window = read_default_pref(session, heorder.ENABLED_PREF)
         return opened
     if case["profile_model"] is None:
         session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trusting_retail_model(stack, executable, case)))
-        closes_as_a_user_does(stack, session, case)
         return Opened(RetailTab(session))
     # A browser that comes back: the profile is a copy of the model, whose database of roots already trusts the CA of the lab. The tab is handed back once the rollout that the enrollment of the model sets again is in the browser.
     model = Path(case["profile_model"])
@@ -1964,12 +1962,22 @@ def road_is_given_by_name(road: Dict[str, Any]) -> bool:
     return road.get("host") == services.GATEWAY_HOST
 
 
-def closes_as_a_user_does(stack: contextlib.ExitStack, session: "CellRetailSession", case: Dict[str, Any]) -> None:
-    """The retail browser of a cell whose proxy is given by name ends as a user's does: ``quit`` (``Marionette:Quit`` with ``eAttemptQuit``, the windows closed and the profile written, then the wait for the process), registered after the session so that it
-    runs BEFORE the session's own ``__exit__``, which ends the whole tree and stays as the guard for a browser that did not end. ``__exit__`` alone kills the tree, and the kill leaves no close to compare: ours closes itself, and what a browser asks for the name of
-    its proxy when it closes (the sender of the telemetry pings, which looks the name up) is part of that close. A browser that does not end within ``quit``'s limit is a run that fails with its message. Any other road keeps the kill: the cells that read it are the cells given by name."""
-    if road_is_given_by_name(case["road"]):
-        stack.callback(session.quit)
+#: How long the retail browser of a run has to end after ``Marionette:Quit``: a guard against a browser that hangs, never the pace of one that ends (``RetailSession.quit`` waits for the exit of the process, an event).
+RETAIL_CLOSE_SECONDS = 90.0
+#: ``record["retail_close"]["how"]``: the browser ended by itself after ``Marionette:Quit`` (``CLOSED_BY_QUIT``: what a user does, and its pings ran as they do for a user), or it did not and its tree was ended (``CLOSED_BY_KILL``: its close and its pings never ran).
+CLOSED_BY_QUIT, CLOSED_BY_KILL = "quit", "killed"
+
+
+def close_retail(session: retail.RetailSession, record: Dict[str, Any], seconds: float = RETAIL_CLOSE_SECONDS) -> None:
+    """Ends the retail browser of a run the way a user's ends (``RetailSession.quit``: ``Marionette:Quit`` with ``eAttemptQuit``, then the wait for its exit), so that its close and its pings run as they do for a user, and ours is compared with a retail that did them.
+    The record says how it ended (``retail_close``: ``how``, the ``exit_code`` and the ``error``): a browser that did not end in ``seconds`` is left to ``RetailSession.__exit__``, which ends its whole tree, and the record says ``CLOSED_BY_KILL`` with the words of the failure,
+    so that the cell is judged against a retail whose close did not run (``_dualstack_matrix.retail_close_problems``) and never in silence. It never raises: the close of a browser is not the end of the run."""
+    try:
+        code = session.quit(seconds)
+    except BaseException as failure:      # noqa: BLE001  a browser that did not end, or whose session was already gone: the tree is ended by the exit of the stack, and the record says so
+        record["retail_close"] = {"how": CLOSED_BY_KILL, "exit_code": None, "error": error_of(failure)}
+        return
+    record["retail_close"] = {"how": CLOSED_BY_QUIT, "exit_code": code, "error": None}
 
 
 def trusting_retail_model(stack: contextlib.ExitStack, executable: str, case: Dict[str, Any]) -> Optional[Path]:
@@ -2138,6 +2146,8 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
             returned = WALL()      # the one reading of the end of the launch: ``returned_seconds`` and the timeline have it
             record["launch"] = {"ok": True, "error": None, "returned_seconds": round(returned - started, 3)}
             record["exit_udp"] = opened.exit_udp
+            if side == "retail":      # registered after the session entered the stack, so it runs before the session ends its tree: the browser is closed as a user closes it, and the tree only if it did not close
+                stack.callback(close_retail, opened.default.session, record)
             if side == "retail" and case["read_prefs"]:
                 record["build_prefs"] = read_retail_prefs(opened.default.session, case["read_prefs"], record["errors"])
             if case["profile_model"] is not None:
