@@ -350,8 +350,8 @@ class _TheOtherCheck:
         follow = world.browser.exit_follow
         real_born = follow.born
 
-        def born(context_id, params, options):
-            decided = real_born(context_id, params, options)
+        def born(context_id, params, options, command):
+            decided = real_born(context_id, params, options, command)
             self.decided.set()
             world.advance(INTERVAL + 1)
             world.exit_is(PROXY_ONE, DERIVATA, self.seen)

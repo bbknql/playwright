@@ -2943,5 +2943,60 @@
   "fix": "oss-invisible/playwright@678645ec913a8b6cd71b83889597aea09d5d7c77",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_road_follows_the_exit.py::test_an_exit_that_changed_with_the_same_families_sends_the_browser_one_road_with_the_udp_of_the_new_exit_measured_once",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "when the exit of a session behind a proxy changed while the session was open and kept the same IP families, only the zone and the position followed: the road the engine was told at launch (the IPv6 address of the exit, from which WebRTC takes its IPv6 host address, and the UDP verdict of the exit) stayed the old exit's, so a page read the IPv6 host network of an exit the session had left; the check now measures the UDP of the new exit through the core and sends the road of that exit once (setSessionRoad, which the server turns into Browser.setBrowserProxy with the proxy of the launch) (red on the parent of a273bd70: the browser was sent no road)",
+  "fix": "oss-invisible/playwright@a273bd706770c523386a8d7618c98165516653d0",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_road_follows_the_exit.py::test_every_live_context_of_the_endpoint_is_sent_the_road_of_the_exit_it_is_at_with_the_udp_measured_once",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a context given a proxy of its own kept the road of the exit of that proxy it was born with after the exit changed with the same IP families, so its pages read the IPv6 host network of the old exit; ExitFollow now measures the UDP of the new exit once per endpoint and sends every live context of the endpoint Browser.setContextProxy with the road of that exit (context_proxy_command of the core) (red on the parent of a273bd70: the contexts were sent no proxy command)",
+  "fix": "oss-invisible/playwright@a273bd706770c523386a8d7618c98165516653d0",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_road_follows_the_exit.py::test_an_exit_that_changes_while_a_context_is_born_is_the_road_the_context_ends_on_and_it_keeps_following",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the road of a context given a proxy of its own was sent to it while it was born: a check of another thread that moved the road of the endpoint between the decision of the birth and its last command sent the context the road of the new exit, and Browser.setContextProxy of the birth (made from the road of the exit the birth saw) overwrote it, so the context stayed on the road of the old exit; _send_road now sends a context in birth nothing and marks it, and birth_done sends the road of the exit the endpoint is at when it is not the one the command of the birth carried (red on the parent of the fix: the last road the context was sent carried the IPv6 address of the old exit)",
+  "fix": "oss-invisible/playwright@511333593f49edd02b3cba5d8299b6f24a5b51a1",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_zone_follows_the_exit.py::test_the_first_check_of_the_exit_is_due_an_interval_after_the_launch_measured_it_not_at_the_first_context_or_page[sync]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the first check of the exit of a session behind a proxy was due at once, because the instant of the last check started at 0, so the first context or page measured through the proxy an exit the launch had just measured; apply_session_geo now starts the interval at the instant the launch's measure ends, so the first check is due one interval (120 s) after it, as the server does for a context with a proxy of its own (red on the parent of the fix: the first page after the launch measured the exit again)",
+  "fix": "oss-invisible/playwright@4f9b538701691f3cba56a028ee2f421e75d34716",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_zone_follows_the_exit.py::test_the_first_check_of_the_exit_is_due_an_interval_after_the_launch_measured_it_not_at_the_first_context_or_page[async]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the first check of the exit of a session behind a proxy was due at once, because the instant of the last check started at 0, so the first context or page measured through the proxy an exit the launch had just measured; apply_session_geo now starts the interval at the instant the launch's measure ends, so the first check is due one interval (120 s) after it, as the server does for a context with a proxy of its own (red on the parent of the fix: the first page after the launch measured the exit again)",
+  "fix": "oss-invisible/playwright@4f9b538701691f3cba56a028ee2f421e75d34716",
+  "pr": "oss-invisible/playwright#714",
+  "added": "2026-12-20"
  }
 ]

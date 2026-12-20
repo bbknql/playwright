@@ -43,7 +43,9 @@ locale, timezone), and `context_options_override=True` makes the server's win.
 THE ZONE AND THE POSITION FOLLOW THE EXIT, as in the in-process client. Before a context or a page is made (`RemoteEndpoint._prepared`) the
 exit of the session is measured again, at most every 120 s (`_follow_exit`: the same rule, detector and function as `InvisiblePlaywright`), and
 what moved goes into the defaults of the contexts made from then on and to every live context that took the zone or the position from them. The
-language does not change. The measurement holds the worker that serves the call, up to 20 s every 120 s.
+language does not change. THE ROAD FOLLOWS TOO: an exit that changed with the families of the launch is told to the engine once per check (the road of the new
+exit, its UDP measured again), and the one that came back gets the road of the launch; a changed family set keeps it. The measurement holds the worker that serves
+the call, up to 20 s every 120 s, and the UDP of a new exit up to the end of nICEr's schedule more.
 
 LIMITS OF THIS FIRST VERSION, said instead of hidden.
   * `launchPersistentContext` and `profile_dir` are not served.
@@ -563,10 +565,14 @@ class RemoteEndpoint:
         return dict(message, params=params)
 
     def _follow_exit(self) -> None:
-        """Make the zone and the position of the session follow its exit, as the in-process client does (`InvisiblePlaywright._segui_uscita`): the
-        same rule for when to measure (`_exit_check_is_due`), the same detector (`egress_ancora_valido`) and the same function (`follow_exit`).
+        """Make the zone, the position and the road of the session follow its exit, as the in-process client does (`InvisiblePlaywright._segui_uscita`): the
+        same rule for when to measure (`_exit_check_is_due`), the same detector (`egress_ancora_valido`), the same function (`follow_exit`) and the same rule for the
+        road (`road_to_follow`, through `CommonLaunch._road_to_follow`).
         What moved is in the defaults of the contexts made from now on, and goes to every live context that took it from them (`setSessionGeo`
-        on its dispatcher). A context with a proxy of its own, or with the zone or the position its client wrote, took nothing and is not touched."""
+        on its dispatcher). A context with a proxy of its own, or with the zone or the position its client wrote, took nothing and is not touched.
+        The road goes to this server's own browser, once per check (`op_set_session_road`, the code the in-process client's `setSessionRoad` reaches): when the
+        exit changed and has the families of the launch, the road of the new exit with its UDP measured again; when it came back, the road of the launch. A
+        measurement or a command that fails leaves the road as it was, and the page opens. A changed family set keeps the road of the launch (known limit)."""
         session = self.session
         if session is None:
             return
@@ -577,6 +583,15 @@ class RemoteEndpoint:
                 return
             outcome, current = _session.egress_ancora_valido(session._proxy, session._exit)
             changes = _session.follow_exit(session, outcome, current)
+            # The browser of this server is the one the road goes to, so it is the owner of the road for `_road_to_follow` (which sends nothing when it has none).
+            session._road_owner = self.browser
+            road = session._road_to_follow(outcome, current)
+            if road is not None:
+                try:
+                    self.browser.op_set_session_road(session._road_params(road))
+                    session._road_exit = road
+                except Exception:                   # noqa: BLE001 - a command that fails leaves the road as it was, and the page opens (no new refusal)
+                    pass
             if not changes:
                 return
             if self.rebuild_defaults is not None:

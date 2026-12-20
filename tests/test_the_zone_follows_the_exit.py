@@ -108,6 +108,9 @@ class _Harness:
         self.decided_for = []
         self.measured = 0
         monkeypatch.setattr(_session, "egress_ancora_valido", self._measure)
+        # The road follows the exit too (tests/test_the_road_follows_the_exit.py): a changed exit measures the UDP of the new exit through the proxy, on the network. This file is
+        # about the zone and the position, and nothing here has a relay: the exchange is the one of a proxy with none (the core answers None), as a hermetic test has it.
+        monkeypatch.setattr("invisible_core._udp_exit.start_measurement", lambda proxy, udp_stun_servers=None: None)
         monkeypatch.setattr("invisible_core._geo.session_geo_of", self._session_geo_of, raising=False)
         self.browser = _AsyncBrowser(_AsyncContext) if cls is AsyncInvisiblePlaywright else _Browser(_Context)
         self.session._patch_new_context_defaults(self.browser)
@@ -457,3 +460,100 @@ def test_a_served_browser_measures_the_exit_at_most_once_per_interval_and_forget
     assert served.checks == 1, "a page in the interval asked the proxy again: %d" % served.checks
     served.server._objects[context].op_close({})
     assert context not in served.endpoint.session_geo_contexts, "a closed context is still in the registry: %r" % (served.endpoint.session_geo_contexts,)
+
+
+@pytest.mark.parametrize("cls", CLASSES)
+def test_until_the_interval_has_gone_by_a_new_context_keeps_the_zone_of_the_old_exit_and_then_takes_the_new_one(monkeypatch, cls):
+    """There is no timer: after the exit changed, the zone and the position stay those of the old exit until the call that opens a context or a page finds
+    `_INTERVALLO_CONTROLLO_USCITA_S` (120 s) gone by since the last check, the first one being due that long after the measure of the launch. The clock is a fake one, set
+    before the launch, so the measure of the launch falls at 1000.0 and no real second passes."""
+    interval = 120.0
+    now = [1000.0]
+    monkeypatch.setattr(_session, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    h = _Harness(monkeypatch, cls)
+    measured = []
+
+    def measure(proxy, atteso, **kw):
+        measured.append(now[0])
+        return h.answer
+
+    monkeypatch.setattr(_session, "egress_ancora_valido", measure)
+
+    def new_context():
+        if cls is AsyncInvisiblePlaywright:
+            context = asyncio.run(h.browser.new_context())
+        else:
+            context = h.browser.new_context()
+        context._impl_obj._browser = SimpleNamespace(_reserve_page_number=lambda: 0)
+        return context
+
+    def new_page(context):
+        if cls is AsyncInvisiblePlaywright:
+            asyncio.run(context.new_page())
+        else:
+            context.new_page()
+
+    def declared(context):
+        return context.kwargs["timezone_id"], context.kwargs["geolocation"]
+
+    h.exit_is(REGGE)
+    first = new_context()
+    assert measured == [], "the first context, made at once after the launch's measure, measured the exit at %r instead of not at all" % (measured,)
+    assert declared(first) == (ROME, POINT_ROME), "the control: the first context declares %r instead of the zone and the position of the launch" % (declared(first),)
+
+    h.exit_is(DERIVATA, TOKYO_EXIT)
+    now[0] = 1000.0 + interval - 1
+    held = new_context()
+    new_page(first)
+    new_page(held)
+    assert measured == [], (
+        "1 s before the interval of the launch's measure was over the exit was measured: the measures were taken at %r; there is one check per %d s, whatever is opened" % (measured, interval))
+    assert declared(held) == (ROME, POINT_ROME), (
+        "a context made 1 s before the interval was over after the exit changed declares %r, expected the zone and the position of the old exit: %s and %r"
+        % (declared(held), ROME, POINT_ROME))
+    assert (h.session._timezone, h.session._geolocation) == (ROME, POINT_ROME), (
+        "the session declares %r and %r before the next check, expected %s and %r" % (h.session._timezone, h.session._geolocation, ROME, POINT_ROME))
+    assert _zone_commands(first) == [] and _zone_commands(held) == [], (
+        "a live context was told the new zone before the next check: %r and %r" % (first.sent, held.sent))
+
+    now[0] = 1000.0 + interval + 1
+    taken = new_context()
+    assert measured == [1000.0 + interval + 1], "1 s after the interval of the launch's measure the exit was measured at %r instead of once" % (measured,)
+    assert declared(taken) == (TOKYO, POINT_TOKYO), "a context made 1 s after the interval declares %r instead of %s and %r" % (declared(taken), TOKYO, POINT_TOKYO)
+    assert _zone_commands(first) == [{"timezoneId": TOKYO, "geolocation": POINT_TOKYO}] and _zone_commands(held) == _zone_commands(first), (
+        "the live contexts were told %r and %r when the check found the new exit" % (first.sent, held.sent))
+
+
+@pytest.mark.parametrize("cls", CLASSES)
+def test_the_first_check_of_the_exit_is_due_an_interval_after_the_launch_measured_it_not_at_the_first_context_or_page(monkeypatch, cls):
+    """A launch behind a proxy measured the exit a moment ago, so the first context and the first page measure nothing: the interval of the checks starts when the
+    measure of the launch ends (the server does the same for a context with a proxy of its own: `ExitFollow` is born checked). The clock is a fake one, set before the
+    launch, so the instant of the measure is 1000.0 and no real second passes."""
+    now = [1000.0]
+    monkeypatch.setattr(_session, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    h = _Harness(monkeypatch, cls)
+    interval = h.session._INTERVALLO_CONTROLLO_USCITA_S
+
+    if cls is AsyncInvisiblePlaywright:
+        context = asyncio.run(h.browser.new_context())
+    else:
+        context = h.browser.new_context()
+    context._impl_obj._browser = SimpleNamespace(_reserve_page_number=lambda: 0)
+
+    def new_page():
+        if cls is AsyncInvisiblePlaywright:
+            asyncio.run(context.new_page())
+        else:
+            context.new_page()
+
+    assert h.measured == 0, (
+        "the first context, made at once after a launch that had just measured the exit, measured it again: %d times, expected 0 (the first check is due %d s after the launch's)" % (h.measured, interval))
+    new_page()
+    assert h.measured == 0, (
+        "the first page, opened at once after the launch, measured the exit again: %d times in all, expected 0 (the first check is due %d s after the launch's)" % (h.measured, interval))
+    now[0] = 1000.0 + interval - 1
+    new_page()
+    assert h.measured == 0, "1 s before the interval of the launch's measure was over a page measured the exit: %d times in all, expected 0" % (h.measured,)
+    now[0] = 1000.0 + interval + 1
+    new_page()
+    assert h.measured == 1, "the first page after the interval of the launch's measure measured the exit %d times in all, expected exactly 1" % (h.measured,)
