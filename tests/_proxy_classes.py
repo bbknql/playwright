@@ -89,6 +89,7 @@ of ours against the outcome of retail), and a test of a double asserts what it a
 """
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import inspect
 import sys
@@ -101,7 +102,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _dualstack_proxies as proxies  # noqa: E402
 
 if TYPE_CHECKING:      # the matrix imports this module inside its functions, and this one imports the matrix inside its own: no cycle at the top
-    from _dualstack_matrix import Cell, Road
+    from _dualstack_matrix import Cell, Context, Road
 
 
 #: The ``group`` of the cells of the classes.
@@ -450,18 +451,20 @@ def check_rule_contract(name: str, module: Any, found: List["Cell"], ids: Tuple[
             raise ValueError("every cell of the class %s of %s declares ours without the request: the class is proven nowhere the product sends the request" % (klass, name))
 
 
-def class_cell(cell_id: str, r: "Road", workload: str = "dual-only", checks: Tuple[str, ...] = ("exit-asked",), unreachable: Tuple[str, ...] = (), executor: Optional[str] = None) -> "Cell":
+def class_cell(cell_id: str, r: "Road", workload: str = "dual-only", checks: Tuple[str, ...] = ("exit-asked",), unreachable: Tuple[str, ...] = (), executor: Optional[str] = None,
+               contexts: Tuple["Context", ...] = (), ref_reads: Tuple[str, ...] = ()) -> "Cell":
     """The cell of a class, with the schema of ``_names_only_cells``: ours through the road ``r``, the outcome judged against retail through THE SAME road (``ref_outcome``), the readings against the home line of the road
     (``ref_family``, ``ref_udp``, ``road_expects_v6``). ``r.klass`` must be set. ``checks`` and ``unreachable`` are those of ``Cell`` (``exit-asked`` reads the exit measured through the proxy). ``executor`` is the one of the cell
-    (``EXECUTOR_PLAIN``: the visit of the plain page, which the home line and retail through the road make too, and which has no reference of the UDP); None is the executor of the cells of the matrix. Call it inside ``cells()``."""
+    (``EXECUTOR_PLAIN``: the visit of the plain page, which the home line and retail through the road make too, and which has no reference of the UDP); None is the executor of the cells of the matrix. ``contexts`` are the contexts of the cell that are on its own road (``Cell.contexts``;
+    one on another road has its own ``ref_context_outcome``, set by the module with ``dataclasses.replace``), and ``ref_reads`` the prefs retail through the road reads from its own browser (``Reference.reads``). Call it inside ``cells()``."""
     import _dualstack_matrix as m
     if not r.klass:
         raise ValueError("the road of the cell %s has no class: road(..., klass=<id>)" % cell_id)
     kind = executor or m.EXECUTOR_CELLS
     family, udp = m.road_references(r)
     return m.Cell(cell_id, GROUP, "clipx", road=r, workload=workload, prefs=m._ours_proxy_prefs(), ref_family=m.Reference(family.net, workload, executor=kind),
-                  ref_udp=m.Reference(udp.net, workload) if udp is not None and kind == m.EXECUTOR_CELLS else None, expect_v6=m.road_expects_v6(r, family), ref_outcome=m.retail_through(workload, r, kind),
-                  checks=checks, unreachable=unreachable, executor=kind, windows_home=family.net if family.net == m.WINDOWS_IPV4_ONLY_HOME else None)
+                  ref_udp=m.Reference(udp.net, workload) if udp is not None and kind == m.EXECUTOR_CELLS else None, expect_v6=m.road_expects_v6(r, family), ref_outcome=dataclasses.replace(m.retail_through(workload, r, kind), reads=tuple(ref_reads)),
+                  checks=checks, unreachable=unreachable, executor=kind, windows_home=family.net if family.net == m.WINDOWS_IPV4_ONLY_HOME else None, contexts=contexts)
 
 
 def pending_ids() -> List[str]:

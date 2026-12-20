@@ -1123,7 +1123,7 @@ def by_name_ports() -> Any:
 
 def test_the_class_given_by_name_has_four_cells_on_the_roads_of_a_relay_a_context_an_http_proxy_and_a_context_behind_the_gateway_with_several_addresses_each_given_by_name_and_judged_on_the_outcome_against_retail_through_the_same_double():
     assert pc.CLASSES[by_name.KLASS].module == "_proxy_class_proxy_by_name" and not pc.CLASSES[by_name.KLASS].pending and not pc.CLASSES[by_name.KLASS].path
-    found = {c.id: c for c in by_name.cells()}
+    found = {c.id: c for c in by_name.address_cells()}
     assert list(found) == [by_name.CELL_UDP, by_name.CELL_CONTEXT, by_name.CELL_HTTP, by_name.CELL_GATEWAY_CONTEXT] == ["by-name-socks5-udp", "by-name-socks5-context", "by-name-http", "gateway-several-addresses-context"]
     shape = {cell_id: (c.road.kind, c.road.policy, c.road.udp, c.road.names_only, c.road.by_name, c.road.first_dead, c.road.klass, c.road.where, c.workload) for cell_id, c in found.items()}
     assert shape == {"by-name-socks5-udp": ("socks5", "v4", "both", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only"),
@@ -1144,7 +1144,7 @@ def test_the_class_given_by_name_has_four_cells_on_the_roads_of_a_relay_a_contex
     in_the_field = found[by_name.CELL_GATEWAY_CONTEXT]
     assert in_the_field.road == found["by-name-http"].road and in_the_field.contexts == (m.Context(m.SECOND_CONTEXT, several.road(), ("dual",)),) and in_the_field.ref_context_outcome == m.retail_through("dual-only", several.road()), "the second context is on the gateway of the other class"
     assert pc.proxy_class(by_name.KLASS) is by_name.PROXY and pc.check_cells("_proxy_class_proxy_by_name", list(found.values())) == list(found.values())
-    assert [c.id for c in m.cells_catalogue() if c.road is not None and c.road.klass == by_name.KLASS] == list(found)
+    assert [c.id for c in m.cells_catalogue() if c.road is not None and c.road.klass == by_name.KLASS] == list(found) + [by_name.CELL_FLAT], "the four cells of the addresses and, last, the cell of the questions for the name"
 
 
 def test_the_cells_given_by_name_give_ours_and_retail_the_name_of_the_gateway_and_never_an_address_and_their_proxies_listen_at_every_address_of_the_name():
@@ -1672,8 +1672,8 @@ def _gateway_asked(kinds: Tuple[str, ...] = ("A", "AAAA"), client: str = lab.PRO
 
 def test_every_cell_of_the_class_given_by_name_reads_the_addresses_of_the_name_and_no_other_cell_of_the_matrix_does():
     assert m.NAME_ADDRESS_CHECK in m.OUTCOME_CHECKS
-    assert [c.id for c in m.cells_catalogue() if m.NAME_ADDRESS_CHECK in c.checks] == [c.id for c in by_name.cells()]
-    by_id = {c.id: c for c in by_name.cells()}
+    assert [c.id for c in m.cells_catalogue() if m.NAME_ADDRESS_CHECK in c.checks] == [c.id for c in by_name.address_cells()]
+    by_id = {c.id: c for c in by_name.address_cells()}
     for cell in by_id.values():
         ours = _run([_row(0, proxy=cell.road.name)], _gateway_asked())
         retail = _run([_row(0, proxy=cell.road.name)], _gateway_asked())
@@ -1891,7 +1891,7 @@ def test_a_leg_that_reached_only_some_sites_is_unmeasured():
 
 def test_only_the_cell_that_takes_addresses_and_the_cells_given_by_name_carry_the_check_of_the_form_of_the_connect_and_the_column_is_read_by_no_other_check():
     assert m.CONNECT_FORM_CHECK == "connect-form" and m.CONNECT_FORM_COLUMN == "connect.form" and m.CONNECT_FORM_CHECK in m.OUTCOME_CHECKS
-    assert sorted(c.id for c in m.cells_catalogue() if m.CONNECT_FORM_CHECK in c.checks) == sorted([TAKES_CELL] + [c.id for c in by_name.cells()])
+    assert sorted(c.id for c in m.cells_catalogue() if m.CONNECT_FORM_CHECK in c.checks) == sorted([TAKES_CELL] + [c.id for c in by_name.address_cells()])
     other = m.cell_by_id("gateway-several-addresses")
     result = m.CellResult(other.id, [])
     m.verify_outcome_checks(other, _run(list(OURS_FORM), []), _run(list(RETAIL_FORM), []), by_name_ports(), result)
@@ -2013,7 +2013,7 @@ def test_a_leg_with_no_question_for_the_name_is_not_measured_and_red_ours_as_unm
 
 @pytest.mark.parametrize("system", ["linux", "windows"])
 def test_every_cell_given_by_name_reads_the_questions_for_the_name_of_each_browser_on_each_system(system):
-    for cell in by_name.cells():
+    for cell in by_name.address_cells():
         if m.other_road_context(cell) is not None:
             continue      # read in ``judge_outcome``, against the two retail runs: the verdict file has its test
         def made(kinds: Tuple[str, ...], times: int = 1, cell: m.Cell = cell) -> m.RunData:
@@ -2059,7 +2059,7 @@ def test_the_questions_for_the_name_are_read_by_the_cells_of_the_name_check_and_
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the form of the page in the cells given by name
 
-@pytest.mark.parametrize("cell", [c for c in by_name.cells() if c.id != by_name.CELL_CONTEXT], ids=lambda c: c.id)
+@pytest.mark.parametrize("cell", [c for c in by_name.address_cells() if c.id != by_name.CELL_CONTEXT], ids=lambda c: c.id)
 def test_a_page_that_ours_sent_by_an_address_of_its_site_where_retail_sent_its_name_is_a_difference_of_the_form_and_not_a_broken_control(cell):
     def sent(*rows: Dict[str, Any]) -> List[Dict[str, Any]]:
         return [dict(r, proxy=cell.road.name) for r in rows]
@@ -2075,7 +2075,7 @@ def test_a_page_that_ours_sent_by_an_address_of_its_site_where_retail_sent_its_n
     assert not [d for d in same.differences if d.column == m.CONNECT_FORM_COLUMN] and same.readings_ours[m.CONNECT_FORM_COLUMN] == same.readings_retail[m.CONNECT_FORM_COLUMN] == "dual:name"
 
 
-@pytest.mark.parametrize("cell", list(by_name.cells()), ids=lambda c: c.id)
+@pytest.mark.parametrize("cell", list(by_name.address_cells()), ids=lambda c: c.id)
 def test_the_file_of_known_differences_declares_the_form_of_the_page_of_each_cell_given_by_name_and_the_cell_is_green_with_it_and_red_without_it(cell):
     """The entries of the file itself: the signature the check writes when ours sends the address of the site where retail sends its name is declared for each cell given by name, and for the second context of ``by-name-socks5-context`` too."""
     page_by_name, page_by_address = _form_connect(NAME_DUAL, "name"), _form_connect(lab.SITE4, "lit4")
@@ -2283,3 +2283,125 @@ def test_the_check_is_read_with_the_outcome_by_the_matrix_on_the_cell_of_the_cla
     module = m.class_module(cell)
     assert module is not None and module[0] == "_proxy_class_socks5_unreachable" and module[1] is pc.load_module("_proxy_class_socks5_unreachable")
 
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the questions for the name of the proxy do not grow with the contexts and the sites
+
+FLAT_CELL = "by-name-http-contexts-sites"
+GATEWAY = services.GATEWAY_HOST
+
+
+def _flat_cell() -> m.Cell:
+    return m.cell_by_id(FLAT_CELL)
+
+
+def _asked_at(*moments: float, kind: str = "A", name: str = GATEWAY, field: bool = True) -> List[Dict[str, Any]]:
+    """The questions of a browser for ``name`` as the trap of Linux records them (the gateway's carry ``lab.TRAP_GATEWAY_FIELD``), one for each moment (``arrived_wall``)."""
+    return [dict(_asked(name, kind), arrived_wall=at, **({lab.TRAP_GATEWAY_FIELD: True} if field and name == GATEWAY else {})) for at in moments]
+
+
+def _ended(*moments: float) -> Dict[str, Any]:
+    return {"visits_ended": [{"context": "default" if n < 2 else "second-context", "dest": "dual" if n % 2 == 0 else "v4only", "wall": at} for n, at in enumerate(moments)]}
+
+
+def test_the_cell_of_the_questions_for_the_name_is_the_http_road_by_name_with_a_second_context_on_the_same_road_and_two_sites_and_carries_neither_the_addresses_nor_the_form():
+    cell = _flat_cell()
+    http = m.cell_by_id(by_name.CELL_HTTP)
+    assert cell.id == by_name.CELL_FLAT and [c.id for c in by_name.cells()][-1] == FLAT_CELL and FLAT_CELL not in [c.id for c in by_name.address_cells()]
+    assert cell.road == http.road and cell.workload == by_name.FLAT_WORKLOAD == "dual-v4only" and m.WORKLOADS["dual-v4only"]["destinations"] == ["dual", "v4only"]
+    assert cell.contexts == (m.Context(m.SECOND_CONTEXT, http.road, ("dual", "v4only")),) and cell.ref_context_outcome is None, "the second context is on the road of the launch: no other road, no other double"
+    assert cell.checks == ("exit-asked", m.NAME_QUESTIONS_FLAT_CHECK) and m.NAME_ADDRESS_CHECK not in cell.checks and m.CONNECT_FORM_CHECK not in cell.checks
+    assert cell.ref_outcome == dataclasses.replace(m.retail_through("dual-v4only", http.road), reads=m.TELEMETRY_PREFS) and cell.ref_outcome.id == "clipx/http-v4-by-name-proxy-given-by-name/dual-v4only", "retail through the same road, reading the same prefs"
+    assert [c.id for c in m.cells_catalogue() if m.NAME_QUESTIONS_FLAT_CHECK in c.checks] == [FLAT_CELL] and m.NAME_QUESTIONS_FLAT_CHECK in m.OUTCOME_CHECKS
+    ports = by_name_ports()
+    assert m.build_case(cell, ports, "ca.pem", "geoip.mmdb")["read_prefs"] == list(m.TELEMETRY_PREFS) == m.build_reference_case(cell.ref_outcome, ports, "lab-trust.pem")["read_prefs"], "ours and retail read the telemetry prefs from the browser"
+    assert "read_prefs" not in m.build_case(m.cell_by_id(by_name.CELL_HTTP), ports, "ca.pem", "geoip.mmdb")
+
+
+def test_the_check_of_the_questions_for_the_name_is_refused_for_a_cell_that_has_nothing_that_could_grow():
+    cell = _flat_cell()
+    with pytest.raises(ValueError, match="name-questions-flat"):
+        dataclasses.replace(cell, contexts=())
+
+
+def test_the_rule_of_the_class_is_read_in_the_cell_of_the_questions_for_the_name_as_in_the_cell_of_the_http_road():
+    cell = _flat_cell()
+    assert by_name.rule_fired(cell, "ours", [_connect()]) is None and by_name.rule_fired(cell, "retail", [_connect()]) is None
+    assert "no CONNECT served" in by_name.rule_fired(cell, "retail", [])
+
+
+def test_questions_that_are_the_same_before_the_first_visit_ended_and_before_the_last_are_no_difference():
+    ends = [10.0, 11.0, 12.0, 13.0]
+    found, shown = m.check_name_questions_flat(_asked_at(1.0, 2.0) + _asked_at(1.0, 2.0, kind="AAAA"), ends)
+    assert found == [] and shown == {"name.questions.first": "A:2,AAAA:2", "name.questions.whole": "A:2,AAAA:2"}
+    found, shown = m.check_name_questions_flat(_asked_at(1.0, 14.0), ends)
+    assert found == [] and shown["name.questions.first"] == shown["name.questions.whole"] == "A:1", "a question after the end of the last visit is the close of the browser, in neither reading"
+
+
+def test_questions_for_the_name_that_come_after_the_first_visit_are_a_difference_with_both_readings():
+    """The finale 7: one lookup for each key of the cache of the host resolver, so each context and each site asked again (three for the first page, then two for the second site, two for the second context...)."""
+    ends = [10.0, 11.0, 12.0, 13.0]
+    found, shown = m.check_name_questions_flat(_asked_at(1.0, 2.0, 3.0, 10.5, 11.5, 12.5) + _asked_at(1.0, 2.0, 3.0, 10.5, 11.5, 12.5, kind="AAAA"), ends)
+    assert [(d.column, d.signature, d.unmeasured) for d in found] == [("name.questions.flat", "name.questions.flat first visit=A:3,AAAA:3 whole workload=A:6,AAAA:6", False)]
+    assert shown == {"name.questions.first": "A:3,AAAA:3", "name.questions.whole": "A:6,AAAA:6"}
+    found, _shown = m.check_name_questions_flat(_asked_at(1.0) + _asked_at(1.0, 12.5, kind="AAAA"), ends)
+    assert [d.signature for d in found] == ["name.questions.flat first visit=A:1,AAAA:1 whole workload=A:1,AAAA:2"], "each type apart"
+
+
+def test_on_windows_the_questions_are_read_by_presence_and_a_count_that_grows_is_not_a_difference_but_a_new_type_is():
+    ends = [10.0, 11.0]
+    found, shown = m.check_name_questions_flat(_asked_at(1.0, 10.5, 10.7), ends, counted=False)
+    assert found == [] and shown["name.questions.first"] == shown["name.questions.whole"] == "multi-gateway.test/A", "Dnscache sends a question again when its answer is late: a count is not a reading of the browser there"
+    found, _shown = m.check_name_questions_flat(_asked_at(1.0) + _asked_at(10.5, kind="AAAA"), ends, counted=False)
+    assert [d.signature for d in found] == ["name.questions.flat first visit=multi-gateway.test/A whole workload=multi-gateway.test/A,multi-gateway.test/AAAA"]
+
+
+@pytest.mark.parametrize("questions, ends, what", [
+    (None, [1.0, 2.0], "the log of the resolver of the machine of ours"),
+    (_asked_at(0.5), [1.0], "the moments two visits ended (the record of ours has 1)"),
+    (_asked_at(0.5), [], "the moments two visits ended (the record of ours has 0)"),
+    ([{"name": GATEWAY, "type": "A"}], [1.0, 2.0], "the moment each question of the name arrived (arrived_wall)"),
+    (_asked_at(1.5), [1.0, 2.0], "a question of ours for the name multi-gateway.test before the end of its first visit"),
+    ([], [1.0, 2.0], "a question of ours for the name multi-gateway.test before the end of its first visit"),
+])
+def test_a_reading_of_the_questions_for_the_name_that_could_not_be_made_is_unmeasured_and_red_and_never_an_agreement(questions, ends, what):
+    found, _shown = m.check_name_questions_flat(questions, ends)
+    assert [(d.column, d.unmeasured, d.signature) for d in found] == [("name.questions.flat", True, "name.questions.flat ours=unmeasured expected=%s" % what)]
+
+
+def test_the_visit_ends_of_a_record_are_its_numbers_in_order_and_nothing_else():
+    assert m.visit_ends(_ended(3.0, 4.5)) == [3.0, 4.5] and m.visit_ends({}) == [] and m.visit_ends({"visits_ended": None}) == []
+    assert m.visit_ends({"visits_ended": [{"wall": "x"}, {"wall": True}, {"context": "a"}, "no", {"wall": 7}]}) == [7.0]
+
+
+def test_what_each_browser_asked_after_its_last_visit_ended_is_shown_for_every_name_and_never_compared():
+    ends = [10.0, 11.0]
+    asked = _asked_at(1.0, 12.0, 12.1, name="incoming.telemetry.mozilla.org", field=False) + _asked_at(12.2, 12.3) + _asked_at(12.4, kind="AAAA")
+    assert m.closing_questions_reading(asked, ends) == "incoming.telemetry.mozilla.org/A:2,multi-gateway.test/A:2,multi-gateway.test/AAAA:1"
+    assert m.closing_questions_reading(asked, ends, counted=False) == "incoming.telemetry.mozilla.org/A,multi-gateway.test/A,multi-gateway.test/AAAA"
+    assert m.closing_questions_reading(_asked_at(1.0), ends) == "none" and m.closing_questions_reading(None, ends) == "unmeasured" and m.closing_questions_reading(asked, []) == "unmeasured"
+    assert m.closing_questions_reading([{"name": "x.test", "type": "A"}], ends) == "unmeasured", "a question with no moment is not counted as a question of the close"
+
+
+def test_the_telemetry_prefs_each_browser_reported_are_shown_in_the_order_of_the_list_and_a_pref_it_did_not_report_is_unmeasured():
+    record = {"build_prefs": {name: {"branch": "effective", "value": n % 2 == 0} for n, name in enumerate(m.TELEMETRY_PREFS)}}
+    assert m.telemetry_reading(record).split(";")[:2] == ["datareporting.healthreport.uploadEnabled=True", "datareporting.policy.dataSubmissionEnabled=False"]
+    assert m.telemetry_reading({}) == ";".join("%s=unmeasured" % name for name in m.TELEMETRY_PREFS)
+    assert "toolkit.telemetry.server=unmeasured" in m.telemetry_reading({"build_prefs": {"toolkit.telemetry.enabled": {"value": False}}})
+
+
+def test_the_cell_reads_the_flat_check_on_ours_and_shows_the_close_and_the_telemetry_of_both_legs():
+    cell = _flat_cell()
+    ends = _ended(10.0, 11.0, 12.0, 13.0)
+    prefs = {"build_prefs": {name: {"branch": "effective", "value": False} for name in m.TELEMETRY_PREFS}}
+    ours = _run([], _asked_at(1.0, 2.0, 10.5, 14.0, 14.1) + _asked_at(14.2, name="incoming.telemetry.mozilla.org", field=False), record=dict(ends, **prefs))
+    retail = _run([], _asked_at(1.0) + _asked_at(14.2, name="incoming.telemetry.mozilla.org", field=False), record=dict(_ended(10.0, 11.0), **prefs))
+    result = m.CellResult(cell.id, [])
+    result.readings_ours, result.readings_retail = {}, {}
+    m.verify_outcome_checks(cell, ours, retail, by_name_ports(), result)
+    assert [(d.column, d.signature) for d in result.differences if d.column.startswith("name.questions")] == [("name.questions.flat", "name.questions.flat first visit=A:2 whole workload=A:3")]
+    assert result.readings_ours["name.questions.first"] == "A:2" and result.readings_ours["name.questions.whole"] == "A:3" and "name.questions.first" not in result.readings_retail
+    assert result.readings_ours["name.questions.closing"] == "incoming.telemetry.mozilla.org/A:1,multi-gateway.test/A:2" and result.readings_retail["name.questions.closing"] == "incoming.telemetry.mozilla.org/A:1"
+    assert result.readings_ours["name.questions.telemetry"] == result.readings_retail["name.questions.telemetry"] == ";".join("%s=False" % name for name in m.TELEMETRY_PREFS)
+    assert not [d for d in result.differences if d.column in (m.NAME_QUESTIONS_COLUMN, m.CONNECT_FORM_COLUMN) or d.column.startswith("name.address")], "the cell reads neither the addresses, nor the form, nor the count against retail"
+    assert m.NAME_QUESTIONS_COLUMN in m.SHOWN_WITH_THE_READINGS and all(column.startswith(m.NAME_QUESTIONS_COLUMN) for column in ("name.questions.first", "name.questions.whole", "name.questions.closing", "name.questions.telemetry", "name.questions.flat"))

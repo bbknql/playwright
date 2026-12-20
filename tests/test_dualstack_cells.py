@@ -635,6 +635,72 @@ def test_the_seconds_a_context_took_to_open_are_recorded_for_each_context_and_no
     assert "contexts_opened" not in plain, "a case with no context records none"
 
 
+def test_the_moment_the_visits_of_each_destination_ended_is_recorded_in_the_order_they_ended_for_the_default_context_and_for_each_context(monkeypatch):
+    clock = {"now": 100.0}
+    monkeypatch.setattr(cells, "WALL", lambda: clock["now"])
+
+    class Moving(FakeTab):
+        def goto(self, url: str) -> Optional[str]:      # every navigation takes a second of the clock
+            clock["now"] += 1.0
+            return super().goto(url)
+
+    behaviour = lambda url: {"family": 4, "protocol": "h2"}      # noqa: E731
+    default, second = Moving(behaviour), Moving(behaviour)
+    road = {"kind": "http", "host": "px.test", "port": 7}
+    case = parsed(destinations=["dual", "v4only"], contexts=[{"name": "second-context", "road": road, "destinations": ["dual", "v4only"]}])
+    record = cells.new_record("retail", "unit")
+    cells.measure_tabs(cells.Opened(default, lambda _road: second), case, record)
+    assert [(row["context"], row["dest"], row["wall"]) for row in record["visits_ended"]] == [("default", "dual", 101.0), ("default", "v4only", 102.0), ("second-context", "dual", 103.0), ("second-context", "v4only", 104.0)]
+    assert "visits_ended" not in cells.new_record("ours", "unit"), "a record that made no visit has none"
+
+
+def test_the_retail_browser_of_a_road_given_by_name_ends_as_a_users_does_before_the_session_kills_what_is_left_and_the_other_roads_keep_the_kill(monkeypatch):
+    seen: List[str] = []
+
+    class Fake(cells.CellRetailSession):
+        def __enter__(self) -> "Fake":
+            seen.append("open")
+            return self
+
+        def quit(self, seconds: float = 90.0) -> int:
+            seen.append("quit")
+            return 0
+
+        def __exit__(self, *exc: Any) -> None:
+            seen.append("exit")
+
+    monkeypatch.setattr(cells, "CellRetailSession", Fake)
+    monkeypatch.setattr(cells.retail, "retail_executable", lambda: "firefox")
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: seen.append("measured"))
+    for host, expected in ((services.GATEWAY_HOST, ["open", "measured", "quit", "exit"]), ("px.test", ["open", "measured", "exit"]), (None, ["open", "measured", "exit"])):
+        del seen[:]
+        road = {"kind": "direct"} if host is None else {"kind": "http", "host": host, "port": 7}
+        cells.run_side("retail", parsed("retail", road=road), cells.new_record("retail", "unit"))
+        assert seen == expected, "the road %r" % (host,)
+    assert cells.road_is_given_by_name({"kind": "socks5", "host": services.GATEWAY_HOST, "port": 1}) and not cells.road_is_given_by_name({"kind": "direct"})
+
+
+def test_the_retail_browser_of_a_road_given_by_name_that_does_not_end_is_a_run_that_fails_with_the_word_of_its_quit_and_the_tree_is_still_ended(monkeypatch):
+    seen: List[str] = []
+
+    class Fake(cells.CellRetailSession):
+        def __enter__(self) -> "Fake":
+            return self
+
+        def quit(self, seconds: float = 90.0) -> int:
+            raise RuntimeError("the retail browser did not end in %.0f s after Marionette:Quit" % seconds)
+
+        def __exit__(self, *exc: Any) -> None:
+            seen.append("exit")
+
+    monkeypatch.setattr(cells, "CellRetailSession", Fake)
+    monkeypatch.setattr(cells.retail, "retail_executable", lambda: "firefox")
+    monkeypatch.setattr(cells, "measure_tabs", lambda opened, case, record: None)
+    with pytest.raises(RuntimeError, match="did not end in 90 s after Marionette:Quit"):
+        cells.run_side("retail", parsed("retail", road={"kind": "http", "host": services.GATEWAY_HOST, "port": 7}), cells.new_record("retail", "unit"))
+    assert seen == ["exit"], "the session's own exit ends the tree whatever quit did"
+
+
 def test_the_seconds_the_launch_took_to_return_are_recorded_whether_it_succeeded_or_failed(tmp_path, monkeypatch):
     clock = {"now": 50.0}
     monkeypatch.setattr(cells, "WALL", lambda: clock["now"])

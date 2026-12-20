@@ -284,6 +284,19 @@ NAME_ADDRESS_CHECK = "name-address"
 #: The columns of that check: the addresses of the name the double accepted a connection at, as indices in ``lab.GATEWAY_ADDRESSES`` (``0,3``), and how many distinct ones there are. The columns of the proxy of a second context on another road have the
 #: suffix ``.ctx:<name>``.
 NAME_ADDRESS_COLUMN, NAME_ADDRESSES_COLUMN = "name.address", "name.addresses"
+#: The check of the cell ``by-name-http-contexts-sites`` (and of no other cell): the questions a browser given its proxy by the NAME of its gateway puts to the resolver of its own machine for that name do not grow with the contexts it opens and the sites it visits
+#: (``check_name_questions_flat``): the questions that arrived before the end of the first visit are the questions that arrived before the end of the last one, the one count of a browser with one context and one site. It reads the records of ours only (the moments the visits
+#: ended, ``record["visits_ended"]``, and the log of its machine's resolver), and it is not ``NAME_ADDRESS_CHECK``: it asks nothing of retail, whose browser has one context. The same cell SHOWS, for each leg, what the resolver was asked after the last visit
+#: ended, i.e. when the browser closes (``NAME_QUESTIONS_CLOSING_COLUMN``), and the telemetry prefs each browser holds (``NAME_QUESTIONS_TELEMETRY_COLUMN``): readings, never compared.
+NAME_QUESTIONS_FLAT_CHECK = "name-questions-flat"
+NAME_QUESTIONS_FLAT_COLUMN = "name.questions.flat"
+#: The columns the cell shows beside that check (their prefix is ``NAME_QUESTIONS_COLUMN``, so ``judge_cell`` keeps them with the readings): the questions of the first visit and of the whole workload (ours), what each leg asked after its last visit ended, and the telemetry prefs of each build.
+NAME_QUESTIONS_FIRST_COLUMN, NAME_QUESTIONS_WHOLE_COLUMN = "name.questions.first", "name.questions.whole"
+NAME_QUESTIONS_CLOSING_COLUMN = "name.questions.closing"
+NAME_QUESTIONS_TELEMETRY_COLUMN = "name.questions.telemetry"
+#: The prefs read from each browser that decide whether it sends a ping when it closes and where it sends it (``toolkit/components/telemetry``): the state of the telemetry on both sides, read from the browsers and not from what the lab wrote.
+TELEMETRY_PREFS = ("datareporting.healthreport.uploadEnabled", "datareporting.policy.dataSubmissionEnabled", "toolkit.telemetry.enabled", "toolkit.telemetry.reportingpolicy.firstRun",
+                   "toolkit.telemetry.server", "toolkit.telemetry.shutdownPingSender.enabled", "toolkit.telemetry.unified")
 #: The check of the cell of the class ``socks5-takes-addresses`` (and of no other cell): what each CONNECT to a site of the workload names, the site by its name or by an address (``check_connect_form``). It reads the records of the double of the road in both legs: retail is the meter.
 CONNECT_FORM_CHECK = "connect-form"
 #: The time check of the same cell: the page loaded as soon as the proxy answered, and did not wait for the idle timeout of HTTP/3 (``check_connect_start``). Its threshold is a pref of the BUILD under test (``H3_IDLE_TIMEOUT_PREF``, read
@@ -310,7 +323,7 @@ EXPECTED_NAVIGATION_ERROR = "error:dnsNotFound"
 #: ``exit-asked`` is read with the outcome (``verify_outcome_checks``); the others are read by ``judge_cell`` once the outcome is green, as in every other cell. ``doh`` is the one whose dispatcher also runs, on Windows, the control
 #: of the home line a cell keeps (``reference_resolution_problems``): that control reads ``ref_family``, which says only that the reference is broken and decides nothing about ours.
 #: The check ``preconnect`` of a cell run by the preconnect executor is the one other check allowed: it reads ours against the home line (``ref_family``), as every reading of a cell behind a proxy; the run of ``ref_outcome`` is judged on the outcome only (the real request reached the site).
-OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK, ABSOLUTE_FORM_CHECK, NAME_ADDRESS_CHECK, CONNECT_FORM_CHECK, CONNECT_REFUSED_CHECK, NAVIGATION_ERROR_CHECK)
+OUTCOME_CHECKS = ("exit-asked", "declaration", "atyp", "doh", DOH_HOME_CHECK, CONNECT_NAME_CHECK, DIRECT_UDP_CHECK, CONNECT_START_CHECK, DIRECT_AFTER_REFUSAL_CHECK, ABSOLUTE_FORM_CHECK, NAME_ADDRESS_CHECK, CONNECT_FORM_CHECK, CONNECT_REFUSED_CHECK, NAVIGATION_ERROR_CHECK, NAME_QUESTIONS_FLAT_CHECK)
 
 
 @dataclass(frozen=True)
@@ -427,6 +440,8 @@ class Cell:
             raise ValueError("the cell %s has a ref_context_outcome and no context on another road: retail through the road of a second context is read only where that context is not on the road of the cell" % self.id)
         if NAME_ADDRESS_CHECK in self.checks and not self.road.by_name:
             raise ValueError("the cell %s has the check %s and its road (%s) is not given by name (Road.by_name): the addresses of a name are read where the browser is given the name of the gateway" % (self.id, NAME_ADDRESS_CHECK, self.road.name))
+        if NAME_QUESTIONS_FLAT_CHECK in self.checks and not (self.road.by_name and self.road.kind == proxies.HTTP and self.contexts and len(reads_of(self.workload)) > 1):
+            raise ValueError("the cell %s has the check %s and it is not a browser given an HTTP proxy by name (Road.by_name) that visits two sites or more in two contexts or more (%s, %s): there is nothing that could grow" % (self.id, NAME_QUESTIONS_FLAT_CHECK, self.contexts, reads_of(self.workload)))
         absent = [d for d in self.unreachable if d not in reads_of(self.workload)]
         if absent:
             raise ValueError("the cell %s has unreachable destinations %s that its workload %s does not visit (it visits %s)" % (self.id, absent, self.workload, reads_of(self.workload)))
@@ -557,6 +572,9 @@ WORKLOADS: Dict[str, Dict[str, Any]] = {
     "dual-lit4": {"destinations": ["dual", "lit4"], "h3_visits": 0, "session": False, "webrtc": None},
     #: The two names that lead to an IPv4 address of the site and its IPv4 literal, one visit each: the cell behind a proxy that takes addresses, where each CONNECT to the site names the site by its name or by an address (``socks5-takes-addresses-form``).
     "dual-v4only-lit4": {"destinations": ["dual", "v4only", "lit4"], "h3_visits": 0, "session": False, "webrtc": None},
+    #: The two names that lead to an address of the site, one visit each: the cell that counts what a browser asks the resolver of its machine for the name of its proxy while two sites (two top-level sites, so two keys of the cache of the connections) are visited in each of two contexts
+    #: (``by-name-http-contexts-sites``, the check ``NAME_QUESTIONS_FLAT_CHECK``).
+    "dual-v4only": {"destinations": ["dual", "v4only"], "h3_visits": 0, "session": False, "webrtc": None},
     #: The name that leads to an IPv4 address of the site (``v4only``, which the zone gives A ``lab.SITE4``) and the name the zone does not have (``nxdomain``, NXDOMAIN), one visit each: the cell behind a SOCKS5 proxy that answers 0x04 to the CONNECT of the first by name and by address and to the CONNECT of the
     #: second by name (``socks5-unreachable-by-address``, ``socks5-unreachable-by-name``): neither page loads and the error of the navigation is the reading.
     "v4only-nxdomain": {"destinations": ["v4only", "nxdomain"], "h3_visits": 0, "session": False, "webrtc": None},
@@ -1485,6 +1503,8 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
         case["model_reads"] = True
     if CONNECT_START_CHECK in cell.checks:
         case["read_prefs"] = [H3_IDLE_TIMEOUT_PREF]      # the threshold is the pref of the build under test, read from the browser (``read_ours_prefs``)
+    if NAME_QUESTIONS_FLAT_CHECK in cell.checks:
+        case["read_prefs"] = list(TELEMETRY_PREFS)      # the state of the telemetry of the browser under test, read from the browser (``read_ours_prefs``); retail reads the same list (``Cell.ref_outcome.reads``)
     if site_log is not None:
         case["site_log"] = site_log
     if DIRECT_AFTER_REFUSAL_CHECK in cell.checks and proxy_logs and resolver is not None and cell.ref_outcome is not None:
@@ -2255,6 +2275,95 @@ def record_name_questions(result: "CellResult", ours_runs: Sequence["RunData"], 
     result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
     result.readings_ours.update(shown_ours)
     result.readings_retail.update(shown_retail)
+
+
+def machine_questions(run: "RunData", client: str) -> Optional[List[Dict[str, Any]]]:
+    """Every question the resolver of the machine of ``run`` received from its browser, whatever the name (``gateway_questions`` reads only the one of the gateway), read the same way: on Linux the records of the trap of the client of the lab, on Windows those of the lab's DNS
+    whose ``client`` is ``client``; None when the log of that resolver could not be read (``RunData.unread``)."""
+    if run.trap_log is not None:
+        return records_of_the_client(run.trap_log, lab.PROXY_CLIENT)
+    if "trap" in run.unread or "dns" in run.unread:
+        return None
+    return records_of_the_client(run.dns_log, client)
+
+
+def _arrival(question: Dict[str, Any]) -> Optional[float]:
+    """The moment (``time.time()``) the resolver of the machine read ``question`` (``arrived_wall``, written by ``_dualstack_dns``), None where the record has none."""
+    at = question.get("arrived_wall")
+    return float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None
+
+
+def visit_ends(record: Dict[str, Any]) -> List[float]:
+    """The moments the visits of the run ended, in the order they ended (``record["visits_ended"]``, ``_dualstack_cells.note_visits_ended``); a row with no number is left out."""
+    return [float(row["wall"]) for row in record.get("visits_ended") or () if isinstance(row, dict) and isinstance(row.get("wall"), (int, float)) and not isinstance(row.get("wall"), bool)]
+
+
+def check_name_questions_flat(questions: Optional[Sequence[Dict[str, Any]]], ends: Sequence[float], counted: bool = True) -> Tuple[List[Difference], Dict[str, str]]:
+    """``(the differences, the readings of ours)`` of ``NAME_QUESTIONS_FLAT_CHECK``: ``questions`` are the questions of ours for the name of its proxy (``gateway_questions``; None is a log that could not be read) and ``ends`` the moments its visits ended (``visit_ends``).
+
+    A browser given its proxy by name asks the resolver of its machine for that name once for the endpoint of the proxy, however many contexts it opens and sites it visits: the cache of the connections of Firefox keeps a connection to a proxy for each site (``partitionKey``)
+    and each context (``userContextId``), but the NAME of the proxy is one thing and is asked once. A browser that asks it again for each context and each site (the questions of the name of the proxy grew with the contexts and the sites, in the finale 7: one lookup for each key of the cache of
+    the host resolver) shows the same questions before the end of its first visit (one context, one site) and before the end of its last (all of them) only if it does not. The two readings are compared, by type (``questions_reading`` on Linux, where the trap sees each question the resolver of
+    the machine was asked once; ``questions_presence_reading`` on Windows, where Dnscache sends a question again when its first answer is late and a count is not a reading of the browser). The closing of the browser is not in either: what it asks when it ends comes after the last visit.
+    * a log that was not read, fewer than two visits that ended, a visit end that is not a number, a question with no moment, or no question before the end of the first visit (a browser given the name asks it before its first page): not measured, red (``unmeasured``);
+    * the two readings differ: a difference of the product with both, ``name.questions.flat first visit=<reading> whole workload=<reading>``."""
+    column = NAME_QUESTIONS_FLAT_COLUMN
+    if questions is None:
+        return [_unmeasured(column, "the log of the resolver of the machine of ours")], {}
+    if len(ends) < 2:
+        return [_unmeasured(column, "the moments two visits ended (the record of ours has %d)" % len(ends))], {}
+    moments = [_arrival(q) for q in questions]
+    if any(m is None for m in moments):
+        return [_unmeasured(column, "the moment each question of the name arrived (arrived_wall)")], {}
+    reading = questions_reading if counted else questions_presence_reading
+    first = [q for q, at in zip(questions, moments) if at <= ends[0]]
+    whole = [q for q, at in zip(questions, moments) if at <= ends[-1]]
+    shown = {NAME_QUESTIONS_FIRST_COLUMN: reading(first), NAME_QUESTIONS_WHOLE_COLUMN: reading(whole)}
+    if not first:
+        return [_unmeasured(column, "a question of ours for the name %s before the end of its first visit" % services.GATEWAY_HOST)], shown
+    if shown[NAME_QUESTIONS_FIRST_COLUMN] != shown[NAME_QUESTIONS_WHOLE_COLUMN]:
+        return [Difference(column, "%s first visit=%s whole workload=%s" % (column, shown[NAME_QUESTIONS_FIRST_COLUMN], shown[NAME_QUESTIONS_WHOLE_COLUMN]))], shown
+    return [], shown
+
+
+def closing_questions_reading(questions: Optional[Sequence[Dict[str, Any]]], ends: Sequence[float], counted: bool = True) -> str:
+    """What the resolver of the machine was asked after the last visit of the run ended, for every name: ``<name>/<type>:<count>`` in alphabetical order (``<name>/<type>`` where ``counted`` is False: Windows), ``none`` for no question, ``unmeasured`` for a log that was not read, a run
+    with no visit end or a question with no moment. It is the close of the browser (and what it launches then: the sender of the telemetry pings looks its server up), shown for ours and for retail the same way, never compared."""
+    if questions is None or not ends:
+        return UNMEASURED
+    moments = [_arrival(q) for q in questions]
+    if any(m is None for m in moments):
+        return UNMEASURED
+    counts: Dict[Tuple[str, str], int] = {}
+    for q, at in zip(questions, moments):
+        if at > ends[-1]:
+            key = (str(q.get("name") or "").strip().rstrip(".").lower(), str(q.get("type") or "?"))
+            counts[key] = counts.get(key, 0) + 1
+    if not counts:
+        return "none"
+    return ",".join(("%s/%s:%d" % (name, kind, n)) if counted else "%s/%s" % (name, kind) for (name, kind), n in sorted(counts.items()))
+
+
+def telemetry_reading(record: Dict[str, Any]) -> str:
+    """The telemetry prefs of ``TELEMETRY_PREFS`` as the browser of the run reported them (``build_prefs``): ``<name>=<value>`` in the order of the list, ``unmeasured`` for a pref the record does not have."""
+    held = record.get("build_prefs") or {}
+    parts = []
+    for name in TELEMETRY_PREFS:
+        entry = held.get(name)
+        value = entry.get("value") if isinstance(entry, dict) and "value" in entry else UNMEASURED
+        parts.append("%s=%s" % (name, value))
+    return ";".join(parts)
+
+
+def record_name_questions_flat(cell: Cell, ours: "RunData", retail: "RunData", result: "CellResult") -> None:
+    """``NAME_QUESTIONS_FLAT_CHECK`` on the run of ours, and the readings the cell shows beside it for each leg (``NAME_QUESTIONS_CLOSING_COLUMN``, ``NAME_QUESTIONS_TELEMETRY_COLUMN``)."""
+    client = machine_client(cell, "windows")
+    found, shown = check_name_questions_flat(gateway_questions(ours, client), visit_ends(ours.record), counted=read_from_the_trap(ours))
+    result.differences += found
+    result.readings_ours.update(shown)
+    for run, readings_of_the_leg in ((ours, result.readings_ours), (retail, result.readings_retail)):
+        readings_of_the_leg[NAME_QUESTIONS_CLOSING_COLUMN] = closing_questions_reading(machine_questions(run, client), visit_ends(run.record), counted=read_from_the_trap(run))
+        readings_of_the_leg[NAME_QUESTIONS_TELEMETRY_COLUMN] = telemetry_reading(run.record)
 
 
 CONNECT_FORM_COLUMN = "connect.form"
@@ -3928,6 +4037,8 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
                 record_name_questions(result, [ours], [outcome_run], machine_client(cell, "windows"), measures=name_questions_measures(cell, ports))
         elif check == CONNECT_FORM_CHECK:
             check_connect_form(cell, ours, outcome_run, ports, result)
+        elif check == NAME_QUESTIONS_FLAT_CHECK:
+            record_name_questions_flat(cell, ours, outcome_run, result)
         elif check == CONNECT_START_CHECK:
             for context, prefix, dest in connect_start_pages(cell, reads_of(cell.workload)):
                 late, broken = check_connect_start(ours.record, outcome_run.record, context, dest, prefix)
