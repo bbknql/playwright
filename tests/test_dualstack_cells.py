@@ -2078,6 +2078,83 @@ def test_a_failure_with_no_page_in_the_tab_is_written_by_its_name_and_the_row_ha
     assert (row["outcome"], row["error_page"], row["error_name"]) == ("error:NS_ERROR_NET_EMPTY_RESPONSE", None, "NS_ERROR_NET_EMPTY_RESPONSE")
 
 
+class PlaywrightPage:
+    """The page object of the wrapper's client as the engine answers it after a refused navigation: ``url`` is the address Juggler committed (``docShell.currentURI``, juggler/content/FrameTree.js:459, which on an error
+    page stays the refused address), and ``document.documentURI`` is the one that holds the page of the error (``about:neterror?e=<code>``: the test juggler/tests/navigation_refused_before_a_channel.test.mjs records it). It shows
+    that page after ``looks`` reads of the document, and a ``None`` for ``looks`` is a page that never shows it. A read of the document that ``fails`` raises, as a page with no context does. The clock is the fake one of the wait:
+    the pause of the tab moves it, nothing sleeps."""
+
+    def __init__(self, refused: str, failure: Optional[str], page: Optional[str] = None, looks: Optional[int] = 2, fails: bool = False, document: Optional[str] = None) -> None:
+        self.url, self.failure, self.page, self.looks, self.fails, self.document = refused, failure, page, looks, fails, document
+        self.reads, self.clock = 0, FakeClock()
+
+    def goto(self, url: str, wait_until: str = "load", timeout: float = 0) -> None:
+        if self.failure is not None:
+            raise RuntimeError("Page.goto: %s\nCall log:\n  - navigating to %s" % (self.failure, url))
+        self.url = url
+
+    def evaluate(self, expression: str) -> Any:
+        if expression == "document.documentURI":
+            if self.fails:
+                raise RuntimeError("Page.evaluate: Execution context was destroyed")
+            self.reads += 1
+            if self.document is not None:
+                return self.document
+            return self.page if self.page is not None and self.looks is not None and self.reads > self.looks else "about:blank"
+        assert expression.startswith("() => "), expression
+        return json.dumps({"ok": True, "value": {"uri": self.url, "text": json.dumps({"family": 4, "protocol": "h2"}), "hop": "h2"}})
+
+    def wait_for_timeout(self, milliseconds: float) -> None:
+        self.clock.now += milliseconds / 1000.0
+
+
+@pytest.fixture
+def fake_clock_of_the_wait(monkeypatch):
+    """A guard of the wait that ends by the clock of the page (the pause moves it), so a wait that never ends costs no time."""
+    monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 6.0)
+
+    def tab_of(page: PlaywrightPage) -> cells.OursTab:
+        real = cells.wait_until
+        monkeypatch.setattr(cells, "wait_until", lambda condition, seconds, pump, clock=None: real(condition, seconds, pump, page.clock))
+        return cells.OursTab(page)
+
+    return tab_of
+
+
+REFUSED = "https://dual.test:40001/"
+ERROR_PAGE = "about:neterror?e=httpErrorPage&u=https%3A//dual.test%3A40001/&c=UTF-8&d=x"
+
+
+def test_the_leg_of_ours_reads_the_code_of_the_error_page_from_the_document_when_the_tab_keeps_the_refused_address(fake_clock_of_the_wait):
+    """RED on the code that read the address of the tab (``page.url``, the refused address) for the code of the page: the wait ended at the guard and the row had the name of the failure with no code, where retail
+    (``document.documentURI``) writes ``httpErrorPage``."""
+    page = PlaywrightPage(REFUSED, "NS_ERROR_NET_EMPTY_RESPONSE", ERROR_PAGE)
+    errors: List[str] = []
+    row = cells.read_visit(fake_clock_of_the_wait(page), "default", "dual", 1, REFUSED, errors)
+    assert row["outcome"] == "error:httpErrorPage", row
+    assert (row["error_page"], row["error_name"]) == ("httpErrorPage", "NS_ERROR_NET_EMPTY_RESPONSE")
+    assert errors == [], "the page of the error was in the document: nothing is blocked"
+    assert page.url == REFUSED, "the address of the tab is the refused one: it is not where the code is"
+
+
+def test_a_visit_that_failed_by_a_name_and_whose_document_never_shows_the_page_is_a_blocked_error(fake_clock_of_the_wait):
+    """RED on the code that went on in silence on the name when the guard ended the wait: the record had no error, as if the page of the error was never to come."""
+    page = PlaywrightPage(REFUSED, "NS_ERROR_NET_EMPTY_RESPONSE", fails=True)
+    errors: List[str] = []
+    row = cells.read_visit(fake_clock_of_the_wait(page), "default", "dual", 1, REFUSED, errors)
+    assert row["outcome"] == "error:NS_ERROR_NET_EMPTY_RESPONSE" and (row["error_page"], row["error_name"]) == (None, "NS_ERROR_NET_EMPTY_RESPONSE"), row
+    assert len(errors) == 1 and errors[0].startswith("blocked:"), errors
+    assert "NS_ERROR_NET_EMPTY_RESPONSE" in errors[0] and "default/dual/1" in errors[0] and "the guard of %d s" % cells.SETTLE_DEADLINE_S in errors[0], errors
+
+
+def test_a_visit_that_came_reads_the_page_after_the_address_of_the_document_as_before(fake_clock_of_the_wait):
+    page = PlaywrightPage(REFUSED, None, document=REFUSED)
+    errors: List[str] = []
+    row = cells.read_visit(fake_clock_of_the_wait(page), "default", "dual", 1, REFUSED, errors)
+    assert (row["outcome"], row["family"], row["protocol"]) == ("ok", 4, "h2") and "error_page" not in row, row
+    assert errors == []
+
+
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the prefs of the build
 
 IDLE_PREF = "network.http.http3.idle_timeout"
