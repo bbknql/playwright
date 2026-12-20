@@ -1744,5 +1744,16 @@
   "fix": "oss-invisible/playwright@f58e161add552dc8d49e972d878119067a6359e4",
   "pr": "oss-invisible/playwright#705",
   "added": "2026-12-19"
+ },
+ {
+  "test": "tests/test_the_persona_file_follows_the_session.py::test_a_context_a_remote_client_makes_after_a_change_is_given_what_the_session_declares_now",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a context a client of a served browser (launch_server + connect) made after a change of the persona file was given the zone, the language and the position the endpoint took once at the launch, and the server took them for written by the caller: the context had the old values and did not follow the session; the in-process client replaced them in a second place (_live_defaults). Now the browser that holds the persona file gives them (BrowserDispatcher._given_the_session_s_values) and neither client writes them",
+  "fix": "oss-invisible/playwright@6adaee3011b010b4c7b637aab66ba70f1b652976",
+  "pr": "oss-invisible/playwright#TBD",
+  "added": "2026-12-20"
  }
 ]
