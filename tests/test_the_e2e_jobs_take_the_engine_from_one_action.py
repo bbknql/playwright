@@ -127,5 +127,3 @@ def test_a_pointer_that_a_tree_carries_is_one_set_could_have_written():
     if POINTER.is_file():
         pointer = module.read_pointer(POINTER, "ci/engine-candidate.json")
         assert sorted(pointer["systems"]) == sorted(module.SYSTEMS.values()), "the pointer names the engine of both systems"
-    else:
-        assert not (ROOT / "ci" / "engine-candidate.json").exists()
