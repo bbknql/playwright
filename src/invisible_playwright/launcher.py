@@ -463,13 +463,22 @@ class InvisiblePlaywright(_session.CommonLaunch):
             return
         outcome, current = _session.egress_ancora_valido(self._proxy, self._exit)
         failure = None
-        for context, fields in self._session_geo_commands(_session.follow_exit(self, outcome, current)):
+        if self._live_state() is not None:
+            # A session with a persona file: the server holds the values and the contexts that follow them, so ONE command carries the TARGET (the zone and the
+            # position of the exit now) to the browser, and the server decides what moved (`BrowserDispatcher.op_set_session_geo`).
+            owner = self._road_owner
             try:
-                context._sync(context._impl_obj._channel.send("setSessionGeo", None, fields))
-            except TargetClosedError:
-                pass                         # the context closed under us: it has nothing to follow
-            except Exception as error:       # noqa: BLE001 - every other context still gets its turn, then the first failure is raised
-                failure = failure or error
+                owner._sync(owner._impl_obj._channel.send("setSessionGeo", None, _session.exit_target(self, outcome, current)))
+            except Exception as error:       # noqa: BLE001 - the road still goes, then the failure is raised; the next check carries the same target again
+                failure = error
+        else:
+            for context, fields in self._session_geo_commands(_session.follow_exit(self, outcome, current)):
+                try:
+                    context._sync(context._impl_obj._channel.send("setSessionGeo", None, fields))
+                except TargetClosedError:
+                    pass                         # the context closed under us: it has nothing to follow
+                except Exception as error:       # noqa: BLE001 - every other context still gets its turn, then the first failure is raised
+                    failure = failure or error
         road = self._road_to_follow(outcome, current)
         if road is not None:
             owner = self._road_owner

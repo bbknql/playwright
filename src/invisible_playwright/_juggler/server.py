@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import dataclasses
 import json
 import os
 import pathlib
@@ -5972,7 +5973,7 @@ NO_OVERRIDE_OPTIONS = ("colorScheme", "reducedMotion", "forcedColors")
 class BrowserDispatcher(Dispatcher):
     TYPE = "Browser"
     METHODS = {"newContext": "op_new_context", "close": "op_close",
-               "newPage": "op_new_page", "setSessionRoad": "op_set_session_road"}
+               "newPage": "op_new_page", "setSessionRoad": "op_set_session_road", "setSessionGeo": "op_set_session_geo"}
 
     #: The proxy the session was LAUNCHED with, as the launch was given it (`BrowserTypeDispatcher.op_launch` sets it): the road of the session follows its exit
     #: with this proxy (`op_set_session_road`), and the client never sends a proxy, credentials included, for it. None for a launch with no proxy.
@@ -5990,6 +5991,60 @@ class BrowserDispatcher(Dispatcher):
         except (KeyError, ValueError) as exc:
             raise ProtocolException("setSessionRoad cannot be applied: %s" % exc)
         self.conn.send(command, body)
+        return None
+
+    def op_set_session_geo(self, params: Dict) -> Any:
+        """The exit of the SESSION moved, for a session with a persona file: ``{"timezoneId"?, "geolocation"?}``, the TARGET (the zone and the position of the exit
+        now, as the client decided them: `_session.exit_target`), not what moved. The browser channel's own `setSessionGeo`, as `setSessionRoad` is; a session with no persona
+        file never sends it (its client follows the contexts one by one, `BrowserContextDispatcher.op_set_session_geo`).
+
+        The server is the one place that holds the values (`LiveState`), so what moved is decided here, from them, and everything happens in ONE section under their lock
+        (`_values_held`): the file the person may have saved in the meantime is looked at first (`PersonaWatcher.poll`: a change in waiting is applied, and a zone or a
+        position the person wrote is theirs from then on, `_exit_follows`); only the fields the session still follows are kept; each context that follows a field is sent the two
+        commands a context is born with (`Browser.setTimezoneOverride`, `Browser.setGeolocationOverride`: never `applyPersonaLive`, never a language); the values are taken in
+        (`accept`) and only then the file is written with them, with its digest (`PersonaWatcher.rewrite`), so the next look does not read what was written as the edit of a person.
+        A context that closes under the command skips itself; the first other failure is raised after the rest, with the values as they were, and the next check carries the
+        same target again. A move of the exit is never refused.
+
+        ⛔ THE POSITION OF THE EXIT IS KEPT EVEN WHEN NO CONTEXT FOLLOWS IT (`default_location`): `location: null` in the file gives the position back to the exit, and it is the
+        position of the exit now."""
+        live = self.live
+        if live is None:
+            return None
+        zone, point = params.get("timezoneId"), params.get("geolocation")
+        with self._values_held():
+            watcher = self._persona_watcher
+            if watcher is not None:
+                watcher.poll()
+            values = live.values
+            if point:
+                live.default_location = Location(point["latitude"], point["longitude"], point["accuracy"])
+            moved: Dict[str, Any] = {}
+            if zone and "timezone" in self._exit_follows and zone != values.timezone:
+                moved["timezone"] = zone
+            if point and "location" in self._exit_follows and (values.location is None or values.location.as_override() != dict(point)):
+                moved["location"] = live.default_location
+            if not moved:
+                return None
+            failure: Optional[BaseException] = None
+            for context in list(self.contexts):
+                try:
+                    if "timezone" in moved and "timezone" in context.follows:
+                        self._context_send("Browser.setTimezoneOverride", {"browserContextId": context.context_id, "timezoneId": moved["timezone"]})
+                    if "location" in moved and "location" in context.follows:
+                        self._context_send("Browser.setGeolocationOverride", {"browserContextId": context.context_id, "geolocation": moved["location"].as_override()})
+                except Exception as error:     # noqa: BLE001 - a context that is gone skips itself; every other still gets its turn
+                    if not _target_is_gone(error):
+                        failure = failure or error
+            if failure is not None:
+                raise failure
+            accepted = dataclasses.replace(values, **moved)
+            live.accept(accepted)
+            if watcher is not None:
+                try:
+                    watcher.rewrite(accepted)
+                except OSError as error:       # noqa: BLE001 - the values are the session's whatever the disk says; the file is written again at the next move
+                    print("invisible_playwright: persona file not written after the exit moved: %s" % error, file=sys.stderr)
         return None
 
     def answers_later(self, method: str, params: Dict) -> bool:
@@ -6106,6 +6161,9 @@ class BrowserDispatcher(Dispatcher):
         self.layout = layout
         #: The values the session declares now (`persona_file.LiveState`) and the watcher of its persona file; None until `watch_persona`.
         self.live: Optional[LiveState] = None
+        #: The fields of the session that still follow its exit (`op_set_session_geo`): the zone and the position, until a person writes them in the persona
+        #: file (`apply_persona_change`). The zone a person wrote stays theirs until the next start; `location: null` gives the position back to the exit.
+        self._exit_follows = {"timezone", "location"}
         self._persona_watcher: Optional[PersonaWatcher] = None
         self._persona_token = ""
         #: ⛔ WHETHER `route()` CAN WORK AT ALL. Firefox asks a channel's
@@ -6876,8 +6934,9 @@ class BrowserDispatcher(Dispatcher):
         # A context with a proxy of its own measures that exit at its birth (up to 20 s): it takes no lock, so it does not stop the births of the
         # others nor the guard of the persona file. It follows nothing of the session (`_given_the_session_s_values`), so it has no values to hold.
         with (contextlib.nullcontext() if params.get("proxy") else self._values_held()):
-            params = self._given_the_session_s_values(params)
+            # Whose a field is is decided on the options AS THE CALLER WROTE THEM (`persona_file.follows`), before the session's values are put into what it left out.
             follow = self._follows(params)
+            params = self._given_the_session_s_values(params)
             try:
                 self._apply_context_options(context_id, params)
             except BaseException:
@@ -6987,7 +7046,7 @@ class BrowserDispatcher(Dispatcher):
                 # from the egress, and this side does not know the proxy.
                 # After a change of the persona file the session's list is the file's, which need not be the one the table gives for its first
                 # tag: a context that follows the session is given the session's list.
-                kept = self.live.locale_list(options) if self.live is not None else None
+                kept = self.live.locale_list(options) if self.live is not None and self._languages_moved() else None
                 value = kept or SessionLocale.of(value).accept_languages
             self._context_send(command,
                            {"browserContextId": context_id, field: value})
@@ -7225,9 +7284,9 @@ class BrowserDispatcher(Dispatcher):
         return given
 
     def _follows(self, options: Dict) -> frozenset:
-        """Which of the session's values a context made with `options` follows: those its caller did not write for it, decided once, when the
-        context is made, from the session's values at that moment."""
-        return frozenset() if self.live is None else persona_follows(options, self.live.values)
+        """Which of the session's values a context made with `options` follows: those its caller did not write for it (a field present in the options is the
+        caller's, whatever its value), decided once, when the context is made, from the options as the caller wrote them."""
+        return frozenset() if self.live is None else persona_follows(options)
 
     def watch_persona(self, profile_dir: Any, values: Any, token: str = "", default_location: Any = None,
                       interval: float = 1.0) -> None:
@@ -7247,6 +7306,11 @@ class BrowserDispatcher(Dispatcher):
             watcher.stop()
         unregister_state(self._persona_token)
 
+    def _languages_moved(self) -> bool:
+        """Whether the languages of the session differ from the launch's: the only change that gives a context a list other than the table's
+        (`LiveState.locale_list`, which reads `changed()` of ALL the values: a zone that followed the exit would make a context made later take the file's list)."""
+        return self.live is not None and self.live.values.languages != self.live.birth.languages
+
     def apply_persona_change(self, change: Any) -> None:
         """Carry a change to the engine, and the keyboard to the pages: one message for the contexts' zone and languages and the prefs, the
         existing position command for the position, and for the keyboard the layout this server types on (no pref)."""
@@ -7255,6 +7319,15 @@ class BrowserDispatcher(Dispatcher):
             self.conn.send(command, params, timeout=None)
         if "keyboard" in change.fields:
             self.set_layout(change.values.keyboard)
+        # What the person wrote is theirs: a zone in the file stays until the next start (the file has no way to give it back to the exit), a position in the
+        # file stays until `location: null`, which gives it back to the exit. The look that brought the change holds the values (`PersonaWatcher.poll`).
+        if "timezone" in change.fields:
+            self._exit_follows.discard("timezone")
+        if "location" in change.fields:
+            if change.values.location is None:
+                self._exit_follows.add("location")
+            else:
+                self._exit_follows.discard("location")
 
     def set_layout(self, layout: str) -> None:
         """The keyboard every page types on, now: the pages that exist and the ones made later."""
@@ -7275,7 +7348,7 @@ class BrowserDispatcher(Dispatcher):
                               _address(params.get("browserContextId"), params),
                               timeout=None)
 
-    def op_default_context(self, params: Dict) -> Any:
+    def op_default_context(self, params: Dict, session_context: bool = False) -> Any:
         """The context whose state IS the profile's: userContextId 0, the one
         `launchPersistentContext` promises.
 
@@ -7293,10 +7366,20 @@ class BrowserDispatcher(Dispatcher):
         Upstream's persistent context is the DEFAULT one, addressed by omitting
         `browserContextId`. That is what this returns, with the same options
         applied the same way.
+
+        ``session_context`` is True for the one call of a persistent launch (`op_launch_persistent`): the default context of the launch is a context of the
+        SESSION, even behind the proxy of the launch. The zone, the language and the position in its params are the session's own, written by the client that
+        launched it (`_persistent_context_kwargs`, the declaration of the launch): a persistent launch has no per-context options of its own, so no field of
+        it is a caller's, and with a persona file the three follow the session (the exit, `op_set_session_geo`, and the file, `apply_persona_change`). The proxy in
+        its params is the launch's, not a proxy of its own: it must not take the context out of what the session follows (`persona_file.follows` reads a
+        proxy as "this context has the exit of ANOTHER proxy").
         """
         with self._values_held():
+            session = session_context and self.live is not None
+            follow = self._follows({key: value for key, value in params.items() if key not in ("proxy", "timezoneId", "timezone_id", "locale", "geolocation")}
+                                   if session else params)
             params = self._given_the_session_s_values(params)
-            follow = self._follows(params)
+            self.exit_follow.default_is_the_session = session
             self._apply_context_options(None, params)
             context = BrowserContextDispatcher(self.server, self, params, None)
             context.follows = follow
@@ -7366,7 +7449,7 @@ class BrowserTypeDispatcher(Dispatcher):
         browser_channel = self.op_launch(dict(params, userDataDir=directory))
         browser = self.server.object(browser_channel["browser"]["guid"])
         try:
-            context = browser.op_default_context(params)["context"]
+            context = browser.op_default_context(params, session_context=True)["context"]
         except BaseException:
             browser.op_close({})
             raise

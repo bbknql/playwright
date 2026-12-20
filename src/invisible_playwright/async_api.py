@@ -216,13 +216,21 @@ class InvisiblePlaywright(_session.CommonLaunch):
         outcome, current = await loop.run_in_executor(
             None, _session.egress_ancora_valido, self._proxy, self._exit)
         failure = None
-        for context, fields in self._session_geo_commands(_session.follow_exit(self, outcome, current)):
+        if self._live_state() is not None:
+            # A session with a persona file: ONE command carries the TARGET to the browser, which holds the values and decides what moved (see the sync twin).
+            owner = self._road_owner
             try:
-                await context._impl_obj._channel.send("setSessionGeo", None, fields)
-            except TargetClosedError:
-                pass                         # the context closed under us: it has nothing to follow
-            except Exception as error:       # noqa: BLE001 - every other context still gets its turn, then the first failure is raised
-                failure = failure or error
+                await owner._impl_obj._channel.send("setSessionGeo", None, _session.exit_target(self, outcome, current))
+            except Exception as error:       # noqa: BLE001 - the road still goes, then the failure is raised; the next check carries the same target again
+                failure = error
+        else:
+            for context, fields in self._session_geo_commands(_session.follow_exit(self, outcome, current)):
+                try:
+                    await context._impl_obj._channel.send("setSessionGeo", None, fields)
+                except TargetClosedError:
+                    pass                         # the context closed under us: it has nothing to follow
+                except Exception as error:       # noqa: BLE001 - every other context still gets its turn, then the first failure is raised
+                    failure = failure or error
         # The UDP of a new exit is measured on the network too (up to the end of nICEr's schedule): off the loop, like the discovery.
         road = await loop.run_in_executor(None, self._road_to_follow, outcome, current)
         if road is not None:

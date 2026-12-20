@@ -596,7 +596,10 @@ class RemoteEndpoint:
             if not session._exit_check_is_due():
                 return
             outcome, current = _session.egress_ancora_valido(session._proxy, session._exit)
-            changes = _session.follow_exit(session, outcome, current)
+            live = self.browser.live is not None
+            # With a persona file the browser holds the values and the contexts that follow them: ONE command with the target (`op_set_session_geo`, as the in-process
+            # client sends it); without one, the fields that moved go to the contexts that took them.
+            changes = _session.exit_target(session, outcome, current) if live else _session.follow_exit(session, outcome, current)
             # The browser of this server is the one the road goes to, so it is the owner of the road for `_road_to_follow` (which sends nothing when it has none).
             session._road_owner = self.browser
             road = session._road_to_follow(outcome, current)
@@ -606,6 +609,14 @@ class RemoteEndpoint:
                     session._road_exit = road
                 except Exception:                   # noqa: BLE001 - a command that fails leaves the road as it was, and the page opens (no new refusal)
                     pass
+            if live:
+                try:
+                    self.browser.op_set_session_geo(changes)
+                except Exception as error:      # noqa: BLE001 - the next check carries the same target again
+                    failure = error
+                if failure is not None:
+                    raise failure
+                return
             if not changes:
                 return
             if self.rebuild_defaults is not None:

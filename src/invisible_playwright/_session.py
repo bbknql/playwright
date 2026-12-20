@@ -397,7 +397,7 @@ def build_prefs(
     # caller wrote among its own prefs.
     prefs.pop(PERSONA_PREF, None)
     if session_seed is not None:
-        prefs[PERSONA_PREF] = persona_pref(session_seed, pin, geolocation)
+        prefs[PERSONA_PREF] = persona_pref(session_seed, pin, geolocation, viewport)
     # ⛔ AND THE SCREEN THE SESSION DECLARES (`DECLARED_SCREEN_PREF`), always: the server holds a viewport asked for after the launch to the
     # usable area of this screen, and takes the area as the size of a page that has none of its own. Taken out in `op_launch`, as the keys above.
     prefs.pop(DECLARED_SCREEN_PREF, None)
@@ -560,6 +560,24 @@ def follow_exit(session: Any, outcome: str, current: Optional[Exit]) -> Dict[str
         session._geolocation = dict(geolocation)
         changes["geolocation"] = dict(geolocation)
     return changes
+
+
+def exit_target(session: Any, outcome: str, current: Optional[Exit]) -> Dict[str, Any]:
+    """The TARGET a session with a persona file tells the server after a check of the exit: the zone and the position the session declares for the exit it
+    is at (`geo_of_exit`), whole, as the fields of ``setSessionGeo`` (``timezoneId``, ``geolocation``; a field the core cannot decide is not in it).
+
+    The server holds the values (`LiveState`) and computes what moved from them (`BrowserDispatcher.op_set_session_geo`), so a command that failed is repeated by the next
+    check with the same target. The copy of the session (`_timezone`, `_geolocation`) is only the entry of the next measurement (`geo_of_exit` reads it when the
+    exit cannot be measured): it is taken to the target here, as `follow_exit` does."""
+    timezone, geolocation = geo_of_exit(session, outcome, current)
+    target: Dict[str, Any] = {}
+    if timezone:
+        session._timezone = timezone
+        target["timezoneId"] = timezone
+    if geolocation is not None:
+        session._geolocation = dict(geolocation)
+        target["geolocation"] = dict(geolocation)
+    return target
 
 
 def exit_with_udp(proxy: Dict[str, Any], current: Exit, udp_stun_servers: Optional[Any]) -> Exit:
@@ -867,9 +885,14 @@ class CommonLaunch:
         zone, the language and the position of a context (`BrowserDispatcher._given_the_session_s_values`: the ones the session declares at that
         moment, a change of the file included), so they are not given here and a context the caller wrote none for is left to it. Without one
         (no session state) the defaults of the launch stay."""
-        if state_for(self._session_token.value) is None:
+        if self._live_state() is None:
             return defaults
         return {key: value for key, value in defaults.items() if key not in EXIT_DEFAULTS}
+
+    def _live_state(self) -> Any:
+        """The `LiveState` of this session (the values the server declares now, published by the server that watches the persona file under this
+        session's token), or None: a session with no persona file, or whose server has not started."""
+        return state_for(self._session_token.value)
 
     def _build_env(self, prefs: Dict[str, Any]) -> Dict[str, str]:
         """Env for the Firefox subprocess, then stamped with this session's token.

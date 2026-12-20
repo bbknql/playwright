@@ -52,7 +52,10 @@ class _NotKept(Exception):
 class _Follower:
     """One live context behind an endpoint: what it was born with, what it declares now, and what the caller wrote for it."""
 
-    def __init__(self, params: Dict[str, Any], born: Dict[str, Any], declared: Dict[str, Any]) -> None:
+    def __init__(self, params: Dict[str, Any], born: Dict[str, Any], declared: Dict[str, Any], session: bool = False) -> None:
+        #: The default context of a persistent launch with a persona file, behind the proxy of the launch: a context of the SESSION, whose zone and position are the
+        #: session's (`ExitFollow.default_is_the_session`). What moves them is told to the browser (`BrowserDispatcher.op_set_session_geo`), which holds the values.
+        self.session = session
         #: The proxy the caller gave the context (the command of its road is made from it).
         self.proxy = params["proxy"]
         #: What the caller wrote (`_written`): such a field is never sent again. The zone the core is asked about is the one written, else "auto".
@@ -97,6 +100,9 @@ class ExitFollow:
         self._endpoints: Dict[Tuple[Any, ...], _Endpoint] = {}
         #: The endpoint of each live context, by its id (the default context is `None`).
         self._of_context: Dict[Optional[str], Tuple[Any, ...]] = {}
+        #: Whether the default context being made is a context of the session (`BrowserDispatcher.op_default_context`, the launch of a persistent context with a persona
+        #: file): its zone, language and position were written by the client that launched it as the session's, and are not a caller's (`born`).
+        self.default_is_the_session = False
 
     # ── birth ───────────────────────────────────────────────────────────────
     def born(self, context_id: Optional[str], params: Dict[str, Any], options: Dict[str, Any],
@@ -113,8 +119,11 @@ class ExitFollow:
             birth = self._browser.exit_cache.exit_for(proxy, self._not_kept)
         except _NotKept:
             return options, command
+        session = context_id is None and self.default_is_the_session
+        if session:
+            params = self._written_by_the_user(params, options, birth)
         # Registered BEFORE the check, so that an exit that moves from now on (this check, or the check of another thread) finds the context and marks it.
-        follower = _Follower(params, options, options)
+        follower = _Follower(params, options, options, session)
         with self._lock:
             endpoint = self._endpoints.get(key)
             if endpoint is None:
@@ -143,6 +152,23 @@ class ExitFollow:
                 except ValueError:                  # a proxy the core cannot read was refused already: the context is born as the core decided it
                     pass
         return decided, command
+
+    def _written_by_the_user(self, params: Dict[str, Any], options: Dict[str, Any], birth: Exit) -> Dict[str, Any]:
+        """The params of the default context of the launch as the SESSION's, for the follower: the position and the language are the session's (the user of a launch has
+        no option of its own for them), and the zone is the user's only when it is not the one the core decides for the exit of the launch (`timezone=` of the launch
+        pinned it: it stays whatever the exit does, as the client keeps it for a context it follows itself, `_session.geo_of_exit`)."""
+        from invisible_playwright import _session
+        kept = {key: value for key, value in params.items() if key not in ("timezoneId", "timezone_id", "geolocation")}
+        zone = options.get("timezoneId")
+        if _written(zone):
+            language = SessionLocale.of(options["locale"]).primary if _written(options.get("locale")) else "auto"
+            try:
+                decided = _session.decided_geo_of(birth, "auto", params["proxy"], language, self._browser.geo_seed)
+            except Exception:                       # noqa: BLE001 - what cannot be decided is not moved
+                decided = None
+            if decided is None or decided[0] != zone:
+                kept["timezoneId"] = zone
+        return kept
 
     def birth_done(self, context_id: Optional[str]) -> None:
         """The last command of the birth of the context has gone (``Browser.setContextProxy``): it is followed like any live context. When the exit moved
@@ -242,6 +268,9 @@ class ExitFollow:
             if follower.in_birth:
                 follower.resend = True
                 return
+        if follower.session:
+            self._send_to_the_session(context_id, follower, zone, position)
+            return
         try:
             if not follower.zone_written and zone and zone != follower.zone:
                 self._browser._context_send("Browser.setTimezoneOverride", {"browserContextId": context_id, "timezoneId": zone})
@@ -251,6 +280,27 @@ class ExitFollow:
                 follower.position = dict(position)
         except Exception:                           # noqa: BLE001 - a context that is gone has nothing to follow
             self.forget(context_id)
+
+    def _send_to_the_session(self, context_id: Optional[str], follower: _Follower, zone: Optional[str], position: Optional[Dict[str, float]]) -> None:
+        """What `_send` does for the context of the session: the exit now is told to the browser (`op_set_session_geo`), which holds the values the session declares,
+        gives the contexts that follow them the two commands and writes the persona file with them. The follower keeps what the browser was told only once it went, so a
+        command that failed is sent again at the next check."""
+        fields: Dict[str, Any] = {}
+        if not follower.zone_written and zone and zone != follower.zone:
+            fields["timezoneId"] = zone
+        if not follower.position_written and position is not None and position != follower.position:
+            fields["geolocation"] = dict(position)
+        if not fields:
+            return
+        try:
+            self._browser.op_set_session_geo(fields)
+        except Exception as error:                  # noqa: BLE001 - the contexts stay as they were, and the next check carries the same target again
+            from .server import _target_is_gone
+            if _target_is_gone(error):
+                self.forget(context_id)
+            return
+        follower.zone = fields.get("timezoneId", follower.zone)
+        follower.position = fields.get("geolocation", follower.position)
 
     def _send_road(self, context_id: Optional[str], follower: _Follower, road: Exit) -> None:
         """``Browser.setContextProxy`` about this context, for the road of ``road``: the very command it was born with (``context_proxy_command``, the core's), made from the
