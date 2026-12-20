@@ -128,7 +128,10 @@ def _canonical(target: str) -> str:
 
 def literals_of(lab: Lab, host: str) -> List[str]:
     """The address literals the lab proxy resolves ``host`` to (``Lab.resolve``, the function the lab proxies take their names from): what an HTTP or HTTPS proxy is sent as the target of a CONNECT when the road of the
-    browser is the address road (netwerk/base/StealthRoute.cpp:308-310, StealthConnectTarget.cpp:1053-1066) and the lab proxy writes as the ``target`` of the record (``_dualstack_proxies.py`` ``_record``, ``_record_dial``)."""
+    browser is the address road (netwerk/base/StealthRoute.cpp:308-310, StealthConnectTarget.cpp:1053-1066) and the lab proxy writes as the ``target`` of the record (``_dualstack_proxies.py`` ``_record``, ``_record_dial``).
+
+    Limit: ``Lab.resolve`` (``_proxy_lab.py``) answers 127.0.0.1 for EVERY name of the zone of the lab, so for ours the filter of the cell tells the CONNECT of the page from another one by the port and the command, not by the name. The cases
+    of "another name" of ``test_the_captive_portal_cell_reads_the_connect_for_the_page_at_the_address_of_its_name.py`` use 192.0.2.77, an address the lab never produces (a probe of a resolve), not the address of another name of the lab."""
     return [text for _family, text in lab.resolve(host)]
 
 

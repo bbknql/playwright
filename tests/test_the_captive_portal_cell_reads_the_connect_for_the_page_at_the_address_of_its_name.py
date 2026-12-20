@@ -10,6 +10,9 @@ it could judge anything. Data only: records written by hand, the lab's own ``Lab
 * retail sends the name: the filter of retail takes the name and not the address, as before;
 * the cell still judges: a CONNECT for the page at the address with no credentials is red, the model is not loosened;
 * the LAB FAILUREs of the cell carry the records of the proxy (command, target, kind of the target, port), so a red of the lab is read from the round.
+
+Limit: ``Lab.resolve`` (``_proxy_lab.py``) answers 127.0.0.1 for EVERY name of the zone of the lab, so for ours the filter of the cell tells the CONNECT of the page from another one by the port and the command, not by the name. The cases of
+"another name" here use ``ANOTHER_LITERAL`` (192.0.2.77), an address the lab never produces (a probe of a resolve), not the address of another name of the lab.
 """
 from __future__ import annotations
 
