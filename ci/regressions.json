@@ -3009,5 +3009,38 @@
   "fix": "oss-invisible/firefox_antidetect_patch@b8a786c4c377fca110627267cd7ab6aed9f4a7ff",
   "pr": "oss-invisible/firefox_antidetect_patch#140",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_host_candidate_of_a_browser_behind_a_proxy_is_public_at_the_address_of_the_exit_of_its_road",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the matrix read the host candidates of a browser behind a proxy against the addresses of the clients of the lab only, so the IPv6 host of ours, which is the address of the exit of its road (the address a site sees of the connection), read as not public where retail reads its own public address: the cell of the exit with IPv6 and no UDP wrote host6=other against host6=public; the relation is now read against those addresses and the exit of the road of the cell, and a host that is not the exit stays other",
+  "fix": "oss-invisible/playwright@86b066397340418c89505ccce067d4306c480e31",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_exit_with_ipv6_and_no_udp_reads_as_retail_where_ours_has_the_exit_as_its_host_and_the_ports_of_windows",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell of the exit with IPv6 and no UDP wrote two readings that came from the lab: the host of ours against the public addresses of the clients (host6=other against host6=public) and the ports of the host candidates, consecutive in ours as on Windows and apart in the retail that runs on Linux; the judge of the cell with the two host candidates of retail now writes nothing for either",
+  "fix": "oss-invisible/playwright@86b066397340418c89505ccce067d4306c480e31",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_ports_of_retail_are_read_as_windows_reads_them_only_where_the_cell_says_so_and_only_on_linux",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the ports of the host candidates of ours are consecutive on every system and those of the retail that runs on Linux are the ones of the kernel, apart, so a cell that runs on Linux only compared ours with a reference that is not the one of that reading; the cell that sets windows_ports reads that token of retail as retail on Windows has it, on Linux only, and no other cell does",
+  "fix": "oss-invisible/playwright@86b066397340418c89505ccce067d4306c480e31",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
