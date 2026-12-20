@@ -1,0 +1,33 @@
+name: engine-token-probe
+
+# One-off probe: can the token of this repo (github.token, actions: read) list and
+# download the artifacts of a run of the series repo (public)? Reads only.
+on:
+  push:
+    branches: [ci77/branch-runs-on-the-candidate-engine]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SERIES_REPO: oss-invisible/firefox_antidetect_patch
+      RUN_ID: "50649970819"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: List the artifacts of the series run, then download the small one
+        run: |
+          set -u
+          code=$(curl -s -o list.json -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$SERIES_REPO/actions/runs/$RUN_ID/artifacts")
+          echo "list artifacts: HTTP $code"
+          if [ "$code" != 200 ]; then head -c 400 list.json; echo; exit 1; fi
+          python3 -c "import json;[print(a['name'],a['size_in_bytes'],a['expired']) for a in json.load(open('list.json'))['artifacts']]"
+          id=$(python3 -c "import json;print([a['id'] for a in json.load(open('list.json'))['artifacts'] if a['name']=='source-commit'][0])")
+          code=$(curl -sL -o sc.zip -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$SERIES_REPO/actions/artifacts/$id/zip")
+          echo "download source-commit: HTTP $code"
+          if [ "$code" != 200 ]; then head -c 400 sc.zip; echo; exit 1; fi
+          ls -l sc.zip
