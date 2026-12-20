@@ -3031,5 +3031,16 @@
   "fix": "oss-invisible/firefox_antidetect_patch@b5f690159b3ede9d2093d8a735dea065ccebcbb6",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_route_of_a_branch_round_tries_the_pulls_api_again_only_on_a_5xx_or_a_reply_that_is_not_json.py::test_the_third_try_can_still_win",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the step \"look for an open pull request of this branch against main\" of the job route of branch.yml called gh api repos/$REPO/pulls once, and a 503 of the API or a reply that was not JSON (\"invalid character 'S' looking for beginning of value\", runs 50618611442, 50619183842, 50619333554) was a red route and a red round; the call is now scripts/ci_open_pull_requests.sh: three tries in all with waits of 5 s and 15 s on HTTP 5xx or a reply gh could not read as JSON, a FAIL at once on any other error, a FAIL after three falls (red on the parent of the fix 0dcc9516: the script does not exist, the step calls gh api once; proved with the test run on a tree with branch.yml of 0dcc9516 and without the script: 24 failed)",
+  "fix": "oss-invisible/playwright@b27cfe8d9cb9378e5dc39dd7387be458d92ed1e1",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
