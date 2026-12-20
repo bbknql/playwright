@@ -58,6 +58,11 @@ def test_an_ab_job_builds_the_published_set_after_the_core_and_the_package_and_b
     step = next(s for s in _steps(job) if USE in s)
     assert step.startswith(STEP_NAME), "%s: the step is not named as in the other jobs: %r" % (name, step.splitlines()[0])
     assert "        timeout-minutes: 5\n" in step, "%s: the step has no limit of 5 minutes (the downloads of the house and the install of the venv)" % name
+    # The budget of the oracle (tests/test_ab_oracle.py: its guard, the worker's 120 s, 60 s for the steps around it and 10 minutes for the setup, 2977 s of the job's 3000) counts the
+    # setup as 10 minutes: the step's limit is part of them, not on top. The steps of the setup that have no limit took 54 s (Windows) and 40 s (Linux) in run 50667556562, so the
+    # 5 minutes of this step and those 60 s are 6 of the 10 minutes, and the bound of the job stays 2977 of 3000 s with no minute added to the job.
+    limit_s = int(re.search(r"(?m)^        timeout-minutes: (\d+)$", step).group(1)) * 60
+    assert limit_s + 60 <= 10 * 60, "%s: the limit of the step (%d s) and the 60 s of the other steps of the setup do not fit in the 10 minutes the budget of the oracle counts for it" % (name, limit_s)
 
 
 def test_an_ab_job_without_the_action_is_red_by_its_name():

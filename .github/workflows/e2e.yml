@@ -800,7 +800,7 @@ jobs:
     runs-on: ubuntu-24.04
     # 50 minutes, the least the job can have: tests/test_ab_oracle.py holds the oracle's own guard (2197 s, two engine runs: the measured runs 45121964904 and 45153612447 plus 25%), the worker's 120 s after it,
     # 60 s for the steps around it and 10 minutes for the setup under 50 minutes (2977 s of 3000). The measured oracle takes 20-22 minutes, so the job takes about 8 + 22 + 3 + 5 = 38 minutes: the setup, the oracle,
-    # the fetch of the retail build (limit 10, about 3 minutes) and the test of the channel's HTTPS question (limit 20, about 5 expected, its own guard). The limits of the steps add up to 5 (the published set of the A/B control, about 2 expected) + 10 + 20 = 35 and 2 for the steps that
+    # the fetch of the retail build (limit 10, about 3 minutes) and the test of the channel's HTTPS question (limit 20, about 5 expected, its own guard). The limits of the steps add up to 5 (the published set of the A/B control, about 2 expected, inside the 10 minutes of the setup above) + 10 + 20 = 35 and 2 for the steps that
     # have none, 37 in 50. The test of the CONNECTs to a proxy that asks for credentials and the test of the DoH questions of a visit run in the job e2e-network-cells (one part each), so that neither takes the minutes of
     # the oracle's job. The guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
     timeout-minutes: 50
@@ -1079,7 +1079,7 @@ jobs:
     runs-on: windows-latest
     # 50 minutes, the least the job can have: tests/test_ab_oracle.py holds the oracle's own guard (2197 s, two engine runs: the measured runs 45121964904 and 45153612447 plus 25%), the worker's 120 s after it,
     # 60 s for the steps around it and 10 minutes for the setup under 50 minutes (2977 s of 3000). The measured oracle takes 20-22 minutes, so the job takes about 8 + 22 + 3 + 5 = 38 minutes: the setup, the oracle,
-    # the fetch of the retail build (limit 10, about 3 minutes) and the test of the channel's HTTPS question (limit 20, about 5 expected, its own guard). The limits of the steps add up to 5 (the published set of the A/B control, about 2 expected) + 10 + 20 = 35 and 2 for the steps that
+    # the fetch of the retail build (limit 10, about 3 minutes) and the test of the channel's HTTPS question (limit 20, about 5 expected, its own guard). The limits of the steps add up to 5 (the published set of the A/B control, about 2 expected, inside the 10 minutes of the setup above) + 10 + 20 = 35 and 2 for the steps that
     # have none, 37 in 50. The test of the CONNECTs to a proxy that asks for credentials and the test of the DoH questions of a visit run in the job e2e-network-cells-windows (one part each), so that neither takes the minutes of
     # the oracle's job. The guard of the oracle is for a launch that hangs, and a job that hangs there is ended by this limit with its evidence uploaded (if: always()).
     timeout-minutes: 50

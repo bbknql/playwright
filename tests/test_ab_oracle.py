@@ -700,7 +700,7 @@ def test_the_network_oracle_has_a_job_of_its_own_on_each_system_and_the_shared_j
     assert not [t for t in suite_entries if t.split("::")[0] in (network, host_file, page_file, "tests/test_ab_host_crash_linux_e2e.py")]
     assert network not in _job(text, "e2e-windows-control-a")
     # the budget of the test itself fits the job with room for a slow runner: 5 seeds, two engine runs, the worker's 120 s after it and the job's own steps (48 s before the
-    # test and 6 s after it in run 45153612447, Windows), in the minutes of the job (the job has 50, the bound below: the cells of the network are in jobs of their own, so the limits of the steps of this job add up to 32)
+    # test and 6 s after it in run 45153612447, Windows), in the minutes of the job (the job has 50, the bound below: the cells of the network are in jobs of their own, so the limits of the steps of this job add up to 35 and 2 for the steps that have none, 37: the 5 of the published set's step are inside the 10 minutes of the setup counted below, see tests/test_the_ab_jobs_build_the_published_set.py)
     import test_ab_network_e2e as network_e2e
 
     assert network_e2e.budget_s(5, 2) == 2197 and network_e2e.budget_s(5, 2) + 120 + 60 + 10 * 60 <= 50 * 60
