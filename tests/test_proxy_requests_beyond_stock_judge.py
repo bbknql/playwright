@@ -893,7 +893,7 @@ def test_the_exit_probes_name_where_the_wrapper_repeats_them_and_the_twins_are_a
         assert "at_most_at_birth" in by_id[identifier] and "at launch" in by_id[identifier]["why"], identifier
     for identifier in EXIT_PROBES[:3]:
         source = by_id[identifier]["source"]
-        assert "invisible_playwright src/invisible_playwright/launcher.py:" in source and "_session.py:449-454" in source and "no twin, no UDP" in source, identifier
+        assert "invisible_playwright src/invisible_playwright/launcher.py:" in source and "_session.py:428-435" in source and "no twin, no UDP" in source, identifier
         assert "at the check of the exit" in by_id[identifier]["why"], identifier
     twins = by_id["exit-probe-port-80-twins"]
     assert "at birth only" in twins["source"] and "never at the check of the exit" in twins["why"] and "launcher.py" not in twins["source"]
