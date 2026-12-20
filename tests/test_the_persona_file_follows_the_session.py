@@ -467,7 +467,7 @@ def test_the_next_start_of_a_profile_makes_the_machine_its_persona_file_describe
     the caller's own pin wins (the two media features of the file are among them)."""
     from invisible_core import generate_profile
     from invisible_core._invariants import _family_threads
-    from invisible_core.persona_file import PERSONA_FILE, write_persona, values_of_launch
+    from invisible_core.persona_file import PERSONA_FILE, write_persona
     from invisible_core import translate_profile_to_prefs, SessionLocale
     from invisible_playwright.launcher import InvisiblePlaywright
     machine = generate_profile(SEED)
