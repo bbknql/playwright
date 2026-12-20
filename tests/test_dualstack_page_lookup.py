@@ -205,11 +205,19 @@ def test_equal_forms_ds_after_fetch_start_go_to_the_event_of_the_connect_of_the_
     assert [(d.column, d.unmeasured) for d in none.differences] == [("dns.dual", True)] and "ours=unmeasured" in none.differences[0].signature
 
 
-def test_ours_with_no_phase_at_all_against_a_retail_with_ds_after_fetch_start_reads_no_phase_beyond_retail_and_goes_to_the_event():
+def test_ours_with_no_phase_at_all_against_a_retail_with_ds_after_fetch_start_is_a_difference_with_the_forms_in_the_signature():
+    """The two readings are born in different places of the code (a null of ours, ``PerformanceTiming.h:95-96``; the ``RESOLVING_HOST`` of the proxy of retail), so whatever the CONNECT of the page was, it is a difference and not unmeasured."""
     cell = m.cell_by_id("http-names-only")
-    assert judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME)), retail_run(cell, lookup.LATE_START)).differences == []
-    blocked = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME), how="address"), retail_run(cell, lookup.LATE_START))
-    assert [(d.column, d.unmeasured) for d in blocked.differences] == [("dns.dual", True)]
+    for how in ("name", "address", "none"):
+        result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME), how=how), retail_run(cell, lookup.LATE_START))
+        assert signatures(result) == ["dns.dual ours=ds=f,de=f retail=ds>f"] and not result.differences[0].unmeasured and result.reference_problems == [], how
+        assert result.readings_ours["dns.dual"] == lookup.SAME and result.readings_retail["dns.dual"] == lookup.LATE_START
+    contexts = m.cell_by_id(CONTEXTS)
+    every = judge(pl.verify_dns_phase, contexts, ours_run(contexts, visit("dual", lookup.SAME), visit("dual", lookup.SAME, context=SECOND), visit("dual", lookup.SAME, context=THIRD)), retail_run(contexts, lookup.LATE_START))
+    assert signatures(every) == ["dns.dual ours=ds=f,de=f retail=ds>f", "dns.ctx:second-context/dual ours=ds=f,de=f retail=ds>f", "dns.ctx:third-context/dual ours=ds=f,de=f retail=ds>f"]
+    assert [d.unmeasured for d in every.differences] == [False, False, False] and every.reference_problems == []
+    after_the_first = judge(pl.verify_dns_phase, contexts, ours_run(contexts, visit("dual", lookup.LATE_START), visit("dual", lookup.SAME, context=SECOND), visit("dual", lookup.LATE_START, context=THIRD)), retail_run(contexts, lookup.LATE_START))
+    assert signatures(after_the_first) == ["dns.ctx:second-context/dual ours=ds=f,de=f retail=ds>f"] and after_the_first.reference_problems == []
 
 
 def test_the_forms_ds_f_and_de_ds_of_ours_give_the_same_signature_so_one_declaration_holds_for_both_runs():

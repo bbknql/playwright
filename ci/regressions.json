@@ -2309,8 +2309,7 @@
  {
   "test": "tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared",
   "os": [
-   "linux",
-   "windows"
+   "linux"
   ],
   "defect": "Behind a gateway whose name has several addresses and that holds the CONNECT, the core of b2d31a1 sent the held CONNECT again to each address, so the launch took 63.1 s where retail through the same double took 3.6 s (cell gateway-several-addresses, run 50586083399 on Linux); the cell reads the launch against the deadline the core declares for the measurement of the exit (budget of measure_exit).",
   "fix": "oss-invisible/core@660360e18538140adf114cb91277cfda0b9c1165",

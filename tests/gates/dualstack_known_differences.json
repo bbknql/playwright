@@ -259,6 +259,38 @@
       "closes": "78: D1, a connection behind a proxy waits for the session's own DNS lookup",
       "until_engine": 78,
       "may_be_absent": true
+    },
+    {
+      "cell": "http-names-only",
+      "signature": "dns.dual ours=ds=f,de=f retail=ds>f",
+      "why": "The page of ours reads no phase of lookup where retail behind the same HTTP proxy reads one at connectStart (domainLookupStart and domainLookupEnd after fetchStart, equal to each other). The two readings are born in different places of Firefox 159.0: the one of retail in RESOLVING_HOST (the literal of the proxy resolved by nsSocketTransport2.cpp, then nsHttpTransaction::OnTransportStatus), the one of ours as a null (PerformanceTiming.h:95-96: a connection already open, with HandOffConnectPhase and an empty TimingStruct in HttpConnectionBase.cpp, or a time from before the opening, PerformanceTiming.cpp:205-223). It is not seen in every run, so the entry may be absent; same entry D1 of the CHANGELOG.md. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
+      "closes": "78: D1, a connection behind a proxy waits for the session's own DNS lookup",
+      "until_engine": 78,
+      "may_be_absent": true
+    },
+    {
+      "cell": "connect-5s-contexts",
+      "signature": "dns.dual ours=ds=f,de=f retail=ds>f",
+      "why": "The page of ours reads no phase of lookup where retail behind the same HTTP proxy reads one at connectStart (domainLookupStart and domainLookupEnd after fetchStart, equal to each other). The two readings are born in different places of Firefox 159.0: the one of retail in RESOLVING_HOST (the literal of the proxy resolved by nsSocketTransport2.cpp, then nsHttpTransaction::OnTransportStatus), the one of ours as a null (PerformanceTiming.h:95-96: a connection already open, with HandOffConnectPhase and an empty TimingStruct in HttpConnectionBase.cpp, or a time from before the opening, PerformanceTiming.cpp:205-223). It is not seen in every run, so the entry may be absent; same entry D1 of the CHANGELOG.md. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
+      "closes": "78: D1, a connection behind a proxy waits for the session's own DNS lookup",
+      "until_engine": 78,
+      "may_be_absent": true
+    },
+    {
+      "cell": "connect-5s-contexts",
+      "signature": "dns.ctx:second-context/dual ours=ds=f,de=f retail=ds>f",
+      "why": "The page of ours reads no phase of lookup where retail behind the same HTTP proxy reads one at connectStart (domainLookupStart and domainLookupEnd after fetchStart, equal to each other). The two readings are born in different places of Firefox 159.0: the one of retail in RESOLVING_HOST (the literal of the proxy resolved by nsSocketTransport2.cpp, then nsHttpTransaction::OnTransportStatus), the one of ours as a null (PerformanceTiming.h:95-96: a connection already open, with HandOffConnectPhase and an empty TimingStruct in HttpConnectionBase.cpp, or a time from before the opening, PerformanceTiming.cpp:205-223). It is not seen in every run, so the entry may be absent; same entry D1 of the CHANGELOG.md. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
+      "closes": "78: D1, a connection behind a proxy waits for the session's own DNS lookup",
+      "until_engine": 78,
+      "may_be_absent": true
+    },
+    {
+      "cell": "connect-5s-contexts",
+      "signature": "dns.ctx:third-context/dual ours=ds=f,de=f retail=ds>f",
+      "why": "The page of ours reads no phase of lookup where retail behind the same HTTP proxy reads one at connectStart (domainLookupStart and domainLookupEnd after fetchStart, equal to each other). The two readings are born in different places of Firefox 159.0: the one of retail in RESOLVING_HOST (the literal of the proxy resolved by nsSocketTransport2.cpp, then nsHttpTransaction::OnTransportStatus), the one of ours as a null (PerformanceTiming.h:95-96: a connection already open, with HandOffConnectPhase and an empty TimingStruct in HttpConnectionBase.cpp, or a time from before the opening, PerformanceTiming.cpp:205-223). It is not seen in every run, so the entry may be absent; same entry D1 of the CHANGELOG.md. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared.",
+      "closes": "78: D1, a connection behind a proxy waits for the session's own DNS lookup",
+      "until_engine": 78,
+      "may_be_absent": true
     }
   ]
 }

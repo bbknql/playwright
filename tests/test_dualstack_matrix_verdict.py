@@ -4095,7 +4095,7 @@ def test_no_entry_of_the_file_of_known_differences_names_the_cells_of_the_proxy_
     ``dns.<dest>``: the phase of the lookup, closed by the engine 78) are the only columns of these cells an entry may declare."""
     declared = [e for e in m.read_known()["differences"] if e["cell"] in NAMES_ONLY_CELLS]
     assert not [e for e in declared if e["signature"].split(" ", 1)[0].split(".")[0] not in ("resolvers", "dns")]
-    assert {(e["signature"]) for e in declared} == {"resolvers.dual ours=browser-doh+proxy retail=proxy", "dns.dual ours=a-lookup retail=no-lookup"}
+    assert {(e["signature"]) for e in declared} == {"resolvers.dual ours=browser-doh+proxy retail=proxy", "dns.dual ours=a-lookup retail=no-lookup", "dns.dual ours=ds=f,de=f retail=ds>f"}
 
 
 PRECONNECT_NAMES_CELL = "preconnect-socks5"
