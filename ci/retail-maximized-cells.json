@@ -150,40 +150,32 @@
   ],
   "formula": {
     "taskbar_css": 48,
-    "frames": {
-      "1.0": {
-        "border": 8,
-        "bars": [
-          73,
-          85
+    "functions": {
+      "border": {
+        "per_scale_px": 5,
+        "constant_px": 3,
+        "rounding": "half_up",
+        "solved_on": [
+          1.0,
+          2.0
         ],
-        "ui_full": 85
+        "proved_on": [
+          1.25,
+          1.5
+        ]
       },
-      "1.25": {
-        "border": 9,
-        "bars": [
-          91,
-          106
+      "bars": {
+        "compact_css": 73,
+        "full_css": 85,
+        "roundings": [
+          "floor",
+          "half_down"
         ],
-        "ui_full": 106
-      },
-      "1.5": {
-        "border": 11,
-        "bars": [
-          109,
-          127
-        ],
-        "ui_full": 127
-      },
-      "2.0": {
-        "border": 13,
-        "bars": [
-          146
-        ],
-        "ui_full": null
+        "compact_up_to_css": 672.0,
+        "full_from_css": 720.0
       }
     },
-    "about": "The cells of a screen no runner can capture (a resolution the display driver does not offer) are `formula` cells: tests/_retail_window_formula.py applied to the work area (the panel less the taskbar) with the border and the full bar of the SAME scale, read from the captured cells here; a scale with no full bar captured has none."
+    "about": "The cells of a screen no runner can capture (a resolution the display driver does not offer) are `formula` cells: tests/_retail_window_formula.py applied to the work area (the panel less the taskbar) with the border and the bar of the scale given by the functions of the scale fitted to the captured cells here (scripts/extract_retail_maximized_cells.py fit_frame_functions), which reproduce every captured cell. LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen), so there it is the function, not a capture."
   },
   "offered_resolutions": [
     [

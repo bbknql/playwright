@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import math
 import sys
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
@@ -100,6 +101,57 @@ def expected_popup(features: str, window: Dict[str, Any], frame: Tuple[int, int]
         outer = (window["ow"], window["oh"])
         return {"inner": (outer[0] - frame[0], outer[1] - frame[1]), "outer": outer, "screen": (window["sx"], window["sy"])}
     raise KeyError(features)
+
+
+# ---- the frame as a function of the scale, from the captured cells (``ci/retail-maximized-cells.json``, ``formula.functions``)
+
+#: How a size in CSS pixels becomes device pixels, as the rules the captures can tell apart: a rule stays in ``formula.functions`` only if it reproduces EVERY captured bar.
+ROUNDINGS = {
+    "floor": lambda x: math.floor(x),
+    "half_down": lambda x: math.ceil(x - Fraction(1, 2)),
+    "half_up": lambda x: math.floor(x + Fraction(1, 2)),
+    "ceil": lambda x: math.ceil(x),
+}
+
+
+def device_of_css(css: int, scale: float, rounding: str) -> int:
+    """``css`` CSS pixels at ``scale`` in device pixels by the named rule (exact fractions: the scales are multiples of 1/4, so the halves are exact)."""
+    return int(ROUNDINGS[rounding](css * Fraction(str(scale))))
+
+
+def border_of_scale(border: Dict[str, Any], scale: float) -> int:
+    """The window border in device pixels at a scale: ``round(per_scale_px x scale) + constant_px`` (Windows' frame plus padded border: both scale with the dpi, the 3 pixels do not)."""
+    return js_round(border["per_scale_px"] * scale) + border["constant_px"]
+
+
+def work_area_device(panel: Tuple[int, int], scale: float, taskbar_css: int) -> Tuple[int, int]:
+    """The work area of a panel in device pixels: the panel less a taskbar of ``taskbar_css`` CSS pixels (every captured cell has it)."""
+    return panel[0], panel[1] - js_round(taskbar_css * scale)
+
+
+def bar_kind(work_height_css: Fraction, bars: Dict[str, Any]) -> str:
+    """``compact`` or ``full`` by the work area's height in CSS pixels (the bar is a function of it, the same at every captured scale), or an assertion where the captures do not decide."""
+    if work_height_css <= Fraction(str(bars["compact_up_to_css"])):
+        return "compact"
+    if work_height_css >= Fraction(str(bars["full_from_css"])):
+        return "full"
+    raise AssertionError("a work area of %s CSS pixels is between the tallest one captured with the compact bar (%s) and the shortest with the full bar (%s): the captures do not say which bar it has"
+                         % (float(work_height_css), bars["compact_up_to_css"], bars["full_from_css"]))
+
+
+def bar_of_scale(bars: Dict[str, Any], kind: str, scale: float) -> int:
+    """The bar above the page in device pixels: its height in CSS pixels at the scale. Every rule that reproduces the captures must agree, or an assertion says the captures do not tell them apart."""
+    sizes = {rule: device_of_css(bars["%s_css" % kind], scale, rule) for rule in bars["roundings"]}
+    if len(set(sizes.values())) != 1:
+        raise AssertionError("the %s bar of %s CSS pixels at scale %s is %s device pixels by the rules the captures cannot tell apart: no capture decides" % (kind, bars["%s_css" % kind], scale, sizes))
+    return next(iter(sizes.values()))
+
+
+def frame_of_scale(functions: Dict[str, Any], panel: Tuple[int, int], scale: float, taskbar_css: int) -> Dict[str, Any]:
+    """The border, the bar and the work area of a maximized window on ``panel`` at ``scale``, from the functions read from the captured cells."""
+    work = work_area_device(panel, scale, taskbar_css)
+    kind = bar_kind(Fraction(work[1]) / Fraction(str(scale)), functions["bars"])
+    return {"border": border_of_scale(functions["border"], scale), "kind": kind, "ui": bar_of_scale(functions["bars"], kind, scale), "work_device": work}
 
 
 def launch_big(firefox_binary: str, case: str, **extra: Any):

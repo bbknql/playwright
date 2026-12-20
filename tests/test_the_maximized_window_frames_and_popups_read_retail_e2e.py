@@ -24,8 +24,8 @@ copied here): every (width, height, scale) it can declare, run with seed 42 and 
 answers at a row is its CELL of ``ci/retail-maximized-cells.json`` (the launch ``m`` of the retail window-geometry capture at that panel and scale, written by
 ``scripts/extract_retail_maximized_cells.py``): the window, the work area and the page's probe. A row with no cell is RED with the reason (``_retail_maximized_cells.cell_of``): the
 capture could not set it, or it is not taken yet; there is no skip and no exception. A screen no runner can capture (a resolution the runners' display driver does not offer: 1920x1200
-and every size above) has a FORMULA cell (``BIG_CASES``, ``_retail_maximized_cells.big_cases``): the formula of ``_retail_window_formula`` on its work area with the border and the full bar of the same
-scale, proven on the 30 captures of round 12 (run 46545487209, retail captures commit 0b36332) by ``tests/test_the_retail_maximized_cells_reproduce_the_captures.py``; a scale with no full bar captured stays red. The frames, the popups and the transformed frames are compared at the rows whose retail capture
+and every size above) has a FORMULA cell (``BIG_CASES``, ``_retail_maximized_cells.big_cases``): the formula of ``_retail_window_formula`` on its work area with the border and the bar that the functions of the scale give (fitted to, and reproducing, the 30 captures of round 12, run 46545487209,
+retail captures commit 0b36332, by ``tests/test_the_retail_maximized_cells_reproduce_the_captures.py``). LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen): there the cell is the function. The frames, the popups and the transformed frames are compared at the rows whose retail capture
 has them (``RETAIL_FRAMES``, ``RETAIL_POPUPS`` and ``RETAIL_TRANSFORMED`` below: 1920x1080 at 1.0, 1.25 and 1.5, 1600x1200 at 2.0); the fullscreen round trip holds at every row.
 At the compact bar (``screen.availHeight`` 672 CSS pixels at 1.5 on 1920x1080, 552 at 2.0 on 1600x1200, and on every short work area) the chrome is the cell's own.
 A page reads everything in CSS pixels, so the frame in CSS pixels is the frame in device pixels over the scale, rounded the way retail rounds it: the numbers
@@ -204,8 +204,8 @@ ROWS = retail_cells.table_rows()
 def _spec(row) -> Dict[str, Any]:
     """What retail answers at a row of the table: its cell of the maximized window, or a red assertion that names the row (never a skip).
 
-    ``kind`` is ``captured`` (a launch m of the retail capture) or ``formula`` (a screen no runner can capture: the formula of ``_retail_window_formula`` with the border and the full bar of the same
-    scale; its ``probe`` is None). ``panel`` is the screen in device pixels, ``screen`` the one a page reads (CSS pixels), ``avail`` its work area, ``maximized`` the window as retail reads it
+    ``kind`` is ``captured`` (a launch m of the retail capture) or ``formula`` (a screen no runner can capture: the formula of ``_retail_window_formula`` with the border and the bar that the functions of the scale give;
+    its ``probe`` is None). ``panel`` is the screen in device pixels, ``screen`` the one a page reads (CSS pixels), ``avail`` its work area, ``maximized`` the window as retail reads it
     (the step's values, all eight) and ``probe`` the page's probe (media queries, client size, visual viewport)."""
     cell = retail_cells.cell_of(row)
     return {"dpr": row[2], "panel": (row[0], row[1]), "screen": tuple(cell["screen_css"]), "avail": tuple(cell["avail_css"]),

@@ -9,7 +9,9 @@
 3. the four captured cases the e2e test also has frame tables for (1920x1080 at 1.0, 1.25 and 1.5, 1600x1200 at 2.0) read in the cells what those tables hold for the same window;
 4. the extraction, run on a small capture made here, gives the cell of every ``m`` launch with the sha256 of every file read; a window the formula does not reproduce, a file whose sha256 is not the
    one the capture's own meta.json lists, a capture of another run, a page whose work area is not the host's and two browsers are refused, never filled in;
-5. a row of the core's table with no cell is red with the reason (a resolution the runners' display driver does not offer, one the capture could not set, one not taken yet): never a skip;
+5. a row of the core's table with no cell is red with the reason (one the capture could not set, one not taken yet, a size the captures do not decide): never a skip. A screen no runner can capture has a FORMULA
+   cell: the border and the bar are functions of the scale fitted to the captured cells (border = round(5 x scale) + 3; bar = 73 or 85 CSS pixels by the work area's height, times the scale, rounded),
+   which reproduce all 30 captures. LIMIT: above scale 1.5 the full bar is not captured (no runner offers such a screen), so there the cell is the function, not a capture;
 6. the e2e test reads its rows from the installed core and types none of the numbers of a cell.
 
 Known-bad: a formula that rebuilds the work area from the page's rounded CSS size (922 x 1.25 is 1153, the host's work area is 1152) is one pixel off in 4 of the 30 cells. Green: the state of the repository.
@@ -135,17 +137,20 @@ def _raw(scale: float, panel: str, *, border: int, ui: int, work, avail, screen,
 
 
 def _capture(tmp_path: Path, *, mutate=None, wrong_sha: bool = False, other_run: bool = False, other_browser: bool = False) -> Path:
-    """Four scales, each with the panel 1280x1024 (a taskbar of 48 CSS pixels, the border and the bar of each scale) and one more panel at scale 1.25."""
+    """Four scales, each with the panel 1280x1024 (a taskbar of 48 CSS pixels, the border of each scale, the full bar: its work area is tall) and, to have both bars at scale 1.0, the panel 1280x720 there
+    (a work area of 672 CSS pixels: the compact bar), and one more panel at scale 1.25 (a work area of 643 CSS pixels: the compact bar)."""
     captures = tmp_path / "captures"
     root = captures / ex.popup.BROWSER_DIR / ROUND
-    frame = {1.0: (8, 85), 1.25: (9, 106), 1.5: (11, 109), 2.0: (13, 146)}
+    border_of = {1.0: 8, 1.25: 9, 1.5: 11, 2.0: 13}
+    bar_of = {(1.0, "compact"): 73, (1.0, "full"): 85, (1.25, "compact"): 91, (1.25, "full"): 106, (1.5, "compact"): 109, (1.5, "full"): 127, (2.0, "compact"): 146, (2.0, "full"): 170}
     for dpr_dir, scale in ex.SCALE_DIRS:
         files = {}
-        panels = ["1280x1024"] + (["1152x864"] if scale == 1.25 else [])
+        panels = ["1280x1024"] + (["1152x864"] if scale == 1.25 else []) + (["1280x720"] if scale == 1.0 else [])
         for panel in panels:
             width, height = (int(n) for n in panel.split("x"))
             work = (width, height - formula.js_round(ex.TASKBAR_CSS * scale))
-            border, ui = frame[scale]
+            border = border_of[scale]
+            ui = bar_of[(scale, "compact" if work[1] / scale <= 672 else "full")]
             avail = [formula.js_round(work[0] / scale), formula.js_round(work[1] / scale)]
             screen = [formula.js_round(width / scale), formula.js_round(height / scale)]
             raw = _raw(scale, panel, border=border, ui=ui, work=work, avail=avail, screen=screen, mutate=(mutate if (scale, panel) == (1.25, "1280x1024") else None))
@@ -165,8 +170,8 @@ def _capture(tmp_path: Path, *, mutate=None, wrong_sha: bool = False, other_run:
 
 def test_the_extraction_gives_the_cell_of_every_m_launch_with_the_sha256_of_every_file_read(tmp_path):
     data = ex.build(_capture(tmp_path), ROUND, RUN, "c" * 40)
-    assert sorted(data["cells"]) == ["1152x864@1.25", "1280x1024@1.0", "1280x1024@1.25", "1280x1024@1.5", "1280x1024@2.0"]
-    assert len(data["files"]) == 4 + 5 and all(re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) for f in data["files"])
+    assert sorted(data["cells"]) == ["1152x864@1.25", "1280x1024@1.0", "1280x1024@1.25", "1280x1024@1.5", "1280x1024@2.0", "1280x720@1.0"]
+    assert len(data["files"]) == 4 + 6 and all(re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) for f in data["files"])
     cell = data["cells"]["1280x1024@1.25"]
     assert (cell["border"], cell["ui"], cell["work_device"], cell["panel"], cell["scale"]) == (9, 106, [1280, 964], [1280, 1024], 1.25)
     assert data["offered_resolutions"] == OFFERED and data["skipped"]["1.5"] == {"640x480": "150% is outside the steps this monitor offers"}
@@ -216,31 +221,56 @@ def test_a_screen_no_runner_can_capture_has_a_formula_cell_kept_apart_from_the_c
     assert cells.big_cases([(2560, 1440, 1.0), (2560, 1440, 1.25), (1920, 1080, 1.0)], data) == formula.BIG_CASES
 
 
-def test_a_big_screen_at_a_scale_with_no_full_bar_captured_is_red_and_says_why():
+def test_the_frame_functions_of_the_file_are_what_the_script_fits_to_the_committed_cells_and_reproduce_every_capture():
+    """The border and the two bars as functions of the scale (and of the work area's height for the bar), fitted by the script to the 30 captured cells: the file holds what the fit gives, and the
+    functions applied to a panel and a scale (nothing else of the cell) give the captured border, bar, work area, screen and window of EVERY captured cell, the compact bar of the short ones too."""
     data = _committed()
-    with pytest.raises(AssertionError, match="only the compact bar was captured at this scale"):
-        cells.cell_of((2560, 1440, 2.0), data)
-    with pytest.raises(AssertionError, match="no capture at this scale"):
+    assert ex.fit_frame_functions(data["cells"]) == data["formula"]["functions"]
+    assert len(data["cells"]) == 30
+    for key, cell in data["cells"].items():
+        got = cells.formula_cell((cell["panel"][0], cell["panel"][1], cell["scale"]), data)
+        for name in ("border", "ui", "work_device", "screen_css", "avail_css"):
+            assert got[name] == cell[name], "%s: the functions give %s %r, the capture %r" % (key, name, got[name], cell[name])
+        for name, want in cell["observed"].items():
+            assert got["observed"][name] == pytest.approx(want, abs=0.001), "%s: the functions give %s %r, the capture %r" % (key, name, got["observed"][name], want)
+
+
+def test_the_six_rows_no_runner_can_capture_are_formula_cells_by_the_functions_of_the_scale():
+    """2560x1440 at 2.0, 2880x1800 at 2.0 and 2.25, 3840x2160 at 2.0, 2.5 and 3.0 were red for want of a capture of the bar there. By the functions: the border is round(5 x scale) + 3 (13, 14, 16, 18);
+    the bar is 85 CSS pixels (full, from a work area of 720 CSS pixels) or 73 (compact, up to 672), times the scale, rounded down: 2560x1440 at 2.0 and 3840x2160 at 3.0 have a work area of exactly 672 CSS pixels (the compact bar,
+    as 1280x720 at 1.0, 1600x900 at 1.25 and 1920x1080 at 1.5 captured), the other four a tall one (the full bar). LIMIT: above scale 1.5 the full bar is not captured, it is the function."""
+    data = _committed()
+    want = {(2560, 1440, 2.0): (13, 146, [2560, 1344]), (2880, 1800, 2.0): (13, 170, [2880, 1704]), (2880, 1800, 2.25): (14, 191, [2880, 1692]),
+            (3840, 2160, 2.0): (13, 170, [3840, 2064]), (3840, 2160, 2.5): (16, 212, [3840, 2040]), (3840, 2160, 3.0): (18, 219, [3840, 2016])}
+    for row, (border, ui, work) in want.items():
+        cell = cells.cell_of(row, data)
+        assert cell["kind"] == "formula" and cell["probe"] is None and (cell["border"], cell["ui"], cell["work_device"]) == (border, ui, work), row
+    assert set(want) <= set(cells.table_rows()), "the core's table has these six rows (the core of this change)"
+
+
+def test_a_size_the_captures_do_not_decide_is_red_and_says_why():
+    data = _committed()
+    # 1.75: the full bar of 85 CSS pixels is 148.75 device pixels, 148 or 149 by the two rules that fit every capture
+    with pytest.raises(AssertionError, match=re.escape("{'floor': 148, 'half_down': 149} device pixels by the rules the captures cannot tell apart")):
         cells.cell_of((3440, 1440, 1.75), data)
     with pytest.raises(AssertionError, match=re.escape("3440x1440 at scale 1.75 of the core's table is larger than any runner")):
         cells.cell_of((3440, 1440, 1.75), data)
+    # a work area of 696 CSS pixels at 1.0: between the tallest captured with the compact bar (672) and the shortest with the full one (720)
+    with pytest.raises(AssertionError, match=re.escape("a work area of 696.0 CSS pixels is between the tallest one captured with the compact bar (672.0) and the shortest with the full bar (720.0)")):
+        cells.formula_cell((3000, 744, 1.0), data)
 
 
-def test_the_formula_cell_of_a_captured_screen_with_the_full_bar_is_its_captured_cell():
-    """The proof of the formula cells on the captures: where a captured cell has the full bar of its scale, the formula on the same panel gives its window, its work area and its screen exactly."""
-    data = _committed()
-    checked = 0
-    for key, cell in data["cells"].items():
-        frame = data["formula"]["frames"][str(cell["scale"])]
-        if cell["ui"] != frame["ui_full"]:
-            continue
-        got = cells.formula_cell((cell["panel"][0], cell["panel"][1], cell["scale"]), data)
-        for name in ("border", "ui", "work_device", "screen_css", "avail_css"):
-            assert got[name] == cell[name], "%s: the formula gives %s %r, the capture %r" % (key, name, got[name], cell[name])
-        for name, want in cell["observed"].items():
-            assert got["observed"][name] == pytest.approx(want, abs=0.001), "%s: the formula gives %s %r, the capture %r" % (key, name, got["observed"][name], want)
-        checked += 1
-    assert checked >= 15, "the formula was proven on %d captured full-bar cells" % checked
+@pytest.mark.parametrize("what, mutate, message", [
+    ("a border that is not a function of the scale", lambda cs: cs["1920x1080@1.25"].__setitem__("border", 10), "not a function of the scale|more than one border"),
+    ("a bar that no rounding of the two heights gives", lambda cs: [c.__setitem__("ui", 108) for c in cs.values() if c["scale"] == 1.5 and c["ui"] == 109], "no rounding of the two bars"),
+    ("a short window with the full bar", lambda cs: cs["1280x720@1.0"].__setitem__("ui", 85), "the bars captured at scale 1.0|not a function of the work area"),
+    ("no capture at scale 2.0", lambda cs: [cs.pop(k) for k in [k for k, c in cs.items() if c["scale"] == 2.0]], "the border function is solved from the scales 1.0 and 2.0"),
+])
+def test_a_set_of_cells_the_functions_do_not_reproduce_is_refused_not_filled_in(what, mutate, message):
+    cs = copy.deepcopy(_committed()["cells"])
+    mutate(cs)
+    with pytest.raises(ex.ExtractError, match=message):
+        ex.fit_frame_functions(cs)
 
 
 def test_every_row_of_the_installed_cores_table_has_a_cell_or_is_red_by_name():
