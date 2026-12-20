@@ -1768,9 +1768,10 @@ def webrtc_columns(webrtc: Any, road: Optional["Road"] = None) -> Dict[str, str]
 PORTS_TOKEN = "rel:ports_consecutive="
 #: The cells that do not compare that one token on Linux, and no other token or cell: the retail they are read against runs on Linux, where the host UDP ports are the ones the kernel chooses (apart), and ours has the ports of Windows
 #: on every system (consecutive), so there the comparison does not measure the product. Retail on Windows is the reference of that reading, and its ports were consecutive in every run read (run 49106034642: 63248 and 63249,
-#: 64495 and 64496, 58323 and 58324; the run with the permission, 25 ports from 61378 to 61402). This cell runs on Linux only (its reference, the network that filters UDP, is not one Windows makes), so the ports are read
+#: 64495 and 64496, 58323 and 58324; the run with the permission, 25 ports from 61378 to 61402). These cells run on Linux only (the first, because its reference, the network that filters UDP, is not one Windows makes; the second, the WebRTC
+#: cell of the class of the relay that carries 443 only, because of the host addresses of the adapter of the lab, ``windows_key``), and both are read there against a retail on Linux, so the ports are read
 #: elsewhere: ``direct-cli46`` on Windows (the check ``host-ports``) and ``e1-permission`` (an entry of the exceptions file with ``os`` linux).
-PORTS_NOT_COMPARED_ON_LINUX = ("e1e-permission-no-udp",)
+PORTS_NOT_COMPARED_ON_LINUX = ("e1e-permission-no-udp", "udp-443-socks5-webrtc")
 
 
 def without_the_ports_token(columns: Dict[str, str]) -> Dict[str, str]:
