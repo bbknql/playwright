@@ -32,7 +32,7 @@ The road of a plain-text ``http://`` probe behind an HTTP proxy is the one the e
 (``juggler/SessionRoute.js`` ``tunnelFlagFor``): a CONNECT where ``forms.port_80`` is ``accepted``, the GET in absolute form of Mozilla (``netwerk/protocol/http/
 nsHttpConnectionInfo.cpp``, which names ``host:port`` to the proxy and does not resolve the name) anywhere else, as a retail Firefox does; ``_doh_servers.plain_http_road``
 reads it. A ``fetch`` case behind an HTTP proxy says its road in its id (``Case.port_80``, ``-port80-accepted`` or ``-port80-refused``) and the lab PRODUCES it: the
-measurement of the core is the real one, through the proxy of the case (``the_measure_of_a_road_is_real``), and the proxy either carries the twin of its probes
+measurement of the core is the real one, through the proxy of the case (the question behind a proxy is the real request of the session's ``_lab_egress.DeclaredExit``), and the proxy either carries the twin of its probes
 to port 80 or refuses every CONNECT to it (``HttpProxy(tunnels_port_80=...)``), so the core declares the form the case names, which the test reads back from the wire
 before it judges anything. On the CONNECT road the proxy must be handed the CONNECT as before; on the other it must be handed a GET in absolute form naming ``host:port``,
 no CONNECT to that name or to its address at that port, and no DoH question outside the proxy (the case asks for no question through it; whether the session asks the name through the proxy is the difference the matrix measures and declares, CHANGELOG.md, "Known limits" of 0.65.0, the lookup of every name through the proxy). The rest of the cases keep the measurement the
@@ -514,21 +514,6 @@ def _the_work_was_done(case: Case, lab: Lab, doh, proxy) -> Optional[Callable[[]
 
 
 # ----------------------------------------------------------------------------------------------------------- tests
-@pytest.fixture(autouse=True)
-def the_measure_of_a_road_is_real(request, monkeypatch, _the_lab_declares_the_exit):
-    """A case that names the road of its proxy (``Case.port_80``) has the REAL measurement of the core: ``_hermetic_session`` answers the echoes of every proxy by
-    declaration (``_lab_egress.echoes_of``), which answers no twin on port 80 and so makes every road ``refused`` whatever the proxy does; here the question goes through the
-    proxy of the case (``_lab_egress.DeclaredExit``, the one the session installs), which carries the twin to the echo of the lab or refuses it, and the core
-    declares the road that results. A case that names none keeps the declaration."""
-    request.getfixturevalue("_hermetic_session")        # the declaration this one takes back is made first (the fixture is the one imported above, which a parameter name would redefine)
-    callspec = getattr(request.node, "callspec", None)
-    case = callspec.params.get("case") if callspec is not None else None
-    if isinstance(case, Case) and case.port_80:
-        assert _the_lab_declares_the_exit is not None, "the lab did not install its measurement of the exit (the core is not importable)"
-        monkeypatch.setattr("invisible_core._geo._http_get", _the_lab_declares_the_exit)
-    yield
-
-
 @pytest.mark.parametrize("case", CASES, ids=[c.id for c in CASES])
 def test_a_probe_of_a_context_leaves_only_through_its_proxy(case, firefox_binary, lab, doh, pages, gateway, trap, watcher, engine_log):
     proxy = _the_proxy_of(case, doh, gateway)
