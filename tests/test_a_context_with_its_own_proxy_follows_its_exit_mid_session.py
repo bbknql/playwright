@@ -20,6 +20,7 @@ file is collected on the code before it.
 """
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -332,3 +333,79 @@ def test_a_closed_context_is_sent_nothing(world):
     world.page(first)
     assert world.moved(mark, first) == ([TOKYO], [POINT_TOKYO]), "the control: the live context moved: %r" % (world.moved(mark, first),)
     assert world.moved(mark, second) == ([], []), "a closed context was sent %r" % (world.moved(mark, second),)
+
+
+# a check of another thread while a context is being born ------------------------------------------------------------
+class _TheOtherCheck:
+    """The check of ANOTHER thread, run between the moment ``born`` decides what a context is born with and the moment the dispatcher applies the options of the
+    birth (``Browser.setTimezoneOverride`` ... ``Browser.setContextProxy``): the exit changes in that window. The two threads are bound by events, never by time.
+
+    The decision is ``ExitFollow.born`` itself (the dispatcher calls it by the attribute of the browser, as it does on the real path); the check is the thread's
+    ``check_context`` of a context that is already live behind the same endpoint, after the clock went past the interval and the exit moved to ``seen``."""
+
+    def __init__(self, world, live, seen):
+        self.world, self.live, self.seen = world, live, seen
+        self.decided, self.checked = threading.Event(), threading.Event()
+        self.errors = []
+        follow = world.browser.exit_follow
+        real_born = follow.born
+
+        def born(context_id, params, options):
+            decided = real_born(context_id, params, options)
+            self.decided.set()
+            world.advance(INTERVAL + 1)
+            world.exit_is(PROXY_ONE, DERIVATA, self.seen)
+            thread = threading.Thread(target=self._check, name="the-other-check")
+            thread.start()
+            assert self.checked.wait(10), "the check of the other thread did not end"
+            thread.join(10)
+            return decided
+
+        follow.born = born
+
+    def _check(self):
+        try:
+            assert self.decided.wait(10), "the birth did not decide"
+            self.world.browser.exit_follow.check_context(self.live.context_id)
+        except BaseException as exc:                # noqa: BLE001 - reported by the test, not lost in a thread
+            self.errors.append(exc)
+        finally:
+            self.checked.set()
+
+
+def test_an_exit_that_changes_while_a_context_is_born_is_the_exit_the_context_declares_when_it_is_born(world):
+    """The check of another thread changes the exit between the decision of the birth and the options of the birth: the options of the birth must not leave the
+    old zone and position as the last word (the check found the context in birth and sent it nothing, and the end of the birth sends the new exit's)."""
+    first, = [world.context()]
+    other = _TheOtherCheck(world, first, TOKYO_EXIT)
+    mark = world.mark()
+    born = world.context()
+    assert other.errors == [], "the check of the other thread raised %r" % (other.errors,)
+    zones, positions = world.moved(mark, born)
+    assert zones and zones[-1] == TOKYO, "the last zone the context was sent is the last of %r: the exit it is at is Tokyo" % (zones,)
+    assert positions and positions[-1] == POINT_TOKYO, "the last position the context was sent is the last of %r: the exit it is at is Tokyo" % (positions,)
+    assert world.moved(mark, first) == ([TOKYO], [POINT_TOKYO]), "the control: the live context was moved by the check: %r" % (world.moved(mark, first),)
+    assert born.context_id in world.browser.exit_follow._of_context, "the context born while the exit changed is not followed any more"
+
+
+def test_a_command_that_fails_while_a_context_is_born_does_not_stop_it_from_following_the_exit_after(world):
+    """The commands about a context that is not born yet fail (the engine does not know the id): the check of another thread must not forget the context for it."""
+    first, = [world.context()]
+    other = _TheOtherCheck(world, first, TOKYO_EXIT)
+    real_send = world.conn.send
+
+    def send(method, params=None, session=None, timeout=30):
+        context_id = (params or {}).get("browserContextId")
+        if threading.current_thread().name == "the-other-check" and context_id is not None and context_id != first.context_id:
+            raise RuntimeError("the engine has no context %s yet" % context_id)
+        return real_send(method, params, session, timeout)
+
+    world.conn.send = send
+    born = world.context()
+    assert other.errors == [], "the check of the other thread raised %r" % (other.errors,)
+    world.advance(INTERVAL + 1)
+    world.exit_is(PROXY_ONE, DERIVATA, BERLIN_EXIT)
+    mark = world.mark()
+    world.page(first)
+    assert world.moved(mark, born) == ([BERLIN], [POINT_BERLIN]), (
+        "the context born while the exit changed was sent %r when the exit changed again: a command that failed in its birth made it stop following" % (world.moved(mark, born),))
