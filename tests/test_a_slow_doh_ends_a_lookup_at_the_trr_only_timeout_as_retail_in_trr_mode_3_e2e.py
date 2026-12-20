@@ -48,7 +48,6 @@ import _dualstack_nimbus as nimbus
 import _dualstack_proxies as dsp
 import _lab_egress
 import _proxy_lab as lab_of
-import _trr_columns as shared
 from _doh_servers import QTYPE_A
 from invisible_core import SessionGeo, decide_session_locale
 from invisible_core._exit import ACCEPTED, Forms
@@ -69,11 +68,6 @@ DOH_OUTCOME_GUARD_S = lab_of.FETCH_DEADLINE_S
 
 class DohOutcomeBlocked(AssertionError):
     """BLOCKED: the FakeDoh logged neither an answer nor a cancellation of the A question within ``DOH_OUTCOME_GUARD_S``. The test is red under this name and no outcome of the comparison is read from it."""
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_session(monkeypatch):
-    shared.make_hermetic(monkeypatch)
 
 
 def _arm(lab: Lab, evaluate: Any, pause: Any) -> Dict[str, Any]:

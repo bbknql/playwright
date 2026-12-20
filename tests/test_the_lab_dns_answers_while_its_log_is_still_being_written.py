@@ -10,6 +10,9 @@ What is held:
 * when the sink is released and the server flushed, each record has the fields it always had plus when the packet was read and when its answer was sent, and the sink saw the records in the order the queries came;
 * ``stop`` returns with every record passed to the sink;
 * a ``_dualstack_dns.py serve`` child answers the line ``flush`` of its standard input with ``FLUSHED``, and then every query it answered is in its file (``lab.ServerProcess.flush``).
+* the questions of a browser are told from none on Windows as on Linux. There the one adapter holds every address of the lab, so a question reaches the lab's DNS from an address that is the lab's own and no client of the plan
+  (``lab.client_of_source`` says ``unknown``); the server of that lab is given the home it was built for (``--client``, ``lab.dns_argv``) and writes it in every record, and a reader of the questions for the name of the
+  gateway (``_dualstack_matrix.gateway_questions``, ``names_asked_of_the_machine``) finds them. A log that holds no question of that client is still read as no question, never as an agreement.
 
 None of them has a threshold of time: the sink is blocked on an event and the answers are awaited on the socket.
 """
@@ -21,12 +24,14 @@ import struct
 import sys
 import threading
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import pytest
 
 import _dualstack_dns as dns
 import _dualstack_lab as lab
+import _dualstack_matrix as matrix
+import _dualstack_services as services
 from _doh_servers import QTYPE_A, QTYPE_AAAA, encode_query
 
 pytestmark = pytest.mark.unit
@@ -170,3 +175,76 @@ def test_the_serve_command_writes_every_query_it_answered_to_its_file_before_it_
         assert len(lab.read_jsonl(log)) == len(names)
     finally:
         server.stop()
+
+
+HOME = "cli4"
+
+
+def _ask_the_gateway(server: dns.ZoneServer) -> None:
+    """An A and an AAAA for the name of the gateway, each sent after the answer to the one before."""
+    with _udp_client() as client:
+        for index, qtype in enumerate((QTYPE_A, QTYPE_AAAA)):
+            client.sendto(encode_query(services.GATEWAY_HOST, qtype, index + 1), (LOOP4, _port(server)))
+            assert _answers_to(client, 1) == [(index + 1, qtype)], "the DNS did not answer the type %d for %s" % (qtype, services.GATEWAY_HOST)
+
+
+def _records_of_a_server(client: Optional[str]) -> List[Dict[str, object]]:
+    """The records a server of the zone of the gateway writes for the two questions of ``_ask_the_gateway``, from a source that is the lab's own (here the loopback)."""
+    written: List[Dict[str, object]] = []
+    server = dns.ZoneServer([LOOP4], 0, services.gateway_zone(), written.append, "unit", client=client)
+    server.start()
+    try:
+        _ask_the_gateway(server)
+        server.flush()
+    finally:
+        server.stop()
+    return written
+
+
+def test_a_server_given_a_client_writes_it_in_every_record_and_the_source_the_socket_gave():
+    records = _records_of_a_server(HOME)
+    assert [(r["name"], r["type"], r["client"], r["source"]) for r in records] == [(services.GATEWAY_HOST, "A", HOME, LOOP4), (services.GATEWAY_HOST, "AAAA", HOME, LOOP4)], records
+
+
+def test_a_server_given_no_client_names_one_from_the_source_and_a_source_of_no_client_is_unknown():
+    records = _records_of_a_server(None)
+    assert [(r["client"], r["source"]) for r in records] == [("unknown", LOOP4)] * 2, records
+
+
+def test_the_questions_for_the_name_of_the_gateway_are_read_from_the_log_of_the_lab_of_windows_and_a_log_without_the_client_reads_none():
+    run = matrix.RunData(record={}, dns_log=_records_of_a_server(HOME))
+    found = matrix.gateway_questions(run, HOME)
+    assert found is not None and matrix.questions_reading(found) == "A:1,AAAA:1", found
+    assert matrix.names_asked_of_the_machine(run, HOME) == {services.GATEWAY_HOST}
+    other = matrix.RunData(record={}, dns_log=_records_of_a_server(None))
+    assert matrix.questions_reading(matrix.gateway_questions(other, HOME) or []) == matrix.UNMEASURED, "a question of no client of the plan is not the browser's: the reading stays unmeasured"
+    assert matrix.names_asked_of_the_machine(other, HOME) == set()
+
+
+def test_the_serve_command_given_a_client_writes_it_in_the_records_of_the_file(tmp_path: Path):
+    log = tmp_path / "dns-log.jsonl"
+    ports_file = tmp_path / "dns-ports.json"
+    argv = [sys.executable, str(lab.DNS_SCRIPT), "serve", "--ns", "unit", "--log", str(log), "--port", "0", "--bind", LOOP4, "--ports-file", str(ports_file), "--client", HOME]
+    server = lab.ServerProcess("dns", argv, tmp_path, flushable=True)
+    server.start()
+    try:
+        port = json.loads(ports_file.read_text(encoding="utf-8"))["ports"][LOOP4]["udp"]
+        with _udp_client() as client:
+            client.sendto(encode_query(NAME, QTYPE_A, 1), (LOOP4, port))
+            assert _answers_to(client, 1) == [(1, QTYPE_A)]
+        server.flush()
+        written = lab.read_jsonl(log)
+        assert [(r["name"], r["client"]) for r in written] == [(NAME, HOME)], written
+    finally:
+        server.stop()
+
+
+def test_the_dns_of_the_lab_of_windows_is_started_with_the_home_it_was_built_for_and_that_of_a_lab_of_linux_without():
+    log = Path("dns-log.jsonl")
+    argv = lab.dns_argv(lab.LABEL_ON_WINDOWS, log, families=(4,), client=HOME)
+    assert argv[argv.index("--client") + 1] == HOME and argv[argv.index("--ns") + 1] == lab.LABEL_ON_WINDOWS, argv
+    with pytest.raises(lab.LabError):
+        lab.dns_argv(lab.LABEL_ON_WINDOWS, log)      # every question would read unknown
+    assert "--client" not in lab.dns_argv(lab.server_ns(), log)
+    with pytest.raises(lab.LabError):
+        lab.dns_argv(lab.server_ns(), log, client=HOME)      # on Linux the client is read from the source

@@ -321,7 +321,8 @@ def tally_records(records: Sequence[Dict[str, Any]], fields: Sequence[str]) -> D
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the run
 
 def start_servers(prefix: Sequence[str], namespace: str, out: Path) -> List[lab.ServerProcess]:
-    servers = [lab.ServerProcess("dns", list(prefix) + lab.dns_argv(namespace, out / "dns-log.jsonl"), out, flushable=True),
+    client = lab.DUAL_STACK if namespace == lab.LABEL_ON_WINDOWS else None      # the probe builds the dual-stack lab on Windows
+    servers = [lab.ServerProcess("dns", list(prefix) + lab.dns_argv(namespace, out / "dns-log.jsonl", client=client), out, flushable=True),
                lab.ServerProcess("echo", list(prefix) + lab.echo_argv(out / "echo-log.jsonl", out / ECHO_PORTS), out)]
     started: List[lab.ServerProcess] = []
     try:

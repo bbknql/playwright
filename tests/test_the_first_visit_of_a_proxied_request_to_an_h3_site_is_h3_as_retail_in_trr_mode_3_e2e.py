@@ -26,10 +26,10 @@ StealthHttp3Socks.cpp:52-59, ``StealthSocksProxyOfUdpSocketFailed``, ``SetSocksP
 back from a loopback address (:1353-1361). So the QUIC datagrams of this test go from the browser to the server of the page at ``127.0.0.1`` and back directly, and do not go through the UDP relay of the lab proxy; what the test
 needs from the proxy is only that the engine allows HTTP/3 behind it (the flag above). A test that wants the datagrams to cross the relay needs a site at a destination that is not a loopback address.
 
-The exit ours declares. The exit is declared, not measured (in the e2e the exit is declared, so that no lookup of the egress goes to the internet), and a declared exit carries the UDP verdict of the relay it
-describes. This file declares ``GEO`` with the verdict ``coherent`` (``_lab_egress.an_exit(verdict="coherent")``), because the relay of the lab carries UDP (``udp`` ``both``): the core then tells the engine ``road.exit.udp`` ``whole``.
-With the exit of ``_trr_columns.GEO``, which has no verdict, the core tells it ``none`` and the engine does not send HTTP/3 through the proxy. If the relay of the lab changed (a ``udp`` other than ``both``), the declaration would
-have to follow it. The road the core told the engine is read from the recording of the commands (``_udp_line.declared_road_or_absent``) and printed with every reading of ours.
+The exit of ours. The exit is measured, never declared: the lab proxy declares its exit and the core measures it through the proxy (the question of the exit crosses it to the echo of the lab), and the UDP of the relay is measured too: the core
+sends a STUN Binding through the relay to the STUN server of the lab (``_socks_servers.FakeStun`` on loopback, which answers the exit the proxy declared), the relay of the lab carries it (``udp`` ``both``), and the verdict is ``coherent``, so the core tells the engine
+``road.exit.udp`` ``whole``. With a relay that carries no STUN of the lab (the servers the core asks by default are on the internet, and no relay of the lab reaches them) the verdict ends ``unmeasured`` at the end of the schedule of the exchange, the core tells it
+``none`` and the engine does not send HTTP/3 through the proxy. The road the core told the engine is read from the recording of the commands (``_udp_line.declared_road_or_absent``) and printed with every reading of ours.
 
 The stimulus. One lab (``_proxy_lab.Lab``, loopback only) and an HTTP/3 server of its own (``_h3_server.H3Server``: TCP with HTTP/2 and an Alt-Svc, QUIC with HTTP/3, one port, with the certificate of the lab for ``*.<zone>``, signed by the
 lab CA the profiles trust). A new name of the zone with its A record; the FakeDoh answers the A and the AAAA at once and holds the HTTPS record (type 65, ``1 . alpn=h3,h2 port=<port of the server>``, under ``_<port of the origin>._https.<name>``)
@@ -73,16 +73,15 @@ from typing import Any, Dict, List
 
 import pytest
 
-import _lab_egress
 import _trr_columns as shared
 from _doh_servers import QTYPE_HTTPS
 from _dualstack_cells import HTTP3_PREFS
 from _dualstack_dns import encode_https
 from _h3_server import H3Server
 from _proxy_lab import Lab, ours_tab, retail_tab
+from _socks_servers import EXIT, FakeStun
 from _stock_twin import BrokenControl
 from _udp_line import declared_road_or_absent
-from invisible_core import SessionGeo, decide_session_locale
 
 pytestmark = [pytest.mark.e2e, pytest.mark.wall_clock]
 
@@ -94,14 +93,6 @@ PROTOCOL = "performance.getEntriesByType('navigation')[0].nextHopProtocol"
 #: The readings of the controls, as ``(nextHopProtocol, location.protocol, a QUIC request of the page at the server, a TCP request of the page at the server)``.
 H3_FIRST = ("h3", "https:", True, False)
 H2_FIRST = ("h2", "https:", False, True)
-#: The exit ours declares: the one of ``_trr_columns.GEO`` with the UDP verdict of the relay of the lab, which carries UDP (``udp`` ``both``). The module docstring says why.
-GEO = SessionGeo("America/New_York", _lab_egress.an_exit(verdict="coherent"), latitude=40.7128, longitude=-74.0060, locale=decide_session_locale("en-US"))
-
-
-@pytest.fixture(autouse=True)
-def _hermetic_session(monkeypatch):
-    """No egress lookup on the internet and no egress drift check through the proxy: the exit is declared (``GEO`` of this file), by ``_trr_columns.make_hermetic`` as for the other files."""
-    shared.make_hermetic(monkeypatch, GEO)
 
 
 def _arm(lab: Lab, h3: H3Server, goto: Any, evaluate: Any, secure: bool, record: bool) -> Dict[str, Any]:
@@ -143,16 +134,18 @@ def _readings(tmp_path: Any, secure: bool, retail_arms: List[Any]) -> Dict[str, 
     """The retail arms (``(label, prefs, record)``) and then ours, each on a fresh browser and a new name of one lab, with the HTTP/3 server of the test."""
     lab = Lab(tmp_path)
     h3 = H3Server("127.0.0.1", certificate=lab.site_certificate)
+    stun = FakeStun(EXIT)       # the STUN server of the lab that the relay of the lab proxy reaches: it answers the exit the proxy declares, so the core measures the UDP of the relay ``coherent``
     try:
         readings: Dict[str, Dict[str, Any]] = {}
         for label, prefs, record in retail_arms:
             with retail_tab(lab, dict(shared.RETAIL_USER_PREFS, **HTTP3_PREFS, **prefs)) as (evaluate, _pause, goto):
                 readings[label] = _arm(lab, h3, goto, evaluate, secure, record)
-        with ours_tab(lab, "socks5", lab.trust_model(), tmp_path, extra_prefs=HTTP3_PREFS) as (evaluate, _pause, goto, proxy):
+        with ours_tab(lab, "socks5", lab.trust_model(), tmp_path, extra_prefs=HTTP3_PREFS, udp_stun_servers=["%s:%d" % stun.address]) as (evaluate, _pause, goto, proxy):
             readings["ours"] = _arm(lab, h3, goto, evaluate, secure, True)
             readings["ours"]["road"] = declared_road_or_absent({"server": "socks5://127.0.0.1:%d" % proxy.port})
         return readings
     finally:
+        stun.close()
         h3.close()
         lab.close()
 

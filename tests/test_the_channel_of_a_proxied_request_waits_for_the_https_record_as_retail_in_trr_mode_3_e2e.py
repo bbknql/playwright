@@ -58,11 +58,6 @@ RECORD_DELAY_S = 1.5
 HAPPY_EYEBALLS = "network.http.happy_eyeballs_enabled"
 
 
-@pytest.fixture(autouse=True)
-def _hermetic_session(monkeypatch):
-    shared.make_hermetic(monkeypatch)
-
-
 def _arm(lab: Lab, evaluate: Any, pause: Any) -> Dict[str, Any]:
     """One fetch of a new name of the h2 site, whose HTTPS record the FakeDoh holds: whether the site accepted the first connection for the name before the record was sent, and what the page and the FakeDoh said."""
     site = lab.h2_site

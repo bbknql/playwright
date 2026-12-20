@@ -3,7 +3,7 @@
 WHAT THE CLASS IS. The proxies that take addresses and names are the ones that serve a CONNECT whatever the form of its destination (the catalogue's ``accepts-connect-by-address-and-name``); the proxy that takes names only is the other class (``refuses-connect-to-address-accepts-name``, the cells of ``_names_only_cells``).
 Behind the first the browser may send what it likes, and what it sends is the question of the cell: retail Firefox sends the NAME of a site that has one (``network.proxy.socks5_remote_dns`` true, modules/libpref/init/StaticPrefList.yaml:16020-16022; netwerk/base/nsProtocolProxyService.cpp:2135-2139, which
 leaves the name to the proxy), and the ADDRESS for a destination that is a literal. Ours is on the road by addresses (the road of every cell of the matrix that is not ``names_only``, ``by_name`` or declared otherwise): it resolves the name itself and sends the proxy the address of each site that has a name, and the address of a literal. So the two
-send the same CONNECT for a literal and different ones for each name; the difference is one, with one signature (``connect.form ours=... retail=...``), and the file of known differences declares it only once a run has read that signature.
+send the same CONNECT for a literal and different ones for each name; the difference is one, with one signature (``connect.form ours=... retail=...``), and the file of known differences declares it only once a run has read that signature (stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared).
 
 THE DOUBLE. It has no rule of its own: it is the plain proxy of the road (``PROXY`` overrides nothing), which serves every CONNECT, by name and by address, as the proxy of the catalogue does. The class is the road: SOCKS5, exit ``v4``, no UDP relay, neither ``names_only`` nor ``by_name``
 (``Road.klass`` only, ``_dualstack_matrix.road``). Retail goes through the same double and the cell is judged on the outcome (``_proxy_classes.class_cell``): the three pages load where retail loads them.
@@ -12,7 +12,7 @@ THE CELL. ``socks5-takes-addresses-form`` loads three destinations of the lab, o
 (``dual:address,lit4:address,v4only:address`` for ours, ``dual:name,lit4:address,v4only:name`` for retail). Expected: those two readings; the cell is red (``differs``) until the file of known differences declares the signature a run read, and green only then, or when the two legs agree. WHAT THE RECORDS CAN TELL APART is in ``_dualstack_matrix.connect_form_reading``:
 a CONNECT by name says its site, a CONNECT by address does not (the three destinations lead to the same address), so a destination that is a name reads ``name`` when the double received a CONNECT by its name and ``address`` otherwise, and a literal reads ``address``. A leg that has no CONNECT to the site is not measured (red).
 
-The road has no catalogue entry of the study repository of its own: ``socks5-takes-addresses`` is the id of a road variant that the cell of the matrix names (``Road.klass``), as ``proxy-given-by-name`` is.
+The road has no entry of the catalogue of the classes of its own: ``socks5-takes-addresses`` is the id of a road variant that the cell of the matrix names (``Road.klass``), as ``proxy-given-by-name`` is.
 
 Imports only ``_dualstack_proxies`` at the top (the contract of ``_proxy_classes``): the matrix is imported inside ``cells()``.
 """

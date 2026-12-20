@@ -3,17 +3,17 @@
 
 The host gate (``scripts/ci_host_gate.py``) holds each leg's reading of every CSS system color keyword to the reading of RETAIL Firefox 159 on Windows. The reference it reads is
 ``scripts/host_gate/reference/firefox-159/dpr<x>.json.gz``; its item ``surface.systemColors`` (the computed ``color`` of an element given each keyword, light scheme: the way
-``host_gate_page.html`` reads it) is written by this script from the retail captures of RetailCaptures, in the folder ``captures/firefox-159.0/<image>/syscolors/<date>``: ``result.json`` (the page's
+``host_gate_page.html`` reads it) is written by this script from the retail captures, in the folder ``captures/firefox-159.0/<image>/syscolors/<date>``: ``result.json`` (the page's
 whole reading, ``element.light.<keyword>.color``) and ``meta.json`` (the sha256 of every file of the capture, the browser).
 
 Two captures at least are read, on different Windows builds (build 26100 and client build 26200), and they must agree on every keyword: a keyword the captures read two ways is refused, not chosen.
 What is refused rather than filled in: a ``result.json`` whose sha256 is not the one ``meta.json`` lists; a capture that is not Windows (``navigator.platform`` Win32); a capture of another Firefox than the
 reference's; a keyword of the reference that a capture does not read (a keyword Firefox refuses reads the element's own color, as on the page, and the captures must agree on that too). The CSS colors do not depend on the DPR, so the same values go into every ``dpr<x>.json.gz``; only
-``surface.systemColors`` of each is written, and the key order of the reference is kept. The sources (folder, sha256 of ``result.json``, the browser's build and ``xul.dll`` sha256, the RetailCaptures commit) are recorded in
+``surface.systemColors`` of each is written, and the key order of the reference is kept. The sources (folder, sha256 of ``result.json``, the browser's build and ``xul.dll`` sha256, the captures repository commit) are recorded in
 ``scripts/host_gate/reference/firefox-159/syscolors-source.json``. One command regenerates both:
 
-    python scripts/extract_retail_syscolors.py --capture <RetailCaptures>/captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01 \\
-        --capture <RetailCaptures>/captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02 --commit <RetailCaptures commit> --write
+    python scripts/extract_retail_syscolors.py --capture <captures>/captures/firefox-159.0/windows-server-2025/syscolors/2026-12-01 \\
+        --capture <captures>/captures/firefox-159.0/windows-11-arm/syscolors/2026-12-02 --commit <captures commit> --write
 
 and the same without ``--write`` compares the committed files with what the captures give (the check).
 """
@@ -124,8 +124,8 @@ def dumps(source: Dict[str, Any]) -> str:
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--capture", required=True, action="append", type=Path, help="a folder of a syscolors capture in RetailCaptures (result.json and meta.json); two at least")
-    parser.add_argument("--commit", required=True, help="the RetailCaptures commit the captures are in")
+    parser.add_argument("--capture", required=True, action="append", type=Path, help="a folder of a syscolors capture in the captures repository (result.json and meta.json); two at least")
+    parser.add_argument("--commit", required=True, help="the captures repository commit the captures are in")
     parser.add_argument("--write", action="store_true", help="write the reference and its source file; without it they are compared with the captures")
     args = parser.parse_args(argv)
     try:

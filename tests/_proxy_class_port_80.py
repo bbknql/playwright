@@ -19,6 +19,14 @@ THE ROAD AND THE CELL (``cells``): the HTTP ingress (``seen[].ingress`` ``http``
 exit policy ``v4first`` (an exit with both families: ``ingress.by_entry.p1-http-a`` and ``p3-http-a`` accepted the IPv4-only names and the IPv6-only names, ``ipv4_by_name`` and ``ipv6_by_name`` 6 of 6), and the dual-name page of
 the lab loaded through the double. The outcome is judged against retail through THE SAME double (``_proxy_classes.class_cell``): ours must launch and load what retail loads through the double.
 
+THE PAGE ON PORT 80 (``PAGE_CELL_ID``): the same road, and a page of ``http`` at port 80 (the workload ``plain-80``: ``http://dual.test/family``, the port left out of the URL, served by ``_dualstack_services`` at the addresses of the site). What a
+proxy that tunnels to port 80 receives of it is what the class is for: ours sends the request in a tunnel (a CONNECT to port 80, to the name of the site or to the address it chose: the browser is told the proxy accepts port 80, ``CHANGELOG.md``, "Behind an HTTP or HTTPS proxy
+every request goes through a tunnel"), and retail sends it to the proxy in the absolute form (``GET http://host/path``), which the plain proxy rewrites into the form of the origin (``Proxy.request_headers``: it leaves out ``Connection``, ``Keep-Alive`` and ``Proxy-*`` and
+writes ``Connection: close`` after the rest). Both go through the same double, and the cell reads two things of each leg (``_dualstack_matrix.check_absolute_form`` and ``check_site_request``): the form of the request that came to the proxy for the page (``request.form``) and
+what the site received (``request.site``: the request line, the order of ``Host``, ``Accept-Encoding``, ``Connection``, ``Proxy-Connection``, ``Proxy-Authorization`` and ``Via``, and their values). The two readings of ours and of retail are not the same by construction,
+and the cell declares both (``tests/gates/dualstack_known_differences.json``): ``request.form ours=connect retail=absolute`` and ``request.site ours=Connection:keep-alive retail=Connection:close`` (the tunnel hands the site the line of the browser, whose ``Connection`` is
+``keep-alive``; the proxy writes ``Connection: close`` itself, ``_dualstack_proxies.Proxy._serve_http``). Neither depends on the engine under test: the tunnel is the one of every engine that tunnels an ``http://`` request behind an HTTP proxy.
+
 Imports only ``_dualstack_proxies`` at the top (the contract of ``_proxy_classes``): the matrix is imported inside ``cells()``.
 """
 from __future__ import annotations
@@ -33,6 +41,10 @@ import _dualstack_proxies as proxies  # noqa: E402
 
 KLASS = "accepts-connect-to-port-80"
 CELL_ID = "connect-port-80-http"
+#: The cell of the page of ``http`` at port 80, on the road of ``CELL_ID``: the request of the page is read in the proxy's record and at the site.
+PAGE_CELL_ID = "connect-port-80-http-page"
+#: The workload of that cell: ``_dualstack_matrix.WORKLOADS["plain-80"]``.
+PAGE_WORKLOAD = "plain-80"
 
 #: The port of the class: classes/accepts-connect-to-port-80.json, request.ports ([80]).
 PORT = 80
@@ -58,7 +70,9 @@ PROXY = ConnectPort80Proxy
 #: ``site_port=0``). The CONNECT to port 80 of the catalogue that retail sent was behind SOCKS5 (``classes/accepts-connect-to-port-80.json``, ``request.sent_by.stock``). The request is the core's, the probe of the tunnel to port 80
 #: that it writes by hand on an HTTP road (``request.sent_by.product``).
 LEGS_WITHOUT_THE_REQUEST: Dict[str, Dict[str, str]] = {CELL_ID: {"retail": "retail sends a plain http request to port 80 to an HTTP proxy in the absolute form, not as a CONNECT (_dualstack_proxies.py _serve_http, form absolute), and its CONNECTs "
-                                                                         "of the page go to the lab's site port (workload dual-only); the CONNECT to port 80 is the core's probe of the tunnel"}}
+                                                                         "of the page go to the lab's site port (workload dual-only); the CONNECT to port 80 is the core's probe of the tunnel"},
+                                                       PAGE_CELL_ID: {"retail": "retail sends the http page at port 80 to an HTTP proxy in the absolute form (GET http://host/path), which the proxy rewrites and carries; it opens no tunnel to port 80 "
+                                                                                "(_dualstack_proxies.py _serve_http, form absolute)"}}
 
 
 def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Optional[str]:    # noqa: F821
@@ -67,13 +81,19 @@ def rule_fired(cell: "Cell", leg: str, records: Sequence[Dict[str, Any]]) -> Opt
     if leg not in ("ours", "retail"):
         raise ValueError("a leg is ours or retail, got %r" % (leg,))
     to_port = [r for r in records if r.get("command") == "CONNECT" and r.get("port") == PORT]
+    if cell.id == PAGE_CELL_ID:      # the page cell: the CONNECT the rule acts on is the one of the page (to its name or to the address of the site), not the core's own probe to an echo
+        import _dualstack_matrix as m
+        wanted = {str(h).lower() for h in m.page_targets()}
+        to_port = [r for r in to_port if str(r.get("target") or "").strip("[]").lower() in wanted]
     if any(r.get("outcome") == proxies.OK for r in to_port):
         return None
     return "no CONNECT to port %d served in the %s leg (%d CONNECTs to it, outcomes: %s)" % (PORT, leg, len(to_port), ", ".join(sorted({str(r.get("outcome")) for r in to_port})) or "none")
 
 
 def cells() -> List["Cell"]:    # noqa: F821
-    """The cell of the class: the dual-name page loaded through the HTTP road of the double with the exit policy ``v4first``, the workload ``dual-only`` and the outcome judged against retail through the same double."""
+    """The cells of the class: the dual-name page loaded through the HTTP road of the double with the exit policy ``v4first``, the workload ``dual-only`` and the outcome judged against retail through the same double; and, on the same road, the http page at port 80
+    (``PAGE_CELL_ID``) with the request read in the proxy's record and at the site."""
     import _dualstack_matrix as m
     from _proxy_classes import class_cell
-    return [class_cell(CELL_ID, m.road(proxies.HTTP, proxies.V4FIRST, klass=KLASS), "dual-only")]
+    road = m.road(proxies.HTTP, proxies.V4FIRST, klass=KLASS)
+    return [class_cell(CELL_ID, road, "dual-only"), class_cell(PAGE_CELL_ID, road, PAGE_WORKLOAD, checks=("exit-asked", m.ABSOLUTE_FORM_CHECK), executor=m.EXECUTOR_PLAIN)]

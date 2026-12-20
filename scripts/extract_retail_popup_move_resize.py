@@ -23,7 +23,7 @@ and 515) and, in some runs, at 125% (inner height 399). So EVERY popup of the te
 The wrapper's CI has no capture, so the tests read the committed file and this module's functions are tested on a small sample (tests/test_the_retail_popup_moves_and_resizes_are_extracted_from_the_capture_not_typed.py).
 One command regenerates the file:
 
-    python scripts/extract_retail_popup_move_resize.py --captures <RetailCaptures>/captures --rounds 2026-11-29-window-geometry-r8 2026-11-30-window-geometry-r9 2026-11-30-window-geometry-r11 2026-12-01-window-geometry-r12 --commit <RetailCaptures commit>         --move-to-capture <RetailCaptures>/captures/firefox-159.0/windows-server-2025/popup-move-to/2026-12-02-b --move-to-run-id <id of the run> --move-to-commit <RetailCaptures commit>         --move-to-also <RetailCaptures>/captures/firefox-159.0/windows-server-2025/popup-move-to/2026-12-02 <id of its run>         --second-session-capture <RetailCaptures>/captures/firefox-159.0/windows-server-2025/popup-move-to-second-session/2026-12-02 --second-session-run-id <id of the run> --write
+    python scripts/extract_retail_popup_move_resize.py --captures <captures>/captures --rounds 2026-11-29-window-geometry-r8 2026-11-30-window-geometry-r9 2026-11-30-window-geometry-r11 2026-12-01-window-geometry-r12 --commit <captures commit>         --move-to-capture <captures>/captures/firefox-159.0/windows-server-2025/popup-move-to/2026-12-02-b --move-to-run-id <id of the run> --move-to-commit <captures commit>         --move-to-also <captures>/captures/firefox-159.0/windows-server-2025/popup-move-to/2026-12-02 <id of its run>         --second-session-capture <captures>/captures/firefox-159.0/windows-server-2025/popup-move-to-second-session/2026-12-02 --second-session-run-id <id of the run> --write
 
 and the same without ``--write`` compares the committed file with what the captures give (the check).
 """
@@ -597,12 +597,12 @@ def build_all(args: argparse.Namespace) -> Dict[str, Any]:
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--captures", required=True, type=Path, help="the captures folder of RetailCaptures")
+    parser.add_argument("--captures", required=True, type=Path, help="the captures folder of the captures repository")
     parser.add_argument("--rounds", required=True, nargs="+")
-    parser.add_argument("--commit", required=True, help="the RetailCaptures commit the rounds are in")
+    parser.add_argument("--commit", required=True, help="the captures repository commit the rounds are in")
     parser.add_argument("--move-to-capture", required=True, type=Path, help="the date folder of the popup-move-to capture the expectations are read from (with run-info.json and the dpr folders)")
     parser.add_argument("--move-to-run-id", required=True, help="the id of the run that made the popup-move-to capture")
-    parser.add_argument("--move-to-commit", required=True, help="the RetailCaptures commit the popup-move-to capture is in")
+    parser.add_argument("--move-to-commit", required=True, help="the captures repository commit the popup-move-to capture is in")
     parser.add_argument("--move-to-also", action="append", nargs=2, metavar=("FOLDER", "RUN_ID"), help="another popup-move-to date folder and its run id: every popup in it is checked against the formula (repeatable)")
     parser.add_argument("--second-session-capture", required=True, type=Path, help="the date folder of the popup-move-to-second-session capture")
     parser.add_argument("--second-session-run-id", required=True, help="the id of the run that made the second-session capture")
