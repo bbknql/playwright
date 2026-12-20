@@ -26,8 +26,9 @@ The declared difference from retail: the zone and the position of ours follow th
 It is the decision wrapper-08. The test is red if the difference disappears (ours no longer follows) and red where it is not declared (the language of ours changes, or retail moves).
 It measures the difference from retail: stock-test: tests/test_the_zone_follows_the_exit_against_retail_e2e.py::test_the_zone_of_ours_follows_the_exit_and_the_one_of_retail_does_not
 
-Red on an engine without the zone per container: the popup read at once says America/New_York after the exit changed (and, in the second case, with a zone written for the context), because the ``about:blank`` of a popup takes its
-zone where it is born and not from the zone the session declared last.
+Red on the published firefox-76 engine, which has no zone per container: the popup read at once, the dedicated worker and the worker of the frame already say the zone of the new exit, and the one surface that is red is the service worker kept
+alive across the change, which reads America/New_York (``getTimezoneOffset`` 300 in January and 240 in July, ``toString`` GMT-0400) while the documents of the same context read Europe/London; the test that turns red is
+``test_after_the_change_every_surface_says_the_zone_of_the_new_exit``.
 
 Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail).
 """
@@ -288,7 +289,7 @@ def problems_of_position(reading: Any, point) -> List[str]:
 # ------------------------------------------------------------------------------------------------------------ the arms
 @pytest.fixture(scope="module")
 def ours(firefox_binary, _the_lab_declares_the_exit):
-    """Ours behind the gateway, read before and after the exit changes, with the instances that were alive held, and a page opened after the change."""
+    """Ours behind the gateway, read before and after the exit changes, with the instances that were alive held, and a page opened after the change. The record is returned after the browser, the gateway and the sites are closed: it holds readings only, and a browser left open to the end of the module would make the next fixture start a second sync browser in the same thread."""
     declared = _the_lab_declares_the_exit
     with Sites() as sites, coherent(exit_ip=EXIT) as gateway:
         serve(sites)
@@ -334,7 +335,7 @@ def ours(firefox_binary, _the_lab_declares_the_exit):
             record["fresh"] = fresh.window_and_worker(second.evaluate, "fresh", "top", LONDON)
             record["trail"] = dict(arm.trail, **{"fresh " + name: seen for name, seen in fresh.trail.items()})
             page.evaluate("window.__sw.reg.active.postMessage('release')")
-            yield record
+            return record
 
 
 @pytest.fixture(scope="module")
@@ -381,7 +382,7 @@ def tokyo(firefox_binary, _the_lab_declares_the_exit):
             control = fresh.window_and_worker(follower_page.evaluate, "control", "top", LONDON)
             after = arm.read("tokyo after", TOKYO, position=False)
             page.evaluate("window.__sw.reg.active.postMessage('release')")
-            yield {"registered": registered, "readings": readings, "trail": arm.trail, "held": held, "asked_after_change": asked_after_change, "control": control, "after": after,
+            return {"registered": registered, "readings": readings, "trail": arm.trail, "held": held, "asked_after_change": asked_after_change, "control": control, "after": after,
                    "control_trail": fresh.trail}
 
 
@@ -415,7 +416,7 @@ def retail_reading():
             record["after_new_page"] = arm.window_and_worker(driver.eval, "new", "top", same)
             record["carried"] = sorted(port for host, port in gateway.connects if host in ("127.0.0.1", "127.0.0.2"))
             record["ports"] = [int(sites.url(site).rsplit(":", 1)[1]) for site in ("A", "C")]
-            yield record
+            return record
 
 
 # ------------------------------------------------------------------------------------------------------------ ours
