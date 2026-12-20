@@ -148,8 +148,7 @@ proxy when there is one. When the exit has IPv6 the session declares IPv6 (`v6=1
 declaration has two fields, the IPv4 of the machine and this flag) and the engine observes the IPv6 address of the exit
 over IPv6, with STUN, from the servers of the session's list, and name resolution, connections and WebRTC all follow
 that one declaration. When the exit has no IPv6 the session declares none, no
-IPv6 candidate is produced, a lookup asks for both families (A and AAAA) as Firefox does on
-a host with no IPv6, and the connection uses the family the exit has. A site sees the
+IPv6 candidate is produced, a lookup asks for both families (A and AAAA), and the connection uses the family the exit has. A site sees the
 same family a retail browser on that network would use.
 
 Candidates are produced by Firefox's own ICE code from real STUN and TURN replies.

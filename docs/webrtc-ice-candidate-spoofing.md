@@ -215,8 +215,7 @@ SOCKS5 proxy gets its own `srflx`.
 - IPv6 follows the exit of the session, measured on the road the session uses (from the
   host with no proxy, through the proxy with one). When the exit has IPv6 the session
   declares it and an IPv6 candidate can appear, never an address of the machine; when it
-  has none no IPv6 candidate is produced, a lookup asks for both families (A and AAAA) as
-  Firefox does on a host with no IPv6, and the connection uses the family the exit has. A
+  has none no IPv6 candidate is produced, a lookup asks for both families (A and AAAA), and the connection uses the family the exit has. A
   context that brings its own proxy has the IPv6 of its own exit: it declares IPv6 only when
   that exit has it.
 - With a proxy, the names of STUN and TURN servers in `iceServers` are resolved by the
