@@ -2327,5 +2327,16 @@
   "fix": "oss-invisible/playwright@5712500494a3b94b3e3c4cb0ecb5d0f0f6a676fd",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_name_of_the_proxy_asked_beyond_retail_and_the_lookups_of_the_core_is_a_difference_in_each_cell_given_by_name_and_the_numbers_measured_stay_red",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column of the questions to the resolver of the machine compared the SET of the pairs name/type of ours with retail's, so it did not see how many times ours asked for the name of the proxy (31 A and 31 AAAA against retail's 2 and 2 in the cells given by name, 7 against 1 behind SOCKS5 with UDP, 4 against 1 with the first address dead: the same pairs, green) and it was red on the names of the background services of Mozilla that appear now on one side and now on the other (18 cells of the Linux legs of run 50586579546): the name of the proxy is now counted for each type against retail plus the lookups the core declares (one for each measure of the exit), the destinations are judged by presence and the services of the background are only shown",
+  "fix": "oss-invisible/playwright@637a7695aa614bdb0e3953cf15c31cb293f256a0",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
