@@ -129,7 +129,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `newContext` or a `newPage`; the measurement holds the worker of the transport up to 20 seconds every 120. Before, the next call raised `ProxyEgressDrifted` and nothing new
   opened from the other exit. The network WebRTC declares (the /64 of the IPv6 exit) follows the exit too, as the point above about the road of the browser says, with the limit given there
   when the exit changes family. **Known limit:** there is no timer: after the exit changes, the zone and the position stay those of the old exit until the next check, which runs
-  when 120 seconds have gone by since the last one and a context or a page is opened; until then a page sees the address of the new exit with the zone of the old one
+  when 120 seconds have gone by since the last one (for the first, since the measurement of the launch) and a context or a page is opened; until then a page sees the address of the new exit with the zone of the old one
   (`tests/test_the_zone_follows_the_exit.py::test_until_the_interval_has_gone_by_a_new_context_keeps_the_zone_of_the_old_exit_and_then_takes_the_new_one`). A check on a timer would send the proxy requests a browser does not send.
 - A context made with a proxy of its own (`new_context(proxy=...)`, `browser.new_page(proxy=...)`) follows the exit of that proxy while the session
   is open, the way the session follows its own: the session goes on, and the time zone and the position follow. At most every 120 seconds per
