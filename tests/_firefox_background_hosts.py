@@ -21,6 +21,7 @@ alike; a pref that is not in the binary, or whose value gives no host, is an err
 from __future__ import annotations
 
 import ipaddress
+import json
 import re
 from pathlib import Path
 from typing import Dict, Iterable, List, Set, Tuple
@@ -183,3 +184,75 @@ def measured_background_hosts(firefox_binary: object) -> List[str]:
 def portal_detection_hosts(firefox_binary: object) -> List[str]:
     """The host of the captive portal detection of the binary under test: the host of the value of ``captivedetect.canonicalURL``."""
     return _hosts_of_prefs(firefox_binary, (PORTAL_DETECTION_PREF,))
+
+
+#: The prefs of retail 159 whose value is the ADDRESS of a service that Firefox asks the resolver of the machine for in the background, besides ``MEASURED_PREFS`` and ``PORTAL_DETECTION_PREF``: the connectivity service (the two addresses), the base of the support pages and the endpoint of the
+#: suggestions of the address bar. Each is a pref of ``greprefs.js`` or of ``browser/defaults/preferences/*.js``.
+SERVICE_ADDRESS_PREFS = (
+    "network.connectivity-service.IPv4.url",       # the connectivity service of Firefox, over IPv4
+    "network.connectivity-service.IPv6.url",       # the same, over IPv6
+    "app.support.baseURL",                         # the support pages
+    "browser.urlbar.merino.endpointURL",           # the suggestions of the address bar
+)
+#: The prefs whose value is a HOST NAME and no address: the domains the connectivity service resolves to see whether DNS works (the A, the AAAA and the HTTPS record).
+SERVICE_HOST_PREFS = (
+    "network.connectivity-service.DNSv4.domain",
+    "network.connectivity-service.DNSv6.domain",
+    "network.connectivity-service.DNS_HTTPS.domain",
+)
+#: The sites of the new tab page (the default sites by geography): the addresses in the string literals of this member of ``<dir>/browser/omni.ja``.
+DEFAULT_SITES = "chrome/browser/builtin-addons/newtab/lib/DefaultSites.sys.mjs"
+#: The fallback domains of the essential services (the first-party domain each is asked for and the mirror it falls back to): the ``from`` and ``to`` of every record of this member of ``<dir>/browser/omni.ja``.
+ESSENTIAL_FALLBACKS = "defaults/settings/main/moz-essential-domain-fallbacks.json"
+_STRING_LITERAL = re.compile(r'"([^"\n]*)"')
+#: An http or https address in a list of addresses separated by commas (the default sites are one string): up to the first comma too.
+_LISTED_ADDRESS = re.compile(r"""https?://[^\s"'<>\\,)\]]+""", re.IGNORECASE)
+
+
+def _bare_hosts(name: str, values: List[str]) -> Set[str]:
+    """The host a pref whose value is a host name (no scheme) carries: an error naming the pref when it is not in the binary with a value, or has different values."""
+    found = {value.strip().lower() for value in values if value.strip()}
+    if len(found) != 1:
+        raise AssertionError("the pref %s of the binary under test has %d different values (%s), not one host name: the build changed, update tests/_firefox_background_hosts.py" % (name, len(found), sorted(found)))
+    hosts = _hosts_of(["http://" + next(iter(found))])
+    if not hosts:
+        raise AssertionError("the pref %s of the binary under test gives no host (its value: %s): the build changed, update tests/_firefox_background_hosts.py" % (name, sorted(found)))
+    return hosts
+
+
+def _add(found: Dict[str, Set[str]], hosts: Iterable[str], source: str) -> None:
+    for host in hosts:
+        found.setdefault(host, set()).add(source)
+
+
+def service_background_hosts(firefox_binary: object) -> Dict[str, List[str]]:
+    """The hosts that the services of Firefox ask the resolver of the machine for in the background, each with the places of the binary under test that make it ask: ``{host: [source, ...]}``, the sources sorted. Read from the binary, never typed:
+
+    * the hosts of the values of ``MEASURED_PREFS``, ``PORTAL_DETECTION_PREF`` and ``SERVICE_ADDRESS_PREFS`` (the address of each pref), and of ``SERVICE_HOST_PREFS`` (the host name each carries);
+    * the remote settings server of ``AppConstants.sys.mjs`` (the constant ``REMOTE_SETTINGS_SERVER_URL``);
+    * the sites of ``DEFAULT_SITES`` and the domains of ``ESSENTIAL_FALLBACKS`` (``from`` and ``to``).
+    A pref or a place that is not in the binary, or that gives no host, is an error that names it (the build changed and this reader must be updated), never a smaller set in silence; the jars are read as the rest of this module reads them."""
+    build = _Build(firefox_binary)
+    values = _values_by_name(build)
+    found: Dict[str, Set[str]] = {}
+    for name in MEASURED_PREFS + (PORTAL_DETECTION_PREF,) + SERVICE_ADDRESS_PREFS + SERVICE_HOST_PREFS:
+        if name not in values:
+            raise AssertionError("%s of %s and %s*.js of %s have no pref %s: the build changed, update tests/_firefox_background_hosts.py" % (GREPREFS, build.omni, BROWSER_PREFS, build.browser_omni, name))
+        hosts = _bare_hosts(name, values[name]) if name in SERVICE_HOST_PREFS else _pref_hosts(name, values[name])
+        if not hosts:
+            raise AssertionError("the pref %s of the binary under test gives no host (its values: %s): the build changed, update tests/_firefox_background_hosts.py" % (name, values[name]))
+        _add(found, hosts, "pref " + name)
+    _add(found, _need("the constant REMOTE_SETTINGS_SERVER_URL of %s in %s" % (APP_CONSTANTS, build.omni), build.settings), "constant REMOTE_SETTINGS_SERVER_URL of " + APP_CONSTANTS)
+    browser = open_jar(build.browser_omni)
+    for member in (DEFAULT_SITES, ESSENTIAL_FALLBACKS):
+        if member not in browser:
+            raise AssertionError("%s has no member %s: the build changed, update tests/_firefox_background_hosts.py" % (build.browser_omni, member))
+    sites = browser.read(DEFAULT_SITES).decode("utf-8", "replace")
+    _add(found, _need("the string literals of %s in %s" % (DEFAULT_SITES, build.browser_omni), _hosts_of(a for literal in _STRING_LITERAL.findall(sites) for a in _LISTED_ADDRESS.findall(literal))), DEFAULT_SITES)
+    try:
+        records = json.loads(browser.read(ESSENTIAL_FALLBACKS).decode("utf-8", "replace"))["data"]
+        names = [str(record[field]) for record in records for field in ("from", "to")]
+    except (ValueError, KeyError, TypeError) as failure:
+        raise AssertionError("%s in %s is not a list of records with from and to (%s): the build changed, update tests/_firefox_background_hosts.py" % (ESSENTIAL_FALLBACKS, build.browser_omni, failure)) from failure
+    _add(found, _need("the from and to of %s in %s" % (ESSENTIAL_FALLBACKS, build.browser_omni), _hosts_of("http://" + name for name in names)), ESSENTIAL_FALLBACKS)
+    return {host: sorted(sources) for host, sources in sorted(found.items())}

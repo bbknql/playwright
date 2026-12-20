@@ -9,8 +9,8 @@ WHAT IS JUDGED, BY NAME (the domain of the question, whatever its type), in ``ch
 * THE NAMES OF THE DESTINATIONS the load of the cell reads (``Expectation.destinations``: what the workload visits and reads, those of its contexts and the name of the STUN): by PRESENCE and by the SET OF TYPES. Ours asks the resolver of the machine for one and retail through the same proxy
   does not: a difference, the class ``destination`` (a leak of the name of the site to the resolver of the user). Both ask for it: the set of the types (A, AAAA, HTTPS, ...) of ours against that of retail, and sets that are not the same are a difference of the class ``destination`` that says both
   (the authoritative DNS server of the site sees the type of a question); how many times each type is asked is never judged for a destination. A name that only retail asks is no finding about ours.
-* THE NAMES OF THE BACKGROUND (``BACKGROUND_NAMES``): the services of Mozilla that Firefox asks for by itself, with no relation to the proxy of the run and to the page: REPORTED (the readings of the column and of its count, with the numbers) and never judged, because
-  whether a run asks for one of them in the time it lasts is a race of Firefox itself (the measure is in the docstring of ``BACKGROUND_NAMES``).
+* THE NAMES OF THE BACKGROUND (the ``background`` of the record of ours: the hosts that a pref or a file of the binary under test makes Firefox ask for by itself, each with its source; the proof is in the comment above ``Expectation``): the services of Mozilla with no relation to the proxy of
+  the run and to the page: REPORTED (the readings of the column and of its count, with the numbers) and never judged, because whether a run asks for one of them in the time it lasts is a race of Firefox itself. A name with no source in the binary is judged by presence as any other.
 * THE NAME OF THE PROXY (``Expectation.proxy_measures``: the host name with which the road of the cell gives the proxy to the browser and to the core, found by the matrix in the road, never written here): by COUNT, for each type apart (A and AAAA), with the formula
   ``ours <= retail + the lookups the core declares``. The core asks the resolver of the machine for the name of the proxy ONCE for each measure of the exit (decision H5 of the owner: the measure of the exit, the proof of the UDP and the tunnel of the DoH stay;
   core PR 448, ``fix/one-measure-asks-the-proxy-name-once``: ``_geo._proxy_addresses`` is called once by ``_measure_exit`` and every connection of the measure opens its TCP connection at those addresses): ``LOOKUPS_PER_MEASURE`` (1 for each of A and AAAA) times the number
@@ -92,16 +92,17 @@ LOOKUP_TYPES = ("A", "AAAA")
 MEASURES_AT_LAUNCH = 1
 #: Held by core PR 449, ``tests/test_the_udp_verdict_is_final_before_the_proxy_is_declared.py::test_a_context_born_after_the_launch_measures_an_exit_the_launch_did_not_see``: after its merge it holds 1 measure for each context with a proxy of its own; if it changes, this changes with it.
 MEASURES_PER_PROXY_OF_A_CONTEXT = 1
-#: The services of Mozilla that Firefox asks the resolver of the machine for in the background, in the run of ours and in the one of retail through the same proxy: reported and never judged (``check``). THE MEASURE that sees them on both sides: the Linux legs
-#: of the run 50586579546 of ``dualstack`` (54 cells with a proxy at the launch, each read on ours and on retail through the same proxy; the table ``mq-table.tsv`` of that run), with the cells where each name was asked, ours / retail:
-#: in all 54 / 54: ads.mozilla.org, cloudflare-dns.com, example.org, firefox-portal-detection.com, firefox.settings.services.mozilla.com, ipv4only.arpa, location.services.mozilla.com, normandy.cdn.mozilla.net, push.services.mozilla.com;
-#: in some cells of a side and in others of the other, or on one side only in the run: addons.mozilla.org 18 / 24, support.mozilla.org 18 / 24, www.reddit.com 18 / 24, www.wikipedia.org 18 / 24, www.youtube.com 18 / 24 (the shortcuts of the page of a new tab),
-#: incoming.telemetry.mozilla.org 33 / 29, firefox-settings.mozilla-backup.org 1 / 3, content-signature-2.cdn.mozilla.net 0 / 5, merino.services.mozilla.com 0 / 2, prod-games-particle.merino.prod.webservices.mozgcp.net 0 / 2.
-#: A name of the list that ours asks and retail does not, in a cell, is the race of Firefox and no leak of the run: that is why they are reported and never judged.
-BACKGROUND_NAMES = frozenset({
-    "ads.mozilla.org", "cloudflare-dns.com", "example.org", "firefox-portal-detection.com", "firefox.settings.services.mozilla.com", "ipv4only.arpa", "location.services.mozilla.com", "normandy.cdn.mozilla.net", "push.services.mozilla.com",
-    "addons.mozilla.org", "support.mozilla.org", "www.reddit.com", "www.wikipedia.org", "www.youtube.com", "incoming.telemetry.mozilla.org", "firefox-settings.mozilla-backup.org", "content-signature-2.cdn.mozilla.net",
-    "merino.services.mozilla.com", "prod-games-particle.merino.prod.webservices.mozgcp.net"})
+#: THE NAMES OF THE BACKGROUND are not listed here: each one is read from its source in the binary under test (``_firefox_background_hosts.service_background_hosts``) and the run carries them in its record (``background``, ``{host: [source, ...]}``), so on Windows they are
+#: those of the Windows binary. THE PROOF that those sources are the names the services ask for: the Linux legs of the run 50586579546 of ``dualstack`` (54 cells with a proxy at the launch, each read on ours and on retail through the same proxy; the table ``mq-table.tsv`` of
+#: that run) saw these names, with the cells where each was asked, ours / retail, and the source of each in retail 159 (``C:/ff/retail-159/mar``, read with ``service_background_hosts``):
+#: in all 54 / 54: ads.mozilla.org (pref browser.newtabpage.activity-stream.unifiedAds.endpoint), cloudflare-dns.com (pref network.connectivity-service.DNS_HTTPS.domain), example.org (prefs network.connectivity-service.DNSv4.domain and DNSv6.domain),
+#: firefox-portal-detection.com (prefs captivedetect.canonicalURL and network.connectivity-service.IPv4.url and IPv6.url), firefox.settings.services.mozilla.com (the constant REMOTE_SETTINGS_SERVER_URL of AppConstants.sys.mjs and the fallbacks of the essential domains),
+#: location.services.mozilla.com (pref browser.region.network.url), normandy.cdn.mozilla.net (pref app.normandy.api_url), push.services.mozilla.com (pref dom.push.serverURL), and ipv4only.arpa, which has NO source in the binary (the detection of NAT64 of the network code of Firefox, no pref
+#: and no file of the jars): judged by presence as any name with no source, which it passes because retail asks it too in all 54;
+#: in some cells of a side and in others of the other, or on one side only in the run: addons.mozilla.org 18 / 24 (the fallbacks of the essential domains, ESSENTIAL_FALLBACKS), support.mozilla.org 18 / 24 (pref app.support.baseURL), www.reddit.com 18 / 24, www.wikipedia.org 18 / 24 and
+#: www.youtube.com 18 / 24 (the default sites of the new tab page, DefaultSites.sys.mjs), incoming.telemetry.mozilla.org 33 / 29 (pref toolkit.telemetry.server), firefox-settings.mozilla-backup.org 1 / 3 and content-signature-2.cdn.mozilla.net 0 / 5 (the fallbacks of the essential
+#: domains, moz-essential-domain-fallbacks.json), merino.services.mozilla.com 0 / 2 (pref browser.urlbar.merino.endpointURL) and prod-games-particle.merino.prod.webservices.mozgcp.net 0 / 2 (NO source in the jars: judged by presence as any name with no source).
+#: A name with a source that ours asks and retail does not, in a cell, is the race of Firefox and no leak of the run: that is why they are reported and never judged.
 
 
 @dataclasses.dataclass(frozen=True)
@@ -494,7 +495,7 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
     * a name of a destination, or any name that is neither the proxy's nor of the background, that ours asked and retail did not: a difference (``destination`` or ``other``) that names it with its counts and says what retail asked;
     * the name of the proxy asked more times than retail and the lookups the core declares: a difference (``proxy name``) with the formula and its numbers;
     * a name that both ask and that is a destination of the cell: the sets of types that are not the same are a difference (``destination``, with both sets);
-    * the names of the background: shown, never a difference.
+    * the names of the background of the record of ours (``background``): shown, never a difference.
     The readings are the questions joined by ``,``, ``none`` for no question and ``unmeasured`` for a run that has no reading. Beside each there is ``COUNT_COLUMN``, how many times each pair was asked, by group (the browser and the core on Windows): the numbers the
     judgement reads, shown whatever it says."""
     from _dualstack_matrix import UNMEASURED, Difference, _unmeasured
@@ -516,12 +517,13 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
         readings_retail[COLUMN] = _reading(theirs.get("questions") or [])
     if mine is not None and theirs is not None and readings_ours[COLUMN] != UNMEASURED and readings_retail[COLUMN] != UNMEASURED:
         ours_groups, retail_groups = _groups_of(mine), _groups_of(theirs)
+        background = set(mine.get("background") or {})      # the hosts the binary under test makes Firefox ask for by itself, read from it (``_firefox_background_hosts.service_background_hosts``)
         ours_names = sorted({_name_of(pair) for pair in mine.get("questions") or []})
         retail_names = {_name_of(pair) for pair in theirs.get("questions") or []}
         for name in ours_names:
             if name in expectation.proxy_measures:
                 differences += [Difference(COLUMN, "%s %s" % (COLUMN, finding)) for finding in _proxy_name_findings(name, expectation.proxy_measures[name], _per_type(ours_groups, name), _per_type(retail_groups, name))]
-            elif name in BACKGROUND_NAMES and name not in expectation.destinations:
+            elif name in background and name not in expectation.destinations:
                 continue
             elif name not in retail_names:
                 kind = CLASS_DESTINATION if name in expectation.destinations else CLASS_OTHER

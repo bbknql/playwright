@@ -13,7 +13,10 @@ What is held, with no browser, no lab and no event log of Windows:
 from __future__ import annotations
 
 import dataclasses
+import json
 import types
+import zipfile
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import pytest
@@ -355,6 +358,11 @@ def counted(**groups: Dict[str, int]) -> Dict[str, Any]:
     return dict(reading(sorted({pair for group in groups.values() for pair in group})), counts=groups)
 
 
+def with_background(found: Dict[str, Any], *hosts: str) -> Dict[str, Any]:
+    """The record of ours with the background hosts the binary under test gives (``background``, ``{host: [source]}``)."""
+    return dict(found, background={host: ["pref the.source.of.%s" % host] for host in hosts})
+
+
 def findings(ours: Dict[str, Any], retail: Dict[str, Any], expected: Any = None) -> List[str]:
     return [d.signature for d in machine_resolver().check(ours, retail, expected)[0]]
 
@@ -378,15 +386,17 @@ def test_a_destination_of_the_load_that_ours_asks_and_retail_through_the_same_pr
     assert asked_by(cell_result) == [DESTINATION_MESSAGE % ("dual.test", "all A:1", "x.test/A")], "the cell gives its destinations to the judgement"
 
 
-def test_a_name_of_the_background_of_firefox_asked_on_one_side_only_is_reported_and_never_a_difference():
+def test_a_name_that_the_binary_gives_as_background_and_only_ours_asks_is_reported_and_never_a_difference_and_one_with_no_source_is_judged_by_presence():
     found = machine_resolver()
-    assert {"addons.mozilla.org", "support.mozilla.org", "incoming.telemetry.mozilla.org", "www.youtube.com", "merino.services.mozilla.com"} <= found.BACKGROUND_NAMES
-    ours = counted(all={"addons.mozilla.org/A": 4, "www.youtube.com/A": 4, "dual.test/A": 1})
+    ours = with_background(counted(all={"addons.mozilla.org/A": 4, "www.youtube.com/A": 4, "dual.test/A": 1}), "addons.mozilla.org", "www.youtube.com", "support.mozilla.org")
     retail = counted(all={"support.mozilla.org/A": 4, "merino.services.mozilla.com/A": 2, "dual.test/A": 1})
     differences, problems, shown_ours, shown_retail = found.check(ours, retail, expectation({"dual.test"}))
     assert differences == [] and problems == []
     assert shown_ours[COLUMN] == "addons.mozilla.org/A,dual.test/A,www.youtube.com/A" and shown_retail[COLUMN] == "dual.test/A,merino.services.mozilla.com/A,support.mozilla.org/A", "the readings show them"
     assert shown_ours[COLUMN + ".count"] == "all addons.mozilla.org/A:4,dual.test/A:1,www.youtube.com/A:4" and "support.mozilla.org/A:4" in shown_retail[COLUMN + ".count"], "and so do the numbers"
+    nameless = counted(all={"addons.mozilla.org/A": 4, "dual.test/A": 1})      # the names of the old list of the run 50586579546: with no source in this binary they are no background
+    assert findings(nameless, retail, expectation({"dual.test"})) == [OTHER_MESSAGE % ("addons.mozilla.org", "all A:4", "dual.test/A,merino.services.mozilla.com/A,support.mozilla.org/A")], "the record has no background: presence"
+    assert findings(with_background(nameless, "support.mozilla.org"), retail, expectation({"dual.test"})) == [OTHER_MESSAGE % ("addons.mozilla.org", "all A:4", "dual.test/A,merino.services.mozilla.com/A,support.mozilla.org/A")], "a background of other names does not cover it"
 
 
 def test_a_name_that_is_no_destination_no_proxy_and_no_background_is_judged_by_presence_and_the_name_of_a_destination_is_never_taken_for_the_background():
@@ -470,8 +480,9 @@ def test_the_name_of_the_proxy_asked_beyond_retail_and_the_lookups_of_the_core_i
 
 def test_a_cell_gives_the_names_of_the_background_without_judgement_and_a_destination_or_an_unknown_name_with_presence_in_the_same_judgement():
     background = ["addons.mozilla.org/A", "www.youtube.com/A", "incoming.telemetry.mozilla.org/AAAA"]
-    assert asked_in("socks5-names-only", counted(all={pair: 4 for pair in background + [SHARED]}), counted(all={"support.mozilla.org/A": 4, SHARED: 1})) == [], "a service of the background on one side only is shown and never a difference"
-    both = asked_in("socks5-names-only", counted(all={"dual.test/A": 1, "elsewhere.test/A": 2, "addons.mozilla.org/A": 3}), counted(all={"addons.mozilla.org/A": 1}))
+    ours = with_background(counted(all={pair: 4 for pair in background + [SHARED]}), "addons.mozilla.org", "www.youtube.com", "incoming.telemetry.mozilla.org")
+    assert asked_in("socks5-names-only", ours, counted(all={"support.mozilla.org/A": 4, SHARED: 1})) == [], "a service of the background on one side only is shown and never a difference"
+    both = asked_in("socks5-names-only", with_background(counted(all={"dual.test/A": 1, "elsewhere.test/A": 2, "addons.mozilla.org/A": 3}), "addons.mozilla.org"), counted(all={"addons.mozilla.org/A": 1}))
     assert both == [DESTINATION_MESSAGE % ("dual.test", "all A:1", "addons.mozilla.org/A"), OTHER_MESSAGE % ("elsewhere.test", "all A:2", "addons.mozilla.org/A")]
 
 
@@ -557,6 +568,61 @@ def test_the_record_of_a_run_on_windows_keeps_the_state_of_the_channel_it_was_re
     kept = machine_resolver().windows_record(events(question("dual.test", "A", 300)), TREE, HARNESS, PROBE, lab_dns(PROBE), channel={"enabled": True, "max_size": 67108864})
     assert kept["channel"] == {"enabled": True, "max_size": 67108864} and kept["lab_error"] is None
     assert windows(events())["channel"] is None, "a reading made with no channel says none"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the background names are read from the binary under test
+
+#: The prefs of a fake build, each with the host that is its value: the eight measured prefs, the portal detection, the four of the services and the three domains of the connectivity service (a host name with no scheme), in the layout of a build.
+def _fake_prefs() -> str:
+    import _firefox_background_hosts as hosts
+
+    lines = []
+    for n, name in enumerate(hosts.MEASURED_PREFS + (hosts.PORTAL_DETECTION_PREF,) + hosts.SERVICE_ADDRESS_PREFS):
+        scheme = "wss" if name == "dom.push.serverURL" else "https"
+        lines.append('pref("%s", "%s://pref-%d.example/path");' % (name, scheme, n))
+    lines += ['pref("%s", "domain-%d.example");' % (name, n) for n, name in enumerate(hosts.SERVICE_HOST_PREFS)]
+    return "\n".join(lines) + "\n"
+
+
+SITES = 'const DEFAULT_SITES_MAP = new Map([["", "https://site-one.example/,https://site-two.example/"], ["US", "https://site-three.example"]]);\n// https://comment.example/ is no site\n'
+FALLBACKS = json.dumps({"data": [{"from": "essential.example", "to": "essential-backup.example"}], "timestamp": 1})
+
+
+def _fake_build(tmp_path: Path, without_pref: str = "", sites: str = SITES) -> str:
+    import _firefox_background_hosts as hosts
+
+    prefs = "\n".join(line for line in _fake_prefs().splitlines() if not (without_pref and ('"%s"' % without_pref) in line)) + "\n"
+    constants = 'REMOTE_SETTINGS_SERVER_URLS:\n    [ "https://settings-server.example/v2" ],\n  NEXT_ONE: 1,\n'
+    for path, members in ((tmp_path / "omni.ja", {"greprefs.js": prefs, "modules/AppConstants.sys.mjs": constants, hosts.GMP_SOURCES + "a.json": '{"url": "https://codec.example/a"}'}),
+                          (tmp_path / "browser" / "omni.ja", {"defaults/preferences/firefox.js": 'pref("unrelated.pref", "x");\n', hosts.DEFAULT_SITES: sites, hosts.ESSENTIAL_FALLBACKS: FALLBACKS})):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, text in members.items():
+                archive.writestr(name, text)
+    return str(tmp_path / "firefox.exe")
+
+
+def test_the_background_names_are_the_hosts_the_binary_gives_each_with_its_source_and_a_name_with_no_source_in_it_is_judged_by_presence(tmp_path):
+    import _firefox_background_hosts as hosts
+
+    found = hosts.service_background_hosts(_fake_build(tmp_path))
+    assert found["pref-0.example"] == ["pref " + hosts.MEASURED_PREFS[0]] and found["domain-0.example"] == ["pref " + hosts.SERVICE_HOST_PREFS[0]], "a host of an address and one of a host name, each with its pref"
+    assert found["settings-server.example"] == ["constant REMOTE_SETTINGS_SERVER_URL of modules/AppConstants.sys.mjs"] and found["site-three.example"] == [hosts.DEFAULT_SITES]
+    assert found["site-one.example"] == found["site-two.example"] == [hosts.DEFAULT_SITES], "a list of addresses in one string is a list of hosts"
+    assert found["essential.example"] == found["essential-backup.example"] == [hosts.ESSENTIAL_FALLBACKS] and "comment.example" not in found and "codec.example" not in found
+    ours = dict(counted(all={"pref-0.example/A": 3, "site-one.example/A": 1, "addons.mozilla.org/A": 2, "dual.test/A": 1}), background=found)
+    retail = counted(all={"dual.test/A": 1})
+    assert findings(ours, retail, expectation({"dual.test"})) == [OTHER_MESSAGE % ("addons.mozilla.org", "all A:2", "dual.test/A")], "what the fake build gives is reported; the name of the old list that it gives no source to is a difference"
+
+
+def test_a_pref_of_the_background_that_is_not_in_the_binary_is_an_error_that_names_it_and_not_a_smaller_set(tmp_path):
+    import _firefox_background_hosts as hosts
+
+    with pytest.raises(AssertionError) as raised:
+        hosts.service_background_hosts(_fake_build(tmp_path, without_pref="network.connectivity-service.DNSv4.domain"))
+    assert "network.connectivity-service.DNSv4.domain" in str(raised.value) and "_firefox_background_hosts.py" in str(raised.value)
+    with pytest.raises(AssertionError, match="string literals of chrome/browser/builtin-addons/newtab/lib/DefaultSites.sys.mjs"):
+        hosts.service_background_hosts(_fake_build(tmp_path, sites="const X = new Map([]);"))
 
 
 def test_a_reading_that_understood_fewer_events_than_the_channel_gave_is_a_lab_error_that_says_how_many_of_each(monkeypatch):

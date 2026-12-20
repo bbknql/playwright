@@ -25,6 +25,7 @@ only (``direct-cli4``) runs everything of the dual-stack home (models, reference
 from __future__ import annotations
 
 import contextlib
+import functools
 import gzip
 import json
 import os
@@ -51,6 +52,7 @@ import _dualstack_mozilla as mozilla
 import _dualstack_mozlog as mozlog
 import _dualstack_services as services
 import _dualstack_structure as structure
+import _firefox_background_hosts as background_hosts
 import _dualstack_phases as phases
 import _lab_egress
 import _retail_reference as retail
@@ -549,6 +551,16 @@ def execute(world: World, run_id: str, executor: str, side: str, case: Dict[str,
     return data
 
 
+@functools.lru_cache(maxsize=None)
+def _background_of(binary: str) -> Dict[str, Any]:
+    return background_hosts.service_background_hosts(binary)
+
+
+def background_of_the_binary(binary: str) -> Dict[str, Any]:
+    """The hosts of the background services of the binary under test (``_firefox_background_hosts.service_background_hosts``), read once per binary: the binary of this leg, Linux or Windows."""
+    return dict(_background_of(binary))
+
+
 def machine_questions(world: World, net: str, marks: Dict[Path, int], mark_id: int, probe: str, sent: Optional[str], tree: Dict[int, str]) -> Dict[str, Any]:
     """The record ``machine_resolver`` of a run (``_dualstack_machine_resolver``): the questions its processes put to the resolver of the machine. Never raises: a reading that fails is a record with a lab error."""
     try:
@@ -560,12 +572,15 @@ def machine_questions(world: World, net: str, marks: Dict[Path, int], mark_id: i
                     return psutil.Process(pid).name()
                 except psutil.Error:
                     return None
-            return machine_questions_read.windows_record(machine_questions_read.read_queries(mark_id), tree, os.getpid(), probe, world.since(marks, world.dns_log) if world.dns_log is not None else [], name_of,
-                                                           machine_questions_read.read_channel())
-        log = world.trap_log if net == lab.PROXY_CLIENT else world.dns_log
-        if log is None:
-            return machine_questions_read.failed_record(probe, "the lab has no log of the resolver of the network %s" % net)
-        return machine_questions_read.linux_record(world.since(marks, log), net, probe)
+            found = machine_questions_read.windows_record(machine_questions_read.read_queries(mark_id), tree, os.getpid(), probe, world.since(marks, world.dns_log) if world.dns_log is not None else [], name_of,
+                                                          machine_questions_read.read_channel())
+        else:
+            log = world.trap_log if net == lab.PROXY_CLIENT else world.dns_log
+            if log is None:
+                return machine_questions_read.failed_record(probe, "the lab has no log of the resolver of the network %s" % net)
+            found = machine_questions_read.linux_record(world.since(marks, log), net, probe)
+        found["background"] = background_of_the_binary(os.environ.get(BINARY_VARIABLE, ""))      # the names the binary under test makes Firefox ask for by itself, each with its source: the judgement reports them and never judges them
+        return found
     except Exception as failure:      # a reading that fails is the lab's error, never the end of the run
         return machine_questions_read.failed_record(probe, "%s: %s" % (type(failure).__name__, failure))
 
