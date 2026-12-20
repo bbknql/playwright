@@ -3859,6 +3859,9 @@ def verify_class_rule_fired(cell: Cell, ours: RunData, outcome_run: RunData, por
     for leg, run in (("ours", ours), ("retail", outcome_run)):
         records = [r for r in run.proxy_log if r.get("proxy") == cell.road.name]
         missing = rule_fired(cell, leg, records)
+        shown = getattr(module, "readings", None)      # the columns a class adds to the readings of the leg (``_proxy_classes``, the contract of a module): shown, never compared
+        if callable(shown):
+            (result.readings_ours if leg == "ours" else result.readings_retail).update(shown(cell, leg, records))
         if leg in without_the_request:
             if missing is None:
                 result.reference_problems.append("lab error: the leg %s of the cell %s is declared without the request of the class %s (%s) and the rule fired in it: the declaration is false and the leg is due"

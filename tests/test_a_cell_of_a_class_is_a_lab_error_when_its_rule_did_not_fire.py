@@ -7,6 +7,9 @@
   writes them: one case where the rule fired and one where it did not, for the leg that is due.
 * The waits of the five modules are the median of the field of the catalogue they cite, rounded half up.
 
+* The second rule of reply 4 (the class ``socks-reply-4-to-every-name-but-the-document``, the cell ``socks5-reply4-every-name-but-the-document-names-only``): which names its double answers with reply 4 and which it tunnels, the
+  cell in the catalogue with its retail through the same double and no expectation declared, the precondition of its leg of ours (a refusal of the name of the DoH) and the readings of its two legs.
+
 No test waits for a time, reads a clock or asserts a number of seconds as a duration.
 """
 from __future__ import annotations
@@ -15,18 +18,21 @@ import inspect
 import math
 import sys
 import types
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import pytest
 
 import _dualstack_matrix as m
 import _dualstack_proxies as px
+import _doh_servers as doh
 import _proxy_class_522_late as late522
 import _proxy_class_connect_5s as connect5s
 import _proxy_class_http525 as http525
 import _proxy_class_reply4_late as reply4
 import _proxy_class_unanswered as unanswered
 import _proxy_classes as pc
+from test_proxy_classes import decisions, running
 
 pytestmark = pytest.mark.unit
 
@@ -261,7 +267,7 @@ def test_no_cell_of_reply_4_declares_a_leg_without_the_request_because_ours_asks
     monkeypatch.setattr(reply4, "_mozilla_hosts", lambda: ("settings.mozilla.test",))
     monkeypatch.setattr(reply4, "_core_start_names", lambda: ("api.ipify.org", "api6.ipify.org"))
     assert reply4.LEGS_WITHOUT_THE_REQUEST == {}
-    assert {cell.id for cell in reply4.cells()} == {"socks5-reply4-late-by-name", "socks5-reply4-late-by-name-names-only"}
+    assert {cell.id for cell in reply4.cells()} == {"socks5-reply4-late-by-name", "socks5-reply4-late-by-name-names-only", "socks5-reply4-every-name-but-the-document-names-only"}
     cell = types.SimpleNamespace(id="socks5-reply4-late-by-name")
     ours: List[Dict[str, Any]] = []
     connect(ours, px.OK, proxy_kind=px.SOCKS5, kind=px.KIND_LIT4, target="1.0.0.1", atyp=px.ATYP_V4, family=4)
@@ -272,6 +278,178 @@ def test_no_cell_of_reply_4_declares_a_leg_without_the_request_because_ours_asks
     connect(ours, px.CLIENT_GONE, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="api6.ipify.org")
     connect(ours, px.SCRIPTED_REPLY, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="api.ipify.org", code=reply4.REPLY_CODE, delay_ms=reply4.REPLY_AFTER_MS)
     assert reply4.rule_fired(cell, "ours", ours) is None
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- reply 4 to every name but the document
+EVERY_NAME_CLASS = "socks-reply-4-to-every-name-but-the-document"
+EVERY_NAME_CELL = "socks5-reply4-every-name-but-the-document-names-only"
+START_NAMES = ("echo-a.lab.test", "echo-b.lab.test")
+OTHER_NAME = "somewhere.example.test"
+ANSWERED = px.reply_after(reply4.REPLY_CODE, reply4.REPLY_AFTER_MS)      # the answer of the first rule, with no number of its own
+
+
+def the_cell_of_every_name() -> Any:
+    """The cell of the second rule as the catalogue of the matrix holds it; its absence is the assertion every test of the section starts with."""
+    found = [cell for cell in m.cells_catalogue() if cell.id == EVERY_NAME_CELL]
+    assert len(found) == 1, "the catalogue of cells of the matrix has no cell %s (the variant of reply 4 that fails every name but the document)" % EVERY_NAME_CELL
+    assert EVERY_NAME_CLASS in pc.CLASSES, "the registry of the classes has no class %s" % EVERY_NAME_CLASS
+    return found[0]
+
+
+@pytest.fixture
+def start_names(monkeypatch):
+    """The names the core asks at its start are fixed; the hosts of Mozilla are the lab's own."""
+    monkeypatch.setattr(reply4, "_core_start_names", lambda: START_NAMES)
+    return START_NAMES
+
+
+def test_the_cell_of_every_name_is_in_the_catalogue_on_a_road_of_names_only_with_retail_through_the_same_double_and_no_expectation(start_names):
+    cell = the_cell_of_every_name()
+    road = cell.road
+    assert (road.kind, road.policy, road.udp, road.names_only, road.klass, road.by_name) == (px.SOCKS5, px.V4, px.UDP_NONE, True, EVERY_NAME_CLASS, False)
+    assert cell.workload == "dual-only" and cell.checks == ("exit-asked",) and cell.unreachable == () and not cell.refusal
+    assert cell.ref_outcome == m.retail_through("dual-only", road), "retail loads through the same double: the outcome is what is judged"
+    assert m.WORKLOADS[cell.workload]["destinations"] == ["dual"] and px.lab.NAMES["dual"] == "dual.test"
+    assert cell.id in {c.id for c in reply4.cells()} and road.name not in {c.road.name for c in m.cells_catalogue() if c.id != cell.id and c.road is not None}, "the road, so the double, is the cell's own"
+    assert [c.id for c in m.cells_catalogue() if c.road is not None and c.road.klass == EVERY_NAME_CLASS] == [EVERY_NAME_CELL], "only the road of names has the variant: on the road of addresses the DoH goes by address and the rule would not fire"
+    assert pc.CLASSES[EVERY_NAME_CLASS].module == "_proxy_class_reply4_late" and not pc.CLASSES[EVERY_NAME_CLASS].path and pc.proxy_class(EVERY_NAME_CLASS) is reply4.PROXY
+    assert getattr(reply4, "LEGS_WITHOUT_THE_REQUEST", {}) == {}, "no leg is declared without the request"
+    assert not [e for e in m.read_known()["differences"] if e["cell"] == cell.id], "no difference and no expectation is declared for the cell: if ours does not load where retail loads, the cell is red"
+    assert EVERY_NAME_CELL not in (Path(m.__file__).resolve().parent.parent / "ci" / "differences-have-a-stock-test.json").read_text(encoding="utf-8"), "and no test of stock stands for a difference of the cell"
+
+
+def test_the_double_of_the_second_rule_answers_reply_4_to_every_name_but_the_document_and_the_start_of_the_core(start_names):
+    the_cell_of_every_name()
+    mozilla = reply4._mozilla_hosts()[0]
+    sequence = [(doh.DOH_HOST, 443, None), (doh.DOH_HOST.upper() + ".", 443, None), (mozilla, 443, None), (OTHER_NAME, 80, None), ("dual.test", 443, None), ("DUAL.test.", 8443, None),
+                (START_NAMES[0], 443, None), (START_NAMES[1], 80, None), (doh.DOH_BOOTSTRAP, 443, 4)]
+    with running(pc.proxy_class(EVERY_NAME_CLASS), px.SOCKS5, udp=px.UDP_NONE, names_only=True, klass=EVERY_NAME_CLASS) as (proxy, _records):
+        answers = decisions(proxy, sequence)
+    assert answers[:4] == [ANSWERED] * 4, "the name of the DoH (in any case, with a dot), a host of Mozilla and any other name get reply 4 after the wait of the class"
+    assert answers[4:] == [px.SERVE_NOW] * 5, "the document (any port), the names of the start of the core and an address are tunnelled at once"
+
+
+def test_the_first_rule_keeps_its_own_names_and_serves_the_name_of_the_doh(start_names):
+    the_cell_of_every_name()
+    klass = reply4.KLASS
+    mozilla = reply4._mozilla_hosts()[0]
+    with running(pc.proxy_class(klass), px.SOCKS5, udp=px.UDP_NONE, names_only=True, klass=klass) as (proxy, _records):
+        answers = decisions(proxy, [(mozilla, 443, None), (START_NAMES[0], 443, None), (doh.DOH_HOST, 443, None), (OTHER_NAME, 443, None), ("dual.test", 443, None)])
+    assert answers == [ANSWERED, ANSWERED, px.SERVE_NOW, px.SERVE_NOW, px.SERVE_NOW], "the class of the first rule is what it was: Mozilla and the start of the core fail, the name of the DoH does not"
+    assert reply4.RULES == {klass: reply4.fails_by_name, EVERY_NAME_CLASS: reply4.fails_every_name_but_the_document}
+
+
+def refusal(records: List[Dict[str, Any]], target: str, seq: int, outcome: str = px.SCRIPTED_REPLY, name: str = "a-road") -> None:
+    extra = dict(code=reply4.REPLY_CODE, delay_ms=reply4.REPLY_AFTER_MS) if outcome == px.SCRIPTED_REPLY else {}
+    connect(records, outcome, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target=target, seq=seq, name=name, **extra)
+
+
+def test_the_leg_of_ours_of_the_second_rule_needs_a_refusal_of_the_name_of_the_doh_or_it_is_not_measured(start_names):
+    the_cell_of_every_name()
+    cell = types.SimpleNamespace(id=EVERY_NAME_CELL)
+    mozilla = reply4._mozilla_hosts()[0]
+    by_doh, doh_left, only_mozilla, only_page = [], [], [], []
+    refusal(by_doh, doh.DOH_HOST, 3)
+    refusal(doh_left, doh.DOH_HOST, 3, px.CLIENT_GONE)
+    refusal(only_mozilla, mozilla, 3)
+    connect(only_page, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test", seq=1)
+    assert reply4.rule_fired(cell, "ours", by_doh) is None and reply4.rule_fired(cell, "ours", doh_left) is None
+    for records in (only_mozilla, only_page, []):
+        text = reply4.rule_fired(cell, "ours", records)
+        assert text is not None and text.startswith("not measured") and cell.id in text and doh.DOH_HOST in text and "ours" in text
+    wrong_code, wrong_wait, document, start, literal = [], [], [], [], []
+    connect(wrong_code, px.SCRIPTED_REPLY, proxy_kind=px.SOCKS5, target=doh.DOH_HOST, code=2, delay_ms=reply4.REPLY_AFTER_MS)
+    connect(wrong_wait, px.SCRIPTED_REPLY, proxy_kind=px.SOCKS5, target=doh.DOH_HOST, code=reply4.REPLY_CODE, delay_ms=0)
+    refusal(document, "dual.test", 2, px.CLIENT_GONE)
+    refusal(start, START_NAMES[0], 2, px.CLIENT_GONE)
+    connect(literal, px.CLIENT_GONE, proxy_kind=px.SOCKS5, kind=px.KIND_LIT4, target=doh.DOH_BOOTSTRAP, atyp=px.ATYP_V4)
+    for records in (wrong_code, wrong_wait, document, start, literal):
+        assert reply4.rule_fired(cell, "ours", records) is not None, records
+
+
+def test_the_leg_of_retail_of_the_second_rule_is_due_when_any_name_it_fails_was_refused(start_names):
+    the_cell_of_every_name()
+    cell = types.SimpleNamespace(id=EVERY_NAME_CELL)
+    mozilla_refused, document_only = [], []
+    refusal(mozilla_refused, reply4._mozilla_hosts()[0], 4)
+    connect(document_only, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test", seq=1)
+    assert reply4.rule_fired(cell, "retail", mozilla_refused) is None
+    for records in (document_only, []):
+        text = reply4.rule_fired(cell, "retail", records)
+        assert text is not None and text.startswith("not measured") and "retail" in text and cell.id in text
+
+
+def test_the_second_rule_changes_nothing_for_the_other_two_cells_of_the_module(start_names):
+    the_cell_of_every_name()
+    answered, served = [], []
+    refusal(answered, doh.DOH_HOST, 3)
+    connect(served, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target=doh.DOH_HOST, seq=3)
+    for cell_id in ("socks5-reply4-late-by-name", "socks5-reply4-late-by-name-names-only"):
+        cell = types.SimpleNamespace(id=cell_id)
+        assert reply4.rule_fired(cell, "ours", answered) is None, "the first rule is read as it was: an answer of the class is enough"
+        text = reply4.rule_fired(cell, "ours", served)
+        assert text is not None and cell_id in text and not text.startswith("not measured")
+        assert reply4.readings(cell, "ours", answered) == {}, "the cells of the first rule add no column"
+
+
+def test_the_readings_of_the_second_rule_count_the_refusals_and_order_the_document_by_the_arrival_of_the_requests(start_names):
+    the_cell_of_every_name()
+    cell = types.SimpleNamespace(id=EVERY_NAME_CELL)
+    mozilla = reply4._mozilla_hosts()[0]
+
+    def read(*steps: Any) -> Dict[str, str]:
+        records: List[Dict[str, Any]] = []
+        for step in steps:
+            step(records)
+        return reply4.readings(cell, "ours", records)
+
+    def page(outcome: str = px.OK, seq: int = 1):
+        return lambda records: connect(records, outcome, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test", seq=seq)
+
+    def refused(target: str, seq: int, outcome: str = px.SCRIPTED_REPLY):
+        return lambda records: refusal(records, target, seq, outcome)
+
+    assert read() == {"connect.names.refused": "0", "connect.names.refused.doh": "0", "connect.names.left": "0", "connect.document": "not reached"}
+    assert read(page(seq=1), refused(doh.DOH_HOST, 2), refused(mozilla, 3), refused(OTHER_NAME, 4, px.CLIENT_GONE), refused(START_NAMES[0], 5), refused("dual.test", 6, px.CLIENT_GONE)) == {
+        "connect.names.refused": "2", "connect.names.refused.doh": "1", "connect.names.left": "1", "connect.document": "served before the first refusal"}
+    assert read(refused(mozilla, 1), page(seq=2))["connect.document"] == "served after the first refusal"
+    assert read(page(seq=4), refused(doh.DOH_HOST, 2))["connect.document"] == "served after the first refusal", "by the arrival of the requests, whatever the order the records were written in"
+    assert read(refused(mozilla, 5, px.CLIENT_GONE), refused(doh.DOH_HOST, 4), page(seq=3))["connect.document"] == "served before the first refusal", "the first refusal is the first to arrive, whatever the order the records were written in"
+    assert read(page())["connect.document"] == "served no refusal"
+    assert read(page(px.NO_ADDRESS, 4), refused(doh.DOH_HOST, 2))["connect.document"] == "not served (%s) after the first refusal" % px.NO_ADDRESS
+    unordered: List[Dict[str, Any]] = []
+    connect(unordered, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test")
+    connect(unordered, px.SCRIPTED_REPLY, proxy_kind=px.SOCKS5, target=doh.DOH_HOST, code=reply4.REPLY_CODE, delay_ms=reply4.REPLY_AFTER_MS)
+    assert reply4.readings(cell, "retail", unordered)["connect.document"] == "served order unknown"
+
+
+def test_the_matrix_puts_the_readings_of_a_class_in_the_readings_of_each_leg_and_the_missing_precondition_is_a_lab_error_that_names_the_cell(start_names):
+    cell = the_cell_of_every_name()
+    name = cell.road.name
+    ours: List[Dict[str, Any]] = []
+    retail: List[Dict[str, Any]] = []
+    refusal(ours, doh.DOH_HOST, 2, name=name)
+    connect(ours, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test", seq=1, name=name)
+    refusal(retail, reply4._mozilla_hosts()[0], 2, name=name)
+    connect(retail, px.OK, proxy_kind=px.SOCKS5, atyp=px.ATYP_NAME, target="dual.test", seq=1, name=name)
+    result = m.CellResult(cell.id, [])
+    m.verify_class_rule_fired(cell, types.SimpleNamespace(proxy_log=ours), types.SimpleNamespace(proxy_log=retail), object(), result)
+    assert result.reference_problems == [] and result.differences == []
+    assert result.readings_ours["connect.document"] == result.readings_retail["connect.document"] == "served before the first refusal"
+    assert (result.readings_ours["connect.names.refused.doh"], result.readings_retail["connect.names.refused.doh"]) == ("1", "0")
+    without_doh = m.CellResult(cell.id, [])
+    m.verify_class_rule_fired(cell, types.SimpleNamespace(proxy_log=retail), types.SimpleNamespace(proxy_log=retail), object(), without_doh)
+    assert len(without_doh.reference_problems) == 1 and without_doh.reference_problems[0].startswith("lab error: the rule of the class %s did not fire in the leg ours of the cell %s" % (EVERY_NAME_CLASS, cell.id))
+    assert "not measured" in without_doh.reference_problems[0]
+
+
+def test_the_contract_of_a_module_checks_the_signature_of_its_readings(start_names):
+    the_cell_of_every_name()
+    found = reply4.cells()
+    pc.check_rule_contract("_proxy_class_reply4_late", reply4, found, pc.modules()["_proxy_class_reply4_late"])
+    for bad in (types.SimpleNamespace(rule_fired=reply4.rule_fired, readings=lambda cell: {}), types.SimpleNamespace(rule_fired=reply4.rule_fired, readings=None)):
+        with pytest.raises(ValueError, match="readings of"):
+            pc.check_rule_contract("_proxy_class_reply4_late", bad, found, pc.modules()["_proxy_class_reply4_late"])
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- 522

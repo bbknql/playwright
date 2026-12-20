@@ -59,6 +59,7 @@ EXPECTED_IDS = (
     "rewrites-request-headers-absolute-form", "socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-unanswered-within-three-seconds", "udp-carries-every-port", "udp-only-to-port-443",
     "udp-returns-unexpected-datagram",
     "socks-reply-4-after-three-seconds-to-a-service-of-mozilla", "socks5-takes-addresses",
+    "socks-reply-4-to-every-name-but-the-document",      # the road variant of socks-reply-4-after-three-seconds-to-connect-by-name that fails every name but the document: no file of its own
 )
 #: The classes ON THE PATH of the release: the 17 that the catalogue (``classes/<id>.json`` on main of the catalogue of the classes, ``seen[].provider`` and ``seen[].ingress``) has seen on P2 or on P5 over SOCKS5, and three defects that the release corrects,
 #: and the class "UDP to port 443 only", a prediction from the public documentation of a provider, never seen on a real proxy, not a measurement (a class with no double until then; the class itself is measured, seen on P1 and P3 over SOCKS5).
@@ -81,7 +82,7 @@ def cell_ids_without_classes() -> set:
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the registry
 
 def test_the_registry_has_the_ids_of_the_catalogue_and_no_other():
-    assert len(EXPECTED_IDS) == 32 and len(set(EXPECTED_IDS)) == 32
+    assert len(EXPECTED_IDS) == 33 and len(set(EXPECTED_IDS)) == 33
     assert sorted(pc.CLASSES) == sorted(EXPECTED_IDS), "an id in the registry that the catalogue has not, or one of the catalogue the registry has not"
     assert all(entry.id == klass for klass, entry in pc.CLASSES.items())
 

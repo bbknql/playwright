@@ -32,6 +32,9 @@ class's own entry here (with its ``sometimes``, the one place that text lives: t
 * ``rule_fired(cell, leg, records) -> Optional[str]``: whether the rule of the class fired in a run. ``leg`` is ``"ours"`` or ``"retail"``; ``records`` are the records of the log of the double of that leg, on the road of the cell. It returns None when the
   rule of the class fired (the double did what the class does: it held, refused or delayed the request it is made for), and otherwise a text that says what was missing. The verification of the matrix that calls it
   (``_dualstack_matrix.verify_class_rule_fired``, the third row of ``OUTCOME_VERIFICATIONS``) makes a rule that did not fire where it is due, or that fired where it is declared absent, an error of the lab (``reference_problems``), never a difference of the product.
+* ``readings(cell, leg, records) -> Dict[str, str]`` (optional): columns that the module adds to the readings of a leg, from the records of its double (``leg`` ``"ours"`` or ``"retail"``, the records of the road of the cell). The matrix calls it
+  (``_dualstack_matrix.verify_class_rule_fired``) on each leg beside ``rule_fired`` and puts the columns in ``readings_ours`` and ``readings_retail``. They are shown, never compared, and a column that is to be shown also when the outcome is
+  green starts with ``connect.`` (``judge_cell`` keeps those). An event of the log, never a time.
 * ``context_rule_fired(cell, leg, records) -> Optional[str]`` (optional; required, in practice, by a module that has a cell whose second context is on ANOTHER road than the cell's, ``Cell.ref_context_outcome``): the rule of ``rule_fired`` for the road of that
   context, with the records of that road only. The matrix calls it (``_dualstack_matrix.verify_context_rule_fired``) on the retail run through the road of the context, with ``leg`` ``"retail"``; a module that has such a cell and no ``context_rule_fired`` is an error of the lab
   (``reference_problems``): nothing proves that the double of the road of the context received the page. The leg of ours is read by columns of the cell, as a difference of the product.
@@ -251,6 +254,11 @@ CLASSES: Dict[str, ClassEntry] = {entry.id: entry for entry in (
                sometimes="The real entries answered 4 for only some of their CONNECTs by name (14 of 24 in one measure, 1 of 26 in the other) and tunnelled the rest, the page included; which names failed was not the same on the two entries. "
                          "The double fixes the choice by name instead of drawing it: always the same names get reply 4 after the wait (Firefox's own hosts of the lab and the first name the core asks at its start), and every other name, "
                          "the page's included, is tunnelled at once."),
+    ClassEntry("socks-reply-4-to-every-name-but-the-document", module="_proxy_class_reply4_late",
+               sometimes="The real entries answered 4 for only some of their CONNECTs by name, and the page was tunnelled (see the entry of socks-reply-4-after-three-seconds-to-connect-by-name); the observation of one entry (p5-socks5-b) is "
+                         "the document tunnelled and 7 names refused, among them the resources of the page, the hosts of Firefox's own and the name of the DoH server. The double fixes the choice by name instead of drawing it: EVERY CONNECT by name "
+                         "gets reply 4 after the wait, with two exceptions that never fail, the name of the document and the names the core asks at its start to learn its exit (in the two windows of the catalogue where the product was behind "
+                         "the class the context was born, so that measure had passed). The road variant of the class that has no file of its own in the catalogue: its cell is the one of the road that takes names only."),
     ClassEntry("socks-reply-unanswered-within-three-seconds", path=_seen("P5 over SOCKS5"), module="_proxy_class_unanswered",
                sometimes="On the real entries a share of the attempts got no answer, in every form and with no run in which every attempt was lost (143 of 634 attempts on one entry), so the same destination was answered on another attempt. "
                          "The double holds the first CONNECT to each port of the session, in whatever form (name, IPv4 literal, IPv6 literal), and the greeting of the second connection, and serves every other attempt: no attempt is unanswered twice, and nothing is random. "
@@ -374,6 +382,8 @@ def check_rule_contract(name: str, module: Any, found: List["Cell"], ids: Tuple[
         raise ValueError("%s has no callable rule_fired(cell, leg, records): the module says when the rule of its class fired" % name)
     if list(inspect.signature(rule).parameters) != ["cell", "leg", "records"]:
         raise ValueError("rule_fired of %s takes (cell, leg, records), it takes %s" % (name, list(inspect.signature(rule).parameters)))
+    if hasattr(module, "readings") and (not callable(module.readings) or list(inspect.signature(module.readings).parameters) != ["cell", "leg", "records"]):
+        raise ValueError("readings of %s takes (cell, leg, records): the columns the module adds to the readings of a leg" % name)
     if hasattr(module, "context_rule_fired") and (not callable(module.context_rule_fired) or list(inspect.signature(module.context_rule_fired).parameters) != ["cell", "leg", "records"]):
         raise ValueError("context_rule_fired of %s takes (cell, leg, records): the rule of the road of the second context of a cell" % name)
     without = getattr(module, "LEGS_WITHOUT_THE_REQUEST", {})
