@@ -3273,5 +3273,60 @@
   "fix": "oss-invisible/playwright@6f174bef2e089522d6df2136a06d2cff325c8ae0",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_classes.py::test_the_cell_of_the_questions_for_the_name_is_the_http_road_by_name_with_a_second_context_on_the_same_road_and_two_sites_and_carries_neither_the_addresses_nor_the_form",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "no cell of the lab visited two sites in each of two contexts behind an HTTP proxy given by name, so the questions for the name of the proxy that grew with the contexts and the sites (one lookup for each key of the cache of the host resolver: the log of the main process of ours of run 50647996696 reads <>, <^userContextId=6> and <^userContextId=6&partitionKey=(https,dual.test)>, against one key in retail) had no cell that could read them (red on the parent fae96135: no cell by-name-http-contexts-sites, no check name-questions-flat)",
+  "fix": "oss-invisible/playwright@1119a5d30ef0910345d6cdb47e905077f788de25",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_classes.py::test_questions_for_the_name_that_come_after_the_first_visit_are_a_difference_with_both_readings",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the questions of ours for the name of its proxy that arrive after its first visit ended (a second context, a second site) were read by no check: the count of the whole run was compared with the formula of retail plus the lookups of the core, which the processes launched at the close break whatever the contexts and the sites are; the check reads the questions before the end of the first visit against those before the end of the last, and a count that grows is the difference (red on the parent fae96135: m.check_name_questions_flat does not exist)",
+  "fix": "oss-invisible/playwright@1119a5d30ef0910345d6cdb47e905077f788de25",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_classes.py::test_the_cell_reads_the_flat_check_on_ours_and_shows_the_close_and_the_telemetry_of_both_legs",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "what each browser asks the resolver of its machine after its last visit ended (the close, where the telemetry sender looks a name up) and the telemetry prefs each holds were in no record: with retail killed there was no close to compare; the cell shows both readings for ours and for retail, never compared (red on the parent fae96135: no check name-questions-flat, no columns name.questions.closing and name.questions.telemetry)",
+  "fix": "oss-invisible/playwright@1119a5d30ef0910345d6cdb47e905077f788de25",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_retail_browser_of_a_road_given_by_name_ends_as_a_users_does_before_the_session_kills_what_is_left_and_the_other_roads_keep_the_kill",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail browser of the cells given by name was ended by the kill of its whole tree while ours closes itself, so the close of the two could not be compared, and a user closes Firefox; it ends with Marionette:Quit (eAttemptQuit) and the kill stays as the guard (red on the parent fae96135: the session was only killed, no quit)",
+  "fix": "oss-invisible/playwright@1119a5d30ef0910345d6cdb47e905077f788de25",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_moment_the_visits_of_each_destination_ended_is_recorded_in_the_order_they_ended_for_the_default_context_and_for_each_context",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the record of a run had no moment of the end of its visits, so the questions of the resolver of the machine could not be cut before the first visit ended and after the last (red on the parent fae96135: the record has no visits_ended)",
+  "fix": "oss-invisible/playwright@1119a5d30ef0910345d6cdb47e905077f788de25",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
