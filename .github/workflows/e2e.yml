@@ -1017,11 +1017,11 @@ jobs:
           PY
       # The source of the entry of the slow DoH against the user at home (the row wrapper.e2e.doh, one test, two cases: the address road and the name road of a SOCKS5 proxy): a fetch of a new name whose DoH answer the FakeDoh holds 5 seconds, from a page of ours behind the SOCKS5 lab proxy,
       # against retail Firefox 159 connected directly in TRR mode 3 to the same FakeDoh, both with Happy Eyeballs on (read back in each) and the default timeouts. It compares the outcome of the load, the DNS phase (one of the three forms of retail, and on the name road a fourth) and the first
-      # byte (at the floor of the held time and at most 1.5 times the first byte of retail in the same run). The retail build is the one fetched above. Part 3 of this job, on the published engine. The limit of the step, 1 minute, is the double of its longest measured
-      # duration rounded up to a whole minute (the rule of docs/decisions/ci-release-19): run 50555919487, the step took 26 s on Linux (job 155996129464) and 28 s on Windows (job 155996045516), so 56 s.
+      # byte (at the floor of the held time and at most 1.5 times the first byte of retail in the same run). The retail build is the one fetched above. Part 3 of this job, on the published engine. The limit of the step, 3 minutes, is the double of its longest measured
+      # duration rounded up to a whole minute (the rule of docs/decisions/ci-release-19): run 50596823482 (the first with the two cases and the exit that the proxy declares), the step took 61.0 s on Linux (job 156122942790, pytest 60.47 s, 30.6 s the address road and 29.3 s the name road) and 60.1 s on Windows (job 156122843509, pytest 59.38 s, 28.5 s and 30.2 s), so 122 s, 3 minutes. The name road declares no exit (its proxy refuses the echoes), as in the test.
       - name: Run the slow DoH in TRR mode 3, retail connected directly and ours behind a proxy
         if: matrix.part == 3
-        timeout-minutes: 1
+        timeout-minutes: 3
         env:
           PYTHONUNBUFFERED: "1"
         run: |
@@ -1320,11 +1320,11 @@ jobs:
           PY
       # The source of the entry of the slow DoH against the user at home (the row wrapper.e2e.doh, one test, two cases: the address road and the name road of a SOCKS5 proxy): a fetch of a new name whose DoH answer the FakeDoh holds 5 seconds, from a page of ours behind the SOCKS5 lab proxy,
       # against retail Firefox 159 connected directly in TRR mode 3 to the same FakeDoh, both with Happy Eyeballs on (read back in each) and the default timeouts. It compares the outcome of the load, the DNS phase (one of the three forms of retail, and on the name road a fourth) and the first
-      # byte (at the floor of the held time and at most 1.5 times the first byte of retail in the same run). The retail build is the one fetched above. Part 3 of this job, on the published engine. The limit of the step, 1 minute, is the double of its longest measured
-      # duration rounded up to a whole minute (the rule of docs/decisions/ci-release-19): run 50555919487, the step took 26 s on Linux (job 155996129464) and 28 s on Windows (job 155996045516), so 56 s.
+      # byte (at the floor of the held time and at most 1.5 times the first byte of retail in the same run). The retail build is the one fetched above. Part 3 of this job, on the published engine. The limit of the step, 3 minutes, is the double of its longest measured
+      # duration rounded up to a whole minute (the rule of docs/decisions/ci-release-19): run 50596823482 (the first with the two cases and the exit that the proxy declares), the step took 61.0 s on Linux (job 156122942790, pytest 60.47 s, 30.6 s the address road and 29.3 s the name road) and 60.1 s on Windows (job 156122843509, pytest 59.38 s, 28.5 s and 30.2 s), so 122 s, 3 minutes. The name road declares no exit (its proxy refuses the echoes), as in the test.
       - name: Run the slow DoH in TRR mode 3, retail connected directly and ours behind a proxy
         if: matrix.part == 3
-        timeout-minutes: 1
+        timeout-minutes: 3
         env:
           PYTHONUNBUFFERED: "1"
         run: |
