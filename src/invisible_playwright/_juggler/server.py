@@ -6722,6 +6722,8 @@ class BrowserDispatcher(Dispatcher):
         try:
             self._apply_context_options(context_id, params)
         except BaseException:
+            # A context whose birth failed is not followed (`exit_follow.py`): it would stay "in birth" for the life of the browser.
+            self.exit_follow.forget(context_id)
             self.conn.send("Browser.removeBrowserContext",
                            {"browserContextId": context_id}, timeout=None)
             raise
@@ -6921,6 +6923,9 @@ class BrowserDispatcher(Dispatcher):
             # what the caller wrote is not read.
             self._context_send("Browser.setContextProxy",
                            dict(own_proxy, browserContextId=context_id))
+        if params.get("proxy"):
+            # The birth is over: the exit that moved while it went on is sent now (`exit_follow.py`), after the last command of the birth.
+            self.exit_follow.birth_done(context_id)
 
     def _downloads_dir(self, context_id: Optional[str]) -> str:
         """The directory this context's downloads land in, under one root that
