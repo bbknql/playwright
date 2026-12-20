@@ -2338,5 +2338,27 @@
   "fix": "oss-invisible/playwright@56656ca86ee9a3d9ffcd22c7241a7150c2ce5691",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_page_connect_to_port_80_is_declared_with_its_decision_in_the_two_cells_that_read_it_against_retail_and_nowhere_else",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the list of the requests ours sends a proxy beyond retail had no entry for the CONNECT to port 80 that an http:// page goes in where the road accepts it (the session sets the tunnel flag only there, and sends the absolute form as retail anywhere else), and the entry of the captive portal said a CONNECT to port 80 is declared nowhere; the request is now declared with its decision, its source and the two cells that read it against retail, and the portal entry names it",
+  "fix": "oss-invisible/playwright@b5e221447d26f9622f1dc4a285fd8d1c024a8163",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_requests_beyond_stock_judge.py::test_the_row_of_the_captive_portal_does_not_say_that_a_connect_to_port_80_is_declared_nowhere_while_the_page_one_is_declared",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the list of the requests ours sends a proxy beyond retail had no entry for the CONNECT to port 80 that an http:// page goes in where the road accepts it (the session sets the tunnel flag only there, and sends the absolute form as retail anywhere else), and the entry of the captive portal said a CONNECT to port 80 is declared nowhere; the request is now declared with its decision, its source and the two cells that read it against retail, and the portal entry names it",
+  "fix": "oss-invisible/playwright@b5e221447d26f9622f1dc4a285fd8d1c024a8163",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
