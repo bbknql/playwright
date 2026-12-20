@@ -2239,7 +2239,33 @@ def read_from_the_trap(run: "RunData") -> bool:
     return run.trap_log is not None or "trap" in run.unread
 
 
-def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], retail_questions: Optional[Sequence[Dict[str, Any]]], suffix: str = "", counted: bool = True) -> Tuple[List[Difference], List[str], Dict[str, str], Dict[str, str]]:
+def questions_per_type(questions: Sequence[Dict[str, Any]]) -> Dict[str, int]:
+    """How many questions of each type (``A``, ``AAAA``, ...) ``questions`` holds."""
+    counts: Dict[str, int] = {}
+    for r in questions:
+        kind = str(r.get("type") or "?")
+        counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
+def questions_within_the_measures(mine: Sequence[Dict[str, Any]], theirs: Sequence[Dict[str, Any]], measures: int) -> bool:
+    """The formula of the name of the proxy, for each type apart: ``retail <= ours <= retail + the lookups the core declares``, where the core declares ``LOOKUPS_PER_MEASURE`` (1 for each of A and AAAA, none for another type) for each of ``measures`` measures of the
+    exit made at a proxy given by that name (``machine_resolver``: the same formula, from the same source, as the column ``machine.questions``; the questions of the core are asked from the address of the machine with the browser's, so the log cannot tell them apart). A type that retail puts and ours does not is not within it."""
+    ours_n, retail_n = questions_per_type(mine), questions_per_type(theirs)
+    for kind in set(ours_n) | set(retail_n):
+        declared = machine_resolver.LOOKUPS_PER_MEASURE * measures if kind in machine_resolver.LOOKUP_TYPES else 0
+        if not retail_n.get(kind, 0) <= ours_n.get(kind, 0) <= retail_n.get(kind, 0) + declared:
+            return False
+    return True
+
+
+def name_questions_measures(cell: "Cell", ports: "Ports") -> int:
+    """How many measures of the exit the run of ours makes at the proxy given by the name of the gateway (``services.GATEWAY_HOST``), read from the roads of the cell by ``machine_expectation`` (one at the launch, one for each endpoint of a context that is new): the core asks
+    the resolver for that name once for each of them (``machine_resolver.LOOKUPS_PER_MEASURE``). A cell whose roads are given by an address has none."""
+    return machine_expectation(cell, ports).proxy_measures.get(services.GATEWAY_HOST.lower(), 0)
+
+
+def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], retail_questions: Optional[Sequence[Dict[str, Any]]], suffix: str = "", counted: bool = True, measures: int = 0) -> Tuple[List[Difference], List[str], Dict[str, str], Dict[str, str]]:
     """``(the differences, what is wrong with the reference, the readings of ours, the readings of retail)`` of the questions of each browser for the name of the gateway (``gateway_questions`` of each leg: ``None`` is a log that could not be read) in the column ``name.questions``.
     Retail through the same double is the meter, as for ``check_name_address``. ``counted`` is how the questions are read: True, the exact count of each type (``questions_reading``: Linux, where the trap sees one question for each the resolver of the machine was asked);
     False, the pairs (name, type) that were put and not how many (``questions_presence_reading``: Windows). On Windows the resolver of the machine is Dnscache, which sends a question again when its first answer is late, so the count of the
@@ -2247,6 +2273,8 @@ def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], ret
     that is put or not is.
 
     * the same questions of the same types in both legs (the same counts too, when ``counted``): nothing;
+    * ``measures`` (the measures of the exit of ours at a proxy given by this name, ``name_questions_measures``) and ``counted``: the questions of the core are in the log of ours (one for each measure: the core asks for the name once for each measure of the exit, core PR 448), so the counts
+      are not equal and the rule is the formula of ``machine.questions`` (``questions_within_the_measures``: for each type, ``retail <= ours <= retail + the lookups of the measures``); a count above it is the difference, a measure that asks more than once is a defect of the product and stays red. ``measures`` 0 is the exact count;
     * different ones: a difference of the product, ``name.questions ours=<reading> retail=<reading>``;
     * no question of ours (a log that was not read, or one that holds none for the name: a browser given the name asks it): not measured, ``unmeasured``, red; no question of retail: a problem of the reference, the cell measures nothing of the questions."""
     column = NAME_QUESTIONS_COLUMN + suffix
@@ -2259,17 +2287,17 @@ def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], ret
         problems.append("the retail run has no question for the name %s in the log of the resolver of its machine (%s is %s): the cell measures nothing of the questions of the name" % (services.GATEWAY_HOST, column, UNMEASURED))
     if not mine:
         differences.append(_unmeasured(column, "a question of ours for the name %s in the log of the resolver of its machine" % services.GATEWAY_HOST))
-    if mine and theirs and ours_readings[column] != retail_readings[column]:
+    if mine and theirs and (not questions_within_the_measures(mine, theirs, measures) if counted and measures else ours_readings[column] != retail_readings[column]):
         differences.append(Difference(column, "%s ours=%s retail=%s" % (column, ours_readings[column], retail_readings[column])))
     return differences, problems, ours_readings, retail_readings
 
 
-def record_name_questions(result: "CellResult", ours_runs: Sequence["RunData"], retail_runs: Sequence["RunData"], client: str, suffix: str = "") -> None:
+def record_name_questions(result: "CellResult", ours_runs: Sequence["RunData"], retail_runs: Sequence["RunData"], client: str, suffix: str = "", measures: int = 0) -> None:
     """``check_name_questions`` for the runs of each leg (one run, or the two retail runs of a cell whose second context is on another road: each launches its own browser, and ours asks for both roads in the one), its differences, problems and readings put in ``result``. A run whose log
     could not be read makes its whole leg unread."""
     legs = [[gateway_questions(run, client) for run in runs] for runs in (ours_runs, retail_runs)]
     ours_questions, retail_questions = [None if any(part is None for part in leg) else [r for part in leg for r in part or ()] for leg in legs]
-    found, broken, shown_ours, shown_retail = check_name_questions(ours_questions, retail_questions, suffix, counted=all(read_from_the_trap(run) for run in (*ours_runs, *retail_runs)))
+    found, broken, shown_ours, shown_retail = check_name_questions(ours_questions, retail_questions, suffix, counted=all(read_from_the_trap(run) for run in (*ours_runs, *retail_runs)), measures=measures)
     result.differences += found
     result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
     result.readings_ours.update(shown_ours)
@@ -3793,7 +3821,7 @@ def judge_outcome(cell: Cell, ours: RunData, outcome_run: Optional[RunData], por
         verify_context_rule_fired(cell, ours, context_run, ports, result)
         verify_context_form(cell, ours, context_run, ports, result)
         if NAME_ADDRESS_CHECK in cell.checks:      # the browser of ours asks for the name of the launch and the name of the context in one log; retail asked each in its own run, so the two runs are summed
-            record_name_questions(result, [ours], [outcome_run, context_run], machine_client(cell, "windows"))
+            record_name_questions(result, [ours], [outcome_run, context_run], machine_client(cell, "windows"), measures=name_questions_measures(cell, ports))
     return result
 
 
@@ -3971,7 +3999,7 @@ def verify_outcome_checks(cell: Cell, ours: RunData, outcome_run: RunData, ports
         elif check == NAME_ADDRESS_CHECK:
             record_name_address(result, ours.proxy_log, outcome_run.proxy_log, cell.road.name)
             if other_road_context(cell) is None:      # a cell with a second context on another road reads the questions of the name in ``judge_outcome``: ours asks for both roads in one browser, retail in two
-                record_name_questions(result, [ours], [outcome_run], machine_client(cell, "windows"))
+                record_name_questions(result, [ours], [outcome_run], machine_client(cell, "windows"), measures=name_questions_measures(cell, ports))
         elif check == CONNECT_FORM_CHECK:
             check_connect_form(cell, ours, outcome_run, ports, result)
         elif check == CONNECT_START_CHECK:

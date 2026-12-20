@@ -3507,5 +3507,93 @@
   "fix": "oss-invisible/playwright@7bdecba3308506dd9bdbf178a8963ddc26d4e079",
   "pr": "oss-invisible/playwright#719",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_page_lookup.py::test_equal_forms_ds_after_fetch_start_on_a_plain_road_with_the_connect_of_the_page_to_an_address_are_green_and_the_form_is_read_from_the_road",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the phase of the lookup of the cell connect-5s-contexts read dns.dual ours=blocked with equal forms: the rule asked a CONNECT by name on every road, and the cell is on a plain road, where the page goes by address by the choice of the road of 18/12 (StealthConnectTarget.h:29-37); the form a CONNECT must have is now read from the road of the context, and an address on a road that takes names only stays blocked (red on the parent 44f7ee30: the unit gives blocked for forms ds>f equal and a CONNECT to the address of the site)",
+  "fix": "oss-invisible/playwright@6ddf6ec34576e0fd7cb57bc36630ca0a4291954b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_classes.py::test_the_questions_of_ours_are_held_to_retail_plus_one_lookup_of_the_core_for_each_measure_of_the_exit",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "name.questions asked equal counts of the questions for the name of the gateway and counted the lookups of the core in ours (gateway-several-addresses-context: A:5,AAAA:5 against A:3,AAAA:3 with two measures of the exit, run 50635586900); the column now applies the formula of machine.questions, retail <= ours <= retail + one lookup of A and AAAA for each measure, and a count above it stays a difference (red on the parent 44f7ee30: 5 against 3 with two measures reads as a difference)",
+  "fix": "oss-invisible/playwright@6ddf6ec34576e0fd7cb57bc36630ca0a4291954b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_classes.py::test_the_measures_of_the_name_of_the_gateway_come_from_the_roads_of_the_cell_and_the_sister_cells_that_exceed_the_formula_stay_red",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the measures of the exit made at the proxy given by the name of the gateway were not read from the roads of the cell for name.questions; they are (one at the launch, one for each endpoint of a context that is new), and by-name-http 7 against 2, by-name-socks5-udp 5 against 1 and by-name-socks5-context 6 against 3 stay over the formula and red, only gateway-several-addresses-context 5 against 3 is within it (red on the parent 44f7ee30: name_questions_measures does not exist)",
+  "fix": "oss-invisible/playwright@6ddf6ec34576e0fd7cb57bc36630ca0a4291954b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_classes.py::test_the_double_of_the_gateway_answers_a_name_of_mozilla_as_the_plain_proxy_does_and_holds_none_that_the_zone_lacks",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the double of the gateway with several addresses held every name the lab's zone does not have, normandy.cdn.mozilla.net among them, and the first startup waits for Normandy up to 30 s, so launch.deadline read ours 39-40 s against retail 4-6 s (run 50635586900); the double holds only what its class says, IPv6 literals and names of the zone that are IPv6-only (red on the parent 44f7ee30: decide_connect holds normandy.cdn.mozilla.net)",
+  "fix": "oss-invisible/playwright@6ddf6ec34576e0fd7cb57bc36630ca0a4291954b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_proxy_classes.py::test_the_launch_of_the_cell_of_the_gateway_with_several_addresses_is_read_against_a_retail_that_starts_as_ours_does_on_a_new_profile_with_the_first_startup",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the launch of ours, which waits for the first Nimbus update as the first window of a new profile does, was read against a retail reference started without -first-startup, so the two launches were not the same work (launch.deadline ours 39-40 s, retail 4-6 s on gateway-several-addresses); the retail reference of the cell starts with -first-startup, as the reference of remote-cli46 (red on the parent 44f7ee30: the reference has first_startup false)",
+  "fix": "oss-invisible/playwright@6ddf6ec34576e0fd7cb57bc36630ca0a4291954b",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_retail_session_ends_the_browser_its_launcher_leaves_behind.py::test_the_browser_a_launcher_left_behind_is_ended_and_its_log_is_free_when_the_session_closes",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail session ended only the children of the process Popen started, and did not wait for them; the launcher of Firefox on Windows ends and leaves the browser an orphan, so the browser (and the content processes it killed late) held the file MOZ_LOG_FILE names open and _dualstack_mozlog.compress failed with PermissionError WinError 32 at _dualstack_mozlog.py:120 in the setup of the three tests of test_dualstack_matrix_e2e.py (runs 50654742848 part 6, main process log, and 50592152099 part 3, content process log; 2 of the 71 runs of today with a failed dualstack windows part); the session now ends the root, every process whose command line holds its profile and every descendant, and waits until each is gone (red on the parent 42a39ded: the browser is running after the session closes)",
+  "fix": "oss-invisible/playwright@3ee1fd187a2f15e877e8958fe833c21db5115cd7",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_retail_session_ends_the_browser_its_launcher_leaves_behind.py::test_a_process_that_is_not_of_the_session_is_left_alone",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the retail session ended only the children of the process Popen started, and did not wait for them; the launcher of Firefox on Windows ends and leaves the browser an orphan, so the browser (and the content processes it killed late) held the file MOZ_LOG_FILE names open and _dualstack_mozlog.compress failed with PermissionError WinError 32 at _dualstack_mozlog.py:120 in the setup of the three tests of test_dualstack_matrix_e2e.py (runs 50654742848 part 6, main process log, and 50592152099 part 3, content process log; 2 of the 71 runs of today with a failed dualstack windows part); the session now ends the root, every process whose command line holds its profile and every descendant, and waits until each is gone (red on the parent 42a39ded: the browser is running after the session closes)",
+  "fix": "oss-invisible/playwright@3ee1fd187a2f15e877e8958fe833c21db5115cd7",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_a_retail_session_ends_the_browser_its_launcher_leaves_behind.py::test_a_process_that_does_not_end_makes_the_run_red_blocked_after_the_profile_is_removed",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a retail session whose process does not end must give a red run called blocked, after the profile is removed; the old session had no such guard and ignored a process that stayed. Red on the parent 42a39ded ONLY because monkeypatch.setattr(retail, 'end_session_processes') raises AttributeError (the name does not exist there), not because of a behaviour: the behaviour is covered by test 1 (the browser a launcher left behind is ended) and test 3 (a process of another profile is left alone), and the real return of the live pids and the blocked of __exit__ without a stand-in by test 5, test_a_browser_that_is_still_alive_after_the_bound_is_given_back_and_makes_the_run_red_blocked (also red on the parent by the missing name SESSION_END_DEADLINE_S). A green run does not prove an intermittent that fails 2 runs in 71: the proof is test 1",
+  "fix": "oss-invisible/playwright@3ee1fd187a2f15e877e8958fe833c21db5115cd7",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
