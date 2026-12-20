@@ -121,9 +121,13 @@ def test_the_windows_job_runs_as_many_parts_as_its_rows_and_each_part_of_that_di
     assert longest + JOB_AROUND_THE_RUNS_S <= windows_job_limit_seconds(), "the longest part takes %.0f s of browser by the seconds of the file, and the job has %d s in all" % (longest, windows_job_limit_seconds())
 
 
-def test_the_division_the_windows_job_ran_before_is_over_the_limit_of_the_job_so_the_limit_can_be_red():
-    """With the seconds measured after the correction of the WebRTC probe, four parts of Windows take about 866 s of browser each, with the 98 s that a run with no measure costs: more than the job has."""
+def test_the_division_the_windows_job_ran_before_is_over_the_limit_of_the_job_so_the_limit_can_be_red(monkeypatch):
+    """On a table of seconds written here (every run of the Windows division takes 30 s, whatever it is), four parts of Windows take 990 to 1020 s of browser each: more than the job has with what it does around them, and six parts
+    take about 690 s at most: within it. The table is the input of the test and not the file of the seconds, so the limit can be red whatever that file says."""
     everything = m.cells_catalogue()
+    invented = {run: 30.0 for run, _visits in m.plan_parts(everything, 1, "windows")[0].named_runs}
+    monkeypatch.setattr(m, "run_seconds", lambda platform="linux": invented)
+    monkeypatch.setattr(m, "longest_measured_run", lambda platform="linux": 30.0)
     four = max(part.seconds for part in m.plan_parts(everything, 4, "windows"))
     assert four + JOB_AROUND_THE_RUNS_S > windows_job_limit_seconds(), "the limit of the job does not tell four parts from the parts of the job"
     six = max(part.seconds for part in m.plan_parts(everything, 6, "windows"))
@@ -197,7 +201,7 @@ def test_the_file_of_seconds_of_windows_says_where_the_seconds_come_from():
     assert {"source", "run", "runs", "after", "platform", "step_seconds", "seconds"} <= set(data) and data["platform"] == "windows" and data["step_seconds"] == 2
     assert data["after"] == "3afc2ca8c0f4696d2d14a42f83233112884ef948", "the file names, in 40 digits, the commit that corrected the WebRTC probe of the control: every run it comes from contains it (the script that makes the file refuses a run that does not)"
     runs = data["runs"]
-    assert len(runs) >= 2 and len({r["run"] for r in runs}) == len(runs), "the longest seconds of each name are taken from more than one run"
+    assert {r["run"] for r in runs} == {"50541882455", "50559852258", "50582914656"} and len(runs) == 3, "the longest seconds of each name are taken from these three runs, each once, and from no other"
     assert data["run"] == ", ".join(r["run"] for r in runs) and all(r["run"].isdigit() and r["run"] in data["source"] for r in runs), "every run of the file is in its provenance and in its source"
     assert all(len(r["head"]) == 40 and set(r["head"]) <= set("0123456789abcdef") for r in runs), "every run says the commit it was made on"
     assert all(isinstance(v, (int, float)) and v >= 0 and v % data["step_seconds"] == 0 for v in data["seconds"].values()), "a time read from a zip is a multiple of the step of the zip"

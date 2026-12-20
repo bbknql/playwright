@@ -3023,8 +3023,9 @@ jobs:
           retention-days: 14
 
   # THE SECONDS OF EACH BROWSER RUN OF THE WINDOWS DUAL-STACK MATRIX, the twin of e2e-dualstack-run-seconds for the legs of Windows (scripts/dualstack_run_seconds.py --platform windows): it downloads the zips of the
-  # artifacts `dualstack-windows-*` of this run, reads in them the time of `<name>.stderr.txt` and of `<name>.out.json` of each browser run, and writes the file that
-  # `tests/gates/dualstack_run_seconds_windows.json` is, so that file is made from one run and not by hand: download the artifact `dualstack-run-seconds-windows-<run id>-<attempt>` and copy it over. The same
+  # artifacts `dualstack-windows-*` of this run, reads in them the time of `<name>.stderr.txt` and of `<name>.out.json` of each browser run, and writes the seconds of this run alone (the artifact `dualstack-run-seconds-windows-<run id>-<attempt>`).
+  # The file `tests/gates/dualstack_run_seconds_windows.json` is made from several runs and not by hand: `scripts/dualstack_run_seconds.py <run id> <run id> ... --platform windows` reads the zips of each of them, refuses a run that does not contain the commit
+  # that corrected the WebRTC probe of the control, and keeps the longest seconds of each name. The same
   # run does not take the same time on the two systems (in run 50541882455 the longest runs on Windows were two of ours, 96 s and 98 s, while the seven retail runs behind a SOCKS5 proxy took 4 to 6 s; in run 50532641522 those seven took 94 to 98 s, where the six of them that run on Linux too took 6 to 8 s on Linux), and the division of the Windows legs in parts weighs each run by the
   # seconds of this file. It compares nothing of ours with retail and is no row of the verdict of the matrix: it runs whether the legs were green or red, and it is skipped only when the legs were. It is red (the
   # script exits non-zero) when the measure cannot be taken: the run has no artifact `dualstack-windows-*` that has not expired, a download fails, the zips hold no browser run with both of its files, or the matrix
