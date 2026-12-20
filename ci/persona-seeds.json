@@ -91,7 +91,7 @@
    "screen.width=1280|screen.height=720|screen.avail_device_width=2560|screen.avail_device_height=1344|layout.css.devPixelsPerPx=\"2.0\"": 345,
    "screen.width=1280|screen.height=720|screen.avail_device_width=3840|screen.avail_device_height=2016|layout.css.devPixelsPerPx=\"3.0\"": 67,
    "screen.width=1280|screen.height=800|screen.avail_device_width=1920|screen.avail_device_height=1128|layout.css.devPixelsPerPx=\"1.5\"": 2358,
-   "screen.width=1280|screen.height=800|screen.avail_device_width=2880|screen.avail_device_height=1692|layout.css.devPixelsPerPx=\"2.25\"": 277,
+   "screen.width=1296|screen.height=810|screen.avail_device_width=2880|screen.avail_device_height=1692|layout.css.devPixelsPerPx=\"2.25\"": 277,
    "screen.width=1366|screen.height=768|screen.avail_device_width=1366|screen.avail_device_height=720|layout.css.devPixelsPerPx=\"1.0\"": 14785,
    "screen.width=1440|screen.height=900|screen.avail_device_width=1440|screen.avail_device_height=852|layout.css.devPixelsPerPx=\"1.0\"": 2101,
    "screen.width=1440|screen.height=900|screen.avail_device_width=2880|screen.avail_device_height=1704|layout.css.devPixelsPerPx=\"2.0\"": 1787,
@@ -199,7 +199,7 @@
    "screen.width=1280|screen.height=720|screen.avail_device_width=2560|screen.avail_device_height=1344|layout.css.devPixelsPerPx=\"2.0\"",
    "screen.width=1280|screen.height=720|screen.avail_device_width=3840|screen.avail_device_height=2016|layout.css.devPixelsPerPx=\"3.0\"",
    "screen.width=1280|screen.height=800|screen.avail_device_width=1920|screen.avail_device_height=1128|layout.css.devPixelsPerPx=\"1.5\"",
-   "screen.width=1280|screen.height=800|screen.avail_device_width=2880|screen.avail_device_height=1692|layout.css.devPixelsPerPx=\"2.25\"",
+   "screen.width=1296|screen.height=810|screen.avail_device_width=2880|screen.avail_device_height=1692|layout.css.devPixelsPerPx=\"2.25\"",
    "screen.width=1366|screen.height=768|screen.avail_device_width=1366|screen.avail_device_height=720|layout.css.devPixelsPerPx=\"1.0\"",
    "screen.width=1440|screen.height=900|screen.avail_device_width=1440|screen.avail_device_height=852|layout.css.devPixelsPerPx=\"1.0\"",
    "screen.width=1440|screen.height=900|screen.avail_device_width=2880|screen.avail_device_height=1704|layout.css.devPixelsPerPx=\"2.0\"",
@@ -461,7 +461,7 @@
    "gfx_device": "rx580_21925",
    "gfx_feature_status": "gfx.feature_status=sha:2f5fe3776b",
    "render_noise": "fpp.hw_seed=16",
-   "screen_panel": "screen.width=1280|screen.height=800|screen.avail_device_width=2880|screen.avail_device_height=1692|layout.css.devPixelsPerPx=\"2.25\"",
+   "screen_panel": "screen.width=1296|screen.height=810|screen.avail_device_width=2880|screen.avail_device_height=1692|layout.css.devPixelsPerPx=\"2.25\"",
    "webgl_renderer": "ANGLE (AMD, Radeon R9 200 Series Direct3D11 vs_5_0 ps_5_0, D3D11)"
   },
   "290": {
@@ -569,7 +569,7 @@
    "gfx_device": "arl_6629",
    "gfx_feature_status": "gfx.feature_status=sha:098c0bf836",
    "render_noise": "fpp.hw_seed=16",
-   "screen_panel": "screen.width=1280|screen.height=800|screen.avail_device_width=2880|screen.avail_device_height=1692|layout.css.devPixelsPerPx=\"2.25\"",
+   "screen_panel": "screen.width=1296|screen.height=810|screen.avail_device_width=2880|screen.avail_device_height=1692|layout.css.devPixelsPerPx=\"2.25\"",
    "webgl_renderer": "ANGLE (Intel, Intel(R) HD Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
   },
   "71202": {
@@ -638,5 +638,5 @@
  ],
  "format": "persona-seeds/1",
  "max_seed": 100000,
- "sha256": "ecd4a6a736e0f010080d582a80cbd8d39d808559b2cd7840b13bf856619ff29d"
+ "sha256": "b41fb61946628eeaa3f161a5d75dad3f9e722f4f59d29421160088790c992c26"
 }
