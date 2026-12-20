@@ -11,8 +11,8 @@ which starts at the executor of the run and follows every child, including the c
 
 THE GUARD. A reading of zero questions is only worth anything if the reader can see a question at all. Each run therefore begins with a question of the test itself, for a name that exists once (``probe_name``), asked by the process of the test
 from the same place a browser asks from. The record of the run is a lab error, never an empty list, when: no event of the channel carries the name (the channel is off, too small or cut); the events carry it but none with the id of the process of
-the test (the system wrote the id of a service that asks for the process: a slice by process would read zero in silence); the lab's DNS did not see the name either; the tree of the run holds nothing but its root (a tree that does not see the browser
-proves nothing).
+the test (the system wrote the id of a service that asks for the process: a slice by process would read zero in silence); the lab's DNS did not see the name either; the tree of the run holds no process whose image name starts with ``BROWSER_IMAGE_PREFIX`` (a tree that does not
+see the browser proves nothing: the executor and any child, the console host or the python of the core, would read ``none`` for the browser in silence).
 """
 from __future__ import annotations
 
@@ -266,8 +266,8 @@ def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harne
         lab_error = "the events of the name %s carry the process ids %s and none is the process of the test (%d): the id in the header of an event is not the process that asked, so a reading by process would find no question in silence" % (asked, pids, harness_pid)
     elif asked not in {_name(r.get("name", "")) for r in lab_dns_slice}:
         lab_error = "the lab's DNS did not see the name %s that the test asked: the question did not leave the machine by the road of a browser" % asked
-    elif len(tree) < 2:
-        lab_error = "the tree of the run holds only its root (%s): a tree that does not see the browser proves nothing" % ", ".join("%d %s" % (pid, name) for pid, name in sorted(tree.items()))
+    elif not any(name.lower().startswith(BROWSER_IMAGE_PREFIX) for name in tree.values()):
+        lab_error = "the tree of the run holds no process of the browser (%s): a tree that does not see the browser proves nothing" % ", ".join("%d %s" % (pid, name) for pid, name in sorted(tree.items()))
     counted, other = set(), set()
     counts: Dict[str, Dict[str, int]] = {"browser": {}, "core": {}}
     for event in events:

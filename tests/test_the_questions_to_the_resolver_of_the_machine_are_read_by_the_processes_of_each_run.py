@@ -215,7 +215,7 @@ def test_a_reading_that_could_not_see_the_question_of_the_test_is_a_lab_error_an
     unseen = windows(events(question("dual.test", "A", 300)), probe_slice=lab_dns("dual.test"))
     assert unseen["lab_error"] is not None and "lab's DNS" in unseen["lab_error"]
     root_only = windows(events(question("dual.test", "A", 100)), tree={100: "python.exe"})
-    assert root_only["lab_error"] is not None and "only its root" in root_only["lab_error"]
+    assert root_only["lab_error"] is not None and "no process of the browser" in root_only["lab_error"]
     empty = windows(events(), tree={})
     assert empty["lab_error"] is not None
 
@@ -303,3 +303,35 @@ def test_the_number_of_times_a_pair_is_asked_is_reported_beside_the_column_and_n
     differences, problems, mine, theirs = found.check(reading([], "cut"), reading([], "cut"))
     assert mine[COLUMN + ".count"] == theirs[COLUMN + ".count"] == m.UNMEASURED
     assert found.check(None, None)[2][COLUMN + ".count"] == m.UNMEASURED
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the tree that does not see the browser, and the other columns of the cell
+
+def test_a_tree_with_the_executor_and_a_child_but_no_process_of_the_browser_is_a_lab_error_and_one_with_it_is_not():
+    blind = windows(events(question("dual.test", "A", 150)), tree={100: "python.exe", 150: "conhost.exe"})
+    assert blind["lab_error"] is not None and "no process of the browser" in blind["lab_error"] and "150 conhost.exe" in blind["lab_error"], "the message lists the processes of the tree"
+    seen = windows(events(question("dual.test", "A", 150)), tree={100: "python.exe", 150: "Firefox.exe"})
+    assert seen["lab_error"] is None and seen["questions"] == ["dual.test/A"]
+
+
+def test_a_difference_of_the_questions_to_the_resolver_of_the_machine_does_not_stop_the_comparison_of_the_other_columns_of_the_cell():
+    cell = m.cell_by_id("socks5-names-only")
+    assert cell.ref_family is not None
+    home = {ref.id: m.RunData(record_of_families(cell, 6)) for ref in (cell.ref_family, cell.ref_udp) if ref is not None}
+    ours = names_only_ours(reading([SHARED, EXTRA]))
+    ours.record["visits"] = record_of_families(cell, 4)["visits"]
+    retail = run(reading([SHARED]))
+    result = m.judge_cell(cell, ours, {**home, cell.ref_outcome.id: retail}, fake_ports(), lambda address: None)
+    assert asked_by(result) != [] and EXTRA in asked_by(result)[0], result.differences
+    assert any(d.signature == "tcp.dual ours=ok/4/h2 retail=ok/6/h2" for d in result.differences), "the family of the first visit is judged as well: %s" % [d.signature for d in result.differences]
+
+
+def visit_of(dest: str, family: int) -> Dict[str, Any]:
+    return {"context": "default", "dest": dest, "n": 1, "outcome": "ok", "family": family, "protocol": "h2", "next_hop": "h2"}
+
+
+def record_of_families(cell: m.Cell, family: int) -> Dict[str, Any]:
+    """A record that loaded every destination the cell reads over ``family`` and HTTP/2."""
+    found = record()
+    found["visits"] = [visit_of(dest, family) for dest in m.reads_of(cell.workload)]
+    return found

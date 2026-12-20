@@ -2996,6 +2996,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
     outcome: Dict[str, Dict[str, str]] = {"ours": {}, "retail": {}}
     if cell.ref_outcome is not None:      # the outcome first: what a red outcome says is all it says, the readings are compared only once the page loaded where it loads for retail through the same proxy
         judge_outcome(cell, ours, references.get(cell.ref_outcome.id), ports, result, references.get(cell.ref_context_outcome.id) if cell.ref_context_outcome is not None else None)
+        outcome_red = bool(result.differences or result.reference_problems)      # only the outcome stops the comparison of the other columns: a difference of the questions to the resolver of the machine is one more, never the end of the cell
         outcome_run = references.get(cell.ref_outcome.id)
         if cell.road is not None and cell.road.kind in proxies.KINDS and outcome_run is not None:      # the questions the processes of each run put to the resolver of the machine, read against retail through the same proxy (a run of it that was not made is the problem ``judge_outcome`` says)
             found, broken, asked_ours, asked_retail = machine_resolver.check(ours.record.get("machine_resolver"), outcome_run.record.get("machine_resolver"))
@@ -3003,7 +3004,7 @@ def judge_cell(cell: Cell, ours: RunData, references: Dict[str, RunData], ports:
             result.reference_problems += [problem for problem in broken if problem not in result.reference_problems]
             result.readings_ours.update(asked_ours)
             result.readings_retail.update(asked_retail)
-        if result.differences or result.reference_problems:
+        if outcome_red:
             return result
         outcome["ours"], outcome["retail"] = result.readings_ours, result.readings_retail
     family_run = references.get(cell.ref_family.id) if cell.ref_family is not None else None
