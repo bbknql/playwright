@@ -467,6 +467,47 @@ def test_the_fake_stun_of_a_relay_that_leaves_from_the_address_of_the_host_answe
             client.close()
 
 
+def test_an_answer_that_meets_the_end_of_its_association_is_dropped_and_recorded_not_a_send_error():
+    """The control connection ends while an answer of the world is on its way to the client: the relay is closed when the answer is sent (RFC 1928 section 7: the
+    association ends with the connection), and the send raised EBADF (WinError 10038 on Windows) into ``send_errors``, a red of the e2e that the product did not cause.
+    The answer is held at ``_deliver`` until the relay is closed, then let go: it is dropped and recorded in ``dropped_after_end`` with the association, and
+    ``send_errors`` stays empty (an OSError of a live association still lands there: the test above)."""
+    import threading
+
+    from _socks_servers import EXIT, MEASURE_NUMBER, STUN_PORT, Gateway
+
+    in_flight = threading.Event()
+    held = []
+
+    class Holding(Gateway):
+        def _deliver(self, *args, **kwargs):
+            held.append((args, kwargs))
+            in_flight.set()
+
+    client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    client.bind(("127.0.0.1", 0))
+    pause = threading.Event()                       # never set: its wait is the pump between two looks
+    with Holding(udp="relay", tcp_exit=EXIT, udp_exit=EXIT) as gateway:
+        control, relay_address = _associate(gateway)
+        try:
+            request = b"\x00\x01\x00\x00\x21\x12\xa4\x42" + b"txid-of-12by"
+            client.sendto(_wrapped(MEASURE_NUMBER, STUN_PORT, request), relay_address)
+            assert in_flight.wait(30), "blocked: the answer of the fake STUN server never reached _deliver; datagrams carried: %s" % (list(gateway.datagram_log),)
+            (args, kwargs), = held
+            relay = args[0]
+            assert relay.fileno() != -1, "blocked: the relay was closed before the control connection ended"
+            control.close()
+            assert _waits.wait_until(lambda: relay.fileno() == -1, 30, lambda: pause.wait(0.01)), (
+                "blocked: the relay of the association is still open after its control connection ended (fileno %r)" % (relay.fileno(),))
+            Gateway._deliver(gateway, *args, **kwargs)           # the answer meets the end of its association
+            assert gateway.send_errors == [], "the end of an association is not a send error: %s" % (gateway.send_errors,)
+            assert gateway.dropped_after_end == [(0, "the answer to the client")], (
+                "the answer that met the end of its association is not recorded as dropped: %s" % (gateway.dropped_after_end,))
+        finally:
+            control.close()
+            client.close()
+
+
 # -- the port the server takes -------------------------------------------------------------------------------------------
 # The known-bad case, seen on the Windows runner (run 43230437094, wrapper.e2e.web: three tests red with "no port free for both TCP
 # and UDP", and on a work machine twice): Windows hands out ephemeral TCP ports in sequence and keeps excluded ranges of a hundred
