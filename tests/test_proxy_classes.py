@@ -1111,6 +1111,22 @@ def test_the_cells_given_by_name_give_ours_and_retail_the_name_of_the_gateway_an
     assert sorted(name for name, item in configs.items() if "also_listen" in item) == sorted(r.name for r in m.all_roads() if r.by_name) and len([r for r in m.all_roads() if r.by_name]) == 4
 
 
+def test_a_road_whose_first_address_is_dead_is_given_no_listener_at_that_address_and_one_at_each_of_the_others_and_no_cell_has_that_road(monkeypatch):
+    """No cell of the matrix has the road whose first address of the name has no listener (``Road.first_dead``: the cell left until after the 77), so nothing else proves the rule that makes it: the proxy of such a road listens at the nine
+    other addresses of the name and never at the first, whose connection the namespace then refuses at once. Red where the rule is lost (a road with ``first_dead`` that listened at the first address too would make a cell that proves nothing)."""
+    dead = m.road(px.SOCKS5, px.V4, px.UDP_NONE, by_name=True, first_dead=True, klass=by_name.KLASS)
+    alive = m.road(px.SOCKS5, px.V4, px.UDP_NONE, by_name=True, klass=by_name.KLASS)
+    assert "first-dead" in dead.name and dead.name != alive.name
+    assert [r for r in m.all_roads() if r.first_dead] == [], "no cell has the road any more: the cell that had it left the matrix"
+    monkeypatch.setattr(m, "all_roads", lambda: [dead, alive])
+    configs = {c["name"]: c for c in m.proxy_configs(m.WHERE_PX, lab.PROXY_LAN4, ("c", "k"), 40001)}
+    first = px.ProxyConfig.from_dict(configs[dead.name])
+    assert lab.GATEWAY_ADDRESSES[0] not in (first.host,) + first.also_listen, "nothing listens at the first address of the name"
+    assert (first.host,) + first.also_listen == lab.GATEWAY_ADDRESSES[1:] and len(lab.GATEWAY_ADDRESSES) == 10, "the proxy listens at each of the nine others"
+    other = px.ProxyConfig.from_dict(configs[alive.name])
+    assert (other.host,) + other.also_listen == lab.GATEWAY_ADDRESSES, "a road given by name that is not first_dead listens at all ten"
+
+
 def test_the_double_of_the_class_given_by_name_is_the_plain_proxy_and_its_relay_answers_with_the_address_of_the_name_the_client_dialled():
     """The one point the class asks of the lab beyond the plain proxy: with a name that has several addresses the UDP ASSOCIATE is answered with the address the client connected to (BND.ADDR is the local address of the control connection), not with the first
     of the name, so the comparison of the core finds the address it dialled. A CONNECT to a name is served as by every plain proxy."""
