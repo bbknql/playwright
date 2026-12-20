@@ -1264,7 +1264,8 @@ def test_the_next_navigation_waits_for_the_page_of_the_error_of_the_last_one(mon
     monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 30.0)
     tab = SlowErrorPage(looks_until_the_page=3)
     record = measure(tab, destinations=["v6only", "v4only"])
-    assert [(r["dest"], r["outcome"]) for r in record["visits"]] == [("v6only", "error:NS_ERROR_UNKNOWN_HOST"), ("v4only", "ok")]
+    assert [(r["dest"], r["outcome"]) for r in record["visits"]] == [("v6only", "error:dnsNotFound"), ("v4only", "ok")], "the code of the page that came, as retail reads it"
+    assert [(r["error_page"], r["error_name"]) for r in record["visits"] if r["dest"] == "v6only"] == [("dnsNotFound", "NS_ERROR_UNKNOWN_HOST")]
     assert tab.interrupted == [], "the next navigation came while the page of the error was still on its way"
     assert record["errors"] == []
 
@@ -2036,6 +2037,45 @@ def test_a_navigation_that_left_no_page_of_the_error_is_not_a_blocked_error():
     errors: List[str] = []
     row = cells.read_visit(UrlTab("Page.goto: NS_ERROR_CONNECTION_REFUSED", "about:blank"), "default", "dual", 1, "https://dual.test/family?v=1", errors)
     assert row["outcome"] == "error:NS_ERROR_CONNECTION_REFUSED" and errors == []
+
+
+class EngineTab(cells.Tab):
+    """A side that answers a refused navigation with the name of the failure alone, and puts the page of the error in the tab after the answer (``looks`` looks of the address later), as the engine does."""
+
+    def __init__(self, name: str, page: str, looks: int = 2) -> None:
+        self.name, self.page, self.looks, self.seen = name, page, looks, 0
+        self.url = "about:blank"
+
+    def goto(self, url: str) -> Optional[str]:
+        return "Page.goto: %s\nCall log:\n  - navigating to %s" % (self.name, url)
+
+    def current_url(self) -> Optional[str]:
+        self.seen += 1
+        if self.seen > self.looks:
+            self.url = self.page
+        return self.url
+
+    def pause(self) -> None:
+        pass
+
+
+def test_a_side_that_names_the_failure_and_shows_the_page_after_it_reads_the_code_of_the_page_as_the_side_whose_answer_holds_it(monkeypatch):
+    """RED on the code that read the address of the tab at the moment of the answer, before the page of the error was in it: the row said the name of the failure where retail said the code of the page."""
+    monkeypatch.setattr(cells, "SETTLE_DEADLINE_S", 30.0)
+    page = "about:neterror?e=httpErrorPage&u=https%3A//dual.test/&c=UTF-8&d=x"
+    url = "https://dual.test/family?v=1"
+    engine_errors: List[str] = []
+    engine = cells.read_visit(EngineTab("NS_ERROR_NET_EMPTY_RESPONSE", page), "default", "dual", 1, url, engine_errors)
+    marionette = cells.read_visit(UrlTab("unknown error: Reached error page: " + page, "about:blank"), "default", "dual", 1, url, [])
+    assert engine["outcome"] == marionette["outcome"] == "error:httpErrorPage", (engine, marionette)
+    assert (engine["error_page"], engine["error_name"]) == ("httpErrorPage", "NS_ERROR_NET_EMPTY_RESPONSE"), "both the code of the page and the name of the failure are written"
+    assert (marionette["error_page"], marionette["error_name"]) == ("httpErrorPage", None), "a side whose answer has no name writes none"
+    assert engine_errors == [], "the page was in the tab: nothing is blocked"
+
+
+def test_a_failure_with_no_page_in_the_tab_is_written_by_its_name_and_the_row_has_no_code():
+    row = cells.read_visit(UrlTab("Page.goto: NS_ERROR_NET_EMPTY_RESPONSE", "about:blank"), "default", "dual", 1, "https://dual.test/family?v=1", [])
+    assert (row["outcome"], row["error_page"], row["error_name"]) == ("error:NS_ERROR_NET_EMPTY_RESPONSE", None, "NS_ERROR_NET_EMPTY_RESPONSE")
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the prefs of the build

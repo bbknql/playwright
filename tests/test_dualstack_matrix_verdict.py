@@ -2576,11 +2576,12 @@ OTHER_OUTCOMES = ("ok", "error:dnsNotFound", "error:NS_ERROR_CONNECTION_REFUSED"
 
 def test_the_page_of_a_connect_refused_with_no_body_fails_as_an_empty_response_as_in_mozilla():
     """The lab's proxy answers the refused CONNECT with a 403 and ``Content-Length: 0``; Firefox 159 turns an error status with no content into NS_ERROR_NET_EMPTY_RESPONSE (uriloader/base/nsURILoader.cpp:121-152,
-    browser.http.blank_page_with_error_response.enabled false on desktop), and so does stock 159 behind the same proxy (run s19). The road of the cell of the absolute form still refuses a CONNECT to the port of the page: if the browser
+    browser.http.blank_page_with_error_response.enabled false on desktop), and stock 159 behind the same proxy shows for it the error page ``httpErrorPage`` (run s19, and the retail run through the same road of the run of
+    the matrix that read it): the outcome of a visit is the code of that page, not the name of the failure. The road of the cell of the absolute form still refuses a CONNECT to the port of the page: if the browser
     tunnelled, this is the page it would show."""
     headers, body = the_refusal_the_lab_proxy_writes()
     assert headers.get("content-length") == "0" and body == b"", (headers, body)
-    assert m.refused_connect_outcomes() == (m.EMPTY_RESPONSE_OUTCOMES, "empty-response") and m.EMPTY_RESPONSE_OUTCOMES == ("error:NS_ERROR_NET_EMPTY_RESPONSE",)
+    assert m.refused_connect_outcomes() == (m.EMPTY_RESPONSE_OUTCOMES, "empty-response") and m.EMPTY_RESPONSE_OUTCOMES == ("error:httpErrorPage",)
 
 
 def test_the_page_of_a_connect_refused_with_a_body_fails_only_as_proxy_forbidden(monkeypatch):
@@ -2598,7 +2599,7 @@ REFUSED_HTTPS_CELL = "e2-https-connect-refused"
 #: The CONNECT of the https page to the port of the site, refused by the road of 443 only, and the CONNECT of the core's launch to 443 that the same road serves.
 REFUSED_HTTPS_ROW = {**http_connect("name", SITE_PORT), "outcome": "connect_port_not_allowed", "status": 403, "target": "dual.test"}
 SERVED_LAUNCH_ROW = {**http_connect("lit4", CORE_LAUNCH_CONNECT_PORT), "target": str(lab.SITE4)}
-EMPTY_RESPONSE = "error:NS_ERROR_NET_EMPTY_RESPONSE"
+EMPTY_RESPONSE = "error:httpErrorPage"
 
 
 def refused_https_run(outcome: Optional[str] = EMPTY_RESPONSE, proxy_log: Optional[Sequence[Dict[str, Any]]] = None) -> m.RunData:
@@ -2646,6 +2647,7 @@ def test_the_page_outcome_the_cell_expects_is_the_rule_of_mozilla_on_the_refusal
     (refused_https_run("error:proxyConnectFailure"), refused_https_run(), ["connect.refused.page ours=error:proxyConnectFailure retail=%s expected=empty-response" % EMPTY_RESPONSE], False),
     (refused_https_run(), refused_https_run("error:proxyConnectFailure"), ["connect.refused.page ours=%s retail=error:proxyConnectFailure expected=empty-response" % EMPTY_RESPONSE], False),
     (refused_https_run("ok"), refused_https_run(), ["connect.refused.page ours=ok retail=%s expected=empty-response" % EMPTY_RESPONSE], False),
+    (refused_https_run("error:NS_ERROR_NET_EMPTY_RESPONSE"), refused_https_run(), ["connect.refused.page ours=error:NS_ERROR_NET_EMPTY_RESPONSE retail=%s expected=empty-response" % EMPTY_RESPONSE], False),
     (refused_https_run("error:dnsNotFound"), refused_https_run("error:dnsNotFound"), ["connect.refused.page ours=error:dnsNotFound retail=error:dnsNotFound expected=empty-response"], False),
     (refused_https_run(proxy_log=[SERVED_LAUNCH_ROW, {**REFUSED_HTTPS_ROW, "outcome": "ok"}]), refused_https_run(),
      ["connect.refused.proxy ours=connect retail=connect/connect_port_not_allowed expected=connect/connect_port_not_allowed"], False),

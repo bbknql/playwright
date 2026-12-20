@@ -2880,7 +2880,9 @@ PROXY_FORBIDDEN_OUTCOMES = ("error:proxyConnectFailure", "error:NS_ERROR_PROXY_F
 #: What the page shows when that 403 has no body. The channel fails with NS_ERROR_PROXY_FORBIDDEN, and the loader of the document turns an error status with no content into NS_ERROR_NET_EMPTY_RESPONSE
 #: (Firefox 159: uriloader/base/nsURILoader.cpp:121-152) unless browser.http.blank_page_with_error_response.enabled is true (false on desktop: modules/libpref/init/StaticPrefList.yaml:1810-1816). Measured on
 #: stock 159 behind the lab's proxy with the tunnel forced: the 403 with no body showed the page httpErrorPage with the error 0x804B0024 (run s19), the same 403 with a body proxyConnectFailure (run s20).
-EMPTY_RESPONSE_OUTCOMES = ("error:NS_ERROR_NET_EMPTY_RESPONSE",)
+#: The outcome of a visit is the code of the error page the tab shows (``cells.read_visit``), as retail reads it, so the empty response is ``httpErrorPage`` (0x804B0024 is the name NS_ERROR_NET_EMPTY_RESPONSE
+#: of the failure, ``error_name`` of the row, not the code of the page).
+EMPTY_RESPONSE_OUTCOMES = ("error:httpErrorPage",)
 
 
 def refused_connect_outcomes() -> Tuple[Tuple[str, ...], str]:

@@ -23,7 +23,7 @@ THE CASE (a JSON object; ``parse_case`` is the one place that reads it and refus
   its own, its destinations and, when it asks one, a ``webrtc`` gathering on the page of its own road; ``ca_bundle`` and ``geoip_mmdb``: put in the environment of the process of the core (``REQUESTS_CA_BUNDLE``, ``STEALTHFOX_GEOIP_MMDB``); ``seed``: the seed of ours; ``profile_model``: the directory of a model profile (``model`` made it, see below): the run is a browser that comes back, on a copy of it (retail and ours in process); ``first_startup`` (retail only, never with a ``profile_model``): the run is retail on a NEW profile started with the command-line flag ``-first-startup`` (see below).; ``model_reads``: the reads of what the rollouts of Nimbus change for a page, made once on the document of the first visit of the first destination (``measure_model``; the output has the key ``model`` only for a case that asked).
 
 THE OUTPUT (fixed keys, ``new_record``): ``side``, ``case``, ``prefs_that_differ``, ``tls``, ``launch`` (``ok`` and, when it failed, the class and message of the error: no visit is made), ``visits`` (context, destination,
-n, outcome ``ok`` | ``error:<code of the error page>`` | ``unmeasured``, family, protocol, next hop), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for); ``context_webrtc`` (``{context name: the webrtc of that context}``) only when a context asked for a gathering (its ``webrtc``). A candidate of
+n, outcome ``ok`` | ``error:<code of the error page>`` (``error:<name of the failure>`` where the tab showed no page) | ``unmeasured``, family, protocol, next hop; and, for a navigation that failed, ``error_page`` (the code) and ``error_name`` (the name), None where the side did not read it), ``webrtc``, ``session``, ``errors``; and ``road``, ``declaration`` (what the case asked for); ``context_webrtc`` (``{context name: the webrtc of that context}``) only when a context asked for a gathering (its ``webrtc``). A candidate of
 WebRTC is written as type, protocol, family, port, related port and the CLASS of its address: ``mdns`` (a ``.local`` name), ``<client>.lan4`` / ``<client>.lan6`` and ``<router>.wan4`` / ``<router>.wan6`` (the
 addresses of the plan of ``_dualstack_lab``), ``private`` (any other private address), ``other``. The address itself is never written, in the record or in an error (``redact``).
 
@@ -1161,12 +1161,15 @@ def read_page(state: Any) -> Dict[str, Any]:
     return read
 
 
-def visit_row(context: str, dest: str, n: int, outcome: str, read: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """A visit of the output. ``quic`` is None unless the visit was made by ``visit_until_quic``: then what the log of the sites says of it (``quic_reading``)."""
+def visit_row(context: str, dest: str, n: int, outcome: str, read: Optional[Dict[str, Any]] = None, error: Optional[Tuple[Optional[str], Optional[str]]] = None) -> Dict[str, Any]:
+    """A visit of the output. ``quic`` is None unless the visit was made by ``visit_until_quic``: then what the log of the sites says of it (``quic_reading``). ``error``, for a navigation that failed, is
+    ``(the code of the error page the tab shows, the name Mozilla gave the failure)``, either None where the side did not read it: both are written in the row as ``error_page`` and ``error_name``, whatever the side."""
     read = read or {}
     row = {"context": context, "dest": dest, "n": n, "outcome": outcome, "family": read.get("family"), "protocol": read.get("protocol"), "next_hop": read.get("next_hop"), "quic": None}
     if "timing" in read:
         row["timing"] = read["timing"]
+    if error is not None:
+        row["error_page"], row["error_name"] = error
     return row
 
 
@@ -1196,15 +1199,17 @@ def read_visit(tab: Tab, context: str, dest: str, n: int, url: str, errors: List
     """One visit: the navigation, and then either the code of the error page or what the document says."""
     phases.phase("visit %s/%s/%d" % (context, dest, n))
     problem = tab.goto(url)
+    name = error_name(problem)
     code = error_code(tab.current_url()) or error_code(problem)
     if code is not None:
         if not settle(tab):      # the navigation named the page of the error, so it is the event that was expected: the tab never showed it
             errors.append("%s visit %s/%s/%d: the navigation ended on the error page %s and the tab did not show it within the guard of %d s" % (BLOCKED, context, dest, n, code, SETTLE_DEADLINE_S))
-        return visit_row(context, dest, n, "error:" + code)
-    name = error_name(problem)
+        return visit_row(context, dest, n, "error:" + code, error=(code, name))
     if name is not None:
-        settle(tab)
-        return visit_row(context, dest, n, "error:" + name)
+        # The engine reports the failure by its name first and puts the page of the error in the tab after it, so the address of the tab is read once the page is there (the event ``settle`` waits for), not before:
+        # a side that answers with the name alone reads the same code of the page as the one whose answer holds the address of the page. No page in the tab (a refused navigation that left it where it was) leaves the name.
+        code = error_code(tab.current_url()) if settle(tab) else None
+        return visit_row(context, dest, n, "error:" + (code or name), error=(code, name))
     limit = navigation_timeout(problem)
     if limit is not None:
         errors.append("visit %s/%s/%d: the navigation did not end within its limit of %d ms" % (context, dest, n, limit))
