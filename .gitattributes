@@ -58,3 +58,5 @@ tests/data/nimbus_rs/** -text
 
 # The script of the download of an artifact runs under the bash of every runner: a checkout with core.autocrlf=true must not hand it CRLF (`bash\r: command not found`).
 scripts/ci_download_artifact.sh text eol=lf
+
+tests/data/retail_speech_voices_20261220/** -text
