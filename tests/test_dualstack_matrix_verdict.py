@@ -738,8 +738,13 @@ def without_the_unreachable(cell: m.Cell, rec: Dict[str, Any]) -> Dict[str, Any]
 
 
 def outcome_ref(cell: m.Cell, rec: Dict[str, Any]) -> Dict[str, m.RunData]:
-    """The run of retail through the proxy of ``cell`` (``Cell.ref_outcome``), which loads what ``rec`` loads but the destinations the road cannot carry; nothing for a cell that is not judged on the outcome."""
-    return {cell.ref_outcome.id: run(without_the_unreachable(cell, rec))} if cell.ref_outcome is not None else {}
+    """The run of retail through the proxy of ``cell`` (``Cell.ref_outcome``), which loads what ``rec`` loads but the destinations the road cannot carry, and asks the resolver of the machine for the names that the road says ours does not ask; nothing for a cell that is not judged on the outcome."""
+    if cell.ref_outcome is None:
+        return {}
+    retail = without_the_unreachable(cell, rec)
+    for name in sorted(m.machine_expectation(cell, fake_ports()).not_asked):      # retail asks what the road of the cell says ours does not (``Expectation.not_asked``, from the road and no list): the questions of a run of retail through the same proxy hold them
+        retail["machine_resolver"]["questions"].append("%s/A" % name)
+    return {cell.ref_outcome.id: run(retail)}
 
 
 def refs_for(cell: m.Cell, rec: Dict[str, Any]) -> Dict[str, m.RunData]:

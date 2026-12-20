@@ -8,7 +8,7 @@ WHAT IS JUDGED, BY NAME (the domain of the question, whatever its type), in ``ch
 
 * THE NAMES OF THE DESTINATIONS the load of the cell reads (``Expectation.destinations``: what the workload visits and reads, those of its contexts and the name of the STUN): by PRESENCE and by the SET OF TYPES. Ours asks the resolver of the machine for one and retail through the same proxy
   does not: a difference, the class ``destination`` (a leak of the name of the site to the resolver of the user). Both ask for it: the set of the types (A, AAAA, HTTPS, ...) of ours against that of retail, and sets that are not the same are a difference of the class ``destination`` that says both
-  (the authoritative DNS server of the site sees the type of a question); how many times each type is asked is never judged for a destination. A destination that only retail asks is a difference of the class ``destination`` too (ours did not ask it: less than retail, and the authoritative DNS server of the site sees the question of retail and not ours). A name that is not a destination and that only retail asks is no finding about ours.
+  (the authoritative DNS server of the site sees the type of a question); how many times each type is asked is never judged for a destination. A destination that only retail asks is a difference of the class ``destination`` too (ours did not ask it: less than retail, and the authoritative DNS server of the site sees the question of retail and not ours), EXCEPT a name that the road of the launch of the cell says that ours does not ask (``Expectation.not_asked``: behind a SOCKS4 proxy every destination, behind an HTTP or an HTTPS proxy the STUN server): there that is the expected difference, derived from the road and written nowhere, and it is red in both directions, when ours asks the name or when retail does not. A name that is not a destination and that only retail asks is no finding about ours.
 * THE NAMES OF THE BACKGROUND (the ``background`` of the record of ours: the hosts that a pref or a file of the binary under test makes Firefox ask for by itself, each with its source; the proof is in the comment above ``Expectation``): the services of Mozilla with no relation to the proxy of
   the run and to the page: REPORTED (the readings of the column and of its count, with the numbers) and never judged, because whether a run asks for one of them in the time it lasts is a race of Firefox itself. A name with no source in the binary is judged by presence as any other.
 * THE NAME OF THE PROXY (``Expectation.proxy_measures``: the host name with which the road of the cell gives the proxy to the browser and to the core, found by the matrix in the road, never written here): by COUNT, for each type apart (A and AAAA), with the formula
@@ -108,9 +108,17 @@ MEASURES_PER_PROXY_OF_A_CONTEXT = 1
 @dataclasses.dataclass(frozen=True)
 class Expectation:
     """What a cell tells the judgement of the column (``check``). ``destinations``: the names the load of the cell reads (lower case, no address literal). ``proxy_measures``: for each host NAME with which a road of the cell (the launch's and its contexts') gives the proxy
-    to the browser and to the core, the number of measures of the exit made at a proxy given by that name (a road given by an address has no name to ask: it is not here). Both are made by the matrix from the cell (``_dualstack_matrix.machine_expectation``)."""
+    to the browser and to the core, the number of measures of the exit made at a proxy given by that name (a road given by an address has no name to ask: it is not here). ``not_asked``: the destinations (a subset of ``destinations``) that the road of the launch of the cell says that
+    ours does not ask the resolver of the machine for, each with the rule of the road that says it (``NOT_ASKED_BEHIND_SOCKS4``, ``NOT_ASKED_STUN_BEHIND_HTTP``): retail asks them, and that is the difference the rule gives, expected and never written by hand. All three are made by the matrix from the cell
+    (``_dualstack_matrix.machine_expectation``)."""
     destinations: FrozenSet[str] = frozenset()
     proxy_measures: Mapping[str, int] = dataclasses.field(default_factory=dict)
+    not_asked: Mapping[str, str] = dataclasses.field(default_factory=dict)
+
+#: THE RULE of the roads (``netwerk/base/StealthRoute.h`` of the engine, the comment of the rule and the line that says what is resolved where): behind a SOCKS4 proxy retail resolves the name of a destination itself, with the resolver of the machine, and sends the address, while ours resolves it
+#: with the DoH of the session and does not ask the resolver of the machine for it; behind an HTTP or an HTTPS proxy no datagram leaves outside the proxy, so ours does not resolve the name of the STUN server, which retail does. Behind a SOCKS5 proxy both send the name to the proxy: no difference.
+NOT_ASKED_BEHIND_SOCKS4 = "behind a SOCKS4 proxy retail resolves the name of a destination with the resolver of the machine and sends the address, and ours resolves it with the DoH of the session"
+NOT_ASKED_STUN_BEHIND_HTTP = "behind an HTTP or an HTTPS proxy no datagram leaves outside the proxy, so ours does not resolve the name of the STUN server, which retail does"
 
 PROBE_SUFFIX = ".machine-resolver-probe.test"
 _PROBE = re.compile(r"p[0-9a-f]{12}" + re.escape(PROBE_SUFFIX))
@@ -486,15 +494,16 @@ def _proxy_name_findings(name: str, measures: int, mine: Dict[str, Dict[str, int
     return found
 
 
-def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[str, Any]], expected: Optional[Expectation] = None) -> Tuple[List[Any], List[str], Dict[str, str], Dict[str, str]]:
+def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[str, Any]], expected: Optional[Expectation] = None, retail_sound: bool = True) -> Tuple[List[Any], List[str], Dict[str, str], Dict[str, str]]:
     """``(the differences, what is wrong with the reference, the readings of ours, the readings of retail)`` of the column ``COLUMN``: what ours put to the resolver of the machine that retail through the same proxy did not, judged BY NAME as the head of this module
-    says (``expected`` is what the cell says: its destinations and the measures of the exit made at a proxy given by a name; none: no name is a destination and none is the name of a proxy). Retail is the meter, not zero.
+    says (``expected`` is what the cell says: its destinations, the measures of the exit made at a proxy given by a name and the names that the road says ours does not ask; none: no name is a destination and none is the name of a proxy). Retail is the meter, not zero. ``retail_sound``: the run of retail
+    is sound (the outcome of the cell found no problem with it); a run of retail that did not load the page proves nothing about what retail asks, so the names of ``not_asked`` that it did not ask are no finding then (the problem of the reference is the red).
 
     * ours with no record or with a lab error: not measured (``unmeasured``, red), never an agreement;
     * retail with no record or with a lab error: a problem of the reference, ``lab error, no finding about ours``;
     * a name of a destination, or any name that is neither the proxy's nor of the background, that ours asked and retail did not: a difference (``destination`` or ``other``) that names it with its counts and says what retail asked;
     * the name of the proxy asked more times than retail and the lookups the core declares: a difference (``proxy name``) with the formula and its numbers;
-    * a name that both ask and that is a destination of the cell: the sets of types that are not the same are a difference (``destination``, with both sets); a destination that only retail asks is a difference (``destination``, ours did not ask it); any other name that only retail asks is no finding about ours;
+    * a name that both ask and that is a destination of the cell: the sets of types that are not the same are a difference (``destination``, with both sets); a destination that only retail asks is a difference (``destination``, ours did not ask it), unless the road of the cell says ours does not ask it (``expected.not_asked``): then it is the expected difference and has no row, while ours asking it (``ours asked it, which the road of the cell says it does not``) and retail not asking it (``retail through the same proxy did not ask it, which the road of the cell says it does``) are differences; any other name that only retail asks is no finding about ours;
     * the names of the background of the record of ours (``background``): shown, never a difference.
     The readings are the questions joined by ``,``, ``none`` for no question and ``unmeasured`` for a run that has no reading. Beside each there is ``COUNT_COLUMN``, how many times each pair was asked, by group (the browser and the core on Windows): the numbers the
     judgement reads, shown whatever it says."""
@@ -521,7 +530,9 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
         ours_names = sorted({_name_of(pair) for pair in mine.get("questions") or []})
         retail_names = {_name_of(pair) for pair in theirs.get("questions") or []}
         for name in ours_names:
-            if name in expectation.proxy_measures:
+            if name in expectation.not_asked:      # a name that the road says ours does not ask, and that ours asks: the road says one thing and the browser does another
+                differences.append(Difference(COLUMN, "%s %s %s: ours asked it, which the road of the cell says it does not (%s)" % (COLUMN, CLASS_DESTINATION, name, expectation.not_asked[name])))
+            elif name in expectation.proxy_measures:
                 differences += [Difference(COLUMN, "%s %s" % (COLUMN, finding)) for finding in _proxy_name_findings(name, expectation.proxy_measures[name], _per_type(ours_groups, name), _per_type(retail_groups, name))]
             elif name in background and name not in expectation.destinations:
                 continue
@@ -533,7 +544,9 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
                 if ours_types != retail_types:
                     differences.append(Difference(COLUMN, "%s %s %s: the types differ, ours asked it with %s (%s) and retail through the same proxy with %s (%s)" % (
                         COLUMN, CLASS_DESTINATION, name, ",".join(ours_types), _shown(_per_type(ours_groups, name)), ",".join(retail_types), _shown(_per_type(retail_groups, name)))))
-        for name in sorted(expectation.destinations & retail_names - set(ours_names)):      # a destination of the cell that retail asks and ours does not: less than retail, and the authoritative DNS server of the site sees the question of retail and not ours
+        for name in sorted(set(expectation.not_asked) - retail_names if retail_sound else ()):      # a name that the road says retail asks and that retail did not ask: the difference is declared where it does not show
+            differences.append(Difference(COLUMN, "%s %s %s: retail through the same proxy did not ask it, which the road of the cell says it does (%s)" % (COLUMN, CLASS_DESTINATION, name, expectation.not_asked[name])))
+        for name in sorted(expectation.destinations & retail_names - set(ours_names) - set(expectation.not_asked)):      # a destination of the cell that retail asks and ours does not: less than retail, and the authoritative DNS server of the site sees the question of retail and not ours; but a name of ``not_asked`` that only retail asks is the difference the road gives, and has no row
             differences.append(Difference(COLUMN, "%s %s %s: ours did not ask it and retail through the same proxy did" % (COLUMN, CLASS_DESTINATION, name)))      # the row names the difference and nothing that varies from run to run, so that the known file can declare it by this text: what each asked, and how many times, is in the readings of the cell (``COLUMN``, ``COUNT_COLUMN``)
     readings_ours[COUNT_COLUMN] = _count_reading(mine)
     readings_retail[COUNT_COLUMN] = _count_reading(theirs)

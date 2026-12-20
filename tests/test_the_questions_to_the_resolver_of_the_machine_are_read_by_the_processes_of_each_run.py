@@ -36,6 +36,9 @@ OTHER_MESSAGE = "machine.questions other %s: ours asked it (%s) and retail throu
 DESTINATION_MESSAGE = "machine.questions destination %s: ours asked it (%s) and retail through the same proxy did not (retail asked: %s)"
 #: What a difference of a destination that only retail asks says: the name and nothing that varies from run to run (the known file declares it by this text; the readings of the cell have what each asked and how many times). The next, of the types, names the types and the numbers of ours and of retail.
 ONLY_RETAIL_MESSAGE = "machine.questions destination %s: ours did not ask it and retail through the same proxy did"
+#: What a difference says when the road of the cell says that ours does not ask a name and ours asks it, and when it says that retail asks it and retail did not: the name and the rule of the road, nothing that varies from run to run.
+ASKED_BEYOND_THE_ROAD_MESSAGE = "machine.questions destination %s: ours asked it, which the road of the cell says it does not (%s)"
+NOT_ASKED_BY_RETAIL_MESSAGE = "machine.questions destination %s: retail through the same proxy did not ask it, which the road of the cell says it does (%s)"
 TYPES_MESSAGE = "machine.questions destination %s: the types differ, ours asked it with %s (%s) and retail through the same proxy with %s (%s)"
 
 
@@ -661,16 +664,81 @@ def test_the_row_of_a_destination_that_only_retail_asks_names_the_destination_an
     assert all(row == [ONLY_RETAIL_MESSAGE % "dual.test"] for row in rows), rows
 
 
-def test_the_destinations_that_ours_does_not_ask_the_resolver_of_the_machine_for_are_declared_cell_by_cell_with_the_text_the_judgement_writes():
+def expected_not_asked(cell: m.Cell) -> Any:
+    found = m.machine_expectation(cell, fake_ports())
+    return types.SimpleNamespace(destinations=found.destinations, not_asked=dict(getattr(found, "not_asked", {})), expectation=found)
+
+
+def test_the_destinations_that_ours_does_not_ask_the_resolver_of_the_machine_for_are_given_by_the_road_of_the_launch_of_the_cell_and_by_nothing_written_by_hand():
     found = machine_resolver()
-    declared = [e for e in m.read_known()["differences"] if e["signature"].startswith("machine.questions ")]
-    on_socks4 = {"proxy-socks4-v6first", "proxy-socks4-v4first"}
-    behind_http = {"proxy-http-v4first", "proxy-http-v6first", "proxy-https-v4first", "proxy-https-v6first"}
-    wanted = {(cell, name) for cell in on_socks4 for name in ("dual.test", "h3hint.test", "stun.test", "v4only.test", "v6only.test")} | {(cell, "stun.test") for cell in behind_http}
-    assert len(declared) == len(wanted) == 14 and {(e["cell"], e["signature"].split()[2].rstrip(":")) for e in declared} == wanted
-    for e in declared:
-        name = e["signature"].split()[2].rstrip(":")
-        assert e.get("os") == "linux" and e["closes"].startswith("77: intended difference (") and "StealthRoute.h:" in e["why"] and "decision of 2026-12-20" in e["why"], e
-        destinations = m.machine_expectation(m.cell_by_id(e["cell"]), fake_ports()).destinations
-        assert name in destinations, (e["cell"], name)
-        assert findings(counted(all={"x.test/A": 1}), counted(all={name + "/A": 1, name + "/AAAA": 1, "x.test/A": 1}), found.Expectation(destinations)) == [e["signature"]], e
+    seen = {"socks4": 0, "http": 0, "https": 0}
+    for cell in m.cells_catalogue():
+        expected = expected_not_asked(cell)
+        kind = cell.road.kind if cell.road is not None else None
+        if kind == "socks4":
+            assert set(expected.not_asked) == set(expected.destinations), "behind a SOCKS4 proxy every destination of the load: %s" % cell.id
+            assert set(expected.not_asked.values()) <= {found.NOT_ASKED_BEHIND_SOCKS4}, cell.id
+        elif kind in ("http", "https"):
+            assert set(expected.not_asked) == expected.destinations & {services.STUN_HOST}, "behind an HTTP or an HTTPS proxy the STUN server alone, when the load gathers with it: %s" % cell.id
+            assert set(expected.not_asked.values()) <= {found.NOT_ASKED_STUN_BEHIND_HTTP}, cell.id
+        else:
+            assert dict(expected.not_asked) == {}, "behind a SOCKS5 proxy both send the name to the proxy, and with no proxy or a proxy of a context only there is no road to say it: %s" % cell.id
+        if kind in seen and cell.ref_outcome is not None:
+            retail = counted(all=dict([(pair, 1) for name in expected.not_asked for pair in (name + "/A", name + "/AAAA")] + [("x.test/A", 1)]))
+            seen[kind] += len(expected.not_asked)
+            assert findings(counted(all={"x.test/A": 1}), retail, expected.expectation) == [], "retail asks the names of the rule and ours none: the difference the road gives, no row: %s" % cell.id
+    assert seen == {"socks4": 10, "http": 2, "https": 2}, "the cells with a reference of the outcome that the rule reaches: the two SOCKS4 cells with the five names of their load, the two HTTP and the two HTTPS cells with the STUN server (%s)" % seen
+    assert dict(expected_not_asked(m.cell_by_id("context-a")).not_asked) == {}, "the road of a context is no road of the launch"
+    assert dict(expected_not_asked(m.cell_by_id("socks5-names-only")).not_asked) == {}
+
+
+def test_a_name_that_the_road_says_ours_does_not_ask_and_that_ours_asks_is_a_difference_that_gives_the_rule_of_the_road():
+    found = machine_resolver()
+    cell = m.cell_by_id("proxy-socks4-v6first")
+    expected = expected_not_asked(cell)
+    rule = getattr(found, "NOT_ASKED_BEHIND_SOCKS4", "no rule")
+    every = counted(all={name + "/A": 1 for name in expected.not_asked})
+    assert findings(counted(all={"dual.test/A": 1, "dual.test/AAAA": 1}), every, expected.expectation) == [ASKED_BEYOND_THE_ROAD_MESSAGE % ("dual.test", rule)], "declared but asked: the road says one thing and the browser does another"
+    stun = m.cell_by_id("proxy-http-v4first")
+    assert findings(counted(all={"stun.test/A": 1}), counted(all={"stun.test/A": 1}), expected_not_asked(stun).expectation) == [ASKED_BEYOND_THE_ROAD_MESSAGE % ("stun.test", found.NOT_ASKED_STUN_BEHIND_HTTP)]
+    cell_result = judged(cell, names_only_ours(counted(all={"dual.test/A": 1, "dual.test/AAAA": 1})), run(counted(all={"dual.test/A": 1})))
+    assert ASKED_BEYOND_THE_ROAD_MESSAGE % ("dual.test", rule) in asked_by(cell_result), "the cell gives the road to the judgement"
+    assert findings(counted(all={"dual.test/A": 1, "dual.test/AAAA": 1}), counted(all={"dual.test/A": 1}), expected.expectation) == [ASKED_BEYOND_THE_ROAD_MESSAGE % ("dual.test", rule)] + [NOT_ASKED_BY_RETAIL_MESSAGE % (name, rule) for name in ("h3hint.test", "stun.test", "v4only.test", "v6only.test")], "and the names of the rule that retail did not ask are the other direction"
+
+
+def test_a_name_that_the_road_says_retail_asks_and_that_retail_did_not_ask_is_a_difference_that_gives_the_rule_of_the_road():
+    found = machine_resolver()
+    cell = m.cell_by_id("proxy-socks4-v6first")
+    expected = expected_not_asked(cell)
+    rule = getattr(found, "NOT_ASKED_BEHIND_SOCKS4", "no rule")
+    everything = counted(all={name + "/A": 1 for name in expected.not_asked})
+    ours = counted(all={"x.test/A": 1})
+    assert findings(ours, counted(all=dict(everything["counts"]["all"], **{"x.test/A": 1})), expected.expectation) == [], "retail asks every name of the rule and ours none: the difference the road gives"
+    gone = counted(all=dict({name + "/A": 1 for name in expected.not_asked if name != "v4only.test"}, **{"x.test/A": 1}))
+    assert findings(ours, gone, expected.expectation) == [NOT_ASKED_BY_RETAIL_MESSAGE % ("v4only.test", rule)], "the difference is declared where it does not show: it is red"
+    assert findings(ours, counted(all={"x.test/A": 1}), found.Expectation(expected.destinations, {}, {"dual.test": rule})) == [NOT_ASKED_BY_RETAIL_MESSAGE % ("dual.test", rule)]
+
+
+def test_a_destination_that_only_retail_asks_and_that_the_road_does_not_give_keeps_its_row_and_the_names_of_the_rule_have_no_row_of_it():
+    found = machine_resolver()
+    cell = m.cell_by_id("proxy-socks4-v6first")
+    expected = expected_not_asked(cell)
+    rule = getattr(found, "NOT_ASKED_BEHIND_SOCKS4", "no rule")
+    only_dual = found.Expectation(expected.destinations, {}, {"h3hint.test": rule})
+    retail = counted(all={"dual.test/A": 1, "h3hint.test/A": 1, "x.test/A": 1})
+    assert findings(counted(all={"x.test/A": 1}), retail, only_dual) == [ONLY_RETAIL_MESSAGE % "dual.test"], "dual.test is not of the rule here: the row of a destination that only retail asks; h3hint.test is of the rule: no row"
+    assert findings(counted(all={"x.test/A": 1}), retail, found.Expectation(expected.destinations)) == [ONLY_RETAIL_MESSAGE % "dual.test", ONLY_RETAIL_MESSAGE % "h3hint.test"], "with no rule both are rows"
+
+
+def test_a_retail_run_that_did_not_load_the_page_proves_nothing_about_the_names_it_asked_and_the_problem_of_the_reference_is_the_red():
+    import test_dualstack_matrix_verdict as verdict
+    cell = m.cell_by_id("proxy-http-v6first")
+    rec = verdict.standard_record()
+    refs = verdict.refs_for(cell, rec)
+    assert [d.signature for d in m.judge_cell(cell, verdict.run(rec, verdict.declared(1)), refs, fake_ports(), lambda a: None).differences if d.column == COLUMN] == [], "a sound retail asks the STUN server: nothing"
+    refs[cell.ref_outcome.id] = verdict.run(verdict.standard_record(v4only="error"))
+    refused = m.judge_cell(cell, verdict.run(rec, verdict.declared(1)), refs, fake_ports(), lambda a: None)
+    assert [d.signature for d in refused.differences if d.column == COLUMN] == [] and len(refused.reference_problems) == 1 and "did not load v4only" in refused.reference_problems[0], "retail that did not load and asked nothing: the problem of the reference, no difference of the names"
+    refs[cell.ref_outcome.id] = verdict.run(verdict.standard_record())
+    silent = m.judge_cell(cell, verdict.run(rec, verdict.declared(1)), refs, fake_ports(), lambda a: None)
+    assert [d.signature for d in silent.differences if d.column == COLUMN] == [NOT_ASKED_BY_RETAIL_MESSAGE % ("stun.test", machine_resolver().NOT_ASKED_STUN_BEHIND_HTTP)] and silent.reference_problems == [], "a sound retail that did not ask it: the difference is declared where it does not show"
