@@ -279,7 +279,9 @@ def reference_launch(firefox_binary: str, sites: Sites, mode: str) -> Dict[str, 
             page = context.new_page()
             page.goto(sites.url("A", "/"), wait_until="load")
             look = gather(page)
-            return {"gather": look, "class": class_of_the_ipv6_hosts(look), "gateway_saw": what_the_gateway_saw(gateway)}
+            # The ASSOCIATEs the gateway met in ``mode`` (the gateway records the mode it applied to each one): the precondition of the comparison, read by the test.
+            in_mode = sum(1 for a in list(gateway.associates_after_switch) if a.mode == mode)
+            return {"gather": look, "class": class_of_the_ipv6_hosts(look), "gateway_saw": what_the_gateway_saw(gateway), "associates_in_mode": in_mode}
 
 
 def ours_through_a_second_associate(firefox_binary: str, declared: Any, mode: str) -> Dict[str, Any]:
@@ -466,7 +468,7 @@ def test_the_zone_and_the_position_follow_the_exit_when_it_gains_ipv6(gains_ipv6
 
 def test_the_known_limit_an_exit_that_gains_ipv6_leaves_the_page_without_an_ipv6_host(gains_ipv6):
     """The known limit of this version, measured: the exit gained IPv6, the road of the launch stays, and the page gathers no IPv6 host, on the page that was open and on a page opened after (``IPV6_HOST_AFTER_A_FAMILY_CHANGE``)."""
-    fail_if_blocked(gains_ipv6, "same page gather", "new page gather")
+    fail_if_blocked(gains_ipv6, "same page gather", "new page gather", "same page zone", "new page zone")
     assert gains_ipv6["asked_after_change"] > 0, "the check of the exit asked nothing through the gateway after it declared the second exit: the check did not run (the new page did not start it)"
     problems = []
     for where, look in (("the page that was open", gains_ipv6["after"]["gather"]), ("the page opened after", gains_ipv6["fresh"]["gather"])):
@@ -494,7 +496,7 @@ def test_the_zone_and_the_position_follow_the_exit_when_it_loses_ipv6(loses_ipv6
 
 def test_the_known_limit_an_exit_that_loses_ipv6_leaves_the_road_of_the_launch_to_the_page(loses_ipv6):
     """The known limit of this version, measured: the exit lost IPv6, no new road is sent, and the page still gathers an IPv6 host in the /64 of the FIRST exit, on the page that was open and on a page opened after (``LAUNCH_IPV6_HOST_AFTER_THE_EXIT_LOSES_IPV6``)."""
-    fail_if_blocked(loses_ipv6, "same page gather", "new page gather")
+    fail_if_blocked(loses_ipv6, "same page gather", "new page gather", "same page zone", "new page zone")
     assert loses_ipv6["asked_after_change"] > 0, "the check of the exit asked nothing through the gateway after it declared the second exit: the check did not run (the new page did not start it)"
     problems = []
     for where, look in (("the page that was open", loses_ipv6["after"]["gather"]), ("the page opened after", loses_ipv6["fresh"]["gather"])):
@@ -515,6 +517,7 @@ def test_the_page_opens_the_zone_follows_and_the_road_is_the_one_of_a_launch_beh
     reference = second_associate["reference"]
     # The precondition, named: without an ASSOCIATE after the switch the product measured nothing again and the cell judges nothing (STUCK is not an outcome).
     assert second_associate["reached"], "STUCK, no finding about the product: the gateway received no UDP ASSOCIATE after it was set to %r and the exit changed, so the check did not measure the UDP of the new exit again; %s" % (mode, second_associate["gateway_saw"])
+    assert reference["associates_in_mode"] >= 1, "STUCK, no finding about the product: the reference launch behind the new exit received no UDP ASSOCIATE in mode %r at the gateway (it counted %d in that mode), so the proxy of the reference did not meet the second ASSOCIATE in the mode the cell chose and its class says nothing; %s" % (mode, reference["associates_in_mode"], reference["gateway_saw"])
     assert reference["class"] != "stuck", "STUCK, no finding about the product: the reference launch behind the new exit with the proxy meeting %r gathered nothing that completed: %r\n%s" % (mode, reference["gather"], reference["gateway_saw"])
     fail_if_blocked(second_associate, "new page gather", *ZONE_AND_POSITION)
     problems = []
