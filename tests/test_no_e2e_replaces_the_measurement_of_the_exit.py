@@ -12,7 +12,10 @@ function marked ``unit`` and not ``e2e`` (a unit test of the check, which has no
 * a call of ``setattr`` / ``monkeypatch.setattr`` / ``patch`` / ``patch.object`` that names ``_http_get`` (the string ``"invisible_core._geo._http_get"`` or the pair ``(module, "_http_get")``);
 * a call of the same that names ``measure_exit``;
 * ``_lab_egress.echoes_of`` and ``_lab_egress.answer`` (the answers of the lab to the echoes), and ``_udp_line.egress_by_proxy`` (the answers of the lab, by gateway), as an attribute or as a name imported from them;
-* a call of a function of a helper module of ``tests/`` (``_*.py``) that itself replaces one of those two (``_trr_columns.make_hermetic``): the file that calls it replaces the measurement through it.
+* a call of a function of a module of ``tests/`` (a helper ``_*.py`` or another test file) that itself replaces one of those two (``_trr_columns.make_hermetic``), or that calls one that does, as far as the chain goes: the file that calls
+  it replaces the measurement through it;
+* the import by name of such a function (``from test_doh_through_the_proxy_e2e import _hermetic_session``: a fixture is not called, pytest runs it for the file that has it in its namespace), unless the file calls it too, which is
+  flagged as a call; ``import module as m`` and a use of ``m.name`` are read the same way.
 
 The guard is red when (a) a flagged file has no row, (b) a row names a file that is no longer flagged (or does not exist), (c) a row has no ``cell`` or no ``why``, (d) the cell is not in the catalogue
 of the matrix, (e) two rows name the same file. A row is by file, never by line: moving code does not break it. It is red too when the scan read fewer than :data:`MIN_E2E_FILES_READ` e2e files (a guard
@@ -102,20 +105,20 @@ def _imported_lab_names(tree: ast.Module) -> Dict[str, str]:
 
 
 def _imported_helpers(tree: ast.Module) -> Dict[str, str]:
-    """``import _trr_columns as shared`` -> ``{"shared": "_trr_columns"}``; ``from _trr_columns import make_hermetic as h`` -> ``{"h": "_trr_columns.make_hermetic"}``."""
+    """``import _trr_columns as shared`` -> ``{"shared": "_trr_columns"}``; ``from _trr_columns import make_hermetic as h`` -> ``{"h": "_trr_columns.make_hermetic"}``. A module of ``tests/`` is any, a helper or a test file."""
     found: Dict[str, str] = {}
     for sub in ast.walk(tree):
         if isinstance(sub, ast.Import):
             for alias in sub.names:
                 found[alias.asname or alias.name] = alias.name
-        elif isinstance(sub, ast.ImportFrom) and sub.module and sub.module.startswith("_"):
+        elif isinstance(sub, ast.ImportFrom) and sub.module and not sub.level:
             for alias in sub.names:
                 found[alias.asname or alias.name] = "%s.%s" % (sub.module, alias.name)
     return found
 
 
 def _tainted_call(node: ast.Call, tainted: Set[Tuple[str, str]], helpers: Dict[str, str]) -> Optional[str]:
-    """``module.function`` when ``node`` calls a helper of ``tainted``, by the module's name or by its alias, or by the name imported from it."""
+    """``module.function`` when ``node`` calls a function of ``tainted``, by the module's name or by its alias, or by the name imported from it."""
     func = node.func
     if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
         full = (helpers.get(func.value.id, ""), func.attr)
@@ -126,9 +129,30 @@ def _tainted_call(node: ast.Call, tainted: Set[Tuple[str, str]], helpers: Dict[s
     return "%s.%s" % full if full in tainted else None
 
 
+def _tainted_use(node: ast.AST, tainted: Set[Tuple[str, str]], helpers: Dict[str, str]) -> Optional[str]:
+    """``module.name`` when ``node`` is a use of a name of ``tainted`` that is not the call of it (``m.name`` of ``import module as m``): what a fixture or a callback handed to pytest is."""
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and isinstance(node.ctx, ast.Load):
+        full = (helpers.get(node.value.id, ""), node.attr)
+        return "%s.%s" % full if full in tainted else None
+    return None
+
+
+def _imported_tainted(tree: ast.AST, tainted: Set[Tuple[str, str]]) -> List[Tuple[int, str, str]]:
+    """``(line, alias, "module.name")`` of each ``from module import name`` that brings in a name of ``tainted``."""
+    found: List[Tuple[int, str, str]] = []
+    for sub in ast.walk(tree):
+        if isinstance(sub, ast.ImportFrom) and sub.module and not sub.level:
+            for alias in sub.names:
+                if (sub.module, alias.name) in tainted:
+                    found.append((sub.lineno, alias.asname or alias.name, "%s.%s" % (sub.module, alias.name)))
+    return found
+
+
 def _occurrences(tree: ast.AST, tainted: Set[Tuple[str, str]], imported: Dict[str, str], helpers: Dict[str, str], skip: Set[int]) -> List[Tuple[int, str]]:
     """``(line, what)`` of each replacement or lab answer in ``tree``, outside the lines of ``skip``."""
     found: List[Tuple[int, str]] = []
+    called = {id(sub.func) for sub in ast.walk(tree) if isinstance(sub, ast.Call)}
+    called_names: Set[str] = set()
     for sub in ast.walk(tree):
         line = getattr(sub, "lineno", 0)
         if line in skip:
@@ -141,10 +165,17 @@ def _occurrences(tree: ast.AST, tainted: Set[Tuple[str, str]], imported: Dict[st
                 helper = _tainted_call(sub, tainted, helpers)
                 if helper:
                     found.append((line, "calls %s, which replaces the measurement of the exit" % helper))
+                    if isinstance(sub.func, ast.Name):
+                        called_names.add(sub.func.id)
         elif isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Name) and sub.attr in LAB_ANSWERS.get(sub.value.id, ()):
             found.append((line, "uses %s.%s" % (sub.value.id, sub.attr)))
+        elif isinstance(sub, ast.Attribute) and id(sub) not in called and _tainted_use(sub, tainted, helpers):
+            found.append((line, "uses %s, which replaces the measurement of the exit" % _tainted_use(sub, tainted, helpers)))
         elif isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load) and sub.id in imported:
             found.append((line, "uses %s" % imported[sub.id]))
+    for line, alias, full in _imported_tainted(tree, tainted):
+        if line not in skip and alias not in called_names:
+            found.append((line, "imports %s, which replaces the measurement of the exit (a fixture runs for the file that has it)" % full))
     return sorted(set(found))
 
 
@@ -161,15 +192,45 @@ def _unit_only_lines(tree: ast.Module) -> Set[int]:
     return lines
 
 
-def tainted_helpers(directory: Path = TESTS) -> Set[Tuple[str, str]]:
-    """``(module, function)`` of the helper modules (``_*.py``) that put something in the place of ``_http_get`` or ``measure_exit``."""
+def _references(node: ast.AST, stem: str, local: Set[str], helpers: Dict[str, str]) -> Set[Tuple[str, str]]:
+    """``(module, name)`` of every function of a module of ``tests/`` that ``node`` names: a function of its own module, or one brought in by an import (``from m import f``, ``m.f`` of ``import m``)."""
     found: Set[Tuple[str, str]] = set()
-    for path in sorted(directory.glob("_*.py")):
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Load):
+            if "." in helpers.get(sub.id, ""):
+                found.add(tuple(helpers[sub.id].rsplit(".", 1)))        # type: ignore[arg-type]
+            elif sub.id in local:
+                found.add((stem, sub.id))
+        elif isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Name) and sub.value.id in helpers:
+            found.add((helpers[sub.value.id], sub.attr))
+    return found
+
+
+def tainted_helpers(directory: Path = TESTS) -> Set[Tuple[str, str]]:
+    """``(module, function)`` of every module of ``directory`` (a helper ``_*.py`` or a test file, ``conftest.py`` too) whose function puts something in the place of ``_http_get`` or ``measure_exit``, or names a function that does,
+    however many steps away (``PASSES_THROUGH`` stops the chain: it is the declaration of the lab of the whole session, which replaces nothing). A function marked ``unit`` and not ``e2e`` of a file that is not marked ``e2e`` as a whole is not a
+    source: it is a test of the check, which has no browser and no road."""
+    functions: Dict[Tuple[str, str], Tuple[bool, Set[Tuple[str, str]]]] = {}
+    for path in sorted(directory.glob("*.py")):
+        if path.name == SELF:
+            continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for sub in ast.walk(tree):
-            if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(isinstance(c, ast.Call) and _replaced_name(c) for c in ast.walk(sub)):
-                found.add((path.stem, sub.name))
-    return found - PASSES_THROUGH
+        skip = set() if "e2e" in _module_marks(tree) else _unit_only_lines(tree)
+        helpers = _imported_helpers(tree)
+        nodes = [s for s in ast.walk(tree) if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        local = {s.name for s in nodes}
+        for node in nodes:
+            if node.lineno in skip:
+                continue
+            direct = any(isinstance(c, ast.Call) and _replaced_name(c) for c in ast.walk(node))
+            known = functions.get((path.stem, node.name), (False, set()))
+            functions[(path.stem, node.name)] = (known[0] or direct, known[1] | _references(node, path.stem, local, helpers))
+    tainted = {key for key, (direct, _refs) in functions.items() if direct} - PASSES_THROUGH
+    while True:
+        more = {key for key, (_direct, refs) in functions.items() if key not in tainted and key not in PASSES_THROUGH and refs & tainted}
+        if not more:
+            return tainted
+        tainted |= more
 
 
 def e2e_files(directory: Path = TESTS) -> List[str]:
@@ -377,3 +438,62 @@ def test_the_count_of_e2e_files_is_the_one_the_scan_makes(tmp_path):
     (tmp_path / "conftest.py").write_text(marked, encoding="utf-8")
     (tmp_path / "_helper.py").write_text(marked, encoding="utf-8")
     assert e2e_files(tmp_path) == ["test_one_e2e.py", "test_two_e2e.py"]
+
+
+# -- the replacement that arrives from another module of the tests: a fixture imported by name, a function that calls one that replaces ---------------------------------------------------------------
+
+def _scan_files(tmp_path: Path, files: Dict[str, str]) -> Dict[str, List[Tuple[int, str]]]:
+    for name, source in files.items():
+        (tmp_path / name).write_text(source, encoding="utf-8")
+    return flagged(tmp_path)
+
+
+REPLACING_FIXTURE = (
+    "import pytest\n"
+    "pytestmark = pytest.mark.e2e\n"
+    "@pytest.fixture(autouse=True)\n"
+    "def _hermetic_session(monkeypatch):\n"
+    "    monkeypatch.setattr('invisible_core._geo._http_get', None)\n"
+    "def test_other():\n"
+    "    pass\n"
+)
+
+
+def test_a_fixture_imported_by_name_from_another_test_file_that_replaces_the_measurement_is_found(tmp_path):
+    """Known bad: a fixture is not called, pytest runs it for the file that has it in its namespace, so ``from test_other_e2e import _hermetic_session`` replaces the measurement for the importing file, and the
+    importing file is not flagged for a call it never makes. Both files are flagged: the one that replaces, and the one that imports it, at the line of the import."""
+    importer = "import pytest\nfrom test_other_e2e import _hermetic_session  # noqa: F401\npytestmark = pytest.mark.e2e\ndef test_a():\n    pass\n"
+    found = _scan_files(tmp_path, {"test_other_e2e.py": REPLACING_FIXTURE, "test_importer_e2e.py": importer})
+    assert sorted(found) == ["test_importer_e2e.py", "test_other_e2e.py"], found
+    assert [line for line, _ in found["test_importer_e2e.py"]] == [2] and "test_other_e2e._hermetic_session" in found["test_importer_e2e.py"][0][1], found
+
+
+def test_a_name_of_a_module_imported_whole_that_replaces_the_measurement_is_found_when_it_is_used_and_not_called(tmp_path):
+    importer = "import pytest\nimport test_other_e2e as other\npytestmark = [pytest.mark.e2e, pytest.mark.usefixtures('x')]\nFIXTURE = other._hermetic_session\ndef test_a():\n    pass\n"
+    found = _scan_files(tmp_path, {"test_other_e2e.py": REPLACING_FIXTURE, "test_importer_e2e.py": importer})
+    assert [line for line, _ in found["test_importer_e2e.py"]] == [4], found
+
+
+def test_a_function_that_calls_a_function_that_replaces_the_measurement_replaces_it_too_however_far(tmp_path):
+    """The chain: the file calls ``_outer.prepare``, which calls ``_inner.hermetic``, which replaces ``_http_get``. The file is flagged at the call; a file that calls a function of the chain that replaces nothing is not."""
+    files = {
+        "_inner.py": "def hermetic(monkeypatch):\n    monkeypatch.setattr('invisible_core._geo._http_get', None)\n",
+        "_outer.py": "import _inner\ndef prepare(monkeypatch):\n    _inner.hermetic(monkeypatch)\ndef innocent():\n    return 1\n",
+        "test_calls_e2e.py": "import pytest\nimport _outer\npytestmark = pytest.mark.e2e\ndef test_a(monkeypatch):\n    _outer.prepare(monkeypatch)\n",
+        "test_innocent_e2e.py": "import pytest\nimport _outer\nfrom _outer import innocent\npytestmark = pytest.mark.e2e\ndef test_a():\n    _outer.innocent()\n    innocent()\n",
+    }
+    found = _scan_files(tmp_path, files)
+    assert sorted(found) == ["test_calls_e2e.py"] and [line for line, _ in found["test_calls_e2e.py"]] == [5], found
+
+
+def test_an_import_of_a_name_that_replaces_nothing_and_the_declaration_of_the_lab_of_the_session_are_not_found(tmp_path):
+    """The positives beside the negatives: a fixture of another test file that replaces nothing, a function marked ``unit`` of a file that is not e2e, and ``_lab_egress.install`` (the declaration of the
+    lab, which wraps the real function in a counter and passes every question on) are no source of a replacement."""
+    files = {
+        "test_other_e2e.py": "import pytest\npytestmark = pytest.mark.e2e\n@pytest.fixture\ndef quiet():\n    return 1\n",
+        "test_a_unit.py": "import pytest\npytestmark = pytest.mark.unit\n@pytest.mark.unit\ndef loud(monkeypatch):\n    monkeypatch.setattr('invisible_core._geo._http_get', None)\n",
+        "_lab_egress.py": "def install(patch):\n    patch.setattr('invisible_core._geo._http_get', None)\n",
+        "test_importer_e2e.py": ("import pytest\nfrom test_other_e2e import quiet\nfrom test_a_unit import loud\nfrom _lab_egress import install\n"
+                                 "pytestmark = pytest.mark.e2e\ndef test_a(monkeypatch):\n    install(monkeypatch)\n    quiet()\n"),
+    }
+    assert _scan_files(tmp_path, files) == {}
