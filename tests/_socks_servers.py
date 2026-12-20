@@ -612,8 +612,13 @@ class Gateway:
         """The endpoint dict the core takes: ``{"server": ..., [credentials]}``."""
         return dict({"server": self.server}, **self.credentials)
 
+    #: The exit this gateway had declared when it was closed (None: it declared none, or it is not closed). ``close`` takes the declaration away (the row of the NAT and its source go back to the lab), and what a test asks of the lab after a gateway
+    #: was killed (``_doh_servers.expected_form``: the form of the road the core measured while it was alive) is read from here.
+    exit_when_closed: Optional[str] = None
+
     def close(self) -> None:
         self._closed = True
+        self.exit_when_closed = declared_exit_of(self.server) or self.exit_when_closed       # a second close finds nothing declared any more
         forget_exit(self.server)
         for s in (self._listener,):
             try:
@@ -1293,8 +1298,12 @@ class Socks5TcpOnly:
                 except Exception:
                     pass
 
+    #: As ``Gateway.exit_when_closed``.
+    exit_when_closed: Optional[str] = None
+
     def close(self):
         self._stop = True
+        self.exit_when_closed = declared_exit_of(self.server) or self.exit_when_closed       # a second close finds nothing declared any more
         forget_exit(self.server)
         try:
             self._srv.close()

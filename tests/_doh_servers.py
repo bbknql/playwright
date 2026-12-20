@@ -992,6 +992,14 @@ def _recv_exact(s: socket.socket, n: int) -> bytes:
 
 
 # ------------------------------------------------------------------------------------- the form of the road, in one place
+def _declared_exit(double: object) -> Optional[str]:
+    """The exit the lab declared for ``double``: the one it declares now, or, for a double that was closed (a gateway killed by the test: ``close`` takes the declaration away), the one it had declared when it was closed (``exit_when_closed``),
+    which is the exit the core measured through it while it was alive."""
+    from _socks_servers import declared_exit_of
+
+    return declared_exit_of(double.server) or getattr(double, "exit_when_closed", None)
+
+
 def expected_form(double: object) -> str:
     """The form in which the engine names the destination of a page to ``double`` (a :class:`DohGateway` or an ``HttpProxy``): the ONE
     expectation of the lab, read by every assertion about it.
@@ -1000,9 +1008,7 @@ def expected_form(double: object) -> str:
     measures that the road accepts addresses and the engine sends the address the DoH answered. ``"name"`` otherwise: the double answered no
     echo, so the road is unmeasured and the engine names the destination, as a retail Firefox does, and only after its own DoH lookup of
     that name through the proxy has finished."""
-    from _socks_servers import declared_exit_of
-
-    return "address" if declared_exit_of(double.server) is not None else "name"
+    return "address" if _declared_exit(double) is not None else "name"
 
 
 def page_target(double: object, doh: FakeDoh, host: str, port: int) -> Tuple[str, int]:
@@ -1018,9 +1024,7 @@ def page_target(double: object, doh: FakeDoh, host: str, port: int) -> Tuple[str
 
 def _lab_has_ipv4(double: object) -> bool:
     """True when the exit the lab declared for ``double.server`` (``declared_exit_of``) is an IPv4 address; False for no declared exit or an IPv6 one."""
-    from _socks_servers import declared_exit_of
-
-    exit_ip = declared_exit_of(double.server)
+    exit_ip = _declared_exit(double)
     if exit_ip is None:
         return False
     try:
@@ -1084,10 +1088,8 @@ def declared_forms_problems(double: object) -> List[str]:
                    "it answered the exit echoes of that proxy" if form == "address" else "it answered no exit echo of that proxy: the road is unmeasured",
                    dict(forms))]
     if form == "address" and bool(road["exit"]["v4"]) != _lab_has_ipv4(double):
-        from _socks_servers import declared_exit_of
-
         return ["the lab says the exit of %s is %s (IPv4: %s) but the road the core put on the wire says exit %s; the form in which the engine reaches the DoH server depends on it"
-                % (double.server, declared_exit_of(double.server), _lab_has_ipv4(double), dict(road["exit"]))]
+                % (double.server, _declared_exit(double), _lab_has_ipv4(double), dict(road["exit"]))]
     return []
 
 

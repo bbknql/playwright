@@ -355,6 +355,26 @@ def test_a_doh_gateway_whose_exit_a_test_declared_carries_the_question_to_the_ec
     assert servers.echo_source_of(gateway.server) is None and _lab_echo.exit_of(source) is None, "closing the gateway takes its declaration away"
 
 
+def test_the_form_of_the_road_of_a_gateway_that_was_killed_is_the_one_the_core_measured_while_it_was_alive():
+    """Known bad: ``kill`` closes the gateway and ``close`` takes its declaration away, so a test that asks the lab for the form of the road after the kill (``test_a_dead_proxy_does_not_fall_back`` does, to account for the connections)
+    was told ``name`` for a road the core had measured as accepting addresses. The gateway keeps the exit it had when it was closed (``exit_when_closed``) and the form of its road is read from it; a gateway that declared none is ``name`` before and after."""
+    from _doh_servers import DohGateway, FakeDoh, expected_form
+
+    with FakeDoh({}) as doh:
+        declared, bare = DohGateway("declared", doh, udp="refuse"), DohGateway("bare", doh, udp="refuse")
+        try:
+            servers.declare_exit(declared.server, servers.EXIT)
+            before = expected_form(declared), expected_form(bare)
+            declared.kill()
+            bare.kill()
+            after = expected_form(declared), expected_form(bare)
+        finally:
+            declared.close()
+            bare.close()
+    assert before == ("address", "name") and after == ("address", "name"), (before, after)
+    assert declared.exit_when_closed == servers.EXIT and bare.exit_when_closed is None
+
+
 def _measure_gateway(gateway):
     from invisible_core import _geo
 

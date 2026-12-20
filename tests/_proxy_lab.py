@@ -38,7 +38,7 @@ import _lab_pki
 import _retail_reference as retail
 from _doh_servers import CONNECTIVITY_CHECK_NAME, CONNECTIVITY_CHECK_RDATA, DOH_BOOTSTRAP, DOH_HOST, QTYPE_HTTPS, FakeDoh
 from _lab_echo import NoRoute, route
-from _socks_servers import EXIT, declare_exit, echo_source_of, forget_exit
+from _socks_servers import EXIT, declare_exit, declared_exit_of, echo_source_of, forget_exit
 from _servers import LocalServer
 from _session_end import EndingPlaywright
 from _tcp_nodelay import no_delay
@@ -229,8 +229,12 @@ class LabProxy(dsp.Proxy):
         declare_exit(self.server, exit_ip, exit_ip6)
         self._declared_at = self.server
 
+    #: As ``_socks_servers.Gateway.exit_when_closed``: the exit this proxy had declared when it was stopped.
+    exit_when_closed: Optional[str] = None
+
     def stop(self) -> List[str]:
         if self._declared_at is not None:
+            self.exit_when_closed = declared_exit_of(self._declared_at)
             forget_exit(self._declared_at)
             self._declared_at = None
         return super().stop()
