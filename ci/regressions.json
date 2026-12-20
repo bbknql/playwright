@@ -2360,5 +2360,27 @@
   "fix": "oss-invisible/playwright@251f68329efff2db4bca338a205b00373f2a166e",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_a_visit_that_failed_by_a_name_that_brings_no_page_of_the_error_is_read_by_the_name_with_no_wait_and_no_error",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "read_visit waited for the page of the error after every NS_ERROR_* name, and wrote a blocked error when it did not come, also for a status that nsDocShell::FilterStatusForErrorPage returns as NS_OK (nsDocShell.cpp:6252: the tab is left where it was and DisplayLoadError is not called, :6359-6366); the wait is now decided by the name, from the names of that filter (ERROR_PAGE_NAMES, 42), and a name outside them is read at once with no wait and no error",
+  "fix": "oss-invisible/playwright@4b36ce033ca7f2981e75492a70310164ac14d8e8",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_the_names_that_bring_the_page_of_the_error_are_those_of_the_filter_of_the_docshell",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "read_visit waited for the page of the error after every NS_ERROR_* name, and wrote a blocked error when it did not come, also for a status that nsDocShell::FilterStatusForErrorPage returns as NS_OK (nsDocShell.cpp:6252: the tab is left where it was and DisplayLoadError is not called, :6359-6366); the wait is now decided by the name, from the names of that filter (ERROR_PAGE_NAMES, 42), and a name outside them is read at once with no wait and no error",
+  "fix": "oss-invisible/playwright@4b36ce033ca7f2981e75492a70310164ac14d8e8",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
