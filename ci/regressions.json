@@ -3509,39 +3509,6 @@
   "added": "2026-12-20"
  },
  {
-  "test": "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py::test_no_pair_that_runs_the_matrix_runs_the_three_steps_made_once_for_the_system_and_each_runs_in_one_extras_entry",
-  "os": [
-   "linux",
-   "windows"
-  ],
-  "defect": "the three steps that run once for the system (the page behind a proxy that takes the name, a new context behind a proxy, closing a context) ran in the job of pair 1 of the Linux dual-stack matrix, after the matrix of its two parts: in the run where it was cancelled that job took 471 s of its parts and 450 s of those steps (70 + 322 s, 15 + 136 + 66 s and 423 s of the second alone, in three runs), more than the 12 minutes a pair is held to. They are now steps of two entries of the matrix that are no pair of parts, each of them in one entry, and no pair that runs the parts runs any of them.",
-  "fix": "oss-invisible/playwright@678645ec913a8b6cd71b83889597aea09d5d7c77",
-  "pr": "oss-invisible/playwright#707",
-  "added": "2026-12-20"
- },
- {
-  "test": "tests/test_page_goto_navigates_without_a_user_gesture_e2e.py::test_a_goto_sends_the_request_of_the_first_page_of_retail_with_no_sec_fetch_user",
-  "os": [
-   "linux",
-   "windows"
-  ],
-  "defect": "page.goto sent Sec-Fetch-User: ?1 in the request of the document, because Juggler's navigation passed a valid user gesture; a retail Firefox 159 sends no Sec-Fetch-User for the page it opens on its own (the startup homepage) and a client's goto is never a gesture of a user (retail capture 4-homepage, tests/data/retail_navigation_sec_fetch)",
-  "fix": "oss-invisible/firefox_antidetect_patch@b5f690159b3ede9d2093d8a735dea065ccebcbb6",
-  "pr": "oss-invisible/playwright#707",
-  "added": "2026-12-20"
- },
- {
-  "test": "tests/test_page_goto_navigates_without_a_user_gesture_e2e.py::test_a_second_goto_in_the_same_tab_sends_no_sec_fetch_user_either",
-  "os": [
-   "linux",
-   "windows"
-  ],
-  "defect": "page.goto sent Sec-Fetch-User: ?1 in the request of the document, because Juggler's navigation passed a valid user gesture; a retail Firefox 159 sends no Sec-Fetch-User for the page it opens on its own (the startup homepage) and a client's goto is never a gesture of a user (retail capture 4-homepage, tests/data/retail_navigation_sec_fetch)",
-  "fix": "oss-invisible/firefox_antidetect_patch@b5f690159b3ede9d2093d8a735dea065ccebcbb6",
-  "pr": "oss-invisible/playwright#707",
-  "added": "2026-12-20"
- },
- {
   "test": "tests/test_dualstack_page_lookup.py::test_equal_forms_ds_after_fetch_start_on_a_plain_road_with_the_connect_of_the_page_to_an_address_are_green_and_the_form_is_read_from_the_road",
   "os": [
    "linux",
