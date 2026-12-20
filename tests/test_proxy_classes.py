@@ -2400,8 +2400,41 @@ def test_the_cell_reads_the_flat_check_on_ours_and_shows_the_close_and_the_telem
     result.readings_ours, result.readings_retail = {}, {}
     m.verify_outcome_checks(cell, ours, retail, by_name_ports(), result)
     assert [(d.column, d.signature) for d in result.differences if d.column.startswith("name.questions")] == [("name.questions.flat", "name.questions.flat first visit=A:2 whole workload=A:3")]
-    assert result.readings_ours["name.questions.first"] == "A:2" and result.readings_ours["name.questions.whole"] == "A:3" and "name.questions.first" not in result.readings_retail
+    assert result.readings_ours["name.questions.first"] == "A:2" and result.readings_ours["name.questions.whole"] == "A:3"
+    assert result.readings_retail["name.questions.first"] == "A:1" and result.readings_retail["name.questions.whole"] == "A:1"
     assert result.readings_ours["name.questions.closing"] == "incoming.telemetry.mozilla.org/A:1,multi-gateway.test/A:2" and result.readings_retail["name.questions.closing"] == "incoming.telemetry.mozilla.org/A:1"
     assert result.readings_ours["name.questions.telemetry"] == result.readings_retail["name.questions.telemetry"] == ";".join("%s=False" % name for name in m.TELEMETRY_PREFS)
     assert not [d for d in result.differences if d.column in (m.NAME_QUESTIONS_COLUMN, m.CONNECT_FORM_COLUMN) or d.column.startswith("name.address")], "the cell reads neither the addresses, nor the form, nor the count against retail"
     assert m.NAME_QUESTIONS_COLUMN in m.SHOWN_WITH_THE_READINGS and all(column.startswith(m.NAME_QUESTIONS_COLUMN) for column in ("name.questions.first", "name.questions.whole", "name.questions.closing", "name.questions.telemetry", "name.questions.flat"))
+
+
+def _judged_flat(ours_ended: Dict[str, Any], retail_ended: Dict[str, Any], retail_trap: Optional[List[Dict[str, Any]]], unread: Tuple[str, ...] = (), ours_trap: Optional[List[Dict[str, Any]]] = None) -> m.CellResult:
+    cell = _flat_cell()
+    ours = _run([], _asked_at(1.0, 14.0) if ours_trap is None else ours_trap, record=ours_ended)
+    retail = _run([], retail_trap, unread=unread, record=retail_ended)
+    result = m.CellResult(cell.id, [])
+    result.readings_ours, result.readings_retail = {}, {}
+    m.verify_outcome_checks(cell, ours, retail, by_name_ports(), result)
+    return result
+
+
+def test_the_cell_shows_the_questions_of_the_first_visit_and_of_the_whole_workload_of_retail_cut_at_its_own_visit_ends_and_does_not_judge_them():
+    flat_ours = _ended(10.0, 11.0, 12.0, 13.0)
+    result = _judged_flat(flat_ours, _ended(10.0, 11.0), _asked_at(1.0, 10.5))
+    assert result.readings_retail["name.questions.first"] == "A:1" and result.readings_retail["name.questions.whole"] == "A:2", "retail's own two readings, cut at the moments ITS visits ended"
+    assert result.readings_ours["name.questions.first"] == result.readings_ours["name.questions.whole"] == "A:1", "ours reads the same way, from its own record"
+    assert not [d for d in result.differences if d.column.startswith("name.questions")], "retail asks more after its first visit than before it and ours is flat: the reading of retail is not in the verdict"
+    grown = _judged_flat(_ended(10.0, 11.0, 12.0, 13.0), _ended(10.0, 11.0), _asked_at(1.0, 10.5, 10.9))
+    assert grown.readings_retail["name.questions.whole"] == "A:3" and not [d for d in grown.differences if d.column.startswith("name.questions")]
+    grown_ours = _judged_flat(_ended(10.0, 11.0), _ended(10.0, 11.0), _asked_at(1.0), ours_trap=_asked_at(1.0, 10.5))
+    assert [d.column for d in grown_ours.differences if d.column.startswith("name.questions")] == ["name.questions.flat"], "ours still has the check: its difference is the only one"
+
+
+def test_the_reading_of_retail_for_the_name_is_unmeasured_where_it_cannot_be_read_and_never_a_difference():
+    ours_ended = _ended(10.0, 11.0, 12.0, 13.0)
+    one_visit = _judged_flat(ours_ended, _ended(10.0), _asked_at(1.0))
+    unread = _judged_flat(ours_ended, _ended(10.0, 11.0), None, unread=("trap",))
+    no_moment = _judged_flat(ours_ended, _ended(10.0, 11.0), [dict(q, arrived_wall=None) for q in _asked_at(1.0)])
+    for result in (one_visit, unread, no_moment):
+        assert result.readings_retail["name.questions.first"] == result.readings_retail["name.questions.whole"] == m.UNMEASURED
+        assert not [d for d in result.differences if d.column.startswith("name.questions")], "a gap in the reading of retail is shown, not judged"

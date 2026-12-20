@@ -286,7 +286,7 @@ NAME_ADDRESS_CHECK = "name-address"
 NAME_ADDRESS_COLUMN, NAME_ADDRESSES_COLUMN = "name.address", "name.addresses"
 #: The check of the cell ``by-name-http-contexts-sites`` (and of no other cell): the questions a browser given its proxy by the NAME of its gateway puts to the resolver of its own machine for that name do not grow with the contexts it opens and the sites it visits
 #: (``check_name_questions_flat``): the questions that arrived before the end of the first visit are the questions that arrived before the end of the last one, the one count of a browser with one context and one site. It reads the records of ours only (the moments the visits
-#: ended, ``record["visits_ended"]``, and the log of its machine's resolver), and it is not ``NAME_ADDRESS_CHECK``: it asks nothing of retail, whose browser has one context. The same cell SHOWS, for each leg, what the resolver was asked after the last visit
+#: ended, ``record["visits_ended"]``, and the log of its machine's resolver), and it is not ``NAME_ADDRESS_CHECK``: it asks nothing of retail, whose browser has one context (the same two readings are SHOWN for retail, cut at the moments its own visits ended, never compared). The same cell SHOWS, for each leg, what the resolver was asked after the last visit
 #: ended, i.e. when the browser closes (``NAME_QUESTIONS_CLOSING_COLUMN``), and the telemetry prefs each browser holds (``NAME_QUESTIONS_TELEMETRY_COLUMN``): readings, never compared.
 NAME_QUESTIONS_FLAT_CHECK = "name-questions-flat"
 NAME_QUESTIONS_FLAT_COLUMN = "name.questions.flat"
@@ -2356,11 +2356,15 @@ def telemetry_reading(record: Dict[str, Any]) -> str:
 
 
 def record_name_questions_flat(cell: Cell, ours: "RunData", retail: "RunData", result: "CellResult") -> None:
-    """``NAME_QUESTIONS_FLAT_CHECK`` on the run of ours, and the readings the cell shows beside it for each leg (``NAME_QUESTIONS_CLOSING_COLUMN``, ``NAME_QUESTIONS_TELEMETRY_COLUMN``)."""
+    """``NAME_QUESTIONS_FLAT_CHECK`` on the run of ours, and the readings the cell shows beside it for each leg (``NAME_QUESTIONS_CLOSING_COLUMN``, ``NAME_QUESTIONS_TELEMETRY_COLUMN``). The same two readings of the check (the questions before the end of the first visit and before the end of the last,
+    ``NAME_QUESTIONS_FIRST_COLUMN`` and ``NAME_QUESTIONS_WHOLE_COLUMN``) are also shown for retail, cut at the moments ITS visits ended (``visit_ends`` of its record): only shown, never compared with ours and never judged (the differences of that call are dropped), ``unmeasured`` where it could not be read."""
     client = machine_client(cell, "windows")
     found, shown = check_name_questions_flat(gateway_questions(ours, client), visit_ends(ours.record), counted=read_from_the_trap(ours))
     result.differences += found
     result.readings_ours.update(shown)
+    _, retail_shown = check_name_questions_flat(gateway_questions(retail, client), visit_ends(retail.record), counted=read_from_the_trap(retail))
+    for column in (NAME_QUESTIONS_FIRST_COLUMN, NAME_QUESTIONS_WHOLE_COLUMN):
+        result.readings_retail[column] = retail_shown.get(column, UNMEASURED)
     for run, readings_of_the_leg in ((ours, result.readings_ours), (retail, result.readings_retail)):
         readings_of_the_leg[NAME_QUESTIONS_CLOSING_COLUMN] = closing_questions_reading(machine_questions(run, client), visit_ends(run.record), counted=read_from_the_trap(run))
         readings_of_the_leg[NAME_QUESTIONS_TELEMETRY_COLUMN] = telemetry_reading(run.record)
