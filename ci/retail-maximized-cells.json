@@ -1,0 +1,1773 @@
+{
+  "about": "The maximized window of retail Firefox 159.0 on Windows at every (resolution, scale) the window-geometry capture could set, read from the launches `m` by scripts/extract_retail_maximized_cells.py; the formula of tests/_retail_window_formula.py reproduces each of them exactly. `offered_resolutions` are the modes the runners' display driver offers and `skipped` what the capture could not set. Never edited by hand.",
+  "capture": {
+    "round": "2026-12-01-window-geometry-r12",
+    "run": "https://github.com/oss-invisible/core/actions/runs/46545487209",
+    "retail_captures_commit": "0b36332467859ffb092953c8b28d2a12c6db727d",
+    "browser": {
+      "firefox_version": "159.0",
+      "build_id": "20261022150525",
+      "installer_sha256": "8776887b79925abbdd407fcdfe257d8382b54e24be52a6466426b95a804d6790"
+    }
+  },
+  "files": [
+    {
+      "path": "dpr1/meta.json",
+      "sha256": "0fbfb87ed78de296ac76734fbe6451d9c45e55c022597e49d6a06073137181f4"
+    },
+    {
+      "path": "dpr1/1024x768/m/raw.json",
+      "sha256": "194612f074563a1e83b9a63b4d373be8a9996845c905d29c378c280544a362a4"
+    },
+    {
+      "path": "dpr1/1152x864/m/raw.json",
+      "sha256": "7ab30bcf2afff1cfbe35d9627934cf936829182bed3c63d3b6f948ba94c6ce25"
+    },
+    {
+      "path": "dpr1/1280x1024/m/raw.json",
+      "sha256": "22e7966d2c6f8afc0cbe75db7dab515250fb3db21437ff92c6082e8efa9c3e7c"
+    },
+    {
+      "path": "dpr1/1280x720/m/raw.json",
+      "sha256": "94899e8e1d10f894d36b31ac29fffc522a22cdc3780ea71bee65dcb64d2abdf4"
+    },
+    {
+      "path": "dpr1/1280x800/m/raw.json",
+      "sha256": "08d9cd88973983c10f970c2dc1482d725014a9a1b19b915ceae5b26105c030c2"
+    },
+    {
+      "path": "dpr1/1366x768/m/raw.json",
+      "sha256": "fcb3c2db8eefa8a70dd3662c739052f5ea6f9faaa676cae4cddbd179e2e9ee03"
+    },
+    {
+      "path": "dpr1/1440x900/m/raw.json",
+      "sha256": "fdc06b02e7add10460d8e67d2184e820994bda2334c2c6baa1d5b19d4dff5c63"
+    },
+    {
+      "path": "dpr1/1600x1200/m/raw.json",
+      "sha256": "a312d1a6eada051e346451229d3b5c7ad7b8ca4747e9bbfe72aa1f8eb467b977"
+    },
+    {
+      "path": "dpr1/1600x900/m/raw.json",
+      "sha256": "206a7b6e6e29e719d6ff9cfc1dd4367b54a00957af0b691ce8b8b3c4b7917230"
+    },
+    {
+      "path": "dpr1/1680x1050/m/raw.json",
+      "sha256": "fcae53233b26f75be770e34e2fc18b74c27f5c40bbdeab1d4af6ff888b871795"
+    },
+    {
+      "path": "dpr1/1920x1080/m/raw.json",
+      "sha256": "9587ce1eaab9ba873298c15749ce3b6360d365bd01b2b743604698b73a9419d0"
+    },
+    {
+      "path": "dpr1/640x480/m/raw.json",
+      "sha256": "bc0bc61a98f2d6ad5841bc19aa79366880b8470de1008efaf70cace74469ee80"
+    },
+    {
+      "path": "dpr1/800x600/m/raw.json",
+      "sha256": "da3e8da0cfb4be819699f9a56faacac7d09dac08f505beba5b182742e92e3770"
+    },
+    {
+      "path": "dpr1.25/meta.json",
+      "sha256": "4e094489f4636ce67ba1c55a70ea95c2be5ed069bdf9dba89b6ee7fb3346c761"
+    },
+    {
+      "path": "dpr1.25/1024x768/m/raw.json",
+      "sha256": "8daae9ecc3e142c736ec2cc44a35479609650ab3ac6c007607202543f4f3e7c3"
+    },
+    {
+      "path": "dpr1.25/1152x864/m/raw.json",
+      "sha256": "c35619c76be82c54555af90db7e8bfd1bdf75eff6df6c1207faf29466fd2ad2a"
+    },
+    {
+      "path": "dpr1.25/1280x1024/m/raw.json",
+      "sha256": "172c686498386ff0b41187f1ac9d0a20878bf44354c076912568f804fce50f53"
+    },
+    {
+      "path": "dpr1.25/1280x800/m/raw.json",
+      "sha256": "def2088430ec14438686895cb9123faf2f6a4ff5141daeae432f2a329be1a681"
+    },
+    {
+      "path": "dpr1.25/1366x768/m/raw.json",
+      "sha256": "a65f78c1174e2bb876796c04ff83cbbbfbba62b8117c6b55bb91199994581c48"
+    },
+    {
+      "path": "dpr1.25/1440x900/m/raw.json",
+      "sha256": "022751ddd7f145360930ea0625991b41ece42f87f58fce81ec41383e673eb338"
+    },
+    {
+      "path": "dpr1.25/1600x1200/m/raw.json",
+      "sha256": "6e9fde0f8f8ce91f72878da8e9b4f6112b2132a79e2534d1c892523e574a4f85"
+    },
+    {
+      "path": "dpr1.25/1600x900/m/raw.json",
+      "sha256": "66ea6e807c0bffdb3e0ef5ab89e941b143f60753165fe7f0f7f3a758a7f89621"
+    },
+    {
+      "path": "dpr1.25/1680x1050/m/raw.json",
+      "sha256": "f5a0b7251a46d8d91105ba5be109c16c17157e8018f7c2797e299b5c187ead57"
+    },
+    {
+      "path": "dpr1.25/1920x1080/m/raw.json",
+      "sha256": "45fcf102f3c72b2c3615cd8f5c99ba0996a40f0da5b2e1bbe63e37e24b7813a2"
+    },
+    {
+      "path": "dpr1.5/meta.json",
+      "sha256": "a1faf28c60525e9587da607e41dae2ce95f2e4fd99ebdbca5a29852a194bdaae"
+    },
+    {
+      "path": "dpr1.5/1280x1024/m/raw.json",
+      "sha256": "098fd7bb96b5718015d4e0f0b21510fdb4724684d219d15e5dcbe47841d87a2e"
+    },
+    {
+      "path": "dpr1.5/1440x900/m/raw.json",
+      "sha256": "b7b70a5f0384c4bd8edf4a153dc0b640cbe396a703a17a396801dccce5f60104"
+    },
+    {
+      "path": "dpr1.5/1600x1200/m/raw.json",
+      "sha256": "ec7e5e48ebcaa6f77f6b6dc8b4fea47ac7106a35d42fb848cc2de8fe9d143da5"
+    },
+    {
+      "path": "dpr1.5/1600x900/m/raw.json",
+      "sha256": "93703c83cd5a6ec8c637ff69bdc7a3b57bb3aaa7e3c53b623a831eb58ac63b03"
+    },
+    {
+      "path": "dpr1.5/1680x1050/m/raw.json",
+      "sha256": "d03accd91f7608ce3ca492cd65f8cfffe4f89a4e12af1a0b6ab058c642836dd2"
+    },
+    {
+      "path": "dpr1.5/1920x1080/m/raw.json",
+      "sha256": "ed089b8fd4b1838c7529e1e87a6622069afd2c1532dd587fcf7e5b934e91798f"
+    },
+    {
+      "path": "dpr2/meta.json",
+      "sha256": "2f79d8165f9dad62f4e6339a6cd31e5b0a0a50ff5aa128e68731a27a7c9593bb"
+    },
+    {
+      "path": "dpr2/1600x1200/m/raw.json",
+      "sha256": "a1908c7bf151eb7d9fcedb50e4ec82024dadbdac4700b696866bebaa5dbb1c37"
+    }
+  ],
+  "offered_resolutions": [
+    [
+      640,
+      480
+    ],
+    [
+      800,
+      600
+    ],
+    [
+      1024,
+      768
+    ],
+    [
+      1152,
+      864
+    ],
+    [
+      1280,
+      720
+    ],
+    [
+      1280,
+      800
+    ],
+    [
+      1280,
+      1024
+    ],
+    [
+      1366,
+      768
+    ],
+    [
+      1440,
+      900
+    ],
+    [
+      1600,
+      900
+    ],
+    [
+      1600,
+      1200
+    ],
+    [
+      1680,
+      1050
+    ],
+    [
+      1920,
+      1080
+    ]
+  ],
+  "skipped": {
+    "1.0": {
+      "2560x1440": "resolution not set (code -2, now [1600, 1200])"
+    },
+    "1.25": {
+      "1280x720": "125% is outside the steps this monitor offers (relative 0..0)",
+      "2560x1440": "resolution not set (code -2, now [1600, 1200])",
+      "640x480": "125% is outside the steps this monitor offers (relative 0..0)",
+      "800x600": "125% is outside the steps this monitor offers (relative 0..0)"
+    },
+    "1.5": {
+      "1024x768": "150% is outside the steps this monitor offers (relative 0..1)",
+      "1152x864": "150% is outside the steps this monitor offers (relative 0..1)",
+      "1280x720": "150% is outside the steps this monitor offers (relative 0..0)",
+      "1280x800": "150% is outside the steps this monitor offers (relative 0..1)",
+      "1366x768": "150% is outside the steps this monitor offers (relative 0..1)",
+      "2560x1440": "resolution not set (code -2, now [1600, 1200])",
+      "640x480": "150% is outside the steps this monitor offers (relative 0..0)",
+      "800x600": "150% is outside the steps this monitor offers (relative 0..0)"
+    },
+    "2.0": {
+      "1024x768": "200% is outside the steps this monitor offers (relative 0..1)",
+      "1152x864": "200% is outside the steps this monitor offers (relative 0..1)",
+      "1280x1024": "200% is outside the steps this monitor offers (relative 0..2)",
+      "1280x720": "200% is outside the steps this monitor offers (relative 0..0)",
+      "1280x800": "200% is outside the steps this monitor offers (relative 0..1)",
+      "1366x768": "200% is outside the steps this monitor offers (relative 0..1)",
+      "1440x900": "200% is outside the steps this monitor offers (relative 0..2)",
+      "1600x900": "200% is outside the steps this monitor offers (relative 0..2)",
+      "1680x1050": "200% is outside the steps this monitor offers (relative 0..3)",
+      "1920x1080": "200% is outside the steps this monitor offers (relative 0..3)",
+      "2560x1440": "resolution not set (code -2, now [1600, 1200])",
+      "640x480": "200% is outside the steps this monitor offers (relative 0..0)",
+      "800x600": "200% is outside the steps this monitor offers (relative 0..0)"
+    }
+  },
+  "cells": {
+    "640x480@1.0": {
+      "panel": [
+        640,
+        480
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 73,
+      "work_device": [
+        640,
+        432
+      ],
+      "screen_css": [
+        640,
+        480
+      ],
+      "avail_css": [
+        640,
+        432
+      ],
+      "observed": {
+        "ow": 656,
+        "oh": 448,
+        "iw": 640,
+        "ih": 359,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 73
+      },
+      "probe": {
+        "mq_width": 640,
+        "mq_height": 359,
+        "mq_aspect_x10000": 17827,
+        "mq_resolution_x100": 100,
+        "client_w": 640,
+        "client_h": 359,
+        "vv_w": 640,
+        "vv_h": 359,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1/640x480/m/raw.json"
+    },
+    "800x600@1.0": {
+      "panel": [
+        800,
+        600
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 73,
+      "work_device": [
+        800,
+        552
+      ],
+      "screen_css": [
+        800,
+        600
+      ],
+      "avail_css": [
+        800,
+        552
+      ],
+      "observed": {
+        "ow": 816,
+        "oh": 568,
+        "iw": 800,
+        "ih": 479,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 73
+      },
+      "probe": {
+        "mq_width": 800,
+        "mq_height": 479,
+        "mq_aspect_x10000": 16701,
+        "mq_resolution_x100": 100,
+        "client_w": 800,
+        "client_h": 479,
+        "vv_w": 800,
+        "vv_h": 479,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1/800x600/m/raw.json"
+    },
+    "1024x768@1.0": {
+      "panel": [
+        1024,
+        768
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 85,
+      "work_device": [
+        1024,
+        720
+      ],
+      "screen_css": [
+        1024,
+        768
+      ],
+      "avail_css": [
+        1024,
+        720
+      ],
+      "observed": {
+        "ow": 1040,
+        "oh": 736,
+        "iw": 1024,
+        "ih": 635,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 85
+      },
+      "probe": {
+        "mq_width": 1024,
+        "mq_height": 635,
+        "mq_aspect_x10000": 16125,
+        "mq_resolution_x100": 100,
+        "client_w": 1024,
+        "client_h": 635,
+        "vv_w": 1024,
+        "vv_h": 635,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1/1024x768/m/raw.json"
+    },
+    "1152x864@1.0": {
+      "panel": [
+        1152,
+        864
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 85,
+      "work_device": [
+        1152,
+        816
+      ],
+      "screen_css": [
+        1152,
+        864
+      ],
+      "avail_css": [
+        1152,
+        816
+      ],
+      "observed": {
+        "ow": 1168,
+        "oh": 832,
+        "iw": 1152,
+        "ih": 731,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 85
+      },
+      "probe": {
+        "mq_width": 1152,
+        "mq_height": 731,
+        "mq_aspect_x10000": 15759,
+        "mq_resolution_x100": 100,
+        "client_w": 1152,
+        "client_h": 731,
+        "vv_w": 1152,
+        "vv_h": 731,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1/1152x864/m/raw.json"
+    },
+    "1280x720@1.0": {
+      "panel": [
+        1280,
+        720
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 73,
+      "work_device": [
+        1280,
+        672
+      ],
+      "screen_css": [
+        1280,
+        720
+      ],
+      "avail_css": [
+        1280,
+        672
+      ],
+      "observed": {
+        "ow": 1296,
+        "oh": 688,
+        "iw": 1280,
+        "ih": 599,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 73
+      },
+      "probe": {
+        "mq_width": 1280,
+        "mq_height": 599,
+        "mq_aspect_x10000": 21368,
+        "mq_resolution_x100": 100,
+        "client_w": 1280,
+        "client_h": 599,
+        "vv_w": 1280,
+        "vv_h": 599,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1/1280x720/m/raw.json"
+    },
+    "1280x800@1.0": {
+      "panel": [
+        1280,
+        800
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 85,
+      "work_device": [
+        1280,
+        752
+      ],
+      "screen_css": [
+        1280,
+        800
+      ],
+      "avail_css": [
+        1280,
+        752
+      ],
+      "observed": {
+        "ow": 1296,
+        "oh": 768,
+        "iw": 1280,
+        "ih": 667,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 85
+      },
+      "probe": {
+        "mq_width": 1280,
+        "mq_height": 667,
+        "mq_aspect_x10000": 19190,
+        "mq_resolution_x100": 100,
+        "client_w": 1280,
+        "client_h": 667,
+        "vv_w": 1280,
+        "vv_h": 667,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1/1280x800/m/raw.json"
+    },
+    "1280x1024@1.0": {
+      "panel": [
+        1280,
+        1024
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 85,
+      "work_device": [
+        1280,
+        976
+      ],
+      "screen_css": [
+        1280,
+        1024
+      ],
+      "avail_css": [
+        1280,
+        976
+      ],
+      "observed": {
+        "ow": 1296,
+        "oh": 992,
+        "iw": 1280,
+        "ih": 891,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 85
+      },
+      "probe": {
+        "mq_width": 1280,
+        "mq_height": 891,
+        "mq_aspect_x10000": 14365,
+        "mq_resolution_x100": 100,
+        "client_w": 1280,
+        "client_h": 891,
+        "vv_w": 1280,
+        "vv_h": 891,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1/1280x1024/m/raw.json"
+    },
+    "1366x768@1.0": {
+      "panel": [
+        1366,
+        768
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 85,
+      "work_device": [
+        1366,
+        720
+      ],
+      "screen_css": [
+        1366,
+        768
+      ],
+      "avail_css": [
+        1366,
+        720
+      ],
+      "observed": {
+        "ow": 1382,
+        "oh": 736,
+        "iw": 1366,
+        "ih": 635,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 85
+      },
+      "probe": {
+        "mq_width": 1366,
+        "mq_height": 635,
+        "mq_aspect_x10000": 21511,
+        "mq_resolution_x100": 100,
+        "client_w": 1366,
+        "client_h": 635,
+        "vv_w": 1366,
+        "vv_h": 635,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1/1366x768/m/raw.json"
+    },
+    "1440x900@1.0": {
+      "panel": [
+        1440,
+        900
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 85,
+      "work_device": [
+        1440,
+        852
+      ],
+      "screen_css": [
+        1440,
+        900
+      ],
+      "avail_css": [
+        1440,
+        852
+      ],
+      "observed": {
+        "ow": 1456,
+        "oh": 868,
+        "iw": 1440,
+        "ih": 767,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 85
+      },
+      "probe": {
+        "mq_width": 1440,
+        "mq_height": 767,
+        "mq_aspect_x10000": 18774,
+        "mq_resolution_x100": 100,
+        "client_w": 1440,
+        "client_h": 767,
+        "vv_w": 1440,
+        "vv_h": 767,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": false
+      },
+      "path": "dpr1/1440x900/m/raw.json"
+    },
+    "1600x900@1.0": {
+      "panel": [
+        1600,
+        900
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 85,
+      "work_device": [
+        1600,
+        852
+      ],
+      "screen_css": [
+        1600,
+        900
+      ],
+      "avail_css": [
+        1600,
+        852
+      ],
+      "observed": {
+        "ow": 1616,
+        "oh": 868,
+        "iw": 1600,
+        "ih": 767,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 85
+      },
+      "probe": {
+        "mq_width": 1600,
+        "mq_height": 767,
+        "mq_aspect_x10000": 20860,
+        "mq_resolution_x100": 100,
+        "client_w": 1600,
+        "client_h": 767,
+        "vv_w": 1600,
+        "vv_h": 767,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": false
+      },
+      "path": "dpr1/1600x900/m/raw.json"
+    },
+    "1600x1200@1.0": {
+      "panel": [
+        1600,
+        1200
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 85,
+      "work_device": [
+        1600,
+        1152
+      ],
+      "screen_css": [
+        1600,
+        1200
+      ],
+      "avail_css": [
+        1600,
+        1152
+      ],
+      "observed": {
+        "ow": 1616,
+        "oh": 1168,
+        "iw": 1600,
+        "ih": 1067,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 85
+      },
+      "probe": {
+        "mq_width": 1600,
+        "mq_height": 1067,
+        "mq_aspect_x10000": 14995,
+        "mq_resolution_x100": 100,
+        "client_w": 1600,
+        "client_h": 1067,
+        "vv_w": 1600,
+        "vv_h": 1067,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": false
+      },
+      "path": "dpr1/1600x1200/m/raw.json"
+    },
+    "1680x1050@1.0": {
+      "panel": [
+        1680,
+        1050
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 85,
+      "work_device": [
+        1680,
+        1002
+      ],
+      "screen_css": [
+        1680,
+        1050
+      ],
+      "avail_css": [
+        1680,
+        1002
+      ],
+      "observed": {
+        "ow": 1696,
+        "oh": 1018,
+        "iw": 1680,
+        "ih": 917,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 85
+      },
+      "probe": {
+        "mq_width": 1680,
+        "mq_height": 917,
+        "mq_aspect_x10000": 18320,
+        "mq_resolution_x100": 100,
+        "client_w": 1680,
+        "client_h": 917,
+        "vv_w": 1680,
+        "vv_h": 917,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": false
+      },
+      "path": "dpr1/1680x1050/m/raw.json"
+    },
+    "1920x1080@1.0": {
+      "panel": [
+        1920,
+        1080
+      ],
+      "scale": 1.0,
+      "border": 8,
+      "ui": 85,
+      "work_device": [
+        1920,
+        1032
+      ],
+      "screen_css": [
+        1920,
+        1080
+      ],
+      "avail_css": [
+        1920,
+        1032
+      ],
+      "observed": {
+        "ow": 1936,
+        "oh": 1048,
+        "iw": 1920,
+        "ih": 947,
+        "sx": -8,
+        "sy": -8,
+        "mx": 0,
+        "my": 85
+      },
+      "probe": {
+        "mq_width": 1920,
+        "mq_height": 947,
+        "mq_aspect_x10000": 20274,
+        "mq_resolution_x100": 100,
+        "client_w": 1920,
+        "client_h": 947,
+        "vv_w": 1920,
+        "vv_h": 947,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": false
+      },
+      "path": "dpr1/1920x1080/m/raw.json"
+    },
+    "1024x768@1.25": {
+      "panel": [
+        1024,
+        768
+      ],
+      "scale": 1.25,
+      "border": 9,
+      "ui": 91,
+      "work_device": [
+        1024,
+        708
+      ],
+      "screen_css": [
+        819,
+        614
+      ],
+      "avail_css": [
+        819,
+        566
+      ],
+      "observed": {
+        "ow": 834,
+        "oh": 581,
+        "iw": 819,
+        "ih": 494,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.80000305175781
+      },
+      "probe": {
+        "mq_width": 819,
+        "mq_height": 493,
+        "mq_aspect_x10000": 16596,
+        "mq_resolution_x100": 125,
+        "client_w": 819,
+        "client_h": 494,
+        "vv_w": 819.2000122070312,
+        "vv_h": 493.6000061035156,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.25/1024x768/m/raw.json"
+    },
+    "1152x864@1.25": {
+      "panel": [
+        1152,
+        864
+      ],
+      "scale": 1.25,
+      "border": 9,
+      "ui": 91,
+      "work_device": [
+        1152,
+        804
+      ],
+      "screen_css": [
+        922,
+        691
+      ],
+      "avail_css": [
+        922,
+        643
+      ],
+      "observed": {
+        "ow": 936,
+        "oh": 658,
+        "iw": 922,
+        "ih": 570,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.80000305175781
+      },
+      "probe": {
+        "mq_width": 921,
+        "mq_height": 570,
+        "mq_aspect_x10000": 16157,
+        "mq_resolution_x100": 125,
+        "client_w": 922,
+        "client_h": 570,
+        "vv_w": 921.5999755859375,
+        "vv_h": 570.4000244140625,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.25/1152x864/m/raw.json"
+    },
+    "1280x800@1.25": {
+      "panel": [
+        1280,
+        800
+      ],
+      "scale": 1.25,
+      "border": 9,
+      "ui": 91,
+      "work_device": [
+        1280,
+        740
+      ],
+      "screen_css": [
+        1024,
+        640
+      ],
+      "avail_css": [
+        1024,
+        592
+      ],
+      "observed": {
+        "ow": 1038,
+        "oh": 606,
+        "iw": 1024,
+        "ih": 519,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.80000305175781
+      },
+      "probe": {
+        "mq_width": 1024,
+        "mq_height": 519,
+        "mq_aspect_x10000": 19722,
+        "mq_resolution_x100": 125,
+        "client_w": 1024,
+        "client_h": 519,
+        "vv_w": 1024,
+        "vv_h": 519.2000122070312,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.25/1280x800/m/raw.json"
+    },
+    "1280x1024@1.25": {
+      "panel": [
+        1280,
+        1024
+      ],
+      "scale": 1.25,
+      "border": 9,
+      "ui": 106,
+      "work_device": [
+        1280,
+        964
+      ],
+      "screen_css": [
+        1024,
+        819
+      ],
+      "avail_css": [
+        1024,
+        771
+      ],
+      "observed": {
+        "ow": 1038,
+        "oh": 786,
+        "iw": 1024,
+        "ih": 686,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 84.80000305175781
+      },
+      "probe": {
+        "mq_width": 1024,
+        "mq_height": 686,
+        "mq_aspect_x10000": 14918,
+        "mq_resolution_x100": 125,
+        "client_w": 1024,
+        "client_h": 686,
+        "vv_w": 1024,
+        "vv_h": 686.4000244140625,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.25/1280x1024/m/raw.json"
+    },
+    "1366x768@1.25": {
+      "panel": [
+        1366,
+        768
+      ],
+      "scale": 1.25,
+      "border": 9,
+      "ui": 91,
+      "work_device": [
+        1366,
+        708
+      ],
+      "screen_css": [
+        1093,
+        614
+      ],
+      "avail_css": [
+        1093,
+        566
+      ],
+      "observed": {
+        "ow": 1107,
+        "oh": 581,
+        "iw": 1093,
+        "ih": 494,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.80000305175781
+      },
+      "probe": {
+        "mq_width": 1092,
+        "mq_height": 493,
+        "mq_aspect_x10000": 22139,
+        "mq_resolution_x100": 125,
+        "client_w": 1093,
+        "client_h": 494,
+        "vv_w": 1092.800048828125,
+        "vv_h": 493.6000061035156,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.25/1366x768/m/raw.json"
+    },
+    "1440x900@1.25": {
+      "panel": [
+        1440,
+        900
+      ],
+      "scale": 1.25,
+      "border": 9,
+      "ui": 91,
+      "work_device": [
+        1440,
+        840
+      ],
+      "screen_css": [
+        1152,
+        720
+      ],
+      "avail_css": [
+        1152,
+        672
+      ],
+      "observed": {
+        "ow": 1166,
+        "oh": 686,
+        "iw": 1152,
+        "ih": 599,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.80000305175781
+      },
+      "probe": {
+        "mq_width": 1152,
+        "mq_height": 599,
+        "mq_aspect_x10000": 19225,
+        "mq_resolution_x100": 125,
+        "client_w": 1152,
+        "client_h": 599,
+        "vv_w": 1152,
+        "vv_h": 599.2000122070312,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.25/1440x900/m/raw.json"
+    },
+    "1600x900@1.25": {
+      "panel": [
+        1600,
+        900
+      ],
+      "scale": 1.25,
+      "border": 9,
+      "ui": 91,
+      "work_device": [
+        1600,
+        840
+      ],
+      "screen_css": [
+        1280,
+        720
+      ],
+      "avail_css": [
+        1280,
+        672
+      ],
+      "observed": {
+        "ow": 1294,
+        "oh": 686,
+        "iw": 1280,
+        "ih": 599,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.80000305175781
+      },
+      "probe": {
+        "mq_width": 1280,
+        "mq_height": 599,
+        "mq_aspect_x10000": 21361,
+        "mq_resolution_x100": 125,
+        "client_w": 1280,
+        "client_h": 599,
+        "vv_w": 1280,
+        "vv_h": 599.2000122070312,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.25/1600x900/m/raw.json"
+    },
+    "1600x1200@1.25": {
+      "panel": [
+        1600,
+        1200
+      ],
+      "scale": 1.25,
+      "border": 9,
+      "ui": 106,
+      "work_device": [
+        1600,
+        1140
+      ],
+      "screen_css": [
+        1280,
+        960
+      ],
+      "avail_css": [
+        1280,
+        912
+      ],
+      "observed": {
+        "ow": 1294,
+        "oh": 926,
+        "iw": 1280,
+        "ih": 827,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 84.80000305175781
+      },
+      "probe": {
+        "mq_width": 1280,
+        "mq_height": 827,
+        "mq_aspect_x10000": 15473,
+        "mq_resolution_x100": 125,
+        "client_w": 1280,
+        "client_h": 827,
+        "vv_w": 1280,
+        "vv_h": 827.2000122070312,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.25/1600x1200/m/raw.json"
+    },
+    "1680x1050@1.25": {
+      "panel": [
+        1680,
+        1050
+      ],
+      "scale": 1.25,
+      "border": 9,
+      "ui": 106,
+      "work_device": [
+        1680,
+        990
+      ],
+      "screen_css": [
+        1344,
+        840
+      ],
+      "avail_css": [
+        1344,
+        792
+      ],
+      "observed": {
+        "ow": 1358,
+        "oh": 806,
+        "iw": 1344,
+        "ih": 707,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 84.80000305175781
+      },
+      "probe": {
+        "mq_width": 1344,
+        "mq_height": 707,
+        "mq_aspect_x10000": 19004,
+        "mq_resolution_x100": 125,
+        "client_w": 1344,
+        "client_h": 707,
+        "vv_w": 1344,
+        "vv_h": 707.2000122070312,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.25/1680x1050/m/raw.json"
+    },
+    "1920x1080@1.25": {
+      "panel": [
+        1920,
+        1080
+      ],
+      "scale": 1.25,
+      "border": 9,
+      "ui": 106,
+      "work_device": [
+        1920,
+        1020
+      ],
+      "screen_css": [
+        1536,
+        864
+      ],
+      "avail_css": [
+        1536,
+        816
+      ],
+      "observed": {
+        "ow": 1550,
+        "oh": 830,
+        "iw": 1536,
+        "ih": 731,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 84.80000305175781
+      },
+      "probe": {
+        "mq_width": 1536,
+        "mq_height": 731,
+        "mq_aspect_x10000": 21006,
+        "mq_resolution_x100": 125,
+        "client_w": 1536,
+        "client_h": 731,
+        "vv_w": 1536,
+        "vv_h": 731.2000122070312,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.25/1920x1080/m/raw.json"
+    },
+    "1280x1024@1.5": {
+      "panel": [
+        1280,
+        1024
+      ],
+      "scale": 1.5,
+      "border": 11,
+      "ui": 109,
+      "work_device": [
+        1280,
+        952
+      ],
+      "screen_css": [
+        853,
+        683
+      ],
+      "avail_css": [
+        853,
+        635
+      ],
+      "observed": {
+        "ow": 868,
+        "oh": 649,
+        "iw": 853,
+        "ih": 562,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.66666412353516
+      },
+      "probe": {
+        "mq_width": 853,
+        "mq_height": 562,
+        "mq_aspect_x10000": 15183,
+        "mq_resolution_x100": 150,
+        "client_w": 853,
+        "client_h": 562,
+        "vv_w": 853.3333129882812,
+        "vv_h": 562,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.5/1280x1024/m/raw.json"
+    },
+    "1440x900@1.5": {
+      "panel": [
+        1440,
+        900
+      ],
+      "scale": 1.5,
+      "border": 11,
+      "ui": 109,
+      "work_device": [
+        1440,
+        828
+      ],
+      "screen_css": [
+        960,
+        600
+      ],
+      "avail_css": [
+        960,
+        552
+      ],
+      "observed": {
+        "ow": 975,
+        "oh": 567,
+        "iw": 960,
+        "ih": 479,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.66666412353516
+      },
+      "probe": {
+        "mq_width": 960,
+        "mq_height": 479,
+        "mq_aspect_x10000": 20027,
+        "mq_resolution_x100": 150,
+        "client_w": 960,
+        "client_h": 479,
+        "vv_w": 960,
+        "vv_h": 479.3333435058594,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.5/1440x900/m/raw.json"
+    },
+    "1600x900@1.5": {
+      "panel": [
+        1600,
+        900
+      ],
+      "scale": 1.5,
+      "border": 11,
+      "ui": 109,
+      "work_device": [
+        1600,
+        828
+      ],
+      "screen_css": [
+        1067,
+        600
+      ],
+      "avail_css": [
+        1067,
+        552
+      ],
+      "observed": {
+        "ow": 1081,
+        "oh": 567,
+        "iw": 1067,
+        "ih": 479,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.66666412353516
+      },
+      "probe": {
+        "mq_width": 1066,
+        "mq_height": 479,
+        "mq_aspect_x10000": 22253,
+        "mq_resolution_x100": 150,
+        "client_w": 1067,
+        "client_h": 479,
+        "vv_w": 1066.6666259765625,
+        "vv_h": 479.3333435058594,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.5/1600x900/m/raw.json"
+    },
+    "1600x1200@1.5": {
+      "panel": [
+        1600,
+        1200
+      ],
+      "scale": 1.5,
+      "border": 11,
+      "ui": 127,
+      "work_device": [
+        1600,
+        1128
+      ],
+      "screen_css": [
+        1067,
+        800
+      ],
+      "avail_css": [
+        1067,
+        752
+      ],
+      "observed": {
+        "ow": 1081,
+        "oh": 767,
+        "iw": 1067,
+        "ih": 667,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 84.66666412353516
+      },
+      "probe": {
+        "mq_width": 1066,
+        "mq_height": 667,
+        "mq_aspect_x10000": 15984,
+        "mq_resolution_x100": 150,
+        "client_w": 1067,
+        "client_h": 667,
+        "vv_w": 1066.6666259765625,
+        "vv_h": 667.3333129882812,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.5/1600x1200/m/raw.json"
+    },
+    "1680x1050@1.5": {
+      "panel": [
+        1680,
+        1050
+      ],
+      "scale": 1.5,
+      "border": 11,
+      "ui": 109,
+      "work_device": [
+        1680,
+        978
+      ],
+      "screen_css": [
+        1120,
+        700
+      ],
+      "avail_css": [
+        1120,
+        652
+      ],
+      "observed": {
+        "ow": 1135,
+        "oh": 667,
+        "iw": 1120,
+        "ih": 579,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.66666412353516
+      },
+      "probe": {
+        "mq_width": 1120,
+        "mq_height": 579,
+        "mq_aspect_x10000": 19332,
+        "mq_resolution_x100": 150,
+        "client_w": 1120,
+        "client_h": 579,
+        "vv_w": 1120,
+        "vv_h": 579.3333129882812,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.5/1680x1050/m/raw.json"
+    },
+    "1920x1080@1.5": {
+      "panel": [
+        1920,
+        1080
+      ],
+      "scale": 1.5,
+      "border": 11,
+      "ui": 109,
+      "work_device": [
+        1920,
+        1008
+      ],
+      "screen_css": [
+        1280,
+        720
+      ],
+      "avail_css": [
+        1280,
+        672
+      ],
+      "observed": {
+        "ow": 1295,
+        "oh": 687,
+        "iw": 1280,
+        "ih": 599,
+        "sx": -7,
+        "sy": -7,
+        "mx": 0,
+        "my": 72.66666412353516
+      },
+      "probe": {
+        "mq_width": 1280,
+        "mq_height": 599,
+        "mq_aspect_x10000": 21357,
+        "mq_resolution_x100": 150,
+        "client_w": 1280,
+        "client_h": 599,
+        "vv_w": 1280,
+        "vv_h": 599.3333129882812,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr1.5/1920x1080/m/raw.json"
+    },
+    "1600x1200@2.0": {
+      "panel": [
+        1600,
+        1200
+      ],
+      "scale": 2.0,
+      "border": 13,
+      "ui": 146,
+      "work_device": [
+        1600,
+        1104
+      ],
+      "screen_css": [
+        800,
+        600
+      ],
+      "avail_css": [
+        800,
+        552
+      ],
+      "observed": {
+        "ow": 813,
+        "oh": 565,
+        "iw": 800,
+        "ih": 479,
+        "sx": -6,
+        "sy": -6,
+        "mx": 0,
+        "my": 73
+      },
+      "probe": {
+        "mq_width": 800,
+        "mq_height": 479,
+        "mq_aspect_x10000": 16701,
+        "mq_resolution_x100": 200,
+        "client_w": 800,
+        "client_h": 479,
+        "vv_w": 800,
+        "vv_h": 479,
+        "vv_scale": 1,
+        "vv_left": 0,
+        "vv_top": 0,
+        "vv_page_left": 0,
+        "vv_page_top": 0
+      },
+      "capture": {
+        "settled": true,
+        "sizemode_settled": true
+      },
+      "path": "dpr2/1600x1200/m/raw.json"
+    }
+  }
+}

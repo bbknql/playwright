@@ -62,8 +62,17 @@ def device(avail_css: Tuple[float, float], scale: float) -> Tuple[int, int]:
 
 
 def expected_window(avail_css: Tuple[float, float], scale: float, border: int, ui: int) -> Dict[str, Any]:
-    """What a page reads in the maximized window of a screen whose work area is ``avail_css``, given the retail border and chrome (device pixels)."""
+    """What a page reads in the maximized window of a screen whose work area is ``avail_css``, given the retail border and chrome (device pixels).
+
+    The work area a page reads is already rounded to CSS pixels, so the device size rebuilt from it can be one pixel off the host's own (1152 wide at 1.25 reads 922, and 922 x 1.25 is 1153): where the host's
+    work area in device pixels is known, ``expected_window_device`` is the exact one (it is the one that reproduces every retail cell of ``ci/retail-maximized-cells.json``)."""
     w, h = device(avail_css, scale)
+    return expected_window_device((w, h), scale, border, ui)
+
+
+def expected_window_device(work: Tuple[int, int], scale: float, border: int, ui: int) -> Dict[str, Any]:
+    """What a page reads in the maximized window whose work area is ``work`` (device pixels, the host's own), given the retail border and chrome (device pixels)."""
+    w, h = work
     return {"ow": js_round((w + 2 * border) / scale), "oh": js_round((h + 2 * border) / scale), "iw": js_round(w / scale), "ih": js_round((h - ui) / scale),
             "sx": js_round(-border / scale), "sy": js_round(-border / scale), "mx": 0, "my": ui / scale}
 

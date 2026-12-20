@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Extracts the maximized window of every captured (resolution, scale) cell of retail Firefox 159.0 on Windows, into ci/retail-maximized-cells.json.
+
+The retail window-geometry capture has, for every resolution Windows offers at a scale, one launch ``m``: the window maximized, nothing else (the launches ``a``, ``b``, ``f`` and ``p`` that read frames, popups and
+fullscreen exist only at 1920x1080 and 1600x1200). This file is what the e2e test ``tests/test_the_maximized_window_frames_and_popups_read_retail_e2e.py`` compares a screen of the core's table with: one cell
+per (panel in device pixels, scale), read from the raw.json of its ``m`` launch:
+
+  * ``steps.maximized.native.window_rect`` -> the border in device pixels (the window starts at -border); ``steps.maximized.content.mozInnerScreenY`` times the scale -> the chrome (``ui``; the bar is the
+    full one or the compact one, and that is the cell's own, not the scale's);
+  * ``steps.maximized.content`` -> ``outerWidth``, ``outerHeight``, ``innerWidth``, ``innerHeight``, ``screenX``, ``screenY``, ``mozInnerScreenX/Y``; its ``probe`` -> the screen and the work area a page reads
+    (``screen.width``, ``screen.height``, ``availWidth``, ``availHeight``), the media queries found by binary search, the root's client size and the visual viewport.
+
+``tests/_retail_window_formula.py`` is APPLIED to the work area the host gave (``native.work_rect``, device pixels; the page's own ``availWidth`` and ``availHeight`` must be that rounded to CSS pixels) and must give the capture's own window exactly (``ow``, ``oh``, ``iw``, ``ih``, ``sx``, ``sy``, ``mx``, ``my``), or the
+extraction fails: a cell the formula does not reproduce is not a cell of the frame, and nothing is filled in. Every raw.json is checked against the sha256 the capture's own ``meta.json`` lists, and every launch
+must come from the one retail build. The resolutions the capture could not set, and the scales Windows did not offer at a resolution, are copied from the ``meta.json`` of each scale (``skipped``), so a
+row of the core's table with no cell says why. One command writes the file; without ``--write`` it compares:
+
+    python scripts/extract_retail_maximized_cells.py --captures <captures>/captures --round 2026-12-01-window-geometry-r12 --run-url <url> --commit <captures commit> --write
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import _retail_window_formula as formula  # noqa: E402
+import extract_retail_popup_sizes as popup  # noqa: E402
+
+DATA_PATH = ROOT / "ci" / "retail-maximized-cells.json"
+#: The folders of the scales the capture has, and the scale each one asks.
+SCALE_DIRS = (("dpr1", 1.0), ("dpr1.25", 1.25), ("dpr1.5", 1.5), ("dpr2", 2.0))
+#: The one launch that is a cell: the window maximized and nothing else.
+LAUNCH = "m"
+PANEL = re.compile(r"^(\d+)x(\d+)$")
+ExtractError = popup.ExtractError
+
+
+def key_of(width: int, height: int, scale: float) -> str:
+    """The key of a cell: the panel in device pixels and the scale (``1366x768@1.25``), the same text the e2e test builds from a row of the core's table."""
+    return "%dx%d@%s" % (width, height, scale)
+
+
+def _probe_of(content: Dict[str, Any], where: str) -> Dict[str, Any]:
+    """What the page's probe read, in the names the e2e test's ``_probe`` gives."""
+    try:
+        probe = content["probe"]
+        found, client, vv, screen = probe["found"], probe["client"], probe["visualViewport"], probe["screen"]
+        return {
+            "screen_css": [screen["width"], screen["height"]],
+            "avail_css": [screen["availWidth"], screen["availHeight"]],
+            "values": {"mq_width": found["width"], "mq_height": found["height"], "mq_aspect_x10000": found["aspect-ratio_x10000"],
+                       "mq_resolution_x100": found["resolution_x100"], "client_w": client["width"], "client_h": client["height"],
+                       "vv_w": vv["width"], "vv_h": vv["height"], "vv_scale": vv["scale"], "vv_left": vv["offsetLeft"], "vv_top": vv["offsetTop"],
+                       "vv_page_left": vv["pageLeft"], "vv_page_top": vv["pageTop"]},
+        }
+    except (KeyError, TypeError) as exc:
+        raise ExtractError("%s: the probe of the step maximized lacks %s" % (where, exc))
+
+
+def read_cell(path: Path, scale: float, panel: str, listed_sha256: Optional[str]) -> Dict[str, Any]:
+    """The cell of one ``m`` launch; ``listed_sha256`` is the sha256 the capture's meta.json lists for the file."""
+    where = str(path)
+    digest = popup.sha256_of(path)
+    if listed_sha256 != digest:
+        raise ExtractError("%s: sha256 %s, the capture's meta.json lists %s" % (where, digest, listed_sha256))
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if raw.get("dpr_asked") != scale or raw.get("mode") != "display" or raw.get("launch") != LAUNCH:
+        raise ExtractError("%s: dpr_asked %r, mode %r, launch %r: not the %s launch of scale %r" % (where, raw.get("dpr_asked"), raw.get("mode"), raw.get("launch"), LAUNCH, scale))
+    if raw.get("error") is not None or raw.get("display", {}).get("dpi_reached") is not True:
+        raise ExtractError("%s: the launch carries an error %r or did not reach the scale (dpi_reached %r)" % (where, raw.get("error"), raw.get("display", {}).get("dpi_reached")))
+    try:
+        maximized = raw["steps"]["maximized"]
+        content, native = maximized["content"], maximized["native"]
+        window_rect, work_rect = native["window_rect"], native["work_rect"]
+        border = -window_rect[0]
+        if window_rect[0] != window_rect[1] or window_rect[2] - work_rect[2] != border or window_rect[3] - work_rect[3] != border:
+            raise ExtractError("%s: the maximized window rect %r is not the work area %r inflated by one border" % (where, window_rect, work_rect))
+        ui = formula.js_round(content["mozInnerScreenY"] * scale)
+        names = (("ow", "outerWidth"), ("oh", "outerHeight"), ("iw", "innerWidth"), ("ih", "innerHeight"), ("sx", "screenX"), ("sy", "screenY"),
+                 ("mx", "mozInnerScreenX"), ("my", "mozInnerScreenY"))
+        observed = {key: content[name] for key, name in names}
+        if content["devicePixelRatio"] != scale:
+            raise ExtractError("%s: the page reads devicePixelRatio %r, the launch asks %r" % (where, content["devicePixelRatio"], scale))
+        settled = {"settled": maximized["settled"], "sizemode_settled": maximized["sizemode_settled"]}
+    except (KeyError, TypeError, IndexError) as exc:
+        raise ExtractError("%s: the step maximized lacks %s" % (where, exc))
+    seen = _probe_of(content, where)
+    match = PANEL.match(panel)
+    device = (int(match.group(1)), int(match.group(2)))
+    work = [work_rect[2], work_rect[3]]
+    if work_rect[:2] != [0, 0] or [formula.js_round(work[0] / scale), formula.js_round(work[1] / scale)] != seen["avail_css"]:
+        raise ExtractError("%s: the work area of the page %r at scale %r is not the work rect %r the host gave" % (where, seen["avail_css"], scale, work_rect))
+    cell = {"panel": list(device), "scale": scale, "border": border, "ui": ui, "work_device": work, "screen_css": seen["screen_css"], "avail_css": seen["avail_css"],
+            "observed": observed, "probe": seen["values"], "capture": settled}
+    prove(cell, where)
+    return cell
+
+
+def prove(cell: Dict[str, Any], where: str) -> None:
+    """The formula applied to the work area the host gave (device pixels) gives the capture's window, exactly (the one of ``tests/_retail_window_formula.py``)."""
+    got = formula.expected_window_device(tuple(cell["work_device"]), cell["scale"], cell["border"], cell["ui"])
+    for key, want in cell["observed"].items():
+        if abs(got[key] - want) > 0.001:
+            raise ExtractError("%s: the formula gives %s %r, the capture reads %r: not a formula of the frame" % (where, key, got[key], want))
+
+
+def build(captures: Path, round_name: str, run_url: str, commit: str) -> Dict[str, Any]:
+    capture = captures / popup.BROWSER_DIR / round_name
+    cells: Dict[str, Any] = {}
+    files: List[Dict[str, str]] = []
+    skipped: Dict[str, Any] = {}
+    offered: Optional[List[List[int]]] = None
+    browser: Optional[Dict[str, Any]] = None
+    for dpr_dir, scale in SCALE_DIRS:
+        meta_path = capture / dpr_dir / "meta.json"
+        if not meta_path.is_file():
+            raise ExtractError("missing %s" % meta_path)
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if meta.get("source_run") != run_url:
+            raise ExtractError("%s: the capture comes from the run %r, not %r" % (meta_path, meta.get("source_run"), run_url))
+        files.append({"path": "%s/meta.json" % dpr_dir, "sha256": popup.sha256_of(meta_path)})
+        skipped[str(scale)] = dict(sorted(meta.get("skipped_resolutions", {}).items()))
+        modes = [entry["offered_resolutions"] for entry in meta["display"].values() if isinstance(entry, dict) and "offered_resolutions" in entry]
+        if not modes or any(mode != modes[0] for mode in modes) or (offered is not None and modes[0] != offered):
+            raise ExtractError("%s: the resolutions the display offers are not the same in every entry and every scale" % meta_path)
+        offered = modes[0]
+        listed = {name: entry["sha256"] for name, entry in meta["files"].items()}
+        for name in sorted(listed):
+            panel, launch = name.split("/")[0], name.split("/")[1]
+            if launch != LAUNCH or not PANEL.match(panel):
+                continue
+            path = capture / dpr_dir / name
+            if not path.is_file():
+                raise ExtractError("missing %s" % path)
+            cell = read_cell(path, scale, panel, listed[name])
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            this = {"firefox_version": raw["firefox_version"], "build_id": raw["build_id"], "installer_sha256": raw["installer_sha256"]}
+            if browser not in (None, this):
+                raise ExtractError("%s: the cells come from two browsers: %r and %r" % (path, browser, this))
+            browser = this
+            cell["path"] = "%s/%s" % (dpr_dir, name)
+            key = key_of(cell["panel"][0], cell["panel"][1], scale)
+            if key in cells:
+                raise ExtractError("%s: the cell %s is read twice" % (path, key))
+            cells[key] = cell
+            files.append({"path": cell["path"], "sha256": popup.sha256_of(path)})
+    if not cells:
+        raise ExtractError("%s has no %s launch" % (capture, LAUNCH))
+    return {
+        "about": "The maximized window of retail Firefox 159.0 on Windows at every (resolution, scale) the window-geometry capture could set, read from the launches `m` by "
+                 "scripts/extract_retail_maximized_cells.py; the formula of tests/_retail_window_formula.py reproduces each of them exactly. `offered_resolutions` are the modes the runners' display driver offers and `skipped` what the capture could not set. Never edited by hand.",
+        "capture": {"round": round_name, "run": run_url, "retail_captures_commit": commit, "browser": browser},
+        "files": files,
+        "offered_resolutions": offered,
+        "skipped": skipped,
+        "cells": dict(sorted(cells.items(), key=lambda item: (item[1]["scale"], item[1]["panel"][0], item[1]["panel"][1]))),
+    }
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--captures", required=True, type=Path)
+    parser.add_argument("--round", required=True)
+    parser.add_argument("--run-url", required=True)
+    parser.add_argument("--commit", required=True)
+    parser.add_argument("--write", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        text = popup.dumps(build(args.captures, args.round, args.run_url, args.commit))
+    except ExtractError as exc:
+        print("EXTRACTION FAILED: %s" % exc, file=sys.stderr)
+        return 2
+    if args.write:
+        DATA_PATH.write_text(text, encoding="utf-8", newline="\n")
+        print("wrote %s" % DATA_PATH)
+        return 0
+    if not DATA_PATH.is_file() or DATA_PATH.read_text(encoding="utf-8") != text:
+        print("%s is not what the capture gives" % DATA_PATH, file=sys.stderr)
+        return 1
+    print("%s is what the capture gives" % DATA_PATH)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

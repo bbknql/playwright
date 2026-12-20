@@ -1,0 +1,236 @@
+"""The retail cells of the maximized window, one per (resolution, scale) the capture could set, are what the capture gives and what the formula of the frame reproduces.
+
+``ci/retail-maximized-cells.json`` is written by ``scripts/extract_retail_maximized_cells.py`` from the ``m`` launches of the retail window-geometry capture (Firefox 159.0 on Windows);
+``tests/test_the_maximized_window_frames_and_popups_read_retail_e2e.py`` compares every screen of the core's table with the cell of that screen. With no browser and no capture:
+
+1. every committed cell is reproduced EXACTLY by ``tests/_retail_window_formula.py`` applied to the host's own work area (device pixels), the border and the chrome of the cell: the proof that
+   the cell is a window of the frame and not a number typed; the work area the page read is that work area rounded to CSS pixels, and the screen it read is the panel over the scale, rounded;
+2. the file carries its provenance (round, run, commit of the captures, browser, installer sha256) and the sha256 of every file it was read from, and every cell names its file;
+3. the four captured cases the e2e test also has frame tables for (1920x1080 at 1.0, 1.25 and 1.5, 1600x1200 at 2.0) read in the cells what those tables hold for the same window;
+4. the extraction, run on a small capture made here, gives the cell of every ``m`` launch with the sha256 of every file read; a window the formula does not reproduce, a file whose sha256 is not the
+   one the capture's own meta.json lists, a capture of another run, a page whose work area is not the host's and two browsers are refused, never filled in;
+5. a row of the core's table with no cell is red with the reason (a resolution the runners' display driver does not offer, one the capture could not set, one not taken yet): never a skip;
+6. the e2e test reads its rows from the installed core and types none of the numbers of a cell.
+
+Known-bad: a formula that rebuilds the work area from the page's rounded CSS size (922 x 1.25 is 1153, the host's work area is 1152) is one pixel off in 4 of the 30 cells. Green: the state of the repository.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import importlib.util
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any, Dict
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import _retail_maximized_cells as cells  # noqa: E402
+import _retail_window_formula as formula  # noqa: E402
+import extract_retail_maximized_cells as ex  # noqa: E402
+
+pytestmark = pytest.mark.unit
+
+ROUND = "2026-12-01-window-geometry-r12"
+RUN = "https://github.com/oss-invisible/core/actions/runs/46545487209"
+E2E = ROOT / "tests" / "test_the_maximized_window_frames_and_popups_read_retail_e2e.py"
+OFFERED = [[640, 480], [800, 600], [1280, 1024], [1366, 768], [1920, 1080]]
+
+
+def _committed() -> Dict[str, Any]:
+    return cells.load()
+
+
+def test_every_committed_cell_is_reproduced_by_the_formula_of_the_hosts_work_area():
+    data = _committed()
+    assert data["cells"], "the file has no cell"
+    wrong = []
+    for key, cell in data["cells"].items():
+        got = formula.expected_window_device(tuple(cell["work_device"]), cell["scale"], cell["border"], cell["ui"])
+        for name, want in cell["observed"].items():
+            if abs(got[name] - want) > 0.001:
+                wrong.append("%s: the formula gives %s %r, the capture reads %r" % (key, name, got[name], want))
+    assert wrong == [], "\n".join(wrong)
+
+
+def test_a_formula_that_rebuilds_the_work_area_from_the_pages_rounded_size_is_not_the_capture():
+    """Known-bad: ``expected_window`` takes the page's work area in CSS pixels back to device pixels, and the rounding of the page is lost: 1152 wide at 1.25 reads 922, and 922 x 1.25 is 1153."""
+    cell = _committed()["cells"]["1152x864@1.25"]
+    bad = formula.expected_window(cell["avail_css"], cell["scale"], cell["border"], cell["ui"])
+    assert bad["ow"] != cell["observed"]["ow"]
+    exact = formula.expected_window_device(tuple(cell["work_device"]), cell["scale"], cell["border"], cell["ui"])
+    assert exact["ow"] == cell["observed"]["ow"]
+
+
+def test_a_cell_is_keyed_by_its_panel_and_scale_and_the_page_reads_the_screen_and_the_work_area_rounded_to_css_pixels():
+    wrong = []
+    for key, cell in _committed()["cells"].items():
+        width, height = cell["panel"]
+        scale = cell["scale"]
+        if key != cells.key_of((width, height, scale)) or cell["path"].split("/")[1] != "%dx%d" % (width, height):
+            wrong.append("%s: the key is not the panel %rx%r at scale %r, or the path %s is another panel" % (key, width, height, scale, cell["path"]))
+        if cell["screen_css"] != [formula.js_round(width / scale), formula.js_round(height / scale)]:
+            wrong.append("%s: the page reads the screen %r, the panel over the scale is %r" % (key, cell["screen_css"], [width / scale, height / scale]))
+        work = cell["work_device"]
+        if cell["avail_css"] != [formula.js_round(work[0] / scale), formula.js_round(work[1] / scale)] or work[0] != width:
+            wrong.append("%s: the work area %r in device pixels is not %r in CSS pixels" % (key, work, cell["avail_css"]))
+        if set(cell["probe"]) != {"mq_width", "mq_height", "mq_aspect_x10000", "mq_resolution_x100", "client_w", "client_h", "vv_w", "vv_h", "vv_scale", "vv_left", "vv_top",
+                                  "vv_page_left", "vv_page_top"}:
+            wrong.append("%s: the probe names %r" % (key, sorted(cell["probe"])))
+    assert wrong == [], "\n".join(wrong)
+
+
+def test_the_committed_file_has_the_provenance_and_the_sha256_of_every_file_it_was_read_from():
+    data = _committed()
+    capture = data["capture"]
+    assert re.fullmatch(r"20\d\d-\d\d-\d\d-window-geometry-r\d+", capture["round"]) and capture["run"].startswith("https://github.com/")
+    assert re.fullmatch(r"[0-9a-f]{40}", capture["retail_captures_commit"])
+    assert capture["browser"]["firefox_version"] == "159.0" and re.fullmatch(r"[0-9a-f]{64}", capture["browser"]["installer_sha256"])
+    assert all(re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) for f in data["files"])
+    paths = [f["path"] for f in data["files"]]
+    assert len(set(paths)) == len(paths)
+    assert {cell["path"] for cell in data["cells"].values()} == {p for p in paths if not p.endswith("meta.json")}
+    assert sorted(p for p in paths if p.endswith("meta.json")) == sorted("%s/meta.json" % d for d, _ in ex.SCALE_DIRS)
+    assert sorted(data["skipped"]) == sorted(str(scale) for _, scale in ex.SCALE_DIRS)
+
+
+def test_the_cells_of_the_captured_cases_read_what_the_frame_tables_of_the_e2e_test_hold_for_the_same_window():
+    """The e2e test keeps retail's frame and popup tables of 1920x1080 and 1600x1200 (``RETAIL_FRAMES``, ``RETAIL_TRANSFORMED``): the maximized window in them is the cell's."""
+    module = _load_e2e()
+    data = _committed()["cells"]
+    checked = 0
+    for case, states in module.RETAIL_FRAMES.items():
+        width, height = (int(n) for n in case.split("-dpr")[0].split("x"))
+        scale = float(case.split("-dpr")[1])
+        cell = data[cells.key_of((width, height, scale))]
+        frame = states["maximized"]["same"]
+        for want, key in (("ow", "ow"), ("oh", "oh"), ("sx", "sx"), ("sy", "sy"), ("parent_mx", "mx"), ("parent_my", "my")):
+            assert frame[want] == pytest.approx(cell["observed"][key], abs=0.001), "%s: the frame table reads %s %r, the cell %r" % (case, want, frame[want], cell["observed"][key])
+        checked += 1
+    assert checked == len(module.RETAIL_FRAMES) >= 4
+
+
+# ---- the extraction, on a capture made here
+
+def _raw(scale: float, panel: str, *, border: int, ui: int, work, avail, screen, launch: str = "m", mutate=None) -> Dict[str, Any]:
+    window = formula.expected_window_device(tuple(work), scale, border, ui)
+    content = {"devicePixelRatio": scale, "outerWidth": window["ow"], "outerHeight": window["oh"], "innerWidth": window["iw"], "innerHeight": window["ih"], "screenX": window["sx"],
+               "screenY": window["sy"], "mozInnerScreenX": 0, "mozInnerScreenY": window["my"],
+               "probe": {"screen": {"width": screen[0], "height": screen[1], "availWidth": avail[0], "availHeight": avail[1]},
+                         "found": {"width": window["iw"], "height": window["ih"], "aspect-ratio_x10000": 20000, "resolution_x100": int(scale * 100)},
+                         "client": {"width": window["iw"], "height": window["ih"]},
+                         "visualViewport": {"width": window["iw"], "height": window["ih"], "scale": 1, "offsetLeft": 0, "offsetTop": 0, "pageLeft": 0, "pageTop": 0}}}
+    native = {"window_rect": [-border, -border, work[0] + border, work[1] + border], "work_rect": [0, 0, work[0], work[1]]}
+    raw = {"dpr_asked": scale, "mode": "display", "launch": launch, "error": None, "display": {"dpi_reached": True}, "firefox_version": "159.0", "build_id": "20261022150525",
+           "installer_sha256": "ab" * 32, "steps": {"maximized": {"content": content, "native": native, "settled": True, "sizemode_settled": True}}}
+    if mutate:
+        mutate(raw)
+    return raw
+
+
+def _capture(tmp_path: Path, *, mutate=None, wrong_sha: bool = False, other_run: bool = False, other_browser: bool = False) -> Path:
+    """Four scales, each with the panel 1280x1024 (work area 1280 x 976 device pixels, a taskbar of 48, the border and the bar of each scale) and one more panel at scale 1.25."""
+    captures = tmp_path / "captures"
+    root = captures / ex.popup.BROWSER_DIR / ROUND
+    frame = {1.0: (8, 85), 1.25: (9, 106), 1.5: (11, 109), 2.0: (13, 146)}
+    for dpr_dir, scale in ex.SCALE_DIRS:
+        files = {}
+        panels = ["1280x1024"] + (["1152x864"] if scale == 1.25 else [])
+        for panel in panels:
+            width, height = (int(n) for n in panel.split("x"))
+            work = (width, height - 48)
+            border, ui = frame[scale]
+            avail = [formula.js_round(work[0] / scale), formula.js_round(work[1] / scale)]
+            screen = [formula.js_round(width / scale), formula.js_round(height / scale)]
+            raw = _raw(scale, panel, border=border, ui=ui, work=work, avail=avail, screen=screen, mutate=(mutate if (scale, panel) == (1.25, "1280x1024") else None))
+            if other_browser and (scale, panel) == (1.5, "1280x1024"):
+                raw["build_id"] = "20990101000000"
+            target = root / dpr_dir / panel / "m"
+            target.mkdir(parents=True)
+            text = json.dumps(raw)
+            (target / "raw.json").write_text(text, encoding="utf-8")
+            files["%s/m/raw.json" % panel] = {"sha256": hashlib.sha256(text.encode("utf-8")).hexdigest() if not (wrong_sha and (scale, panel) == (1.25, "1280x1024")) else "0" * 64}
+        meta = {"source_run": RUN if not (other_run and scale == 2.0) else RUN + "0", "files": files, "skipped_resolutions": {"640x480": "%d%% is outside the steps this monitor offers" % int(scale * 100)},
+                "display": {"1280x1024": {"offered_resolutions": OFFERED}, "derived": {"x": 1}}}
+        (root / dpr_dir).mkdir(parents=True, exist_ok=True)
+        (root / dpr_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    return captures
+
+
+def test_the_extraction_gives_the_cell_of_every_m_launch_with_the_sha256_of_every_file_read(tmp_path):
+    data = ex.build(_capture(tmp_path), ROUND, RUN, "c" * 40)
+    assert sorted(data["cells"]) == ["1152x864@1.25", "1280x1024@1.0", "1280x1024@1.25", "1280x1024@1.5", "1280x1024@2.0"]
+    assert len(data["files"]) == 4 + 5 and all(re.fullmatch(r"[0-9a-f]{64}", f["sha256"]) for f in data["files"])
+    cell = data["cells"]["1280x1024@1.25"]
+    assert (cell["border"], cell["ui"], cell["work_device"], cell["panel"], cell["scale"]) == (9, 106, [1280, 976], [1280, 1024], 1.25)
+    assert data["offered_resolutions"] == OFFERED and data["skipped"]["1.5"] == {"640x480": "150% is outside the steps this monitor offers"}
+
+
+@pytest.mark.parametrize("what, kwargs, message", [
+    ("a window the formula does not give", {"mutate": lambda raw: raw["steps"]["maximized"]["content"].__setitem__("innerHeight", raw["steps"]["maximized"]["content"]["innerHeight"] + 7)},
+     "not a formula of the frame"),
+    ("a window that is not the work area plus a border", {"mutate": lambda raw: raw["steps"]["maximized"]["native"]["window_rect"].__setitem__(2, 9999)}, "inflated by one border"),
+    ("a work area the page does not read", {"mutate": lambda raw: raw["steps"]["maximized"]["content"]["probe"]["screen"].__setitem__("availWidth", 1)}, "is not the work rect"),
+    ("a file that is not the one the capture lists", {"wrong_sha": True}, "the capture's meta.json lists"),
+    ("a capture of another run", {"other_run": True}, "comes from the run"),
+    ("two browsers", {"other_browser": True}, "two browsers"),
+])
+def test_a_capture_the_formula_does_not_reproduce_is_refused_not_filled_in(tmp_path, what, kwargs, message):
+    with pytest.raises(ex.ExtractError, match=message):
+        ex.build(_capture(tmp_path, **kwargs), ROUND, RUN, "c" * 40)
+
+
+# ---- a row of the core's table with no cell
+
+def test_a_row_with_no_cell_is_red_with_the_reason_and_a_row_with_one_is_its_cell():
+    data = _committed()
+    row = (1366, 768, 1.0)
+    assert cells.cell_of(row, data) is data["cells"][cells.key_of(row)]
+    for row, words in (((3440, 1440, 1.0), "offers no such resolution"), ((1366, 768, 1.5), "the capture could not set it (150% is outside the steps"),
+                       ((1920, 1200, 1.0), "offers no such resolution")):
+        with pytest.raises(AssertionError, match=re.escape(words)):
+            cells.cell_of(row, data)
+    only_offered = copy.deepcopy(data)
+    del only_offered["cells"][cells.key_of((1366, 768, 1.0))]
+    with pytest.raises(AssertionError, match="not taken yet"):
+        cells.cell_of((1366, 768, 1.0), only_offered)
+    with pytest.raises(AssertionError, match=re.escape("1366x768 at scale 1.0 of the core's table has no retail cell")):
+        cells.cell_of((1366, 768, 1.0), only_offered)
+
+
+def test_every_row_of_the_installed_cores_table_has_a_cell_or_is_red_by_name():
+    """The rows are the core's own, never a list here: each one is a cell or an assertion that names it (the e2e test fails the same way)."""
+    rows = cells.table_rows()
+    assert rows and rows == sorted(set(rows)) and all(len(r) == 3 and r[0] > 0 and r[1] > 0 and r[2] >= 1.0 for r in rows)
+    for row in rows:
+        try:
+            got = cells.cell_of(row)
+        except AssertionError as exc:
+            assert "%dx%d at scale %s" % row in str(exc)
+        else:
+            assert got["panel"] == [row[0], row[1]] and got["scale"] == row[2]
+
+
+# ---- the e2e test
+
+def _load_e2e():
+    spec = importlib.util.spec_from_file_location("retail_maximized_e2e", E2E)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_e2e_test_reads_its_rows_from_the_core_and_types_no_cell():
+    source = E2E.read_text(encoding="utf-8")
+    assert "ROWS = retail_cells.table_rows()" in source and source.count('@pytest.mark.parametrize("row", ROWS, ids=retail_cells.case_id)') == 3
+    assert "retail_cells.cell_of(row)" in source
+    assert "CASES" not in source.replace("BIG_CASES", "") and "RETAIL_PROBE" not in source, "a typed table of the cells is back in the e2e test"
+    assert '"screen.width": panel[0], "screen.height": panel[1], "screen.dpr": dpr' in source and "seed=42" in source
+    module = _load_e2e()
+    assert module.ROWS == cells.table_rows()
