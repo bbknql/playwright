@@ -21,7 +21,8 @@ the browser; a product that created the registry later than that would not be se
 
 The cases (capture row in each docstring): the first read of a content process, the second document of a process, the listener alone, ``speaking`` alone, ``pending`` and ``paused``
 alone, a frame of another site in a new process and in a process that has the registry, a worker, the forms of the voices. The live change of the list (the channel
-``Browser.applyPersonaLive``) and ``speak()`` against the retail are not here, and why is in the commit message and in the report of the work.
+``Browser.applyPersonaLive``) is not here: the wrapper has no client path to it yet. ``speak()`` against the retail is in
+``test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py``.
 """
 from __future__ import annotations
 
