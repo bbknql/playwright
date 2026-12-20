@@ -2375,6 +2375,10 @@ jobs:
   # runs TWO parts in a job, the parts 2*pair-1 and 2*pair of 2 * the rows of the system, as two root processes at the same time, each with a lab of its own: the prefix of its namespaces
   # (DUALSTACK_NS_PREFIX, one of DUALSTACK_PREFIXES), its folder of work, its report folder, its junit and its GeoIP record, and no name, port or file in common (tests/_dualstack_lab.py: every
   # name of the namespace space of the machine carries the prefix, nothing of a lab is in the root namespace). The step waits for both, and is red when either is.
+  # The three steps that run once for the system (the page behind a proxy that takes the name, a new context behind a proxy, closing a context) are the entries `extras-a` (the first and the third, limits of 3 and 2 minutes) and
+  # `extras-b` (the second, 8 minutes) of the matrix of the job: two jobs of their own that run none of the parts. With them in the job of pair 1 that job took the matrix of its two parts and 450 s of those steps, more than the
+  # 12 minutes the pairs are held to, and each entry is held to the same limit with the limits of its steps (tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py). The pairs are the rows of the registry and the entries
+  # `extras-*` are no row: the three files are counted by the row `wrapper.e2e.doh`, each step counts its own tests, and the job is one check of the run whatever its entries are.
   # The retail build is the official Firefox 159.0, fetched and verified by the core's scripts/retail/firefox_build.py (signature and sha256), never installed;
   # scripts/dualstack_probe.py retail-env writes where it is. The file of known differences may only shorten against main: origin/main is fetched, and a copy of main's file named by
   # DUALSTACK_MAIN_KNOWN, and the slots main does not judge on each cell (computed from main's own code, a new entry on such a column is allowed) in a copy named by DUALSTACK_MAIN_UNJUDGED (a root run has no business reading the runner's checkout through git). The report of each part (JSON and Markdown, DUALSTACK_REPORT_DIR) is uploaded.
@@ -2416,6 +2420,11 @@ jobs:
       fail-fast: false
       matrix:
         pair: [1, 2, 3, 4]
+        # The entries of the three steps that run once for the system (below), two jobs of their own, each with the preparation of the others and none of the matrix, so no pair of parts waits for them:
+        # extras-a runs the page behind a proxy that takes the name and the closing of a context (3 + 2 minutes), extras-b a new context behind a proxy (8 minutes).
+        include:
+          - pair: extras-a
+          - pair: extras-b
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with: { fetch-depth: 1 }
@@ -2537,6 +2546,7 @@ jobs:
       # of its namespaces (DUALSTACK_NS_PREFIX), its folder of work (--basetemp), its report folder, its junit and its GeoIP record (GEOIP_USED_OUT). What both read and neither writes is the engine
       # in /opt/ff, the retail build in /opt/retail, the GeoIP database and the security state. The step waits for both: it is red when either is, with the outcome of each in the log.
       - name: The matrix, parts of pair ${{ matrix.pair }}, as root (network namespaces), two labs on the machine
+        if: matrix.pair != 'extras-a' && matrix.pair != 'extras-b'
         env:
           PYTHONUNBUFFERED: "1"
           PAIR: ${{ matrix.pair }}
@@ -2607,13 +2617,13 @@ jobs:
           sys.exit(1 if bad else 0)
           PY
           exit "$STATUS"
-      # The page behind a proxy that takes the name, once for the system (the first pair): tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py, a file of the row
+      # The page behind a proxy that takes the name, once for the system (the entry `extras-a`): tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py, a file of the row
       # wrapper.e2e.doh, which no other job of this file runs. Retail Firefox 159 and ours behind the same class of proxy, on loopback, as root with the engine copied to /opt/ff and the retail build in /opt/retail, the way the
       # matrix above launches both (`sudo -H -E env -u XDG_RUNTIME_DIR`; no namespace is made here; the retail session makes its own display, ours is headless), on the engine the core of the lab seals (the input
       # `core_ref` of a dispatch names another core, and with it another engine). Its verdict is its own: it runs whatever the matrix said, and its own GeoIP record keeps the record of the parts apart.
       # Limit 3 minutes: the step took 10 s on Linux pair 1 (run 50546103076, job 155964817525) and pytest alone 13 s (run 50545659466, job 155963489551, 2 failed in 12.57 s); the limits of the steps of the job add up under its 15 minutes (the rule of tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py).
-      - name: The page behind a proxy that takes the name, retail and ours (first pair)
-        if: (success() || failure()) && matrix.pair == 1
+      - name: The page behind a proxy that takes the name, retail and ours (extras-a)
+        if: (success() || failure()) && matrix.pair == 'extras-a'
         timeout-minutes: 3
         env:
           PYTHONUNBUFFERED: "1"
@@ -2633,14 +2643,14 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 2, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
-      # A new context behind a proxy finds its DoH connection open, once for the system (first pair): tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py, a file of the row
+      # A new context behind a proxy finds its DoH connection open, once for the system (the entry `extras-b`): tests/test_a_new_context_behind_a_proxy_finds_its_doh_connection_open_e2e.py, a file of the row
       # wrapper.e2e.doh, which no other job of this file runs. Four cases for each of an HTTP, an HTTPS and a SOCKS5 proxy of the lab: ours in a context with a proxy of its own, ours in a context under the launch proxy,
       # retail Firefox 159 behind the same kind of proxy, and the same retail with the start of a home Firefox; each is judged on the outcome (the DoH tunnel open before the first navigation and none opened by it), never on a time. Two negative edges: a context made without a page opens no DoH tunnel (each proxy), and a direct context opens no DoH connection.
       # On loopback, as root with the engine copied to /opt/ff and the retail build in /opt/retail, the way the matrix above launches both (`sudo -H -E env -u XDG_RUNTIME_DIR`; no namespace is made here; the retail session makes its own display, ours is headless), on the engine the core of the lab seals. Its verdict is its own: it runs whatever the matrix said, and its own GeoIP record keeps the record of the parts apart.
       # The Firefox log of the case is written only when the dispatch asks for it (DUALSTACK_MOZLOG), into the folder DOH_WARM_REPORT_DIR of the report, and is deleted when it carries a proxy login.
       # Limit 8 minutes: the step took 74 s on Linux pair 1 (run 50546103076) and pytest alone 131 s (run 50545659466, job 155963489551, 6 failed, 10 passed in 130.88 s), so 8 minutes is about 4 times the longest; with the 3 of the step above and 2 for the steps that have none, the job's 15 are not passed.
-      - name: A new context behind a proxy finds its DoH connection open, ours and retail (first pair)
-        if: (success() || failure()) && matrix.pair == 1
+      - name: A new context behind a proxy finds its DoH connection open, ours and retail (extras-b)
+        if: (success() || failure()) && matrix.pair == 'extras-b'
         timeout-minutes: 8
         env:
           PYTHONUNBUFFERED: "1"
@@ -2661,15 +2671,15 @@ jobs:
           print(counts)
           sys.exit(0 if counts == {"tests": 16, "failures": 0, "errors": 0, "skipped": 0} else 1)
           PY
-      # Closing a context ends the DoH lookups it holds, once for the system (first pair): tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py, a file of the row wrapper.e2e.doh, which no other job of this file runs.
+      # Closing a context ends the DoH lookups it holds, once for the system (the entry `extras-a`): tests/test_closing_a_context_ends_the_doh_lookups_it_holds_e2e.py, a file of the row wrapper.e2e.doh, which no other job of this file runs.
       # One case: a context with a SOCKS5 proxy of its own whose page has a query for each of ten names in the hand of a DoH that holds them (held_names: no time decides when they end), closed; the verdict is read from events of the lab (the close
       # answered, the connections of its road closed at the DoH, every held query given up by the client when the last connection ended, and, read after the browser exited, no query on a connection opened after that end and no CONNECT after it: the window holds the visit of a second context), never from a time. The
       # time-outs of a TRR lookup (network.trr.request_timeout_mode_trronly_ms and network.trr.request_timeout_ms) and the idle time of the FakeDoh are put out of reach (600000), so an engine that does not cancel never ends the connection: the waits
       # have a guard of 60 s that decides nothing on an engine that keeps the contract, and on one that does not it expires and the cell is red as "blocked".
       # On loopback, as root with the engine copied to /opt/ff, the way the matrix above launches it (`sudo -H -E env -u XDG_RUNTIME_DIR`; no namespace is made here; the session is headless), on the engine the core of the lab seals. Its verdict is its own: it runs whatever the matrix said, and its own GeoIP record keeps the record of the part apart.
       # Limit 2 minutes: measured on the published engine, where the cell is red as "blocked" after its guard of 60 s (run 50549807773): the step took 65 s on Linux pair 1 (job 155976433963, 22:54:03-22:55:08) and pytest alone "1 failed in 64.52s"; on the engine that keeps the contract the case ends with the last DoH connection, before the guard. With the limits of the other steps of the job and the 2 minutes for the steps that have none, the job does not pass its 15 minutes (the rule of tests/test_every_e2e_run_has_a_step_timeout_and_a_memory_guard.py).
-      - name: Closing a context ends the DoH lookups it holds (first pair)
-        if: (success() || failure()) && matrix.pair == 1
+      - name: Closing a context ends the DoH lookups it holds (extras-a)
+        if: (success() || failure()) && matrix.pair == 'extras-a'
         timeout-minutes: 2
         env:
           PYTHONUNBUFFERED: "1"
@@ -2694,7 +2704,7 @@ jobs:
         shell: bash
         run: sudo -H -E env -u XDG_RUNTIME_DIR "PATH=$PATH" python scripts/dualstack_mozilla_unreachable.py unblock
       - name: Each part ran with the pinned GeoIP database
-        if: always()
+        if: always() && matrix.pair != 'extras-a' && matrix.pair != 'extras-b'
         shell: bash
         run: |
           python scripts/ci_lab_geoip.py evidence --out "$(dirname "$GEOIP_USED_OUT")/geoip-evidence.json" > /dev/null
@@ -2706,7 +2716,7 @@ jobs:
         env:
           PAIR: ${{ matrix.pair }}
       - name: The labs torn down and what they left closed (namespaces, servers, browsers; each lab by its prefix)
-        if: always()
+        if: always() && matrix.pair != 'extras-a' && matrix.pair != 'extras-b'
         run: |
           for PREFIX in $DUALSTACK_PREFIXES; do
             sudo -H -E env -u XDG_RUNTIME_DIR "PATH=$PATH" python scripts/dualstack_probe.py cleanup --prefix "$PREFIX"
