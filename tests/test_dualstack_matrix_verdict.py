@@ -1889,7 +1889,8 @@ def test_an_entry_that_adds_drops_or_changes_its_os_against_main_is_a_new_entry_
     assert "os windows" in m.known_problems(windows, IDS, plain, "present")[0]
 
 
-HTTPS_QUESTION_PROXY_CELLS = tuple("proxy-%s-%s" % (kind, policy) for kind in ("http", "https") for policy in ("v4", "v4first", "v6first"))
+HTTPS_QUESTION_PROXY_CELLS = tuple("proxy-%s-%s" % (kind, policy) for kind in ("http", "https") for policy in ("v4", "v4first"))      # the cells where the difference is declared on Linux until the 75
+HTTPS_QUESTION_PROXY_CELLS_NOT_DECLARED = ("proxy-http-v6first", "proxy-https-v6first")      # the cells of the same family where it is no longer declared: both sides read https_rr.h3hint=yes there (Linux, gate-only runs 50635586900 and 50643700903: status same, rows empty)
 HTTPS_QUESTION_PROXY_CELLS_ON_WINDOWS = ("proxy-http-v4first", "proxy-http-v6first", "proxy-https-v4first", "proxy-https-v6first")      # the cells that run on Windows (proxy-http-v4, proxy-http-v6 and the https ones need the NAT44 home or the IPv6-only network, which the one adapter of Windows lacks)
 PRE_HTTPS_QUESTION_PROXY_CELLS = ("preconnect-http-proxy", "preconnect-https-proxy", "preconnect-http-proxy-plain", "preconnect-https-proxy-plain")
 HTTPS_QUESTION_DIRECT_CELLS_ON_WINDOWS = ("direct-cli46", "remote-cli46", "e4-sym")      # the direct cells where the declared Windows 11 asks the HTTPS question and the retail of Windows Server 2022 (build 20348) does not
@@ -1935,6 +1936,20 @@ def test_the_https_question_behind_an_http_or_an_https_proxy_is_declared_on_linu
     windows = m.judge(seen, known, {}, [cell_id], engine=74, system="windows").red
     assert len(windows) == 1 and "[differs]" in windows[0], "the entry is of Linux: the same difference on Windows is red"
     assert m.judge([result(cell_id)], known, {}, [cell_id], engine=74, system="windows").red == [], "and an entry of Linux is not 'no longer seen' on Windows"
+
+
+@pytest.mark.parametrize("cell_id", HTTPS_QUESTION_PROXY_CELLS_NOT_DECLARED)
+def test_the_https_question_behind_an_http_or_an_https_proxy_that_prefers_v6_is_not_declared_and_red_wherever_it_differs(cell_id):
+    """In these two cells ours and retail read the same https_rr.h3hint (yes) in the gate-only runs 50635586900 and 50643700903 (Linux, status same, no row), so the file declares nothing for them: a difference there is
+    red on both systems and before and from the engine 75, and the cell that reads the same is green."""
+    signature = "https_rr.h3hint ours=no retail=yes"
+    known = m.read_known()["differences"]
+    assert not [e for e in known if e["cell"] == cell_id and e["signature"].startswith("https_rr.")], "no entry declares the HTTPS question for this cell"
+    for engine in (74, 75):
+        for system in ("linux", "windows"):
+            seen = m.judge([result(cell_id, signature)], known, {}, [cell_id], engine=engine, system=system).red
+            assert len(seen) == 1 and signature in seen[0] and "[differs]" in seen[0], (engine, system, seen)
+            assert m.judge([result(cell_id)], known, {}, [cell_id], engine=engine, system=system).red == [], (engine, system)
 
 
 def test_the_engine_under_test_is_the_one_the_core_is_sealed_to_unless_the_call_names_one(monkeypatch):
