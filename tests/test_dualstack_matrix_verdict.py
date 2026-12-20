@@ -3728,7 +3728,7 @@ def _measuring_test_exists(node: str) -> bool:
 #: ``none``: ``road_references``), so that their reference of the UDP is cli46u at an exit with one family, the declared exception of the router that drops every datagram. The cells of the roads with the policy ``v4first`` or
 #: ``v6first`` (``http-522-late-*``) have an exit with both families, and the SOCKS5 roads with ``udp`` ``both`` (``unanswered-socks5``, ``no-v6-exit-socks5*``) have no reference of the UDP.
 CLASS_CELLS_OF_AN_EXIT_WITH_ONE_FAMILY_AND_NO_UDP_RELAY = [
-    "socks5-reply4-late-by-name", "socks5-reply4-late-by-name-names-only",      # SOCKS5, udp none, v4
+    "socks5-reply4-late-by-name", "socks5-reply4-late-by-name-names-only", "socks5-reply4-every-name-but-the-document-names-only",      # SOCKS5, udp none, v4
     "connect-5s-doh", "connect-5s-page-name", "connect-5s-contexts",      # HTTP, v4
     "no-v6-exit-http", "no-v6-exit-http-v6-destinations",      # HTTP, v4 (the SOCKS5 ones have udp both: no reference of the UDP)
     "exit-rotates-http", "exit-rotates-https", "exit-rotates-socks5", "exit-changes-in-session-http", "exit-changes-in-session-socks5",      # HTTP, HTTPS and SOCKS5 with udp none, v4
@@ -4181,9 +4181,9 @@ def test_a_request_of_the_preconnect_that_never_reaches_the_record_is_a_blocked_
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the proxy that takes names only
 
 NAMES_ONLY_CELLS = ("socks5-names-only", "http-names-only", "names-only-literal")
-#: The classes of proxies (``tests/_proxy_class_*.py``) whose road takes names only besides its class: the cells ``socks5-reply4-late-by-name-names-only``, ``connect-5s-page-name``, ``gateway-several-addresses``,
+#: The classes of proxies (``tests/_proxy_class_*.py``) whose road takes names only besides its class: the cells ``socks5-reply4-late-by-name-names-only``, ``socks5-reply4-every-name-but-the-document-names-only``, ``connect-5s-page-name``, ``gateway-several-addresses``,
 #: ``udp-associate-refused-names-only``, ``udp-associate-silent-names-only``, ``http-522-late-names-only`` and ``fails-sometimes-socks5-names-only``, in a group of their own.
-NAMES_ONLY_CLASS_IDS = ("socks-reply-4-after-three-seconds-to-connect-by-name", "accepts-connect-after-about-five-seconds", "gateway-name-has-several-addresses", "refuses-udp-associate", "accepts-udp-associate-returns-no-datagram",
+NAMES_ONLY_CLASS_IDS = ("socks-reply-4-after-three-seconds-to-connect-by-name", "socks-reply-4-to-every-name-but-the-document", "accepts-connect-after-about-five-seconds", "gateway-name-has-several-addresses", "refuses-udp-associate", "accepts-udp-associate-returns-no-datagram",
                        "http-522-after-three-seconds-to-connect-by-name", "fails-sometimes-inside-session", "udp-carries-every-port")
 #: The cells of the exit with no IPv6 that visit the IPv6 literal and the name that has only IPv6 (``_proxy_class_no_v6_exit``): what each declares unreachable, because retail through the same double does not load them.
 NO_V6_EXIT_CELLS_THAT_VISIT_THE_IPV6_DESTINATIONS = {"no-v6-exit-socks5-v6-destinations": ("lit6", "v6only"), "no-v6-exit-http-v6-destinations": ("lit6", "v6only")}
