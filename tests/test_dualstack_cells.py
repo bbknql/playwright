@@ -802,7 +802,10 @@ def test_a_navigation_that_failed_with_no_error_page_is_an_outcome_with_the_name
     record = measure(FakeTab(behaviour), destinations=["v6only", "v4only"], h3_visits=3)
     rows = {r["dest"]: r for r in record["visits"] if r["n"] == 1}
     assert rows["v6only"]["outcome"] == "error:NS_ERROR_UNKNOWN_HOST" and rows["v6only"]["family"] is None
-    assert len([r for r in record["visits"] if r["dest"] == "v6only"]) == 1 and record["errors"] == []
+    assert len([r for r in record["visits"] if r["dest"] == "v6only"]) == 1
+    # a failure that has a name is followed by the page of the error (juggler/tests/navigation_refused_before_a_channel.test.mjs: the docshell shows it, and the code is in its ``document.documentURI``): a tab that never shows it
+    # within the guard is a blocked error that names the failure, and the row keeps the name
+    assert len(record["errors"]) == 1 and record["errors"][0].startswith("blocked:") and "NS_ERROR_UNKNOWN_HOST" in record["errors"][0] and "default/v6only/1" in record["errors"][0], record["errors"]
     # the error page, when there is one, is read first: it is what the retail browser says too
     assert cells.read_visit(FakeTab(lambda url: {"error": "dnsNotFound"}), "default", "dual", 1, "x", [])["outcome"] == "error:dnsNotFound"
 
@@ -2032,11 +2035,13 @@ def test_a_navigation_that_named_the_error_page_and_never_showed_it_is_a_blocked
     assert shown == [], "the page of the error is in the tab: nothing is blocked"
 
 
-def test_a_navigation_that_left_no_page_of_the_error_is_not_a_blocked_error():
-    """No event says that such a page was to come (a refused navigation leaves the tab where it was): the wait ends at its deadline and the visit reads the name Mozilla gave."""
+def test_a_navigation_that_named_a_failure_and_left_no_page_of_the_error_is_a_blocked_error_and_the_row_keeps_the_name():
+    """A failure with a name is followed by the page of the error (juggler/tests/navigation_refused_before_a_channel.test.mjs: the docshell shows it, and its ``document.documentURI`` holds the code), so a tab that shows none
+    within the guard is a blocked error that names the failure; the row keeps the name Mozilla gave."""
     errors: List[str] = []
     row = cells.read_visit(UrlTab("Page.goto: NS_ERROR_CONNECTION_REFUSED", "about:blank"), "default", "dual", 1, "https://dual.test/family?v=1", errors)
-    assert row["outcome"] == "error:NS_ERROR_CONNECTION_REFUSED" and errors == []
+    assert row["outcome"] == "error:NS_ERROR_CONNECTION_REFUSED" and (row["error_page"], row["error_name"]) == (None, "NS_ERROR_CONNECTION_REFUSED")
+    assert len(errors) == 1 and errors[0].startswith("blocked:") and "NS_ERROR_CONNECTION_REFUSED" in errors[0] and "default/dual/1" in errors[0], errors
 
 
 class EngineTab(cells.Tab):

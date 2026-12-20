@@ -779,6 +779,7 @@ class Tab:
         raise NotImplementedError
 
     def current_url(self) -> Optional[str]:
+        """The address of the DOCUMENT the tab shows (``document.documentURI``), on every side: on a page of Firefox's error it is ``about:neterror?e=<code>``, and it is the only place that holds the code. None when it could not be read."""
         raise NotImplementedError
 
     def page_eval(self, code: str) -> Any:
@@ -804,9 +805,11 @@ class OursTab(Tab):
         return None
 
     def current_url(self) -> Optional[str]:
+        # Not ``page.url``: that is ``docShell.currentURI``, which Juggler commits (juggler/content/FrameTree.js:459) and which on a page of Firefox's error stays the REFUSED address, so it never holds the code. The code
+        # is only in ``document.documentURI``, which is what the retail side reads through Marionette (``RetailTab.current_url``) and what the Juggler test navigation_refused_before_a_channel.test.mjs records.
         try:
-            return self.page.url
-        except Exception:      # noqa: BLE001  the address of a page that could not be read is a missing reading
+            return self.page.evaluate("document.documentURI")
+        except Exception:      # noqa: BLE001  a document that could not be read (no context yet, a page that went away) is a missing reading, which the wait for the page of the error ends on by its guard
             return None
 
     def page_eval(self, code: str) -> Any:
@@ -1190,8 +1193,8 @@ def blocked_quic_error(dest: str, visits: int, handshake: bool) -> str:
 
 def settle(tab: Tab) -> bool:
     """After a navigation that failed, until the browser has put the page of the error in the tab (the event the next navigation must not interrupt: it is "interrupted by another navigation" and ends
-    in NS_BINDING_ABORTED), or the deadline. True when the page of the error is there. The page may also have none (a refused navigation that left the page where it was, a navigation that hit its limit): only
-    a caller whose navigation named the page of the error (``read_visit``) can say that its absence is a guard that ended, and none can tell the other cases apart by an event."""
+    in NS_BINDING_ABORTED), or the deadline. True when the page of the error is there. A navigation that ended with a name, or that named the page (``read_visit``), is followed by that page (juggler/tests/navigation_refused_before_a_channel.test.mjs), so for both the
+    absence at the deadline is a guard that ended, written as a blocked error; a navigation that hit its limit has none, and nothing there tells by an event that one was to come."""
     return wait_until(lambda: error_code(tab.current_url()) is not None, SETTLE_DEADLINE_S, tab.pause)
 
 
@@ -1208,7 +1211,11 @@ def read_visit(tab: Tab, context: str, dest: str, n: int, url: str, errors: List
     if name is not None:
         # The engine reports the failure by its name first and puts the page of the error in the tab after it, so the address of the tab is read once the page is there (the event ``settle`` waits for), not before:
         # a side that answers with the name alone reads the same code of the page as the one whose answer holds the address of the page. No page in the tab (a refused navigation that left it where it was) leaves the name.
-        code = error_code(tab.current_url()) if settle(tab) else None
+        if settle(tab):
+            code = error_code(tab.current_url())
+        else:      # the name says the navigation failed, and the page of the error is what follows a failure: the document never showed it within the guard (or could not be read), which is a guard that ended and not a reading
+            code = None
+            errors.append("%s visit %s/%s/%d: the navigation failed with %s and the tab did not show the error page within the guard of %d s" % (BLOCKED, context, dest, n, name, SETTLE_DEADLINE_S))
         return visit_row(context, dest, n, "error:" + (code or name), error=(code, name))
     limit = navigation_timeout(problem)
     if limit is not None:
