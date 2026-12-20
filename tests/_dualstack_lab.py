@@ -408,9 +408,17 @@ def client_of_source(address: str) -> str:
 DESTINATIONS = ("dual", "v6only", "v4only", "lit6", "lit4")
 
 
+#: The destination of the name the zone does not have: the DNS of the lab answers NXDOMAIN for it (``ZONE_RECORDS`` has no record of it), as it does for every name outside the zone. It is NOT one of ``DESTINATIONS`` (no case of the matrix visits it unless it asks for it:
+#: the cell of the SOCKS5 proxy that answers 0x04, ``_proxy_class_socks5_unreachable``).
+NXDOMAIN_KEY = "nxdomain"
+NXDOMAIN_NAME = "nx.test"
+
+
 def destination_host(key: str) -> str:
     if key in NAMES:
         return NAMES[key]
+    if key == NXDOMAIN_KEY:
+        return NXDOMAIN_NAME
     if key == "lit6":
         return "[%s]" % SITE6
     if key == "lit4":
@@ -633,9 +641,17 @@ class ServerProcess:
             self._stderr = None
 
 
-def dns_argv(namespace: str, log: Path, latency: Optional[Path] = None, families: Sequence[int] = ALL_FAMILIES) -> List[str]:
-    """The lab's DNS server, bound to the address of each of ``families`` (the families of the lab); with ``latency`` it holds the answers the profile in that file names (``_dualstack_latency``)."""
+def dns_argv(namespace: str, log: Path, latency: Optional[Path] = None, families: Sequence[int] = ALL_FAMILIES, client: Optional[str] = None) -> List[str]:
+    """The lab's DNS server, bound to the address of each of ``families`` (the families of the lab); with ``latency`` it holds the answers the profile in that file names (``_dualstack_latency``).
+
+    ``client`` is the label every question is recorded with (``--client``). The server of the lab of Windows (``namespace`` is ``LABEL_ON_WINDOWS``) must be given it, the home the lab is built for: the one adapter holds every address of the lab,
+    so the system takes the address a question is sent to as its source, and ``client_of_source`` of that address names no client (every question would read ``unknown``, and the questions of a browser could not be told from none). On
+    Linux the source of a question is the address of its client and the label is read from it, so a ``client`` there is an error as well: it would hide which client asked."""
+    if (namespace == LABEL_ON_WINDOWS) != (client is not None):
+        raise LabError("the DNS of the namespace %r is given the client %r: the server of the lab of Windows is given the home it is built for, and the server of a lab of Linux none" % (namespace, client))
     argv = [sys.executable, str(DNS_SCRIPT), "serve", "--ns", namespace, "--log", str(log), "--port", str(DNS_PORT)]
+    if client is not None:
+        argv += ["--client", client]
     if latency is not None:
         argv += ["--latency", str(latency)]
     for family in families:

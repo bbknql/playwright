@@ -172,7 +172,7 @@ def test_the_wrapper_reserves_before_the_egress_check_it_waits_for(route):
                 # The first check lasts until the second call has reached the implementation: the second call's passage is what it is slow against.
                 await awatch(lambda: list(browser.taken), bool, 30, lambda: asyncio.sleep(0))
 
-    ip._assert_uscita_invariata = check
+    ip._segui_uscita = check
     browser = _Impl()
     ip._patch_new_context_defaults(browser)
 

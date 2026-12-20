@@ -67,6 +67,7 @@ import socket
 import struct
 import threading
 import time
+import weakref
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 from _lab_echo import NoRoute, connect, route
@@ -452,8 +453,36 @@ class FakeStun:
         self._sock.close()
 
 
+#: What :meth:`Gateway.udp_from_now` takes, and what each does to the UDP ASSOCIATEs that arrive from then on.
+UDP_MODES = ("relay", "refuse", "hold", "drop")
+
+
+class AssociateAfterSwitch:
+    """One UDP ASSOCIATE the gateway received after :meth:`Gateway.udp_from_now`, and what happened to it. The events are set by the gateway, so a test
+    waits for what it needs to have happened instead of for a time: ``arrived`` (the request was read and recorded), ``discarded`` (``drop``: a datagram
+    of the client was read and thrown away; ``datagrams_discarded`` counts them), ``released`` (the control connection of this association ended on the
+    gateway's side, whatever the mode)."""
+
+    def __init__(self, mode: str):
+        self.mode = mode
+        self.arrived = threading.Event()
+        self.discarded = threading.Event()
+        self.released = threading.Event()
+        self.datagrams_discarded = 0
+
+
+class _Association:
+    """What a UDP association knows about its own end: ``lock`` is taken by every send through its sockets and by the close of them, and ``finished`` is set
+    (under it) by the end of the control connection before the sockets are closed."""
+
+    def __init__(self, index: int):
+        self.index = index
+        self.lock = threading.Lock()
+        self.finished = False
+
+
 class Gateway:
-    """A SOCKS5 server. ``udp`` is ``"relay"`` or ``"refuse"`` (reply code 7)."""
+    """A SOCKS5 server. ``udp`` is ``"relay"`` or ``"refuse"`` (reply code 7); :meth:`udp_from_now` changes it for the associations that come later."""
 
     #: Whether this gateway relays the CONNECTs that are not special (to the lab: it is hermetic): such a gateway declares ``tcp_exit`` as its exit
     #: (``declare_exit``) and carries the question of the exit to the echo of the lab. A subclass that refuses everything but loopback
@@ -470,6 +499,10 @@ class Gateway:
                  resolver: Optional[Callable[[str], Optional[str]]] = None):
         assert udp in ("relay", "refuse")
         self.udp = udp
+        #: What the UDP ASSOCIATEs received after :meth:`udp_from_now` met, in order (see :class:`AssociateAfterSwitch`); empty until the policy is changed.
+        self.associates_after_switch: List[AssociateAfterSwitch] = []
+        self._switched = False
+        self._switch_lock = threading.Lock()
         #: How this gateway resolves a NAME it is asked to reach, as a real proxy does with its resolver: ``resolver(name)`` is the address of the name, or None
         #: when it does not know it. The lab has ONE table of names, the zone of the FakeDoh (``FakeDoh.address_of``): a test gives that, never another table
         #: and never the system's resolver. None, the default: a resolver that knows no name (every name but ``localhost`` is host unreachable).
@@ -551,8 +584,13 @@ class Gateway:
         #: The local port of the socket each granted association sends from: what a server behind the gateway sees as the port
         #: of the relay, and what tells a datagram that went by the relay from one that came direct from this host.
         self.exit_ports: List[int] = []
-        #: A datagram the relay could not send (a socket that raised): said here and in the report of a test, never mute.
+        #: A datagram the relay could not send while its association was alive (a socket that raised): said here and in the report of a test, never mute.
         self.send_errors: List[str] = []
+        #: A datagram that was to leave through the sockets of an association after that association ended, as (index in ``associations``, what it was):
+        #: dropped as a real relay drops it (RFC 1928 section 7: the association ends with its TCP control connection), and said here, never in ``send_errors``.
+        self.dropped_after_end: List[Tuple[int, str]] = []
+        #: The state of each association by its relay socket (a send finds the association it belongs to by the socket it sends from).
+        self._ends: "weakref.WeakKeyDictionary[socket.socket, _Association]" = weakref.WeakKeyDictionary()
         #: The hosts the relay forwards a datagram to (the fake STUN server aside), among the lab's; None: any host of the lab. It only narrows: a host
         #: that is not the lab's is never forwarded (``guard``).
         self.forward_only_to: Optional[Set[str]] = None
@@ -590,8 +628,13 @@ class Gateway:
         """The endpoint dict the core takes: ``{"server": ..., [credentials]}``."""
         return dict({"server": self.server}, **self.credentials)
 
+    #: The exit this gateway had declared when it was closed (None: it declared none, or it is not closed). ``close`` takes the declaration away (the row of the NAT and its source go back to the lab), and what a test asks of the lab after a gateway
+    #: was killed (``_doh_servers.expected_form``: the form of the road the core measured while it was alive) is read from here.
+    exit_when_closed: Optional[str] = None
+
     def close(self) -> None:
         self._closed = True
+        self.exit_when_closed = declared_exit_of(self.server) or self.exit_when_closed       # a second close finds nothing declared any more
         forget_exit(self.server)
         for s in (self._listener,):
             try:
@@ -653,6 +696,43 @@ class Gateway:
 
     def __exit__(self, *exc) -> None:
         self.close()
+
+    # --- the policy of the UDP ASSOCIATE, from an instant on ------------------
+    def udp_from_now(self, mode: str) -> None:
+        """Change what the UDP ASSOCIATEs that arrive FROM NOW do; an association that is already open stays as it is (its relay lives, its datagrams
+        come back). ``mode`` is one of the classes seen on real proxies:
+
+        * ``"refuse"``: the ASSOCIATE is answered with reply 7 ("command not supported"), as a proxy does that refuses it on one entry
+          point while another entry point of the same service accepts it;
+        * ``"hold"``: the ASSOCIATE is read and never answered, and the control connection stays open until the CLIENT closes it (no time is
+          kept by the gateway), as a proxy does that keeps the request waiting instead of refusing it;
+        * ``"drop"``: the ASSOCIATE is accepted with a valid BND address, but no datagram ever comes back to the client (the gateway reads the
+          datagrams and throws them away), as a proxy does that accepts the association and carries nothing;
+        * ``"relay"``: the ASSOCIATE is granted and the relay carries the datagrams (back to what the gateway was made with).
+
+        Every ASSOCIATE received after this call, whatever the mode, is counted in :attr:`udp_associates_after_switch` and recorded in
+        :attr:`associates_after_switch` with the events of what happened to it. Any other value is a ``ValueError``."""
+        if mode not in UDP_MODES:
+            raise ValueError("udp_from_now: %r is not a mode of the UDP ASSOCIATE; the modes are %s" % (mode, ", ".join(repr(m) for m in UDP_MODES)))
+        with self._switch_lock:
+            self.udp = mode
+            self._switched = True
+
+    @property
+    def udp_associates_after_switch(self) -> int:
+        """The UDP ASSOCIATEs received since the first call of :meth:`udp_from_now`, whatever the mode (refused and held ones count too); 0 before it."""
+        with self._switch_lock:
+            return len(self.associates_after_switch)
+
+    def _policy_of_this_associate(self) -> Tuple[str, Optional[AssociateAfterSwitch]]:
+        """The mode this ASSOCIATE meets and, when the policy has been changed, its record (taken together, so the count and the mode agree)."""
+        with self._switch_lock:
+            mode = self.udp
+            if not self._switched:
+                return mode, None
+            record = AssociateAfterSwitch(mode)
+            self.associates_after_switch.append(record)
+            return mode, record
 
     # --- the TCP side --------------------------------------------------------
     def _request(self, kind: str, detail: str = "") -> None:
@@ -870,7 +950,7 @@ class Gateway:
     def _later(self, fn, what: str = "a datagram") -> None:
         """Run ``fn`` after half the round trip (at once on loopback). A send that fails is RECORDED in ``send_errors`` (a
         silent one hid that Windows cannot send from 127.0.0.1 to an address of its own host: WinError 10051), except on a gateway
-        that is already closed."""
+        that is already closed. A send through the sockets of an association goes by ``_through``, which keeps it from meeting their close."""
         def run() -> None:
             try:
                 fn()
@@ -879,11 +959,29 @@ class Gateway:
                     self.send_errors.append("%s: %s %s" % (what, type(e).__name__, e))
         threading.Timer(self.rtt / 2, run).start() if self.rtt else run()
 
+    def _through(self, association: Optional["_Association"], fn, what: str) -> None:
+        """``_later`` for a send through the sockets of ``association`` (None: one that belongs to none, which is ``_later`` as it is). ``fn`` runs under the
+        lock of the association and only while it is alive: when its control connection has ended (``_associate`` marks it finished before it closes the
+        sockets) the datagram is dropped, as a real relay drops it (RFC 1928 section 7), and recorded in ``dropped_after_end``, never in ``send_errors``.
+        An OSError of a send of a live association is still recorded in ``send_errors``."""
+        if association is None:
+            self._later(fn, what)
+            return
+
+        def guarded() -> None:
+            with association.lock:
+                if association.finished:
+                    self.dropped_after_end.append((association.index, what))
+                    return
+                fn()
+        self._later(guarded, what)
+
     def _deliver(self, relay: socket.socket, to: Tuple[str, int], host: str, port: int, payload: bytes) -> None:
-        """Wrap ``payload`` as coming from ``host``:``port`` (an IPv4 literal, or an IPv6 one: ATYP 4) and send it back to the client."""
+        """Wrap ``payload`` as coming from ``host``:``port`` (an IPv4 literal, or an IPv6 one: ATYP 4) and send it back to the client from ``relay``.
+        The association of ``relay`` decides whether it leaves: one that has ended (its control connection closed) drops it, recorded in ``dropped_after_end``."""
         header = (b"\x00\x00\x00\x04" + socket.inet_pton(socket.AF_INET6, host)) if ":" in host else (b"\x00\x00\x00\x01" + socket.inet_aton(host))
         data = header + struct.pack("!H", port) + payload
-        self._later(lambda: relay.sendto(data, to), "the answer to the client")
+        self._through(self._ends.get(relay), lambda: relay.sendto(data, to), "the answer to the client")
 
     def _route(self, host: str, dport: int, atyp: int, payload: bytes, out_port: int,
                answer) -> Optional[Tuple[Tuple[str, int], Optional[Tuple[str, int]]]]:
@@ -920,20 +1018,52 @@ class Gateway:
         return target, None
 
     def _associate(self, c: socket.socket) -> None:
+        """One UDP ASSOCIATE: the relay socket the client sends to, the exit socket the datagrams leave from, and the two threads that carry them. The
+        association lives as long as the control connection ``c`` (RFC 1928 section 7). When it ends the association is marked finished under its lock and only
+        then are the two sockets closed: a send that was already on its way (an answer the exit socket had just received, a datagram that waited the half
+        round trip) meets the mark, is dropped and is recorded in ``dropped_after_end``, not in ``send_errors``."""
         self.associates += 1
-        if self.udp == "refuse":
+        mode, after = self._policy_of_this_associate()
+        try:
+            self._associate_in(c, mode, after)
+        finally:
+            if after is not None:
+                after.released.set()
+
+    def _associate_in(self, c: socket.socket, mode: str, after: Optional[AssociateAfterSwitch]) -> None:
+        if mode == "refuse":
             self._request("associate", "refused")
+            if after is not None:
+                after.arrived.set()
             self._send(c, self._reply(7))
             return
+        if mode == "hold":
+            self._request("associate", "held")
+            if after is not None:
+                after.arrived.set()
+            try:  # no answer: the connection is kept until the client closes it
+                c.settimeout(None)
+                while c.recv(1024):
+                    pass
+            except OSError:
+                pass
+            return
+        dropping = mode == "drop"
         record: List[Optional[float]] = [time.monotonic() - self.t0, None]
         self.associations.append(record)
         index = next(i for i, r in enumerate(self.associations) if r is record)
         self._request("associate", "association #%d" % index)
+        if after is not None:
+            after.arrived.set()
         relay = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         relay.bind((self.relay_host, 0))
         out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         out.bind((self.exit_host, 0))
         self.exit_ports.append(out.getsockname()[1])
+        # The state of the association: a send through ``relay`` or ``out`` takes ``lock`` and looks at ``finished``; the end of the control connection sets
+        # ``finished`` under the same lock BEFORE it closes the two sockets, so that no send meets a closed one.
+        end = _Association(index)
+        self._ends[relay] = end
         if hasattr(socket, "SIO_UDP_CONNRESET"):
             # Windows: an ICMP "port unreachable" to a send makes the NEXT recvfrom raise WinError 10054 and, uncaught, ends the
             # thread that reads: a relay that stops carrying answers because one datagram found nobody. Off, as a real relay has it.
@@ -979,6 +1109,10 @@ class Gateway:
                     self.datagrams.append((host, dport, payload))
                     self.datagram_log.append((host, dport, atyp, time.monotonic() - self.t0))
                     self.datagram_via.append((host, dport, index, time.monotonic() - self.t0))
+                    if dropping:  # accepted, read, never carried and never answered
+                        after.datagrams_discarded += 1
+                        after.discarded.set()
+                        continue
                     self._dgram.index = index
                     self._dgram.client = peer
                     routed = self._route(host, dport, atyp, payload, out_port, answer)
@@ -987,7 +1121,7 @@ class Gateway:
                     target, reported = routed
                     if reported is not None:
                         asked_at[target] = reported
-                    self._later(lambda p=payload, t=target: out.sendto(p, t), "the datagram to %s:%d" % target)
+                    self._through(end, lambda p=payload, t=target: out.sendto(p, t), "the datagram to %s:%d" % target)
                 except OSError:
                     return
 
@@ -999,7 +1133,7 @@ class Gateway:
                     continue
                 except OSError:
                     return
-                if client[0] is None:
+                if client[0] is None or dropping:
                     continue
                 host, port = asked_at.get(src, src)
                 self._deliver(relay, client[0], host, port, d)
@@ -1013,8 +1147,10 @@ class Gateway:
         except OSError:
             pass
         finally:
-            relay.close()
-            out.close()
+            with end.lock:
+                end.finished = True
+                relay.close()
+                out.close()
 
 
 #: Documentation addresses (RFC 5737): never a real host, so nothing in a test
@@ -1206,8 +1342,12 @@ class Socks5TcpOnly:
                 except Exception:
                     pass
 
+    #: As ``Gateway.exit_when_closed``.
+    exit_when_closed: Optional[str] = None
+
     def close(self):
         self._stop = True
+        self.exit_when_closed = declared_exit_of(self.server) or self.exit_when_closed       # a second close finds nothing declared any more
         forget_exit(self.server)
         try:
             self._srv.close()

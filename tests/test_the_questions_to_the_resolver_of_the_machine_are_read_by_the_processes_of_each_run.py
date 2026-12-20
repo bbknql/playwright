@@ -68,10 +68,10 @@ def run(machine: Any = None, **logs: Any) -> m.RunData:
     return m.RunData(record(machine), proxy_log=logs.pop("proxy_log", []), **logs)
 
 
-def names_only_ours(machine: Any) -> m.RunData:
-    """Ours behind the proxy that takes names only: the dual name loaded and the exit asked through the proxy, as the outcome of the cell reads it."""
-    rows = [{"proxy": "x", "type": "http", "command": "CONNECT", "target_kind": "name", "target": "echo.test", "port": services.HTTPS_PORT, "outcome": "ok"},
-            {"proxy": "x", "type": "http", "command": "CONNECT", "target_kind": "name", "target": "dual.test", "port": SITE_PORT, "outcome": "ok"}]
+def names_only_ours(machine: Any, proxy: str = "x") -> m.RunData:
+    """Ours behind the proxy that takes names only: the dual name loaded and the exit asked through the proxy, as the outcome of the cell reads it. ``proxy`` is the name of the road the double of the leg served (the outcome reads the records of the road of the cell)."""
+    rows = [{"proxy": proxy, "type": "http", "command": "CONNECT", "target_kind": "name", "target": "echo.test", "port": services.HTTPS_PORT, "outcome": "ok"},
+            {"proxy": proxy, "type": "http", "command": "CONNECT", "target_kind": "name", "target": "dual.test", "port": SITE_PORT, "outcome": "ok"}]
     return run(machine, proxy_log=rows, echo_log=[{"service": "echo", "family": 4}])
 
 
@@ -332,13 +332,17 @@ def test_a_tree_with_the_executor_and_a_child_but_no_process_of_the_browser_is_a
 def test_a_difference_of_the_questions_to_the_resolver_of_the_machine_does_not_stop_the_comparison_of_the_other_columns_of_the_cell():
     cell = m.cell_by_id("socks5-names-only")
     assert cell.ref_family is not None
-    home = {ref.id: m.RunData(record_of_families(cell, 6)) for ref in (cell.ref_family, cell.ref_udp) if ref is not None}
-    ours = names_only_ours(reading([SHARED, EXTRA]))
-    ours.record["visits"] = record_of_families(cell, 4)["visits"]
-    retail = run(reading([SHARED]))
+    declared = m.declared_family(cell.ref_family)      # ours is read against the family the condition of the home line declares, and retail on that line is read on it (``family_by_the_condition``)
+    assert declared == 4
+    home = {ref.id: m.RunData(record_of_families(cell, declared)) for ref in (cell.ref_family, cell.ref_udp) if ref is not None}
+    ours = names_only_ours(reading([SHARED, EXTRA]), cell.road.name)
+    ours.record["visits"] = record_of_families(cell, 6)["visits"]
+    retail = run(reading([SHARED]), proxy_log=names_only_ours(None, cell.road.name).proxy_log)      # the double of the leg of retail served the CONNECT by the name of the page, as the outcome of the cell reads it
+    for leg in (ours, retail):      # the outcome reads the timing of the navigation of the page (the phase of its lookup): a browser given the name makes no lookup of its own
+        leg.record["visits"][0]["timing"] = {"navigation": {"fetchStart": 10, "domainLookupStart": 10, "domainLookupEnd": 10, "connectStart": 10}, "resources": []}
     result = m.judge_cell(cell, ours, {**home, cell.ref_outcome.id: retail}, fake_ports(), lambda address: None)
     assert asked_by(result) != [] and "other aus5.mozilla.org" in asked_by(result)[0], result.differences
-    assert any(d.signature == "tcp.dual ours=ok/4/h2 retail=ok/6/h2" for d in result.differences), "the family of the first visit is judged as well: %s" % [d.signature for d in result.differences]
+    assert any(d.signature == "tcp.dual ours=ok/6/h2 retail=ok/4/h2" for d in result.differences), "the family of the first visit is judged as well: %s" % [d.signature for d in result.differences]
 
 
 def visit_of(dest: str, family: int) -> Dict[str, Any]:
@@ -447,7 +451,7 @@ def test_on_windows_the_browser_is_held_to_retail_and_the_core_to_the_lookups_ap
 
 def test_the_measures_of_a_cell_are_the_launch_and_each_other_endpoint_a_context_has_as_its_own_proxy_and_a_road_given_by_an_address_has_no_name_to_ask():
     ports = fake_ports()
-    for cell_id, measures in (("by-name-http", 1), ("by-name-socks5-udp", 1), ("by-name-socks5-first-dead", 1), ("gateway-several-addresses", 1), ("by-name-socks5-context", 2)):
+    for cell_id, measures in (("by-name-http", 1), ("by-name-socks5-udp", 1), ("gateway-several-addresses", 1), ("by-name-socks5-context", 2)):      # no row for ``by-name-socks5-first-dead``: the cell left the matrix by a deliberate choice (``Road.first_dead``), and its road is in no list of roads to read
         assert dict(m.machine_expectation(m.cell_by_id(cell_id), ports).proxy_measures) == {GATEWAY: measures}, cell_id
     assert dict(m.machine_expectation(m.cell_by_id("socks5-names-only"), ports).proxy_measures) == {}, "the proxy is given by its address: nothing to ask"
     cell = m.cell_by_id("by-name-socks5-context")      # the cells do not allow a context on the road of the launch with a context of the other road: the judgement reads only these three fields of a cell
@@ -461,7 +465,7 @@ def test_the_measures_of_a_cell_are_the_launch_and_each_other_endpoint_a_context
 
 #: The cells that give the proxy to the browser by the name of a gateway, with the questions of ``multi-gateway.test`` that the run 50586579546 measured on Linux (the core before core PR 448): ours, retail through the same proxy (A and AAAA each), and the measures of the exit of the cell
 #: (the launch, and the context that has a proxy of its own in ``by-name-socks5-context``).
-MEASURED_ON_LINUX = (("by-name-http", 31, 2, 1), ("by-name-socks5-context", 31, 2, 2), ("by-name-socks5-udp", 7, 1, 1), ("gateway-several-addresses", 6, 1, 1), ("by-name-socks5-first-dead", 4, 1, 1))
+MEASURED_ON_LINUX = (("by-name-http", 31, 2, 1), ("by-name-socks5-context", 31, 2, 2), ("by-name-socks5-udp", 7, 1, 1), ("gateway-several-addresses", 6, 1, 1))      # the row of ``by-name-socks5-first-dead`` (4, 1, 1) is not judged: the cell left the matrix by a deliberate choice (``Road.first_dead``)
 
 
 def asked_in(cell_id: str, ours: Dict[str, Any], retail: Dict[str, Any]) -> List[str]:

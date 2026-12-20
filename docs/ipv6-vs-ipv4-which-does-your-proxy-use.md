@@ -120,8 +120,9 @@ place.
   *different* pref from the WebRTC one above and it actually takes effect on the
   transport path. If you drive Firefox yourself, set it in the profile's user prefs
   alongside your SOCKS preferences. invisible_playwright needs no pref for this: the
-  session declares IPv6 only when its exit has it, and with an exit that has none the
-  browser does no AAAA lookups.
+  session declares IPv6 only when its exit has it, and with an exit that has none a
+  lookup asks for both families (A and AAAA), as Firefox does on a host with no IPv6,
+  and the connection uses the family the exit has.
 - **Or match the proxy to the host.** The other honest answer is a dual-stack proxy: if
   the exit carries IPv6 too, an IPv6 connection exits at the proxy and there is nothing
   to leak. Forcing IPv4 is the fix when the proxy is v4-only; a v6-capable exit is the
@@ -140,9 +141,8 @@ Two limits of invisible_playwright. A machine that has only IPv6 and no proxy is
 supported: the launch fails with an error. With no proxy, IPv6 follows the exit
 measured from the host, so on a machine that has both IPv4 and IPv6 the page sees
 IPv6 candidates, as a retail browser does. And a context that brings its own SOCKS5
-proxy keeps the IPv6 declaration of the launch: IPv6 is one fact for the whole
-browser, declared before it starts, so the context's proxy is measured for its
-address and its UDP relay but does not change it, and the context is not refused.
+proxy has the IPv6 of its own exit: the context's proxy is measured for its address and
+its UDP relay, and the context declares IPv6 only when that exit has it.
 
 ## Measure which family your proxy actually exposes
 
@@ -231,7 +231,9 @@ went direct.
 **How do I force IPv4 through the proxy?** In a stock Firefox, route DNS through the
 proxy so no AAAA is resolved locally, and set the public pref
 `network.dns.disableIPv6` to `true` so Firefox stops doing IPv6 name lookups entirely.
-invisible_playwright does no AAAA lookups when the exit of the session has no IPv6.
+With invisible_playwright, when the exit of the session has no IPv6 the lookup asks for
+both families, as Firefox does on a host with no IPv6, and the connection uses the family
+the exit has.
 
 **Is this the same as the WebRTC IPv6 leak?** Same address, different layer. In a
 stock browser WebRTC reads your IPv6 off the interface list without opening a
@@ -249,9 +251,9 @@ rate limits or behaviour. Those need a clean proxy and human pacing, which you s
 ## Sources
 
 - This project's behaviour, in which IPv6 is declared only when the measured exit has
-  it, so a local AAAA record cannot steer a connection onto an IPv6 the exit does not
-  have, and the transport-answer measurement above, read from inside the proxied
-  browser rather than assumed.
+  it and the connection uses a family the exit has, so an AAAA record cannot steer a
+  connection onto an IPv6 the exit does not have, and the transport-answer measurement
+  above, read from inside the proxied browser rather than assumed.
 - A read of standard Firefox proxy and DNS preferences (`network.dns.disableIPv6`,
   `network.proxy.socks_remote_dns`) and the
   [RFC 8305](https://datatracker.ietf.org/doc/html/rfc8305) address-selection behaviour

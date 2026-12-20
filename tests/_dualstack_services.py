@@ -22,6 +22,9 @@ exit of the core.
 * THE TWO PLAIN SITES (:class:`PlainSiteServer`): plain HTTP/1.1 at the addresses of the site, each at a port of its own. ``"plain"`` in the ports is the origin ``pre.test`` has over ``http``; ``"plain-page"`` is where the page
   that names it is served: its ``GET /preconnect-plain`` answers the page whose preconnect link names ``http://pre.test:<plain port>`` (a page of ``http``, because a page of ``https`` may not ask ``http`` for anything). Both answer
   ``GET /family`` like the site and record, in the same log, ``accept`` and ``request`` with ``service`` ``plain`` or ``plain-page``.
+* THE PAGE ON PORT 80 (:class:`PlainSiteServer` named ``page-80``): plain HTTP/1.1 at the addresses of the site on port 80, so that ``http://dual.test/family`` (no port) is a page a browser can load behind an HTTP proxy that tunnels to port 80 or that is
+  given the request in the absolute form. It answers ``GET /family`` like the site and records, besides the ``accept`` and ``request`` of the plain sites, the request as it was written: ``line`` (the request line) and ``headers`` (every header line as ``[name, value]``, in the order they arrived,
+  the name as written), which is what a cell reads of what a proxy did to the request on its way to the site. The plan of the lab has it (``Plan.page_80_port``); the plan of the unit tests has none, because port 80 is not free on every machine.
 * THE DoH (:class:`LabDoh`): RFC 8484 over h2 (POST and GET) with a certificate for the name of the provider the tests declare (``_doh_servers.DOH_PROVIDER_PREFS``) and its addresses
   (the address of bootstrap, IPv4, and ``DOH6``, IPv6: one service at both, the same leaf); it answers from the zone of the lab (A, AAAA, HTTPS) and records the name, the type and the family of the client of each query.
 * THE STUN (:class:`StunServer`): Binding requests (RFC 5389) over UDP on IPv4 and IPv6, ``XOR-MAPPED-ADDRESS`` = the address the request really came from; the record holds the family, ``via`` (``name``, ``lit4`` or ``lit6``: the ICE server of the page the socket stands for; ``stun.test`` has addresses of its own,
@@ -50,7 +53,7 @@ say), and the plan of the lab serves only the families of the declared exits (th
 (Linux, where the namespaces are real) the plan has both families and they answer the source address the request really came from. The records hold the family either way.
 
 The port numbers are the system's (port 0, the same number on every address of a service, TCP and UDP together) and are published in ``--ports-file`` (``{"site": N, "hint": 443, "doh": 443,
-"echo": 443, "echo-plain": 80, "mozilla": 443, "portal": 80, "plain": N, "plain-page": N, "stun": N, "stun_core_0": P, "stun_3478": 3478, "stun_19302": 19302, "stun_443": 443, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement, one ``stun_<port>`` for each fixed port of the plan) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
+"echo": 443, "echo-plain": 80, "mozilla": 443, "portal": 80, "plain": N, "plain-page": N, "page-80": 80, "stun": N, "stun_core_0": P, "stun_3478": 3478, "stun_19302": 19302, "stun_443": 443, ...}``, one ``stun_core_<i>`` for each address and port of the core's measurement, one ``stun_<port>`` for each fixed port of the plan) before ``READY`` is printed. ``--plan loopback`` is the plan of the unit tests: the same services on 127.0.0.1 and ::1, every port the system's. SIGTERM, SIGINT and
 CTRL_BREAK close everything; the exit code is 1 if a thread outlived the close. ``zone --out FILE`` writes the complete zone (the names of the lab and of the services) as JSON, the file the DNS
 server of ``ds-srv`` is given with ``--zone``: this module imports ``_dualstack_dns``, never the other way round.
 
@@ -82,7 +85,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _dualstack_dns as dns  # noqa: E402
 import _dualstack_lab as lab  # noqa: E402
 import _dualstack_mozilla as mozilla  # noqa: E402
-from _dualstack_latency import Profile  # noqa: E402
+from _dualstack_heorder import HTTPS_TYPE, https_owner  # noqa: E402
+from _dualstack_latency import ACCEPT, AFTER_AAAA, POLL_SECONDS, RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP, RELEASING_FAMILIES, Accepts, Profile  # noqa: E402
 from _doh_servers import CONNECTIVITY_ADDRESS_NAME, CONNECTIVITY_CHECK_NAME, DOH_BOOTSTRAP, DOH_HOST, DOH_PORT, FakeDoh  # noqa: E402
 from _dualstack_echo import family_of  # noqa: E402
 from _h3_server import _QuicFirst  # noqa: E402
@@ -148,6 +152,8 @@ SUCCESS_BODY = b"success\n"
 NO_CONTENT_PATH = "/generate_204"
 #: The ``service`` of the records of the plain-HTTP listener at the echoes (``PlainEchoServer``) and its key in the ports file.
 PLAIN_ECHO_SERVICE = "echo-plain"
+#: The ``service`` of the records of the page on port 80 at the addresses of the site (``PlainSiteServer`` with ``headers``) and its key in the ports file.
+PAGE_80_SERVICE = "page-80"
 LOOPBACK4 = lab.v4(127, 0, 0, 1)
 LOOPBACK6 = lab.v6(0, 0, 0, 0, 0, 0, 0, 1)
 
@@ -311,6 +317,8 @@ class Plan:
     echo_plain_port: int = 0
     #: The (address, port) pairs where the STUN of the lab listens at the fixed ports of ``STUN_FIXED_PORTS``, besides its port of the system's pick: none in the plan of the unit tests (the ports are not free on every machine).
     stun_fixed: Tuple[Tuple[str, int], ...] = ()
+    #: The port of the page on port 80 at the addresses of ``site`` (``PlainSiteServer`` named ``PAGE_80_SERVICE``): ``HTTP_PORT`` in the plan of the lab, None in the plan of the unit tests (port 80 is not free on every machine) and 0 for the system's pick in a test.
+    page_80_port: Optional[int] = None
 
 
 def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -> Plan:
@@ -331,7 +339,7 @@ def default_plan(core: Any = None, families: Sequence[int] = lab.ALL_FAMILIES) -
     return Plan(site=of_families((lab.SITE4, lab.SITE6)), site_port=0, hint_port=HTTPS_PORT, stun=of_families((STUN4, STUN6, STUN_NAME4, STUN_NAME6)), stun_port=0, doh=of_families((DOH_BOOTSTRAP, DOH6)), doh_port=DOH_PORT,
                 echo=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_port=HTTPS_PORT, core_stun=tuple(dict.fromkeys(measured)),
                 portal=of_families((PORTAL4, PORTAL6)), portal_port=HTTP_PORT, plain_port=0, mozilla=of_families((MOZILLA4, MOZILLA6)), mozilla_port=HTTPS_PORT,
-                echo_plain=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_plain_port=HTTP_PORT, stun_fixed=fixed)
+                echo_plain=of_families((ECHO4, ECHO6) + tuple(a for _f, a in literals)), echo_plain_port=HTTP_PORT, page_80_port=HTTP_PORT, stun_fixed=fixed)
 
 
 def loopback_plan() -> Plan:
@@ -715,6 +723,17 @@ def _request_of(head: bytes) -> Tuple[str, str, Dict[str, str]]:
     return parts[0], parts[1] if len(parts) > 1 else "/", headers
 
 
+def request_lines(head: bytes) -> Tuple[str, List[List[str]]]:
+    """``(the request line, [[name, value], ...])`` of the head of a request as it was written: the headers in the order they arrived, each name as written (case kept) and each value stripped of the blanks around it. A line with no colon is not a header."""
+    lines = head.decode("latin-1").split("\r\n")
+    pairs: List[List[str]] = []
+    for line in lines[1:]:
+        key, colon, value = line.partition(":")
+        if colon:
+            pairs.append([key.strip(), value.strip()])
+    return lines[0], pairs
+
+
 _REASONS = {200: "OK", 204: "No Content", 404: "Not Found", 405: "Method Not Allowed"}
 
 
@@ -754,8 +773,10 @@ class SiteServer:
     """HTTPS (TCP: h2 or h1.1 by ALPN) and HTTP/3 (UDP: QUIC) at one port number on every address of the site. ``name`` is what its records say (``site`` or ``hint``)."""
 
     def __init__(self, name: str, sockets: Dict[Tuple[str, str], socket.socket], certificate: Path, key: Path, record: Callable[[Dict[str, Any]], None],
-                 failed: Callable[[str, BaseException], None], quic_idle_timeout: Optional[float] = None, workers: Optional[lab.Workers] = None) -> None:
+                 failed: Callable[[str, BaseException], None], quic_idle_timeout: Optional[float] = None, workers: Optional[lab.Workers] = None, accepts: Optional[Accepts] = None) -> None:
         self.name, self._record, self._failed = name, record, failed
+        #: Where each connection the site accepts is told to the lab's DNS (``_dualstack_latency.Accepts``): the answer of a held type waits for it. None: nobody waits.
+        self._accepts = accepts
         self._tcp_sockets = [s for (_a, kind), s in sockets.items() if kind == "tcp"]
         self._udp_sockets = [s for (_a, kind), s in sockets.items() if kind == "udp"]
         self.port: int = self._tcp_sockets[0].getsockname()[1]
@@ -798,7 +819,16 @@ class SiteServer:
         conn = next(self._connections)
         source = _unmapped(peer[0])
         self._record({"service": self.name, "event": "accept", "transport": "tcp", "family": family_of(source), "conn": conn, "port": self.port, "client": lab.client_of_source(source), "source": source})
+        self._tell_accepted(source)
         return conn
+
+    def _tell_accepted(self, source: str) -> None:
+        """The connection from ``source`` was accepted: the lab's DNS, another process, may send the answer that waits for it (``_dualstack_latency``: a held AAAA waits for the IPv4 connection of its client)."""
+        if self._accepts is not None:
+            try:
+                self._accepts.record(lab.client_of_source(source), family_of(source))
+            except OSError:
+                pass      # the connection is served all the same: the answer that waited for it goes when its guard runs out, and its record says so (``released_on`` ``guard``), which the control reads as a lab blocked
 
     @staticmethod
     def _server_name_seen(tls: Any, server_name: Optional[str], _context: Any) -> None:
@@ -896,6 +926,7 @@ class SiteServer:
                     peer = _unmapped(addr[0])
                     site._record({"service": site.name, "event": "attempt", "transport": "quic", "family": family_of(peer), "host": self._server_name or "", "port": site.port,
                                   "client": lab.client_of_source(peer)})
+                    site._tell_accepted(peer)      # a QUIC connection the site took up is a connection accepted: the browser may start one from the hints of the HTTPS record, with no TCP connection at all
                 if self._quic._close_event is not None:
                     self._handshake_ended()
 
@@ -1030,16 +1061,95 @@ def _message_of(method: str, target: str, body: bytes) -> bytes:
     return base64.urlsafe_b64decode(values[0] + "=" * (-len(values[0]) % 4))
 
 
+class _Due(float):
+    """A due time of the h2 loop of ``FakeDoh`` (``held.append((received + reply.delay, ...))``, released when ``due <= now``) that is also passed when the event the answer waits for has come. ``ended`` (when given) is told
+    once what ended the wait, ``accept`` or ``guard`` (the event is read first: an answer whose event came is never called a guard)."""
+
+    def __new__(cls, value: float, released: Callable[[], bool], ended: Optional[Callable[[str], None]] = None) -> "_Due":
+        due = super().__new__(cls, value)
+        due._released = released      # type: ignore[attr-defined]
+        due._ended = ended      # type: ignore[attr-defined]
+        return due
+
+    def __le__(self, now: float) -> bool:      # type: ignore[override]
+        reason = RELEASED_BY_ACCEPT if self._released() else RELEASED_BY_GUARD if float.__le__(self, now) else None      # type: ignore[attr-defined]
+        if reason is not None and self._ended is not None:      # type: ignore[attr-defined]
+            ended, self._ended = self._ended, None      # type: ignore[attr-defined]
+            ended(reason)
+        return reason is not None
+
+
+class _ReleasedOn(float):
+    """The ``delay`` of a DoH answer that waits for an event: its value is the guard, and the due time ``FakeDoh`` builds from it (``received + delay``, the reflected addition of this class) is passed as soon as the event came, or
+    when the guard has run out. The h1 loop of ``FakeDoh`` would ``time.sleep`` it: ``LabDoh`` waits for the event itself for a request of h1 and gives that loop no delay."""
+
+    def __new__(cls, guard: float, released: Callable[[], bool], ended: Optional[Callable[[str], None]] = None) -> "_ReleasedOn":
+        delay = super().__new__(cls, guard)
+        delay._released = released      # type: ignore[attr-defined]
+        delay._ended = ended      # type: ignore[attr-defined]
+        return delay
+
+    def __radd__(self, received: float) -> _Due:
+        return _Due(received + float(self), self._released, self._ended)      # type: ignore[attr-defined]
+
+
 class LabDoh(FakeDoh):
     """The DoH of the tests (``_doh_servers.FakeDoh``: RFC 8484 over h2 and h1.1, GET and POST, the HTTP checks) answering from the zone of the lab instead of one address per name. Its own
     listener (loopback, a port of the system's) is not used and is closed with it; the connections are handed to ``serve`` by the service that listens at the address of the provider, with
-    the family of the client as ``via``."""
+    the family of the client as ``via``.
+
+    The network of the lab (``_dualstack_latency``) orders its answers as it orders those of the lab's DNS: the held type waits for the next connection the site accepts over the other family (of any client: the DoH does not
+    know whose question it answers), the A of a name that sends the AAAA first is ready as soon as at least one AAAA of the name was answered in the same run (no ticket and no count: the A questions of a run may be more than its AAAA questions, as they are at the
+    lab's DNS, where glibc sends the A and the AAAA of a lookup together and the A alone of Firefox comes from another socket); the guard (the ``seconds`` of the profile) lets a hold nothing releases go."""
 
     def __init__(self, zone: Dict[str, Dict[str, List[str]]], record: Callable[[Dict[str, Any]], None], latency: Optional[Profile] = None) -> None:
         super().__init__()
         self.lab_zone, self.lab_record = zone, record
-        #: The network of the lab (``_dualstack_latency``): an answer it says to hold is sent that long after its question, as the lab's DNS holds it (``_dualstack_dns.ZoneServer``).
+        #: The network of the lab (``_dualstack_latency``): an answer it says to hold waits for its event, as the lab's DNS holds it (``_dualstack_dns.ZoneServer``).
         self.lab_latency = latency
+        self._h1_thread = threading.local()
+        self._order_lock = threading.Lock()
+        #: The (generation of the profile, name) of the names that send the AAAA first whose AAAA was answered: the A of such a name is ready once its key is here. The service lives for many runs, and the AAAA answers of a run that was left behind never release the A of the next one.
+        self._answered_aaaa: Set[Tuple[Any, str]] = set()
+
+    def _serve_h1(self, tls: ssl.SSLSocket, via: str) -> None:
+        """A connection of h1 answers one request at a time: an answer that waits for its event waits in ``_answer``, in the thread of the connection, where a sleep of the loop of ``FakeDoh`` would have been."""
+        self._h1_thread.active = True
+        try:
+            super()._serve_h1(tls, via)
+        finally:
+            self._h1_thread.active = False
+
+    def _has_https(self, query: Any) -> bool:
+        """Whether the zone has an HTTPS record for the name the question is about, in either form (``https_owner``)."""
+        return bool(self.lab_zone.get(https_owner(query.name), {}).get("HTTPS"))
+
+    def _hold_of(self, query: Any) -> Optional[Callable[[], bool]]:
+        """The event the answer to ``query`` waits for (None: it is sent at once). The NEGATIVE answer to the HTTPS question of a name that sends the AAAA first and has no HTTPS record in the zone waits for the next accept over EITHER
+        family (of any client: the DoH does not know whose question it answers), as the lab's DNS holds it (``_dualstack_dns.ZoneServer._hold_of``, which says why and what limit remains)."""
+        assert self.lab_latency is not None
+        release = self.lab_latency.release_of(query.name, query.type_name, self._has_https(query))
+        if release == ACCEPT:
+            families, accepts = RELEASING_FAMILIES[query.type_name], self.lab_latency.accepts
+            mark = sum(accepts.count(None, family) for family in families)
+            return lambda: sum(accepts.count(None, family) for family in families) > mark
+        if release == AFTER_AAAA:
+            key = (self.lab_latency.generation(), query.name)
+            return lambda: key in self._answered_aaaa
+        return None
+
+    def _wait_released(self, released: Callable[[], bool], guard: float) -> str:
+        """Returns when the event came, the guard ran out or the service was closed (the thread of an h1 connection waits here), and says which: ``accept`` (read first), ``guard`` or ``stop``."""
+        stop = threading.Event()
+        end = time.perf_counter() + guard
+        while not released() and not self._closed and time.perf_counter() < end:
+            stop.wait(POLL_SECONDS)
+        return RELEASED_BY_ACCEPT if released() else RELEASED_BY_STOP if self._closed else RELEASED_BY_GUARD
+
+    def _release_noted(self, query: Any, via: str, method: str) -> Callable[[str], None]:
+        """What the DoH writes when the held negative HTTPS answer of ``query`` goes out: a record of the same name and type that says what released it (``released_on``: ``accept``, ``guard`` or ``stop``), which the control reads as it
+        reads that of the lab's DNS (a guard that ran out is a lab blocked)."""
+        return lambda reason: self.lab_record({"service": "doh", "event": "released", "name": query.name, "type": query.type_name, "family": int(via) if via.isdigit() else 0, "method": method, "released_on": reason})
 
     def _answer(self, via: str, method: str, target: str, content_type: str, body: bytes) -> Any:
         reply = super()._answer(via, method, target, content_type, body)
@@ -1048,9 +1158,28 @@ class LabDoh(FakeDoh):
         query = dns.parse(_message_of(method, target, body))
         if query is None:
             return reply
-        held = self.lab_latency.delay_of(query.name, query.type_name) if self.lab_latency is not None else 0.0
-        self.lab_record({"service": "doh", "name": query.name, "type": query.type_name, "family": int(via) if via.isdigit() else 0, "method": method, **({"held": held} if self.lab_latency is not None else {})})
-        return reply._replace(body=dns.answer(query, self.lab_zone), delay=reply.delay + held)
+        has_https = self._has_https(query)
+        held = self.lab_latency.delay_of(query.name, query.type_name, has_https) if self.lab_latency is not None else 0.0
+        record = {"service": "doh", "name": query.name, "type": query.type_name, "family": int(via) if via.isdigit() else 0, "method": method, **({"held": held} if self.lab_latency is not None else {})}
+        released = self._hold_of(query) if self.lab_latency is not None else None
+        if released is not None and self.lab_latency is not None and self.lab_latency.release_of(query.name, query.type_name, has_https) == AFTER_AAAA:
+            record["order"] = "after-aaaa"
+        self.lab_record(record)
+        delay = reply.delay
+        if released is not None:
+            guard = self.lab_latency.guard_of(query.name, query.type_name, has_https)      # type: ignore[union-attr]
+            ended = self._release_noted(query, via, method) if query.type_name == HTTPS_TYPE else None
+            if getattr(self._h1_thread, "active", False):
+                reason = self._wait_released(released, guard)
+                if ended is not None:
+                    ended(reason)
+            else:
+                delay = _ReleasedOn(reply.delay + guard, released, ended)
+        if query.type_name == "AAAA" and self.lab_latency is not None and self.lab_latency.aaaa_first(query.name):
+            key = (self.lab_latency.generation(), query.name)
+            with self._order_lock:
+                self._answered_aaaa.add(key)      # the AAAA reply goes out as soon as this returns, in the loop that asked: the A that follows it is released after it
+        return reply._replace(body=dns.answer(query, self.lab_zone), delay=delay)
 
     def close(self) -> None:
         try:
@@ -1210,11 +1339,11 @@ class PlainSiteServer:
     the other (``pre_port``) and serves at ``PRECONNECT_PLAIN_PATH`` the page that names it in a preconnect link. ``GET /family`` answers what the site answers (``{"family": 4 | 6, "protocol": "h1"}``, text/plain); any
     other path is a 404. The record, in the same log as the site's, holds for each TCP connection accepted, before anything is
     read from it, an ``accept`` (``service`` its name, ``transport``, ``family``, ``conn``, ``port``, ``client`` and ``source``, as the site's own) and for each request a ``request`` (the same fields, and ``host``,
-    ``path`` and the whole ``query``): a connection the browser opens ahead of a request is in the record with no request after it. The port of ``plain`` serves no other name, so every ``accept`` of it is a connection to ``pre.test``."""
+    ``path`` and the whole ``query``): a connection the browser opens ahead of a request is in the record with no request after it. The port of ``plain`` serves no other name, so every ``accept`` of it is a connection to ``pre.test``. With ``headers`` the record of a ``request`` also holds ``line`` and ``headers`` (``request_lines``): the page on port 80 (``page-80``) is made so."""
 
     def __init__(self, name: str, sockets: Dict[Tuple[str, str], socket.socket], record: Callable[[Dict[str, Any]], None], failed: Callable[[str, BaseException], None], pre_port: Optional[int] = None,
-                 workers: Optional[lab.Workers] = None) -> None:
-        self.name, self._record, self._pre_port = name, record, pre_port
+                 workers: Optional[lab.Workers] = None, headers: bool = False) -> None:
+        self.name, self._record, self._pre_port, self._headers = name, record, pre_port, headers
         listeners = [s for (_a, kind), s in sockets.items() if kind == "tcp"]
         self.port: int = listeners[0].getsockname()[1]
         self._connections = itertools.count(1)
@@ -1234,8 +1363,11 @@ class PlainSiteServer:
         _method, target, headers = _request_of(head)
         path, mark, query = target.partition("?")
         family = family_of(source)
-        self._record({"service": self.name, "event": "request", "transport": "tcp", "family": family, "alpn": "http/1.1", "host": headers.get("host", ""), "path": path, "query": mark + query,
-                      "conn": conn, "port": self.port, "client": lab.client_of_source(source), "source": source})
+        shown: Dict[str, Any] = {"service": self.name, "event": "request", "transport": "tcp", "family": family, "alpn": "http/1.1", "host": headers.get("host", ""), "path": path, "query": mark + query,
+                                 "conn": conn, "port": self.port, "client": lab.client_of_source(source), "source": source}
+        if self._headers:      # the request as it was written, for a cell that reads what a proxy did to it: the line and each header line, in the order they arrived, the name as written
+            shown["line"], shown["headers"] = request_lines(head)
+        self._record(shown)
         if path == PRECONNECT_PLAIN_PATH and self._pre_port is not None:
             page = ('<!doctype html><meta charset="utf-8"><title>preconnect</title><link rel="preconnect" href="http://%s:%d"><p>preconnect</p>' % (PRE_HOST, self._pre_port)).encode("utf-8")
             connection.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n" % len(page) + page)
@@ -1451,10 +1583,14 @@ class Services:
                 page = PlainSiteServer("plain-page", self._open(plan.site, ("tcp",), plan.plain_page_port), self._record, self._failed, plain.port, self._workers)
                 self._parts.append(page)
                 self.ports["plain-page"] = page.port
+            if plan.page_80_port is not None:
+                page_80 = PlainSiteServer(PAGE_80_SERVICE, self._open(plan.site, ("tcp",), plan.page_80_port), self._record, self._failed, workers=self._workers, headers=True)
+                self._parts.append(page_80)
+                self.ports[PAGE_80_SERVICE] = page_80.port
             for name, port in (("site", plan.site_port), ("hint", plan.hint_port)):
                 if port is None:
                     continue
-                site = SiteServer(name, self._open(plan.site, ("tcp", "udp"), port), *site_cert, self._record, self._failed, self._idle, self._workers)
+                site = SiteServer(name, self._open(plan.site, ("tcp", "udp"), port), *site_cert, self._record, self._failed, self._idle, self._workers, self.latency.accepts if self.latency is not None else None)
                 self.sites[name] = site
                 self._parts.append(site)
                 self.ports[name] = site.port

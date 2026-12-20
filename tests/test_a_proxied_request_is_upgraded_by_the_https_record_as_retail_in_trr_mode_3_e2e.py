@@ -59,11 +59,6 @@ pytestmark = pytest.mark.e2e
 ALPN = "http/1.1"
 
 
-@pytest.fixture(autouse=True)
-def _hermetic_session(monkeypatch):
-    shared.make_hermetic(monkeypatch)
-
-
 def _read(lab: Lab, goto: Any, evaluate: Any, name: str, record: bool) -> Dict[str, Any]:
     """One arm: the navigation to the plain page of the lab under ``name`` with or without the HTTPS record of its origin, and what the page and the servers say of it."""
     question = shared.https_question(lab.page_port, name)

@@ -51,12 +51,12 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, NamedTuple, Optional, Set, Tuple
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
 from urllib.parse import parse_qs, urlsplit
 
-from _lab_echo import is_destination
+from _lab_echo import NoRoute, connect, is_destination, route
 from _servers import LISTEN_QUEUE
-from _socks_servers import EXIT, UNKNOWN_NAME_REASON, Gateway, WEB_NAME, WHOAMI4, WHOAMI6, _REQUEST
+from _socks_servers import EXIT, UNKNOWN_NAME_REASON, Gateway, WEB_NAME, WHOAMI4, WHOAMI6, _REQUEST, echo_source_of
 from _tcp_nodelay import no_delay
 
 try:  # the HTTP/2 side needs it; a test that wants h2 says pytest.importorskip("h2")
@@ -167,17 +167,22 @@ def encode_query(name: str, qtype: int = QTYPE_A, ident: int = 0) -> bytes:
     return struct.pack("!6H", ident, 0x0100, 1, 0, 0, 0) + labels + b"\x00" + struct.pack("!HH", qtype, 1)
 
 
-def answer_for(names: Dict[str, str], query: Query) -> bytes:
-    """The response a zone made of ``names`` (name -> address) gives: A for an IPv4 value, AAAA for an IPv6 one,
+def addresses_of(value: Union[str, Sequence[str]]) -> Tuple[str, ...]:
+    """The addresses a name of the zone has: the one of a value that is an address (the form every caller has always used), or all of a sequence of addresses (a name with an IPv4 and an IPv6 address: both stacks)."""
+    return (value,) if isinstance(value, str) else tuple(value)
+
+
+def answer_for(names: Dict[str, Union[str, Sequence[str]]], query: Query) -> bytes:
+    """The response a zone made of ``names`` (name -> address, or name -> several addresses) gives: A for an IPv4 value, AAAA for an IPv6 one (every address of that family, in the order of the value),
     NOERROR with no answer for any other type of a known name, NXDOMAIN for an unknown name."""
     value = names.get(query.name)
     if value is None:
         return build_response(query, RCODE_NXDOMAIN)
-    address = ipaddress.ip_address(value)
-    if query.qtype == QTYPE_A and address.version == 4:
-        return build_response(query, RCODE_OK, ((QTYPE_A, address.packed),))
-    if query.qtype == QTYPE_AAAA and address.version == 6:
-        return build_response(query, RCODE_OK, ((QTYPE_AAAA, address.packed),))
+    addresses = [ipaddress.ip_address(item) for item in addresses_of(value)]
+    if query.qtype == QTYPE_A:
+        return build_response(query, RCODE_OK, tuple((QTYPE_A, a.packed) for a in addresses if a.version == 4))
+    if query.qtype == QTYPE_AAAA:
+        return build_response(query, RCODE_OK, tuple((QTYPE_AAAA, a.packed) for a in addresses if a.version == 6))
     return build_response(query, RCODE_OK)
 
 
@@ -262,7 +267,7 @@ class _Reply(NamedTuple):
 class FakeDoh:
     """A DoH server on 127.0.0.1 (its own port, ``via`` ``"direct"``) that also serves any socket a gateway hands it.
 
-    ``names`` maps a name to the address it resolves to; it can be changed while the server runs. ``h2=False`` makes
+    ``names`` maps a name to the address it resolves to, or to a sequence of addresses (an IPv4 and an IPv6 one answer the A and the AAAA of the name); it can be changed while the server runs. ``h2=False`` makes
     it offer HTTP/1.1 only (the way to test that a client falls back), ``h2=True`` is the default when the ``h2``
     package is importable.
     """
@@ -271,7 +276,7 @@ class FakeDoh:
                  delay_s: float = 0.0, delay_names: Optional[Dict[str, float]] = None,
                  delay_types: Optional[Dict[int, float]] = None,
                  fail_first: Optional[Dict[str, str]] = None, held_names: Optional[Set[str]] = None):
-        self.names: Dict[str, str] = {k.lower(): v for k, v in (names or {}).items()}
+        self.names: Dict[str, Union[str, Sequence[str]]] = {k.lower(): v for k, v in (names or {}).items()}
         self.offers_h2 = H2_AVAILABLE if h2 is None else (h2 and H2_AVAILABLE)
         #: Latency of EVERY answer, in seconds (each response is held that long after its query arrived, not only the
         #: connection set-up); ``delay_names`` overrides it per name (a name or any name under it). Both can be changed
@@ -346,6 +351,9 @@ class FakeDoh:
         self._lock = threading.Lock()
         #: Notified, with the lock held, at every change a test waits on: a query read, a connection opened or ended, a held answer given up (:meth:`wait_for_names`, :meth:`wait_until_closed`).
         self._changed = threading.Condition(self._lock)
+        #: The connections the listener of this server accepted and that are still in service (counted from the accept, before the thread that serves one starts, to the end of its service): see :meth:`wait_closed`.
+        self._in_service = 0
+        self._service_ended = threading.Condition()
         self._open: List[Tuple[str, ssl.SSLSocket]] = []
         #: The connections the server itself is ending (:meth:`drop`), marked BEFORE the socket is shut: what ends a connection of this set is the server, never the client.
         self._dropped: Set[ssl.SSLSocket] = set()
@@ -391,7 +399,8 @@ class FakeDoh:
         """The address ``name`` has in the zone (``names``), or None. The ONE table of names of the lab: the proxies that resolve a name
         they receive resolve it with this and with nothing else (never a second table, never the system resolver)."""
         with self._lock:
-            return self.names.get(name.lower().rstrip("."))
+            value = self.names.get(name.lower().rstrip("."))
+        return None if value is None else addresses_of(value)[0]
 
     def answered_before(self, name: str, via: str, event: int) -> bool:
         """True when an A answer for ``name`` was sent by way of ``via`` with an event lower than ``event``."""
@@ -437,6 +446,19 @@ class FakeDoh:
         with self._lock:
             return [(via, error) for via, error in self.tls_failures
                     if "ALERT" in error.upper() or "CERTIFICATE" in error.upper()]
+
+    def queries_after(self, index: int) -> List[DohQuery]:
+        """The queries from the ``index``-th on (``len(queries)`` read before a browser starts is the ``index`` of the questions it asks), in the order they came."""
+        with self._lock:
+            return list(self.queries[index:])
+
+    def wait_closed(self, guard_s: float) -> bool:
+        """True when no connection the listener of this server accepted is in service any more; it waits for the end of the last one, at most ``guard_s`` seconds (the deadline of a failure, never a measure: a healthy
+        wait ends at the event, the end of the service of the last connection). False when the guard ended it first: a connection is still served and the questions it carries are not all in ``queries`` yet, so a
+        caller that counts the questions of a browser that ended says ``blocked`` and reads no count. A socket a gateway hands to :meth:`serve` is not counted (the gateway has it); the connections the listener accepts are, and a
+        proxy of the lab that ends a CONNECT at this server (``LabProxy.serve_hosts``) dials the listener."""
+        with self._service_ended:
+            return self._service_ended.wait_for(lambda: self._in_service == 0, timeout=guard_s)
 
     def seen_names(self) -> List[str]:
         with self._lock:
@@ -484,7 +506,24 @@ class FakeDoh:
                 conn, _ = self._listener.accept()
             except OSError:
                 return
-            threading.Thread(target=self.serve, args=(conn, "direct"), daemon=True).start()
+            with self._service_ended:       # counted before the thread starts, so that a wait that begins between the accept and the thread finds it
+                self._in_service += 1
+            try:
+                threading.Thread(target=self._serve_counted, args=(conn,), daemon=True).start()
+            except BaseException:
+                self._service_over()
+                raise
+
+    def _serve_counted(self, conn: socket.socket) -> None:
+        try:
+            self.serve(conn, "direct")
+        finally:
+            self._service_over()
+
+    def _service_over(self) -> None:
+        with self._service_ended:
+            self._in_service -= 1
+            self._service_ended.notify_all()
 
     def serve(self, sock: socket.socket, via: str, connection: Optional[int] = None) -> None:
         """Serve one connection (TLS first) that arrived by ``via``, named ``connection`` by whoever hands it over (see
@@ -854,7 +893,10 @@ class DohGateway(Gateway):
     refuses, and every open tunnel is closed.
 
     It carries nothing past loopback, so the question of the exit cannot leave through it (``forwards_for_real`` is False: it declares
-    no exit, and the lab leaves that question to the discovery, which this gateway refuses).
+    no exit of its own, and a gateway nobody declared one for refuses that question). A test that declares the exit of this gateway
+    (``_socks_servers.declare_exit(gateway.server, exit_ip)``, and ``forget_exit`` after, which ``close`` does too) has the question of the exit
+    carried to the echo of the lab (``_lab_echo``) from the source address of the declaration, which answers that exit: the CONNECT of the question
+    is judged as any destination (the guard of the lab, on the echo it would go to) and is not refused as a destination past loopback.
     """
 
     forwards_for_real = False
@@ -939,6 +981,15 @@ class DohGateway(Gateway):
         if (host, port) in (WHOAMI4, WHOAMI6, (WEB_NAME, 80)):
             super()._connect(c, host, port)
             return
+        try:
+            echo = self._echo_route(host, port)
+        except NoRoute:
+            self.connects.append((host, port))
+            self._send(c, self._reply(4))      # host unreachable: an echo of IPv6 and the exit declared for this gateway has no IPv6
+            return
+        if echo is not None:
+            self._carry_the_question(c, host, port, echo)
+            return
         target = host
         if not _is_address(host):      # a name: resolved as a real proxy resolves it, with the zone of the FakeDoh and nothing else
             target = self.doh.address_of(host)
@@ -961,6 +1012,30 @@ class DohGateway(Gateway):
         self.connects.append((host, port))
         try:
             upstream = socket.create_connection((target, port), timeout=30)
+        except OSError:
+            self._send(c, self._reply(5))
+            return
+        with self._live_lock:
+            self._live.append(upstream)
+        self._send(c, self._reply(0))
+        try:
+            relay(c, upstream, self.rtt / 2 if self.tcp_data_delay else 0.0)
+        finally:
+            upstream.close()
+
+    def _echo_route(self, host: str, port: int) -> Optional[Tuple[str, int]]:
+        """Where the question of the exit goes when ``host``:``port`` is a destination of the echo of the lab and a test declared the exit of this gateway; else None. Raises ``NoRoute`` for an echo of a family the exit lacks."""
+        source = echo_source_of(self.server)
+        return route(source, host, port) if source is not None else None
+
+    def _carry_the_question(self, c: socket.socket, host: str, port: int, echo: Tuple[str, int]) -> None:
+        """The CONNECT of the question of the exit, to ``echo`` (loopback, the lab's): judged by the guard on where it goes, then carried from the source address of the declared exit."""
+        self.connects.append((host, port))
+        if not self._admits(host, port, getattr(_REQUEST, "atyp", 3), "tcp", echo):
+            self._send(c, self._reply(2))
+            return
+        try:
+            upstream = connect(echo_source_of(self.server), echo)
         except OSError:
             self._send(c, self._reply(5))
             return
@@ -1016,6 +1091,14 @@ def _recv_exact(s: socket.socket, n: int) -> bytes:
 
 
 # ------------------------------------------------------------------------------------- the form of the road, in one place
+def _declared_exit(double: object) -> Optional[str]:
+    """The exit the lab declared for ``double``: the one it declares now, or, for a double that was closed (a gateway killed by the test: ``close`` takes the declaration away), the one it had declared when it was closed (``exit_when_closed``),
+    which is the exit the core measured through it while it was alive."""
+    from _socks_servers import declared_exit_of
+
+    return declared_exit_of(double.server) or getattr(double, "exit_when_closed", None)
+
+
 def expected_form(double: object) -> str:
     """The form in which the engine names the destination of a page to ``double`` (a :class:`DohGateway` or an ``HttpProxy``): the ONE
     expectation of the lab, read by every assertion about it.
@@ -1024,9 +1107,25 @@ def expected_form(double: object) -> str:
     measures that the road accepts addresses and the engine sends the address the DoH answered. ``"name"`` otherwise: the double answered no
     echo, so the road is unmeasured and the engine names the destination, as a retail Firefox does, and only after its own DoH lookup of
     that name through the proxy has finished."""
-    from _socks_servers import declared_exit_of
+    return "address" if _declared_exit(double) is not None else "name"
 
-    return "address" if declared_exit_of(double.server) is not None else "name"
+
+def declared_port_80(double: object) -> Optional[str]:
+    """``forms.port_80`` of the road the core put on the wire for ``double.proxy`` (``accepted``, ``refused`` or ``unmeasured``), or None when it declared no road
+    for it or the road carries no such form: what the engine reads to choose the road of a plain-text ``http://`` request (:func:`plain_http_road`)."""
+    from _udp_line import declared_road_or_absent
+
+    road = declared_road_or_absent(double.proxy)
+    return None if road is None else road.get("forms", {}).get("port_80")
+
+
+def plain_http_road(double: object) -> str:
+    """The road of a plain-text ``http://`` request through ``double`` (an ``HttpProxy``), read from what the core put on the wire for that proxy
+    (:func:`declared_port_80`), the way the engine chooses it (``juggler/SessionRoute.js`` ``tunnelFlagFor``): ``"tunnel"`` when ``forms.port_80`` is
+    ``accepted`` (the proxy accepts the CONNECT to port 80, so the request is a CONNECT, named in the form of the road, :func:`expected_form`), ``"absolute"``
+    anywhere else (refused, not measured, no ``forms``, no road): the GET goes in the absolute form of Mozilla (``netwerk/protocol/http/nsHttpConnectionInfo.cpp``),
+    which names ``host:port`` to the proxy and leaves the name to it, as a retail Firefox does. A request to an ``https://`` URL is a tunnel on both."""
+    return "tunnel" if declared_port_80(double) == "accepted" else "absolute"
 
 
 def page_target(double: object, doh: FakeDoh, host: str, port: int) -> Tuple[str, int]:
@@ -1042,9 +1141,7 @@ def page_target(double: object, doh: FakeDoh, host: str, port: int) -> Tuple[str
 
 def _lab_has_ipv4(double: object) -> bool:
     """True when the exit the lab declared for ``double.server`` (``declared_exit_of``) is an IPv4 address; False for no declared exit or an IPv6 one."""
-    from _socks_servers import declared_exit_of
-
-    exit_ip = declared_exit_of(double.server)
+    exit_ip = _declared_exit(double)
     if exit_ip is None:
         return False
     try:
@@ -1108,10 +1205,8 @@ def declared_forms_problems(double: object) -> List[str]:
                    "it answered the exit echoes of that proxy" if form == "address" else "it answered no exit echo of that proxy: the road is unmeasured",
                    dict(forms))]
     if form == "address" and bool(road["exit"]["v4"]) != _lab_has_ipv4(double):
-        from _socks_servers import declared_exit_of
-
         return ["the lab says the exit of %s is %s (IPv4: %s) but the road the core put on the wire says exit %s; the form in which the engine reaches the DoH server depends on it"
-                % (double.server, declared_exit_of(double.server), _lab_has_ipv4(double), dict(road["exit"]))]
+                % (double.server, _declared_exit(double), _lab_has_ipv4(double), dict(road["exit"]))]
     return []
 
 
@@ -1156,5 +1251,5 @@ __all__ = [
     "QTYPE_AAAA", "QTYPE_HTTPS", "RCODE_NXDOMAIN", "RCODE_OK", "RCODE_REFUSED", "RCODE_SERVFAIL", "DohAnswer", "DohGateway", "DohQuery",
     "FAILURE_KINDS", "FakeDoh", "Query",
     "answer_for", "build_response", "encode_query", "is_loopback", "make_certificate", "parse_query", "pump",
-    "relay", "wait_until", "declared_forms_problems", "doh_server_problems", "doh_server_target", "expected_form", "lab_event", "page_target", "road_form_problems", "zone_name_problems",
+    "relay", "wait_until", "declared_forms_problems", "declared_port_80", "doh_server_problems", "doh_server_target", "expected_form", "lab_event", "page_target", "plain_http_road", "road_form_problems", "zone_name_problems",
 ]

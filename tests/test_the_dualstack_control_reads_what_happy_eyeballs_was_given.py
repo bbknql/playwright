@@ -31,8 +31,9 @@ def lab_rows(side: str) -> List[Dict[str, Any]]:
     return [json.loads(line) for line in (DATA / (side + ".dns-log.jsonl")).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def attempt_lines(started: float, answers: Dict[str, float], timer_ms: int = 24, pointer: str = "20abc", https: Optional[float] = None, connected: Optional[float] = None) -> str:
-    """The lines of Happy Eyeballs of one attempt of ``HOST`` as Firefox writes them, from ``started`` (epoch seconds): the call, the three questions, each answer at its offset (in seconds) and the end.
+def attempt_lines(started: float, answers: Dict[str, float], timer_ms: int = 24, pointer: str = "20abc", https: Optional[float] = None, connected: Optional[float] = None, ip_pref: Optional[int] = 0) -> str:
+    """The lines of Happy Eyeballs of one attempt of ``HOST`` as Firefox writes them, from ``started`` (epoch seconds): the call, the preference it was created with (``CreateHappyEyeballs ipPref=N``, the line after the ctor; 0 is
+    the dual-stack attempt that prefers IPv6, None writes no line), the three questions, each answer at its offset (in seconds) and the end.
     ``https`` is the offset of the answer of the HTTPS record (``OnHTTPSRecord ... status=0``, the hints of the record) and ``connected`` that of the first connection result, as Firefox writes them."""
     def stamp(at: float) -> str:
         import datetime
@@ -40,6 +41,8 @@ def attempt_lines(started: float, answers: Dict[str, float], timer_ms: int = 24,
 
     head = "%s - [Parent 1: Socket Thread]: V/nsHttp " % stamp(started)
     out = [head + "HappyEyeballsConnectionAttempt ctor %s retryWithoutTRR=0\n" % pointer]
+    if ip_pref is not None:
+        out.append(head + "CreateHappyEyeballs ipPref=%d\n" % ip_pref)
     for index in (0, 1, 2):
         out.append(head + "HappyEyeballsEvent::Tag::SendDnsQuery id=%d hostname=%s\n" % (index, HOST))
         out.append(head + "HappyEyeballsConnectionAttempt::SetupDnsFlags [this=%s aType=%d] \n" % (pointer, index))
@@ -61,12 +64,16 @@ def served(tmp_path: Path, started: float, answers: Dict[str, float], timer_ms: 
     return [path]
 
 
-def lab_log(started: float, held: str, hold: float, quick: float = 0.0001) -> List[Dict[str, Any]]:
-    """The two questions of an attempt as the lab's DNS records them: the held type answered after ``hold`` seconds, the other after ``quick``."""
+def lab_log(started: float, held: str, hold: float, quick: float = 0.0001, released_on: Optional[str] = "accept") -> List[Dict[str, Any]]:
+    """The two questions of an attempt as the lab's DNS records them: the held type answered after ``hold`` seconds, the other after ``quick``. The held answer says what released it (``released_on``: the accept of the connection
+    of the other family; None writes no such field, a record of a lab that did not say)."""
     rows = []
     for kind in ("AAAA", "A"):
         seconds = hold if kind == held else quick
-        rows.append({"name": HOST, "type": kind, "arrived_wall": started + 0.001, "sent_wall": started + 0.001 + seconds, "client": "unknown"})
+        row = {"name": HOST, "type": kind, "arrived_wall": started + 0.001, "sent_wall": started + 0.001 + seconds, "client": "unknown"}
+        if kind == held and released_on is not None:
+            row["released_on"] = released_on
+        rows.append(row)
     return rows
 
 
@@ -142,11 +149,11 @@ def test_a_gap_within_the_wait_of_happy_eyeballs_is_red_and_one_beyond_it_is_not
     assert beyond == []
 
 
-def test_a_network_that_held_nothing_is_red_whatever_the_browser_read(tmp_path):
-    """The old lab: both answers within a few ms. A run that happens to read the AAAA first is red all the same, because the input was not the network: the control does not depend on the race it controls."""
+def test_a_network_whose_held_answer_the_accept_did_not_release_is_red_whatever_the_browser_read(tmp_path):
+    """A lab that did not say the accept of the other family released the held answer: a run that happens to read the AAAA first is red all the same, because the input was not the network: the control does not depend on the race it controls."""
     started = 1_800_000_000.0
-    problems = he.control("ours", "A", [HOST], lab_log(started, "A", 0.003), served(tmp_path, started, {"AAAA": 0.003}), happy_eyeballs=True)
-    assert len(problems) == 1 and "held the A answer" in problems[0] and "was the least" in problems[0]
+    problems = he.control("ours", "A", [HOST], lab_log(started, "A", 0.003, released_on=None), served(tmp_path, started, {"AAAA": 0.003}), happy_eyeballs=True)
+    assert len(problems) == 1 and "held the A answer" in problems[0] and "did not release it" in problems[0] and "released_on None" in problems[0], problems
 
 
 def test_a_name_asked_for_one_type_only_has_no_race_to_control_and_the_family_it_chose_is_read_by_the_column(tmp_path):
@@ -168,7 +175,7 @@ def test_a_log_with_no_line_of_happy_eyeballs_is_red_where_it_is_on_and_not_judg
     on = he.control("ours", "A", [HOST], held, [path], happy_eyeballs=True)
     assert len(on) == 1 and "Happy Eyeballs is on in this run" in on[0] and "has no Happy Eyeballs line" in on[0] and "not measured" in on[0], on
     assert he.control("ours", "A", [HOST], held, [path], happy_eyeballs=False) == [], "Happy Eyeballs is off in the run: nothing of it to judge"
-    assert he.control("ours", "A", [HOST], lab_log(started, "A", 0.001), [path], happy_eyeballs=False), "the lab's input is judged all the same"
+    assert he.control("ours", "A", [HOST], lab_log(started, "A", 0.001, released_on=None), [path], happy_eyeballs=False), "the lab's input is judged all the same"
 
 
 def test_the_state_of_happy_eyeballs_is_the_preference_of_the_case_else_the_default_of_the_release_build():

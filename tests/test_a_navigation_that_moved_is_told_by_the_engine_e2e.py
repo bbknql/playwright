@@ -44,6 +44,11 @@ from _navigation_moved_trace import (
 
 pytestmark = pytest.mark.e2e
 
+#: The engine's own log of the module, saved with the evidence when a case fails (a diagnostic no page reads): whether the parent asked for a process switch
+#: for a same-site goto (``ProcessIsolation``, ``dom/ipc/ProcessIsolation.cpp``) and which block the back-forward cache found in the document it left
+#: (``SHIPBFCache``): a same-site goto replaces the browsing context only when the document it leaves can enter that cache.
+MOVED_LOG = "timestamp,ProcessIsolation:5,SHIPBFCache:5"
+
 
 @pytest.fixture(scope="module")
 def site():
@@ -76,7 +81,7 @@ def evidence():
     """The engine's trace folder, armed before the browser is launched (the engine reads it at launch); what a failing test leaves for a reader
     is saved as in the other e2e of the wrapper."""
     held = FailureEvidence("a-navigation-that-moved-is-told-by-the-engine")
-    held.arm()
+    held.arm(moz_log=MOVED_LOG)
     try:
         yield held
     finally:

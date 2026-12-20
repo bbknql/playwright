@@ -267,7 +267,7 @@ def _no_test_asks_the_world_where_it_leaves_from():
 
     The product asks "where do I leave from" through the proxy of a launch, HTTPS, to api.ipify.org and its siblings. A proxy of the tests that forwards
     for real would have carried it to the internet, and the answer is the address of the machine that runs the test: it changes on a runner, in the
-    middle of a session (``ProxyEgressDrifted``). Each such proxy declares its exit and carries the question to the echo of the lab, which answers with it
+    middle of a session (a drift of the exit). Each such proxy declares its exit and carries the question to the echo of the lab, which answers with it
     (``tests/_lab_echo.py``); one that was not declared, or a test that bypassed the lab, makes the proxy REFUSE the question (``_socks_servers.asks_the_world``), and this fixture turns
     that into a failure with the name of the proxy and of the service, instead of a launch that works until the network of the runner changes."""
     import _socks_servers
@@ -605,15 +605,22 @@ def doh():
 
 @pytest.fixture
 def gateway(doh):
+    """The factory of the SOCKS5 gateway of the DoH e2e. A gateway declares no exit and refuses the question "where do I leave from" unless ``make.exit_ip`` is set (a file that measures the exit of its
+    launches and contexts through the gateways sets it, ``test_doh_through_the_proxy_e2e._hermetic_session``): each gateway then declares that exit (``_socks_servers.declare_exit``) and carries the question
+    to the echo of the lab."""
     from _doh_servers import DohGateway
+    from _socks_servers import declare_exit
 
     made = []
 
     def make(name, **kwargs):
         gw = DohGateway(name, doh, **kwargs)
+        if make.exit_ip is not None:
+            declare_exit(gw.server, make.exit_ip)
         made.append(gw)
         return gw
 
+    make.exit_ip = None
     yield make
     for gw in made:
         gw.close()

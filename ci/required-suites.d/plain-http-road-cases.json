@@ -1,0 +1,8 @@
+{
+ "wrapper.unit.udp": 10,
+ "wrapper.unit.all.linux": 10,
+ "wrapper.unit.all.windows": 10,
+ "wrapper.e2e.context.sink": 2,
+ "wrapper.e2e.suite.linux.3": 2,
+ "wrapper.e2e.suite.windows.2": 2
+}

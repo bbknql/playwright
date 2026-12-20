@@ -2,7 +2,7 @@
 
 What it fixes: the geometry of a window a page opens with `window.open(url, 'p', 'width=500,height=400')`, read from
 inside the popup, at scale 1.0. The expected values are retail Windows Firefox 159.0's, round 5 of the window-geometry capture (GitHub run
-oss-invisible/core 45952171443, RetailCaptures `captures/WINDOW_GEOMETRY_POPUP_FRAME.csv`, step `popup`, copied by a script into `RETAIL_POPUPS` of
+oss-invisible/core 45952171443, the retail captures, `captures/WINDOW_GEOMETRY_POPUP_FRAME.csv`, step `popup`, copied by a script into `RETAIL_POPUPS` of
 `test_the_maximized_window_frames_and_popups_read_retail_e2e.py`, which this file reads): inner 500x400, outer 516x480 (a border of 8 on the left, right and bottom,
 the popup UI of 72 above the content), `screenX` and `screenY` 4, `mozInnerScreenX/Y` 12 and 76.
 

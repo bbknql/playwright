@@ -57,7 +57,7 @@ def stand_in(monkeypatch: pytest.MonkeyPatch) -> Dict[str, Any]:
 def test_a_retail_run_with_a_ca_is_given_the_files_of_a_model_and_imports_nothing_after_its_start(stand_in: Dict[str, Any]) -> None:
     record = cells.new_record("retail", "unit")
     cells.run_side("retail", _case(ca_bundle="lab-ca.pem"), record)
-    assert record["launch"] == {"ok": True, "error": None}, record["launch"]
+    assert record["launch"] == {"ok": True, "error": None, "returned_seconds": record["launch"]["returned_seconds"]}, record["launch"]
     (session,) = stand_in["sessions"]
     assert session["trusted_ca"] is None, "the roots were imported through Marionette after the start: a connection to the lab at start can lose against the trust cache"
     assert session["trust_model"] is not None and session["model_exists_at_start"], "the files that trust the CA were not in the profile when the browser started"

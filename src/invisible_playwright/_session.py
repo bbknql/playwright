@@ -21,8 +21,10 @@ the two classes is `await`, and nothing else belongs in this file.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
+import time
 from ._cursor import (ENGINE_PYTHON,
                       enable_for as _enable_cursor_engine,
                       max_seconds_for as _cursor_max_seconds)
@@ -38,7 +40,7 @@ from invisible_core.launch import (FontManifestMismatch,
                                    verify_font_manifest)
 
 __all__ = ["build_prefs", "refuse_retired_true_headless", "TRUE_HEADLESS_ENV",
-           "ProxyEgressDrifted", "egress_ancora_valido", "apply_session_geo", "exit_changes", "exit_gaps"]
+           "egress_ancora_valido", "apply_session_geo", "geo_of_exit", "follow_exit", "exit_changes", "exit_gaps", "exit_with_udp", "road_to_follow"]
 
 #: The name of a retired variable. This product runs ONE path, the tested one: a real browser window on a hidden display. The
 #: variable used to opt into a different rendering path (Firefox `-headless`, no window at all); that path is gone, and a variable
@@ -72,12 +74,24 @@ def apply_session_geo(session: Any, geo: Any) -> None:
     and `default_session`: four copies of five assignments is how a field gets added to three of them.
 
     The exit travels as the core's `Exit`, whole (`session._exit`), never as the pieces of it: the declared network
-    (`declared_network`), the road the first command tells the engine (`Exit.to_road`, read by the server from `SessionGeo.exit`) and the check that the exit
-    holds (`egress_ancora_valido`) all read it from there."""
+    (`declared_network`), the road the first command tells the engine (`Exit.to_road`, read by the server from `SessionGeo.exit`) and the check of the exit
+    during the session (`egress_ancora_valido`) all read it from there. The zone and the position of the launch are kept too (`_launch_timezone`,
+    `_launch_geolocation`): `_timezone` and `_geolocation` are what the session declares NOW, and they follow the exit (`follow_exit`).
+
+    The interval between two checks of the exit starts here (`_ultimo_controllo_uscita`): the exit was measured a moment ago, by the call that gave `geo`,
+    so the first check of the session is due one `_INTERVALLO_CONTROLLO_USCITA_S` after it (`CommonLaunch._exit_check_is_due`), as the server does for
+    a context with a proxy of its own (`ExitFollow` is born checked), and not at the first context or page."""
     session._timezone = geo.timezone
     session._locale = geo.locale
     session._exit = geo.exit
     session._geolocation = geo.geolocation_override()
+    # What the launch decided stays beside what the session declares now: the session follows its exit (`follow_exit`), and an exit that
+    # is again the exit of the launch gives back the zone and the position of the launch.
+    session._launch_timezone = geo.timezone
+    session._launch_geolocation = session._geolocation
+    # The road the engine has is the launch's (`_road_exit` None): it changes when the exit changes with the same families (`road_to_follow`).
+    session._road_exit = None
+    session._ultimo_controllo_uscita = time.monotonic()
 
 
 def default_session(executable: Optional[str] = None,
@@ -333,39 +347,6 @@ def build_prefs(
     return prefs
 
 
-class ProxyEgressDrifted(RuntimeError):
-    """The exit of the session changed MID-SESSION (its IPv4 exit, the /64 of its IPv6 exit, or the address a site sees).
-
-    This is not a condition the product can recover from, and it is deliberate
-    that it is an error instead of a silent update.
-
-    The timezone and the locale are decided ONCE, at launch, from the egress
-    country. If the egress moves afterwards, the page exits from one place
-    while the timezone and the language still describe another: a mismatch no
-    real connection produces.
-
-    Updating them on the fly would be just as unnatural (the site would see
-    them change mid-session). If the egress does not hold for the duration of
-    the session, that proxy is not sticky and is not usable for this purpose.
-
-    Measured on 2026-08-25: the two providers tried both declare sessions
-    sticky by TIME (60 minutes at most for one, a sliding timeout for the
-    other, which decays even earlier if the residential peer disconnects), so
-    on a long enough session the drift is not a risk: it is a certainty.
-    """
-
-
-class ProxyEgressNonVerificabile(RuntimeError):
-    """The egress could not be MEASURED, repeatedly.
-
-    This is not drift and it is not parity: it is absence of measurement. A
-    proxy that does not answer the probe for several checks in a row is not a
-    proxy that holds, it is a proxy we are flying blind on while the timezone
-    and the locale, decided from the egress at launch, go on being declared
-    to every page with nobody confirming the egress they came from any more.
-    """
-
-
 #: The three outcomes of the check. There are THREE and not two on purpose:
 #: see why in the docstring of `egress_ancora_valido`.
 USCITA_REGGE = "regge"
@@ -424,13 +405,13 @@ def egress_ancora_valido(proxy: Optional[Dict[str, str]],
       probe is not a licence", above a test `verdict is not None` that then
       let the reinstall proceed.
 
-    The caller now distinguishes: on `USCITA_DERIVATA` it refuses right away,
-    on `USCITA_NON_MISURABILE` it counts and refuses only if it repeats,
-    because a probe that fails once is the network and one that always fails
-    is blindness.
+    The caller now distinguishes, and none of the three ends the session (`geo_of_exit`, `follow_exit`): on `USCITA_REGGE` the zone and the
+    position are those of the launch; on `USCITA_DERIVATA` they are what the core decides for the exit now, with the function that decided
+    the launch's; on `USCITA_NON_MISURABILE` they stay what they were, however many checks in a row, because a probe that fails is the
+    network or the proxy and says nothing about where the page leaves from.
 
     The case with no proxy or no expected value stays `USCITA_REGGE`, and it
-    is different from the other two: there is nothing to betray there, no
+    is different from the other two: there is nothing to follow there, no
     measurement was missed.
 
     WHAT IS COMPARED is the exit as the core measures it (`invisible_core.measure_exit`, the same function as the launch, on the
@@ -461,6 +442,124 @@ def egress_ancora_valido(proxy: Optional[Dict[str, str]],
     return (USCITA_NON_MISURABILE if exit_gaps(atteso, attuale) else USCITA_REGGE), attuale
 
 
+def decided_geo_of(exit: Exit, zone_request: str, proxy: Any, language: Optional[str], seed: Any
+                   ) -> "Optional[tuple[Optional[str], Optional[Dict[str, float]]]]":
+    """What the core decides for an exit: its zone and its position (the ``geolocation`` object of a context, None when the exit has no point), or
+    None when the core cannot decide the zone (`GeoTimezoneError`, for instance a database that cannot be had), so the caller keeps what it declares now.
+
+    The ONE function that asks `invisible_core._geo.session_geo_of` about an exit that changed and reads the fields of the geo it gives (`timezone`,
+    `geolocation_override()`): the session after a check (`geo_of_exit`) and the contexts that follow an exit (`_juggler.exit_follow`) both take the zone
+    and the position from here, so no second place copies a field of a geo by hand and the two cannot decide differently for the same exit."""
+    from invisible_core import GeoTimezoneError, _geo
+    try:
+        geo = _geo.session_geo_of(exit, zone_request, proxy, language, seed=seed)
+    except GeoTimezoneError:
+        return None
+    return geo.timezone, geo.geolocation_override()
+
+
+def geo_of_exit(session: Any, outcome: str, current: Optional[Exit]) -> "tuple[Optional[str], Optional[Dict[str, float]]]":
+    """The zone and the position (the ``geolocation`` object of a context, None when the exit has no point) the session declares for the exit it
+    is at, given the outcome of the check (`egress_ancora_valido`) and the exit measured now (`current`).
+
+    * `USCITA_REGGE`: the exit is the one of the launch, so the zone and the position of the launch (`_launch_timezone`, `_launch_geolocation`).
+    * `USCITA_DERIVATA`: what the core decides for the exit now. It is the SAME function that decided the launch's (`invisible_core._geo.session_geo_of`),
+      given what the caller asked for at launch (`_timezone_requested`: a zone written at launch comes back unchanged, "auto" is decided again), the proxy, the
+      primary tag of the language the session decided and the seed: no second formula here. When the core cannot decide the zone (`GeoTimezoneError`,
+      for instance a database that cannot be had) nothing is known about the new place, so the target is what the session declares now.
+    * `USCITA_NON_MISURABILE`: nothing was measured, so what the session declares now.
+
+    The language is not here on purpose: it is decided once, at launch, and a page that sees a user change language in the middle of a visit sees
+    what no user does."""
+    if outcome == USCITA_REGGE:
+        return session._launch_timezone, session._launch_geolocation
+    if outcome == USCITA_DERIVATA and current is not None:
+        decided = decided_geo_of(current, session._timezone_requested or "auto", session._proxy, session._locale.primary, session.seed)
+        if decided is None:
+            return session._timezone, session._geolocation
+        return decided
+    return session._timezone, session._geolocation
+
+
+def follow_exit(session: Any, outcome: str, current: Optional[Exit]) -> Dict[str, Any]:
+    """Make the session declare what `geo_of_exit` gives for the exit it is at, and return what changed, as the fields of the command the contexts
+    are told with: ``timezoneId`` when the zone changed, ``geolocation`` when the position changed (empty when nothing did).
+
+    A new position that is None (the exit has no point) leaves the current one and changes nothing: no command. The declared network (`declared_network`,
+    `_exit`) is not touched: the families of the launch stay the engine's. The ROAD (the /64 that WebRTC declares and the UDP of the exit) follows too,
+    but it is not a field of a context: `road_to_follow` says when it moves and `CommonLaunch._road_to_follow` carries it."""
+    timezone, geolocation = geo_of_exit(session, outcome, current)
+    changes: Dict[str, Any] = {}
+    if timezone and timezone != session._timezone:
+        session._timezone = timezone
+        changes["timezoneId"] = timezone
+    if geolocation is not None and geolocation != session._geolocation:
+        session._geolocation = dict(geolocation)
+        changes["geolocation"] = dict(geolocation)
+    return changes
+
+
+def exit_with_udp(proxy: Dict[str, Any], current: Exit, udp_stun_servers: Optional[Any]) -> Exit:
+    """`current` (the exit the check measured, with no UDP exchange asked: `measure_exit(proxy, ())`) with the UDP of THAT exit measured now, by the core.
+
+    The exchange is the core's own (`invisible_core._udp_exit.start_measurement`, then `exit_is` with the addresses of `current`, then `probe`), through
+    `proxy`, from `udp_stun_servers` (the session's list, None for the core's defaults). It ends by itself, at the end of nICEr's schedule: no deadline of
+    ours. A proxy with no relay (HTTP, HTTPS, SOCKS4: `start_measurement` gives None) is asked nothing: `current` with `udp=None`, with no network at all.
+    Raises whatever the exchange raises: the caller (`road_to_follow`) leaves the road as it was."""
+    from invisible_core import _udp_exit
+    pending = _udp_exit.start_measurement(proxy, udp_stun_servers)
+    if pending is None:
+        return dataclasses.replace(current, udp=None)
+    pending.exit_is(current.v4, current.v6)
+    return dataclasses.replace(current, udp=pending.probe())
+
+
+def _road_of(proxy: Dict[str, Any], exit: Exit) -> Dict[str, Any]:
+    """The `road` the proxy commands carry for `exit` behind `proxy`: the core's, the one `launch_proxy_command` and `context_proxy_command` put in the command."""
+    from invisible_core._udp_exit import launch_proxy_command
+    return launch_proxy_command(proxy, exit=exit)[1]["road"]
+
+
+def road_to_follow(proxy: Optional[Dict[str, Any]], birth: Optional[Exit], declared: Optional[Exit], outcome: str, current: Optional[Exit],
+                   udp_stun_servers: Optional[Any]) -> Optional[Exit]:
+    """The exit whose road the engine is to be told after a check, or None when there is nothing to send. The ONE rule of the three roads (the session
+    of the launch, the served browser, the contexts given a proxy of their own), so they cannot drift (decision wrapper-08, 19/12).
+
+    `birth` is the exit the road was born with (the launch's, or the endpoint's of a context with a proxy of its own); `declared` is the exit whose road the engine
+    has NOW (`birth` until a road was sent); `outcome` and `current` are what `egress_ancora_valido` gave.
+
+    * `USCITA_REGGE`: the road of `birth`, when the engine has another. No measurement: its UDP was measured when it was born.
+    * `USCITA_DERIVATA` with the families of `birth`: the road of `current` with ITS UDP measured now (`exit_with_udp`), unless `current` has the addresses
+      (`v4`, `v6`, `seen`) of the exit the road already declares: that one is measured. One UDP ASSOCIATE more at the proxy per change of exit, accepted.
+    * `USCITA_DERIVATA` with other families: None. The engine reads the families of the launch once, from its environment, and the declared network is
+      drawn from them: a known limit of this version (a changed family set keeps the road and the network of the launch; the zone and the position follow).
+    * `USCITA_NON_MISURABILE`: None.
+
+    It is sent only when the road changes: `to_road` of the new exit is not the one the engine has. A measurement that fails (any exception: it is the
+    network or the proxy, which say nothing of where the page leaves from) gives None, as `egress_ancora_valido` gives `USCITA_NON_MISURABILE` for one: the
+    road stays as it was, and nothing is refused."""
+    if not proxy or birth is None:
+        return None
+    declared = birth if declared is None else declared
+    if outcome == USCITA_REGGE:
+        target = birth
+    elif outcome == USCITA_DERIVATA and current is not None:
+        if current.families != birth.families:
+            return None
+        if (current.v4, current.v6, current.seen) == (declared.v4, declared.v6, declared.seen):
+            return None
+        try:
+            target = exit_with_udp(proxy, current, udp_stun_servers)
+        except Exception:                               # noqa: BLE001 - the same schema as `egress_ancora_valido`: a failed probe leaves what the session declares
+            return None
+    else:
+        return None
+    try:
+        return None if _road_of(proxy, target) == _road_of(proxy, declared) else target
+    except ValueError:                                  # a proxy the core cannot read has no road to send (the launch refused it already)
+        return None
+
+
 class CommonLaunch:
     """The six methods both entry points had, written once.
 
@@ -486,7 +585,7 @@ class CommonLaunch:
     `_cursor_engine`, `_extra_prefs`, `_headless`, `_humanize`,
     `_lifetime_guard`, `_locale` (the core's SessionLocale, None until
     `__enter__` decides it), `_profile`, `_session_token`, `_show_cursor`,
-    `_timezone` and `_virtual_display` in their own
+    `_timezone`, `_timezone_requested` (the ``timezone=`` of the caller), `_session_geo_contexts` (the live contexts that took the zone or the position of the session, `_take_session_geo`) and `_virtual_display` in their own
     `__init__`; `_exit` (the core's `Exit`, None until `__enter__` measures it) and `_geolocation` (the position the session declares, the
     ``geolocation`` object of a context, None until `__enter__` decides it
     and when the exit has no point) is the class default below. They already did, identically, which is why this works at all.
@@ -508,6 +607,72 @@ class CommonLaunch:
     #: (`declared_network`, which has no answer without it), the exit that travels to the server in the prefs
     #: (`EXIT_PREF`, the whole `_exit`), from which the server builds the road of the first command and the check that the exit holds (`egress_ancora_valido`).
     _exit: Optional[Exit] = None
+
+    #: The zone and the position the launch decided (`apply_session_geo`), which `_timezone` and `_geolocation` follow away from and back to
+    #: when the exit changes and comes back (`geo_of_exit`); and the ``timezone=`` the caller wrote at launch ("" or "auto" when it asked for the zone
+    #: of the exit), which the core is given again to decide the zone of the exit now. Set by `__init__` (`_timezone_requested`) and by `apply_session_geo`.
+    _launch_timezone: Optional[str] = None
+    _launch_geolocation: Optional[Dict[str, float]] = None
+    _timezone_requested: str = ""
+
+    #: The exit whose road the engine has now (`road_to_follow` sends one when the exit changes with the same families, and the launch's when it comes back): None means
+    #: the launch's, which is where `apply_session_geo` leaves it. Set only once the command went. `_exit` itself never changes: `egress_ancora_valido` compares with it.
+    _road_exit: Optional[Exit] = None
+    #: Who the road is sent through: the browser of the launch, or the persistent context when the launch has no browser object (`_patch_new_context_defaults`,
+    #: `_follow_exit_in_persistent_context`). None before either was made: nothing is sent, and nothing is measured for it.
+    _road_owner: Any = None
+
+    def _take_session_geo(self, context: Any, merged: Dict[str, Any], written: Dict[str, Any]) -> None:
+        """Keep `context` in the list of the contexts that took the zone or the position of the session, and which of the two, until it closes.
+
+        `merged` are the options the context was made with, `written` the ones the caller wrote: it took the zone when it has a ``timezone_id`` the caller
+        did not write, and the position when it has a ``geolocation`` the caller did not write. A context with a proxy of its own has neither (the
+        session does not merge them into it, `context_defaults_for`), and a context with both written is not kept: nothing of the session follows into it."""
+        took = frozenset(field for field, option in (("timezoneId", "timezone_id"), ("geolocation", "geolocation"))
+                         if merged.get(option) is not None and option not in written)
+        if not took:
+            return
+        entry = (context, took)
+        self._session_geo_contexts.append(entry)
+
+        def forget(*_: Any) -> None:
+            if entry in self._session_geo_contexts:
+                self._session_geo_contexts.remove(entry)
+
+        context.on("close", forget)
+
+    def _exit_check_is_due(self) -> bool:
+        """Whether the exit of the session is to be measured again now, and if so the interval starts: there is a proxy and an exit seen at launch, and
+        `_INTERVALLO_CONTROLLO_USCITA_S` has gone by since the last check (the first one is due that long after the measure of the launch, `apply_session_geo`). The ONE rule of the sync launcher, the async
+        one and the served browser (`RemoteEndpoint._follow_exit`), so the three ask the proxy no more often than each other."""
+        if not self._proxy or self._exit is None or not self._exit.seen:
+            return False
+        now = time.monotonic()
+        if now - self._ultimo_controllo_uscita < self._INTERVALLO_CONTROLLO_USCITA_S:
+            return False
+        self._ultimo_controllo_uscita = now
+        return True
+
+    def _road_to_follow(self, outcome: str, current: Optional[Exit]) -> Optional[Exit]:
+        """The exit whose road the engine is to be told after this check (`road_to_follow`, given the road it has now: `_road_exit`, else the launch's), or None.
+        Measures the UDP of a new exit, on the network: the async class runs it off the loop. None too when there is nobody to send it through."""
+        if self._road_owner is None:
+            return None
+        return road_to_follow(self._proxy, self._exit, self._road_exit, outcome, current, self._udp_stun_servers)
+
+    @staticmethod
+    def _road_params(road: Exit) -> Dict[str, Any]:
+        """The params of ``setSessionRoad``: the exit whose road the server tells the engine, whole, on the wire. It carries no proxy: the server holds the launch's."""
+        return {"exit": road.to_wire()}
+
+    def _session_geo_commands(self, changes: Dict[str, Any]) -> "list[tuple[Any, Dict[str, Any]]]":
+        """(context, the fields of ``setSessionGeo``) for every live context that took what `changes` says moved; a context that took neither field moved is left out."""
+        commands = []
+        for context, took in list(self._session_geo_contexts):
+            fields = {field: value for field, value in changes.items() if field in took}
+            if fields:
+                commands.append((context, fields))
+        return commands
 
     def _resolve_headless(self) -> bool:
         """Translate the user's ``headless`` flag.

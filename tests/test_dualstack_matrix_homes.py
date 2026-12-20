@@ -109,6 +109,24 @@ def test_a_windows_part_without_its_cells_of_another_home_is_one_group(total: in
     assert total != 3 or stripped_of_cli4, "the division in 3 has cells of the home cli4 to take out"
 
 
+def windows_parts_of_the_registry() -> int:
+    """The number of parts the Windows job runs: the rows ``wrapper.e2e.dualstack.windows.*`` of ci/required-suites.json, one part each (the step of e2e.yml that sets DUALSTACK_PARTS counts them the same way)."""
+    rows = json.loads((Path(__file__).resolve().parent.parent / "ci" / "required-suites.json").read_text(encoding="utf-8"))
+    return len([row for row in rows if row["id"].startswith("wrapper.e2e.dualstack.windows.")])
+
+
+def test_every_windows_part_of_the_division_the_job_runs_has_cells_and_is_divided_by_home() -> None:
+    """The division the Windows job runs (as many parts as its rows in the registry): every part has a cell, so no job runs an empty part, and ``homes_of_part`` divides each one by home without the error of a reference asked by
+    cells of two homes; the groups hold every cell and every reference of the part once."""
+    total = windows_parts_of_the_registry()
+    assert total >= 1
+    for _part, plan in parts_of("windows", total):
+        assert plan.cells, "part %d/%d of the Windows division has no cell" % (plan.index, total)
+        groups = matrix.homes_of_part(plan, "windows")
+        assert sorted(c.id for g in groups for c in g.cells) == sorted(c.id for c in plan.cells), "part %d/%d: no cell is lost or run twice" % (plan.index, total)
+        assert sorted(r.id for g in groups for r in g.references) == sorted(r.id for r in plan.references), "part %d/%d: no reference is lost or run twice" % (plan.index, total)
+
+
 def test_a_reference_that_cells_of_two_homes_ask_is_an_error_that_names_it_and_the_cells() -> None:
     dual = matrix.cell_by_id("direct-cli46")
     other = dataclasses.replace(matrix.cell_by_id("direct-cli4"), id="direct-cli4-twin", ref_family=dual.ref_family)      # a cell of the home cli4 that is read against the retail run of cli46
@@ -324,9 +342,9 @@ class Session:
         self.events.append(("model", world.home, side))
         return e2e.Model(side, self.tmp_path / ("model-%s-%s" % (side, world.home)), {"name": "pref", "branch": "default", "value": True})
 
-    def execute(self, world: e2e.World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Any, watch: bool, observed: bool = False, held: Optional[str] = None, probe_udp: bool = False) -> matrix.RunData:
+    def execute(self, world: e2e.World, run_id: str, executor: str, side: str, case: Dict[str, Any], net: str, roads: Any, watch: bool, observed: bool = False, held: Optional[str] = None, aaaa_first: bool = False, probe_udp: bool = False, probe_relay_of: Any = None) -> matrix.RunData:
         self.events.append(("run", world.home, run_id))
-        self.runs[run_id] = {"home": world.home, "case": case, "side": side}
+        self.runs[run_id] = {"home": world.home, "case": case, "side": side, "held": held, "aaaa_first": aaaa_first}
         return matrix.RunData(record={"launch": {"ok": True}, "errors": []})
 
     def run(self, total: int = 3) -> e2e.Measured:
@@ -369,6 +387,31 @@ def test_each_run_is_launched_with_the_ports_of_its_lab_and_the_homes_of_the_run
     assert [c.id for c in measured.selected] == [c.id for c in matrix.part_plan(matrix.cells_catalogue(), part_with("direct-cli4"), "windows").cells], "the cells are the ones of the part, in the order of the catalogue"
     assert set(measured.ours) == {c.id for c in measured.selected} and set(measured.references) == {r.id for r in measured.reference_list}
     assert measured.reference_list.count(CLI4_REFERENCE) == 1 and len(measured.reference_list) == len(set(measured.reference_list))
+
+
+def test_each_run_is_given_the_network_its_reference_or_cell_declares_what_it_holds_back_and_the_order_of_its_answers(session: Session) -> None:
+    session.run(1)      # one part with every cell, so the runs below are all in it
+    direct_dual_stack = session.runs[e2e._run_name("retail-" + matrix.Reference("cli46", "standard").id)]
+    assert (direct_dual_stack["held"], direct_dual_stack["aaaa_first"]) == (None, True), "retail direct on a network that holds nothing and has IPv6: the AAAA answer arrives first"
+    assert session.runs[e2e._run_name("ours-direct-cli46")]["aaaa_first"] is True
+    held = session.runs[e2e._run_name("ours-held-aaaa-cli46")]
+    assert (held["held"], held["aaaa_first"]) == ("AAAA", False), "a network that holds the AAAA back declares no order of its own"
+    assert session.runs[e2e._run_name("retail-" + matrix.Reference("cli46", "dual-only", held="AAAA").id)]["aaaa_first"] is False
+    assert session.runs[e2e._run_name("ours-direct-cli4")]["aaaa_first"] is False and session.runs[e2e._run_name("retail-" + matrix.Reference("cli4", "standard").id)]["aaaa_first"] is False, "no IPv6 at the client"
+    assert session.runs[e2e._run_name("ours-proxy-socks5-both-v6first")]["aaaa_first"] is False, "a run through a road: the family is the proxy's"
+
+
+def test_the_network_of_a_run_is_written_with_what_it_holds_back_and_the_order_of_its_answers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    written: List[Tuple[Any, ...]] = []
+    monkeypatch.setattr(e2e.latency, "write_network", lambda path, held, names, **options: written.append((path, held, list(names), options)))
+    world = a_world(tmp_path, lab.DUAL_STACK, DUAL_PORT)
+    world.set_network(None, True)      # no profile file: nothing is written
+    assert written == []
+    world.latency = tmp_path / "latency.json"
+    world.set_network(None, True)
+    world.set_network("AAAA", False)
+    names = [matrix.destination_host(d) for d in matrix.HE_DESTINATIONS]
+    assert written == [(world.latency, None, names, {"aaaa_first": True}), (world.latency, "AAAA", names, {"aaaa_first": False})]
 
 
 def test_the_lab_of_cli4_makes_its_own_models_because_a_model_profile_trusts_the_ca_of_the_lab_it_was_made_in(session: Session) -> None:

@@ -35,7 +35,7 @@ as getaddrinfo takes it) is its own address and is not asked.
 THE NAMES ONLY (``names_only``: true). A proxy that resolves every name itself, with its own resolver, and refuses an address a client has resolved: SOCKS5 answers a CONNECT to an address in every form (ATYP 1, ATYP 4, and ATYP 3 that carries an IP literal, which is what retail Firefox with remote DNS sends for a literal destination) with reply 0x02 (connection not
 allowed by ruleset) and a CONNECT to a name (ATYP 3 that is not a literal) is served, the name resolved by the lab's DNS and never by the system; an HTTP proxy answers a CONNECT to an IPv4 literal or to ``[IPv6]`` with 403 and serves a CONNECT to a name.
 Everything else is as it is without the option (an absolute-form request, the exit policy, UDP), except one answer: a SOCKS5 proxy with ``udp`` ``none`` refuses UDP ASSOCIATE with reply 0x02 (connection not allowed by ruleset) and
-not with 0x07, the answer a residential provider that takes names only gives on its endpoint that carries no UDP (census of 18/12/2026, a private study repository). The record of a refused request has the outcome ``literal_refused`` (``target_kind`` ``lit4`` or ``lit6``, ``atyp`` for SOCKS5,
+not with 0x07, the answer a residential provider that takes names only gives on its endpoint that carries no UDP (census of 18/12/2026, the catalogue of the classes). The record of a refused request has the outcome ``literal_refused`` (``target_kind`` ``lit4`` or ``lit6``, ``atyp`` for SOCKS5,
 ``status`` 403 for HTTP), and the same record fields as every other request: what the proxy saw is what a test reads.
 
 THE LAB ONLY. A literal, or an address the resolver gives, that is not loopback or in the documentation ranges (the ranges of ``_dualstack_lab``) is refused (SOCKS5 0x02, SOCKS4 0x5B,
@@ -1623,7 +1623,9 @@ class Proxy:
             self._record("UDP_ASSOCIATE", CLOSED, kind=requested, atyp=atyp, seq=seq)
 
     def _udp_loop(self, control: socket.socket, association: _Association) -> None:
-        """One worker (the job of the control connection) for each association: the client's datagrams, the replies of the exit sockets, and the control connection, until the control connection ends or the proxy stops."""
+        """One worker (the job of the control connection) for each association: the client's datagrams, the replies of the exit sockets, and the control connection, until the control connection ends or the proxy stops. When the control connection ends by its EOF the datagrams the relay already
+        received belong to the association (RFC 1928 section 7: it lasts as long as the control connection, and a datagram that arrived while it was alive was sent to it), so they are read before the loop returns (``_udp_drain``): the order in which the EOF and the datagrams become
+        readable is the order of the kernel, and a relay that guarded the control first lost the datagrams that were already there. A stop of the proxy returns at once."""
         while True:
             watched = [control, association.relay, self._stop_r] + list(association.exits.values())
             ready, _, _ = select.select(watched, [], [])
@@ -1632,6 +1634,7 @@ class Proxy:
             if control in ready:
                 try:
                     if not control.recv(4096):
+                        self._udp_drain(association)
                         return
                 except OSError:
                     return
@@ -1639,6 +1642,14 @@ class Proxy:
                 self._udp_out(association)
             for sock in [s for s in association.exits.values() if s in ready]:
                 self._udp_in(association, sock)
+
+    def _udp_drain(self, association: _Association) -> None:
+        """Every datagram the relay already holds goes through ``_udp_out`` as the ones of the loop do (the same records), each read once ``select`` says it is there (a look with no wait, so the socket keeps its mode), until the relay holds none; an error of the socket ends it."""
+        try:
+            while select.select([association.relay], [], [], 0)[0]:
+                self._udp_out(association)
+        except (OSError, ValueError):
+            return
 
     def _udp_record(self, direction: str, outcome: str, *, atyp: Optional[int] = None, host: Optional[str] = None, kind: Optional[str] = None, port: Optional[int] = None,
                     family: Optional[int] = None, size: int = 0, **extra: Any) -> None:

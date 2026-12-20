@@ -54,16 +54,14 @@ every step it would walk (run 50523740899).
 """
 from __future__ import annotations
 
-import contextlib
 import importlib
 import json
 import os
 import pathlib
-import secrets
 import shutil
 import sys
 import tempfile
-from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
 
 import pytest
@@ -71,11 +69,10 @@ import pytest
 import _dualstack_cells as cells
 import _dualstack_matrix as matrix
 import _dualstack_proxies as dsp
-import _dualstack_services as services
-import _lab_egress
 import _proxy_lab as lab_of
 import _proxy_requests_beyond_stock as beyond
 import _doh_servers
+from _lab_echoes import Echoes, _echoes
 from _proxy_lab import Lab
 from fakeweb import journey_site, profile_p2, profile_p4, sites
 
@@ -109,40 +106,6 @@ def lab(tmp_path_factory):
     made = Lab(tmp_path_factory.mktemp("fakeweb-behind-a-double"))
     yield made
     made.close()
-
-
-class Echoes:
-    """The echoes of the lab as a launch of ours meets them: ``hosts`` (the echo names the core asks where it leaves from), ``literals`` (the echo addresses it asks), ``port`` (where they listen, on loopback), ``bundle`` (the authority the
-    core is given to trust them), ``records`` (one dict for each question an echo answered) and ``failures`` (a connection an echo could not serve: a client that refused its certificate)."""
-
-    def __init__(self, hosts: FrozenSet[str], literals: FrozenSet[str], bundle: pathlib.Path) -> None:
-        self.hosts, self.literals, self.bundle = hosts, literals, bundle
-        self.port = 0
-        self.records: List[Dict[str, Any]] = []
-        self.failures: List[str] = []
-
-    def served_by(self, proxy: lab_of.LabProxy) -> None:
-        """The double ends a CONNECT to port 443 of every echo name and every echo literal at the echoes."""
-        proxy.serve_hosts(sorted(self.hosts) + sorted(self.literals), ("127.0.0.1", self.port), services.HTTPS_PORT)
-
-
-@contextlib.contextmanager
-def _echoes(lab: Lab) -> Iterator[Echoes]:
-    """The service the dual-stack lab runs for the question of the exit (``EchoServer``), on loopback: HTTPS for every echo name and every echo literal the installed core asks (``echo_hosts``), under an authority of the lab and ONE certificate
-    that holds the names and the addresses, and the answer is the public address every direct launch of the tests declares (``_lab_egress.LAB_EGRESS_IP``), which the lab's GeoIP database maps to New York and en-US."""
-    hosts, literals = services.echo_hosts()
-    addresses = sorted({address for _family, address in literals})
-    authority = services.LabAuthority(lab.directory / ("fakeweb-echoes-" + secrets.token_hex(4)))
-    certificate, key = authority.issue("echoes", sorted(hosts), addresses)
-    found = Echoes(frozenset(hosts), frozenset(addresses), authority.bundle)
-    server = services.EchoServer(services.open_sockets(("127.0.0.1",), ("tcp",), 0), certificate, key, found.records.append,
-                                 lambda service, failure: found.failures.append("%s: %s: %s" % (service, type(failure).__name__, failure)), services.parse_declared_exits(_lab_egress.LAB_EGRESS_IP))
-    found.port = server.port
-    server.start()
-    try:
-        yield found
-    finally:
-        server.stop()
 
 
 def _stock_client():
