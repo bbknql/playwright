@@ -7,7 +7,7 @@ What it checks, per display scale, against retail Firefox 159.0 on Windows 11 me
      ``mozInnerScreenX/Y``) and the offset the mouse events carry (``screenX - clientX``, ``screenY - clientY``), and the page's probe (a copy of the one of
      the retail captures' ``window_geometry/page.html``): ``matchMedia`` width, height, aspect-ratio and resolution (found exactly by binary search over ``min-``
      queries), ``documentElement.clientWidth`` and ``clientHeight``, and ``visualViewport`` width, height, scale, offsetLeft, offsetTop, pageLeft and pageTop
-     (``RETAIL_PROBE``, printed from the raw files of capture round 4);
+     (the row's cell of ``ci/retail-maximized-cells.json``, read from the raw files of the retail capture);
   2. fullscreen in and out FROM the maximized window: the page enters fullscreen with a real click on a button whose handler calls
      ``document.documentElement.requestFullscreen()`` (the click is the client's own, so it is a user gesture, as in ``scripts/ci_host_gate.py``) and reads the
      window (outer == inner == the declared CSS screen, ``screenX/Y`` 0, ``mozInnerScreen`` 0, the events' offset 0), then ``document.exitFullscreen()`` and reads it
@@ -19,8 +19,13 @@ What it checks, per display scale, against retail Firefox 159.0 on Windows 11 me
      a pin's: inner, outer, ``screenX/Y``, ``mozInnerScreen``, ``devicePixelRatio`` and the probe (``visualViewport``, media queries) equal to the maximized
      state of retail (``test_the_main_window_with_no_viewport_reads_the_retail_sizes``; no skip on any system).
 
-Four display scales: 1.0, 1.25 and 1.5 on a 1920x1080 panel (device pixels) and 2.0 on a 1600x1200 one. At 1.5 and 2.0 the browser chrome is the compact bar
-(``screen.availHeight`` 672 CSS pixels at 1.5, 552 at 2.0).
+The screens are the ROWS OF THE CORE'S TABLE (``invisible_core._fpforge.generate.TABLES["screens"]``, read from the installed core by ``_retail_maximized_cells.table_rows``: no list is
+copied here): every (width, height, scale) it can declare, run with seed 42 and the three parts of the screen pinned (``screen.width``, ``screen.height``, ``screen.dpr``). What retail
+answers at a row is its CELL of ``ci/retail-maximized-cells.json`` (the launch ``m`` of the retail window-geometry capture at that panel and scale, written by
+``scripts/extract_retail_maximized_cells.py``): the window, the work area and the page's probe. A row with no cell is RED with the reason (``_retail_maximized_cells.cell_of``): the
+capture could not set it, or it is not taken yet; there is no skip and no exception. The frames, the popups and the transformed frames are compared at the rows whose retail capture
+has them (``RETAIL_FRAMES``, ``RETAIL_POPUPS`` and ``RETAIL_TRANSFORMED`` below: 1920x1080 at 1.0, 1.25 and 1.5, 1600x1200 at 2.0); the fullscreen round trip holds at every row.
+At the compact bar (``screen.availHeight`` 672 CSS pixels at 1.5 on 1920x1080, 552 at 2.0 on 1600x1200, and on every short work area) the chrome is the cell's own.
 A page reads everything in CSS pixels, so the frame in CSS pixels is the frame in device pixels over the scale, rounded the way retail rounds it: the numbers
 below are what retail answers, not a formula of this test.
 
@@ -70,6 +75,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import pytest
 from _fission_frames import Sites, wait_frame
+import _retail_maximized_cells as retail_cells
 import _retail_window_formula as formula
 from _waits import wait_until
 
@@ -186,70 +192,21 @@ OPEN = (280, 40)
 POPUP_POINT = (150, 170)
 
 READ = """() => ({ow: outerWidth, oh: outerHeight, iw: innerWidth, ih: innerHeight, sx: screenX, sy: screenY,
-                 mx: mozInnerScreenX, my: mozInnerScreenY, dpr: devicePixelRatio, availH: screen.availHeight,
+                 mx: mozInnerScreenX, my: mozInnerScreenY, dpr: devicePixelRatio, availW: screen.availWidth, availH: screen.availHeight,
                  scw: screen.width, sch: screen.height, fs: document.fullscreenElement !== null})"""
 
-# What retail answers, per case: the maximized reading.
-# A key that is not in an entry is a value the measurement did not name: it is not asserted (the invariant of the events is, always).
-CASES: Dict[str, Dict[str, Any]] = {
-    "1920x1080-dpr1.0": {
-        "dpr": 1.0,
-        "panel": (1920, 1080),
-        "maximized": {"ow": 1936, "oh": 1048, "iw": 1920, "ih": 947, "sx": -8, "sy": -8, "mx": 0, "my": 85},
-    },
-    "1920x1080-dpr1.25": {
-        "dpr": 1.25,
-        "panel": (1920, 1080),
-        "maximized": {"ow": 1550, "oh": 830, "iw": 1536, "ih": 731, "sx": -7, "sy": -7, "my": 84.8},
-    },
-    # the compact bar: availHeight is 672 CSS pixels
-    "1920x1080-dpr1.5": {
-        "dpr": 1.5,
-        "panel": (1920, 1080),
-        "availH": 672,
-        "maximized": {"iw": 1280, "ih": 599, "my": 72.667},
-    },
-    # the compact bar again, on a 1600x1200 panel (retail live: availHeight is 552 CSS pixels)
-    "1600x1200-dpr2.0": {
-        "dpr": 2.0,
-        "panel": (1600, 1200),
-        "availH": 552,
-        "maximized": {"ow": 813, "oh": 565, "iw": 800, "ih": 479, "sx": -6, "sy": -6, "mx": 0, "my": 73},
-    },
-}
+#: The rows of the core's table of screens: every (width, height, scale) a seed can declare. Each is a case of the tests below.
+ROWS = retail_cells.table_rows()
 
 
-# What retail answers to the page's probe (``window.__probe`` above, the very function of the page.html of the retail captures), per case: the media queries found
-# by binary search (width, height, aspect-ratio times 10000 rounded down, resolution in dppx times 100), the root's client size and the visual viewport.
-# Each value below is the one printed by a script from the raw.json named in the comment above its case (round 4 of the window-geometry capture, Firefox 159.0
-# retail on GitHub's Windows runners, display launch "a"); none is retyped. The key of a case is the capture's step name ("maximized"). Round 3 (window-geometry-r3)
-# holds the same values for the step it has.
-RETAIL_PROBE: Dict[str, Dict[str, Dict[str, Any]]] = {
-    # source: captures/firefox-159.0/github-runner/2026-11-25-window-geometry-r4/dpr1/1920x1080/a/raw.json, steps[...].content.probe
-    # sha256 5b6eea2939717aacafb539af3f67611a151a4ae0cfabb7b60dcf5a71c8c575be
-    "1920x1080-dpr1.0": {
-        # maximized
-        "maximized": {"mq_width": 1920, "mq_height": 947, "mq_aspect_x10000": 20274, "mq_resolution_x100": 100, "client_w": 1920, "client_h": 947, "vv_w": 1920, "vv_h": 947, "vv_scale": 1, "vv_left": 0, "vv_top": 0, "vv_page_left": 0, "vv_page_top": 0},
-    },
-    # source: captures/firefox-159.0/github-runner/2026-11-25-window-geometry-r4/dpr1.25/1920x1080/a/raw.json, steps[...].content.probe
-    # sha256 17ba49d7573e3aa61ff439e89392c9d3ea6dc83051f97b6dbd2a4fb7a8fb9887
-    "1920x1080-dpr1.25": {
-        # maximized
-        "maximized": {"mq_width": 1536, "mq_height": 731, "mq_aspect_x10000": 21006, "mq_resolution_x100": 125, "client_w": 1536, "client_h": 731, "vv_w": 1536, "vv_h": 731.2000122070312, "vv_scale": 1, "vv_left": 0, "vv_top": 0, "vv_page_left": 0, "vv_page_top": 0},
-    },
-    # source: captures/firefox-159.0/github-runner/2026-11-25-window-geometry-r4/dpr1.5/1920x1080/a/raw.json, steps[...].content.probe
-    # sha256 6422295bf112ab74b1c4cf691fd1c0382655093037c39aa6cae96d91fca5785f
-    "1920x1080-dpr1.5": {
-        # maximized
-        "maximized": {"mq_width": 1280, "mq_height": 599, "mq_aspect_x10000": 21357, "mq_resolution_x100": 150, "client_w": 1280, "client_h": 599, "vv_w": 1280, "vv_h": 599.3333129882812, "vv_scale": 1, "vv_left": 0, "vv_top": 0, "vv_page_left": 0, "vv_page_top": 0},
-    },
-    # source: captures/firefox-159.0/github-runner/2026-11-25-window-geometry-r4/dpr2/1600x1200/a/raw.json, steps[...].content.probe
-    # sha256 be0c1610951900a32095d4965a7c9a9eae2fbf3e14791b2a55fdc8d25c75e360
-    "1600x1200-dpr2.0": {
-        # maximized
-        "maximized": {"mq_width": 800, "mq_height": 479, "mq_aspect_x10000": 16701, "mq_resolution_x100": 200, "client_w": 800, "client_h": 479, "vv_w": 800, "vv_h": 479, "vv_scale": 1, "vv_left": 0, "vv_top": 0, "vv_page_left": 0, "vv_page_top": 0},
-    },
-}
+def _spec(row) -> Dict[str, Any]:
+    """What retail answers at a row of the table: its cell of the maximized window, or a red assertion that names the row (never a skip).
+
+    ``panel`` is the screen in device pixels, ``screen`` the one a page reads (CSS pixels), ``avail`` its work area, ``maximized`` the window as retail reads it
+    (the step's values, all eight) and ``probe`` the page's probe (media queries, client size, visual viewport)."""
+    cell = retail_cells.cell_of(row)
+    return {"dpr": row[2], "panel": (row[0], row[1]), "screen": tuple(cell["screen_css"]), "avail": tuple(cell["avail_css"]),
+            "maximized": dict(cell["observed"]), "probe": dict(cell["probe"]), "case": retail_cells.case_id(row)}
 
 
 # What retail answers to a frame and to a popup (round 5 of the window-geometry capture: Firefox 159.0 retail on GitHub's Windows runners, GitHub run
@@ -327,7 +284,7 @@ def _stable(page, ask: Optional[Tuple[int, int]], fullscreen: Optional[bool] = N
 
 
 def _probe(page) -> Dict[str, Any]:
-    """What ``window.__probe`` answers, reduced to the values RETAIL_PROBE holds (the page gives its own JSON string)."""
+    """What ``window.__probe`` answers, reduced to the values a cell's ``probe`` holds (the page gives its own JSON string)."""
     raw = json.loads(page.evaluate("() => window.__probe()"))
     found, client, vv = raw["found"], raw["client"], raw["visualViewport"]
     return {"mq_width": found["width"], "mq_height": found["height"], "mq_aspect_x10000": found["aspect-ratio_x10000"],
@@ -363,6 +320,14 @@ def _event_offset(page, point: Tuple[int, int], target=None, origin: Tuple[int, 
                and (target.evaluate("() => window.__last") or {}).get("cy") == client[1],
                DEADLINE_S, lambda: page.wait_for_timeout(50))
     return target.evaluate("() => window.__last")
+
+
+def _check_screen(step: str, reading: Dict[str, Any], spec: Dict[str, Any]) -> None:
+    """The screen and the work area a page reads (CSS pixels) against the retail cell's: ``screen.width``, ``screen.height``, ``availWidth``, ``availHeight``."""
+    assert (reading["scw"], reading["sch"]) == spec["screen"], (
+        "%s: screen.width x height reads %rx%r, retail Firefox 159.0 on Windows reads %rx%r (whole reading: %r)" % (step, reading["scw"], reading["sch"], spec["screen"][0], spec["screen"][1], reading))
+    assert (reading["availW"], reading["availH"]) == spec["avail"], (
+        "%s: screen.availWidth x availHeight reads %rx%r, retail reads %rx%r (whole reading: %r)" % (step, reading["availW"], reading["availH"], spec["avail"][0], spec["avail"][1], reading))
 
 
 def _check_reading(step: str, reading: Dict[str, Any], event: Dict[str, Any], expected: Dict[str, Any], dpr: float) -> None:
@@ -600,15 +565,17 @@ def _check_transformed_frames(page, sites, step: str, case: str, parent: Dict[st
             page.evaluate(TRANSFORMED_OFF)
 
 
-@pytest.mark.parametrize("case", sorted(CASES))
-def test_the_maximized_window_frames_and_popups_read_retail(firefox_binary, case):
+@pytest.mark.parametrize("row", ROWS, ids=retail_cells.case_id)
+def test_the_maximized_window_frames_and_popups_read_retail(firefox_binary, row):
+    """One row of the core's table of screens, seed 42 and its three parts pinned: the maximized window, the work area and the probe read the retail cell of the row exactly; the
+    fullscreen round trip gives the window back; the frames, popups and transformed frames equal retail's where the capture has them. A row with no retail cell is red."""
     from invisible_playwright import InvisiblePlaywright
 
-    spec = CASES[case]
+    spec = _spec(row)
+    case = spec["case"]
     dpr = spec["dpr"]
     panel = spec["panel"]
-    # the declared screen a page reads: the panel over the scale, rounded as the engine rounds it
-    screen = (int(panel[0] / dpr + 0.5), int(panel[1] / dpr + 0.5))
+    screen = spec["screen"]
     points = iter(POINTS)
     pin = {"screen.width": panel[0], "screen.height": panel[1], "screen.dpr": dpr}
     with Sites() as s:
@@ -623,43 +590,42 @@ def test_the_maximized_window_frames_and_popups_read_retail(firefox_binary, case
             # 1. the window as it opens, maximized
             maximized = _stable(page, None)
             maximized_event = _event_offset(page, next(points))
-            if "availH" in spec:
-                assert maximized["availH"] == spec["availH"], "the compact bar: screen.availHeight reads %r, retail %r" % (maximized["availH"], spec["availH"])
+            _check_screen("maximized (%s)" % case, maximized, spec)
             _check_reading("maximized (%s)" % case, maximized, maximized_event, spec["maximized"], dpr)
             maximized_probe = _probe(page)
-            _check_probe("maximized (%s)" % case, maximized_probe, RETAIL_PROBE[case]["maximized"], "retail Firefox 159.0 on Windows")
+            _check_probe("maximized (%s)" % case, maximized_probe, spec["probe"], "retail Firefox 159.0 on Windows")
 
-            # 2. the frames of the maximized window: retail's mozInnerScreen, outer, screen, dpr and event offsets
-            _check_frames(page, s, "maximized (%s)" % case, case, "maximized", maximized, dpr)
+            # 2. the frames of the maximized window: retail's mozInnerScreen, outer, screen, dpr and event offsets (where the capture has them)
+            if case in RETAIL_FRAMES:
+                _check_frames(page, s, "maximized (%s)" % case, case, "maximized", maximized, dpr)
 
             # 3. fullscreen and back: the window it had, exactly
             _fullscreen_round_trip(page, "fullscreen (%s)" % case, maximized, maximized_event, maximized_probe, screen, dpr, points)
 
             # 4. popups opened from the maximized page: no position at every case, and the positioned one at scale 2.0, as retail places them
-            for popup_step, retail_popup in RETAIL_POPUPS[case].items():
+            for popup_step, retail_popup in RETAIL_POPUPS.get(case, {}).items():
                 _check_popup(page, s, "window.open(%r) from the maximized page, %s (%s)" % (retail_popup["features"], popup_step, case), retail_popup, dpr)
 
             # 5. the cross-site frames under a transform
-            _check_transformed_frames(page, s, "maximized (%s)" % case, case, maximized, dpr)
+            if case in RETAIL_TRANSFORMED:
+                _check_transformed_frames(page, s, "maximized (%s)" % case, case, maximized, dpr)
 
 
-@pytest.mark.parametrize("case", sorted(CASES))
-def test_the_main_window_with_no_viewport_reads_the_retail_sizes(firefox_binary, case):
+@pytest.mark.parametrize("row", ROWS, ids=retail_cells.case_id)
+def test_the_main_window_with_no_viewport_reads_the_retail_sizes(firefox_binary, row):
     """The main (tab) window, NOT pinned to the declared viewport, reads what the maximized retail window reads.
 
     ``new_page(no_viewport=True)`` is Playwright's way to say the page has no emulated viewport: nothing pins ``innerWidth`` and ``innerHeight`` to the
     context's size, so they are the real window's. The engine gives the real window the declared frame and maximizes it; this test reads that window, with
-    the numbers of the maximized state of retail (``CASES``, ``RETAIL_FRAMES`` for the outer size and ``screenX/Y`` where ``CASES`` does not name them,
-    ``RETAIL_PROBE`` for the visual viewport and the media queries). No skip on any system: a host that cannot maximize the window reads other numbers and
-    this test is red, which is what it is for."""
+    the numbers of the maximized state of retail (the row's cell of ``ci/retail-maximized-cells.json``: the window, the work area and the probe, the visual viewport and the
+    media queries). No skip on any system: a host that cannot maximize the window reads other numbers and this test is red, which is what it is for. A row with no cell is red."""
     from invisible_playwright import InvisiblePlaywright
 
-    spec = CASES[case]
+    spec = _spec(row)
+    case = spec["case"]
     dpr = spec["dpr"]
     panel = spec["panel"]
-    parent = RETAIL_FRAMES[case]["maximized"]["same"]
-    expected = {"ow": parent["ow"], "oh": parent["oh"], "sx": parent["sx"], "sy": parent["sy"], "mx": parent["parent_mx"], "my": parent["parent_my"]}
-    expected.update(spec["maximized"])
+    expected = spec["maximized"]
     pin = {"screen.width": panel[0], "screen.height": panel[1], "screen.dpr": dpr}
     with Sites() as s:
         s.route("A", "/page", PAGE)
@@ -674,25 +640,23 @@ def test_the_main_window_with_no_viewport_reads_the_retail_sizes(firefox_binary,
 
     step = "the main window with no viewport (%s)" % case
     assert window["dpr"] == dpr, "%s: the page reads devicePixelRatio %r, the test declared %r: %r" % (step, window["dpr"], dpr, window)
-    if "availH" in spec:
-        assert window["availH"] == spec["availH"], "%s: screen.availHeight reads %r, retail %r" % (step, window["availH"], spec["availH"])
+    _check_screen(step, window, spec)
     for key, name in (("iw", "innerWidth"), ("ih", "innerHeight"), ("ow", "outerWidth"), ("oh", "outerHeight"),
                       ("sx", "screenX"), ("sy", "screenY"), ("mx", "mozInnerScreenX"), ("my", "mozInnerScreenY")):
         assert window[key] == pytest.approx(expected[key], abs=FLOAT), (
             "%s: %s reads %r, retail Firefox 159.0 on Windows reads %r (whole reading: %r)" % (step, name, window[key], expected[key], window))
-    _check_probe(step, probe, RETAIL_PROBE[case]["maximized"], "retail Firefox 159.0 on Windows")
+    _check_probe(step, probe, spec["probe"], "retail Firefox 159.0 on Windows")
 
 
-@pytest.mark.parametrize("case", sorted(CASES))
-def test_the_screen_origin_and_the_work_area_origin_read_zero(firefox_binary, case):
+@pytest.mark.parametrize("row", ROWS, ids=retail_cells.case_id)
+def test_the_screen_origin_and_the_work_area_origin_read_zero(firefox_binary, row):
     """``screen.left``, ``screen.top``, ``screen.availLeft`` and ``screen.availTop`` read 0 at every scale (retail Firefox 159.0 on Windows with the taskbar at
     the bottom of the primary monitor reads 0 for all four). A page reads them in one line each; a work area that starts away from the origin is a screen
     that is not the one of a Windows desktop with the taskbar at the bottom. Linux and Windows run the same assertions."""
     from invisible_playwright import InvisiblePlaywright
 
-    spec = CASES[case]
-    panel = spec["panel"]
-    pin = {"screen.width": panel[0], "screen.height": panel[1], "screen.dpr": spec["dpr"]}
+    case = retail_cells.case_id(row)
+    pin = {"screen.width": row[0], "screen.height": row[1], "screen.dpr": row[2]}
     with Sites() as s:
         s.route("A", "/page", PAGE)
         with InvisiblePlaywright(seed=42, pin=pin, binary_path=firefox_binary, headless=True, humanize=False) as browser:
