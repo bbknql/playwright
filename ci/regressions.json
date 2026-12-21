@@ -4406,5 +4406,12 @@
   "fix": "oss-invisible/playwright@a8bc883bdfd2faee05c922108479fcd1351fe225",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_releases_its_answers_by_event_and_declares_the_order_it_kept.py::test_the_a_that_waits_for_the_aaaa_goes_out_when_the_server_is_closed_and_says_so[read-late]",
+  "defect": "the test closed the lab DNS right after sending the A question, without waiting for the lab to read it: when the loop of the server read the datagram after the close (a runner under load, run 50820403378 on ubuntu py3.12, 3.13 and 3.14) the question had no record and next() raised StopIteration; the test waits until the lab holds the answer, and the case of a late read (read-late) is red on the old test",
+  "fix": "oss-invisible/playwright@aaeb443f372212dff0ef74ef5c9a9ad2b17b8457",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
