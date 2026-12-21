@@ -23,7 +23,9 @@ number alone. ``L`` is the launch of ours, ``C`` each opening of a context of ou
 * ``L`` missing from the record of ours (launch ok): ``launch.deadline ours=unmeasured`` (red); ``R`` missing from the record of retail (launch ok): a problem of the reference (the meter is broken);
 * ``L - R >= T``: a difference in the column ``launch.deadline``; each ``C >= T``: a difference in the column ``context.deadline.<name>``; a context of the cell with no ``C`` in the record: unmeasured, in that column;
 * ``R >= T/2`` with ``L`` and every ``C`` below the limits: ``blocked: ...`` (``cells.BLOCKED``, unmeasured, red and never green): the launch of retail took half of the deadline or more, so the machine is not shown to be unloaded and the
-  readings of ours prove nothing;
+  readings of ours prove nothing. A retail started with ``-first-startup`` holds its first window for the first Nimbus update, up to ``first-startup.timeout``:
+  when the browser itself says the wait ended by the timeout (``FirstStartup.state`` TIMED_OUT, its ``elapsed``, ``record["first_startup"]``, ``first_startup_wait``) that wait is an event of the launch and not the load of the machine, so ``R`` is read beyond it
+  (``R - elapsed >= T/2``); a wait the update ended (SUCCESS) mixes network and load, and ``R`` stays whole; a first-startup run that did not read the event is a problem of the reference;
 * otherwise nothing.
 The columns ``launch.deadline`` and ``context.deadline.*`` can never be entered in tests/gates/dualstack_known_differences.json (``_dualstack_matrix.is_deadline_column``, read by ``is_time_column``): a deadline missed is a defect to correct.
 
@@ -87,6 +89,23 @@ def launched(record: Dict[str, Any]) -> bool:
     return isinstance(launch, dict) and launch.get("ok") is True
 
 
+def first_startup_wait(record: Dict[str, Any]) -> Optional[float]:
+    """The seconds of the launch of the run of ``record`` that were the wait of ``-first-startup`` ended by its timeout: 0 for a run that was not started with ``-first-startup`` (it has no ``timeline``, ``_dualstack_cells.first_startup_timeline``) and for one whose
+    wait did not end by the timeout (the update ended it, so its seconds are the network and the load of the machine together: nothing is taken from ``R``); the ``elapsed_ms`` the browser itself reported (``record["first_startup"]``, ``FirstStartup.elapsed``) when
+    its ``state`` is the ``TIMED_OUT`` of the same build (the proxy of the lab does not carry the update: Linux retail through a double launches in 33-34 s, 30 s of them that wait). None when such a run did not read the event (the reading is ``unmeasured`` or has no elapsed):
+    the meter cannot tell the wait from the load. The wait that ends at a timeout is an event of the launch and does not grow with the load; the seconds are read, never the pref."""
+    if not isinstance(record.get("timeline"), dict):
+        return 0.0
+    event = record.get("first_startup")
+    numbers = [event.get(key) if isinstance(event, dict) else None for key in ("state", "timed_out_state", "elapsed_ms")]
+    if any(isinstance(n, bool) or not isinstance(n, (int, float)) for n in numbers):
+        return None
+    state, timed_out, elapsed = numbers
+    if state != timed_out:
+        return 0.0
+    return None if elapsed <= 0 else float(elapsed) / 1000.0
+
+
 def verify_launch_deadline(cell: Any, ours: Any, outcome_run: Any, ports: Any, result: Any) -> None:
     """The row of ``OUTCOME_VERIFICATIONS``: see the module. ``ours`` and ``outcome_run`` are the ``RunData`` of ours and of retail through the same double; the differences and the problems are appended to ``result``."""
     if cell.id not in DEADLINE_CELLS or not launched(ours.record):
@@ -120,7 +139,12 @@ def verify_launch_deadline(cell: Any, ours: Any, outcome_run: Any, ports: Any, r
             where = m.CONTEXT_DEADLINE_PREFIX + name
             result.differences.append(m.Difference(where, "%s ours=%g s: the opening of the context took %g s, the declared deadline of the measurement of the exit is %g s (budget of invisible_core._geo.measure_exit)"
                                                    % (where, seconds, seconds, deadline)))
-    if meter is not None and meter >= deadline / 2 and not late:
-        result.differences.append(m.Difference(column, "%s ours=%s expected=below %g s (half of the declared deadline of the measurement of the exit, budget of invisible_core._geo.measure_exit)"
-                                               % (column, "%s the launch of retail through the same double took %g s, which is half of the deadline (%g s) or more: the machine is not shown to be unloaded, so the readings of ours prove nothing"
-                                                  % (cells.BLOCKED, meter, deadline), deadline / 2), unmeasured=True))
+    waited = first_startup_wait(outcome_run.record) if meter is not None else 0.0
+    if waited is None:
+        result.reference_problems.append("the retail run through the same double started with -first-startup and its record does not say how the wait of the first startup ended (record first_startup: state, timed_out_state, elapsed_ms of FirstStartup, read at the first window): "
+                                         "its launch may hold that wait, so the meter cannot tell it from the load of the machine")
+    elif meter is not None and meter - waited >= deadline / 2 and not late:
+        beyond = "" if not waited else ", beyond the %g s the first startup waited until its timeout (FirstStartup.state TIMED_OUT, elapsed of the browser)" % waited
+        result.differences.append(m.Difference(column, "%s ours=%s expected=below %g s (half of the declared deadline of the measurement of the exit, budget of invisible_core._geo.measure_exit%s)"
+                                               % (column, "%s the launch of retail through the same double took %g s, which is half of the deadline (%g s) or more%s: the machine is not shown to be unloaded, so the readings of ours prove nothing"
+                                                  % (cells.BLOCKED, meter, deadline, beyond), deadline / 2 + waited, beyond), unmeasured=True))
