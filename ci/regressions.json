@@ -4134,5 +4134,16 @@
   "fix": "oss-invisible/firefox_antidetect_patch@f6b99858f828183023006ab12e19f73fcf637871",
   "pr": "oss-invisible/firefox_antidetect_patch#146",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_every_file_of_a_row_that_e2e_yml_runs_by_name_is_named_in_a_step_there.py::test_every_file_of_a_row_that_e2e_yml_runs_by_name_is_named_in_a_step_or_is_a_declared_debt",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the file of the CONNECT test (an http page in a CONNECT to its origin) was counted in the row wrapper.e2e.doh (list and fragment) and no step of e2e.yml named it, so the branch round (run 50685517722, 5e9ffc6e) ended without running it; no check read e2e.yml against the rows. Red on the e2e.yml of 5e9ffc6e: the problems of the real rows against that workflow are 1, the row wrapper.e2e.doh counts the file and 12 of its 24 files are named (the guard did not exist there: red by the missing file, and by its own known-bad case test_the_real_rows_against_the_workflow_without_the_step_of_the_connect_file_name_that_file)",
+  "fix": "oss-invisible/playwright@253d8e527d779c364a7ac1173bf9ed399ff272cf",
+  "pr": "oss-invisible/playwright#707",
+  "added": "2026-12-20"
  }
 ]
