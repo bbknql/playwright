@@ -744,7 +744,7 @@ def test_the_cells_of_the_network_run_in_a_job_of_their_own_on_each_system_with_
         assert "    name: e2e (network cells, %s, part ${{ matrix.part }})\n" % system in body and "runs-on: %s" % runner in body and _needs_core_on_index(body, system == "linux"), name
         condition = lambda job: re.search(r"^    if: (.+)$", job, re.M).group(1)
         assert condition(body) == condition(_job(text, oracle)), "the cells run when the jobs of the network oracle run"
-        assert "    strategy:\n      fail-fast: false\n      matrix:\n        part: [1, 2, 3, 4]\n" in body, "a part for each cell, the others go on when one is red"
+        assert "    strategy:\n      fail-fast: false\n      matrix:\n        part: [1, 2, 3, 4, 5]\n" in body, "a part for each cell, the others go on when one is red"
         assert "    timeout-minutes: 15\n" in body, "the most a part needs: the retail fetch (10) + the longest step of the parts (3, part 2) + 2 minutes for the steps that have no limit"
         assert "tests/test_ab_network_e2e.py" not in body and "scripts/run_e2e.py" not in body and "uses: ./.github/actions/retail-firefox" in body
         for part, file in NETWORK_CELL_FILES.items():

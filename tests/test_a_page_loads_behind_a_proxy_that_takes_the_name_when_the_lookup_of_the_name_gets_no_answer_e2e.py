@@ -283,7 +283,7 @@ def _declared_difference(road: str, variant: str, ours_order: List[str], retail_
     retail_pages = [index for index, kind in enumerate(retail_order) if kind.startswith("page:")]
     assert retail_pages, "retail behind the %s proxy (%s) never sent the CONNECT of the page: the CONNECTs it sent, in order, are %s" % (road, variant, retail_order)
     assert not any(kind.startswith("other:") for kind in retail_order[:retail_pages[0]]), (
-        "retail behind the %s proxy (%s) sent a CONNECT of a lookup ahead of the CONNECT of the page, so the difference that network/doh/FEATURE.md declares is not against retail. ours: %s; retail: %s." % (road, variant, ours_order, retail_order))
+        "retail behind the %s proxy (%s) sent a CONNECT of a lookup ahead of the CONNECT of the page, so the difference that network/doh/FEATURE.md declares is not against retail. ours: %s; retail: %s. stock-test: tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py::test_behind_a_socks5_proxy_that_takes_the_name_the_page_loads_when_the_lookup_of_the_name_gets_no_answer." % (road, variant, ours_order, retail_order))
     pages = [index for index, kind in enumerate(ours_order) if kind.startswith("page:")]
     assert pages, "ours behind the %s proxy (%s) never sent the CONNECT of the page: the CONNECTs it sent, in order, are %s" % (road, variant, ours_order)
     assert any(kind.startswith("other:") for kind in ours_order[:pages[0]]), (
@@ -375,11 +375,11 @@ def test_behind_an_http_proxy_that_takes_the_name_the_page_loads_when_the_lookup
 
 def test_behind_a_socks5_proxy_that_takes_the_name_the_page_loads_when_the_connect_of_the_lookup_is_accepted_and_never_answered(tmp_path: Path, record_property: Callable[[str, Any], None], capsys: Any) -> None:
     """The cell of the SOCKS5 proxy again, with the CONNECT of the host of the DNS-over-HTTPS provider accepted and then held mute (``_MuteServer``): the lookup of ours ends only when its client gives it up. Retail makes no lookup
-    and loads the page; ours must load it too (within ``MUTE_NAVIGATION_GUARD_MS``, the declared red ``NavigationBlocked`` otherwise), and the order of its CONNECTs is the declared difference."""
+    and loads the page; ours must load it too (within ``MUTE_NAVIGATION_GUARD_MS``, the declared red ``NavigationBlocked`` otherwise), and the order of its CONNECTs is the declared difference. stock-test: tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py::test_behind_a_socks5_proxy_that_takes_the_name_the_page_loads_when_the_connect_of_the_lookup_is_accepted_and_never_answered."""
     _run_socks5(tmp_path, True, record_property, capsys)
 
 
 def test_behind_an_http_proxy_that_takes_the_name_the_page_loads_when_the_connect_of_the_lookup_is_accepted_and_never_answered(tmp_path: Path, record_property: Callable[[str, Any], None], capsys: Any) -> None:
     """The cell of the HTTP proxy again, with the CONNECT of the host of the DNS-over-HTTPS provider accepted and then held mute (``_MuteServer``): the lookup of ours ends only when its client gives it up. Retail makes no lookup
-    and loads the page; ours must load it too (within ``MUTE_NAVIGATION_GUARD_MS``, the declared red ``NavigationBlocked`` otherwise), and the order of its CONNECTs is the declared difference."""
+    and loads the page; ours must load it too (within ``MUTE_NAVIGATION_GUARD_MS``, the declared red ``NavigationBlocked`` otherwise), and the order of its CONNECTs is the declared difference. stock-test: tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py::test_behind_an_http_proxy_that_takes_the_name_the_page_loads_when_the_connect_of_the_lookup_is_accepted_and_never_answered."""
     _run_http(tmp_path, True, record_property, capsys)
