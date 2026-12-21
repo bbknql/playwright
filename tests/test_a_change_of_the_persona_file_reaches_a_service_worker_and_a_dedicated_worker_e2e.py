@@ -29,6 +29,7 @@ import pytest
 
 import _retail_reference as retail
 from _persona_live import DEADLINE_S, LIMITS, another_gpu, edit, launched_values, other_than_born, serving
+from _session_end import EndingPlaywright
 from _stock_twin import BrokenControl
 from _waits import wait_until
 
@@ -72,9 +73,8 @@ ZONE = "() => Intl.DateTimeFormat().resolvedOptions().timeZone"
 
 
 def _persona(launch_dir, firefox_binary):
-    from invisible_playwright import InvisiblePlaywright
-    return InvisiblePlaywright(seed=SEED, binary_path=firefox_binary, headless=True, humanize=False,
-                               profile_dir=launch_dir)
+    return EndingPlaywright(seed=SEED, binary_path=firefox_binary, headless=True, humanize=False,
+                                profile_dir=launch_dir)
 
 
 def test_a_service_worker_hears_one_languagechange_for_each_new_list_and_none_for_a_zone(firefox_binary, tmp_path):
