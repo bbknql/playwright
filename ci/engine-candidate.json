@@ -1,17 +1,17 @@
 {
   "line": "r77/final-15",
-  "run_id": 50803662350,
-  "series_sha": "ff58a5e4a2e0f124fcafda6dcd7fa213d17ed884",
+  "run_id": 50829931673,
+  "series_sha": "720482f0c2e6e2c650338f732ebfad340acf20f9",
   "core_sha": "83a200f2d305a27b89e780cf4f52fd8592c0f97f",
   "seal_tag": "firefox-77-candidate",
   "systems": {
     "linux-x86_64": {
       "artifact": "asset-linux-x86_64",
-      "sha256": "96baff3b0abcb1fdea895c717dba123fab8c96b2d1c6aefc9662a513a76e1bc8"
+      "sha256": "b9c382e4abc8e912d56984ce9f314cb36e396e71323734725a9dcdb2b0d240a0"
     },
     "win-x86_64": {
       "artifact": "asset-win-x86_64",
-      "sha256": "fe0c88a3de6d71ae9a55751cd48616cb9a166f9131f070c69fe86c510ea8a35b"
+      "sha256": "4c76ee512dce26e9ddd33ae8e3e504f28263f81fb9b9d7e76e49358ef4fa204f"
     }
   }
 }
