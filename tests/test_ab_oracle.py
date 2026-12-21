@@ -1976,3 +1976,32 @@ def test_the_gpu_of_the_candidate_is_compared_with_the_gpu_of_a_published_core_b
     assert machine.personas.WEBGL_PERSONA not in from_candidate and from_candidate[p + "webgl.renderer"] == gpu["renderer"] and from_candidate[p + "webgl.int_params"] == gpu["int_params"]
     side["emits"] = dict(candidate, **{p + "webgl.persona": "renderer=" + gpu["renderer"] + "\nvendor=" + gpu["vendor"]})
     assert machine.personas.WEBGL_PERSONA in machine.machine_prefs(None), "a persona that is not the three lines is left as it is: it differs, and the check says so"
+
+
+def test_the_css_size_of_a_screen_at_a_scale_the_published_core_divides_by_the_named_scale_is_given_to_it_by_its_pref_and_nothing_else_is(monkeypatch):
+    """At 225% the candidate reads a 2880x1800 panel as 1296x810 (60 / 27 app units per device pixel, as retail Firefox does: invisible_core/_fpforge/profile.py:845) and the published core
+    as 1280x800 (the panel by the scale Windows names), from the same pins (screen.width, screen.height and screen.dpr in device pixels, which both cores agree on): final 15, seed 2494,
+    'non è la stessa macchina: 2 pref(s)', and no pin could close it. The published side is given the candidate's two prefs, by extra_prefs and only when they differ; any other pref
+    that differs after the pins is still exit 2."""
+    machine = _machine()
+    p = machine.personas.P
+    real = machine._prefs_module()
+
+    def published(profile, extra_prefs=None, **kw):
+        emitted = dict(real.translate_profile_to_prefs(profile, **dict(kw, extra_prefs=None)))
+        emitted[p + "screen.width"] = round(profile.screen.width / profile.screen.dpr)  # the published core: the panel by the scale Windows names
+        emitted[p + "screen.height"] = round(profile.screen.height / profile.screen.dpr)
+        emitted.update(extra_prefs or {})  # extra_prefs is applied last
+        return emitted
+
+    exported = machine.export([2494], varies_seeds=40)
+    want = exported["seeds"]["2494"]["prefs"]
+    assert want[p + "screen.width"] != round(exported["seeds"]["2494"]["pin"]["screen.width"] / exported["seeds"]["2494"]["pin"]["screen.dpr"]), "seed 2494 is a scale that is not a whole number of app units: the two cores differ"
+    monkeypatch.setattr(machine, "_prefs_module", lambda: types.SimpleNamespace(translate_profile_to_prefs=published))
+    doc = machine.bridge(exported, overlay={})
+    extra = doc["seeds"]["2494"]["extra_prefs"]
+    assert extra == {p + "screen.width": want[p + "screen.width"], p + "screen.height": want[p + "screen.height"]}, "the published side is given the candidate's css size"
+    assert set(extra) <= set(doc["seeds"]["2494"]["moved"])
+    exported["seeds"]["2494"]["prefs"][p + "audio.sample_rate"] += 1
+    with pytest.raises(machine.NotTheSameMachine, match=r"1 pref\(s\) of the machine differ after the pins\n.*audio\.sample_rate"):
+        machine.bridge(exported, overlay={})
