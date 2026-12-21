@@ -3333,7 +3333,7 @@
   "added": "2026-12-20"
  },
  {
-  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_cell_of_the_page_at_port_80_in_a_tunnel_says_that_the_https_record_of_its_destination_is_asked_by_retail_only_on_linux_and_no_other_cell_says_it",
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_cell_of_the_page_at_port_80_in_a_tunnel_says_that_the_https_record_of_its_destination_is_asked_by_retail_only_on_either_system_and_no_other_cell_says_it",
   "os": [
    "linux",
    "windows"

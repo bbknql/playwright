@@ -781,22 +781,22 @@ def on(system: str, monkeypatch: Any, entries: Optional[List[Dict[str, Any]]] = 
         monkeypatch.setattr(m, "read_known", lambda *args: {"differences": entries})
 
 
-def test_the_cell_of_the_page_at_port_80_in_a_tunnel_says_that_the_https_record_of_its_destination_is_asked_by_retail_only_on_linux_and_no_other_cell_says_it(monkeypatch):
+def test_the_cell_of_the_page_at_port_80_in_a_tunnel_says_that_the_https_record_of_its_destination_is_asked_by_retail_only_on_either_system_and_no_other_cell_says_it(monkeypatch):
     """Behind the proxy that accepts a CONNECT to port 80, ours sends the http page in a tunnel and a channel in a CONNECT does not ask for the HTTPS record of its origin (nsHttpChannel.cpp:8334-8344), where retail sends the absolute form and asks it:
-    ``machine.questions destination dual.test: ours did not ask it and retail through the same proxy did`` (run 50643700903, Linux). The cell says it from its road and from its entry ``request.form``, on Linux, for its destinations, and says nothing in any other cell."""
+    ``machine.questions destination dual.test: ours did not ask it and retail through the same proxy did`` (run 50643700903, Linux; run 50727996117, windows.3). The cell says it from its road and from its entry ``request.form``, on either system, for its destinations, and says nothing in any other cell."""
     found = machine_resolver()
     on("linux", monkeypatch)
     cell = m.cell_by_id(PAGE_CELL)
     expected = m.machine_expectation(cell, fake_ports())
     assert expected.destinations == {"dual.test"} and dict(expected.not_asked) == {"dual.test": found.NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT}
-    assert dict(m.machine_expectation(cell, fake_ports(), "windows").not_asked) == {}, "no rule on Windows: the Windows leg read no such row"
+    assert dict(m.machine_expectation(cell, fake_ports(), "windows").not_asked) == {"dual.test": found.NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT}, "the same rule on Windows: windows.3 of the run 50727996117 read the row ``ours did not ask it and retail through the same proxy did`` there too"
     for other in m.cells_catalogue():
         if other.id != PAGE_CELL:
             assert not m.connect_for_absolute_is_declared(other, "linux"), other.id
     assert not m.connect_for_absolute_is_declared(m.cell_by_id("rewrites-headers-page"), "linux"), "the other cell of the pages at port 80 is not this cell"
 
 
-def test_a_destination_that_only_retail_asks_in_the_cell_of_the_tunnel_to_port_80_is_no_row_on_linux_while_ours_asking_it_or_retail_not_asking_it_is(monkeypatch):
+def test_a_destination_that_only_retail_asks_in_the_cell_of_the_tunnel_to_port_80_is_no_row_on_either_system_and_retail_not_asking_it_is_no_row_while_ours_asking_it_is(monkeypatch):
     found = machine_resolver()
     on("linux", monkeypatch)
     cell = m.cell_by_id(PAGE_CELL)
@@ -805,7 +805,13 @@ def test_a_destination_that_only_retail_asks_in_the_cell_of_the_tunnel_to_port_8
     assert findings(ours_none, retail_asks, expected) == [], "retail asks the HTTPS record, ours none: the entry request.form gives it, no row"
     rule = found.NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT
     assert findings(counted(all={"dual.test/A": 1, "x.test/A": 1}), retail_asks, expected) == [ASKED_BEYOND_THE_ROAD_MESSAGE % ("dual.test", rule)], "ours asked it: the road says it does not"
-    assert findings(ours_none, counted(all={"x.test/A": 1}), expected) == [NOT_ASKED_BY_RETAIL_MESSAGE % ("dual.test", rule)], "retail did not ask it: the rule is no longer true"
+    assert findings(ours_none, counted(all={"x.test/A": 1}), expected) == [], "retail did not ask it (linux.2 of the run 50727996117): what retail asks is a state of its connectivity check (nsHttpChannel.cpp:1025-1068), no row"
+    said = found.check(ours_none, counted(all={"x.test/A": 1}), expected)[3]
+    assert said.get(found.NOT_JUDGED_COLUMN, "").startswith("dual.test: not judged ("), "and the reading of the cell says it was not judged"
+    on("windows", monkeypatch)
+    win_expected = m.machine_expectation(cell, fake_ports())
+    assert findings(counted(browser={"x.test/A": 1}), counted(browser={"dual.test/HTTPS": 1, "x.test/A": 1}), win_expected) == [], "Windows (windows.3 of the run 50727996117): retail asks the HTTPS record, ours none: the entry request.form gives it, no row"
+    assert findings(counted(browser={"dual.test/A": 1, "x.test/A": 1}), counted(browser={"dual.test/HTTPS": 1, "x.test/A": 1}), win_expected) == [ASKED_BEYOND_THE_ROAD_MESSAGE % ("dual.test", rule)], "Windows: ours asked it, which the road says it does not, is a row"
 
 
 def test_the_row_of_the_https_record_of_a_page_in_a_tunnel_is_a_row_again_when_its_entry_request_form_is_gone_or_is_another_cell_s_or_another_system_s(monkeypatch):
