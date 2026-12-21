@@ -23,14 +23,17 @@ from pathlib import Path
 
 import pytest
 
-from _persona_live import DEADLINE_S, another_gpu, edit, launched_values, serving, stock_playwright
+from _persona_live import DEADLINE_S, another_gpu, edit, launched_values, other_than_born, serving, stock_playwright
 from _waits import wait_until
 
 pytestmark = pytest.mark.e2e
 
 SEED = 43
 
-LISTS = (("it-IT", "it", "en-US", "en"), ("fr-FR", "fr", "en-US", "en"))
+# Candidates for what the file names: the zone and the lists a launch holds are not known in advance (with no ``timezone=`` the zone comes from the exit the
+# launch measures), so each test picks from these the values that differ from the ones the launch wrote (``_persona_live.other_than_born``).
+LISTS = (("it-IT", "it", "en-US", "en"), ("fr-FR", "fr", "en-US", "en"), ("es-ES", "es", "en-US", "en"))
+ZONES = ("America/Chicago", "Pacific/Auckland", "Asia/Tokyo", "America/New_York")
 
 PAGE = b"<!doctype html><title>persona</title><p>page"
 
@@ -78,6 +81,17 @@ def _profile(served) -> Path:
     return Path(watcher.path).parent
 
 
+def _held(served) -> str:
+    """What the served browser holds now, for the message of an assertion that fails: the zone and the languages of its values (`live.values`), the fields of
+    the session that still follow the exit (`_exit_follows`: `op_set_session_geo` puts the exit's zone back while "timezone" is in it) and what each context
+    it has made follows (`follows`)."""
+    browser = served._browser
+    live = browser.live
+    values = "no live state" if live is None else "zone=%s languages=%s" % (live.values.timezone, live.values.languages)
+    return "server holds [%s; exit_follows=%s; contexts=%s]" % (
+        values, sorted(browser._exit_follows), [(c.context_id, sorted(c.follows)) for c in browser.contexts])
+
+
 def _page(browser, base, **options):
     page = browser.new_context(**options).new_page()
     page.goto(base + "/", timeout=30_000)
@@ -95,35 +109,43 @@ def test_a_context_a_remote_client_makes_after_a_change_has_the_zone_the_languag
     assert existing.evaluate(READ) == {"zone": "Europe/Rome", "languages": list(before.languages), "language": before.languages[0]}
 
     position = Location(41.9, 12.5, 4000.0)
-    edit(profile, timezone="America/Chicago", languages=LISTS[0], location=position)
-    assert wait_until(lambda: existing.evaluate(READ)["zone"] == "America/Chicago", DEADLINE_S, pump), (
+    zone = other_than_born("zone", before.timezone, ZONES)
+    languages = other_than_born("list of languages", before.languages, LISTS)
+    edit(profile, timezone=zone, languages=languages, location=position)
+    assert wait_until(lambda: existing.evaluate(READ)["zone"] == zone, DEADLINE_S, pump), (
         "a context that existed read %r after the file named another zone" % (existing.evaluate(READ),))
-    expected = {"zone": "America/Chicago", "languages": list(LISTS[0]), "language": LISTS[0][0]}
+    expected = {"zone": zone, "languages": list(languages), "language": languages[0]}
     assert wait_until(lambda: existing.evaluate(READ) == expected, DEADLINE_S, pump), "a context that existed reads %r, the file says %r" % (existing.evaluate(READ), expected)
 
+    held_before = _held(served)                                      # after the change of the file, before the context is made
     fresh = _page(client, pages, permissions=["geolocation"])       # the client writes no zone, no language and no position of its own
-    assert fresh.evaluate(READ) == expected, "a context a remote client made after the change reads what the session had at its launch"
-    assert fresh.evaluate(POSITION) == {"lat": 41.9, "lon": 12.5}, "a context a remote client made after the change reads another position than the file's"
+    assert fresh.evaluate(READ) == expected, "a context a remote client made after the change reads what the session had at its launch; before newContext %s; after %s" % (held_before, _held(served))
+    assert fresh.evaluate(POSITION) == {"lat": 41.9, "lon": 12.5}, "a context a remote client made after the change reads another position than the file's; before newContext %s; after %s" % (held_before, _held(served))
 
 
 def test_a_context_in_which_the_remote_client_wrote_its_zone_keeps_it_across_a_change(served, client, pages):
     profile = _profile(served)
+    born = launched_values(profile).timezone
+    first = other_than_born("zone", born, ZONES)
+    second = other_than_born("zone", born, ZONES, apart=(first,))
+    tokyo = other_than_born("zone of the client's own context", born, ZONES, apart=(first, second))     # the zone the client writes for one context
     existing = _page(client, pages)
     def pump():
         existing.wait_for_timeout(50)
 
 
-    edit(profile, timezone="America/Chicago")
-    assert wait_until(lambda: existing.evaluate(ZONE) == "America/Chicago", DEADLINE_S, pump), "a context that existed read %s after the file named America/Chicago" % existing.evaluate(ZONE)
-    own = _page(client, pages, timezone_id="Asia/Tokyo")
-    assert own.evaluate(ZONE) == "Asia/Tokyo", "the zone the client wrote for its context is not the one the page reads"
+    edit(profile, timezone=first)
+    assert wait_until(lambda: existing.evaluate(ZONE) == first, DEADLINE_S, pump), "a context that existed read %s after the file named %s; %s" % (existing.evaluate(ZONE), first, _held(served))
+    held_before = _held(served)                                      # after the change of the file, before the contexts are made
+    own = _page(client, pages, timezone_id=tokyo)
+    assert own.evaluate(ZONE) == tokyo, "the zone the client wrote for its context is not the one the page reads; before newContext %s; after %s" % (held_before, _held(served))
     followed = _page(client, pages)
-    assert followed.evaluate(ZONE) == "America/Chicago"
+    assert followed.evaluate(ZONE) == first, "a context made after the first change reads %s; before newContext %s; after %s" % (followed.evaluate(ZONE), held_before, _held(served))
 
-    edit(profile, timezone="Pacific/Auckland")
-    assert wait_until(lambda: existing.evaluate(ZONE) == "Pacific/Auckland", DEADLINE_S, pump), "a context that existed read %s after the file named Pacific/Auckland" % existing.evaluate(ZONE)
-    assert wait_until(lambda: followed.evaluate(ZONE) == "Pacific/Auckland", DEADLINE_S, pump), "a context made after the first change did not follow the second: %s" % followed.evaluate(ZONE)
-    assert own.evaluate(ZONE) == "Asia/Tokyo", "a change of the file took the zone away from a context whose zone the client wrote"
+    edit(profile, timezone=second)
+    assert wait_until(lambda: existing.evaluate(ZONE) == second, DEADLINE_S, pump), "a context that existed read %s after the file named %s; %s" % (existing.evaluate(ZONE), second, _held(served))
+    assert wait_until(lambda: followed.evaluate(ZONE) == second, DEADLINE_S, pump), "a context made after the first change did not follow the second: %s; %s" % (followed.evaluate(ZONE), _held(served))
+    assert own.evaluate(ZONE) == tokyo, "a change of the file took the zone away from a context whose zone the client wrote; %s" % _held(served)
 
 
 # --- 2. nothing of ours in the page ----------------------------------------------------------------------------------------------------------------------
@@ -176,7 +198,7 @@ def run(firefox_binary, tmp_path_factory):
     for change in CHANGES:
         phases[change + "_settled"], phases[change] = False, {}
     with serving({"/": ("text/html", TRACE_PAGE)}) as base:
-        with InvisiblePlaywright(seed=SEED, binary_path=firefox_binary, headless=True, humanize=False, locale="en-US", timezone="Europe/Rome",
+        with InvisiblePlaywright(seed=SEED, binary_path=firefox_binary, headless=True, humanize=False,
                                  profile_dir=profile) as context:
             page = context.new_page()
             page.goto(base + "/", wait_until="load", timeout=30_000)
@@ -188,13 +210,15 @@ def run(firefox_binary, tmp_path_factory):
             phases["start"] = start = page.evaluate(LOOK)
             started = launched_values(profile)
             other = another_gpu(started)
+            languages = other_than_born("list of languages", started.languages, LISTS)
+            zone = other_than_born("zone", started.timezone, ZONES)
 
-            edit(profile, languages=LISTS[0], gpu=other)
+            edit(profile, languages=languages, gpu=other)
             current = {}
 
             def has_the_list_and_the_gpu():
                 current.update(page.evaluate(LOOK))
-                return (current["languages"] == list(LISTS[0]) and current["renderer"] != start["renderer"]
+                return (current["languages"] == list(languages) and current["renderer"] != start["renderer"]
                         and "languagechange" in [e["type"] for e in current["events"]])
 
             phases["languages_and_gpu_settled"] = wait_until(has_the_list_and_the_gpu, DEADLINE_S, pump)
@@ -213,11 +237,11 @@ def run(firefox_binary, tmp_path_factory):
             if not phases["gpu_only_settled"]:
                 return phases
 
-            edit(profile, timezone="Asia/Tokyo")
+            edit(profile, timezone=zone)
 
             def has_the_zone():
                 current.update(page.evaluate(LOOK))
-                return current["zone"] == "Asia/Tokyo"
+                return current["zone"] == zone
 
             phases["zone_only_settled"] = wait_until(has_the_zone, DEADLINE_S, pump)
             phases["zone_only"] = dict(current)

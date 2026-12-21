@@ -4156,5 +4156,16 @@
   "fix": "oss-invisible/playwright@ced76fdc3bd98f762637858c7cd706f6fb4e936a",
   "pr": "oss-invisible/playwright#722",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_persona_live_helper_picks_a_value_other_than_the_one_the_launch_wrote.py::test_the_next_candidate_is_chosen_when_the_first_is_the_born_one",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the e2e tests of the persona file wrote a fixed zone or language list as the change, but a launch with no timezone= takes its zone from the exit it measures: a fixed value could be the one the launch already held, and the test then changed nothing and proved nothing; other_than_born picks a value other than the born one and asserts it before the change",
+  "fix": "oss-invisible/playwright@bdcf6a1f8421e3f8344dcf33590a97fdc4304482",
+  "pr": "oss-invisible/playwright#718",
+  "added": "2026-12-20"
  }
 ]

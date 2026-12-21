@@ -78,6 +78,18 @@ def launched_values(profile_dir):
     return parse_persona(persona_path(profile_dir).read_bytes())
 
 
+def other_than_born(what, born, candidates, *, apart=()):
+    """The first of ``candidates`` that is neither ``born`` (the value the launch wrote in the file) nor one of ``apart`` (the other values this test names).
+
+    A launch with no ``timezone=`` takes its zone from the exit it measures (``invisible_core._geo.prepare_session_geo``), and its language lists from the
+    session: neither is known before the launch, so a test cannot name the value it changes to in advance. The check is made before the change, with the
+    two values in the message: a value the file would name that the launch already holds would be no change."""
+    chosen = next((c for c in candidates if c != born and c not in apart), None)
+    assert chosen is not None, "no %s among %r differs from the one the launch wrote (%r) and from %r" % (what, tuple(candidates), born, tuple(apart))
+    assert chosen != born, "the %s the file is about to name (%r) is the one the launch wrote (%r): there would be no change" % (what, chosen, born)
+    return chosen
+
+
 def edit(profile_dir, **changes):
     """Rewrite the file of the profile with these values changed, as an editor saves it: the whole file to a neighbour, then renamed over it, so the
     watcher never reads half of it. Returns the values before and after.

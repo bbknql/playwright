@@ -125,7 +125,8 @@
    "tests/test_the_zone_follows_the_exit_against_retail_e2e.py",
    "tests/test_the_road_follows_the_exit_against_retail_e2e.py",
    "tests/test_an_exit_change_and_a_persona_file_change_in_one_session_are_read_by_every_surface_e2e.py",
-   "tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py"
+   "tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py",
+   "tests/test_a_change_of_the_persona_file_reaches_a_service_worker_and_a_dedicated_worker_e2e.py"
   ],
   "marker": "e2e",
   "needs_root": [
@@ -812,6 +813,7 @@
    "tests/test_the_page_bytes_reference_compares_decoded_pixels.py",
    "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py",
    "tests/test_the_persona_file_follows_the_session.py",
+   "tests/test_the_persona_live_helper_picks_a_value_other_than_the_one_the_launch_wrote.py",
    "tests/test_the_pinned_nimbus_record_is_the_one_that_was_signed.py",
    "tests/test_the_playwright_browsers_pin_follows_the_pin.py",
    "tests/test_the_popups_test_helpers.py",
@@ -1277,6 +1279,7 @@
    "tests/test_the_page_bytes_reference_compares_decoded_pixels.py",
    "tests/test_the_parts_of_the_dualstack_matrix_weigh_what_a_run_takes.py",
    "tests/test_the_persona_file_follows_the_session.py",
+   "tests/test_the_persona_live_helper_picks_a_value_other_than_the_one_the_launch_wrote.py",
    "tests/test_the_pinned_nimbus_record_is_the_one_that_was_signed.py",
    "tests/test_the_playwright_browsers_pin_follows_the_pin.py",
    "tests/test_the_popups_test_helpers.py",
@@ -1411,7 +1414,6 @@
   "exact": true,
   "tests": [
    "tests/test_a_change_of_the_language_in_the_persona_file_is_one_languagechange_in_a_window_and_a_dedicated_worker_e2e.py",
-   "tests/test_a_change_of_the_persona_file_reaches_a_service_worker_and_a_dedicated_worker_e2e.py",
    "tests/test_a_closed_browser_leaves_the_others_alone_e2e.py",
    "tests/test_a_context_closed_while_its_popup_is_built_leaves_the_client_whole_e2e.py",
    "tests/test_a_context_that_ends_leaves_no_process_e2e.py",
@@ -1710,7 +1712,6 @@
   "exact": true,
   "tests": [
    "tests/test_a_change_of_the_language_in_the_persona_file_is_one_languagechange_in_a_window_and_a_dedicated_worker_e2e.py",
-   "tests/test_a_change_of_the_persona_file_reaches_a_service_worker_and_a_dedicated_worker_e2e.py",
    "tests/test_a_click_waits_for_the_navigation_it_plans_e2e.py",
    "tests/test_a_closed_browser_leaves_the_others_alone_e2e.py",
    "tests/test_a_context_init_script_runs_once_e2e.py",
