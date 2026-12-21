@@ -4,19 +4,31 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.65.0] - 2026-12-19
+## [0.65.0] - 2026-12-21
 
 ### Added
 - `InvisiblePlaywright(viewport={"width": 1280, "height": 720})`, sync and async, also with `profile_dir=`: the size of the pages the launch
   will open, in CSS pixels. It is a constraint of the launch, as `pin=` is: the core uses it to choose the screen of the seed among the
   screens whose usable area holds it, and the contexts and pages of the session take it as their viewport.
+- A change in the persona file of the profile reaches a running session, with no restart and no new command. Only the values of a closed list
+  change live: the time zone, the languages of the pages, the language of Firefox, the keyboard layout, the position, the processors, the disk
+  quota, reduced motion and reduced transparency, the time of the media devices, the voices of the speech synthesis (only those the file writes),
+  the seed of the noise (one for canvas, WebGL and audio) and the GPU a page reads (name, vendor and the numeric limits of WebGL, which change
+  together, with no reset of the contexts). Every other value takes effect at the next start, and the channel accepts only the live list. A page
+  that reads before and after the change can see two values, also where a real PC never changes one (the GPU, the processors); where a retail
+  Firefox has an event for that change (the languages, the voices) the page gets the same series of events. A machine that is impossible is
+  refused and the session keeps the previous one. Measured by the persona-live end-to-end tests
+  `tests/test_a_change_of_the_language_in_the_persona_file_is_one_languagechange_in_a_window_and_a_dedicated_worker_e2e.py`,
+  `tests/test_a_change_of_the_persona_file_reaches_a_remote_clients_new_contexts_and_leaves_no_trace_in_the_page_e2e.py`,
+  `tests/test_a_change_of_the_persona_file_reaches_a_service_worker_and_a_dedicated_worker_e2e.py` and
+  `tests/test_an_exit_change_and_a_persona_file_change_in_one_session_are_read_by_every_surface_e2e.py`.
 
 ### Changed
 - A viewport asked for after the launch (`new_context(viewport=...)`, `new_page(viewport=...)`, `page.set_viewport_size(...)`) that does not fit
   the usable area of the screen the seed declares is refused with an error that names the screen, the area and the ways out (the viewport at
   launch, another seed, a pin of the screen); it used to reach the page as an `innerHeight` no retail Firefox gives on that screen. A viewport
   that fits is served as before. A page whose size cannot be read, and a picture of it, take the viewport the session declares, not 1280x720.
-- Pins invisible-core 76.90.0 on the engine firefox-76 (Firefox 159.0).
+- Pins invisible-core 77.91.0 on the engine firefox-77 (Firefox 159.0).
 - When the exit of a session behind a proxy changes while the session is open, the session goes on: the time zone and the position follow
   the new exit (the language does not), for the contexts opened from then on and for the contexts that took the zone or the position of the
   session, also in a browser served by `launch_server`. `ProxyEgressDrifted` and `ProxyEgressNonVerificabile`, which refused the next context or page, are gone: they lived in
@@ -112,12 +124,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   except `intra_tier`, a label of the old generator's draw that the new one does not make. The method will be removed, with a notice
   first.
 
+- The voices of the speech synthesis are the ones of a Firefox that Windows runs: a page that reads `speechSynthesis.getVoices()` for the first time in a
+  new process gets an empty list, and the list comes with a `voiceschanged` event, as on a retail Firefox; the voices a seed declares are the
+  ones the page then reads, and `speak()` of an utterance ends as it ends on Windows. Before, the first read already held the list.
+  Measured by `tests/test_voices_e2e.py` and
+  `tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py` against a retail capture.
+- A WebGL2 page reads the multisample counts of a renderbuffer (antialiasing) as a retail Firefox reads them on the GPU the seed declares: the
+  lists of `getInternalformatParameter(..., SAMPLES)`, the storage errors, `RENDERBUFFER_SAMPLES`, and the `SAMPLES` and `SAMPLE_BUFFERS` of a bound
+  framebuffer, in the page, an `OffscreenCanvas`, a worker and a document of another site. Measured by
+  `tests/test_the_sample_counts_of_a_webgl2_renderbuffer_are_the_retails_e2e.py` and
+  `tests/test_the_coverage_levels_of_a_multisample_edge_follow_the_count_the_host_allocates_e2e.py`.
+
 ### Fixed
 - On a new profile the engine re-pointed the entries of its startup script cache from the thread that writes the cache file, while the
   main thread reads those entries without a lock: a data race, in 0.64.1 too. The main thread now re-points them, and the writing thread
   only maps the file.
 - The pingsender, the helper that sends the browser's own pings, builds the proxy of the session before it registers its filter. If the
   proxy cannot be built the ping is not sent; before, it could leave directly.
+- Behind a proxy that asks for a password, the closing ping of the browser (the pingsender) sent its request to the DNS-over-HTTPS server
+  without the `Proxy-Authorization` of the proxy, so a proxy that needs the credential did not carry the ping. The ping now sends the same Basic
+  credential as the browser does for its own connection to that server.
 
 ### Known limits
 - **Open defect.** Behind a proxy that receives names (HTTP, HTTPS, and SOCKS5 on a road that takes names only), a connection waits for the session's own DNS lookup; a page reads a DNS phase of about 13 to 28 ms, where a retail Firefox through the same proxy reads a phase of zero length (the cells `socks5-names-only`, `http-names-only`, `names-only-literal` and `connect-5s-contexts` of `tests/test_dualstack_matrix_e2e.py` measure it). The fix is in the next version.
