@@ -1478,7 +1478,7 @@ def test_every_difference_the_file_declares_is_one_the_comparison_can_write():
         base = column.split("/")[-1]
         names = {"tcp", "h3", "webrtc"}
         first = column.split(".")[0]
-        assert (first if first in ("resolvers", "dns") else base.split(".")[0]) in names | {"declaration", "atyp", "doh", "zone", "order", "leak", "connect", "h2", "preconnect", "https_rr", "model", "request", "resolvers", "dns"}, e
+        assert (first if first in ("resolvers", "dns") else base.split(".")[0]) in names | {"declaration", "atyp", "doh", "zone", "order", "leak", "connect", "h2", "preconnect", "https_rr", "model", "request", "resolvers", "dns", "machine"}, e
         if first in ("resolvers", "dns"):      # the columns of ``_dualstack_page_lookup``: read by the cells of its lists only
             assert e["cell"] in (page_lookup.NAMES_ONLY_CELLS if first == "resolvers" else page_lookup.DNS_CELLS), e
         if base.startswith("https_rr."):
@@ -1493,6 +1493,8 @@ def test_every_difference_the_file_declares_is_one_the_comparison_can_write():
             assert "context-zone" in cell.checks, e
         if base.startswith("preconnect."):
             assert "preconnect" in cell.checks, e
+        if base.startswith("machine."):      # the column of ``_dualstack_machine_resolver`` (``machine_resolver.COLUMN``): written for a cell with a proxy at the launch and a run of retail through the same proxy (``judge_cell``)
+            assert base == m.machine_resolver.COLUMN and cell.ref_outcome is not None and cell.road is not None and cell.road.kind in proxies.KINDS, e
         if base == m.CONNECT_FORM_COLUMN or base.startswith(m.CONNECT_FORM_COLUMN + ".ctx:"):      # the column of the page of a second context is ``connect.form.ctx:<name>``
             assert m.CONNECT_FORM_CHECK in cell.checks, e
         elif base.startswith("connect."):
@@ -1899,6 +1901,11 @@ HTTPS_QUESTION_SOCKS5_CELLS_ON_WINDOWS = (("proxy-socks5-none-v4first", "proxy-s
 CLOSES_76_WINDOWS = "76: the Windows reference of the matrix runs on a host of build 26100"      # the entries of the HTTPS question that exist because the reference of the matrix runs on a Windows below 22000 close when it runs on build 26100
 
 
+PRECONNECT_DNS_WINDOWS_ENTRY = ("preconnect-socks5", "preconnect.dns ours=A+AAAA retail=A", "windows")      # E4: three Windows runs of the candidates (50684629655, 50707890255, 50727996117) read it, cause D1 (StealthRoute.cpp:309-310 mHoldForLookup, StealthConnectTarget.cpp:344-360 StealthConnectAsks), the same lines as the tag firefox-76; the cell does not run on Linux
+PING_QUESTIONS_WINDOWS_ENTRIES = {("by-name-socks5-context", "machine.questions proxy name multi-gateway.test/%s of the ping processes: ours 9 > 1 x 3 processes" % t, "windows") for t in ("A", "AAAA")}      # E3: read by the runs 50707890255 and 50727996117 (the column ``machine.questions`` of ``_dualstack_machine_resolver``, the formula of its line "of the ping processes: ours %d > 1 x %s")
+WINDOWS_ENTRIES_OF_THE_78 = {PRECONNECT_DNS_WINDOWS_ENTRY} | PING_QUESTIONS_WINDOWS_ENTRIES
+
+
 def test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_write_the_difference_the_comparison_writes():
     known = m.read_known()["differences"]
     named = [e for e in known if "os" in e]
@@ -1908,9 +1915,13 @@ def test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_wr
     assert {(e["cell"], e["signature"], e["os"]) for e in named} == (
         {("direct-cli46", "webrtc.ports ours=consecutive retail=apart", "linux"), ("e1-permission", "webrtc.host -rel:ports_consecutive=False +rel:ports_consecutive=True", "linux")}
         | {(c, m.difference_of("https_rr.h3hint", "no", "yes").signature, "linux") for c in HTTPS_QUESTION_PROXY_CELLS}      # behind an HTTP or an HTTPS proxy ours asks no HTTPS question until the engine 75 (the entries have until_engine 75)
-        | {(c, m.difference_of("https_rr.pre", "no", "yes").signature, "linux") for c in PRE_HTTPS_QUESTION_PROXY_CELLS})
+        | {(c, m.difference_of("https_rr.pre", "no", "yes").signature, "linux") for c in PRE_HTTPS_QUESTION_PROXY_CELLS}
+        | WINDOWS_ENTRIES_OF_THE_78)      # declared from the engine 77 (decision PM-21): see ``WINDOWS_ENTRIES_OF_THE_78``
     for e in named:
         assert m.perimeter(m.cell_by_id(e["cell"]), e["os"]).runs, e
+        if (e["cell"], e["signature"], e["os"]) in WINDOWS_ENTRIES_OF_THE_78:
+            assert e["until_engine"] == 78 and e["closes"].startswith("78: ") and e["why"].strip(), e
+            continue
         until_75 = e.get("until_engine") == 75 and e["os"] == "linux"
         assert e["closes"].startswith("75: " if e["os"] == "windows" or until_75 else "74: E1, intended difference") and e["why"].strip(), e
         assert until_75 == (e["signature"].startswith(("https_rr.h3hint ours=no", "https_rr.pre ours=no"))), e
@@ -3556,7 +3567,7 @@ def test_the_lookup_limited_to_ipv4_is_declared_nowhere_since_the_engine_asks_a_
     assert not [e for e in known if e["signature"] in (DOH_ENTRY, PRE_DNS_ENTRY)], "nothing declares an A-only lookup"
     assert not [e for e in known if e["signature"].startswith("doh.types ours=A+AAAA expected=A")], "nor one that said retail asks A only: it asks A and AAAA"
     assert not [e for e in known if e["signature"].startswith("doh.types")], "the three exits with only IPv6 declare nothing either: the DoH is reached by its name, which the exit resolves, and the types are asked as retail asks them"
-    assert not [e for e in known if e["signature"].startswith("preconnect.dns")], "behind an HTTP or an HTTPS proxy the proxy resolves, and behind SOCKS the lookup asks both: no entry"
+    assert not [e for e in known if e["signature"].startswith("preconnect.dns") and (e["cell"], e["signature"], e.get("os")) != PRECONNECT_DNS_WINDOWS_ENTRY], "behind an HTTP or an HTTPS proxy the proxy resolves, and behind SOCKS the lookup asks both: no entry, except E4 of Windows (``PRECONNECT_DNS_WINDOWS_ENTRY``: the cell of the proxy that takes the name, read by three runs of Windows)"
 
 
 @pytest.mark.parametrize("cell_id, signature", [(c, DOH_ENTRY) for c in ("proxy-socks5-both-v4", "proxy-socks4-v4first")] + [(c, PRE_DNS_ENTRY) for c in ("preconnect-socks4-proxy", "preconnect-socks4-proxy-plain")])
@@ -4615,10 +4626,11 @@ def test_the_https_question_of_the_preconnect_through_the_proxy_that_takes_the_n
     assert agree.differences == [] and agree.reference_problems == [], "ours asks the HTTPS record and so does the home: no difference"
     silent = result_of_the_names_cell(ours_preconnect(cell_id, dns=("A", "AAAA")), retail_preconnect(True))
     assert [d.signature for d in silent.differences] == ["https_rr.pre ours=no retail=yes"]
+    known_of_the_https_question = [e for e in known if not e["signature"].startswith("preconnect.dns")]      # this test reads the HTTPS question only; E4 (``preconnect.dns``, Windows) is read by its own entry and would be "no longer seen" on the fixture that has no A-only lookup
     for system in ("linux", "windows"):
-        verdict = m.judge([agree], known, {}, [cell_id], engine=77, system=system)
+        verdict = m.judge([agree], known_of_the_https_question, {}, [cell_id], engine=77, system=system)
         assert verdict.red == [], (system, verdict.red)
-        verdict = m.judge([silent], known, {}, [cell_id], engine=77, system=system)
+        verdict = m.judge([silent], known_of_the_https_question, {}, [cell_id], engine=77, system=system)
         assert len(verdict.red) == 1 and "https_rr.pre ours=no retail=yes" in verdict.red[0] and "[differs]" in verdict.red[0], (system, verdict.red)
 
 
