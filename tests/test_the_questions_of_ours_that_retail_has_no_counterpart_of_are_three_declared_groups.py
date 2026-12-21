@@ -138,6 +138,17 @@ def test_a_measure_of_the_exit_is_declared_one_lookup_of_each_type_for_each_meas
     assert [d.signature for d in strict] == ["name.questions ours=A:2 retail=A:1"], "without a reading of the processes the column is strict, as it was"
 
 
+def test_the_engine_of_ours_asks_the_name_once_for_each_endpoint_where_retail_asks_once_for_each_origin_attribute_and_the_measures_are_still_judged():
+    # gateway-several-addresses-context, run 50780337162: retail asked A:3,AAAA:3 (the outcome run 2, the context run 1: one for each origin attribute); ours 2 measures + 1 of the engine (one key for the endpoint, final 8, 0aa69d89e09) + no ping process whose question fell in the window.
+    declared = mr.DeclaredNameQuestions(measures=2, pings=3)
+    three = ("A", "AAAA") * 3
+    assert m.check_name_questions(asked_of_the_gateway(*three), asked_of_the_gateway(*three), declared=declared)[0] == [], "2 measures + 1 question of the engine for each type is what ours asks, whatever the origin attributes of retail"
+    assert m.check_name_questions(asked_of_the_gateway("A", "AAAA"), asked_of_the_gateway(*three), declared=declared)[0] != [], "one question of each type for two measures: the lookups of the measures are gone"
+    assert m.check_name_questions(asked_of_the_gateway("A", "AAAA", "A", "AAAA", "A", "AAAA"), asked_of_the_gateway("A", "AAAA"), declared=declared)[0] == []
+    assert m.check_name_questions(asked_of_the_gateway(*(("A", "AAAA") * 9)), asked_of_the_gateway(*three), declared=declared)[0] != [], "beyond retail, the measures and the ping processes is still outside the three groups"
+    assert m.check_name_questions(asked_of_the_gateway("A", "A"), asked_of_the_gateway("A", "A", "A"), declared=mr.DeclaredNameQuestions(measures=1, pings=0))[0] == [], "the engine asks once where retail asks three times: not fewer than retail by itself"
+
+
 def test_the_measures_of_a_cell_are_read_from_its_roads_and_not_written():
     ports = m.Ports(40001, 443, 40002, 40003, {r.name: ("192.0.2.1", 41000 + n) for n, r in enumerate(m.all_roads())}, 40004, 40005)
     for cell_id, measures in (("by-name-http", 1), ("by-name-socks5-udp", 1), ("gateway-several-addresses", 1), ("by-name-socks5-context", 2), ("socks5-names-only", 0)):

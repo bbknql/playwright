@@ -2321,7 +2321,7 @@ def check_name_questions(ours_questions: Optional[Sequence[Dict[str, Any]]], ret
     * no question of ours (a log that was not read, or one that holds none for the name: a browser given the name asks it): not measured, ``unmeasured``, red; no question of retail: a problem of the reference, the cell measures nothing of the questions.
 
     ``declared`` (``_dualstack_machine_resolver.DeclaredNameQuestions``; None where the tree of ours was not read, and then ``measures`` alone is the rule above) is what ours asks that retail has no counterpart of, each group with the count of its own source: the measures of the exit of the core (``GROUP_MEASURE``: the cell says how many) and
-    the ping processes the close of ours starts (``GROUP_PINGS``: the run says how many). The perimeter is then the same on both sides, ``ours = retail + the groups``, and the column is red both ways: a question beyond them, or a declared group gone
+    the ping processes the close of ours starts (``GROUP_PINGS``: the run says how many). The perimeter is then ``ours <= retail + the groups`` and ``ours >= the engine floor + the measures`` (the engine of ours asks A and AAAA once for each endpoint where retail asks once for each origin attribute, ``_engine_floor``), and the column is red both ways: a question beyond them, or a declared group gone
     (``machine_resolver.name_question_findings``). The groups are shown in ``name.questions.declared``; the difference is written as it always was, ``name.questions ours=<reading> retail=<reading>``."""
     column = NAME_QUESTIONS_COLUMN + suffix
     mine, theirs = list(ours_questions or ()), list(retail_questions or ())
