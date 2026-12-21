@@ -85,35 +85,41 @@ def test_the_a_that_waits_for_the_aaaa_goes_out_when_the_aaaa_was_sent_though_th
     assert a.get("order") == "after-aaaa" and a.get("order_guard_expired") is False, a
 
 
-def wait_until_held(server: "dns.ZoneServer") -> None:
+def wait_until_held(server: "dns.ZoneServer", when_nothing_is_held=None) -> None:
     """Returns when the server read the question and holds its answer (the answer waits on a ``Waiter`` of the server), or fails at DEADLINE. A question that is still in the socket when ``stop`` shuts it is a question the lab never read:
-    it has no record, and the test that closes the server has nothing to look at."""
+    it has no record, and the test that closes the server has nothing to look at. ``when_nothing_is_held`` is called once, at the first look that finds nothing held."""
     end = time.monotonic() + DEADLINE
     while time.monotonic() < end:
         with server._order_lock:
             if server._waiters:
                 return
+        if when_nothing_is_held is not None:
+            when_nothing_is_held()
+            when_nothing_is_held = None
         time.sleep(0.001)
     pytest.fail("the lab did not read the question and hold its answer within %.0f s" % DEADLINE)
 
 
-@pytest.mark.parametrize("read_delay", [0.0, 0.3], ids=["read-at-once", "read-late"])
-def test_the_a_that_waits_for_the_aaaa_goes_out_when_the_server_is_closed_and_says_so(tmp_path, monkeypatch, read_delay):
+@pytest.mark.parametrize("read_late", [False, True], ids=["read-at-once", "read-late"])
+def test_the_a_that_waits_for_the_aaaa_goes_out_when_the_server_is_closed_and_says_so(tmp_path, monkeypatch, read_late):
     """The question is closed on only once the lab holds its answer: with a loop of the server that reads the datagram late (``read-late``, the case of a runner under load) the close came before the read and the row was not there (run 50820403378)."""
-    if read_delay:
+    reads = threading.Event()
+    if read_late:
         begin = dns.ZoneServer._begin
 
         def late(self):
-            time.sleep(read_delay)
+            reads.wait(DEADLINE)                    # the loop of the server reads the datagram only after the test looked once and found nothing held
             return begin(self)
 
         monkeypatch.setattr(dns.ZoneServer, "_begin", late)
+    else:
+        reads.set()
     with Running(tmp_path, seconds=LONG_GUARD) as lab:
         raw_profile(lab.profile, None, [BOTH], LONG_GUARD, True)
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             sock.sendto(query(BOTH, "A", 1), ("127.0.0.1", lab.port))
-            wait_until_held(lab.server)
+            wait_until_held(lab.server, reads.set)
         finally:
             sock.close()
         stopper = threading.Thread(target=lab.server.stop, daemon=True)
