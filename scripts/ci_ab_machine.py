@@ -11,6 +11,7 @@ InvisiblePlaywright. The published core and wrapper are not touched, and neither
   bridge  (the published set's python)   fixes to the candidate's value every key that the seed decides in ONE of the two cores and that the published core can pin
                                      (`pin_keys()` when it has it, else `_PIN_GROUPS` and `_PIN_TOP`). A key that is a constant in both cores is not fixed: a release that changes a
                                      constant stays visible. A key the seed decides and the published core cannot pin goes by OVERLAY, a pref of extra_prefs, and only those two do.
+                                     The CSS size of the screen (`zoom.stealth.screen.width`, `.height`) is the one pref pair the two cores derive differently from the same pins: DERIVED_OVERLAY.
                                      The GPU the candidate says in ONE pref (webgl.persona) is compared as the three prefs the published cores say it in (webgl.renderer, webgl.vendor, webgl.int_params: `split_persona`).
                                      Before any browser it launches nothing, but it checks: every pref of the machine (persona_cover's DIMENSIONS, the webgl.* prefs, EXCLUDED and DERIVED) must
                                      be equal on both sides, or it exits 2, "non è la stessa macchina", with the prefs and the values. It writes machine.json.
@@ -45,6 +46,12 @@ OVERLAY = {
     "gpu.device": personas.P + "gfx.feature_status",
     "webgl.render_noise_seed": personas.P + "fpp.hw_seed",
 }
+#: The prefs the two cores derive differently from the SAME pins, with the reason. The panel and the scale are pinned (screen.width, screen.height, screen.dpr, in device pixels) and
+#: both cores agree on them; the CSS size a page reads is derived from them, and the published core divides the panel by the scale Windows names (2880 / 2.25 = 1280), the candidate
+#: by the scale a page lives (60 / 27 app units per device pixel = 2.2222: 2880 / 2.2222 = 1296), as retail Firefox does (invisible_core/_fpforge/profile.py:845 and 891, retail 159:
+#: a 1600x1200 panel at 175% reads 907x680). Not a pin key, so no pin can close it: the published side is given the candidate's value, by extra_prefs, and only when it differs.
+#: Only these two, and only for this reason: any other pref that differs after the pins is still exit 2.
+DERIVED_OVERLAY = (personas.P + "screen.width", personas.P + "screen.height")
 #: What a pref reads as on a side that does not emit it.
 ABSENT = "<absent>"
 
@@ -212,6 +219,11 @@ def bridge(exported: dict, varies_seeds: int | None = None, overlay: dict | None
             continue
         got = machine_prefs(profile, extra)
         want = body["prefs"]
+        derived = [pref for pref in DERIVED_OVERLAY if pref in want and got.get(pref, ABSENT) != want[pref]]
+        if derived:
+            extra.update({pref: want[pref] for pref in derived})
+            moved += derived
+            got = machine_prefs(profile, extra)
         for pref in sorted(set(got) | set(want)):
             if got.get(pref, ABSENT) != want.get(pref, ABSENT):
                 problems.append("seed %d: %s is %s here and %s in the candidate" % (seed, pref, json.dumps(got.get(pref, ABSENT), sort_keys=True), json.dumps(want.get(pref, ABSENT), sort_keys=True)))
