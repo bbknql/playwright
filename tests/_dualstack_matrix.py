@@ -324,8 +324,6 @@ CONNECT_FORM_CHECK = "connect-form"
 #: from the browser, never a number written here); retail through the same proxy, in the same job, is the meter of the load (``Cell.ref_outcome``).
 CONNECT_START_CHECK = "connect-start"
 H3_IDLE_TIMEOUT_PREF = "network.http.http3.idle_timeout"
-#: The pref of the build that bounds the wait of a launch on a new profile for the first Nimbus update (``FirstStartup.sys.mjs``; ``browser/app/profile/firefox.js`` 3603), in milliseconds: the retail run of a cell of ``_dualstack_deadlines`` reads it from its own browser.
-FIRST_STARTUP_TIMEOUT_PREF = "first-startup.timeout"
 #: The unit of that pref: SECONDS. modules/libpref/init/StaticPrefList.yaml:17023-17026 (``value: 30``) and netwerk/protocol/http/Http3Session.cpp:162 hand it to ``NeqoHttp3Conn::Init``, which makes ``Duration::from_secs(idle_timeout.into())``
 #: (netwerk/socket/neqo_glue/src/lib.rs:517); Navigation Timing reads milliseconds.
 H3_IDLE_TIMEOUT_MS_PER_UNIT = 1000

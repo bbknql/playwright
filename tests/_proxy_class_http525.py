@@ -141,4 +141,4 @@ def cells() -> List["Cell"]:    # noqa: F821
     what the cell reads) and the outcome judged against retail through the same double."""
     import _dualstack_matrix as m
     from _proxy_classes import class_cell
-    return [class_cell(CELL_ID, m.road(proxies.HTTP, proxies.V4, klass=KLASS), "dual-only", ref_reads=(m.FIRST_STARTUP_TIMEOUT_PREF,))]
+    return [class_cell(CELL_ID, m.road(proxies.HTTP, proxies.V4, klass=KLASS), "dual-only")]

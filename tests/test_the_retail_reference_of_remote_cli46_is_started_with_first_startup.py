@@ -153,6 +153,7 @@ class FakeRetail(cells.CellRetailSession):
 
     made: List["FakeRetail"] = []
     answer: Any = False
+    first_startup: Any = {"state": 2, "timed_out_state": 2, "elapsed_ms": 30004}
 
     def __enter__(self) -> "FakeRetail":
         self.calls: List[Any] = []
@@ -166,6 +167,8 @@ class FakeRetail(cells.CellRetailSession):
         self.calls.append((context, command, params))
         if command == "WebDriver:ExecuteScript" and params["script"] == cells.DEFAULT_PREF_JS:
             return {"value": json.dumps({"value": FakeRetail.answer})}
+        if command == "WebDriver:ExecuteScript" and params["script"] == cells.FIRST_STARTUP_STATE_JS:
+            return {"value": json.dumps(FakeRetail.first_startup)}
         return {"value": None}
 
 
@@ -196,9 +199,13 @@ def test_a_first_startup_run_is_a_new_profile_with_the_trust_model_no_model_and_
     assert session.first_startup is True and session.profile_model is None and session.trusted_ca is None and session.trust_model is not None, "a new profile that trusts the CA through files, as every retail run with no model"
     assert retail_stand_in["prepared"] == ["ca.pem"]
     commands = [c[1] for c in session.calls if c[1].startswith("WebDriver:")]
-    assert commands == ["WebDriver:ExecuteScript"], "one read, in chrome scope: no timeout is changed and nothing is waited for: %s" % commands
+    assert commands == ["WebDriver:ExecuteScript"] * 2, "two reads, in chrome scope (the pref, then how the wait of the first startup ended): no timeout is changed and nothing is waited for: %s" % commands
     context, _, params = session.calls[0]
     assert context == "chrome" and params == {"script": cells.DEFAULT_PREF_JS, "args": [PREF]}
+    assert session.calls[1][0] == "chrome" and session.calls[1][2] == {"script": cells.FIRST_STARTUP_STATE_JS, "args": []}
+    state_js = cells.FIRST_STARTUP_STATE_JS
+    assert "FirstStartup.state" in state_js and "FirstStartup.TIMED_OUT" in state_js and "addObserver" not in state_js and "setTimeout" not in state_js and "ExecuteAsync" not in state_js, "the state of the build, read once"
+    assert record["first_startup"] == {"state": 2, "timed_out_state": 2, "elapsed_ms": 30004}, "the record says how the wait ended, as the browser reported it"
     js = cells.DEFAULT_PREF_JS
     assert 'getDefaultBranch("")' in js and "addObserver" not in js and "setTimeout" not in js and "ExecuteAsync" not in js, "the default branch, read once"
 

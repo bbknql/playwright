@@ -1858,6 +1858,24 @@ def read_ours_prefs(case: Dict[str, Any]) -> Dict[str, Any]:
     return {"build_prefs": found, "errors": errors, "launch": {"profile": kind, "differs_from_the_measured_launch": list(PREFS_LAUNCH_DIFFERENCES)}}
 
 
+#: The chrome script that reads, once and at the first window, how the wait of ``-first-startup`` ended (``FirstStartup.sys.mjs``: ``state`` is TIMED_OUT when ``first-startup.timeout`` ended the wait, SUCCESS when the update did, and ``elapsed`` the
+#: milliseconds the wait took, both set by ``FirstStartup.init`` before the first window): the state, the value of TIMED_OUT of this build and the elapsed. No observer and no wait.
+FIRST_STARTUP_STATE_JS = """
+const {FirstStartup} = ChromeUtils.importESModule("resource://gre/modules/FirstStartup.sys.mjs");
+return JSON.stringify({state: FirstStartup.state, timed_out_state: FirstStartup.TIMED_OUT, elapsed_ms: typeof FirstStartup.elapsed == "number" ? FirstStartup.elapsed : null});
+"""
+
+
+def read_first_startup(session: Any) -> Dict[str, Any]:
+    """``{"state", "timed_out_state", "elapsed_ms"}`` of ``FirstStartup`` in the browser of ``session``, read once through Marionette (chrome scope); a value the browser did not give, or a read that failed, is ``unmeasured``, never a number the test chose."""
+    try:
+        found = json.loads(session.call("chrome", "WebDriver:ExecuteScript", {"script": FIRST_STARTUP_STATE_JS, "args": []})["value"])
+    except Exception:      # a failed read is a record that says it was not measured
+        found = None
+    found = found if isinstance(found, dict) else {}
+    return {key: UNMEASURED if found.get(key) is None else found[key] for key in ("state", "timed_out_state", "elapsed_ms")}
+
+
 def first_startup_timeline(started: float, returned: float, opened: "Opened") -> Dict[str, Any]:
     """The ``timeline`` of a run started with ``-first-startup``, at the moment its launch returned (``started``: the wall clock, epoch seconds, just before the launch): ``rollout_pref_at_first_window`` is the value
     the rollout pref had on the default branch when the first window existed (``read_default_pref``, one read), ``first_request_seconds`` is filled by ``note_navigation``."""
@@ -1911,6 +1929,8 @@ class Opened:
         self.rollout: Optional[Dict[str, Any]] = None
         #: A browser started with ``-first-startup``, and what it held of the rollout pref on the default branch when its first window existed (``read_default_pref``); None for any other run.
         self.rollout_at_first_window: Optional[Dict[str, Any]] = None
+        #: The same run, and how the wait of its first startup ended (``read_first_startup``): the event ``_dualstack_deadlines`` reads the launch of retail beyond; None for any other run.
+        self.first_startup: Optional[Dict[str, Any]] = None
         #: What the core measured of the UDP of the exit of the launch (``exit_udp_record``), read from the session in process and copied to the record by ``run_side``; None where nothing can be read (retail, ours-remote).
         self.exit_udp: Optional[Dict[str, Any]] = None
 
@@ -1944,6 +1964,7 @@ def open_retail(stack: contextlib.ExitStack, case: Dict[str, Any]) -> Opened:
         session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trusting_retail_model(stack, executable, case), first_startup=True))
         opened = Opened(RetailTab(session))
         opened.rollout_at_first_window = read_default_pref(session, heorder.ENABLED_PREF)
+        opened.first_startup = read_first_startup(session)
         return opened
     if case["profile_model"] is None:
         session = stack.enter_context(CellRetailSession(executable, prefs, RETAIL_CAPABILITIES, trust_model=trusting_retail_model(stack, executable, case)))
@@ -2154,6 +2175,7 @@ def run_side(side: str, case: Dict[str, Any], record: Dict[str, Any]) -> None:
                 record["timeline"] = start_timeline(started, returned, opened)
             elif case["first_startup"]:
                 record["timeline"] = first_startup_timeline(started, returned, opened)
+                record["first_startup"] = opened.first_startup
             measure_tabs(opened, case, record)
             if waiting:      # the request the double's rule acts on may come from the browser's own background after the page was read: the browser stays open until the double has recorded it (an event; the guard only ends a hang)
                 phases.phase("waiting")
