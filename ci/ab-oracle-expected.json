@@ -113,7 +113,7 @@
         "len": 711,
         "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
       },
-      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has none for this machine and the dump of this oracle refuses its first getVoices() (the text is the published dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
     },
     {
       "id": "linux-seed2494-dpr2.25-surface.window.innerHeight",
@@ -247,7 +247,7 @@
         "len": 711,
         "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
       },
-      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has none for this machine and the dump of this oracle refuses its first getVoices() (the text is the published dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
     },
     {
       "id": "linux-seed67234-dpr2.25-surface.window.innerHeight",
@@ -281,7 +281,7 @@
         "len": 711,
         "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
       },
-      "reason": "The css size of the declared screen at a scale that is not a whole number of app units per pixel (2.25 is 60/27 units): the published set cannot carry that scale (its core refuses it, its engine refuses 1296 with 2.25), so its machine file declares a screen the published engine can hold and the page reads the device size divided by the scale and rounded to a whole number (published); the candidate reads the css size the way retail does (a whole device size over the scale, profile.py:845/891), which is the deliberate change of the 77 and which the bridge declares in the `derived` of the machine file (scripts/ci_ab_machine.py), never as a pref given to the published side. Every leaf of this row is the same screen size read from another place (window, visual viewport, body layout), and no other pref of the machine differs."
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
     },
     {
       "id": "linux-seed0-surface.voices",
@@ -295,7 +295,7 @@
         "len": 711,
         "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
       },
-      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has none for this machine and the dump of this oracle refuses its first getVoices() (the text is the published dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
     },
     {
       "id": "windows-seed2494-dpr2.25-state.after_fullscreen.innerHeight",
@@ -409,7 +409,7 @@
         "len": 711,
         "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
       },
-      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has none for this machine and the dump of this oracle refuses its first getVoices() (the text is the published dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
     },
     {
       "id": "windows-seed2494-dpr2.25-surface.window.innerHeight",
@@ -543,7 +543,7 @@
         "len": 711,
         "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
       },
-      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has none for this machine and the dump of this oracle refuses its first getVoices() (the text is the published dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
     },
     {
       "id": "windows-seed67234-dpr2.25-surface.window.innerHeight",
