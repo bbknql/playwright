@@ -3341,7 +3341,12 @@
   "defect": "the cell of the page of http at port 80 behind a proxy that accepts a CONNECT to port 80 judged on Linux the HTTPS record of dual.test that retail asks in the absolute form as a row (ours did not ask it), though a channel in a CONNECT does not ask it (nsHttpChannel.cpp:8334-8344) and the cell declares the tunnel in its request.form entry; the expectation of the cell now says it, on Linux and for that cell only",
   "fix": "oss-invisible/playwright@6ca93bb675a20081742501b1b48acf75d1df21cc",
   "pr": "oss-invisible/playwright#707",
-  "added": "2026-12-20"
+  "added": "2026-12-20",
+  "replaced": {
+   "old": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_cell_of_the_page_at_port_80_in_a_tunnel_says_that_the_https_record_of_its_destination_is_asked_by_retail_only_on_linux_and_no_other_cell_says_it",
+   "why": "the rule of the HTTPS record of the page in a tunnel to port 80 holds on both systems and does not judge whether retail asked it (candidate 16, run 50727996117: windows.3 and linux.2 red for the same reason); the name says either system",
+   "pr": "oss-invisible/playwright#728"
+  }
  },
  {
   "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_row_of_the_https_record_of_a_page_in_a_tunnel_is_a_row_again_when_its_entry_request_form_is_gone_or_is_another_cell_s_or_another_system_s",
@@ -4224,6 +4229,20 @@
   "defect": "the A/A of the A/B oracle stopped the candidate 16 with 'non è la stessa macchina: 2 pref(s)' (BROKEN CONTROL): at 225% (seed 2494) the same pins (panel 2880x1800, scale 2.25) give the published core a screen of 1280x800 CSS pixels (the panel by the scale Windows names) and the candidate 1296x810 (the scale a page lives, 60 / 27 app units per device pixel, as retail Firefox), and the two prefs are not pin keys, so no pin could close it; the bridge now gives the published side the candidate's two prefs by extra_prefs, only when they differ (red on the parent of the fix: bridge raised NotTheSameMachine for zoom.stealth.screen.width and .height)",
   "fix": "oss-invisible/playwright@813cd5ad3a0fc73be3d50df2745afac3a10db7e2",
   "pr": "oss-invisible/playwright#727",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_dualstack_deadlines.py::test_the_wait_that_the_update_ended_is_no_load_of_the_machine",
+  "defect": "the meter of the launch deadline took from the launch of retail only the wait of the first startup that ended by its timeout, and a first startup that ended SUCCESS after about 4 s (the update answered) left the whole launch of retail in the meter: on Windows (candidate 16, run 50727996117, w4 7.819 s and w7 7.633 s) the cells came out blocked for a wait that is no load of the machine; the meter now takes the elapsed the browser measured (FirstStartup.elapsed) for either final state, SUCCESS or TIMED_OUT, never the pref and never a fixed time",
+  "fix": "oss-invisible/playwright@fa5217722b9ec4c21cd975bb82ff8d5eae57a00b",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_doh_name_cell_tells_a_lookup_from_the_background_of_retail.py::test_the_background_of_retail_ahead_of_the_page_is_no_lookup",
+  "defect": "the doh name cell called every CONNECT ahead of the page that is not the page or an echo a lookup of the name, and the background of retail behind a proxy that takes every name (settings, attachments and content signature of Mozilla) is sent ahead of the page: candidate 16 (run 50727996117, doh-linux) read it as a lookup that retail does not send; the class of a name now is lookup only for the hosts of a DoH provider",
+  "fix": "oss-invisible/playwright@951871995c400ea999f6ee2d88db11279267fecc",
+  "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
  }
 ]
