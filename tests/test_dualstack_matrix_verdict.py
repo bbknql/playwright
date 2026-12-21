@@ -789,9 +789,17 @@ def test_a_cell_that_reads_ipv4_where_retail_reads_ipv6_differs_in_the_columns_a
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the family of the first connection is the one the network declares
 
-def lab_dns_rows(host: str, a_at: float = 100.0, aaaa_at: float = 100.04) -> List[Dict[str, Any]]:
-    """The two questions of one name as the lab's DNS writes them: when each arrived, how long it took to answer and how long the lab held it."""
-    return [{"name": host, "type": kind, "arrived_wall": at, "answered_after": 0.001, "held": 0.0} for kind, at in (("A", a_at), ("AAAA", aaaa_at))]
+def lab_dns_rows(host: str, a_at: float = 100.0, aaaa_at: float = 100.04, ordered: bool = True) -> List[Dict[str, Any]]:
+    """The two questions of one name as the lab's DNS writes them on a network that sends the AAAA first: when each arrived, how long it took to answer and how long the lab held it, and (``ordered``) the order it kept: the A answer is
+    marked ``after-aaaa`` and sent after the AAAA answer (``sent_mono``, one clock). ``ordered=False`` is a lab that did not keep the order: the A answer went out as the question came and the AAAA answer after it."""
+    rows = [{"name": host, "type": kind, "arrived_wall": at, "answered_after": 0.001, "held": 0.0} for kind, at in (("A", a_at), ("AAAA", aaaa_at))]
+    for row in rows:
+        row["sent_mono"] = 500.0 + (row["arrived_wall"] - a_at) + 0.001
+    if ordered:
+        rows[0]["order"] = "after-aaaa"
+        rows[0]["order_guard_expired"] = False
+        rows[0]["sent_mono"] = rows[1]["sent_mono"] + 0.001      # the A went out right after the AAAA
+    return rows
 
 
 def lab_errors_of(result: m.CellResult) -> List[str]:

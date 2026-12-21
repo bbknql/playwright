@@ -275,6 +275,17 @@ def _ms(value: Optional[float], origin: float) -> str:
     return "never" if value is None else "%+.0f ms" % ((value - origin) * 1000.0)
 
 
+def aaaa_sent_first(dns_log: Sequence[Dict[str, Any]], host: str) -> bool:
+    """Whether the lab's DNS log of a run says that the A answer of ``host`` was sent after its AAAA answer: the record of the A says so (``order`` ``after-aaaa``, and not by a guard that ran out), both questions were answered, and the AAAA was sent
+    no later than the A (``sent_mono``, the same clock in both). It is what a run that was not observed (no Happy Eyeballs log: the plain run of retail) has of the order the network declares (``aaaa_first``): the order of the answers the lab wrote, never
+    the condition the run was given."""
+    a, aaaa = _first_record(dns_log, host, HELD_A), _first_record(dns_log, host, HELD_AAAA)
+    if a is None or aaaa is None or a.get("order") != ORDER_AFTER_AAAA or a.get("order_guard_expired"):
+        return False
+    sent_a, sent_aaaa = a.get("sent_mono"), aaaa.get("sent_mono")
+    return isinstance(sent_a, (int, float)) and isinstance(sent_aaaa, (int, float)) and sent_aaaa <= sent_a
+
+
 def answered_after(record: Optional[Dict[str, Any]]) -> Optional[float]:
     """How long the lab's DNS took to answer a question, from its record: ``answered_after`` (the clock of fine grain) when the server wrote it, else the wall times of the arrival and of the answer."""
     if record is None:

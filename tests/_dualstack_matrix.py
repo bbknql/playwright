@@ -3568,7 +3568,7 @@ def family_by_the_condition(reference: Optional[Reference], family_run: RunData,
     """``(the readings of the reference of the families as the condition of its network declares them, the problems of the reference)``. Ours is read against the family the condition declares for a name of ``HE_DESTINATIONS``
     (``declared_family`` of ``reference``: ``ok/<declared>/<protocol>``, the protocol the one retail read), never against the family retail won, which is a race of its own when the lab's order is not what its machine does. A reading
     of retail on another family is a problem of the REFERENCE, ``lab error: retail was outside the conditions of the lab``, with the answers of the lab's DNS for the name, the family it won and the one declared: never a difference of ours.
-    A reading that is not ``ok`` (an error, not measured) and a cell that judges no family of the first visit (``without_the_race``, the cells of the HTTP/3 question) are left as they are. Every column is judged against the reference
+    A reading that is not ``ok`` (an error, not measured) and a cell that judges no family of the first visit (``without_the_race``, the cells of the HTTP/3 question) are left as they are. A family declared by the ORDER (``AAAA_FIRST``) is checked in the lab's DNS log of the retail run (``_dualstack_heorder.aaaa_sent_first``: the A answer went out after the AAAA answer): a run whose log does not say it is a lab error of its own, ``the lab did not keep the order the network declared``, not ``retail was outside the conditions``, and the reading of retail is no difference of ours either way. Every column is judged against the reference
     it is read from: ``judged`` says which columns of ``family_ref`` are read from ``reference`` and ``family_run`` is its run (the ``tcp.<dest>`` of a context that reads its own road is read from the home line of that road, not from the
     reference of the cell)."""
     declared = declared_family(reference) if reference is not None else None
@@ -3582,9 +3582,14 @@ def family_by_the_condition(reference: Optional[Reference], family_run: RunData,
         parts = value.split("/")
         if not judged(column) or not bare.startswith("tcp.") or dest not in HE_DESTINATIONS or parts[0] != "ok" or len(parts) < 2 or parts[1] == str(declared):
             continue
+        host = destination_host(dest)
         out[column] = "/".join([parts[0], str(declared)] + parts[2:])
-        problem = ("lab error: retail was outside the conditions of the lab: the retail run %s read %s over IPv%s and the lab declared IPv%d for it (%s); the lab's DNS for %s: %s"
-                   % (reference.id, bare, parts[1], declared, condition_text(reference), destination_host(dest), dns_answers_text(family_run.dns_log, destination_host(dest))))
+        if reference.aaaa_first and not heorder.aaaa_sent_first(family_run.dns_log, host):      # the family is declared by the ORDER of the answers: the run is read for what it did, not for the condition it was given
+            problem = ("lab error: the lab did not keep the order the network declared for the retail run %s: it read %s over IPv%s, the network says %s and the lab's DNS log does not say that its A answer for %s went out after its AAAA answer (%s); the lab's DNS for %s: %s"
+                       % (reference.id, bare, parts[1], AAAA_FIRST, host, condition_text(reference), host, dns_answers_text(family_run.dns_log, host)))
+        else:
+            problem = ("lab error: retail was outside the conditions of the lab: the retail run %s read %s over IPv%s and the lab declared IPv%d for it (%s); the lab's DNS for %s: %s"
+                       % (reference.id, bare, parts[1], declared, condition_text(reference), host, dns_answers_text(family_run.dns_log, host)))
         if problem not in problems:
             problems.append(problem)
     return out, problems

@@ -86,7 +86,7 @@ import _dualstack_dns as dns  # noqa: E402
 import _dualstack_lab as lab  # noqa: E402
 import _dualstack_mozilla as mozilla  # noqa: E402
 from _dualstack_heorder import HTTPS_TYPE, https_owner  # noqa: E402
-from _dualstack_latency import ACCEPT, AFTER_AAAA, POLL_SECONDS, RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP, RELEASING_FAMILIES, Accepts, Profile  # noqa: E402
+from _dualstack_latency import ACCEPT, AFTER_AAAA, RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP, RELEASING_FAMILIES, Accepts, Profile, Waiter  # noqa: E402
 from _doh_servers import CONNECTIVITY_ADDRESS_NAME, CONNECTIVITY_CHECK_NAME, DOH_BOOTSTRAP, DOH_HOST, DOH_PORT, FakeDoh  # noqa: E402
 from _dualstack_echo import family_of  # noqa: E402
 from _h3_server import _QuicFirst  # noqa: E402
@@ -1111,6 +1111,8 @@ class LabDoh(FakeDoh):
         self._order_lock = threading.Lock()
         #: The (generation of the profile, name) of the names that send the AAAA first whose AAAA was answered: the A of such a name is ready once its key is here. The service lives for many runs, and the AAAA answers of a run that was left behind never release the A of the next one.
         self._answered_aaaa: Set[Tuple[Any, str]] = set()
+        #: The waiters of the answers that wait (``_wait_released``): the AAAA that is answered and the close of the service wake them (the accept of a site wakes them through the folder of ``Accepts``).
+        self._waiters: Set[Waiter] = set()
 
     def _serve_h1(self, tls: ssl.SSLSocket, via: str) -> None:
         """A connection of h1 answers one request at a time: an answer that waits for its event waits in ``_answer``, in the thread of the connection, where a sleep of the loop of ``FakeDoh`` would have been."""
@@ -1140,10 +1142,20 @@ class LabDoh(FakeDoh):
 
     def _wait_released(self, released: Callable[[], bool], guard: float) -> str:
         """Returns when the event came, the guard ran out or the service was closed (the thread of an h1 connection waits here), and says which: ``accept`` (read first), ``guard`` or ``stop``."""
-        stop = threading.Event()
         end = time.perf_counter() + guard
-        while not released() and not self._closed and time.perf_counter() < end:
-            stop.wait(POLL_SECONDS)
+        assert self.lab_latency is not None
+        with self.lab_latency.accepts.waiter() as waiter:      # listed before the event is read: an event between the two wakes it, and the only time left is the guard
+            with self._order_lock:
+                self._waiters.add(waiter)
+            try:
+                while not released() and not self._closed:
+                    remaining = end - time.perf_counter()
+                    if remaining <= 0:
+                        break
+                    waiter.wait(remaining)
+            finally:
+                with self._order_lock:
+                    self._waiters.discard(waiter)
         return RELEASED_BY_ACCEPT if released() else RELEASED_BY_STOP if self._closed else RELEASED_BY_GUARD
 
     def _release_noted(self, query: Any, via: str, method: str) -> Callable[[str], None]:
@@ -1179,6 +1191,9 @@ class LabDoh(FakeDoh):
             key = (self.lab_latency.generation(), query.name)
             with self._order_lock:
                 self._answered_aaaa.add(key)      # the AAAA reply goes out as soon as this returns, in the loop that asked: the A that follows it is released after it
+                waiting = list(self._waiters)
+            for waiter in waiting:
+                waiter.wake()
         return reply._replace(body=dns.answer(query, self.lab_zone), delay=delay)
 
     def close(self) -> None:
@@ -1187,6 +1202,10 @@ class LabDoh(FakeDoh):
         except OSError:
             pass
         super().close()
+        with self._order_lock:
+            waiting = list(self._waiters)
+        for waiter in waiting:
+            waiter.wake()      # the answers that wait end with the service (``_closed`` is set by ``super().close()``)
 
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the STUN

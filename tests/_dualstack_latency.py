@@ -24,9 +24,12 @@ DoH, ``_dualstack_services.LabDoh``, and by the resolver of the fake proxies, wh
 A time is only the guard against a hold that nothing releases (``RELEASE_GUARD_SECONDS``, the ``seconds`` of the profile): when it runs out the answer is sent all the same, the record of the lab says so (``released_on`` ``guard``,
 ``order_guard_expired``), and the control reads a guard that ran out as a lab BLOCKED (``_dualstack_heorder.control``), never as a result of the comparison.
 
-The event travels between two processes, the lab's DNS and the services of the sites, which on Linux run in two network namespaces (the loopback is not shared, the file system is) and on Windows on the same host. The channel is a
-folder of the file system whose path is derived from the profile file both processes are given (``Accepts``): the services append one byte to the file of the client and family of each connection they accept, and the DNS, which
-read the size of that file when the question arrived, releases the answer when the size has grown.
+The event travels between two processes, the lab's DNS and the services of the sites, which share the host (on Linux they run in the same network namespace with the loopback up, on Windows on the host itself). The channel is a
+folder of the file system whose path is derived from the profile file both processes are given (``Accepts``): the services append one byte to the file of the client and family of each connection they accept, and the DNS,
+which read the size of that file when the question arrived, releases the answer when the size has grown. The release is by EVENT, never by a read at a pace (a pace of a few milliseconds is rounded up to the tick of the clock
+of Windows, about 15.6 ms, which is longer than the 25 ms timer of Happy Eyeballs is wide): the answer that waits blocks on a ``Waiter``, a datagram socket on the loopback whose port is listed in the folder ``<profile>.waiting``;
+``Accepts.record`` sends a datagram to each port listed after it has appended its byte, and the in-process events (an AAAA sent, the stop of the server) send theirs. The waiter is listed BEFORE the event is read, so an event
+between the two wakes it; a wake that finds the event not yet true costs one more read. The only time in a wait is the guard, the timeout of the block.
 
 The profile is a file in the work folder of the lab, written by the harness before each run (``write_profile``) and read by the servers at each question (``Profile``): it is the network the run is made in,
 not an expectation of a test. A profile that holds nothing (``held`` None) is a network the lab says so of: its records say ``held`` 0. A server without a profile (or whose file is not there) holds nothing and its records do not
@@ -37,6 +40,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import socket
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple
 
@@ -50,9 +54,9 @@ RELEASE_GUARD_SECONDS = 10.0
 ACCEPT, AFTER_AAAA = "accept", "after-aaaa"
 #: What the record of a held answer says released it: the event, the guard that ran out, or the server that was stopped.
 RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP = "accept", "guard", "stop"
-#: How often a waiting answer reads the channel: the pace of a read of a file, never the condition of a release.
-POLL_SECONDS = 0.002
 ACCEPTS_SUFFIX = ".accepts"
+#: The folder (next to the profile file) where each answer that waits for an accept writes the loopback port it is woken on (``Waiter``): a file named by the port.
+WAITING_SUFFIX = ".waiting"
 #: The family whose accepted connection releases the held type: the AAAA waits for IPv4, the A for IPv6.
 RELEASING_FAMILY = {HELD_AAAA: 4, HELD_A: 6}
 #: The families whose accepted connection releases a held answer, for each type that is held: the one family of ``RELEASING_FAMILY`` for the A and the AAAA, both for the negative HTTPS answer of an ``aaaa_first`` name, which any connection of
@@ -86,12 +90,71 @@ def write_network(path: Path, held: Optional[str], names: Sequence[str], aaaa_fi
     write_profile(path, held, names if on else (), RELEASE_GUARD_SECONDS if on else 0.0, aaaa_first)
 
 
+class Waiter:
+    """What a held answer sleeps on: a datagram socket on the loopback that the first thing to happen wakes (``wake``), and a wait that ends when it does or when the guard (``seconds``) has run out. The wait is the BLOCK of the
+    system call, never a loop that reads a channel at a pace: on Windows a short wait is rounded up to the tick of the clock (about 15.6 ms), longer than what separates the A from the AAAA at Happy Eyeballs (0-16 ms) inside its 25 ms timer,
+    so a release that rode on that pace let the family of a cell depend on the machine. ``directory`` (the ``.waiting`` folder of the channel of the accepts) is where the port is written, so that ``Accepts.record`` of another process
+    wakes it; None: only ``wake`` of this process reaches it (an answer that waits for another answer of the same server)."""
+
+    def __init__(self, directory: Optional[Path]) -> None:
+        self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._entry: Optional[Path] = None
+        try:
+            self._socket.bind(("127.0.0.1", 0))
+            self.port: int = self._socket.getsockname()[1]
+            if directory is not None:
+                directory.mkdir(parents=True, exist_ok=True)
+                self._entry = directory / str(self.port)
+                self._entry.write_bytes(b"")
+        except BaseException:
+            self._socket.close()
+            raise
+
+    def wait(self, seconds: float) -> None:
+        """Returns when something woke this waiter (a datagram arrived) or ``seconds`` have run out. It says neither: the caller reads its own event, so a wake that is not for it costs one more read, never a wrong release."""
+        try:
+            self._socket.settimeout(max(seconds, 0.0))
+            self._socket.recv(64)
+        except (socket.timeout, OSError):
+            pass      # the guard ran out, or the waiter was closed under the wait
+
+    def wake(self) -> None:
+        notify(self.port)
+
+    def close(self) -> None:
+        if self._entry is not None:
+            try:
+                self._entry.unlink()
+            except OSError:
+                pass
+        self._socket.close()
+
+    def __enter__(self) -> "Waiter":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+def notify(port: int) -> None:
+    """One datagram to the waiter that listens on ``port`` of the loopback; a port nobody listens on any more (a waiter that was closed) is not an error."""
+    sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sender.sendto(b".", ("127.0.0.1", port))
+    except OSError:
+        pass
+    finally:
+        sender.close()
+
+
 class Accepts:
     """The channel of the connections the site accepted: a folder next to the profile file (``<profile>.accepts``) with one file for each client of the plan (``lab.client_of_source``) and family, to which the services append one
     byte for each connection they accept. ``count`` is the size of that file: a reader that wants the NEXT accept reads it when its question arrives and waits for it to grow. ``base`` None is a channel nobody can write or read."""
 
     def __init__(self, base: Optional[Path]) -> None:
         self.directory: Optional[Path] = None if base is None else base.with_name(base.name + ACCEPTS_SUFFIX)
+        #: Where the answers that wait for the next accept are listed (``waiter``); a sibling of ``directory``, so ``count`` never counts it.
+        self.waiting: Optional[Path] = None if base is None else base.with_name(base.name + WAITING_SUFFIX)
 
     def _file(self, client: str, family: int) -> Path:
         assert self.directory is not None
@@ -104,6 +167,23 @@ class Accepts:
         self.directory.mkdir(parents=True, exist_ok=True)
         with open(self._file(client, family), "ab") as handle:
             handle.write(b".")
+        self._tell_the_waiting()
+
+    def waiter(self) -> Waiter:
+        """A waiter that every ``record`` (of any process that was given the same profile file) wakes. A hold makes it BEFORE it reads whether its event came, so an accept that comes between the two wakes it (the byte is written
+        before the waiters are read): no accept is lost, and nothing reads the channel at a pace."""
+        return Waiter(self.waiting)
+
+    def _tell_the_waiting(self) -> None:
+        if self.waiting is None:
+            return
+        try:
+            entries = [entry.name for entry in self.waiting.iterdir()]
+        except OSError:
+            return      # nobody waits
+        for name in entries:
+            if name.isdigit():
+                notify(int(name))
 
     def count(self, client: Optional[str], family: int) -> int:
         """How many connections of ``client`` over ``family`` were accepted (of every client of the folder when ``client`` is None: a reader that does not know whose question it answers, the DoH)."""

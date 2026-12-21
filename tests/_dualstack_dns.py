@@ -42,7 +42,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple, Un
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import _dualstack_lab as lab  # noqa: E402
-from _dualstack_latency import (ACCEPT, AFTER_AAAA, POLL_SECONDS, RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP, RELEASING_FAMILIES, Profile)  # noqa: E402
+from _dualstack_latency import (ACCEPT, AFTER_AAAA, RELEASED_BY_ACCEPT, RELEASED_BY_GUARD, RELEASED_BY_STOP, RELEASING_FAMILIES, Profile, Waiter)  # noqa: E402
 from _dualstack_heorder import https_owner  # noqa: E402
 
 TYPES = {1: "A", 28: "AAAA", 65: "HTTPS", 2: "NS", 5: "CNAME", 6: "SOA", 15: "MX", 16: "TXT", 12: "PTR", 255: "ANY"}
@@ -203,6 +203,8 @@ class ZoneServer:
         self._workers = lab.Workers("dns", lab.note_to_stderr)
         self._lock = threading.Lock()
         self._closing = threading.Event()
+        #: The waiters of the answers held now (``_hold``): what an AAAA that was sent, or ``stop``, wakes. The accept of a site reaches them by the channel of the profile (``Accepts.record``).
+        self._waiters: Set[Waiter] = set()
         self._local = threading.local()
         #: The (generation of the profile, client, name) of the names that send the AAAA first whose AAAA answer was sent: the A of such a name is ready once its key is here. The server lives for many runs and the profile
         #: is written before each of them (``_dualstack_latency.Profile.generation``), so an AAAA of a run that was left behind never releases the A of the next one.
@@ -253,6 +255,7 @@ class ZoneServer:
         """Closes every socket and returns when no thread of the server is alive. On Linux ``close`` does not wake a thread blocked in ``recvfrom`` or ``accept`` on that socket, ``shutdown`` does: it comes first.
         The loops end, then the connections they accepted; a thread or a connection that does not end within ``STOP_DEADLINE`` is an error naming it."""
         self._closing.set()
+        self._wake_the_waiters()
         for sock in self._sockets:
             _release(sock)
         _join_all(self._threads, "the loop")
@@ -346,19 +349,27 @@ class ZoneServer:
 
     def _hold(self, exchange: _Exchange, hold: _Hold) -> None:
         """Returns when the event of the hold came, when its guard ran out (``arrived_fine`` plus the guard, on the clock of fine grain) or when the server is stopped, and writes in the record which of them it was. The event is read first:
-        an answer whose event came is never called a guard. The wait is on the event of the server, a read of the channel at each ``POLL_SECONDS``."""
+        an answer whose event came is never called a guard. The release is by EVENT: the wait blocks on a ``Waiter`` that the event wakes (the accept of a site by the channel of the profile, the AAAA that was sent and ``stop`` by this
+        server), and the only time in it is the guard, the limit of the block; there is no read at a pace, which on Windows is rounded up to the tick of the clock and made the A of a name reach Happy Eyeballs inside its timer."""
         reason = RELEASED_BY_STOP
-        while True:
-            if hold.ready():
-                reason = RELEASED_BY_ACCEPT
-                break
-            if self._closing.is_set():
-                break
-            remaining = exchange.arrived_fine + hold.guard - time.perf_counter()
-            if remaining <= 0:
-                reason = RELEASED_BY_GUARD
-                break
-            self._closing.wait(min(remaining, POLL_SECONDS))
+        with (self.latency.accepts.waiter() if hold.kind == ACCEPT and self.latency is not None else Waiter(None)) as waiter:
+            with self._order_lock:
+                self._waiters.add(waiter)
+            try:
+                while True:      # the waiter is listed before the event is read, so an event that comes between the two wakes it
+                    if hold.ready():
+                        reason = RELEASED_BY_ACCEPT
+                        break
+                    if self._closing.is_set():
+                        break
+                    remaining = exchange.arrived_fine + hold.guard - time.perf_counter()
+                    if remaining <= 0:
+                        reason = RELEASED_BY_GUARD
+                        break
+                    waiter.wait(remaining)
+            finally:
+                with self._order_lock:
+                    self._waiters.discard(waiter)
         record = exchange.record
         if record is not None:
             if hold.kind == ACCEPT:
@@ -460,6 +471,13 @@ class ZoneServer:
         """An AAAA answer of ``key`` was sent: every A of it, asked before or after, may go."""
         with self._order_lock:
             self._aaaa_sent.add(key)
+        self._wake_the_waiters()      # after the AAAA was sent (``_send`` calls this from ``after_send``): the A that waits goes out behind it
+
+    def _wake_the_waiters(self) -> None:
+        with self._order_lock:
+            waiting = list(self._waiters)
+        for waiter in waiting:
+            waiter.wake()
 
     def _udp_loop(self, sock: socket.socket) -> None:
         while not self._closing.is_set():
