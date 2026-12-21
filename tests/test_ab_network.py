@@ -1979,6 +1979,96 @@ def test_a_run_that_recorded_no_launch_is_red_because_its_probe_did_not_see_a_br
     assert report["verdict"] == "red" and "recorded no launch (side B)" in report["problems"][0]
 
 
+# The cores of the A/A control are judged against the known Mozilla defects as the page oracle's A/A does (scripts/ci_ab_oracle.py dump_with_exits): run 50780337162, ab_network-linux,
+# `a process of the browser crashed while the parent ended with 0: run firefox-74-again, side B, seed 0, launch exit-pings ... core.FSBroker14116.14043` was red though the list holds that defect.
+# The evidence is the real core of D31 and the matcher of the core's main that tests/test_known_mozilla_defects_in_crash_evidence.py uses.
+DEFECTS_DATA = ROOT / "tests" / "data" / "known_mozilla_defects"
+CORE_D31 = "core.FSBroker14116.14043.1796087906"
+D31_ROW = {"id": "D31", "bug": "", "firefox": {"from": "159.0", "to": "159.*"},
+           "signature": {"process": "backgroundtask", "phase": "exit", "thread": "FSBroker",
+                         "reason": "MOZ_CRASH(mozilla::detail::MutexImpl::mutexLock: pthread_mutex_lock failed)"},
+           "seen": "oss-invisible/firefox_antidetect_patch/actions/runs/46539190316/job/142310624770",
+           "why": "at the exit of a -backgroundtask process the FSBroker thread unregisters from the profiler after the static destructors ran and locks a destroyed mutex"}
+D31_RECORD = {"process": "backgroundtask", "phase": "exit", "thread": "FSBroker", "reason": D31_ROW["signature"]["reason"],
+              "frames": ["pthread_kill", "raise", "??", "<signal handler called>", "mozilla::detail::MutexImpl::lock()", "??", "??"]}
+
+
+@pytest.fixture()
+def defects(tmp_path, monkeypatch):
+    """The matcher of the core's main (the copy beside the evidence), a list with the row of D31 and an engine folder whose application.ini says 159.0; returns the engine's binary."""
+    import ci_crash_evidence as crash
+
+    matcher = tmp_path / "matcher" / "ci_mozilla_defects.py"
+    matcher.parent.mkdir()
+    matcher.write_bytes((DEFECTS_DATA / "ci_mozilla_defects.py.txt").read_bytes())
+    rows = tmp_path / "ci" / "mozilla-defects.json"
+    rows.parent.mkdir()
+    rows.write_text(json.dumps([D31_ROW]), encoding="utf-8")
+    engine = tmp_path / "engine"
+    engine.mkdir()
+    (engine / "application.ini").write_text("[App]\nVendor=Mozilla\nName=Firefox\nVersion=159.0\nBuildID=20261126160241\n", encoding="utf-8")
+    monkeypatch.setenv(crash.MATCHER_ENV, str(matcher))
+    monkeypatch.setattr(crash, "DEFECTS_LIST", rows)
+    return str(engine / "firefox")
+
+
+def with_core(document, binary, record):
+    """`document` as `run` writes it when the launch `exit-pings` of seed 11 ended with 0 and a process of the browser left the core of D31 (with `record`, what the probe made of it)."""
+    document["platform"], document["binary"] = "linux", binary
+    document["exits"] = exits_of(0, 0, 0, 0, 0)
+    document["exits"]["launches"][3].update(cores=[CORE_D31, CORE_D31], dmp=[], closing_at=1796087900.0, crash_records=[{"core": CORE_D31, "record": record}],
+                                           evidence="firefox-74-again/04-11-exit-pings")
+    return document
+
+
+def test_the_a_a_with_the_core_of_d31_and_all_its_measurements_is_green_and_says_which_defect(defects):
+    a, b = transcript("firefox-74"), with_core(transcript("firefox-74-again"), defects, copy.deepcopy(D31_RECORD))
+    report = ab.compare_transcripts(a, b, [], 0, a["label"], b["label"], None, True)
+    assert report["verdict"] == "green" and report["problems"] == []
+    [note] = report["known_defects"]
+    assert note.startswith("known Mozilla defect D31") and "run firefox-74-again" in note and "launch exit-pings" in note and "side B" in note
+
+
+@pytest.mark.parametrize("change", [
+    {"thread": "Socket Thread"},
+    {"process": "tab"},
+    {"phase": "run"},
+    {"reason": "MOZ_CRASH(something else)"},
+])
+def test_the_a_a_with_a_core_that_is_not_exactly_the_signature_of_d31_stays_red_and_is_not_attributed_to_it(defects, change):
+    a, b = transcript("firefox-74"), with_core(transcript("firefox-74-again"), defects, dict(D31_RECORD, **change))
+    report = ab.compare_transcripts(a, b, [], 0, a["label"], b["label"], None, True)
+    assert report["verdict"] == "red" and report["known_defects"] == []
+    assert "a process of the browser crashed while the parent ended with 0: run firefox-74-again, side B, seed 11" in report["problems"][0]
+    assert CORE_D31 in report["problems"][0]
+
+
+def test_the_a_a_with_the_core_of_d31_and_a_measurement_missing_stays_red_and_says_which(defects):
+    a, b = transcript("firefox-74"), with_core(transcript("firefox-74-again"), defects, copy.deepcopy(D31_RECORD))
+    b["seeds"]["11"]["https"]["h2"]["error"] = "TimeoutError: the walk of h2 did not finish"
+    report = ab.compare_transcripts(a, b, [], 0, a["label"], b["label"], None, True)
+    text = "\n".join(report["problems"])
+    assert report["verdict"] == "red" and report["known_defects"] == [] and CORE_D31 in text
+    assert "measurement missing: the run recorded an error at seeds/11/https/h2/error" in text
+
+
+def test_the_a_b_judges_no_core_so_the_core_of_d31_is_red_there(defects):
+    a, b = transcript("firefox-74"), with_core(transcript("candidate"), defects, copy.deepcopy(D31_RECORD))
+    report = ab.compare_transcripts(a, b, [], 0, a["label"], b["label"], None, False)
+    assert report["verdict"] == "red" and report["known_defects"] == [] and "a process of the browser crashed while the parent ended with 0" in report["problems"][0]
+
+
+def test_the_a_a_files_say_the_matched_defect_in_the_output_and_in_the_report_and_exit_0(defects, tmp_path, capsys):
+    a = write(tmp_path / "a.json", transcript("firefox-74"))
+    b = write(tmp_path / "b.json", with_core(transcript("firefox-74-again"), defects, copy.deepcopy(D31_RECORD)))
+    empty = tmp_path / "volatile.json"
+    empty.write_text(json.dumps({"format": ab.VOLATILE_FORMAT, "entries": []}), encoding="utf-8")
+    assert ab.main(["compare", str(a), str(b), "--volatile", str(empty), "--a-a", "--out", str(tmp_path / "diff-a-a.json")]) == 0
+    printed = capsys.readouterr().out
+    assert "NOTE known Mozilla defect D31" in printed and "AB NETWORK A/A OK" in printed
+    assert json.loads((tmp_path / "diff-a-a.json").read_text(encoding="utf-8"))["known_defects"][0].startswith("known Mozilla defect D31")
+
+
 def test_the_run_writes_how_every_launch_ended_into_the_transcript_and_prints_the_one_that_died(tmp_path, monkeypatch, capsys):
     import os
 

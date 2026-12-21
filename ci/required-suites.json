@@ -463,7 +463,7 @@
   "os": [
    "linux"
   ],
-  "min_tests": 5747,
+  "min_tests": 5755,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
@@ -935,7 +935,7 @@
   "os": [
    "windows"
   ],
-  "min_tests": 5759,
+  "min_tests": 5767,
   "exact": true,
   "tests": [
    "tests/test_a_162_message_is_read_like_a_161_one.py",
