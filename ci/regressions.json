@@ -4225,8 +4225,8 @@
   "added": "2026-12-21"
  },
  {
-  "test": "tests/test_ab_oracle.py::test_the_css_size_of_a_screen_at_a_scale_the_published_core_divides_by_the_named_scale_is_given_to_it_by_its_pref_and_nothing_else_is",
-  "defect": "the A/A of the A/B oracle stopped the candidate 16 with 'non è la stessa macchina: 2 pref(s)' (BROKEN CONTROL): at 225% (seed 2494) the same pins (panel 2880x1800, scale 2.25) give the published core a screen of 1280x800 CSS pixels (the panel by the scale Windows names) and the candidate 1296x810 (the scale a page lives, 60 / 27 app units per device pixel, as retail Firefox), and the two prefs are not pin keys, so no pin could close it; the bridge now gives the published side the candidate's two prefs by extra_prefs, only when they differ (red on the parent of the fix: bridge raised NotTheSameMachine for zoom.stealth.screen.width and .height)",
+  "test": "tests/test_ab_oracle.py::test_the_css_size_of_a_screen_at_a_scale_the_two_cores_divide_differently_is_declared_in_the_machine_file_and_not_given_to_the_published_core",
+  "defect": "the A/A of the A/B oracle stopped the candidate 16 with 'non è la stessa macchina: 2 pref(s)' (BROKEN CONTROL): at 225% (seed 2494) the same pins (panel 2880x1800, scale 2.25) give the published core a screen of 1280x800 CSS pixels (the panel by the scale Windows names) and the candidate 1296x810 (the scale a page lives, 60 / 27 app units per device pixel, as retail Firefox), and the two prefs are not pin keys, so no pin could close it; the bridge now gives the published side the candidate's two prefs by extra_prefs, only when they differ (red on the parent of the fix: bridge raised NotTheSameMachine for zoom.stealth.screen.width and .height); 21/12 (decision of the pm, pr 728): the published core 74.88.0 refuses the scale 60/27 and the published engine refuses 1296 at 2.25 over a 2880 panel (run 50808685132), so the published side is NOT given the css size: the bridge writes it per seed under 'derived' (both values and the reason), only for these two prefs where 60/round(60/dpr) != dpr, and the test renamed here is red on the previous bridge by its assertion that extra_prefs holds no screen.width/height",
   "fix": "oss-invisible/playwright@813cd5ad3a0fc73be3d50df2745afac3a10db7e2",
   "pr": "oss-invisible/playwright#727",
   "added": "2026-12-21"
@@ -4376,6 +4376,13 @@
   "test": "tests/test_dualstack_matrix_verdict.py::test_the_ping_processes_questions_difference_is_not_declared_and_a_cell_that_reads_it_is_red_while_one_that_does_not_is_green",
   "defect": "the entry E3 of tests/gates/dualstack_known_differences.json (machine.questions proxy name multi-gateway.test/A and /AAAA of the ping processes, ours 9 > 1 x 3 processes, by-name-socks5-context, Windows, until_engine 78) was 'no longer seen' in the gate 50780337162 (windows.1, job 156705541847): the cell read browser A=8 AAAA=5, core A=2 AAAA=2, no group of ping questions (processes.ping=3 that do not ask the name) against retail A=5 AAAA=5, ping 0; the entry is deleted (not may_be_absent, no new until_engine) and the tests that counted it (WINDOWS_ENTRIES_OF_THE_78, the second context in test_proxy_classes) no longer name it; a run that reads the ping questions without an entry is red 'differs', and a declared entry that is not seen is red 'no longer seen'",
   "fix": "oss-invisible/playwright@a772f1b5048de3faa24ddfb122ebed34f8e1c07a",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_ab_oracle.py::test_a_published_core_that_refuses_the_machine_of_a_seed_is_a_problem_with_the_seed_and_not_a_crash",
+  "defect": "the bridge asked the published core for the machine of a pin outside any error handling: at 2.25 (seed 2494) the published core 74.88.0 refuses the scale 60/27 ('Windows does not offer the display scale 2.2222222222222223', _fpforge/profile.py:100-110) and the A/B ended in a traceback of the core instead of naming the seed (run 50808685132); a refusal of the core is now a problem with the seed, exit 2 (red on the parent: the test fails with 'the bridge crashed with the core's own error instead of naming the seed')",
+  "fix": "oss-invisible/playwright@5b086533645d0678dbbb865fffce1403547e4952",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
  }
