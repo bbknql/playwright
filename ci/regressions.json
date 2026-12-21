@@ -4167,5 +4167,12 @@
   "fix": "oss-invisible/playwright@bdcf6a1f8421e3f8344dcf33590a97fdc4304482",
   "pr": "oss-invisible/playwright#718",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_ab_oracle.py::test_the_gpu_of_the_candidate_is_compared_with_the_gpu_of_a_published_core_by_the_three_prefs_its_engine_reads",
+  "defect": "the A/A of the A/B oracle stopped the final 13 with 'non è la stessa macchina': the candidate core says the GPU in one pref (zoom.stealth.webgl.persona) and the published core in three (webgl.renderer, webgl.vendor, webgl.int_params, the ones its engine reads), and the bridge compared them by name, so the same GPU was 8 prefs apart over two seeds and no pin or pref could close it; the candidate's GPU is now compared as the three prefs (red on the parent of the fix: machine_prefs kept the persona pref and none of the three)",
+  "fix": "oss-invisible/playwright@30c71591d1ea084a5a3cf0d8933462539ef215a3",
+  "pr": "oss-invisible/playwright#724",
+  "added": "2026-12-21"
  }
 ]
