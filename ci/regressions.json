@@ -4287,5 +4287,12 @@
   "fix": "oss-invisible/playwright@47e2f646a3e7f8858ac79ae3eddcb96768949507",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_questions_of_ours_that_retail_has_no_counterpart_of_are_three_declared_groups.py::test_the_engine_of_ours_asks_the_name_once_for_each_endpoint_where_retail_asks_once_for_each_origin_attribute_and_the_measures_are_still_judged",
+  "defect": "name.questions required ours >= retail + measures, but the engine of ours asks the name of the proxy once for each endpoint (final 8, 0aa69d89e09) where retail asks once for each origin attribute: gateway-several-addresses-context read ours A:3,AAAA:3 (2 measures + 1 engine + 0 ping in the window) against retail A:3,AAAA:3 and was red 'exit-measure gone: ours 6 < retail 6 + 2 measures' (run 50780337162, linux.7); the floor of A and AAAA is now, for each type retail asked, min(retail, 1) plus one lookup for each measure (retail 3, 2 measures: 3 of each type, so A:3,AAAA:3 is green and A:2,AAAA:2, one measure lost, is red)",
+  "fix": "oss-invisible/playwright@5db6374af677fb498bbab4b31ec4ba6cc3d66065",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
