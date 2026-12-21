@@ -51,9 +51,11 @@ DEBT = {
     "tests/test_the_links_of_a_page_are_resolved_as_on_retail_behind_a_proxy_e2e.py": _BY_THE_ROW,
     "tests/test_the_road_follows_the_exit_against_retail_e2e.py": _BY_THE_ROW,
     "tests/test_the_zone_follows_the_exit_against_retail_e2e.py": _BY_THE_ROW,
+    "tests/test_a_change_of_the_persona_file_reaches_a_service_worker_and_a_dedicated_worker_e2e.py": _BY_THE_ROW,
+    "tests/test_an_exit_change_and_a_persona_file_change_in_one_session_are_read_by_every_surface_e2e.py": _BY_THE_ROW,
 }
 #: Changed by hand, together with the list above: a debt is a test the branch round does not run, and it may not be added in silence.
-DEBT_COUNT = 17
+DEBT_COUNT = 19
 
 HOW = ("how to fix: name the file in a step of .github/workflows/e2e.yml (a line of a `run:`, with its step limit, its junit and its count of tests; the network cells jobs take one as a part), "
        "or, if the branch round cannot run it, add it to DEBT of tests/test_every_file_of_a_row_that_e2e_yml_runs_by_name_is_named_in_a_step_there.py with the reason and raise DEBT_COUNT")
