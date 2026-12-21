@@ -1007,8 +1007,8 @@
    "windows"
   ],
   "defect": "the unit legs install `.[dev]` without a lock and the extra had no bound on hyperframe: hyperframe 6.2.0 parses the PRIORITY_UPDATE frame (RFC 9218, sent by Firefox) as PriorityUpdateFrame, h2 4.4.1 has no handler for it and raises KeyError in receive_data, so test_wire_capture's h2 client saw a ConnectionResetError on every unit leg",
-  "fix": "oss-invisible/playwright@TODO-fix-sha",
-  "pr": "oss-invisible/playwright#TODO",
+  "fix": "oss-invisible/playwright@cd39ede2df92999c8cea3e88311249a57abbbfb9",
+  "pr": "oss-invisible/playwright#723",
   "added": "2026-12-21"
  }
 ]
