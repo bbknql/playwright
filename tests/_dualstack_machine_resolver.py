@@ -160,6 +160,13 @@ def _tells_the_processes_apart(record: Dict[str, Any]) -> bool:
 NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT = ("ours sends the http page of the cell in a tunnel, a CONNECT to port 80 (request.form of the cell), and a channel in a CONNECT does not ask for the HTTPS record of its origin (nsHttpChannel.cpp:8334-8344), "
                                        "which retail asks when it sends the page in the absolute form")
 
+#: WHERE THE DIRECTION "retail did not ask it" IS NOT JUDGED, on every system, for the rule above: retail asks the HTTPS record of the page in the absolute form only while its connectivity check does not say the network cannot resolve HTTPS records
+#: (``canUseHTTPSRRonNetwork``, netwerk/protocol/http/nsHttpChannel.cpp:1025-1068: the state ``DNS_HTTPS`` of the connectivity service, set after the start of the browser by its own lookups, NOT_AVAILABLE stops the question of every channel), so whether retail asks is a
+#: state of retail that no cell of ours sets: the run 50643700903 read it asked on Linux, the run 50727996117 read it asked on Windows (windows.3) and not asked on Linux (linux.2, dual.test/HTTPS missing from the questions of retail while its cloudflare-dns.com/HTTPS and
+#: firefox-portal-detection.com/HTTPS are there). What is judged on every system is the side that is ours and that the entry ``request.form`` of the cell declares: ours asking the name (``ours asked it, which the road of the cell says it does not``) is a row.
+RETAIL_MAY_NOT_ASK = frozenset({NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT})
+RETAIL_MAY_NOT_ASK_WHY = "retail asks the HTTPS record of a page in the absolute form only while the connectivity check of the network does not say it cannot resolve them (nsHttpChannel.cpp:1025-1068), a state of retail that varies between runs"
+
 PROBE_SUFFIX = ".machine-resolver-probe.test"
 _PROBE = re.compile(r"p[0-9a-f]{12}" + re.escape(PROBE_SUFFIX))
 #: The mnemonic of each type of question a browser puts; any other is ``TYPE<n>``.
@@ -796,7 +803,7 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
             for group, role, expected in ((GROUP_PINGS, ROLE_PING, expectation.pings_expected), (GROUP_GENERATOR, ROLE_GENERATOR, expectation.generator_expected)):
                 if expected and not processes.get(role, 0):
                     differences.append(Difference(COLUMN, "%s declared group %s is gone: the tree of ours has no %s process" % (COLUMN, group, role)))
-        for name in sorted(set(expectation.not_asked) - retail_names if retail_sound and not _tells_the_processes_apart(theirs) else ()):      # a name that the road says retail asks and that retail did not ask: the difference is declared where it does not show; on Windows it is not judged (``NOT_JUDGED_ON_WINDOWS``)
+        for name in sorted({n for n, rule in expectation.not_asked.items() if rule not in RETAIL_MAY_NOT_ASK} - retail_names if retail_sound and not _tells_the_processes_apart(theirs) else ()):      # a name that the road says retail asks and that retail did not ask: the difference is declared where it does not show; on Windows it is not judged (``NOT_JUDGED_ON_WINDOWS``)
             differences.append(Difference(COLUMN, "%s %s %s: retail through the same proxy did not ask it, which the road of the cell says it does (%s)" % (COLUMN, CLASS_DESTINATION, name, expectation.not_asked[name])))
         for name in sorted(expectation.destinations & retail_names - set(ours_names) - set(expectation.not_asked)):      # a destination of the cell that retail asks and ours does not: less than retail, and the authoritative DNS server of the site sees the question of retail and not ours; but a name of ``not_asked`` that only retail asks is the difference the road gives, and has no row
             differences.append(Difference(COLUMN, "%s %s %s: ours did not ask it and retail through the same proxy did" % (COLUMN, CLASS_DESTINATION, name)))      # the row names the difference and nothing that varies from run to run, so that the known file can declare it by this text: what each asked, and how many times, is in the readings of the cell (``COLUMN``, ``COUNT_COLUMN``)
@@ -805,6 +812,11 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
         if left:
             readings_ours[NOT_JUDGED_COLUMN] = "n/a"
             readings_retail[NOT_JUDGED_COLUMN] = "%s: not judged on Windows (%s)" % (",".join(left), NOT_JUDGED_ON_WINDOWS)
+    elif retail_sound and theirs is not None and readings_retail[COLUMN] != UNMEASURED:      # the direction that no system judges for the rule of the HTTPS record in a CONNECT, said in the readings of the cell and not only here
+        left = sorted(name for name, rule in expectation.not_asked.items() if rule in RETAIL_MAY_NOT_ASK and name not in {_name_of(pair) for pair in theirs.get("questions") or []})
+        if left:
+            readings_ours[NOT_JUDGED_COLUMN] = "n/a"
+            readings_retail[NOT_JUDGED_COLUMN] = "%s: not judged (%s)" % (",".join(left), RETAIL_MAY_NOT_ASK_WHY)
     readings_ours[COUNT_COLUMN] = _count_reading(mine)
     readings_retail[COUNT_COLUMN] = _count_reading(theirs)
     return differences, problems, readings_ours, readings_retail
