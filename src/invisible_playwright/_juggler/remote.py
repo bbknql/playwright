@@ -586,7 +586,7 @@ class RemoteEndpoint:
         on its dispatcher). A context with a proxy of its own, or with the zone or the position its client wrote, took nothing and is not touched.
         The road goes to this server's own browser, once per check (`op_set_session_road`, the code the in-process client's `setSessionRoad` reaches): when the
         exit changed and has the families of the launch, the road of the new exit with its UDP measured again; when it came back, the road of the launch. A
-        measurement or a command that fails leaves the road as it was, and the page opens. A changed family set keeps the road of the launch (known limit)."""
+        measurement or a command that fails because the target is gone leaves the road as it was, and the page opens; a command that is refused reaches the caller. A changed family set keeps the road of the launch (known limit)."""
         session = self.session
         if session is None:
             return
@@ -607,12 +607,17 @@ class RemoteEndpoint:
                 try:
                     self.browser.op_set_session_road(session._road_params(road))
                     session._road_exit = road
-                except Exception:                   # noqa: BLE001 - a command that fails leaves the road as it was, and the page opens (no new refusal)
-                    pass
+                except Exception as error:          # noqa: BLE001 - a channel fault (the target is gone) leaves the road as it was and the page opens; a refusal (the command is wrong: ours, repeating it changes nothing) reaches the caller after the rest, as `op_set_session_geo` does below
+                    if not _target_is_gone(error):
+                        failure = error
             if live:
                 self.browser.op_set_session_geo(changes)        # an error rises: the next check carries the same target again
+                if failure is not None:
+                    raise failure
                 return
             if not changes:
+                if failure is not None:
+                    raise failure
                 return
             if self.rebuild_defaults is not None:
                 self.context_defaults = dict(self.rebuild_defaults())

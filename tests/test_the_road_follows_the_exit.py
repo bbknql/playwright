@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import time
 from types import SimpleNamespace
 
@@ -43,6 +44,7 @@ from invisible_playwright._juggler import remote
 from invisible_playwright._juggler import server as server_module
 from invisible_playwright._juggler.exit_follow import INTERVAL_S
 from invisible_playwright._juggler.server import (BrowserContextDispatcher, BrowserDispatcher, BrowserTypeDispatcher, JugglerServer, Server)
+from invisible_playwright._pw._impl._errors import Error as PlaywrightError, TargetClosedError
 from invisible_playwright.async_api import InvisiblePlaywright as AsyncInvisiblePlaywright
 from invisible_playwright.launcher import InvisiblePlaywright
 
@@ -238,7 +240,7 @@ class _Harness:
 
 def _road(exit):
     """What the client says to the browser for a road: the exit, on the wire."""
-    return {"exit": exit.to_wire()}
+    return {"exit": json.dumps(exit.to_wire())}
 
 
 @pytest.mark.parametrize("cls", CLASSES)
@@ -356,6 +358,42 @@ def test_a_command_that_fails_leaves_the_road_and_the_page_opens_and_the_next_ch
     assert h.roads() == [_road(with_the_relay(TOKYO_ADDRESSES))], "the road was not sent again at the next check: %r" % (h.roads(),)
 
 
+def _open_that_must_raise(h):
+    """The call that makes a context, with the interval between two checks gone by, expected to raise: what it raised."""
+    h.session._ultimo_controllo_uscita = time.monotonic() - h.session._INTERVALLO_CONTROLLO_USCITA_S - 1
+    with pytest.raises(PlaywrightError) as raised:
+        asyncio.run(h.browser.new_context()) if h.cls is AsyncInvisiblePlaywright else h.browser.new_context()
+    return raised.value
+
+
+@pytest.mark.parametrize("cls", CLASSES)
+def test_a_command_the_server_refuses_reaches_the_caller_with_its_message_and_the_road_stays_the_one_it_was(monkeypatch, cls):
+    h = _Harness(monkeypatch, cls)
+    h.open()
+    h.browser.channel.fail = PlaywrightError("setSessionRoad cannot be applied: the exit is not one the core knows")
+    h.exit_is(DERIVATA, TOKYO_ADDRESSES)
+    raised = _open_that_must_raise(h)
+    assert "setSessionRoad cannot be applied" in str(raised), "the refusal of the server did not reach the caller with its message: %r" % (str(raised),)
+    assert h.session._road_exit is None, "the road was kept as sent though the command was refused: %r" % (h.session._road_exit,)
+    h.browser.channel.fail = None
+    h.open()
+    assert h.roads() == [_road(with_the_relay(TOKYO_ADDRESSES))], "the road was not sent again at the next check: %r" % (h.roads(),)
+    assert h.session._road_exit is not None, "the road was not kept once the command went"
+
+
+@pytest.mark.parametrize("cls", CLASSES)
+def test_a_channel_that_is_closed_leaves_the_road_and_the_page_opens_and_the_next_check_sends_it_again(monkeypatch, cls):
+    h = _Harness(monkeypatch, cls)
+    h.open()
+    h.browser.channel.fail = TargetClosedError()
+    h.exit_is(DERIVATA, TOKYO_ADDRESSES)
+    h.open()                                      # fails the test by itself if it raises
+    assert h.roads() == [] and h.session._road_exit is None, "the control: the command did not go and the road is the old one: %r %r" % (h.roads(), h.session._road_exit)
+    h.browser.channel.fail = None
+    h.open()
+    assert h.roads() == [_road(with_the_relay(TOKYO_ADDRESSES))], "the road was not sent again at the next check: %r" % (h.roads(),)
+
+
 @pytest.mark.parametrize("cls", CLASSES)
 def test_an_exit_that_cannot_be_measured_sends_no_road_and_measures_no_udp(monkeypatch, cls):
     h = _Harness(monkeypatch, cls)
@@ -444,7 +482,7 @@ def test_the_server_turns_set_session_road_into_the_command_of_the_launch_with_t
         browser, engine, _ = _launch(monkeypatch, server)
         engine.sent.clear()                      # what the launch sent while it was built is not what the test is about
         exit = with_the_relay(TOKYO_ADDRESSES)
-        getattr(browser, BrowserDispatcher.METHODS["setSessionRoad"])({"exit": exit.to_wire()})
+        getattr(browser, BrowserDispatcher.METHODS["setSessionRoad"])({"exit": json.dumps(exit.to_wire())})
         method, body = launch_proxy_command(LAUNCH_PROXY, exit=exit)
         assert _proxy_commands(engine) == [(method, body)] == [("Browser.setBrowserProxy", body)], (
             "the engine was sent %r, expected the command of the launch with the road of the new exit %r" % (_proxy_commands(engine), body["road"]))
@@ -460,7 +498,7 @@ def test_the_context_channel_of_a_persistent_launch_hands_the_road_to_its_browse
         _, engine, context = _launch(monkeypatch, server, persistent_in=tmp_path)
         engine.sent.clear()
         exit = with_the_relay(BERLIN_ADDRESSES)
-        getattr(context, BrowserContextDispatcher.METHODS["setSessionRoad"])({"exit": exit.to_wire()})
+        getattr(context, BrowserContextDispatcher.METHODS["setSessionRoad"])({"exit": json.dumps(exit.to_wire())})
         assert _proxy_commands(engine) == [launch_proxy_command(LAUNCH_PROXY, exit=exit)], "the engine was sent %r" % (_proxy_commands(engine),)
     finally:
         server.shutdown()

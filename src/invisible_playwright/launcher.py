@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Union
 
-from invisible_playwright._pw._impl._errors import TargetClosedError
+from invisible_playwright._pw._impl._errors import Error, TargetClosedError
 from invisible_playwright._pw.sync_api import Browser, BrowserContext, Playwright, sync_playwright
 
 from . import _session
@@ -437,8 +437,8 @@ class InvisiblePlaywright(_session.CommonLaunch):
         THE ROAD FOLLOWS TOO (`_session.road_to_follow`): when the exit changed and has the families of the launch, the road of the new exit (the /64 WebRTC
         declares, the UDP of that exit, measured again: one UDP ASSOCIATE more at the proxy) is sent ONCE to the browser (`setSessionRoad`, which the server
         turns into the `Browser.setBrowserProxy` of the launch), and when the exit comes back the road of the launch is. A changed family set keeps the road
-        and the declared network of the launch: the engine reads those families once (known limit). A measurement or a command that fails leaves the road as it
-        was and the page opens; the road is kept as sent only once the command went.
+        and the declared network of the launch: the engine reads those families once (known limit). A measurement or a command that fails because the channel is gone leaves the road as it
+        was and the page opens; a command the server or the engine refuses (a Playwright `Error`) reaches the caller, after the rest, with the road as it was; the road is kept as sent only once the command went.
 
         A proxy whose sticky session expires gives another exit in the middle of a visit; a user at home whose line changes address changes place
         the same way, and the browser goes on.
@@ -469,7 +469,11 @@ class InvisiblePlaywright(_session.CommonLaunch):
             try:
                 owner._sync(owner._impl_obj._channel.send("setSessionRoad", None, self._road_params(road)))
                 self._road_exit = road
-            except Exception:                # noqa: BLE001 - same schema as above: a command that fails leaves the road as it was, and the page opens (no new refusal)
+            except TargetClosedError:
+                pass                         # the channel is gone: the road stays as it was, the page opens and the next check sends it again
+            except Error as error:
+                failure = failure or error   # a refusal (the server or the engine said no) is ours and repeating it changes nothing: it reaches the caller, the road stays as it was
+            except Exception:                # noqa: BLE001 - a fault that is not a refusal (the pipe, a timeout of the loop): the road stays as it was, the page opens and the next check sends it again
                 pass
         if failure is not None:
             raise failure

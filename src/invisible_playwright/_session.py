@@ -747,8 +747,12 @@ class CommonLaunch:
 
     @staticmethod
     def _road_params(road: Exit) -> Dict[str, Any]:
-        """The params of ``setSessionRoad``: the exit whose road the server tells the engine, whole, on the wire. It carries no proxy: the server holds the launch's."""
-        return {"exit": road.to_wire()}
+        """The params of ``setSessionRoad``: ``{"exit": <the JSON string of Exit.to_wire()>}``, the exit whose road the server tells the engine, whole. It carries no proxy: the
+        server holds the launch's.
+
+        A STRING, not the dict: the channel takes every ``None`` out of the params, nested dicts included (`_pw/_impl/_connection.py:_filter_none`), and a wire form with a
+        field left out is not the exit (`Exit.from_wire` refuses ``udp`` with no ``v4``/``v6``): a string cannot be filtered. The same form `EXIT_PREF` has."""
+        return {"exit": json.dumps(road.to_wire())}
 
     def _session_geo_commands(self, changes: Dict[str, Any]) -> "list[tuple[Any, Dict[str, Any]]]":
         """(context, the fields of ``setSessionGeo``) for every live context that took what `changes` says moved; a context that took neither field moved is left out."""
