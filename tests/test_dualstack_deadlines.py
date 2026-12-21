@@ -117,6 +117,54 @@ def test_a_launch_that_is_late_is_red_and_not_blocked_even_when_retail_took_half
     assert columns(result) == ["launch.deadline"] and not result.differences[0].unmeasured
 
 
+WAIT_MS = 30000      # first-startup.timeout of the build (firefox.js 3603), as the browser reports it in build_prefs
+
+
+def first_startup_record(returned: float, waited_ms: Optional[int] = WAIT_MS) -> Dict[str, Any]:
+    """The record of a retail run started with ``-first-startup`` (it has a ``timeline``) that read the pref of its build, as ``cells.run_side`` writes it."""
+    found = record(returned)
+    found["timeline"] = {"launch_returned_seconds": returned}
+    found["build_prefs"] = {m.FIRST_STARTUP_TIMEOUT_PREF: cells.pref_reading(waited_ms)}
+    return found
+
+
+def test_the_wait_of_the_first_startup_is_no_load_of_the_machine():
+    # run 50727996117: Linux retail through the double launched in 33.5-33.7 s, 30 s of them the wait for the first Nimbus update the proxy of the lab does not carry (first-startup.timeout):
+    # read as half of the deadline the cell was blocked on every run (red on the old code: blocked, ours=33.7 against retail=33.729)
+    result = judge(http525.CELL_ID, record(33.8), first_startup_record(33.729))
+    assert result.differences == [] and result.reference_problems == []
+
+
+def test_the_load_beyond_the_wait_of_the_first_startup_is_still_blocked():
+    result = judge(http525.CELL_ID, record(30 + T / 2 + 1), first_startup_record(30 + T / 2))
+    assert columns(result) == ["launch.deadline"] and result.differences[0].unmeasured
+    text = result.differences[0].signature
+    assert "ours=" + cells.BLOCKED in text and "beyond the 30 s the first startup may wait (first-startup.timeout of its build)" in text and "expected=below 37.5 s" in text, text
+    assert columns(judge(http525.CELL_ID, record(30 + T / 2), first_startup_record(30 + T / 2 - 0.01))) == []
+
+
+def test_a_launch_of_ours_that_is_late_is_red_whatever_the_wait_of_the_first_startup():
+    result = judge(several_addresses.CELL_ID, record(33.7 + T), first_startup_record(33.7))
+    assert columns(result) == ["launch.deadline"] and not result.differences[0].unmeasured
+
+
+@pytest.mark.parametrize("waited", [None, 0, "x"])
+def test_a_first_startup_run_that_did_not_read_the_pref_is_a_problem_of_the_reference_and_no_green(waited):
+    found = first_startup_record(33.7, waited)
+    result = judge(http525.CELL_ID, record(33.8), found)
+    assert result.differences == [] and len(result.reference_problems) == 1 and m.FIRST_STARTUP_TIMEOUT_PREF in result.reference_problems[0], result.reference_problems
+    found.pop("build_prefs")
+    assert len(judge(http525.CELL_ID, record(33.8), found).reference_problems) == 1
+
+
+@pytest.mark.parametrize("cell_id", dl.DEADLINE_CELLS)
+def test_the_retail_run_of_each_cell_of_the_deadline_reads_the_wait_of_its_first_startup(cell_id):
+    cell = m.cell_by_id(cell_id)
+    assert cell.ref_outcome.first_startup and m.FIRST_STARTUP_TIMEOUT_PREF in cell.ref_outcome.reads
+    ports = m.Ports(1, 2, 3, 4, {r.name: ("127.0.0.1", 41000 + n) for n, r in enumerate(m.all_roads())}, 5, 6)
+    assert m.FIRST_STARTUP_TIMEOUT_PREF in m.build_reference_case(cell.ref_outcome, ports, "ca.pem")["read_prefs"], "the case file of the retail run names the pref, so its record carries it"
+
+
 def test_not_measured_when_ours_has_no_launch_reading():
     result = judge(http525.CELL_ID, record(None), record(3.0))
     assert columns(result) == ["launch.deadline"] and result.differences[0].unmeasured and cells.UNMEASURED in result.differences[0].signature
@@ -204,7 +252,7 @@ def test_the_cell_of_the_field_case_has_its_second_context_on_the_gateway_with_s
     assert cell.road.klass == proxy_by_name.KLASS and cell.road.by_name and not cell.road.names_only, "the launch goes through the road given by name that answers at once"
     assert cell.contexts == (m.Context(CTX, gateway, tuple(m.reads_of(cell.workload))),) and cell.contexts[0].road != cell.road
     assert gateway.klass == several_addresses.KLASS and gateway.by_name and gateway == several_addresses.road(), "the road of the context is the one the module of the gateway builds"
-    assert cell.ref_context_outcome == m.retail_through(cell.workload, gateway) and cell.ref_outcome == m.retail_through(cell.workload, cell.road)
+    assert cell.ref_context_outcome == m.retail_through(cell.workload, gateway) and cell.ref_outcome == dataclasses.replace(m.retail_through(cell.workload, cell.road), reads=(m.FIRST_STARTUP_TIMEOUT_PREF,))
     assert [c.id for c in proxy_by_name.cells()].count(proxy_by_name.CELL_GATEWAY_CONTEXT) == 1 and dataclasses.replace(cell) == cell
 
 

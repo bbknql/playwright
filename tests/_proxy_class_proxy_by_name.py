@@ -178,11 +178,11 @@ def cells() -> List["Cell"]:    # noqa: F821
     by_cell = roads()
     udp = dataclasses.replace(class_cell(CELL_UDP, by_cell[CELL_UDP], WORKLOAD, CHECKS), exit_stun_ports=(services.STUN_FIXED_PORTS[0],))      # the port the lab's STUN is bound at, on Linux and on Windows: the first of its fixed ports
     second = context_road()
-    context = dataclasses.replace(class_cell(CELL_CONTEXT, by_cell[CELL_CONTEXT], WORKLOAD, CHECKS), contexts=(m.Context(m.SECOND_CONTEXT, second, tuple(m.reads_of(WORKLOAD))),),
+    context = dataclasses.replace(class_cell(CELL_CONTEXT, by_cell[CELL_CONTEXT], WORKLOAD, CHECKS, ref_reads=(m.FIRST_STARTUP_TIMEOUT_PREF,)), contexts=(m.Context(m.SECOND_CONTEXT, second, tuple(m.reads_of(WORKLOAD))),),
                                   ref_context_outcome=m.retail_through(WORKLOAD, second))
     import _proxy_class_several_addresses as several_addresses      # the road of the gateway is the module's own, never copied here
     gateway = several_addresses.road()
-    in_the_field = dataclasses.replace(class_cell(CELL_GATEWAY_CONTEXT, by_cell[CELL_CONTEXT], WORKLOAD, CHECKS), contexts=(m.Context(m.SECOND_CONTEXT, gateway, tuple(m.reads_of(WORKLOAD))),),
+    in_the_field = dataclasses.replace(class_cell(CELL_GATEWAY_CONTEXT, by_cell[CELL_CONTEXT], WORKLOAD, CHECKS, ref_reads=(m.FIRST_STARTUP_TIMEOUT_PREF,)), contexts=(m.Context(m.SECOND_CONTEXT, gateway, tuple(m.reads_of(WORKLOAD))),),
                                        ref_context_outcome=m.retail_through(WORKLOAD, gateway))
     http = class_cell(CELL_HTTP, by_cell[CELL_HTTP], WORKLOAD, CHECKS)
     # The cell of THE QUESTIONS FOR THE NAME DO NOT GROW: the road of ``by-name-http``, a second context on the same road, two sites; retail reads the telemetry prefs it holds (``Reference.reads``) as ours does (``build_case``).

@@ -907,7 +907,7 @@ def test_the_cell_of_the_gateway_with_several_addresses_goes_through_a_road_give
     assert [c.id for c in found] == [several.CELL_ID] and found[0].workload == "dual-only"
     road = found[0].road
     assert (road.kind, road.policy, road.udp, road.names_only, road.by_name, road.klass, road.where) == ("socks5", "v4", "none", True, True, several.KLASS, m.WHERE_PX)
-    assert road.name == "socks5-none-v4-names-only-by-name-" + several.KLASS and found[0].ref_outcome == m.Reference("clipx", "dual-only", road=road, first_startup=True)
+    assert road.name == "socks5-none-v4-names-only-by-name-" + several.KLASS and found[0].ref_outcome == m.Reference("clipx", "dual-only", road=road, first_startup=True, reads=(m.FIRST_STARTUP_TIMEOUT_PREF,))
     assert pc.proxy_class(several.KLASS) is several.PROXY
 
 
@@ -1131,7 +1131,7 @@ def test_the_class_given_by_name_has_four_cells_on_the_roads_of_a_relay_a_contex
                      "by-name-http": ("http", "v4", "none", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only"),
                      "gateway-several-addresses-context": ("http", "v4", "none", False, True, False, by_name.KLASS, m.WHERE_PX, "dual-only")}
     for c in found.values():
-        assert c.ref_outcome == m.Reference("clipx", "dual-only", road=c.road) and c.checks == ("exit-asked", m.NAME_ADDRESS_CHECK, m.CONNECT_FORM_CHECK) == by_name.CHECKS and c.unreachable == (), "every cell reads the addresses of the name and the form of the page beside the outcome"
+        assert c.ref_outcome == m.Reference("clipx", "dual-only", road=c.road, reads=(m.FIRST_STARTUP_TIMEOUT_PREF,) if c.id in (by_name.CELL_CONTEXT, by_name.CELL_GATEWAY_CONTEXT) else ()) and c.checks == ("exit-asked", m.NAME_ADDRESS_CHECK, m.CONNECT_FORM_CHECK) == by_name.CHECKS and c.unreachable == (), "every cell reads the addresses of the name and the form of the page beside the outcome"
     assert len({c.road.name for c in found.values()}) == 2 and found["by-name-http"].road.name == "http-v4-by-name-proxy-given-by-name", "the cell of the context is launched through the HTTP road of the cell of HTTP: the same double"
     assert found["by-name-socks5-context"].road == found["by-name-http"].road and by_name.context_road().name not in {c.road.name for c in found.values()}
     assert found["by-name-socks5-udp"].exit_stun_ports == (services.STUN_FIXED_PORTS[0],) and found["by-name-socks5-udp"].ref_udp is None, "the relay is coherent with the exit: the UDP is measured at the lab's STUN on both systems and no other reference reads it"

@@ -23,7 +23,8 @@ number alone. ``L`` is the launch of ours, ``C`` each opening of a context of ou
 * ``L`` missing from the record of ours (launch ok): ``launch.deadline ours=unmeasured`` (red); ``R`` missing from the record of retail (launch ok): a problem of the reference (the meter is broken);
 * ``L - R >= T``: a difference in the column ``launch.deadline``; each ``C >= T``: a difference in the column ``context.deadline.<name>``; a context of the cell with no ``C`` in the record: unmeasured, in that column;
 * ``R >= T/2`` with ``L`` and every ``C`` below the limits: ``blocked: ...`` (``cells.BLOCKED``, unmeasured, red and never green): the launch of retail took half of the deadline or more, so the machine is not shown to be unloaded and the
-  readings of ours prove nothing;
+  readings of ours prove nothing. A retail started with ``-first-startup`` holds its first window for the first Nimbus update, up to the pref ``first-startup.timeout`` of its build (``first_startup_wait``, read from the record's ``build_prefs``):
+  that wait is an event of the launch and not the load of the machine, so ``R`` is read beyond it (``R - wait >= T/2``); a first-startup run with no reading of the pref is a problem of the reference;
 * otherwise nothing.
 The columns ``launch.deadline`` and ``context.deadline.*`` can never be entered in tests/gates/dualstack_known_differences.json (``_dualstack_matrix.is_deadline_column``, read by ``is_time_column``): a deadline missed is a defect to correct.
 
@@ -87,6 +88,17 @@ def launched(record: Dict[str, Any]) -> bool:
     return isinstance(launch, dict) and launch.get("ok") is True
 
 
+def first_startup_wait(record: Dict[str, Any]) -> Optional[float]:
+    """The seconds the launch of the run of ``record`` may spend waiting for the first Nimbus update: 0 for a run that was not started with ``-first-startup`` (it has no ``timeline``, ``_dualstack_cells.first_startup_timeline``), otherwise the pref
+    ``first-startup.timeout`` of the build that made the record (``build_prefs``, read from the browser itself), which is where that wait ends when the update does not (the proxy of the lab does not carry it: Linux retail through a double launches in 33-34 s,
+    30 s of them the wait). None when such a run has no reading of the pref. The wait is an event of the launch, not the load of the machine, so the meter ``R`` is read beyond it."""
+    if not isinstance(record.get("timeline"), dict):
+        return 0.0
+    entry = (record.get("build_prefs") or {}).get(m.FIRST_STARTUP_TIMEOUT_PREF)      # the pref is in milliseconds (``firefox.js``), not in the seconds of ``m.build_pref_ms``
+    value = entry.get("value") if isinstance(entry, dict) else None
+    return None if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0 else float(value) / 1000.0
+
+
 def verify_launch_deadline(cell: Any, ours: Any, outcome_run: Any, ports: Any, result: Any) -> None:
     """The row of ``OUTCOME_VERIFICATIONS``: see the module. ``ours`` and ``outcome_run`` are the ``RunData`` of ours and of retail through the same double; the differences and the problems are appended to ``result``."""
     if cell.id not in DEADLINE_CELLS or not launched(ours.record):
@@ -120,7 +132,12 @@ def verify_launch_deadline(cell: Any, ours: Any, outcome_run: Any, ports: Any, r
             where = m.CONTEXT_DEADLINE_PREFIX + name
             result.differences.append(m.Difference(where, "%s ours=%g s: the opening of the context took %g s, the declared deadline of the measurement of the exit is %g s (budget of invisible_core._geo.measure_exit)"
                                                    % (where, seconds, seconds, deadline)))
-    if meter is not None and meter >= deadline / 2 and not late:
-        result.differences.append(m.Difference(column, "%s ours=%s expected=below %g s (half of the declared deadline of the measurement of the exit, budget of invisible_core._geo.measure_exit)"
-                                               % (column, "%s the launch of retail through the same double took %g s, which is half of the deadline (%g s) or more: the machine is not shown to be unloaded, so the readings of ours prove nothing"
-                                                  % (cells.BLOCKED, meter, deadline), deadline / 2), unmeasured=True))
+    waited = first_startup_wait(outcome_run.record) if meter is not None else 0.0
+    if waited is None:
+        result.reference_problems.append("the retail run through the same double started with -first-startup and its record has no reading of the pref %s of its build (record build_prefs): its launch holds a wait the pref bounds, so the meter cannot tell that wait from the load of the machine"
+                                         % m.FIRST_STARTUP_TIMEOUT_PREF)
+    elif meter is not None and meter - waited >= deadline / 2 and not late:
+        beyond = "" if not waited else ", beyond the %g s the first startup may wait (%s of its build)" % (waited, m.FIRST_STARTUP_TIMEOUT_PREF)
+        result.differences.append(m.Difference(column, "%s ours=%s expected=below %g s (half of the declared deadline of the measurement of the exit, budget of invisible_core._geo.measure_exit%s)"
+                                               % (column, "%s the launch of retail through the same double took %g s, which is half of the deadline (%g s) or more%s: the machine is not shown to be unloaded, so the readings of ours prove nothing"
+                                                  % (cells.BLOCKED, meter, deadline, beyond), deadline / 2 + waited, beyond), unmeasured=True))
