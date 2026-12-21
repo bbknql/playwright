@@ -4399,5 +4399,12 @@
   "fix": "oss-invisible/playwright@b07fb62a131cb4eab317df7eeb69478449cab0f8",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_x_record_of_the_occlusion_test.py::test_the_pointer_in_the_corner_of_the_root_of_the_cover_display_is_outside_a_toplevel_as_tall_as_the_declared_window_is_on_linux",
+  "defect": "the occlusion e2e failed on linux with 'arrangement: the pointer is inside the covered window' (run 50820403378, job 156841930797): the private Xvfb of the test had a root of 1920x1080 and the covered X window, the declared maximized window of Windows (outer 1295 against avail 1280 at scale 1.5), was 1920x1127, so the pointer moved to the corner of the root fell inside it; the display of the test has a root of 3840x2160 now (COVER_DISPLAY_SCREEN, a_display_of_its_own takes the screen) and the assertion of the test is unchanged",
+  "fix": "oss-invisible/playwright@a8bc883bdfd2faee05c922108479fcd1351fe225",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
