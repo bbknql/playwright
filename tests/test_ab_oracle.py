@@ -2026,7 +2026,7 @@ def test_the_css_size_of_a_screen_at_a_scale_the_two_cores_divide_differently_is
 
 
 def test_a_css_size_that_differs_where_both_cores_read_the_same_scale_or_by_another_value_is_not_the_same_machine(monkeypatch):
-    """The declared difference is the one formula at a scale that is not a whole number of app units. At a whole scale (both cores divide by the same number) a different size is a finding,
+    """The only size the bridge accepts is the candidate's formula at a scale that is not a whole number of app units. At a whole scale (both cores divide by the same number) a different size is a finding,
     and so is a size that is neither the published formula nor the candidate's at 2.25."""
     machine = _machine()
     p = machine.personas.P
