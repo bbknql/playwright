@@ -187,12 +187,35 @@ def test_a_retail_that_reads_ds_after_fetch_start_with_no_duration_is_a_valid_re
     assert signatures(judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.LOOKUP_TIME)), retail_run(cell, lookup.LATE_START))) == ["dns.dual ours=a-lookup retail=no-lookup"]
 
 
-def test_a_retail_with_a_duration_is_a_problem_of_the_reference_whatever_ours_reads():
+def retail_without_the_name(cell: m.Cell, how: str) -> Dict[str, Any]:
+    """The logs of the double of a retail that was NOT sent the name: the CONNECT was to an address (it resolved the name itself) or the double saw none."""
+    return {"proxy": {"address": (to_address(cell),), "none": ()}[how]}
+
+
+@pytest.mark.parametrize("how", ["address", "none"])
+def test_a_retail_with_a_duration_that_was_not_sent_the_name_is_a_problem_of_the_reference_whatever_ours_reads(how):
     cell = m.cell_by_id("http-names-only")
     for retail in (lookup.LOOKUP_TIME, lookup.BOTH):
         for ours in (lookup.SAME, lookup.LATE_START, lookup.BOTH):
-            result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", ours)), retail_run(cell, retail))
-            assert result.differences == [] and len(result.reference_problems) == 1 and "a lookup that takes time" in result.reference_problems[0], (retail, ours)
+            result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", ours)), retail_run(cell, retail, **retail_without_the_name(cell, how)))
+            assert result.differences == [] and len(result.reference_problems) == 1 and "a lookup that takes time" in result.reference_problems[0], (how, retail, ours)
+
+
+def test_a_retail_with_a_duration_that_was_sent_the_name_made_no_lookup_so_the_duration_is_the_time_against_the_tick_and_not_a_problem_of_the_reference():
+    """Run 50782753379 (job 156741691893, cell ``http-names-only``, linux): retail read f/ds/de/cs 0/8/11/11 ms with the CONNECT of the page by the NAME, resolvers ``proxy`` and no question for the name to the resolver of the machine: the 3 ms are the resolving phase of the
+    literal of the proxy (``nsSocketTransport2.cpp``), which a loaded runner stretches over a tick of the clamp. The event (the CONNECT by the name) says there was no lookup; the readings keep the raw form of retail and the comparison uses it without the duration."""
+    cell = m.cell_by_id("http-names-only")
+    for retail, equal_to in ((lookup.LOOKUP_TIME, lookup.SAME), (lookup.BOTH, lookup.LATE_START)):
+        result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", equal_to)), retail_run(cell, retail))
+        assert result.differences == [] and result.reference_problems == [], (retail, equal_to)
+        assert result.readings_retail["dns.dual"] == retail, "the readings keep the raw form"
+    # the declared difference reads the same whatever the tick put in retail: ours with no phase at all against retail with ds after fetch start, with or without a duration
+    for retail in (lookup.LATE_START, lookup.BOTH):
+        result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.SAME)), retail_run(cell, retail))
+        assert signatures(result) == ["dns.dual ours=ds=f,de=f retail=ds>f"] and result.reference_problems == [], retail
+    for retail in (lookup.SAME, lookup.LOOKUP_TIME):
+        result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", lookup.BOTH)), retail_run(cell, retail))
+        assert signatures(result) == ["dns.dual ours=a-lookup retail=no-lookup"] and result.reference_problems == [], retail
 
 
 def test_equal_forms_ds_after_fetch_start_go_to_the_event_of_the_connect_of_the_page():
@@ -260,10 +283,10 @@ def test_a_lookup_that_ours_read_is_a_difference_whatever_the_connect_of_the_pag
         assert signatures(result) == ["dns.dual ours=a-lookup retail=no-lookup"], how
 
 
-def test_a_retail_that_reads_a_lookup_is_a_problem_of_the_reference_with_the_lines_of_the_source_and_no_finding_about_ours():
+def test_a_retail_that_reads_a_lookup_and_was_not_sent_the_name_is_a_problem_of_the_reference_with_the_lines_of_the_source_and_no_finding_about_ours():
     cell = m.cell_by_id(NAMES_ONLY)
     for ours in (lookup.SAME, lookup.LOOKUP_TIME):
-        result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", ours)), retail_run(cell, lookup.LOOKUP_TIME))
+        result = judge(pl.verify_dns_phase, cell, ours_run(cell, visit("dual", ours)), retail_run(cell, lookup.LOOKUP_TIME, **retail_without_the_name(cell, "address")))
         assert result.differences == [] and len(result.reference_problems) == 1
         assert "de>ds" in result.reference_problems[0] and "PerformanceTiming.h:95-96" in result.reference_problems[0] and "no lookup of its own" in result.reference_problems[0], result.reference_problems
 

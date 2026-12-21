@@ -153,6 +153,19 @@ def _road_of(cell: Any, context: str) -> str:
     return _road_in(cell, context).name
 
 
+def _retail_was_sent_the_name(cell: Any, outcome_run: Any, ports: Any, dest: str) -> bool:
+    """The EVENT that says retail made no lookup of the name: the double of the road of the cell received a CONNECT of retail by the NAME of the page (``connect_form_reading``). The duration that retail reads between ``domainLookupStart`` and ``domainLookupEnd`` is then
+    not the lookup of the name (nobody asked for it) but the resolving phase of the literal of the proxy (``nsSocketTransport2.cpp``, ``RESOLVING_HOST`` and ``RESOLVED_HOST``), which takes a few milliseconds when the machine is loaded and which the clamp reduces to a tick: whether
+    two timestamps of it are equal or a tick apart is the time against the tick, not a fact about the road (run 50782753379, cell ``http-names-only``, linux: retail f/ds/de/cs 0/8/11/11 ms, the lab saw the name only in the CONNECT, resolvers ``proxy``, and no question for it
+    to the resolver of the machine of retail)."""
+    return m.connect_form_reading([r for r in outcome_run.proxy_log if r.get("proxy") == cell.road.name], ports.site, [dest])[dest] == m.NAME_FORM
+
+
+def _without_the_duration_of_the_proxy(shape: str) -> str:
+    """The form of a reading of retail with the duration of the resolving phase of the proxy left out (``_retail_was_sent_the_name``): ``ds>f,de>ds`` reads ``ds>f`` and ``de>ds`` reads ``ds=f,de=f``; any other form is itself."""
+    return {lookup.BOTH: lookup.LATE_START, lookup.LOOKUP_TIME: lookup.SAME}.get(shape, shape)
+
+
 def verify_dns_phase(cell: Any, ours: Any, outcome_run: Any, ports: Any, result: Any) -> None:
     """The row of ``OUTCOME_VERIFICATIONS``: see the module."""
     if cell.id not in DNS_CELLS or not deadlines.launched(ours.record):
@@ -163,8 +176,9 @@ def verify_dns_phase(cell: Any, ours: Any, outcome_run: Any, ports: Any, result:
         if not loaded or not loaded_retail:      # a page that did not load has no phase of the lookup; its own column (``load.<dest>``) says so
             continue
         column = DNS_PREFIX + prefix + dest
-        mine, theirs = lookup.lookup_shape(entry), lookup.lookup_shape(entry_retail)
-        result.readings_ours[column], result.readings_retail[column] = mine, theirs
+        mine, read_by_retail = lookup.lookup_shape(entry), lookup.lookup_shape(entry_retail)
+        result.readings_ours[column], result.readings_retail[column] = mine, read_by_retail
+        theirs = _without_the_duration_of_the_proxy(read_by_retail) if _retail_was_sent_the_name(cell, outcome_run, ports, dest) else read_by_retail
         errors = [(side, shape) for side, shape in (("ours", mine), ("retail", theirs)) if lookup.is_lab_error(shape)]
         if errors:
             result.reference_problems += ["lab error: %s: the reading of the phase of the lookup of %s (%s) of %s is %s" % (column, dest, context, side, shape) for side, shape in errors]
@@ -173,8 +187,8 @@ def verify_dns_phase(cell: Any, ours: Any, outcome_run: Any, ports: Any, result:
         elif theirs == cells.UNMEASURED:
             result.reference_problems.append("the retail run through the same double did not read the phase of the lookup of %s (%s is %s): the cell proves nothing of it" % (dest, column, cells.UNMEASURED))
         elif theirs not in NO_DURATION:
-            result.reference_problems.append("the retail run through the same double read the phase of the lookup of %s as %s (%s), a lookup that takes time, and a browser that is sent the name makes no lookup of its own (de equal to ds, PerformanceTiming.h:95-96): "
-                                             "the road of the double is not the one the cell stands for, so the cell proves nothing of this phase" % (dest, theirs, column))
+            result.reference_problems.append("the retail run through the same double read the phase of the lookup of %s as %s (%s), a lookup that takes time, and the double did not receive the name of the page in a CONNECT of retail (a browser that is sent the name makes no lookup of its own, "
+                                             "de equal to ds, PerformanceTiming.h:95-96): the road of the double is not the one the cell stands for, so the cell proves nothing of this phase" % (dest, read_by_retail, column))
         elif (mine, theirs) == (lookup.SAME, lookup.LATE_START):      # no phase at all against a phase that starts after the fetch: two points of the code, so a difference with the forms in it
             result.differences.append(m.Difference(column, "%s ours=%s retail=%s" % (column, lookup.SAME, lookup.LATE_START)))
         elif mine != theirs:
