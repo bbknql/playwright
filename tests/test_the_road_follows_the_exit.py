@@ -44,6 +44,7 @@ from invisible_playwright._juggler import remote
 from invisible_playwright._juggler import server as server_module
 from invisible_playwright._juggler.exit_follow import INTERVAL_S
 from invisible_playwright._juggler.server import (BrowserContextDispatcher, BrowserDispatcher, BrowserTypeDispatcher, JugglerServer, Server)
+from invisible_playwright._pw._impl._errors import Error as PlaywrightError, TargetClosedError
 from invisible_playwright.async_api import InvisiblePlaywright as AsyncInvisiblePlaywright
 from invisible_playwright.launcher import InvisiblePlaywright
 
@@ -352,6 +353,42 @@ def test_a_command_that_fails_leaves_the_road_and_the_page_opens_and_the_next_ch
     h.exit_is(DERIVATA, TOKYO_ADDRESSES)
     h.open()                                      # fails the test by itself if it raises
     assert h.roads() == [], "the control: the command did not go: %r" % (h.roads(),)
+    h.browser.channel.fail = None
+    h.open()
+    assert h.roads() == [_road(with_the_relay(TOKYO_ADDRESSES))], "the road was not sent again at the next check: %r" % (h.roads(),)
+
+
+def _open_that_must_raise(h):
+    """The call that makes a context, with the interval between two checks gone by, expected to raise: what it raised."""
+    h.session._ultimo_controllo_uscita = time.monotonic() - h.session._INTERVALLO_CONTROLLO_USCITA_S - 1
+    with pytest.raises(PlaywrightError) as raised:
+        asyncio.run(h.browser.new_context()) if h.cls is AsyncInvisiblePlaywright else h.browser.new_context()
+    return raised.value
+
+
+@pytest.mark.parametrize("cls", CLASSES)
+def test_a_command_the_server_refuses_reaches_the_caller_with_its_message_and_the_road_stays_the_one_it_was(monkeypatch, cls):
+    h = _Harness(monkeypatch, cls)
+    h.open()
+    h.browser.channel.fail = PlaywrightError("setSessionRoad cannot be applied: the exit is not one the core knows")
+    h.exit_is(DERIVATA, TOKYO_ADDRESSES)
+    raised = _open_that_must_raise(h)
+    assert "setSessionRoad cannot be applied" in str(raised), "the refusal of the server did not reach the caller with its message: %r" % (str(raised),)
+    assert h.session._road_exit is None, "the road was kept as sent though the command was refused: %r" % (h.session._road_exit,)
+    h.browser.channel.fail = None
+    h.open()
+    assert h.roads() == [_road(with_the_relay(TOKYO_ADDRESSES))], "the road was not sent again at the next check: %r" % (h.roads(),)
+    assert h.session._road_exit is not None, "the road was not kept once the command went"
+
+
+@pytest.mark.parametrize("cls", CLASSES)
+def test_a_channel_that_is_closed_leaves_the_road_and_the_page_opens_and_the_next_check_sends_it_again(monkeypatch, cls):
+    h = _Harness(monkeypatch, cls)
+    h.open()
+    h.browser.channel.fail = TargetClosedError()
+    h.exit_is(DERIVATA, TOKYO_ADDRESSES)
+    h.open()                                      # fails the test by itself if it raises
+    assert h.roads() == [] and h.session._road_exit is None, "the control: the command did not go and the road is the old one: %r %r" % (h.roads(), h.session._road_exit)
     h.browser.channel.fail = None
     h.open()
     assert h.roads() == [_road(with_the_relay(TOKYO_ADDRESSES))], "the road was not sent again at the next check: %r" % (h.roads(),)
