@@ -126,7 +126,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The voices of the speech synthesis are the ones of a Firefox that Windows runs: a page that reads `speechSynthesis.getVoices()` for the first time in a
   new process gets an empty list, and the list comes with a `voiceschanged` event, as on a retail Firefox; the voices a seed declares are the
-  ones the page then reads, and `speak()` of an utterance ends as it ends on Windows. Before, the first read already held the list.
+  ones the page then reads, and on a Windows host `speak()` of an utterance ends as it ends on a retail Firefox there (a Linux host: see
+  Known limits). Before, the first read already held the list.
   Measured by `tests/test_voices_e2e.py` and
   `tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py` against a retail capture.
 - A WebGL2 page reads the multisample counts of a renderbuffer (antialiasing) as a retail Firefox reads them on the GPU the seed declares: the
@@ -146,7 +147,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   credential as the browser does for its own connection to that server.
 
 ### Known limits
-- **Open defect.** Behind a proxy that receives names (HTTP, HTTPS, and SOCKS5 on a road that takes names only), a connection waits for the session's own DNS lookup; a page reads a DNS phase of about 13 to 28 ms, where a retail Firefox through the same proxy reads a phase of zero length (the cells `socks5-names-only`, `http-names-only`, `names-only-literal` and `connect-5s-contexts` of `tests/test_dualstack_matrix_e2e.py` measure it). The fix is in the next version.
+- **Open defect.** Behind a proxy that receives names (HTTP, HTTPS, and SOCKS5 on a road that takes names only), a connection waits for the session's own DNS lookup; a page reads a DNS phase of about 13 to 28 ms, where a retail Firefox through the same proxy reads a phase of zero length (the cells `socks5-names-only`, `http-names-only`, `names-only-literal` and `connect-5s-contexts` of `tests/test_dualstack_matrix_e2e.py` measure it).
+  A phase of that length is read when the wait for the lookup falls in the DNS phase. In other runs the page reads no DNS phase
+  (`domainLookupStart` and `domainLookupEnd` equal `fetchStart`): behind an HTTP proxy a retail Firefox then differs, because it reads a
+  phase of zero length at `connectStart` (cells `http-names-only` and `connect-5s-contexts`).
 - **Open defect.** Behind a proxy that takes names only, a resource written as an IP address does not load, where a user at home loads
   it; a retail Firefox through the same proxy does not load it either (cell `names-only-literal` of `tests/test_dualstack_matrix_e2e.py`).
 - **Known difference.** Behind a proxy that receives names, two resolvers answer for one name: the session's own DNS-over-HTTPS lookup through the proxy and the proxy itself, which
@@ -155,12 +159,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Open defect, not measured.** Behind a proxy that receives names, the proxy chooses the family of a name with both families, where a
   user at home on a dual-stack line races the two; the proxy's answer chooses the server reached, and the connect time holds the proxy's
   lookup. No test measures these yet: the cells of a proxy that takes names only have an exit with IPv4 only and no UDP.
-- Behind a proxy the session does its own DNS-over-HTTPS lookup of every name, through the proxy. On a road that carries the name to the
-  proxy, a lookup with no answer (the proxy opens no tunnel to the DNS server, or the name is one only the proxy resolves) does not stop
-  the page: the proxy receives the name and the page loads, later by the time the lookup takes, where a retail Firefox does no lookup of
-  its own and does not wait (cell `tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py`).
+- Behind a proxy the session does its own DNS-over-HTTPS lookup of every name, through the proxy. When a road is born (the launch, or a
+  context given a proxy of its own) the browser first asks the DNS server one question. On a road that carries the name to the proxy, if
+  that question gets no answer (the proxy opens no tunnel to the DNS server, for example), the road does no lookup of its own: the proxy
+  receives the name and the page does not wait, as on a retail Firefox. When the DNS server did answer, a name it gives no address for
+  (one only the proxy resolves), or a DNS server that stops answering later, does not stop the page: the proxy receives the name and the
+  page loads, later by the time the lookup takes, where a retail Firefox does no lookup of its own and does not wait (cell
+  `tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py`).
   **Open defect.** On a road where the browser sends addresses, a lookup with no answer leaves the name unresolved and the page does not
   load, where a retail Firefox loads it.
+- On a Linux host `speak()` of a declared voice does not give the `start` event a retail Firefox on Windows gives: the page's request
+  goes to the speech service of the host, as in Firefox, and with no speech engine there the utterance ends with `error` or with no event
+  (`tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py`, which measures a host without
+  speech-dispatcher).
 - **Open defect, not measured.** Behind a proxy that gives another exit to each connection (a proxy with no fixed session), the launch
   goes on: the core marks the exit as not stable (`Exit.stable` is `False`) and the check of the exit during the session does not end
   the session for a different address. A site then sees each connection come from a different address, which a home line does not do.
