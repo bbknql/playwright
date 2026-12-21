@@ -25,7 +25,7 @@ pytestmark = pytest.mark.unit
 SECONDS = json.loads((Path(__file__).resolve().parent / "gates" / "dualstack_run_seconds.json").read_text(encoding="utf-8"))["seconds"]
 SECONDS_WINDOWS = json.loads((Path(__file__).resolve().parent / "gates" / "dualstack_run_seconds_windows.json").read_text(encoding="utf-8"))["seconds"]
 SECONDS_OF = {"linux": SECONDS, "windows": SECONDS_WINDOWS}
-PARTS = 8          # the parts of the Linux rows of ci/required-suites.json
+PARTS = 14         # the parts of the Linux rows of ci/required-suites.json
 
 
 def parts_of_the_rows(system: str) -> int:
@@ -221,8 +221,8 @@ def test_the_linux_job_runs_as_many_pairs_as_its_rows_and_each_pair_fits_the_lim
         assert taken + JOB_AROUND_THE_RUNS_S <= PAIR_LIMIT_SECONDS, "pair %d takes %.0f s of browser by the seconds of the file and %d s around it, over %d s" % (pair, taken, JOB_AROUND_THE_RUNS_S, PAIR_LIMIT_SECONDS)
 
 
-def test_the_division_in_three_pairs_is_over_the_limit_of_a_pair_so_the_limit_can_be_red():
-    """With the seconds of the three runs of the file, six parts (three pairs) take about 624 s of browser in the longest pair: with what the job does around them, more than 12 minutes; eight parts take about 480 s."""
+def test_the_division_in_six_pairs_is_over_the_limit_of_a_pair_so_the_limit_can_be_red():
+    """With the seconds of the file (the gate run 50691081411: a retail run behind a proxy waits about 36 s for the first startup), twelve parts (six pairs) take about 602 s of browser in the longest pair: with what the job does around them, more than 12 minutes; fourteen parts take about 524 s. Eight parts, the division of the file of the three earlier runs, took 766 s to 1052 s in the gate."""
     everything = m.cells_catalogue()
     per_job = len(linux_prefixes())
 
@@ -230,8 +230,8 @@ def test_the_division_in_three_pairs_is_over_the_limit_of_a_pair_so_the_limit_ca
         parts = m.plan_parts(everything, pairs * per_job, "linux")
         return max(max(part.seconds for part in parts if (pair - 1) * per_job < part.index <= pair * per_job) for pair in range(1, pairs + 1))
 
-    assert longest_pair(3) + JOB_AROUND_THE_RUNS_S > PAIR_LIMIT_SECONDS, "the limit of a pair does not tell three pairs from the pairs of the job"
-    assert longest_pair(4) < longest_pair(3) and longest_pair(4) + JOB_AROUND_THE_RUNS_S <= PAIR_LIMIT_SECONDS
+    assert longest_pair(6) + JOB_AROUND_THE_RUNS_S > PAIR_LIMIT_SECONDS, "the limit of a pair does not tell six pairs from the pairs of the job"
+    assert longest_pair(7) < longest_pair(6) and longest_pair(7) + JOB_AROUND_THE_RUNS_S <= PAIR_LIMIT_SECONDS
 
 
 def test_no_pair_that_runs_the_matrix_runs_the_four_steps_made_once_for_the_system_and_each_runs_in_one_extras_entry():
@@ -421,11 +421,12 @@ def test_the_file_of_seconds_of_windows_says_where_the_seconds_come_from():
 def test_the_file_of_seconds_says_where_the_seconds_come_from():
     data = json.loads((Path(__file__).resolve().parent / "gates" / "dualstack_run_seconds.json").read_text(encoding="utf-8"))
     assert {"source", "run", "runs", "after", "platform", "step_seconds", "seconds"} <= set(data) and data["platform"] == "linux" and data["step_seconds"] == 2
-    assert data["after"] == "3afc2ca8c0f4696d2d14a42f83233112884ef948", "the file names, in 40 digits, the commit that corrected the WebRTC probe of the control: every run it comes from contains it (the script that makes the file refuses a run that does not)"
+    assert data["after"] == "c8900c32a14cad725a7f8fd3b386aa30ecab8cf7", "the file names, in 40 digits, the commit after which retail starts with -first-startup whenever ours starts on a new profile (it contains the one that corrected the WebRTC probe of the control, 3afc2ca8): every run it comes from contains it, for a retail run behind a proxy waits about 36 s since that commit and took 4 to 10 s before it"
     runs = data["runs"]
-    assert {r["run"] for r in runs} == {"50596823482", "50598983373", "50592152099"} and len(runs) == 3, "the longest seconds of each name are taken from these three runs, each once, and from no other"
+    assert {r["run"] for r in runs} == {"50691081411"} and len(runs) == 1, "the seconds are those of the gate run 50691081411 of the final 13 (the Linux legs of the dual-stack matrix, wrapper b3dfd717), and of no other"
     assert data["run"] == ", ".join(r["run"] for r in runs) and all(r["run"].isdigit() and r["run"] in data["source"] for r in runs), "every run of the file is in its provenance and in its source"
     assert all(len(r["head"]) == 40 and set(r["head"]) <= set("0123456789abcdef") for r in runs), "every run says the commit it was made on"
+    assert all(len(r["wrapper_ref"]) == 40 and set(r["wrapper_ref"]) <= set("0123456789abcdef") for r in runs), "a run of the gate says the commit of the wrapper whose tests it ran, which holds the commit above"
     assert all(isinstance(v, (int, float)) and v >= 0 and v % data["step_seconds"] == 0 for v in data["seconds"].values()), "a time read from a zip is a multiple of the step of the zip"
 
 

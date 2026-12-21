@@ -23,8 +23,8 @@ process, one lab, per prefix); a job or a variable that is not found is a red as
 of the unit suites moves.) A collection that fails is a red assertion with the tail of its output, never a skip.
 
 Known-bad input: the tree of 8dd16cc9, where a case added to a file named by three exact rows raised only two minimums; there the test is red with
-"wrapper.e2e.context.sink (windows): collected 40, runs 1, the effective minimum is 36" (its row of ci/regressions.json proves it on that commit). The case of ``runs``: the four rows of the dual-stack matrix on Linux
-(``wrapper.e2e.dualstack.linux.1`` to ``.4``) collect 3 cases in one process and their job runs two, so the minimum is 6; without ``runs`` this test said
+"wrapper.e2e.context.sink (windows): collected 40, runs 1, the effective minimum is 36" (its row of ci/regressions.json proves it on that commit). The case of ``runs``: the seven rows of the dual-stack matrix on Linux
+(``wrapper.e2e.dualstack.linux.1`` to ``.7``) collect 3 cases in one process and their job runs two, so the minimum is 6; without ``runs`` this test said
 "collected 3, the effective minimum is 6" on Linux, a red of the check and not of the rows. The green case is the state of the repository.
 """
 from __future__ import annotations
@@ -100,7 +100,7 @@ def job_prefixes(workflow_text, job):
 def runs_problems(rows, workflow_text):
     """One line per row with ``runs`` whose value is not the number of prefixes of DUALSTACK_PREFIXES in the job RUNS_JOB; a source not found is an assertion."""
     with_runs = [r for r in rows if "runs" in r]
-    assert with_runs, "no row of the required suites has `runs`: the four rows of the dual-stack matrix on Linux run their file in two processes"
+    assert with_runs, "no row of the required suites has `runs`: the rows of the dual-stack matrix on Linux run their file in two processes"
     prefixes = job_prefixes(workflow_text, RUNS_JOB)
     return ["%s: runs is %r, the job %s runs %d process(es) (DUALSTACK_PREFIXES: %s)" % (r["id"], r["runs"], RUNS_JOB, len(prefixes), " ".join(prefixes))
             for r in with_runs if _runs_of(r) != len(prefixes)]

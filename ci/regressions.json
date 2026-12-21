@@ -4196,5 +4196,16 @@
   "fix": "oss-invisible/playwright@477fefed1177d6f75989b664d17d352e68b0aec8",
   "pr": "oss-invisible/playwright#725",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_seconds_of_the_linux_dualstack_runs_hold_the_first_startup_wait_and_the_rows_fit_a_gate_leg.py::test_a_retail_run_behind_a_proxy_takes_in_the_file_the_wait_of_the_first_startup",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the seconds file that weighs the Linux dual-stack parts predated the first-startup wait of retail behind a proxy (about 30 s): 8 parts were predicted at 556 s and took 766 to 1052 s, so linux.2/3/4 of the final 13 were cancelled by the 15 min timeout; the file holds the seconds of run 50691081411 and the division is 14 parts (red on the old file: 54 of 55 retail runs under 25 s)",
+  "fix": "oss-invisible/playwright@6ae71e37dba054ac9cab55204eba9ed968b4e356",
+  "pr": "oss-invisible/playwright#726",
+  "added": "2026-12-21"
  }
 ]
