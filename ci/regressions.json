@@ -4427,5 +4427,12 @@
   "fix": "oss-invisible/playwright@9d9a6f6716a32dbd9be7d84ef5c59e6cd20bc637",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_questions_of_ours_that_retail_has_no_counterpart_of_are_three_declared_groups.py::test_an_entry_with_no_question_of_the_ttl_is_not_red_because_not_every_resolution_of_firefox_asks_it_and_a_flag_on_a_type_that_is_not_a_lookup_is_red_and_a_record_with_no_options_says_nothing_of_the_ttl",
+  "defect": "the machine resolver judged an entry of the cache with no question of the TTL as red (rule c, new in the change 9d9a6f67): not every resolution of Firefox goes through the second lookup of the TTL (ipv4only.arpa does not, on ours and on retail), so every dualstack.windows job of run 50855521302 was red with 24-28 cells (control broken on the retail side); the questions of the TTL are Mozilla's behaviour equal on both sides, the rule is removed and machine.questions.ttl only shows them; the test is red on the old code (it gave the row) and green on the fix",
+  "fix": "oss-invisible/playwright@8fb98e159657a94586355dfdafa3e73095256333",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
