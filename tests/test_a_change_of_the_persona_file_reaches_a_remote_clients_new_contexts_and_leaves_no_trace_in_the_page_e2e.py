@@ -185,6 +185,9 @@ LOOK = """() => {
 }"""
 
 OURS = re.compile(r"juggler|invisible|persona|stealth", re.IGNORECASE)
+# Names the pattern takes but that stock Firefox has on window: window.personalbar is a standard attribute (BarProp), Window.webidl:191 of the engine source,
+# the same in every retail Firefox. Excluded by exact name; the pattern is not narrowed, so any other word of ours that holds "persona" stays caught.
+STOCK_NAMES_THE_PATTERN_TAKES = frozenset({"personalbar"})
 CHANGES = ("languages_and_gpu", "gpu_only", "zone_only")
 
 
@@ -274,7 +277,7 @@ def test_nothing_of_ours_is_named_in_the_page_its_errors_its_stacks_or_the_gette
         _settled(run, change)
     for phase in ("start",) + CHANGES:
         read = run[phase]
-        found = {where: [n for n in names if OURS.search(n)] for where, names in read["names"].items()}
+        found = {where: [n for n in names if OURS.search(n) and n not in STOCK_NAMES_THE_PATTERN_TAKES] for where, names in read["names"].items()}
         assert not any(found.values()), "at %s the page has names of ours: %r" % (phase, found)
         assert "[native code]" in read["getter"] and not OURS.search(read["getter"]), "at %s the getter of navigator.languages is %r" % (phase, read["getter"])
         for event in read["events"]:
