@@ -592,6 +592,734 @@
         "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
       },
       "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed1-surface.voices",
+      "os": "linux",
+      "seed": 1,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed2-surface.voices",
+      "os": "linux",
+      "seed": 2,
+      "dpr": 1.5,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed9-surface.voices",
+      "os": "linux",
+      "seed": 9,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed10-surface.voices",
+      "os": "linux",
+      "seed": 10,
+      "dpr": 1.25,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed23-surface.voices",
+      "os": "linux",
+      "seed": 23,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed53-surface.voices",
+      "os": "linux",
+      "seed": 53,
+      "dpr": 1.25,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed56-surface.voices",
+      "os": "linux",
+      "seed": 56,
+      "dpr": 2.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed124-surface.voices",
+      "os": "linux",
+      "seed": 124,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed139-surface.voices",
+      "os": "linux",
+      "seed": 139,
+      "dpr": 2.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed149-surface.voices",
+      "os": "linux",
+      "seed": 149,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed150-surface.voices",
+      "os": "linux",
+      "seed": 150,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed231-surface.voices",
+      "os": "linux",
+      "seed": 231,
+      "dpr": 1.5,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed290-surface.voices",
+      "os": "linux",
+      "seed": 290,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed322-surface.voices",
+      "os": "linux",
+      "seed": 322,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed323-surface.voices",
+      "os": "linux",
+      "seed": 323,
+      "dpr": 2.5,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed666-surface.voices",
+      "os": "linux",
+      "seed": 666,
+      "dpr": 3.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed1259-surface.voices",
+      "os": "linux",
+      "seed": 1259,
+      "dpr": 2.5,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed1325-surface.voices",
+      "os": "linux",
+      "seed": 1325,
+      "dpr": 1.25,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed1438-surface.voices",
+      "os": "linux",
+      "seed": 1438,
+      "dpr": 2.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed1605-surface.voices",
+      "os": "linux",
+      "seed": 1605,
+      "dpr": 2.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed1750-surface.voices",
+      "os": "linux",
+      "seed": 1750,
+      "dpr": 1.25,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed1772-surface.voices",
+      "os": "linux",
+      "seed": 1772,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed6692-surface.voices",
+      "os": "linux",
+      "seed": 6692,
+      "dpr": 1.5,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed43094-surface.voices",
+      "os": "linux",
+      "seed": 43094,
+      "dpr": 1.5,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed71202-surface.voices",
+      "os": "linux",
+      "seed": 71202,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "linux-seed90929-surface.voices",
+      "os": "linux",
+      "seed": 90929,
+      "dpr": 3.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed1-surface.voices",
+      "os": "windows",
+      "seed": 1,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed2-surface.voices",
+      "os": "windows",
+      "seed": 2,
+      "dpr": 1.5,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed9-surface.voices",
+      "os": "windows",
+      "seed": 9,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed10-surface.voices",
+      "os": "windows",
+      "seed": 10,
+      "dpr": 1.25,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed23-surface.voices",
+      "os": "windows",
+      "seed": 23,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed53-surface.voices",
+      "os": "windows",
+      "seed": 53,
+      "dpr": 1.25,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed56-surface.voices",
+      "os": "windows",
+      "seed": 56,
+      "dpr": 2.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed124-surface.voices",
+      "os": "windows",
+      "seed": 124,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed139-surface.voices",
+      "os": "windows",
+      "seed": 139,
+      "dpr": 2.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed149-surface.voices",
+      "os": "windows",
+      "seed": 149,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed150-surface.voices",
+      "os": "windows",
+      "seed": 150,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed231-surface.voices",
+      "os": "windows",
+      "seed": 231,
+      "dpr": 1.5,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed290-surface.voices",
+      "os": "windows",
+      "seed": 290,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed322-surface.voices",
+      "os": "windows",
+      "seed": 322,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed323-surface.voices",
+      "os": "windows",
+      "seed": 323,
+      "dpr": 2.5,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed666-surface.voices",
+      "os": "windows",
+      "seed": 666,
+      "dpr": 3.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed1259-surface.voices",
+      "os": "windows",
+      "seed": 1259,
+      "dpr": 2.5,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed1325-surface.voices",
+      "os": "windows",
+      "seed": 1325,
+      "dpr": 1.25,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed1438-surface.voices",
+      "os": "windows",
+      "seed": 1438,
+      "dpr": 2.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed1605-surface.voices",
+      "os": "windows",
+      "seed": 1605,
+      "dpr": 2.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed1750-surface.voices",
+      "os": "windows",
+      "seed": 1750,
+      "dpr": 1.25,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed1772-surface.voices",
+      "os": "windows",
+      "seed": 1772,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed6692-surface.voices",
+      "os": "windows",
+      "seed": 6692,
+      "dpr": 1.5,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed43094-surface.voices",
+      "os": "windows",
+      "seed": 43094,
+      "dpr": 1.5,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed71202-surface.voices",
+      "os": "windows",
+      "seed": 71202,
+      "dpr": 1.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
+    },
+    {
+      "id": "windows-seed90929-surface.voices",
+      "os": "windows",
+      "seed": 90929,
+      "dpr": 3.0,
+      "leaf": "surface.voices",
+      "published": "ERR Error: the first getVoices() of the page gave 5 voices, retail gives 0",
+      "candidate": {
+        "clipped": "[[\"Microsoft David - English (United States)\", \"en-US\", true, false, \"urn:moz-tts:sapi:Microsoft David - English (United States)?en-US\"], [\"Microsoft Mark - English (United States)\", \"en-US\", true, fa",
+        "len": 711,
+        "sha256": "5d5bdbfedce46a2adc475dfa27228ebd3716e49ed2e24c14968165a84234e214"
+      },
+      "reason": "The voices of the speech synthesis (a deliberate change of the 77: the machine of a seed now carries the voices of its persona). The published engine has 5 voices on the first getVoices() of the page, where retail Windows gives 0 there, and the dump of this oracle refuses that read (the published value is the dump's own error); the candidate gives the voices of the persona the way retail Windows does, empty at the first call of a process and the whole list after one voiceschanged (stock-test: tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list). The value of the candidate is the list as the dump records it (len and sha256)."
     }
   ]
 }
