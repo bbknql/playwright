@@ -75,8 +75,11 @@ def test_the_number_of_ping_processes_and_of_generators_is_read_from_the_tree_of
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the readings of Windows: each question goes to the group of the process that asked
 
-def event(name: str, kind: str, pid: int) -> Dict[str, Any]:
-    return {"name": name, "type": kind, "pid": pid, "record": 1}
+def event(name: str, kind: str, pid: int, options: Optional[int] = None) -> Dict[str, Any]:
+    found = {"name": name, "type": kind, "pid": pid, "record": 1}
+    if options is not None:
+        found["options"] = options      # the QueryOptions of the event 3006; an event with none says nothing of the TTL (the tests above are made so)
+    return found
 
 
 def windows(*asked: Dict[str, Any], with_roles: bool = True, processes: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
@@ -281,3 +284,101 @@ def test_a_generator_that_is_gone_is_a_difference_only_where_the_cell_says_the_r
     assert gone == ["machine.questions declared group security-state-generator is gone: the tree of ours has no generator process"]
     has_one = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), event("dual.test", "A", BROWSER), processes={mr.ROLE_PING: 0, mr.ROLE_GENERATOR: 1})
     assert findings(has_one, retail_record(), expectation(generator_expected=True)) == []
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------- the questions of the TTL are a declared group of their own, and the counts above are of the entries
+
+FLAG = 0x100000      # DNS_QUERY_DONT_RESET_TTL_VALUES of windns.h, the flag of the DnsQuery_A of necko for the TTL (GetAddrInfo.cpp:150-156)
+
+
+def entries(name: str, pid: int, kinds: Any = ("A", "AAAA"), renewals: int = 0) -> List[Dict[str, Any]]:
+    """What necko of Windows asks for each entry of its cache and for each type (``nsHostResolver.cpp:1665-1681``, ``GetAddrInfo.cpp:418-441``): the resolution, one more ``getaddrinfo`` and the ``DnsQuery_A`` with the flag of the TTL; each renewal one of each of the last two."""
+    asked = []
+    for kind in kinds:
+        asked += [event(name, kind, pid, 0), event(name, kind, pid, 0), event(name, kind, pid, FLAG)]
+        for _ in range(renewals):
+            asked += [event(name, kind, pid, 0), event(name, kind, pid, FLAG)]
+    return asked
+
+
+def lookups(name: str, pid: int, kinds: Any = ("A", "AAAA")) -> List[Dict[str, Any]]:
+    """The core (python) asks with ``getaddrinfo`` and has no question of the TTL."""
+    return [event(name, kind, pid, 0) for kind in kinds]
+
+
+def run_of_ours(*asked: Dict[str, Any], processes: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
+    return windows(*lookups(GATEWAY, CORE), *asked, processes=processes if processes is not None else {mr.ROLE_PING: 3, mr.ROLE_GENERATOR: 0})
+
+
+def retail_with_ttl(*asked: Dict[str, Any]) -> Dict[str, Any]:
+    return windows(*(asked or (*entries(GATEWAY, BROWSER), *entries("dual.test", BROWSER, ("A",)))), with_roles=False)
+
+
+BROWSER_ENTRIES = (*entries(GATEWAY, BROWSER), *entries("dual.test", BROWSER, ("A",)))
+
+
+def test_the_ping_of_windows_1_nine_events_of_three_processes_three_of_them_with_the_flag_is_three_entries_and_no_difference():
+    # run 50841789782, windows.1: ``ping 9 > 1 x 3``; the 3 processes of the ping asked, each, one entry of the proxy name for A (3 events, 1 with the flag)
+    pings = [event for pid in (PING_1, PING_2, SOCKET_OF_PING) for event in entries(GATEWAY, pid, ("A",))]
+    assert len(pings) == 9 and sum(1 for e in pings if e["options"] & FLAG) == 3
+    ours = run_of_ours(*BROWSER_ENTRIES, *pings)
+    assert ours["counts"][mr.ROLE_PING] == {GATEWAY + "/A": 3}, "the entries, not the events"
+    assert ours["ttl"][mr.ROLE_PING] == {GATEWAY + "/A": 3}
+    assert findings(ours, retail_with_ttl(), expectation()) == []
+    reading = mr.check(ours, retail_with_ttl(), expectation())[2]
+    assert reading[mr.TTL_COLUMN] == "browser dual.test/A:1,%s/A:1,%s/AAAA:1; ping %s/A:3" % (GATEWAY, GATEWAY, GATEWAY) and "ping %s/A:3" % GATEWAY in reading[mr.COUNT_COLUMN]
+
+
+def test_the_browser_of_windows_7_eight_events_against_five_with_the_renewals_is_ours_not_more_than_retail_in_entries():
+    # run 50841789782, windows.7: ``browser 8 > 5``. ours: one entry (3 events) + one half (1) + two renewals (4) = 8 events, 2 entries; retail: one entry + two halves = 5 events, 3 entries
+    ours_asked = entries(GATEWAY, BROWSER, ("A",), renewals=2) + [event(GATEWAY, "A", BROWSER, 0)]
+    retail_asked = entries(GATEWAY, BROWSER, ("A",)) + [event(GATEWAY, "A", BROWSER, 0), event(GATEWAY, "A", BROWSER, 0)]
+    assert len(ours_asked) == 8 and len(retail_asked) == 5
+    ours = run_of_ours(*ours_asked, *entries("dual.test", BROWSER, ("A",)), processes={mr.ROLE_PING: 0, mr.ROLE_GENERATOR: 0})
+    retail = windows(*retail_asked, *entries("dual.test", BROWSER, ("A",)), with_roles=False)
+    assert ours["counts"]["browser"][GATEWAY + "/A"] == 2 and retail["counts"]["browser"][GATEWAY + "/A"] == 3
+    assert [f for f in findings(ours, retail, expectation()) if "ours" in f and ">" in f] == [], "2 entries <= 3 entries"
+    assert mr.check(ours, retail, expectation())[2][mr.TTL_COLUMN].startswith("browser dual.test/A:1,%s/A:3(+1 renewal)" % GATEWAY), "the questions of the TTL beyond the entries are shown with their number (a half entry has none, so it is a lower bound)"
+
+
+def test_one_entry_more_in_the_ping_processes_than_one_for_each_type_and_process_is_still_red():
+    pings = [event for pid in (PING_1, PING_2, SOCKET_OF_PING) for event in entries(GATEWAY, pid, ("A",))] + entries(GATEWAY, PING_1, ("A",))
+    assert findings(run_of_ours(*BROWSER_ENTRIES, *pings), retail_with_ttl(), expectation()) == ["machine.questions proxy name %s/A of the ping processes: ours 4 > 1 x 3 processes" % GATEWAY]
+
+
+def test_a_question_of_the_ttl_with_no_entry_of_its_own_is_red_and_a_flag_with_no_resolution_is_a_reading_that_does_not_hold():
+    only_the_question = windows(*lookups(GATEWAY, CORE), *BROWSER_ENTRIES, event(GATEWAY, "A", PING_1, FLAG), event(GATEWAY, "A", PING_1, 0), processes={mr.ROLE_PING: 1, mr.ROLE_GENERATOR: 0})
+    assert only_the_question["counts"][mr.ROLE_PING] == {} and only_the_question["ttl"][mr.ROLE_PING] == {GATEWAY + "/A": 1}
+    assert "machine.questions ttl %s/A of the ping: a question of the TTL with no resolution of its own" % GATEWAY in findings(only_the_question, retail_with_ttl(), expectation())
+    unread = mr.windows_record([event(PROBE, "A", HARNESS), event(GATEWAY, "A", PING_1, FLAG)], TREE, HARNESS, PROBE, [{"name": PROBE}], roles=ROLES)
+    assert unread["lab_error"] and "more questions of the TTL than resolutions" in unread["lab_error"], "fewer resolutions than questions of the TTL is not a zero: the reading is not valid"
+    assert [d.signature for d in mr.check(unread, retail_with_ttl(), expectation())[0]][0].startswith("machine.questions ours=unmeasured")
+
+
+def test_an_entry_of_a_firefox_group_with_no_question_of_the_ttl_and_a_flag_on_a_type_that_is_not_a_lookup_are_red_and_a_record_with_no_options_says_nothing_of_the_ttl():
+    no_question = run_of_ours(*entries(GATEWAY, BROWSER), event("dual.test", "A", BROWSER, 0), *entries(GATEWAY, PING_1, ("A",)), processes={mr.ROLE_PING: 1, mr.ROLE_GENERATOR: 0})
+    assert findings(no_question, retail_with_ttl(), expectation()) == ["machine.questions ttl dual.test/A of the browser: an entry of the cache with no question of the TTL (the declared group is gone)"]
+    odd = run_of_ours(*BROWSER_ENTRIES, *entries("dual.test", BROWSER, ("HTTPS",)), processes={mr.ROLE_PING: 0, mr.ROLE_GENERATOR: 0})
+    assert "machine.questions ttl dual.test/HTTPS of the browser: an event with the flag of the TTL that is neither a resolution nor a question of the TTL paired with one (the TTL is asked for A and AAAA)" in findings(odd, retail_with_ttl(), expectation())
+    plain = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), event("dual.test", "A", BROWSER), processes=COUNTS)
+    assert "ttl" not in plain and mr.TTL_COLUMN not in mr.check(plain, retail_record(), expectation())[2], "the events of this file made by hand carry no QueryOptions: the record says nothing of the TTL"
+
+
+def test_the_query_options_of_an_event_are_read_as_a_decimal_or_a_hex_number_and_a_text_that_is_neither_is_a_lab_error():
+    assert [mr._options_of(t) for t in ("1048576", "0x100000", "0X100000", " 0 ", "x", "", "0x")] == [1048576, 1048576, 1048576, 0, None, None, None]
+
+    def asked(options: Optional[str]) -> List[Dict[str, Any]]:
+        data = {"QueryName": GATEWAY, "QueryType": "1"}
+        if options is not None:
+            data["QueryOptions"] = options
+        return mr.queries_of([{"event": mr.EVENT_DNS_QUERY, "data": data, "pid": PING_1, "record": 1}])
+
+    assert mr.DONT_RESET_TTL_VALUES == FLAG and asked("0x100000")[0]["options"] == FLAG and "options" not in asked(None)[0] and asked("zz")[0]["options"] is None
+    bad = mr.windows_record([event(PROBE, "A", HARNESS)] + asked("zz") + [event(PROBE, "A", HARNESS)], TREE, HARNESS, PROBE, [{"name": PROBE}], roles=ROLES)
+    assert bad["lab_error"] and "not a number" in bad["lab_error"]
+
+
+def test_linux_reads_no_question_of_the_ttl():
+    records = [{"client": "clipx", "name": PROBE, "type": "A"}, {"client": "clipx", "name": GATEWAY, "type": "A"}]
+    linux = mr.linux_record(records, "clipx", PROBE, None)
+    assert "ttl" not in linux and mr.TTL_COLUMN not in mr.check(linux, linux, expectation())[2]

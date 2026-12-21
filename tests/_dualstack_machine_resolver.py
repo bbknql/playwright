@@ -22,6 +22,10 @@ WHAT IS JUDGED, BY NAME (the domain of the question, whatever its type), in ``ch
   A group that is declared and gone is red: the lookups of the measures always (the core asks the name of the proxy at least once for each measure); the pings and the generator only where the rule of the cell says the run has them (``Expectation.pings_expected``, ``generator_expected``), which the matrix does not say: the
   close of ours may cut the pings before they start, and the generator runs once for each cache.
 * ANY OTHER NAME (not a destination, not the proxy, not of the background): by PRESENCE as the destinations, the class ``other``.
+* THE QUESTIONS OF THE TTL (``TTL_COLUMN``, read only where the events carry ``QueryOptions``): on Windows each entry of the cache of necko is not one event for each type but three (the resolution, and the "second async lookup for TTL": one more ``getaddrinfo`` and one ``DnsQuery_A`` with
+  ``DNS_QUERY_DONT_RESET_TTL_VALUES``, 0x100000), and each renewal of an entry adds two (the lab's TTL is 1 s), so the count of events measured the time of the run and not the product (run 50841789782: ping 9 > 1 x 3, browser 8 > 5). Every count above is of the ENTRIES: the events with no
+  flag minus the events with it; the events with it are the declared group of the questions of the TTL, shown in the reading with the renewals beyond the first, and red when an entry of a Firefox group has none, when one has no entry, or when an event with the flag is of a type that is not A or
+  AAAA. The source is Mozilla's: ``nsHostResolver.cpp:1665-1681``, ``GetAddrInfo.cpp:418-441`` and ``:140-158`` (``:150-156``: the flag), ``StaticPrefList.yaml:15822-15828`` (``network.dns.get-ttl``). Linux has no such question: it is read as it was.
 
 WHERE THE NUMBER OF MEASURES COMES FROM. The core installed does not export it (no constant, no function), so it is written here with the place in the core where each measure is made, read in the core at ``e77/candidate-2`` (``4dcb7ba``; ``invisible_core``):
 the launch makes ONE measure of the exit of the proxy of the session (``prepare_session_geo``, ``_geo.py:2030`` ``measure_exit(proxy, stun_servers)``, called once by ``launcher.py:272`` and by ``async_api.py:121``); each context of the browser that has a proxy of its own
@@ -81,6 +85,10 @@ TREE_JOIN_S = 60.0
 #: The image names of the browser start with this (lower case): a process of the tree whose name does, is the browser, any other process of the tree (the python of the core and of the executor) is the core, in ``counts``.
 BROWSER_IMAGE_PREFIX = "firefox"
 COUNT_COLUMN = COLUMN + ".count"
+#: The reading of the questions of the TTL (the declared group of the questions that necko asks to renew the TTL of an entry of its cache, ``DNS_QUERY_DONT_RESET_TTL_VALUES`` in their ``QueryOptions``): how many each pair has, and how many of them are renewals beyond the first. Present only where the events of the run carry ``QueryOptions``.
+TTL_COLUMN = COLUMN + ".ttl"
+#: ``DNS_QUERY_DONT_RESET_TTL_VALUES`` of ``windns.h``: the flag of the ``DnsQuery_A`` that necko makes for the TTL of an entry (``GetAddrInfo.cpp:150-156``, ``:418-441``): the one event 3006 of a pair that carries it is not a resolution but the question of the TTL of one.
+DONT_RESET_TTL_VALUES = 0x100000
 #: The reading that says which names of the road were NOT judged as asked by retail because the system is Windows (``NOT_JUDGED_ON_WINDOWS``): shown with the readings of the cell, never judged, and present only where a name was left unjudged.
 NOT_JUDGED_COLUMN = COLUMN + ".not_judged"
 #: The groups of ``counts`` in the order a reading tells them: the browser, the core, and ``all`` (Linux: the client of the network does not tell the core from the browser).
@@ -284,15 +292,27 @@ def parse_events(text: str) -> List[Dict[str, Any]]:
     return found
 
 
+def _options_of(text: str) -> Optional[int]:
+    """The ``QueryOptions`` of an event 3006 as a number (the event writes it as a decimal or as ``0x...``); None for a text that is neither."""
+    text = text.strip()
+    if re.fullmatch(r"0[xX][0-9a-fA-F]+", text):
+        return int(text, 16)
+    return int(text) if text.isdigit() else None
+
+
 def queries_of(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """``{"name", "type", "pid", "record"}`` of each event 3006 that names a question: the name lower case without the final dot, the type as its mnemonic."""
+    """``{"name", "type", "pid", "record", "options"}`` of each event 3006 that names a question: the name lower case without the final dot, the type as its mnemonic, ``QueryOptions`` as a number (None when the event writes something that is not one;
+    the key is absent when the event has no ``QueryOptions`` at all, and the record then does not say what the TTL is)."""
     found = []
     for event in events:
         name = event["data"].get("QueryName")
         if event["event"] != EVENT_DNS_QUERY or not name:
             continue
         kind = event["data"].get("QueryType", "")
-        found.append({"name": _name(name), "type": type_name(int(kind)) if kind.strip().isdigit() else (kind.strip().upper() or "TYPE?"), "pid": event["pid"], "record": event["record"]})
+        question = {"name": _name(name), "type": type_name(int(kind)) if kind.strip().isdigit() else (kind.strip().upper() or "TYPE?"), "pid": event["pid"], "record": event["record"]}
+        if "QueryOptions" in event["data"]:
+            question["options"] = _options_of(event["data"]["QueryOptions"])
+        found.append(question)
     return found
 
 
@@ -535,7 +555,12 @@ def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harne
     a lab error that says so (and so is a channel of which the reading understood fewer events than it gave: ``read N events of the channel and parsed M``), not a channel that is off.
 
     ``roles`` (``ProcessTree.roles``) puts the questions of a ping process and of the generator of the security state in their own groups of ``counts`` (``ping``, ``generator``) and not in ``browser``: they are two of the three groups of ours that retail has no counterpart of
-    (``GROUP_PINGS``, ``GROUP_GENERATOR``). ``processes`` (``ProcessTree.processes``) is how many processes of each role the tree had, kept in the record; without them the record is as it always was."""
+    (``GROUP_PINGS``, ``GROUP_GENERATOR``). ``processes`` (``ProcessTree.processes``) is how many processes of each role the tree had, kept in the record; without them the record is as it always was.
+
+    ``counts`` is the ENTRIES of the cache of necko, not the events: on Windows an entry is three events for each type (the resolution, and the "second async lookup for TTL" that is one more ``getaddrinfo`` and one ``DnsQuery_A`` with
+    ``DNS_QUERY_DONT_RESET_TTL_VALUES`` in ``QueryOptions``: ``nsHostResolver.cpp:1665-1681``, ``GetAddrInfo.cpp:418-441`` and ``:140-158``), and every renewal of an entry adds two (the lab's TTL is 1 s), so the events measure the time of the run and not the
+    product. ``counts`` = events with no flag minus events with it; ``ttl`` (only where the events carry ``QueryOptions``) = the events with the flag, the declared group of the questions of the TTL (``TTL_COLUMN``, judged by ``_ttl_findings``). An event
+    that has the flag and no resolution is a reading that does not hold, a lab error, never a zero."""
     asked = _name(probe)
     seen = [e for e in events if e["name"] == asked]
     pids = sorted({e["pid"] for e in seen})
@@ -553,7 +578,8 @@ def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harne
     elif not any(name.lower().startswith(BROWSER_IMAGE_PREFIX) for name in tree.values()):
         lab_error = "the tree of the run holds no process of the browser (%s): a tree that does not see the browser proves nothing" % ", ".join("%d %s" % (pid, name) for pid, name in sorted(tree.items()))
     counted, other = set(), set()
-    counts: Dict[str, Dict[str, int]] = {"browser": {}, "core": {}}
+    asked_by: Dict[str, Dict[str, List[int]]] = {"browser": {}, "core": {}}      # group -> pair -> [events with no flag, events with ``DONT_RESET_TTL_VALUES``]
+    options_read = False
     for event in events:
         if event["name"] == asked:
             continue
@@ -561,12 +587,35 @@ def windows_record(events: Sequence[Dict[str, Any]], tree: Dict[int, str], harne
             pair = _pair(event["name"], event["type"])
             counted.add(pair)
             role = (roles or {}).get(event["pid"])
-            group = counts.setdefault(role, {}) if role in (ROLE_PING, ROLE_GENERATOR) else counts["browser" if tree[event["pid"]].lower().startswith(BROWSER_IMAGE_PREFIX) else "core"]
-            group[pair] = group.get(pair, 0) + 1
+            group = asked_by.setdefault(role, {}) if role in (ROLE_PING, ROLE_GENERATOR) else asked_by["browser" if tree[event["pid"]].lower().startswith(BROWSER_IMAGE_PREFIX) else "core"]
+            flagged = 0
+            if "options" in event:
+                options_read = True
+                if event["options"] is None:
+                    lab_error = lab_error or "an event %d of %s writes a QueryOptions that is not a number (%s): the questions of the TTL cannot be told from the resolutions" % (EVENT_DNS_QUERY, CHANNEL, pair)
+                else:
+                    flagged = 1 if event["options"] & DONT_RESET_TTL_VALUES else 0
+            group.setdefault(pair, [0, 0])[flagged] += 1
         else:
             known = name_of(event["pid"])
             other.add("%s %d%s" % (_pair(event["name"], event["type"]), event["pid"], " " + known if known else ""))
+    # ON WINDOWS EACH ENTRY OF THE CACHE OF NECKO IS THREE EVENTS FOR EACH TYPE: the resolution (``getaddrinfo``, no flag) and the "second async lookup for TTL" (another ``getaddrinfo`` with no flag and a ``DnsQuery_A`` with ``DNS_QUERY_DONT_RESET_TTL_VALUES``), and each
+    # renewal (``network.dnsCacheExpirationGracePeriod`` is 60 s, the lab's TTL is 1 s) adds two more of them (one of each). What is counted and judged is the ENTRY: the events with no flag minus the events with it (``counts``); the questions of the TTL (the events with it) are their own group
+    # (``ttl``, ``TTL_COLUMN``). The source: ``nsHostResolver.cpp:1665-1681`` (the second lookup for the TTL, once a result has no TTL), ``GetAddrInfo.cpp:418-441`` (the ``DnsQuery_A`` of that lookup) and ``:140-158`` (``:150-156``: the flag), ``StaticPrefList.yaml:15822-15828`` (``network.dns.get-ttl``).
+    counts: Dict[str, Dict[str, int]] = {"browser": {}, "core": {}}
+    ttl: Dict[str, Dict[str, int]] = {}
+    for group, pairs in asked_by.items():
+        counts.setdefault(group, {})
+        for pair, (plain, flagged) in sorted(pairs.items()):
+            if plain - flagged > 0:
+                counts[group][pair] = plain - flagged
+            elif plain - flagged < 0:
+                lab_error = lab_error or "%s of the %s has %d events with the flag DNS_QUERY_DONT_RESET_TTL_VALUES and only %d without it: more questions of the TTL than resolutions, so the reading does not hold the resolutions they belong to" % (pair, group, flagged, plain)
+            if flagged:
+                ttl.setdefault(group, {})[pair] = flagged
     found = {"questions": sorted(counted), "counts": counts, "probe": asked, "lab_error": lab_error, "other": sorted(other), "channel": dict(channel) if channel is not None else None}
+    if options_read:
+        found["ttl"] = ttl
     if processes is not None:
         found["processes"] = dict(processes)
     return found
@@ -666,6 +715,62 @@ def _count_reading(record: Optional[Dict[str, Any]]) -> str:
     return "; ".join(groups) if groups else "none"
 
 
+def _ttl_reading(record: Optional[Dict[str, Any]]) -> Optional[str]:
+    """The reading ``TTL_COLUMN`` of a record: ``browser a/A:3,b/AAAA:2(+1 renewal); ping c/A:3`` (the questions of the TTL of each pair, the groups in the order of ``COUNT_GROUPS``; ``(+N renewals)`` is how many are beyond the one of each entry of the cache: the TTL of the lab is 1 s, so an entry
+    that lives longer than that is renewed), ``none`` for a reading that holds none, ``unmeasured`` for a record that has a lab error or is missing, and None for a record whose events did not carry ``QueryOptions`` (it says nothing of the TTL, so there is no reading)."""
+    from _dualstack_matrix import UNMEASURED
+
+    if record is None or record.get("lab_error"):
+        return UNMEASURED
+    if "ttl" not in record:
+        return None
+    counts = _groups_of(record)
+    shown = []
+    for group in COUNT_GROUPS:
+        pairs = record["ttl"].get(group) or {}
+        if pairs:
+            items = []
+            for pair, n in sorted(pairs.items()):
+                renewals = max(0, n - counts.get(group, {}).get(pair, 0))
+                items.append("%s:%d%s" % (pair, n, "(+%d renewal%s)" % (renewals, "" if renewals == 1 else "s") if renewals else ""))
+            shown.append("%s %s" % (group, ",".join(items)))
+    return "; ".join(shown) if shown else "none"
+
+
+#: The groups whose processes are Firefox, which is the one that asks the TTL of an entry of its cache (the core is Python: no necko, no question of the TTL).
+TTL_GROUPS = ("browser", ROLE_PING, ROLE_GENERATOR)
+
+
+def _ttl_findings(record: Dict[str, Any], skip: FrozenSet[str] = frozenset()) -> List[str]:
+    """What is wrong with the questions of the TTL of a record that carries them (``record["ttl"]``; none for one that does not), by pair and group, with nothing that varies from run to run in the text (the declared differences match it): on Windows necko asks, for each entry of its cache and
+    for each of A and AAAA, one question of the TTL (``nsHostResolver.cpp:1665-1681``, ``GetAddrInfo.cpp:418-441``), so
+
+    * a question of the TTL with no resolution of its own is a reading that lost the resolution or a question that is no entry's;
+    * an event with the flag of a type that is not A or AAAA is neither a resolution nor a question of the TTL that is paired with one (the TTL is asked for those two);
+    * a resolution of a Firefox group (``TTL_GROUPS``) of A or AAAA that has no question of the TTL of its own is the declaration gone: necko no longer asks the TTL (the pref ``network.dns.get-ttl``, ``StaticPrefList.yaml:15822-15828``) or the reading no longer sees it.
+    ``skip``: the names that are not judged (those of the background)."""
+    found: List[str] = []
+    ttl = record.get("ttl")
+    if ttl is None:
+        return found
+    counts = record.get("counts") or {}
+    for group in sorted(ttl):
+        for pair, asked in sorted(ttl[group].items()):
+            if _name_of(pair) in skip:
+                continue
+            if _type_of(pair) not in LOOKUP_TYPES:
+                found.append("ttl %s of the %s: an event with the flag of the TTL that is neither a resolution nor a question of the TTL paired with one (the TTL is asked for A and AAAA)" % (pair, group))
+            elif not counts.get(group, {}).get(pair, 0):
+                found.append("ttl %s of the %s: a question of the TTL with no resolution of its own" % (pair, group))
+    for group in TTL_GROUPS:
+        for pair, entries in sorted((counts.get(group) or {}).items()):
+            if _name_of(pair) in skip or _type_of(pair) not in LOOKUP_TYPES:
+                continue
+            if (ttl.get(group) or {}).get(pair, 0) < entries:
+                found.append("ttl %s of the %s: an entry of the cache with no question of the TTL (the declared group is gone)" % (pair, group))
+    return found
+
+
 def _name_of(pair: str) -> str:
     return pair.rsplit("/", 1)[0]
 
@@ -677,6 +782,8 @@ def _type_of(pair: str) -> str:
 def _groups_of(record: Dict[str, Any]) -> Dict[str, Dict[str, int]]:
     """``{group: {name/TYPE: events}}`` of a record: its ``counts``; a record that has none (a reading made of the questions alone) asks each of its pairs once, in the group ``all``."""
     counts = {group: dict(pairs) for group, pairs in (record.get("counts") or {}).items() if pairs}
+    if "ttl" in record and not counts:      # a reading that tells the entries from the questions of the TTL has none and says so: a pair that only has the questions of the TTL is no entry
+        return {}
     return counts or {"all": {pair: 1 for pair in record.get("questions") or []}}
 
 
@@ -769,10 +876,12 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
         differences.append(_unmeasured(COLUMN, "the questions of the processes of ours to the resolver of the machine (%s)" % (mine.get("lab_error") if mine is not None else "the run has no record of them")))
     else:
         readings_ours[COLUMN] = _reading(mine.get("questions") or [])
+        differences += [Difference(COLUMN, "%s %s" % (COLUMN, finding)) for finding in _ttl_findings(mine, frozenset(mine.get("background") or ()))]
     if theirs is None or theirs.get("lab_error"):
         problems.append("lab error, no finding about ours: the retail run through the same proxy has no reading of %s (%s)" % (COLUMN, theirs.get("lab_error") if theirs is not None else "the run has no record of them"))
     else:
         readings_retail[COLUMN] = _reading(theirs.get("questions") or [])
+        problems += ["retail %s %s" % (COLUMN, finding) for finding in _ttl_findings(theirs, frozenset((mine or {}).get("background") or ()))]
     if mine is not None and theirs is not None and readings_ours[COLUMN] != UNMEASURED and readings_retail[COLUMN] != UNMEASURED:
         ours_groups, retail_groups = _groups_of(mine), _groups_of(theirs)
         processes = mine.get("processes")      # how many processes of the groups of pings and of the generator the tree of ours had (None: not measured, the groups are then not told from the browser and the core)
@@ -826,4 +935,8 @@ def check(ours_record: Optional[Dict[str, Any]], retail_record: Optional[Dict[st
             readings_retail[NOT_JUDGED_COLUMN] = "%s: not judged (%s)" % (",".join(left), RETAIL_MAY_NOT_ASK_WHY)
     readings_ours[COUNT_COLUMN] = _count_reading(mine)
     readings_retail[COUNT_COLUMN] = _count_reading(theirs)
+    for readings, record in ((readings_ours, mine), (readings_retail, theirs)):
+        shown = _ttl_reading(record)
+        if shown is not None:
+            readings[TTL_COLUMN] = shown
     return differences, problems, readings_ours, readings_retail
