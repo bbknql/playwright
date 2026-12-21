@@ -3333,18 +3333,18 @@
   "added": "2026-12-20"
  },
  {
-  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_cell_of_the_page_at_port_80_in_a_tunnel_says_that_the_https_record_of_its_destination_is_asked_by_retail_only_on_either_system_and_no_other_cell_says_it",
+  "test": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_cells_of_the_page_at_port_80_in_a_tunnel_say_that_the_https_record_of_their_destination_is_asked_by_retail_only_on_either_system_and_no_other_cell_says_it",
   "os": [
    "linux",
    "windows"
   ],
-  "defect": "the cell of the page of http at port 80 behind a proxy that accepts a CONNECT to port 80 judged on Linux the HTTPS record of dual.test that retail asks in the absolute form as a row (ours did not ask it), though a channel in a CONNECT does not ask it (nsHttpChannel.cpp:8334-8344) and the cell declares the tunnel in its request.form entry; the expectation of the cell now says it, on Linux and for that cell only",
-  "fix": "oss-invisible/playwright@6ca93bb675a20081742501b1b48acf75d1df21cc",
+  "defect": "the cell of the page of http at port 80 behind a proxy that accepts a CONNECT to port 80 judged on Linux the HTTPS record of dual.test that retail asks in the absolute form as a row (ours did not ask it), though a channel in a CONNECT does not ask it (nsHttpChannel.cpp:8334-8344) and the cell declares the tunnel in its request.form entry; the expectation of the cell now says it, on Linux and for that cell only; the cell rewrites-headers-page, which carries the same entry request.form and goes in a tunnel the same way, read the same row on windows.3 of the run 50780337162 because the rule was tied to the first cell alone: it now holds for both cells, each on its own entry",
+  "fix": "oss-invisible/playwright@0ef39788de07455ca2d18691d0b1eb675c0c74b3",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20",
   "replaced": {
-   "old": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_cell_of_the_page_at_port_80_in_a_tunnel_says_that_the_https_record_of_its_destination_is_asked_by_retail_only_on_linux_and_no_other_cell_says_it",
-   "why": "the rule of the HTTPS record of the page in a tunnel to port 80 holds on both systems and does not judge whether retail asked it (candidate 16, run 50727996117: windows.3 and linux.2 red for the same reason); the name says either system",
+   "old": "tests/test_the_questions_to_the_resolver_of_the_machine_are_read_by_the_processes_of_each_run.py::test_the_cell_of_the_page_at_port_80_in_a_tunnel_says_that_the_https_record_of_its_destination_is_asked_by_retail_only_on_either_system_and_no_other_cell_says_it",
+   "why": "the rule of the HTTPS record of the page in a tunnel to port 80 holds for the two cells of the page of http at port 80 that the exceptions file declares in a tunnel (connect-port-80-http-page and rewrites-headers-page), not for the first alone (candidate 17, run 50780337162, windows.3); the name says the cells",
    "pr": "oss-invisible/playwright#728"
   }
  },
