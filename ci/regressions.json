@@ -3339,7 +3339,7 @@
    "windows"
   ],
   "defect": "the cell of the page of http at port 80 behind a proxy that accepts a CONNECT to port 80 judged on Linux the HTTPS record of dual.test that retail asks in the absolute form as a row (ours did not ask it), though a channel in a CONNECT does not ask it (nsHttpChannel.cpp:8334-8344) and the cell declares the tunnel in its request.form entry; the expectation of the cell now says it, on Linux and for that cell only; the cell rewrites-headers-page, which carries the same entry request.form and goes in a tunnel the same way, read the same row on windows.3 of the run 50780337162 because the rule was tied to the first cell alone: it now holds for both cells, each on its own entry",
-  "fix": "oss-invisible/playwright@0ef39788de07455ca2d18691d0b1eb675c0c74b3",
+  "fix": "oss-invisible/playwright@81ff7560b7584c0326a214407d7850f32c37cae8",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20",
   "replaced": {
@@ -4284,7 +4284,7 @@
  {
   "test": "tests/test_the_browser_that_prepares_the_trust_model_ends_by_quit_and_not_by_kill.py::test_the_browser_that_makes_the_model_is_ended_by_quit_before_the_session_is_left",
   "defect": "prepare_trust_model left its retail session without quit, so RetailSession.__exit__ killed the tree and end_session_processes waited SESSION_END_DEADLINE_S (30 s) for it, inside the launch that run_side times: every cell on a new profile (retail and ours) read 34-35 s on Linux against 7.6-7.8 s on Windows (launch.deadline blocked in by-name-socks5-context, gateway-several-addresses(-context), http-525-late, run 50780337162; a silence of 30.6 s in the DNS log of the double between the browser of the model and the real one); the browser of the model now ends by quit with its exit code checked",
-  "fix": "oss-invisible/playwright@e6d9e4c961f0521cef3d6c553f3607d5dece5dab",
+  "fix": "oss-invisible/playwright@47e2f646a3e7f8858ac79ae3eddcb96768949507",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
  }
