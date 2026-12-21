@@ -150,7 +150,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Open defect.** Behind a proxy that receives names (HTTP, HTTPS, and SOCKS5 on a road that takes names only), a connection waits for the session's own DNS lookup; a page reads a DNS phase of about 13 to 28 ms, where a retail Firefox through the same proxy reads a phase of zero length (the cells `socks5-names-only`, `http-names-only`, `names-only-literal` and `connect-5s-contexts` of `tests/test_dualstack_matrix_e2e.py` measure it).
   A phase of that length is read when the wait for the lookup falls in the DNS phase. In other runs the page reads no DNS phase
   (`domainLookupStart` and `domainLookupEnd` equal `fetchStart`): behind an HTTP proxy a retail Firefox then differs, because it reads a
-  phase of zero length at `connectStart` (cells `http-names-only` and `connect-5s-contexts`).
+  phase of zero length at `connectStart` (cells `http-names-only` and `connect-5s-contexts`). The fix is planned for 0.66.0.
 - **Open defect.** Behind a proxy that takes names only, a resource written as an IP address does not load, where a user at home loads
   it; a retail Firefox through the same proxy does not load it either (cell `names-only-literal` of `tests/test_dualstack_matrix_e2e.py`).
 - **Known difference.** Behind a proxy that receives names, two resolvers answer for one name: the session's own DNS-over-HTTPS lookup through the proxy and the proxy itself, which
