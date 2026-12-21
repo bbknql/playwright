@@ -65,6 +65,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from unittest import mock
 
+import _crash_cores
 import _dualstack_heorder as heorder
 import _dualstack_lab as lab
 import _dualstack_nimbus as nimbus
@@ -997,16 +998,60 @@ class CellRetailSession(retail.RetailSession):
         return Path(self._profile)
 
 
+def trust_databases_after_the_end(profile: Path) -> str:
+    """Whether the databases of roots are complete once the browser that imported them has ended: for each of ``TRUST_DATABASE_FILES`` the size and the answer of SQLite's ``integrity_check`` on the file opened read-only and
+    immutable (the browser is gone, nothing is written); a file that is missing, empty, or not a database says so. One line for the error, so that it tells the whole story."""
+    import sqlite3
+
+    parts: List[str] = []
+    for name in TRUST_DATABASE_FILES:
+        source = Path(profile) / name
+        if not source.is_file():
+            parts.append("%s missing" % name)
+            continue
+        size = source.stat().st_size
+        if size == 0:
+            parts.append("%s empty" % name)
+            continue
+        try:
+            connection = sqlite3.connect("file:%s?mode=ro&immutable=1" % source.as_posix(), uri=True)
+            try:
+                answer = connection.execute("PRAGMA integrity_check").fetchone()[0]
+            finally:
+                connection.close()
+        except sqlite3.Error as exc:
+            answer = "not read as a database (%s)" % (exc,)
+        parts.append("%s %d bytes integrity %s" % (name, size, answer))
+    return ", ".join(parts)
+
+
+def core_limit_words() -> str:
+    """The core limit of this process and where cores go, for the error of a browser that crashed: Linux only (``RLIMIT_CORE`` soft/hard); elsewhere it says there is none."""
+    if not sys.platform.startswith("linux"):
+        return "core files: Linux only"
+    try:
+        import resource
+
+        soft, hard = resource.getrlimit(resource.RLIMIT_CORE)
+    except (ImportError, OSError, ValueError) as exc:
+        return "core limit unreadable (%r)" % (exc,)
+    return "RLIMIT_CORE soft %s hard %s, kernel.core_pattern %r" % (soft, hard, _crash_cores.core_pattern())
+
+
 def prepare_trust_model(executable: str, bundle: str, model: Path) -> Path:
     """The model of a profile that trusts the CA of the lab: a retail Firefox is started on a new profile, ``trust_roots`` imports the certificates of ``bundle`` (the function the retail cells use), the files of
     ``TRUST_DATABASE_FILES`` are copied into ``model``. The browser is ended the way a user's ends (``RetailSession.quit``, as ``prepare_nimbus_model`` does) BEFORE the copy: the databases are then written and closed, and nothing is left for the
     ``kill`` of ``RetailSession.__exit__``, whose ``end_session_processes`` waits up to ``SESSION_END_DEADLINE_S`` (30 s) for the processes of a tree it killed: every run that prepared a model without a ``quit`` (the retail and ours cells on a new profile) spent
     those 30 s inside the launch that ``run_side`` times, about 34 s against 7 s on Windows (run 50780337162, ``launch.deadline``). Ours has no Marionette: it receives these files. A browser that did not end with code 0, or that wrote no file, is a ``RuntimeError``, never an empty model."""
     model.mkdir(parents=True, exist_ok=True)
+    # The same collection of cores as every browser the tests start (tests/_crash_cores.py): the soft core limit of this process raised to its hard limit BEFORE the browser starts, so a -11 at its end
+    # leaves a core where kernel.core_pattern says and the evidence of the failed test (cores/<test>/) reads it with gdb. The runner's soft limit is 0: without this a crash here left no core (run 50803662350).
+    _crash_cores.lift_the_core_limit_of_the_session()
     with CellRetailSession(executable, {}, {}, bundle) as session:
         code = session.quit()
         if code != 0:
-            raise RuntimeError("the retail browser that imported the roots of %s ended with code %s" % (Path(bundle).name, code))
+            raise RuntimeError("the retail browser that imported the roots of %s ended with code %s; the databases after its end: %s; %s" % (
+                Path(bundle).name, code, trust_databases_after_the_end(session.profile_directory), core_limit_words()))
         for name in TRUST_DATABASE_FILES:
             source = session.profile_directory / name
             if not source.is_file():

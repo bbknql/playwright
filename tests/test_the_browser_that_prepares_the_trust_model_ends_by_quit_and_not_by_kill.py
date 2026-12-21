@@ -10,6 +10,7 @@ a ``RuntimeError`` with the words, and a browser that wrote no file is a ``Runti
 """
 from __future__ import annotations
 
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Any, Dict, List
@@ -79,3 +80,39 @@ def test_a_browser_that_wrote_no_database_is_no_empty_model(browser: Dict[str, A
     browser["writes"] = False
     with pytest.raises(RuntimeError, match="wrote no"):
         cells.prepare_trust_model("firefox", "lab-ca.pem", tmp_path / "model")
+
+
+def test_the_core_limit_is_lifted_before_the_browser_that_makes_the_model_starts(browser: Dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The same collection of cores as every browser of the tests: without it a -11 at the end of this browser left no core (run 50803662350, proxy-http-v6first)."""
+    monkeypatch.setattr(cells._crash_cores, "lift_the_core_limit_of_the_session", lambda: browser["calls"].append(("lift",)))
+    cells.prepare_trust_model("firefox", "lab-ca.pem", tmp_path / "model")
+    steps = [call[0] for call in browser["calls"]]
+    assert steps == ["lift", "init", "enter", "quit", "exit"], "the core limit must be lifted before the browser starts, so that a crash at its end leaves a core: %s" % steps
+
+
+def test_a_browser_that_ends_by_a_signal_is_an_error_that_says_the_databases_and_the_core_limit(browser: Dict[str, Any], tmp_path: Path) -> None:
+    browser["code"] = -11
+    with pytest.raises(RuntimeError) as raised:
+        cells.prepare_trust_model("firefox", "lab-ca.pem", tmp_path / "model")
+    message = str(raised.value)
+    assert "ended with code -11" in message, message
+    for name in cells.TRUST_DATABASE_FILES:
+        assert name in message, "the error does not say what became of %s: %s" % (name, message)
+    assert cells.core_limit_words() in message, message
+    assert not (tmp_path / "model" / cells.TRUST_DATABASE_FILES[0]).exists(), "a browser that crashed gives no model"
+
+
+def test_the_databases_after_the_end_are_complete_only_when_sqlite_says_so(tmp_path: Path) -> None:
+    names = list(cells.TRUST_DATABASE_FILES)
+    good = sqlite3.connect(str(tmp_path / names[0]))
+    good.execute("CREATE TABLE t (a)")
+    good.commit()
+    good.close()
+    (tmp_path / names[1]).write_bytes(b"")
+    words = cells.trust_databases_after_the_end(tmp_path)
+    assert "%s %d bytes integrity ok" % (names[0], (tmp_path / names[0]).stat().st_size) in words, words
+    assert "%s empty" % names[1] in words, words
+    (tmp_path / names[1]).write_bytes(b"cut short")
+    assert "%s 9 bytes integrity not read as a database" % names[1] in cells.trust_databases_after_the_end(tmp_path)
+    (tmp_path / names[1]).unlink()
+    assert "%s missing" % names[1] in cells.trust_databases_after_the_end(tmp_path)
