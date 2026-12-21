@@ -71,8 +71,10 @@ from __future__ import annotations
 import base64
 import http.server
 import ipaddress
+import os
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -80,6 +82,7 @@ import pytest
 from invisible_core import decide_session_locale
 from _session_end import EndingPlaywright
 
+import _dualstack_mozlog as mozlog
 import _doh_servers as ds
 import _trap_policy
 from _doh_servers import DOH_BOOTSTRAP, DOH_PROVIDER_PREFS, QTYPE_A, DohGateway, FakeDoh
@@ -116,6 +119,50 @@ def _hermetic_session(request):
     for server in _CONTEXT_PROXIES_DECLARED:
         forget_exit(server)
     del _CONTEXT_PROXIES_DECLARED[:]
+
+
+# ------------------------------------------------------------------------------------ the Firefox log of the authenticated HTTP proxy test
+#: Diagnosis only (the cycle of the 407 of the DoH CONNECT): the log of the browser of ``test_an_authenticated_http_proxy_resolves``, the resolver's and the HTTP channel's lines and no other module. NEVER the ``proxy`` module (it prints the credentials).
+MOZ_LOG_407 = "timestamp,sync,nsHostResolver:4,nsHttp:3"
+#: The name of the run in the names of the files (``mozlog.file_stem``) and the folder, under ``$RUNNER_TEMP/invpw-evidence`` (the folder the e2e jobs upload, Linux and Windows), where the logs are kept.
+RUN_407 = "ours-doh-407"
+FOLDER_407 = "doh-407-mozlog"
+#: What a log must not hold to be uploaded (compared without regard to case): the header of the credentials, the scheme that carries them. The password of the lab, and the forms it takes, are added by ``_secrets_of``.
+SECRET_MARKS_407 = (b"proxy-authorization", b"basic ")
+
+
+def _secrets_of(user, password):
+    """The bytes a log must never hold besides ``SECRET_MARKS_407``: the password (UTF-8, as the URL carries it, and as Latin-1) and the Base64 of ``user:password``."""
+    credentials = ("%s:%s" % (user, password)).encode("utf-8")
+    return tuple(form.lower() for form in (password.encode("utf-8"), urllib.parse.quote(password).encode("ascii"), password.encode("latin-1", "replace"), base64.b64encode(credentials)))
+
+
+def _folder_of_the_log_407(fallback):
+    """``$RUNNER_TEMP/invpw-evidence/<FOLDER_407>`` on a runner, ``<fallback>/<FOLDER_407>`` elsewhere; made here."""
+    base = os.environ.get("RUNNER_TEMP")
+    folder = (Path(base) / "invpw-evidence" if base else Path(fallback)) / FOLDER_407
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _scan_the_log_407(folder, secrets):
+    """The scan before the log is kept: every file of the run in ``folder`` that holds a mark or a secret is removed (emptied when it cannot be removed) and named in the returned text; a file with none is gzipped and stays for the artifact.
+    Empty text: nothing found. Only the name of what was found is told, never a line of the log."""
+    found = []
+    for path in sorted(Path(folder).glob(mozlog.file_stem(RUN_407) + "*")):
+        if not path.is_file() or path.suffix == ".gz":
+            continue
+        data = path.read_bytes().lower()
+        hits = [needle.decode("ascii", "replace") if needle in SECRET_MARKS_407 else "the password of the lab (or its Base64)" for needle in SECRET_MARKS_407 + secrets if needle in data]
+        if not hits:
+            continue
+        found.append("%s: %s" % (path.name, ", ".join(sorted(set(hits)))))
+        try:
+            path.unlink()
+        except OSError:
+            path.write_bytes(b"")
+    mozlog.compress(RUN_407, folder)
+    return "; ".join(found)
 
 
 # --------------------------------------------------------------------------------------------------------- helpers
@@ -321,7 +368,7 @@ def test_two_contexts_two_doh_exits(firefox_binary, doh, pages, gateway, trap, w
     _assert_stayed_home(watcher, trap, doh, gw1, gw2)
 
 
-def test_an_authenticated_http_proxy_resolves(firefox_binary, doh, pages, trap, watcher):
+def test_an_authenticated_http_proxy_resolves(firefox_binary, doh, pages, trap, watcher, monkeypatch, tmp_path):
     """An http proxy with credentials: the DoH CONNECT carries the PREEMPTIVE `Proxy-Authorization: Basic`, so it
     never needs a 407 round trip, and the page loads.
 
@@ -331,6 +378,9 @@ def test_an_authenticated_http_proxy_resolves(firefox_binary, doh, pages, trap, 
     user, password = "ferd_http_user", "pw-é42"
     proxy = HttpProxy("http1", doh, user=user, password=password)
     declare_exit(proxy.server, EXIT)         # the question of the exit crosses the proxy to the echo of the lab, which answers this exit
+    folder = _folder_of_the_log_407(tmp_path)
+    monkeypatch.setenv("MOZ_LOG", MOZ_LOG_407)      # the core keeps these two out of the variables it removes (``invisible_core.environment.MOZ_DIAGNOSTICS``): the browser writes one file per process
+    monkeypatch.setenv("MOZ_LOG_FILE", str(folder / (mozlog.file_stem(RUN_407) + "%PID" + mozlog.LOG_SUFFIX)))
     try:
         with _launch(firefox_binary, proxy.proxy) as browser:
             context, page = _page_in(browser)
@@ -357,6 +407,9 @@ def test_an_authenticated_http_proxy_resolves(firefox_binary, doh, pages, trap, 
     finally:
         forget_exit(proxy.server)
         proxy.close()
+        found = _scan_the_log_407(folder, _secrets_of(user, password))      # also when the test failed: the artifact is uploaded either way
+        if found:
+            pytest.fail("the Firefox log held what it must not (the files are removed, nothing is uploaded of them): " + found)
 
 
 def test_nothing_leaves_the_host_between_launch_and_the_first_command(firefox_binary, doh, pages, gateway, trap,
