@@ -110,14 +110,20 @@ START_GATHER_JS = r"""() => {
   return true;
 }"""
 READ_GATHER_JS = "window.__gather.complete ? window.__gather : null"
-ZONE_JS = "Intl.DateTimeFormat().resolvedOptions().timeZone"
+#: The zone a page reads is read in the realm of the PAGE, the one a site's script runs in: an inline script of the page defines ``window.__zone`` and the test calls it. ``page.evaluate`` of the client runs in a
+#: sandbox of its own (the "caller" world, ``FrameTree._createGlobal`` of Juggler) whose zone is the one its context had when it was born: a zone that moves while the page is open moves the realm of the page
+#: (``BrowsingContext::DidSet(TimezoneOverride)``) and not that sandbox, so ``page.evaluate("Intl...")`` on a page that was open before the change reads the old zone for as long as the page lives, while a page opened after
+#: it reads the new one. No site can read that sandbox, so a zone read through it says nothing about what a site reads (the cell of the zone, which reads through a function of the page, passes on the same engine).
+ZONE_JS = "window.__zone()"
+#: The page of the cells (``%s`` is its title): the function a test calls to read the zone in the realm of the page.
+PAGE = "<!doctype html><meta charset=utf-8><title>%s</title><script>window.__zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;</script>"
 POSITION_JS = """() => new Promise((resolve) => navigator.geolocation.getCurrentPosition(
   (p) => resolve({lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy}), (e) => resolve({error: e.code, message: e.message})))"""
 
 
 def serve(sites: Sites) -> None:
-    sites.route("A", "/", "<!doctype html><meta charset=utf-8><title>road</title>")
-    sites.route("A", "/again", "<!doctype html><meta charset=utf-8><title>road again</title>")
+    sites.route("A", "/", PAGE % "road")
+    sites.route("A", "/again", PAGE % "road again")
 
 
 def change_the_exit(gateway: Any, v4: str, v6: Optional[str]) -> None:

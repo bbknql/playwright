@@ -4174,5 +4174,27 @@
   "fix": "oss-invisible/playwright@30c71591d1ea084a5a3cf0d8933462539ef215a3",
   "pr": "oss-invisible/playwright#724",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_exit_cell_of_the_road_reads_the_zone_in_the_realm_of_the_page.py::test_no_string_the_cell_of_the_road_gives_evaluate_reads_intl_itself",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell of the road in tests/test_the_road_follows_the_exit_against_retail_e2e.py read the zone with page.evaluate, which runs in the Juggler caller sandbox that keeps the zone of its birth after an exit change (no code re-resolves it, and a site cannot read it), so 8 tests of doh-linux were BLOCKED for 60 s on America/New_York in the finals 12 and 13; the zone is now read through a function the page defines, in the realm of the page (red on the old file)",
+  "fix": "oss-invisible/playwright@477fefed1177d6f75989b664d17d352e68b0aec8",
+  "pr": "oss-invisible/playwright#725",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_exit_cell_of_the_road_reads_the_zone_in_the_realm_of_the_page.py::test_the_pages_the_cell_serves_define_the_function_the_zone_is_read_through",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the cell of the road in tests/test_the_road_follows_the_exit_against_retail_e2e.py read the zone with page.evaluate, which runs in the Juggler caller sandbox that keeps the zone of its birth after an exit change (no code re-resolves it, and a site cannot read it), so 8 tests of doh-linux were BLOCKED for 60 s on America/New_York in the finals 12 and 13; the zone is now read through a function the page defines, in the realm of the page (red on the old file)",
+  "fix": "oss-invisible/playwright@477fefed1177d6f75989b664d17d352e68b0aec8",
+  "pr": "oss-invisible/playwright#725",
+  "added": "2026-12-21"
  }
 ]
