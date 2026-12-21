@@ -5,7 +5,7 @@ document: from a dedicated Worker that draws on an ``OffscreenCanvas('webgl')``,
 runs in a content process of its own. Each of those reads is born in a different part of the engine (the document's context, the worker's
 context, the other process's context), and the declared renderer reaches each one by its own road. A road that is missing there gives the
 page the host's GPU (or another persona) in that one place only, and a site that asks twice, in the page and in a frame, reads two machines:
-the loudest mismatch there is. The value is declared by the core (``zoom.stealth.webgl.renderer``) and every way of reading it has to give
+the loudest mismatch there is. The value is declared by the core (the ``renderer=`` line of ``zoom.stealth.webgl.persona``) and every way of reading it has to give
 that one value, the same in all of them.
 
 Three reads with seed 42, all made by the pages themselves (the top document sends them to itself with ``postMessage``; nothing depends
@@ -22,8 +22,8 @@ The iframe also draws in a Worker of its own: the same read, from the other proc
 What each test says:
 
 1. the three reads are present, non-empty, and equal to each other (an absence is not an agreement: two empty answers prove nothing);
-2. that one value is the renderer the installed core declares for the seed, and not the host's. The page does not read the raw pref the launch
-   writes (``zoom.stealth.webgl.renderer``, the Direct3D form ending in ``, D3D11)``): the engine passes it through ``SanitizeRenderer``, as
+2. that one value is the renderer the installed core declares for the seed, and not the host's. The page does not read the raw renderer the launch
+   writes (the ``renderer=`` line of ``zoom.stealth.webgl.persona``, the Direct3D form ending in ``, D3D11)``): the engine passes it through ``SanitizeRenderer``, as
    Firefox does for every renderer it hands a page, so the page reads the sanitized name, ``... ps_5_0), or similar``. The core keeps that
    name as the ``renderer_out`` of the persona's entry of its pool (``webgl_gpu_pool.json``). The test holds no renderer string: it reads that
    ``renderer_out`` from the entry of the persona the core draws for the seed, so it is the same test with a core that moves the AMD integrated
@@ -127,7 +127,7 @@ def _declared_by_the_core() -> dict:
     the entry has none)."""
     from invisible_core import generate_profile, translate_profile_to_prefs
     from invisible_core._fpforge.tables import read
-    from invisible_core._webgl_personas import persona_for
+    from invisible_core._webgl_personas import WEBGL_PERSONA_PREF, parse_webgl_persona, persona_for
 
     profile = generate_profile(seed=SEED)
     prefs = translate_profile_to_prefs(profile, timezone="America/New_York")
@@ -138,7 +138,8 @@ def _declared_by_the_core() -> dict:
     assert persona is not None and len(entries) == 1, (
         "the core's pool file has %d entries for the renderer %r of seed %d, and the persona read back is %r" % (
             len(entries), profile.gpu.renderer, SEED, persona))
-    return {"profile": profile, "renderer": prefs["zoom.stealth.webgl.renderer"], "renderer_out": entries[0].get("renderer_out"),
+    # The launch writes the GPU as ONE pref (``zoom.stealth.webgl.persona``: the lines ``renderer=``, ``vendor=``, ``int_params=``), never the three.
+    return {"profile": profile, "renderer": parse_webgl_persona(prefs[WEBGL_PERSONA_PREF])["renderer"], "renderer_out": entries[0].get("renderer_out"),
             "persona": persona}
 
 
