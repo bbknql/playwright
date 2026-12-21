@@ -4392,5 +4392,12 @@
   "fix": "oss-invisible/playwright@a42c0a23605ec900a911ac7044d5b0b34d07ea5a",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_browser_that_prepares_the_trust_model_ends_by_quit_and_not_by_kill.py::test_a_browser_that_ends_by_a_signal_is_an_error_that_says_the_databases_and_the_core_limit",
+  "defect": "the retail browser that imports the roots of lab-trust.pem ended with -11 after quit() in the cell proxy-http-v6first (dualstack.linux.4, job 156810863884, run 50803662350) and left no core and no word on cert9.db and key4.db: prepare_trust_model never lifted RLIMIT_CORE, so the cores collection of the tests had nothing to read, and the error said only the code; it lifts the limit now and the error says the state of each database (missing, empty, SQLite integrity_check) and the core limit with kernel.core_pattern",
+  "fix": "oss-invisible/playwright@b07fb62a131cb4eab317df7eeb69478449cab0f8",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
