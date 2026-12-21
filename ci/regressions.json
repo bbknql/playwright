@@ -4456,5 +4456,27 @@
   "fix": "oss-invisible/playwright@6c6e1096b3b1107f418d8ffc6e7c3ee7e695bad0",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_one_connection_that_climbs_over_a_port_that_was_taken_is_consecutive_with_the_others",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the column of the host ports of WebRTC read one connection and called apart a step longer than one, which the operating system gives when the next port is taken (run 50907678466, 56551 and 56553): the source is the next free port, not always the next port",
+  "fix": "oss-invisible/playwright@4b7001c6940c3a78acdfbefd3697d230e222ab22",
+  "pr": "oss-invisible/playwright#732",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_questions_of_ours_that_retail_has_no_counterpart_of_are_three_declared_groups.py::test_on_linux_ours_that_asks_once_for_the_engine_and_once_for_the_measure_keeps_the_group_of_the_measures",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "on Linux the group of the measures of the exit being gone asked ours for retail's total plus the measures, while the engine asks the name of the proxy once for each endpoint (run 50911998765): red whenever no ping process asked at the close",
+  "fix": "oss-invisible/playwright@cc2f5b0fa2e55a94a113f03cee6a91d88d2d2f42",
+  "pr": "oss-invisible/playwright#732",
+  "added": "2026-12-21"
  }
 ]
