@@ -17,7 +17,7 @@ import os
 import socket
 import struct
 import threading
-from typing import Any, Dict, Iterator, List, Tuple
+from typing import Any, Dict, Iterator, Tuple
 
 import pytest
 
@@ -26,7 +26,7 @@ import _dualstack_proxies as px
 import _dualstack_services as services
 import _proxy_class_udp_every_port as every
 import _proxy_classes as pc
-from test_dualstack_services import LOOP4, LOOP6, Running, _free_udp_port, _need_ipv6_loopback, read_xor_mapped
+from test_dualstack_services import LOOP4, LOOP6, Running, _need_ipv6_loopback, read_xor_mapped
 from test_proxy_class_udp_associate import DEAD_MAN, associate, connect, records_of, running
 
 pytestmark = pytest.mark.unit
@@ -34,18 +34,16 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture(scope="module")
 def lab_stun(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Tuple[Running, Tuple[int, ...]]]:
-    """The services of the unit tests with the STUN at three fixed UDP ports of the loopback (free ones: the plan of the lab has 3478, 19302 and 443) and the plain listener at the echoes."""
+    """The services of the unit tests with the STUN at three UDP ports of the loopback (the plan of the lab has 3478, 19302 and 443) and the plain listener at the echoes. The ports are asked of the system by the bind itself (port 0) and read
+    back from ``stun_fixed_<i>``: a number chosen first and bound later could be taken by another socket of the process in between (run 50772552120: ``Address already in use`` on 43457, held by the pytest process)."""
     _need_ipv6_loopback()
-    numbers: List[int] = []
-    while len(numbers) < len(every.PORTS):
-        number = _free_udp_port(LOOP4)
-        if number not in numbers:
-            numbers.append(number)
-    plan = dataclasses.replace(services.loopback_plan(), stun_fixed=tuple((LOOP4, n) for n in numbers), echo_plain=(LOOP4, LOOP6), echo_plain_port=0)
+    plan = dataclasses.replace(services.loopback_plan(), stun_fixed=tuple((LOOP4, 0) for _port in every.PORTS), echo_plain=(LOOP4, LOOP6), echo_plain_port=0)
     group = services.Services(plan, tmp_path_factory.mktemp("udp-every-port"), namespace="unit")
     ports = group.start()
     try:
-        yield Running(group, ports, group.ca_bundle), tuple(numbers)
+        numbers = tuple(ports["stun_fixed_%d" % index] for index in range(len(every.PORTS)))
+        assert len(set(numbers)) == len(numbers), "three different ports: %s" % (numbers,)
+        yield Running(group, ports, group.ca_bundle), numbers
     finally:
         leftovers = group.stop()
         assert leftovers == [], "threads of the services outlived their close: %s" % leftovers

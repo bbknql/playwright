@@ -85,3 +85,23 @@ def test_the_services_bind_the_pairs_of_the_plan_publish_one_key_for_each_port_a
         assert sorted(records) == sorted([("lit4", 4), ("lit6", 6)] * len(numbers)), "each request is recorded with the kind of ICE server of the address it reached"
     finally:
         assert group.stop() == []
+
+
+def test_a_stun_port_of_the_plan_at_0_is_taken_by_the_bind_itself_published_as_stun_fixed_each_and_held_from_that_moment(tmp_path):
+    """The unit tests that need the STUN at ports of their own (``test_proxy_class_udp_every_port.py``) asked a number of the system first, closed it and bound it later: between the two another socket of the process could take it
+    (run 50772552120 of the wrapper, ``Address already in use`` on 43457, held by the pytest process itself). The plan asks for port 0 and the services say which number the bind took: ``stun_fixed_<i>`` for the i-th pair."""
+    _need_ipv6_loopback()
+    plan = dataclasses.replace(services.loopback_plan(), stun_fixed=tuple((LOOP4, 0) for _port in services.STUN_FIXED_PORTS))
+    group = services.Services(plan, tmp_path / "zero", namespace="zero")
+    ports = group.start()
+    try:
+        numbers = [ports["stun_fixed_%d" % index] for index in range(len(services.STUN_FIXED_PORTS))]
+        assert len(set(numbers)) == len(numbers) and all(number > 0 for number in numbers), "one number of the system for each pair: %s" % numbers
+        assert {"stun_%d" % n: n for n in numbers}.items() <= ports.items(), "the key of each number the bind took: %s" % ports
+        for number in numbers:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as late, pytest.raises(OSError):
+                late.bind((LOOP4, number))      # the number was held by the services from the bind that chose it: nobody can bind it after
+            transaction, response, source = stun_request(LOOP4, number)
+            assert read_xor_mapped(response, transaction) == (LOOP4, source[1]), "the STUN answers at the number the bind took"
+    finally:
+        assert group.stop() == []

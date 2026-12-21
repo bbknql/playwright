@@ -1631,9 +1631,12 @@ class Services:
                 measured = list(self._open([address], ("udp",), number).values())
                 sockets += measured
                 self.ports["stun_core_%d" % index] = measured[0].getsockname()[1]
-            for address, number in plan.stun_fixed:
-                sockets += list(self._open([address], ("udp",), number).values())
-                self.ports.setdefault("stun_%d" % number, number)
+            for index, (address, number) in enumerate(plan.stun_fixed):
+                fixed = list(self._open([address], ("udp",), number).values())
+                sockets += fixed
+                bound = fixed[0].getsockname()[1]      # a number 0 is the system's pick, taken by the bind itself: the number a test reads is the one that is held
+                self.ports["stun_fixed_%d" % index] = bound
+                self.ports.setdefault("stun_%d" % bound, bound)
             stun = StunServer(sockets, self._record, self.declared_exits)
             self._parts.append(stun)
             self.ports["stun"] = stun.port
