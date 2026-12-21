@@ -1910,8 +1910,7 @@ CLOSES_76_WINDOWS = "76: the Windows reference of the matrix runs on a host of b
 
 
 PRECONNECT_DNS_WINDOWS_ENTRY = ("preconnect-socks5", "preconnect.dns ours=A+AAAA retail=A", "windows")      # E4: three Windows runs of the candidates (50684629655, 50707890255, 50727996117) read it, cause D1 (StealthRoute.cpp:309-310 mHoldForLookup, StealthConnectTarget.cpp:344-360 StealthConnectAsks), the same lines as the tag firefox-76; the cell does not run on Linux
-PING_QUESTIONS_WINDOWS_ENTRIES = {("by-name-socks5-context", "machine.questions proxy name multi-gateway.test/%s of the ping processes: ours 9 > 1 x 3 processes" % t, "windows") for t in ("A", "AAAA")}      # E3: read by the runs 50707890255 and 50727996117 (the column ``machine.questions`` of ``_dualstack_machine_resolver``, the formula of its line "of the ping processes: ours %d > 1 x %s")
-WINDOWS_ENTRIES_OF_THE_78 = {PRECONNECT_DNS_WINDOWS_ENTRY} | PING_QUESTIONS_WINDOWS_ENTRIES
+WINDOWS_ENTRIES_OF_THE_78 = {PRECONNECT_DNS_WINDOWS_ENTRY}      # E3 (the ping processes, ``machine.questions``) is not declared any more: see ``test_the_ping_processes_questions_difference_is_not_declared_...``
 
 
 def test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_write_the_difference_the_comparison_writes():
@@ -1935,6 +1934,30 @@ def test_the_entries_of_the_file_that_name_an_os_are_ones_the_system_runs_and_wr
         assert until_75 == (e["signature"].startswith(("https_rr.h3hint ours=no", "https_rr.pre ours=no"))), e
     assert not [e for e in named if e["closes"] == CLOSES_76_WINDOWS], "no entry closes with the 76: the entries that did are gone"
     assert not [e for e in known if e["signature"].startswith("h3.lit6")], "from the engine 75 Happy Eyeballs goes through the SOCKS5 proxy of the session, so the HTTP/3 of the IPv6 literal is the same as retail's and that difference is no longer declared"
+
+
+
+PING_QUESTIONS_SIGNATURE = "machine.questions proxy name multi-gateway.test/%s of the ping processes: ours 9 > 1 x 3 processes"      # the signature the column writes (tests/_dualstack_machine_resolver.py, "of the ping processes: ours %d > 1 x %s"); the entries E3 declared it for A and AAAA until the gate 50780337162
+
+
+def test_the_ping_processes_questions_difference_is_not_declared_and_a_cell_that_reads_it_is_red_while_one_that_does_not_is_green():
+    """Source: windows.1 of the gate 50780337162 (job 156705541847, engine 17): the cell by-name-socks5-context read on Windows A=8 AAAA=5 for ours (browser) and no group of ping questions (0), with 3 ping processes that
+    do not ask the name, and retail A=5 AAAA=5 (ping 0); the candidate 16 read 9. The entry E3 (9 > 1 x 3 processes) was 'no longer seen', so it is deleted, not marked ``may_be_absent`` nor given a new ``until_engine``.
+    Without the entry a run that reads the ping 0 is green and a run that reads 9 > 1 x 3 is red 'differs' (the difference appears where it is not declared)."""
+    cell = "by-name-socks5-context"
+    known = m.read_known()["differences"]
+    assert not [e for e in known if "of the ping processes" in e["signature"]], "E3 is deleted: no entry declares the questions of the ping processes"
+    others = [e["signature"] for e in known if e["cell"] == cell and m.entry_applies(e, 77, "windows")]      # the other differences of the cell, which the run reads as the file declares them
+    assert others, "the cell keeps its other entries"
+    assert m.judge([result(cell, *others)], known, {}, [cell], engine=77, system="windows").red == [], "the run of the gate 50780337162 (ping 0) is green"
+    for kind in ("A", "AAAA"):
+        signature = PING_QUESTIONS_SIGNATURE % kind
+        red = m.judge([result(cell, signature, *others)], known, {}, [cell], engine=77, system="windows").red
+        assert len(red) == 1 and signature in red[0] and "[differs]" in red[0], red
+    declared = [{"cell": cell, "signature": PING_QUESTIONS_SIGNATURE % "A", "why": "w", "closes": "78: x", "until_engine": 78, "os": "windows"}]
+    gone = m.judge([result(cell, *others)], known + declared, {}, [cell], engine=77, system="windows").red
+    assert len(gone) == 1 and "no longer seen" in gone[0], "an entry that is declared and not seen is red (the check that was red on the gate stays)"
+    assert m.judge([result(cell, PING_QUESTIONS_SIGNATURE % "A", *others)], known + declared, {}, [cell], engine=77, system="windows").red == []
 
 
 @pytest.mark.parametrize("cell_id, signature", [(c, "https_rr.h3hint ours=no retail=yes") for c in HTTPS_QUESTION_PROXY_CELLS] + [(c, "https_rr.pre ours=no retail=yes") for c in PRE_HTTPS_QUESTION_PROXY_CELLS])

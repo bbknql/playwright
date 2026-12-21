@@ -347,22 +347,6 @@
       "closes": "78: D1, a connection behind a proxy waits for the session's own DNS lookup",
       "until_engine": 78,
       "os": "windows"
-    },
-    {
-      "cell": "by-name-socks5-context",
-      "signature": "machine.questions proxy name multi-gateway.test/A of the ping processes: ours 9 > 1 x 3 processes",
-      "why": "The three processes that the engine starts at the close to send the pings (firefox --backgroundtask pingsender; retail starts its own pingsender program, which does not read the proxy of the profile, so retail asks none) put to the resolver of the machine the name of the proxy of the cell by-name-socks5-context (multi-gateway.test) 9 times for the type A, where the check declares one question of each type for each process (1 x 3 processes, tests/_dualstack_machine_resolver.py, the group of the ping processes and _proxy_name_findings, column machine.questions). The route of the ping process (toolkit/components/telemetry/app/StealthPingsender.sys.mjs, pings/StealthPingsenderRoute.sys.mjs) is unchanged between the tag firefox-76 and the engine under test, so it is a difference of release 76 that the column now measures (cause and proof in stato-prodotto-16, E3). A page does not read it: the questions are those of a process that is not the page. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared (cell by-name-socks5-context), on the event channel of the DNS client of Windows that the column reads, so it is read on Windows only: the same numbers, 9 against 1 x 3 processes, for A and for AAAA, in the candidates 50707890255 and 50727996117. Because the number is the same in both candidates the signature is exact and the entry is not marked may_be_absent.",
-      "closes": "78: the processes of ping ask the resolver of the machine for the name of the proxy more than once each",
-      "until_engine": 78,
-      "os": "windows"
-    },
-    {
-      "cell": "by-name-socks5-context",
-      "signature": "machine.questions proxy name multi-gateway.test/AAAA of the ping processes: ours 9 > 1 x 3 processes",
-      "why": "The three processes that the engine starts at the close to send the pings (firefox --backgroundtask pingsender; retail starts its own pingsender program, which does not read the proxy of the profile, so retail asks none) put to the resolver of the machine the name of the proxy of the cell by-name-socks5-context (multi-gateway.test) 9 times for the type AAAA, where the check declares one question of each type for each process (1 x 3 processes, tests/_dualstack_machine_resolver.py, the group of the ping processes and _proxy_name_findings, column machine.questions). The route of the ping process (toolkit/components/telemetry/app/StealthPingsender.sys.mjs, pings/StealthPingsenderRoute.sys.mjs) is unchanged between the tag firefox-76 and the engine under test, so it is a difference of release 76 that the column now measures (cause and proof in stato-prodotto-16, E3). A page does not read it: the questions are those of a process that is not the page. Measured against retail in the same run by tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared (cell by-name-socks5-context), on the event channel of the DNS client of Windows that the column reads, so it is read on Windows only: the same numbers, 9 against 1 x 3 processes, for A and for AAAA, in the candidates 50707890255 and 50727996117. Because the number is the same in both candidates the signature is exact and the entry is not marked may_be_absent.",
-      "closes": "78: the processes of ping ask the resolver of the machine for the name of the proxy more than once each",
-      "until_engine": 78,
-      "os": "windows"
     }
   ]
 }
