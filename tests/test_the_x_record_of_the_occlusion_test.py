@@ -534,3 +534,54 @@ def test_the_engine_log_of_the_evidence_is_named_with_the_pid_so_that_every_proc
     assert "%PID" in named
     assert pathlib.Path(named).parent == folder and pathlib.Path(named).name == MOZ_LOG_BASE + "%PID"
     assert os.environ.get("MOZ_LOG_FILE") == before          # the helper puts the environment back
+
+
+def test_the_private_display_of_the_cover_test_is_started_with_the_screen_it_is_given(monkeypatch):
+    """``a_display_of_its_own`` passes the geometry it is given to Xvfb as the root, and keeps 1920x1080x24 for the tests that give none."""
+    import _os_focus
+
+    started = []
+
+    class Xvfb:
+        def __init__(self, argv, **rest):
+            started.append(argv)
+            self.stdout = self
+
+        def readline(self):
+            return "99\n"
+
+        def close(self):
+            pass
+
+        def terminate(self):
+            pass
+
+        def wait(self, timeout=None):
+            return 0
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(_os_focus.subprocess, "Popen", Xvfb)
+    for given, expected in ((None, "1920x1080x24"), ("3840x2160x24", "3840x2160x24")):
+        with (_os_focus.a_display_of_its_own(monkeypatch) if given is None else _os_focus.a_display_of_its_own(monkeypatch, given)) as display:
+            assert display == ":99"
+        argv = started[-1]
+        assert argv[argv.index("-screen") + 2] == expected, argv
+
+
+def test_the_pointer_in_the_corner_of_the_root_of_the_cover_display_is_outside_a_toplevel_as_tall_as_the_declared_window_is_on_linux():
+    """The failure of run 50820403378 (job 156841930797): a toplevel of 1920x1127 (1280x752 CSS px at 1.5) on a root of 1920x1080 holds the corner the pointer is warped to, so the cover has no free point; the root of the cover display leaves it."""
+    from _x_visibility import COVER_DISPLAY_SCREEN, point_in
+
+    toplevel = {"x": 0, "y": 0, "width": 1920, "height": 1127, "border": 0}
+    default_root = {"width": 1920, "height": 1080}
+    with pytest.raises(AssertionError, match="the pointer is inside the covered window"):
+        cover_rectangle(toplevel, default_root, pointer=corner_of(default_root))
+    width, height = (int(number) for number in COVER_DISPLAY_SCREEN.split("x")[:2])
+    root = {"width": width, "height": height}
+    pointer = corner_of(root)
+    assert not point_in(pointer, outer(toplevel)), (pointer, outer(toplevel))
+    left, top, cover_width, cover_height = cover_rectangle(toplevel, root, pointer=pointer)
+    assert not point_in(pointer, (left, top, left + cover_width, top + cover_height)), (pointer, (left, top, cover_width, cover_height))
+    assert left <= 0 and top <= 0 and left + cover_width >= 1920 and top + cover_height >= 1127, "the cover must contain the covered window"

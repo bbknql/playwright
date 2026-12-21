@@ -95,7 +95,7 @@ from _evidence_on_failure import FailureEvidence
 from _os_focus import a_display_of_its_own
 from _waits import watch
 from _window_sessions import DEADLINE_S, in_a_thread_of_its_own, launch, wait_for_condition
-from _x_visibility import XVisibility, control_sees_hidden, pointer_or_focus_moved, product_stays_visible
+from _x_visibility import COVER_DISPLAY_SCREEN, XVisibility, control_sees_hidden, pointer_or_focus_moved, product_stays_visible
 
 pytestmark = pytest.mark.e2e
 
@@ -637,7 +637,7 @@ def the_display(monkeypatch):
     if sys.platform == "win32":
         yield None
         return
-    with a_display_of_its_own(monkeypatch) as display:
+    with a_display_of_its_own(monkeypatch, COVER_DISPLAY_SCREEN) as display:
         x = XVisibility(display)
         try:
             x.warp_pointer_to_the_corner()      # before any session starts: no toplevel is under the pointer, none gets a crossing from it
