@@ -4371,5 +4371,12 @@
   "fix": "oss-invisible/playwright@2ed0bbfa4f89b4e6d3d521275e6f10bf42656a3b",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_dualstack_matrix_verdict.py::test_the_ping_processes_questions_difference_is_not_declared_and_a_cell_that_reads_it_is_red_while_one_that_does_not_is_green",
+  "defect": "the entry E3 of tests/gates/dualstack_known_differences.json (machine.questions proxy name multi-gateway.test/A and /AAAA of the ping processes, ours 9 > 1 x 3 processes, by-name-socks5-context, Windows, until_engine 78) was 'no longer seen' in the gate 50780337162 (windows.1, job 156705541847): the cell read browser A=8 AAAA=5, core A=2 AAAA=2, no group of ping questions (processes.ping=3 that do not ask the name) against retail A=5 AAAA=5, ping 0; the entry is deleted (not may_be_absent, no new until_engine) and the tests that counted it (WINDOWS_ENTRIES_OF_THE_78, the second context in test_proxy_classes) no longer name it; a run that reads the ping questions without an entry is red 'differs', and a declared entry that is not seen is red 'no longer seen'",
+  "fix": "oss-invisible/playwright@d38dbac22b0076d9fa0ad49572c73cc024aef6d0",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
