@@ -45,6 +45,9 @@ ASKED = (1, 2, 3, 4, 5, 8, 16)
 #: gl.RGBA8
 RGBA8 = 0x8058
 
+#: gl.FRAMEBUFFER_COMPLETE: the page returns ``checkFramebufferStatus`` as the number WebGL gives (36053), not as a name.
+FRAMEBUFFER_COMPLETE = 0x8CD5
+
 HOST_JS = """() => {
   const gl = document.createElement('canvas').getContext('webgl2', {antialias: false});
   if (!gl) return {error: 'no webgl2 context'};
@@ -174,7 +177,7 @@ def test_the_levels_of_an_edge_are_readable_on_this_host_in_its_greatest_count(h
         pytest.fail("this host lists no multisample count above 1 for RGBA8 (%r): no edge can carry more than 2 levels here, so the cells below read 2 levels everywhere and prove nothing about the allocation; "
                     "the lab needs a host that does multisample (a Mesa llvmpipe, a Direct3D adapter), and the verdict cannot be given on this one" % (host["list"],))
     cell = host["control"]["cells"][str(host["greatest"])]
-    assert cell["status"] == "COMPLETE" and cell["levels"], "the host's greatest count %d could not be drawn into: %r" % (host["greatest"], cell)
+    assert cell["status"] == FRAMEBUFFER_COMPLETE and cell["levels"], "the host's greatest count %d could not be drawn into: %r" % (host["greatest"], cell)
     assert len(cell["levels"]) == levels_of(host["greatest"]), (
         "an edge drawn into the host's greatest count (%d samples, the host lists %r) reads %d levels of alpha %r, not %d: the levels are not readable here, "
         "and no cell below can be judged" % (host["greatest"], host["list"], len(cell["levels"]), cell["levels"], levels_of(host["greatest"])))
@@ -197,7 +200,7 @@ def test_the_levels_an_edge_has_follow_the_count_the_host_allocates(host, declar
         "MAX_SAMPLES declared as %d reads %r: the declaration is not what the page reads, so the cells below say nothing about it" % (maximum, read["max_samples"]))
     # the control of the launch: a plain renderbuffer has no level between the two
     plain = cells["0"]
-    assert plain["status"] == "COMPLETE" and plain["levels"] == [0, 255], (
+    assert plain["status"] == FRAMEBUFFER_COMPLETE and plain["levels"] == [0, 255], (
         "a renderbuffer of 0 samples must read exactly the levels 0 and 255 (the scene has hard edges there): %r" % plain)
     rows, wrong = [], []
     for n in declared_run["asked"]:
@@ -209,7 +212,7 @@ def test_the_levels_an_edge_has_follow_the_count_the_host_allocates(host, declar
         same = want == levels_of(declared_count if declared_count >= 2 else 0)
         rows.append("n=%d: declared %d, allocated %d: %s: want %d levels, read %r (%s; alpha %r)"
                     % (n, declared_count, count, "as retail" if same else "the host's count", want, got, cell["status"], cell["levels"]))
-        if cell["status"] != "COMPLETE" or got != want or cell["storage_error"] != 0 or cell["rb_samples"] != declared_count:
+        if cell["status"] != FRAMEBUFFER_COMPLETE or got != want or cell["storage_error"] != 0 or cell["rb_samples"] != declared_count:
             wrong.append("n=%d: %s; storage error %r, RENDERBUFFER_SAMPLES %r (declared %d)" % (n, rows[-1], cell["storage_error"], cell["rb_samples"], declared_count))
     assert not wrong, (
         "MAX_SAMPLES %d declared on a host that does %r: %d cell(s) are not as the allocation promises (the declared count where the host does it, the host's count plus one levels where it does not):\n%s\n"
