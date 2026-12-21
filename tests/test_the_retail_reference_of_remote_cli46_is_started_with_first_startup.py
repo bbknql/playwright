@@ -153,7 +153,7 @@ class FakeRetail(cells.CellRetailSession):
 
     made: List["FakeRetail"] = []
     answer: Any = False
-    first_startup: Any = {"state": 2, "timed_out_state": 2, "elapsed_ms": 30004}
+    first_startup: Any = {"state": 2, "timed_out_state": 2, "success_state": 3, "elapsed_ms": 30004}
 
     def __enter__(self) -> "FakeRetail":
         self.calls: List[Any] = []
@@ -204,8 +204,8 @@ def test_a_first_startup_run_is_a_new_profile_with_the_trust_model_no_model_and_
     assert context == "chrome" and params == {"script": cells.DEFAULT_PREF_JS, "args": [PREF]}
     assert session.calls[1][0] == "chrome" and session.calls[1][2] == {"script": cells.FIRST_STARTUP_STATE_JS, "args": []}
     state_js = cells.FIRST_STARTUP_STATE_JS
-    assert "FirstStartup.state" in state_js and "FirstStartup.TIMED_OUT" in state_js and "addObserver" not in state_js and "setTimeout" not in state_js and "ExecuteAsync" not in state_js, "the state of the build, read once"
-    assert record["first_startup"] == {"state": 2, "timed_out_state": 2, "elapsed_ms": 30004}, "the record says how the wait ended, as the browser reported it"
+    assert "FirstStartup.state" in state_js and "FirstStartup.TIMED_OUT" in state_js and "FirstStartup.SUCCESS" in state_js and "addObserver" not in state_js and "setTimeout" not in state_js and "ExecuteAsync" not in state_js, "the state of the build, read once"
+    assert record["first_startup"] == {"state": 2, "timed_out_state": 2, "success_state": 3, "elapsed_ms": 30004}, "the record says how the wait ended, as the browser reported it"
     js = cells.DEFAULT_PREF_JS
     assert 'getDefaultBranch("")' in js and "addObserver" not in js and "setTimeout" not in js and "ExecuteAsync" not in js, "the default branch, read once"
 

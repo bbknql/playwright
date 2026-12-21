@@ -1859,21 +1859,21 @@ def read_ours_prefs(case: Dict[str, Any]) -> Dict[str, Any]:
 
 
 #: The chrome script that reads, once and at the first window, how the wait of ``-first-startup`` ended (``FirstStartup.sys.mjs``: ``state`` is TIMED_OUT when ``first-startup.timeout`` ended the wait, SUCCESS when the update did, and ``elapsed`` the
-#: milliseconds the wait took, both set by ``FirstStartup.init`` before the first window): the state, the value of TIMED_OUT of this build and the elapsed. No observer and no wait.
+#: milliseconds the wait took, both set by ``FirstStartup.init`` before the first window): the state, the values of TIMED_OUT and SUCCESS of this build (the two states a wait ends in, the only ones ``elapsed`` is set for: FirstStartup.sys.mjs, the loop of ``init``) and the elapsed. No observer and no wait.
 FIRST_STARTUP_STATE_JS = """
 const {FirstStartup} = ChromeUtils.importESModule("resource://gre/modules/FirstStartup.sys.mjs");
-return JSON.stringify({state: FirstStartup.state, timed_out_state: FirstStartup.TIMED_OUT, elapsed_ms: typeof FirstStartup.elapsed == "number" ? FirstStartup.elapsed : null});
+return JSON.stringify({state: FirstStartup.state, timed_out_state: FirstStartup.TIMED_OUT, success_state: FirstStartup.SUCCESS, elapsed_ms: typeof FirstStartup.elapsed == "number" ? FirstStartup.elapsed : null});
 """
 
 
 def read_first_startup(session: Any) -> Dict[str, Any]:
-    """``{"state", "timed_out_state", "elapsed_ms"}`` of ``FirstStartup`` in the browser of ``session``, read once through Marionette (chrome scope); a value the browser did not give, or a read that failed, is ``unmeasured``, never a number the test chose."""
+    """``{"state", "timed_out_state", "success_state", "elapsed_ms"}`` of ``FirstStartup`` in the browser of ``session``, read once through Marionette (chrome scope); a value the browser did not give, or a read that failed, is ``unmeasured``, never a number the test chose."""
     try:
         found = json.loads(session.call("chrome", "WebDriver:ExecuteScript", {"script": FIRST_STARTUP_STATE_JS, "args": []})["value"])
     except Exception:      # a failed read is a record that says it was not measured
         found = None
     found = found if isinstance(found, dict) else {}
-    return {key: UNMEASURED if found.get(key) is None else found[key] for key in ("state", "timed_out_state", "elapsed_ms")}
+    return {key: UNMEASURED if found.get(key) is None else found[key] for key in ("state", "timed_out_state", "success_state", "elapsed_ms")}
 
 
 def first_startup_timeline(started: float, returned: float, opened: "Opened") -> Dict[str, Any]:

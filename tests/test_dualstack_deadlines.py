@@ -124,7 +124,7 @@ def first_startup_record(returned: float, state: Any = TIMED_OUT, elapsed_ms: An
     """The record of a retail run started with ``-first-startup`` (it has a ``timeline``) that read how the wait ended, as ``cells.run_side`` writes it."""
     found = record(returned)
     found["timeline"] = {"launch_returned_seconds": returned}
-    found["first_startup"] = {"state": state, "timed_out_state": TIMED_OUT, "elapsed_ms": elapsed_ms}
+    found["first_startup"] = {"state": state, "timed_out_state": TIMED_OUT, "success_state": SUCCESS, "elapsed_ms": elapsed_ms}
     return found
 
 
@@ -143,12 +143,34 @@ def test_the_launch_of_retail_beyond_the_wait_that_ended_at_the_timeout_is_still
     assert judge(http525.CELL_ID, record(30.003 + T / 2), first_startup_record(30.003 + T / 2 - 0.01)).differences == []
 
 
-@pytest.mark.parametrize("state", [SUCCESS, 1, 4, 0])
-def test_a_wait_the_update_ended_or_that_did_not_time_out_leaves_the_launch_of_retail_whole_and_blocked(state):
-    # the wait of a run that did not end by the timeout mixes the network and the load: nothing is taken from R (R 7.8 s, half of the deadline 7.5 s)
+@pytest.mark.parametrize("state", [1, 4, 0])
+def test_a_state_that_is_neither_timed_out_nor_success_leaves_the_launch_of_retail_whole_and_blocked(state):
+    # no wait ended in that state (FirstStartup.elapsed is set only by the loop that ends in TIMED_OUT or SUCCESS, FirstStartup.sys.mjs:125-138): nothing is taken from R (R 7.8 s, half of the deadline 7.5 s)
     result = judge(http525.CELL_ID, record(8.0), first_startup_record(7.8, state=state, elapsed_ms=4100))
     assert columns(result) == ["launch.deadline"] and result.differences[0].unmeasured and "ours=" + cells.BLOCKED in result.differences[0].signature
     assert "beyond" not in result.differences[0].signature and result.reference_problems == []
+
+
+@pytest.mark.parametrize("returned, elapsed_ms", [(7.819, 4100), (7.633, 4000)])
+def test_the_wait_that_the_update_ended_is_no_load_of_the_machine(returned, elapsed_ms):
+    # run 50727996117, Windows retail through the double (w4 7.819 s, w7 7.633 s): the first Nimbus update ended the wait after about 4 s (state SUCCESS); read as half of the deadline (7.5 s) the cell was blocked
+    # (red on the old code: ours=blocked). The wait is the update of FirstStartup.sys.mjs whichever way it ended, so the seconds the browser measured are taken from R
+    result = judge(http525.CELL_ID, record(returned + 0.1), first_startup_record(returned, state=SUCCESS, elapsed_ms=elapsed_ms))
+    assert result.differences == [] and result.reference_problems == []
+
+
+def test_the_launch_of_retail_beyond_the_wait_that_the_update_ended_is_still_blocked():
+    result = judge(http525.CELL_ID, record(4.1 + T / 2 + 1), first_startup_record(4.1 + T / 2, state=SUCCESS, elapsed_ms=4100))
+    assert columns(result) == ["launch.deadline"] and result.differences[0].unmeasured
+    text = result.differences[0].signature
+    assert "ours=" + cells.BLOCKED in text and "beyond the 4.1 s the first startup waited until the update ended it (FirstStartup.state SUCCESS" in text, text
+    assert judge(http525.CELL_ID, record(4.1 + T / 2), first_startup_record(4.1 + T / 2 - 0.01, state=SUCCESS, elapsed_ms=4100)).differences == []
+
+
+@pytest.mark.parametrize("elapsed_ms", [None, "x", cells.UNMEASURED, 0])
+def test_a_wait_the_update_ended_without_the_elapsed_the_browser_measured_is_a_problem_of_the_reference(elapsed_ms):
+    result = judge(http525.CELL_ID, record(8.0), first_startup_record(7.8, state=SUCCESS, elapsed_ms=elapsed_ms))
+    assert result.differences == [] and len(result.reference_problems) == 1 and "first_startup" in result.reference_problems[0], result.reference_problems
 
 
 def test_a_launch_of_ours_that_is_late_is_red_whatever_the_wait_of_the_first_startup():
