@@ -3680,14 +3680,15 @@ def _is_address(host: str) -> bool:
 #: The reading of ``request.form`` that the entry of the page of ``http`` at port 80 declares (``tests/gates/dualstack_known_differences.json``, cell ``connect-port-80-http-page``): ours in a tunnel, retail in the absolute form.
 CONNECT_FOR_ABSOLUTE_SIGNATURE = "request.form ours=connect retail=absolute"
 def connect_for_absolute_is_declared(cell: Cell, system: Optional[str] = None) -> bool:
-    """Whether the questions of ``cell`` to the resolver of the machine are read with the HTTPS record of its destination asked by retail only (``machine_resolver.NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT``): the cell is the page of ``http`` at port 80
-    of the class that accepts a CONNECT to port 80 (``_proxy_class_port_80.PAGE_CELL_ID``, and no other cell), on either system (the cell reads the same row on Linux and on Windows: the HTTPS record that retail asks and ours does not, run 50727996117, windows.3), and the file of exceptions holds, for that cell and that system, the entry
+    """Whether the questions of ``cell`` to the resolver of the machine are read with the HTTPS record of its destination asked by retail only (``machine_resolver.NOT_ASKED_HTTPS_RECORD_IN_A_CONNECT``): the cell is a page of ``http`` at port 80
+    of the classes that accept a CONNECT to port 80 (``_proxy_class_port_80.PAGE_CELL_ID`` and ``_proxy_class_rewrites_headers.CELL_ID``, and no other cell), on either system (the cell reads the same row on Linux and on Windows: the HTTPS record that retail asks and ours does not, run 50727996117, windows.3), and the file of exceptions holds, for that cell and that system, the entry
     ``CONNECT_FOR_ABSOLUTE_SIGNATURE``: the question is not asked because the page goes in a tunnel, and the entry that says it does is the one the rule is tied to (its why and its closes, and the test that measures it), so with the entry gone the destination is judged as any other
     and a question that retail asks and ours does not is a row again."""
     import _proxy_class_port_80
+    import _proxy_class_rewrites_headers
 
     cell_id = getattr(cell, "id", None)      # a stand-in of a test for the cell has no id: it is no cell of the catalogue
-    if cell_id != _proxy_class_port_80.PAGE_CELL_ID:
+    if cell_id not in (_proxy_class_port_80.PAGE_CELL_ID, _proxy_class_rewrites_headers.CELL_ID):      # the two pages of ``http`` at port 80 that the file of exceptions declares in a tunnel (``request.form ours=connect retail=absolute``), behind the plain proxy and behind the proxy that rewrites the headers: the same channel, the same ``UsingConnect`` (nsHttpChannel.cpp:8334-8344)
         return False
     return any(entry.get("cell") == cell_id and entry.get("signature") == CONNECT_FOR_ABSOLUTE_SIGNATURE and entry_applies(entry, system=system) for entry in read_known().get("differences", []))
 
