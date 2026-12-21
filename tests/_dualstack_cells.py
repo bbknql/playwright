@@ -999,9 +999,14 @@ class CellRetailSession(retail.RetailSession):
 
 def prepare_trust_model(executable: str, bundle: str, model: Path) -> Path:
     """The model of a profile that trusts the CA of the lab: a retail Firefox is started on a new profile, ``trust_roots`` imports the certificates of ``bundle`` (the function the retail cells use), the files of
-    ``TRUST_DATABASE_FILES`` are copied into ``model`` and the browser is closed with its whole tree. Ours has no Marionette: it receives these files. A file the browser did not write is a ``RuntimeError``, never an empty model."""
+    ``TRUST_DATABASE_FILES`` are copied into ``model``. The browser is ended the way a user's ends (``RetailSession.quit``, as ``prepare_nimbus_model`` does) BEFORE the copy: the databases are then written and closed, and nothing is left for the
+    ``kill`` of ``RetailSession.__exit__``, whose ``end_session_processes`` waits up to ``SESSION_END_DEADLINE_S`` (30 s) for the processes of a tree it killed: every run that prepared a model without a ``quit`` (the retail and ours cells on a new profile) spent
+    those 30 s inside the launch that ``run_side`` times, about 34 s against 7 s on Windows (run 50780337162, ``launch.deadline``). Ours has no Marionette: it receives these files. A browser that did not end with code 0, or that wrote no file, is a ``RuntimeError``, never an empty model."""
     model.mkdir(parents=True, exist_ok=True)
     with CellRetailSession(executable, {}, {}, bundle) as session:
+        code = session.quit()
+        if code != 0:
+            raise RuntimeError("the retail browser that imported the roots of %s ended with code %s" % (Path(bundle).name, code))
         for name in TRUST_DATABASE_FILES:
             source = session.profile_directory / name
             if not source.is_file():

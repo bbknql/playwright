@@ -92,7 +92,7 @@ def launched(record: Dict[str, Any]) -> bool:
 def first_startup_wait(record: Dict[str, Any]) -> Optional[float]:
     """The seconds of the launch of the run of ``record`` that were the wait of ``-first-startup``: 0 for a run that was not started with ``-first-startup`` (it has no ``timeline``, ``_dualstack_cells.first_startup_timeline``) and for one whose state is neither the ``TIMED_OUT``
     nor the ``SUCCESS`` of the same build (no wait ended: ``FirstStartup.elapsed`` is set only by the loop that ends in one of the two, ``FirstStartup.sys.mjs``); the ``elapsed_ms`` the browser itself reported (``record["first_startup"]``, ``FirstStartup.elapsed``) when it is one of the two:
-    the wait is the first update of Nimbus, an event of the launch and not the load of the machine, whether the timeout ended it (the proxy of the lab does not carry the update: Linux retail through a double launches in 33-34 s, 30 s of them that wait) or the update did (Windows: about 4 s). None when such a run
+    the wait is the first update of Nimbus, an event of the launch and not the load of the machine, whether the timeout ended it (the proxy of the lab does not carry the update; the browser measures it, 0.6 to 0.9 s on the runs of 50780337162 and never 30 s: the 30 s that Linux runs on a new profile showed were the close by ``kill`` of the browser of ``prepare_trust_model``, ended now by ``quit``) or the update did (Windows: about 4 s). None when such a run
     did not read the event (the reading is ``unmeasured`` or has no elapsed): the meter cannot tell the wait from the load. The seconds are the ones the browser measured, never the pref and never a fixed number."""
     if not isinstance(record.get("timeline"), dict):
         return 0.0
