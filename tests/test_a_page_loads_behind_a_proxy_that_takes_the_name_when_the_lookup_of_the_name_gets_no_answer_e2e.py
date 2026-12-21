@@ -29,9 +29,10 @@ an echo name and the echo of the lab was asked), the proxy must have been sent t
 
 The measure (``network/doh/FEATURE.md``, the open defect of a road that sends the name: «a lookup without an answer delays the CONNECT by the duration of the lookup, where the retail makes no lookup»). A page reads it: the navigation
 entry (``connectStart``, ``connectEnd``, ``requestStart``, ``responseStart``) and the time of the navigation. Each cell reads both arms and the proxy of each arm records, in the order they arrived, the CONNECTs it was sent, each
-with the class of its name: ``page`` (the name of the page), ``echo`` (a name the core asks where it leaves from) and ``other`` (any other name: the host of the DNS-over-HTTPS provider of ours). The numbers are MEASURED, and are
+with the class of its name: ``page`` (the name of the page), ``echo`` (a name the core asks where it leaves from), ``lookup`` (the host of a DNS-over-HTTPS provider, ``DOH_PROVIDER_HOSTS``: where a lookup of a name goes) and
+``other`` (any other name: the background of a browser that starts, as the settings of Firefox and its telemetry, which retail sends first behind a proxy that takes every name: run 50727996117, retail's ``firefox.settings.services.mozilla.com`` and ``content-signature-2.cdn.mozilla.net`` ahead of the page, no lookup). The numbers are MEASURED, and are
 no part of the verdict (a time is a verdict on the machine: ``tests/_e2e_clocks.py``, rule ``bound``): they go into the report of the test (``user_properties`` of the junit and the output of the run) for the person who decides what
-the difference is. The verdict of the difference is the ORDER of the CONNECTs ours sent: ahead of the first CONNECT to the page there is a CONNECT of its own lookup of the name (``other``), which retail does not send. The sentence of
+the difference is. The verdict of the difference is the ORDER of the CONNECTs ours sent: ahead of the first CONNECT to the page there is a CONNECT of its own lookup of the name (``lookup``), which retail does not send. The sentence of
 FEATURE.md is declared, so the day ours sends the CONNECT of the page ahead of every other, this expectation is red and the sentence and the expectation go together.
 
 Two environments for the lookup of ours. ``fast``: the host of the provider ends at a server that does not speak what the client says, so the lookup fails at once (a fast failure and one retry). ``mute``: its CONNECT is accepted and
@@ -57,7 +58,7 @@ import _dualstack_services as services
 import _lab_egress
 import _lab_pki
 import _retail_reference as retail
-from _proxy_lab import RETAIL_PREFS
+from _proxy_lab import DOH_PROVIDER_HOSTS, RETAIL_PREFS
 from _session_end import EndingPlaywright
 from _stock_twin import BrokenControl
 from invisible_playwright.sync_api import TimeoutError as PlaywrightTimeout
@@ -242,11 +243,11 @@ def _judge(road: str, retail_arm: Dict[str, Any], ours_arm: Dict[str, Any], prox
 
 
 def _class_of(name: str, echoes: Echoes) -> str:
-    return "page" if name == HOST else "echo" if name in echoes.hosts else "other"
+    return "page" if name == HOST else "echo" if name in echoes.hosts else "lookup" if name in DOH_PROVIDER_HOSTS else "other"
 
 
 def _sequence(proxy: _TimedProxy, echoes: Echoes) -> List[str]:
-    """The CONNECTs a proxy was sent, in the order they arrived, as ``class:port``: ``page`` (the name of the page), ``echo`` (a name the core asks where it leaves from) or ``other`` (any other name)."""
+    """The CONNECTs a proxy was sent, in the order they arrived, as ``class:port``: ``page`` (the name of the page), ``echo`` (a name the core asks where it leaves from), ``lookup`` (the host of a DNS-over-HTTPS provider) or ``other`` (any other name)."""
     return ["%s:%d" % (_class_of(name, echoes), port) for name, port, _instant in list(proxy.arrivals)]
 
 
@@ -278,16 +279,16 @@ def _report(road: str, variant: str, retail_arm: Dict[str, Any], ours_arm: Dict[
 
 
 def _declared_difference(road: str, variant: str, ours_order: List[str], retail_order: List[str]) -> None:
-    """The difference FEATURE.md declares, as an order of events: ahead of the first CONNECT of ours to the page there is a CONNECT of its own lookup of the name (``other``), and ahead of the first CONNECT of retail to the page there
-    is none. Red if either is gone: the sentence of FEATURE.md goes with it."""
+    """The difference FEATURE.md declares, as an order of events: ahead of the first CONNECT of ours to the page there is a CONNECT of its own lookup of the name (``lookup``), and ahead of the first CONNECT of retail to the page there
+    is none (the background CONNECTs of retail, class ``other``, are no lookup). Red if either is gone: the sentence of FEATURE.md goes with it."""
     retail_pages = [index for index, kind in enumerate(retail_order) if kind.startswith("page:")]
     assert retail_pages, "retail behind the %s proxy (%s) never sent the CONNECT of the page: the CONNECTs it sent, in order, are %s" % (road, variant, retail_order)
-    assert not any(kind.startswith("other:") for kind in retail_order[:retail_pages[0]]), (
+    assert not any(kind.startswith("lookup:") for kind in retail_order[:retail_pages[0]]), (
         # stock-test: tests/test_a_page_loads_behind_a_proxy_that_takes_the_name_when_the_lookup_of_the_name_gets_no_answer_e2e.py::test_behind_a_socks5_proxy_that_takes_the_name_the_page_loads_when_the_lookup_of_the_name_gets_no_answer
         "retail behind the %s proxy (%s) sent a CONNECT of a lookup ahead of the CONNECT of the page, so the difference that network/doh/FEATURE.md declares is not against retail. ours: %s; retail: %s." % (road, variant, ours_order, retail_order))
     pages = [index for index, kind in enumerate(ours_order) if kind.startswith("page:")]
     assert pages, "ours behind the %s proxy (%s) never sent the CONNECT of the page: the CONNECTs it sent, in order, are %s" % (road, variant, ours_order)
-    assert any(kind.startswith("other:") for kind in ours_order[:pages[0]]), (
+    assert any(kind.startswith("lookup:") for kind in ours_order[:pages[0]]), (
         "the difference that network/doh/FEATURE.md declares (a road that sends the name: the CONNECT of the page waits for the lookup of the name, which retail does not make) is gone: ours behind the %s proxy (%s) sent the CONNECT of "
         "the page ahead of every CONNECT of its own lookup. ours: %s; retail: %s. If it is fixed, the sentence of FEATURE.md and this expectation go together." % (road, variant, ours_order, retail_order))
 
