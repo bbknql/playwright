@@ -3281,6 +3281,51 @@ def test_the_cell_of_a_proxy_with_no_udp_road_and_an_exit_with_ipv6_declares_no_
     assert len(verdict.red) == 1 and [row["status"] for row in verdict.rows] == ["differs"], "the cell is red until ours has the two candidates: %s" % verdict.red
 
 
+def _connections(first: Tuple[int, ...], *more: Tuple[int, ...], gathering: str = "complete") -> Dict[str, Any]:
+    """The ``webrtc`` of a page whose first connection had the host UDP ports ``first`` and whose further ones had those of ``more``, the last of them in the state ``gathering``."""
+    out = webrtc([candidate("host", None, "mdns") for _ in first])
+    out["candidates"] = [{**c, "port": p} for c, p in zip(out["candidates"], first)]
+    out["host_repeats"] = [{"gathering": "complete", "ports": list(ports)} for ports in more]
+    out["host_repeats"][-1]["gathering"] = gathering
+    return out
+
+
+def test_one_connection_that_climbs_over_a_port_that_was_taken_is_consecutive_with_the_others():
+    """Run 50907678466: ours 56551 and 56553 (56552 was held by the DNS client of the machine) against retail 62041 and 62042, read as ``apart``; the kernel does the same."""
+    assert m.host_ports_reading(_connections((56551, 56553), (56554, 56555), (56557, 56556))) == "consecutive"
+    assert m.host_ports_reading(_connections((56551, 56552), (56554, 56618), (56620, 56621))) == "consecutive"
+
+
+@pytest.mark.parametrize("ports", [
+    ((60280, 33060), (41000, 52000), (5000, 9000)),
+    ((61378, 61379), (60280, 33060), (64495, 64496)),
+    ((50000, 50002), (50003, 50005), (50006, 50070)),
+    ((61378, 61379), (64495, 64560), (58323, 58324)),
+], ids=["three-pairs-far-apart", "one-consecutive-one-thousands-apart", "close-but-never-next", "one-climb-past-64"])
+def test_ports_that_are_not_the_next_free_one_are_apart(ports):
+    assert m.host_ports_reading(_connections(*ports)) == "apart"
+
+
+def test_a_further_connection_that_did_not_complete_leaves_the_ports_unmeasured():
+    assert m.host_ports_reading(_connections((1000, 1001), (1002, 1003), (1004, 1005), gathering="gathering")) == m.UNMEASURED
+    assert m.host_ports_reading(_connections((1000, 1001), (1002, 1003), (), gathering=m.UNMEASURED)) == m.UNMEASURED
+    assert m.host_ports_reading(_connections((1000, 1001), (1002,), (1004, 1005))) == "one"
+    assert cells.host_repeats_of(None, 2) == [{"gathering": cells.UNMEASURED, "ports": []}] * 2, "a connection that was not made is unmeasured, never left out"
+
+
+def test_only_the_host_ports_cell_and_its_retail_make_further_connections():
+    cell = m.cell_by_id("direct-cli46")
+    assert m.build_case(cell, fake_ports(), "ca.pem", "geoip.mmdb")["webrtc"]["host_repeats"] == 2
+    asked = m.build_reference_case(cell.ref_family, fake_ports(), "lab-trust.pem")
+    assert cells.parse_case(asked, "retail")["webrtc"]["host_repeats"] == 2
+    others = [m.build_case(c, fake_ports(), "ca.pem", "geoip.mmdb") for c in m.cells_catalogue() if c.id != cell.id]
+    others += [m.build_reference_case(c.ref_family, fake_ports(), "lab-trust.pem") for c in m.cells_catalogue() if c.ref_family is not None and c.ref_family.id != cell.ref_family.id]
+    assert others and not [case["name"] for case in others if "host_repeats" in (case.get("webrtc") or {})]
+    script = cells.webrtc_repeats_js(2)
+    assert "new RTCPeerConnection()" in script and "icegatheringstatechange" in script and "pc.close()" in script and script.endswith('})({"count": 2})')
+    assert "setTimeout" not in script and "setInterval" not in script and "iceServers" not in script
+
+
 def test_the_host_ports_are_compared_on_both_systems_and_only_linux_declares_that_retail_has_them_apart():
     """The relation of the candidates has no family to compare behind an mDNS name; the ports are read from the candidates themselves. On Windows retail's are consecutive, so ours must be."""
     def rtc(*ports: int) -> Dict[str, Any]:

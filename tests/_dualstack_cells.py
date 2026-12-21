@@ -298,7 +298,7 @@ CASE_KEYS = ("name", "road", "destinations", "site_port", "hint_port", "plain_po
 WAIT_FOR_RECORD_KEYS = ("logs", "match")
 WAIT_FOR_REFUSAL_KEYS = ("refused", "mark", "questions")
 MARK_KEYS = ("load", "logs", "match")
-WEBRTC_KEYS = ("permission", "stun", "stun_port")
+WEBRTC_KEYS = ("permission", "stun", "stun_port", "host_repeats")
 CONTEXT_KEYS = ("name", "road", "destinations", "webrtc")
 ROAD_KEYS = ("kind", "host", "port", "user", "password")
 
@@ -378,7 +378,10 @@ def parse_webrtc(where: str, raw: Any) -> Dict[str, Any]:
     permission = wanted.get("permission", False)
     if not isinstance(permission, bool):
         raise _refuse(where + ".permission", "is %r" % (permission,), "write true or false")
-    return {"permission": permission, "stun": list(stun), "stun_port": _number(where + ".stun_port", wanted.get("stun_port")) if stun else None}
+    out = {"permission": permission, "stun": list(stun), "stun_port": _number(where + ".stun_port", wanted.get("stun_port")) if stun else None}
+    if "host_repeats" in wanted:      # only where the ports of the host candidates are judged (``host_ports_reading``): every other case is as it was
+        out["host_repeats"] = _number(where + ".host_repeats", wanted["host_repeats"])
+    return out
 
 
 def parse_contexts(raw: Any, side: str) -> List[Dict[str, Any]]:
@@ -789,6 +792,45 @@ def webrtc_start_js(servers: Sequence[str], permission: bool) -> str:
     retail 159 on Windows behind a SOCKS proxy that resolves the names: the gathering stays ``new`` for ever and the ICE connection fails at once); no timer of the page. The state is kept in
     ``window.__cellRtc``, with the two connection states the page read, and read by ``WEBRTC_READ_JS``."""
     return _WEBRTC_START % json.dumps({"servers": list(servers), "permission": bool(permission)})
+
+
+WEBRTC_REPEATS_READ_JS = "window.__cellRtcRepeats || null"
+
+#: More connections after the gathering of ``_WEBRTC_START``, one after the other, with no ICE server (host candidates only, so no question to DNS or STUN), each closed when its gathering is complete. A gathering
+#: that fails, or a failure of the page, ends the whole with the connections it has; no timer of the page.
+_WEBRTC_REPEATS_START = """(function (cfg) {
+  var state = {done: false, connections: [], error: null};
+  window.__cellRtcRepeats = state;
+  var fail = function (failure) {
+    state.error = String(failure && failure.name ? failure.name + ': ' + failure.message : failure);
+    state.done = true;
+  };
+  var next = function () {
+    if (state.connections.length === cfg.count) { state.done = true; return; }
+    var pc = new RTCPeerConnection();
+    var connection = {gathering: 'new', candidates: []};
+    state.connections.push(connection);
+    pc.createDataChannel('cell');
+    pc.addEventListener('icecandidate', function (event) {
+      if (event.candidate && event.candidate.candidate) { connection.candidates.push(event.candidate.candidate); }
+    });
+    pc.addEventListener('icegatheringstatechange', function () {
+      connection.gathering = pc.iceGatheringState;
+      if (pc.iceGatheringState === 'complete') { pc.close(); next(); }
+    });
+    pc.addEventListener('iceconnectionstatechange', function () {
+      if (pc.iceConnectionState === 'failed') { state.done = true; }
+    });
+    pc.createOffer().then(function (offer) { return pc.setLocalDescription(offer); }).catch(fail);
+  };
+  try { next(); } catch (failure) { fail(failure); }
+  return null;
+})(%s)"""
+
+
+def webrtc_repeats_js(count: int) -> str:
+    """The script that makes ``count`` more connections after the gathering of ``webrtc_start_js`` (``_WEBRTC_REPEATS_START``); its state is read by ``WEBRTC_REPEATS_READ_JS``."""
+    return _WEBRTC_REPEATS_START % json.dumps({"count": count})
 
 
 MODEL_READ_JS = "window.__cellModel || null"
@@ -1754,6 +1796,17 @@ def webrtc_result(state: Dict[str, Any], permission: bool, errors: List[str]) ->
 
 # ---------------------------------------------------------------------------------------------------------------------------------------------- the measurement
 
+def host_repeats_of(state: Any, count: int) -> List[Dict[str, Any]]:
+    """``webrtc["host_repeats"]`` from the state of ``_WEBRTC_REPEATS_START``: of each of the ``count`` connections the state of its gathering and the UDP ports of its host candidates, nothing else. A connection
+    that was not made is ``unmeasured``, never left out."""
+    made = state.get("connections") if isinstance(state, dict) else None
+    out = []
+    for connection in list(made or [])[:count]:
+        parsed = [parse_candidate(str(line)) for line in connection.get("candidates") or []]
+        out.append({"gathering": connection.get("gathering") or UNMEASURED, "ports": [c["port"] for c in parsed if c is not None and c["type"] == "host" and c["protocol"] == "udp"]})
+    return out + [{"gathering": UNMEASURED, "ports": []} for _ in range(count - len(out))]
+
+
 def new_record(side: str, name: str) -> Dict[str, Any]:
     return {"side": side, "case": name, "prefs_that_differ": {}, "tls": TLS_RETAIL if side == "retail" else TLS_OURS, "launch": {"ok": False, "error": None},
             "visits": [], "webrtc": None, "session": None, "errors": [], "road": None, "declaration": None, "exit_udp": None}
@@ -1823,6 +1876,25 @@ def measure_webrtc(tab: Tab, case: Dict[str, Any], record: Dict[str, Any], conte
     result.update(webrtc_result(state, wanted["permission"], record["errors"]))
     if not finished:
         record["errors"].append(not_complete_error(result["gathering"]))
+    if wanted.get("host_repeats") and result["gathering"] == "complete":
+        measure_host_repeats(tab, wanted["host_repeats"], result, record["errors"])
+
+
+def measure_host_repeats(tab: Tab, count: int, result: Dict[str, Any], errors: List[str]) -> None:
+    """The ports of ``count`` more connections of the same page, after its gathering (``webrtc_repeats_js``), in ``result["host_repeats"]``."""
+    state: Any = None
+    _, problem = safe_eval(tab, webrtc_repeats_js(count))
+    if problem is None:
+        def repeated() -> bool:
+            nonlocal state, problem
+            state, problem = safe_eval(tab, WEBRTC_REPEATS_READ_JS)
+            return isinstance(state, dict) and bool(state.get("done"))
+
+        wait_until(repeated, WEBRTC_DEADLINE_S, tab.pause)
+    result["host_repeats"] = host_repeats_of(state, count)
+    said = state.get("error") if isinstance(state, dict) else None
+    if any(c["gathering"] != "complete" for c in result["host_repeats"]):
+        errors.append("webrtc: the further connections did not all complete their gathering: %s" % redact(str(said or problem or "no word from the page")))
 
 
 def model_unmeasured(why: str, record: Dict[str, Any]) -> None:

@@ -1517,6 +1517,8 @@ def build_case(cell: Cell, ports: Ports, ca_bundle: str, geoip_mmdb: str, site_l
                              **({"webrtc": {"permission": False, "stun": list(WORKLOADS["standard"]["webrtc"]["stun"]), "stun_port": ports.stun}} if c.webrtc else {})} for c in cell.contexts]
     if cell.prefs:
         case["prefs"] = dict(cell.prefs)
+    if "host-ports" in cell.checks:
+        case["webrtc"]["host_repeats"] = HOST_PORTS_REPEATS
     if cell.declaration is not None:
         case["declaration"] = cell.declaration
     number = engine_number() if engine is None else engine
@@ -1605,6 +1607,8 @@ def build_reference_case(ref: Reference, ports: Ports, ca_bundle: str, site_log:
     case["road"] = _road_json(ref.road, ports)
     if ref.prefs:
         case["prefs"] = dict(ref.prefs)
+    if any("host-ports" in c.checks and c.ref_family is not None and c.ref_family.id == ref.id for c in cells_catalogue()):
+        case["webrtc"]["host_repeats"] = HOST_PORTS_REPEATS
     if ref.first_startup:
         case["first_startup"] = True
     if ref.reads_the_rollouts:
@@ -1845,15 +1849,30 @@ def context_webrtc_columns(record: Dict[str, Any], context: str, road: Optional[
     return webrtc_columns(found if isinstance(found, dict) else {}, road)
 
 
+#: The further connections the page makes where its host ports are judged (the check ``host-ports`` and its reference), and the longest climb between two ports of one connection that still is one.
+HOST_PORTS_REPEATS = 2
+HOST_PORTS_CLIMB = 64
+
+
 def host_ports_reading(webrtc: Any) -> str:
     """How the UDP ports of the host candidates stand to each other, whatever the candidates say of their address (an mDNS name has no family, so ``rel:ports_consecutive`` reads nothing of it): ``consecutive``, ``apart``,
-    or ``one`` when there are no two to compare; unmeasured when the gathering did not complete. No port is in the reading."""
+    or ``one`` when there are no two to compare; unmeasured when the gathering of a connection did not complete. No port is in the reading.
+
+    Retail asks the kernel for port 0, and the Windows kernel draws a base and gives the next FREE port: a second socket gets the port after the first unless another one holds it, and then a later one (measured on
+    loopback: with N+1 held, 2987 pairs of 2997 came out at N+2). Ours does the same (``StealthHostPorts::NextAvailable``). So one connection does not tell the rule from the neighbours: the page makes three
+    (``HOST_PORTS_REPEATS`` more), and the reading is ``consecutive`` when at least one has its ports at a distance of exactly 1 and in all the others each port climbs from the one before by 1 to ``HOST_PORTS_CLIMB``
+    (the ports between were not free); anything else is ``apart``: ports chosen at random are thousands apart, and ports never next to each other are another rule."""
     if not isinstance(webrtc, dict) or webrtc.get("gathering") != "complete":
         return UNMEASURED
-    ports = sorted(c["port"] for c in webrtc.get("candidates") or [] if c.get("type") == "host" and c.get("protocol") == "udp")
-    if len(ports) < 2:
+    repeats = webrtc.get("host_repeats") or []
+    if any(c.get("gathering") != "complete" for c in repeats):
+        return UNMEASURED
+    connections = [[c["port"] for c in webrtc.get("candidates") or [] if c.get("type") == "host" and c.get("protocol") == "udp"]] + [c.get("ports") or [] for c in repeats]
+    if any(len(ports) < 2 for ports in connections):
         return "one"
-    return "consecutive" if all(b - a == 1 for a, b in zip(ports, ports[1:])) else "apart"
+    climbs = [[b - a for a, b in zip(sorted(ports), sorted(ports)[1:])] for ports in connections]
+    exact = any(all(step == 1 for step in steps) for steps in climbs)
+    return "consecutive" if exact and all(1 <= step <= HOST_PORTS_CLIMB for steps in climbs for step in steps) else "apart"
 
 
 def readings(record: Dict[str, Any], context: str = cells.DEFAULT_CONTEXT, dests: Optional[Sequence[str]] = None, prefix: str = "", kinds: Sequence[str] = FIRST_COMPARED,
