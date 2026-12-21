@@ -4244,5 +4244,16 @@
   "fix": "oss-invisible/playwright@951871995c400ea999f6ee2d88db11279267fecc",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_road_survives_the_channel_unit.py::test_the_wire_form_of_the_exit_loses_keys_in_the_channel_as_a_dict_and_none_as_the_string_of_the_road_params",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "setSessionRoad sent the exit as a dict, and the Playwright channel takes the Nones out of a dict at every depth (_connection.py _augment_params -> _filter_none): the exit arrived without the keys of its v6, of the addresses of a UDP that was refused and of an unmeasured stable, Exit.from_wire of the core (exact keys) refused it, and the client swallowed the refusal, so the road of the browser stayed the one of the launch while the exit had moved (corsa 50771913704); the exit now travels as the JSON string of its wire form, as EXIT_PREF does",
+  "fix": "oss-invisible/playwright@6d4a185190774eb2834a95e669f1dd426e32f0e9",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]

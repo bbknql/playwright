@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import time
 from types import SimpleNamespace
 
@@ -238,7 +239,7 @@ class _Harness:
 
 def _road(exit):
     """What the client says to the browser for a road: the exit, on the wire."""
-    return {"exit": exit.to_wire()}
+    return {"exit": json.dumps(exit.to_wire())}
 
 
 @pytest.mark.parametrize("cls", CLASSES)
@@ -444,7 +445,7 @@ def test_the_server_turns_set_session_road_into_the_command_of_the_launch_with_t
         browser, engine, _ = _launch(monkeypatch, server)
         engine.sent.clear()                      # what the launch sent while it was built is not what the test is about
         exit = with_the_relay(TOKYO_ADDRESSES)
-        getattr(browser, BrowserDispatcher.METHODS["setSessionRoad"])({"exit": exit.to_wire()})
+        getattr(browser, BrowserDispatcher.METHODS["setSessionRoad"])({"exit": json.dumps(exit.to_wire())})
         method, body = launch_proxy_command(LAUNCH_PROXY, exit=exit)
         assert _proxy_commands(engine) == [(method, body)] == [("Browser.setBrowserProxy", body)], (
             "the engine was sent %r, expected the command of the launch with the road of the new exit %r" % (_proxy_commands(engine), body["road"]))
@@ -460,7 +461,7 @@ def test_the_context_channel_of_a_persistent_launch_hands_the_road_to_its_browse
         _, engine, context = _launch(monkeypatch, server, persistent_in=tmp_path)
         engine.sent.clear()
         exit = with_the_relay(BERLIN_ADDRESSES)
-        getattr(context, BrowserContextDispatcher.METHODS["setSessionRoad"])({"exit": exit.to_wire()})
+        getattr(context, BrowserContextDispatcher.METHODS["setSessionRoad"])({"exit": json.dumps(exit.to_wire())})
         assert _proxy_commands(engine) == [launch_proxy_command(LAUNCH_PROXY, exit=exit)], "the engine was sent %r" % (_proxy_commands(engine),)
     finally:
         server.shutdown()
