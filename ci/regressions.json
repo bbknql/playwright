@@ -4273,5 +4273,12 @@
   "fix": "oss-invisible/playwright@43a3a8c513d766525ee3abb362db357b2e5bd9bd",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_stun_of_the_dualstack_lab_answers_at_the_fixed_ports_of_the_catalogue.py::test_a_stun_port_of_the_plan_at_0_is_taken_by_the_bind_itself_published_as_stun_fixed_each_and_held_from_that_moment",
+  "defect": "the fixture of test_proxy_class_udp_every_port.py chose three UDP numbers of the system (bind on port 0, close) and the lab bound them later in Services.start, after the port-0 binds of the other services of the process: a socket of the pytest process took one of them in between and four tests ended in setup with 'Address already in use' on 43457 (run 50772552120, ubuntu py3.11, a single process); the plan now asks the bind itself for each port (stun_fixed at 0) and the services publish the number taken as stun_fixed_<i>",
+  "fix": "oss-invisible/playwright@d7fd5012c70eb515409d47fe9fe943c67f65bbaf",
+  "pr": "oss-invisible/playwright#0",
+  "added": "2026-12-21"
  }
 ]
