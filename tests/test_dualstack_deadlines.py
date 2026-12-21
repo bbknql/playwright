@@ -178,8 +178,8 @@ def test_a_launch_of_ours_that_is_late_is_red_whatever_the_wait_of_the_first_sta
     assert columns(result) == ["launch.deadline"] and not result.differences[0].unmeasured
 
 
-@pytest.mark.parametrize("event", [None, "x", {}, {"state": cells.UNMEASURED, "timed_out_state": cells.UNMEASURED, "elapsed_ms": cells.UNMEASURED}, {"state": TIMED_OUT, "timed_out_state": TIMED_OUT, "elapsed_ms": cells.UNMEASURED},
-                                   {"state": TIMED_OUT, "timed_out_state": TIMED_OUT, "elapsed_ms": 0}])
+@pytest.mark.parametrize("event", [None, "x", {}, {"state": cells.UNMEASURED, "timed_out_state": cells.UNMEASURED, "elapsed_ms": cells.UNMEASURED}, {"state": TIMED_OUT, "timed_out_state": TIMED_OUT, "success_state": SUCCESS, "elapsed_ms": cells.UNMEASURED},
+                                   {"state": TIMED_OUT, "timed_out_state": TIMED_OUT, "success_state": SUCCESS, "elapsed_ms": 0}])
 def test_a_first_startup_run_that_did_not_read_the_event_is_a_problem_of_the_reference_and_no_green(event):
     found = first_startup_record(33.7)
     found["first_startup"] = event
