@@ -16,6 +16,13 @@ printed, one by one, on stderr: a run with no measure costs, in the division, th
 The file says which runs it was made from and the head commit of each (``runs``), and the commit (``after``) that every one of them must contain: a run made before it measured another browser (the commit that
 corrected the WebRTC probe of the control changed the seconds of the retail runs behind a SOCKS5 proxy on Windows from about 96 s to about 5 s). Each run is checked before any zip is downloaded, with the API of
 GitHub (the comparison of ``--after`` with the head of the run), and a run that does not contain the commit, or whose head cannot be compared, stops the script: nothing is written.
+
+What this script does NOT make: ``tests/gates/dualstack_run_seconds.json`` as it is now. That file is made from the Linux legs of a run of the GATE of the series (run 50691081411), whose report artifacts are named
+``dualstack-report-wrapper.e2e.dualstack.linux.<n>``, not ``dualstack-linux-*`` (here: "has no artifact dualstack-linux-*"); in them ``stderr.txt`` is written when the launch of the browser returns, after the 30 s wait of
+a new profile behind a proxy, so start-to-end says 4 s for a run of 38 s. The seconds of that file are the time between the end of the run before it in the same part and its own end (``out.json``, a step of 2 s; the
+first run of a part is not measured), and the file carries the ``wrapper_ref`` of the run, which ``document`` here does not write. Its ``source`` field says it. This script has not been changed to make that method:
+until it is, the file is not regenerable by it, and a regeneration is checked by recomputing the seconds that way from the zips of the run the file names (197 of 197 names equal when it was checked) and not by running this script.
+The Windows file (``dualstack_run_seconds_windows.json``), made from legs that run one part and one run per part, is the one this script does make.
 """
 from __future__ import annotations
 
