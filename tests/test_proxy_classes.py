@@ -2087,7 +2087,7 @@ def test_a_page_that_ours_sent_by_an_address_of_its_site_where_retail_sent_its_n
 def test_the_file_of_known_differences_declares_the_form_of_the_page_of_each_cell_given_by_name_and_the_cell_is_green_with_it_and_red_without_it(cell):
     """The entries of the file itself: the signature the check writes when ours sends the address of the site where retail sends its name is declared for each cell given by name, and for the second context of ``by-name-socks5-context`` too."""
     page_by_name, page_by_address = _form_connect(NAME_DUAL, "name"), _form_connect(lab.SITE4, "lit4")
-    declared = sorted(e["signature"] for e in m.read_known()["differences"] if e["cell"] == cell.id and e["signature"].startswith("connect.form"))      # the form of the page; the processes of ping (``machine.questions``, E3) are declared for the cell too and are read by ``test_dualstack_matrix_verdict``
+    declared = sorted(e["signature"] for e in m.read_known()["differences"] if e["cell"] == cell.id and not (cell.id == by_name.CELL_CONTEXT and e.get("os") == "windows" and e["signature"].startswith("machine.questions proxy name ") and e["signature"].endswith(" of the ping processes: ours 9 > 1 x 3 processes")))      # E3 (the processes of ping, ``machine.questions``, Windows) is declared for this cell too and is read by ``test_dualstack_matrix_verdict``; every other declared signature of the cell is still asserted here
     column = "connect.form ours=dual:address retail=dual:name"
     assert declared == sorted([column] + (["connect.form.ctx:second-context ours=dual:address retail=dual:name"] if cell.id == by_name.CELL_CONTEXT else [])), declared
     if cell.id == by_name.CELL_CONTEXT:
