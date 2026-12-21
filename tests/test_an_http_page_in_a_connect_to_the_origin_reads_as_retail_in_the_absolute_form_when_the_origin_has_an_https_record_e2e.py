@@ -1,11 +1,15 @@
-"""E2E: a page of an http origin that has an HTTPS record, loaded behind an HTTP proxy that accepts a CONNECT to the origin's port, reads what retail Firefox 159 reads when it sends the same request to the same proxy in the absolute form.
+"""E2E: a page of an http origin that has an HTTPS record, loaded behind an HTTP proxy that accepts a CONNECT to the origin's port, reads what retail Firefox 159 of a user at home (directly connected, TRR mode 3) reads for the same origin and record.
+
+The reference. Behind a proxy the browser is the one machine of a user at home with Firefox 159 and the line of home (core decision ``core-19``, "like a machine at home with DoH": behind any proxy the browser behaves as a normal user with Firefox and the connection of home, and "retail behind the proxy" is not the reference).
+Inside the tunnel of the session ours resolves the origin with the DoH of the session and asks the HTTPS record as the direct retail does (``StealthChannelAsksForTheRecordInATunnel``), so a page whose origin has the record is upgraded to ``https`` and its TLS goes where the record says, host and port. The reference is therefore ``retail, direct, TRR 3, record``, which reads ``https:`` and is served by the TLS site; retail behind
+the proxy (it does not ask the record through an http proxy, ``nsHttpChannel.cpp:1113``) is a reading of the message, not the expected value. Before this the CONNECT of ours named the port of the origin, the TLS fell on the plain port and the page did not open (``SSL_ERROR_UNKNOWN``, found by this test).
 
 What it proves. Behind an http or https proxy whose road the core measured as one that accepts a CONNECT to port 80 (``forms.port_80`` ``accepted``), ours sends the request of an ``http://`` page in a tunnel, a ``CONNECT <name>:<port>`` with the GET written inside it
 (``juggler/SessionRoute.js`` ``tunnelFlagFor``: ``ALWAYS_TUNNEL_VIA_PROXY``, a decision of the project, ``tests/gates/proxy_requests_beyond_stock.json`` ``page-plain-http-connect-to-port-80-where-the-road-accepts-it``); retail Firefox 159 sends it to the proxy in the absolute form
 (``GET http://<name>:<port>/``). The two forms are a difference the proxy sees and the site reads in its request lines (declared and measured by the cells of the dual-stack matrix, ``connect-port-80-http-page``). This test is about the OTHER thing the form could change: the
 channel of a tunnelled request does not ask the HTTPS record of its origin (``nsHttpChannel.cpp:8334-8344``) and the channel of an absolute request might, and a navigation to ``http://<name>:<port>/`` whose origin has the record is upgraded to ``https`` by the record
 (``nsHttpChannel::MaybeUseHTTPSRRForUpgrade`` and ``OnHTTPSRRAvailable``, ``netwerk/protocol/http/nsHttpChannel.cpp:1071-1164`` and ``:11715``, under ``network.dns.upgrade_with_https_rr``, true). For a channel with a proxy of type http the DNS strategy of the channel is the proxy's
-(``netwerk/protocol/http/nsHttp.cpp:1169``, ``nsHttpChannel.cpp:1113``: ``shouldSkipUpgradeWithHTTPSRR`` skips the lookup when it is not ``PROXY_DNS_STRATEGY_ORIGIN``), so retail is expected NOT to upgrade; that is what the source says and it is not measured until this test runs. The measure decides: if ours and retail read
+(``netwerk/protocol/http/nsHttp.cpp:1169``, ``nsHttpChannel.cpp:1113``: ``shouldSkipUpgradeWithHTTPSRR`` skips the lookup when it is not ``PROXY_DNS_STRATEGY_ORIGIN``), so retail BEHIND THE PROXY does not upgrade, and that is a reading of the proxy, not of the user at home. The measure decides: if ours and the direct retail read
 different things the test stays red, and it is never loosened.
 
 What a site can read. ``location.protocol`` of the page it was loaded as, and the scheme and the port of the connection its own servers saw. A page upgraded by the record reads ``https:`` and is served by the TLS site of the lab at the port of the record; one that is not reads ``http:`` and is served by the plain page.
@@ -28,7 +32,7 @@ at the port of the plain page and at the port of the TLS site (``form`` is ``con
 The control of the form. The two retail arms must have sent the page to the proxy in the absolute form, and ours in a tunnel: if ours did not tunnel, the lab did not make the core measure that the proxy accepts a CONNECT to port 80 (or the engine did not ask for the tunnel), and what ours reads says nothing about the tunnel;
 ``BrokenControl`` says it, with the CONNECTs to port 80 the proxy of ours recorded (the probe of the core). If a retail arm did not send the absolute form, ``BrokenControl`` too.
 
-The verdict. Ours reads what both retail arms read, in ``location.protocol`` and in the servers that answered: the three equal. The message of a failure lists every reading and the forms.
+The verdict. Ours reads what the direct retail arm with the record reads (``https:``, served by the TLS site), in ``location.protocol`` and in the servers that answered. The two arms of retail behind the proxy are in the message of a failure with their forms, as readings of the proxy: they are not the expected value. The message lists every reading and the forms.
 
 Where it runs. The row ``wrapper.e2e.doh`` of ci/required-suites.json (Linux and Windows, the legs that install retail), on the engine under test of the series' gate.
 """
@@ -157,10 +161,14 @@ def test_an_http_page_in_a_connect_to_its_origin_reads_as_retail_does_in_the_abs
             raise BrokenControl("ours behind the HTTP lab proxy did not send the page of the origin in a CONNECT, so the lab did not make the core measure that the proxy accepts a CONNECT to port 80 (or the engine did not ask for the tunnel) and what ours reads says "
                                 "nothing about the tunnel. The CONNECTs and requests to port 80 the proxy recorded (command, target, outcome): %s. The records at the port of the plain page and at the port of the TLS site (command, target, port, outcome): %s. %s"
                                 % (port_80 or "none", readings[labels[4]]["records"] or "none", listing))
-        ours_reading, native_reading, trr3_reading = readings[labels[4]], readings[labels[2]], readings[labels[3]]
-        # The verdict is on the protocol and on the servers that answered; the forms are the control above.
-        verdicts = [(r["protocol"], r["served"]) for r in (ours_reading, native_reading, trr3_reading)]
-        assert verdicts[0] == verdicts[1] == verdicts[2], (
-            "ours behind an HTTP proxy, in a CONNECT to the origin, did not read what retail reads in the absolute form for a page whose origin has an HTTPS record (retail, native resolver and TRR 3: %s and %s). %s" % (verdicts[1], verdicts[2], listing))
+        ours_reading, direct_reading = readings[labels[4]], readings[labels[0]]
+        native_reading, trr3_reading = readings[labels[2]], readings[labels[3]]
+        # The verdict is on the protocol and on the servers that answered; the forms are the control above. The reference is retail directly connected (the user at home, core-19);
+        # retail behind the proxy is a reading in the message.
+        ours_verdict, direct_verdict = (ours_reading["protocol"], ours_reading["served"]), (direct_reading["protocol"], direct_reading["served"])
+        assert ours_verdict == direct_verdict, (
+            "ours behind an HTTP proxy, in a CONNECT to the origin, did not read what retail Firefox 159 of a user at home reads for a page whose origin has an HTTPS record (retail, directly connected, TRR 3: %s; ours: %s). "
+            "For reference, retail behind the proxy in the absolute form read: native resolver %s, TRR 3 %s. %s"
+            % (direct_verdict, ours_verdict, (native_reading["protocol"], native_reading["served"]), (trr3_reading["protocol"], trr3_reading["served"]), listing))
     finally:
         lab.close()
