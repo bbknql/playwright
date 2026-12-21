@@ -624,7 +624,7 @@ def name_question_judgement(ours: Mapping[str, int], retail: Mapping[str, int], 
     The findings, ``ours`` and ``retail`` being ``{type: how many}`` (``counted``: Linux, where the trap sees each question once) or ``{type: 1}`` for each type that was
     put (not ``counted``: Windows, where Dnscache sends a question again when its answer is late and a count is no reading of a browser):
 
-    * counted, for each type: fewer than ``_engine_floor`` (retail's, but at most one for A and AAAA: the engine of ours asks once for each endpoint where retail asks once for each origin attribute) is a finding; more than ``retail + the lookups of the measures + the ping processes`` (A and AAAA only: ``LOOKUPS_PER_MEASURE`` for each measure, one
+    * counted, for each type that retail asked: fewer than ``_engine_floor`` (retail's, but at most one for A and AAAA: the engine of ours asks once for each endpoint where retail asks once for each origin attribute) plus the lookups of the measures (A and AAAA: ``LOOKUPS_PER_MEASURE`` for each measure) is a finding, so that one measure lost of two shows; more than ``retail + the lookups of the measures + the ping processes`` (A and AAAA only: ``LOOKUPS_PER_MEASURE`` for each measure, one
       for each process) is a question outside the three groups; and in total ours must be at least that floor plus one for each measure (a core that measures through the name asks it at least once for each, whatever the type): fewer is the declared group of the measures gone;
     * presence: a type that retail put and ours did not is a finding; a type that ours put and retail did not is one, unless it is A or AAAA and a group of the run (a measure, a ping process) is declared to ask it."""
     found: List[Tuple[bool, str]] = []
@@ -633,9 +633,9 @@ def name_question_judgement(ours: Mapping[str, int], retail: Mapping[str, int], 
         per_measure = LOOKUPS_PER_MEASURE if kind in LOOKUP_TYPES else 0
         pings = declared.pings if kind in LOOKUP_TYPES else 0
         allowed = declared.measures * per_measure + pings
-        floor = _engine_floor(kind, theirs)
+        floor = _engine_floor(kind, theirs) + (declared.measures * per_measure if theirs else 0)
         if counted and asked < floor:
-            found.append((False, "%s: ours %d < retail %d" % (kind, asked, floor)))
+            found.append((False, "%s: ours %d < the engine floor %d + %s %d" % (kind, asked, _engine_floor(kind, theirs), GROUP_MEASURE, floor - _engine_floor(kind, theirs))))
         elif counted and asked > theirs + allowed:
             found.append((True, "%s: ours %d > retail %d + %s %d + %s %d" % (kind, asked, theirs, GROUP_MEASURE, declared.measures * per_measure, GROUP_PINGS, pings)))
         elif not counted and theirs and not asked:

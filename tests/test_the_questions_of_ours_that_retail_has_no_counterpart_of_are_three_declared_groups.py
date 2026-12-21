@@ -147,6 +147,31 @@ def test_the_engine_of_ours_asks_the_name_once_for_each_endpoint_where_retail_as
     assert m.check_name_questions(asked_of_the_gateway("A", "AAAA", "A", "AAAA", "A", "AAAA"), asked_of_the_gateway("A", "AAAA"), declared=declared)[0] == []
     assert m.check_name_questions(asked_of_the_gateway(*(("A", "AAAA") * 9)), asked_of_the_gateway(*three), declared=declared)[0] != [], "beyond retail, the measures and the ping processes is still outside the three groups"
     assert m.check_name_questions(asked_of_the_gateway("A", "A"), asked_of_the_gateway("A", "A", "A"), declared=mr.DeclaredNameQuestions(measures=1, pings=0))[0] == [], "the engine asks once where retail asks three times: not fewer than retail by itself"
+    # the measures are still judged: of two measures, each type needs the engine's question plus one lookup for each measure (retail 3: at least 3 of each type); one measure lost is red
+    two = mr.DeclaredNameQuestions(measures=2, pings=3)
+    assert m.check_name_questions(asked_of_the_gateway(*(("A", "AAAA") * 2)), asked_of_the_gateway(*three), declared=two)[0] != [], "A:2,AAAA:2 against retail A:3,AAAA:3: the engine and only one of the two measures, the other is gone"
+    assert m.check_name_questions(asked_of_the_gateway(*three), asked_of_the_gateway(*three), declared=two)[0] == [], "A:3,AAAA:3: the engine and both measures"
+    assert m.check_name_questions(asked_of_the_gateway("A", "A", "AAAA", "AAAA", "AAAA"), asked_of_the_gateway(*three), declared=two)[0] != [], "a type of which one measure is gone, the other has both"
+    assert m.check_name_questions(asked_of_the_gateway("A", "A"), asked_of_the_gateway("A"), declared=mr.DeclaredNameQuestions(measures=1, pings=0))[0] == [] and m.check_name_questions(asked_of_the_gateway("A"), asked_of_the_gateway("A"), declared=mr.DeclaredNameQuestions(measures=1, pings=0))[0] != []
+
+
+def _arrived(*moments: float, kind: str = "A") -> List[Dict[str, Any]]:
+    return [{"name": GATEWAY, "type": kind, "client": m.lab.PROXY_CLIENT, "arrived_wall": at, m.lab.TRAP_GATEWAY_FIELD: True} for at in moments]
+
+
+def test_the_engine_of_ours_that_asks_once_for_the_endpoint_is_read_against_retail_that_asks_once_for_each_origin_attribute_and_is_red_when_ours_asks_as_retail_does():
+    """The difference ``ours asks the name of the proxy once for the endpoint, retail once for each origin attribute`` (``_proxy_class_proxy_by_name``, \"THE QUESTIONS FOR THE NAME DO NOT GROW\", final 8, 0aa69d89e09) is measured here against retail's own reading of the same workload, through the check of the cell
+    ``by-name-http-contexts-sites`` (``check_name_questions_flat``, columns ``name.questions.first`` and ``name.questions.whole``): retail's questions grow with the contexts and the sites (one for each origin attribute), the ones of ours do not; an engine of ours that asks as retail does (or more) is red there."""
+    ends = [10.0, 11.0, 12.0, 13.0]
+    retail_asked = _arrived(1.0, 2.0, 3.0, 10.5, 11.5, 12.5) + _arrived(1.0, 2.0, 3.0, 10.5, 11.5, 12.5, kind="AAAA")
+    ours_asked = _arrived(1.0) + _arrived(1.0, kind="AAAA")
+    retail_found, retail_shown = m.check_name_questions_flat(retail_asked, ends)
+    ours_found, ours_shown = m.check_name_questions_flat(ours_asked, ends)
+    assert [d.column for d in retail_found] == ["name.questions.flat"] and retail_shown["name.questions.whole"] == "A:6,AAAA:6", "retail asks for each origin attribute: its questions grow with the contexts and the sites"
+    assert ours_found == [] and ours_shown == {"name.questions.first": "A:1,AAAA:1", "name.questions.whole": "A:1,AAAA:1"}, "the engine of ours asks once for the endpoint: its questions do not grow"
+    assert ours_shown["name.questions.whole"] != retail_shown["name.questions.whole"], "the difference exists and is the one declared"
+    as_retail, _shown = m.check_name_questions_flat(retail_asked, ends)
+    assert [d.signature for d in as_retail] == ["name.questions.flat first visit=A:3,AAAA:3 whole workload=A:6,AAAA:6"], "an engine of ours that asks as retail does is red"
 
 
 def test_the_measures_of_a_cell_are_read_from_its_roads_and_not_written():
