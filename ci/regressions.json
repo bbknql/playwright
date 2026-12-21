@@ -4349,5 +4349,16 @@
   "fix": "oss-invisible/playwright@ca66bd51704c77c76f71c070623484d6a7648b89",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_dualstack_page_lookup.py::test_a_retail_with_a_duration_that_was_sent_the_name_made_no_lookup_so_the_duration_is_the_time_against_the_tick_and_not_a_problem_of_the_reference",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "verify_dns_phase called every retail reading with de>ds a lookup of the name (control broken: no finding), reading the duration, which is the time against the tick of the clamp, and not an event: run 50782753379 (job 156741691893, http-names-only, linux) read f/ds/de/cs 0/8/11/11 ms in a retail that was sent the name in the CONNECT and made no lookup of its own; the lab now reads the CONNECT of retail by the name as the event that says there was no lookup, and the duration is left out of the comparison",
+  "fix": "oss-invisible/playwright@93782aa983618886786981d3de5a5105c8f9b4f6",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
