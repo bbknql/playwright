@@ -2475,7 +2475,7 @@ jobs:
 
   # ``The network matrix of the dual-stack lab``: tests/test_dualstack_matrix_e2e.py, our browser and RETAIL Firefox 159 reading the same cells in the same lab (tests/_dualstack_lab.py),
   # the verdict "the same outcome as retail" or a difference declared in tests/gates/dualstack_known_differences.json. The file is split by DUALSTACK_PART (i/n) in the rows
-  # `wrapper.e2e.dualstack.linux.1` to `.4` and `wrapper.e2e.dualstack.windows.1` to `.7` of ci/required-suites.json, of 15 minutes at most (the cells share the machine with no other
+  # `wrapper.e2e.dualstack.linux.1` to `.7` and `wrapper.e2e.dualstack.windows.1` to `.7` of ci/required-suites.json, of 15 minutes at most (the cells share the machine with no other
   # browser, no xdist, no rerun); the shared e2e jobs leave the file out (the exclusion of tests/test_the_e2e_suite_is_accounted_for.py). Windows runs one part in a job, as an administrator,
   # on one loopback adapter, and its cells are divided by the seconds the runs took on the Windows legs (tests/gates/dualstack_run_seconds_windows.json, made by scripts/dualstack_run_seconds.py
   # --platform windows from several runs: a retail run behind a SOCKS5 proxy waited about 96 s there before the control of its WebRTC was corrected and about 5 s after, which a count of visits never showed),
@@ -2527,7 +2527,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pair: [1, 2, 3, 4]
+        pair: [1, 2, 3, 4, 5, 6, 7]
         # The entries of the four steps that run once for the system (below), three jobs of their own, each with the preparation of the others and none of the matrix, so no pair of parts waits for them:
         # extras-a runs the page behind a proxy that takes the name and the closing of a context (3 + 2 minutes), extras-b a new context behind a proxy (7 minutes),
         # extras-c the requests without credentials for the captive portal (1 minute). The test of the rule counts the four limits together (it reads only `matrix.part`): 3 + 7 + 2 + 1 = 13, and 13 + 2 of margin is the 15 of the job.

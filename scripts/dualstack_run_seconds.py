@@ -10,7 +10,7 @@ seconds of the run are the difference of the two times as the zip keeps them (a 
 has none (a Windows leg runs one part). A run that two legs, or two runs of the workflow, both made keeps the longer of the two. ``--no-download`` reads the zips already in ``--zips-dir``.
 
 The names are those of the report files (``_dualstack_matrix.run_name``). Only the names the matrix runs on the system now (``plan_parts`` of ``cells_catalogue``, in the parts of its rows of ``ci/required-suites.json``:
-8 on Linux, 6 on Windows) enter the file: the seconds of a run of a cell that is no longer in the matrix are printed on stderr and left out. The names the matrix runs on the system that the zips give no seconds for are
+14 on Linux, 6 on Windows) enter the file: the seconds of a run of a cell that is no longer in the matrix are printed on stderr and left out. The names the matrix runs on the system that the zips give no seconds for are
 printed, one by one, on stderr: a run with no measure costs, in the division, the seconds of the longest measured run.
 
 The file says which runs it was made from and the head commit of each (``runs``), and the commit (``after``) that every one of them must contain: a run made before it measured another browser (the commit that
@@ -32,7 +32,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUTS = {"linux": ROOT / "tests" / "gates" / "dualstack_run_seconds.json", "windows": ROOT / "tests" / "gates" / "dualstack_run_seconds_windows.json"}
 OUTPUT = OUTPUTS["linux"]
-PARTS = {"linux": 8, "windows": 6}      # the parts of the division of each system: the rows ``wrapper.e2e.dualstack.<system>.*`` of ci/required-suites.json
+PARTS = {"linux": 14, "windows": 6}      # the parts of the division of each system: the rows ``wrapper.e2e.dualstack.<system>.*`` of ci/required-suites.json
 REPO = "oss-invisible/playwright"
 #: The commit every run the seconds are read from must contain: the one that corrected the WebRTC probe of the control, after which a retail run behind a SOCKS5 proxy on Windows takes about 5 s and not about 96 s.
 AFTER = "3afc2ca8c0f4696d2d14a42f83233112884ef948"

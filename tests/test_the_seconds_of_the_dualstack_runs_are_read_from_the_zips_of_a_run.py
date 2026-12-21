@@ -108,7 +108,7 @@ def test_the_file_of_windows_says_windows_and_its_parts():
 
 def test_each_system_has_its_artifacts_its_parts_and_its_file():
     assert seconds.artifact_prefix("linux") == "dualstack-linux-" and seconds.artifact_prefix("windows") == "dualstack-windows-"
-    assert seconds.PARTS == {"linux": 8, "windows": 6}
+    assert seconds.PARTS == {"linux": 14, "windows": 6}
     assert seconds.OUTPUTS["linux"] == seconds.OUTPUT == seconds.ROOT / "tests" / "gates" / "dualstack_run_seconds.json"
     assert seconds.OUTPUTS["windows"] == seconds.ROOT / "tests" / "gates" / "dualstack_run_seconds_windows.json"
 
