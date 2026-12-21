@@ -22,7 +22,7 @@ The iframe also draws in a Worker of its own: the same read, from the other proc
 What each test says:
 
 1. the three reads are present, non-empty, and equal to each other (an absence is not an agreement: two empty answers prove nothing);
-2. that one value is the renderer the installed core declares for the seed, and not the host's. The page does not read the raw pref the launch
+2. that one value is the renderer the installed core declares for the seed, and not the host's. The page does not read the raw renderer the launch
    writes (the ``renderer=`` line of ``zoom.stealth.webgl.persona``, the Direct3D form ending in ``, D3D11)``): the engine passes it through ``SanitizeRenderer``, as
    Firefox does for every renderer it hands a page, so the page reads the sanitized name, ``... ps_5_0), or similar``. The core keeps that
    name as the ``renderer_out`` of the persona's entry of its pool (``webgl_gpu_pool.json``). The test holds no renderer string: it reads that
@@ -138,6 +138,7 @@ def _declared_by_the_core() -> dict:
     assert persona is not None and len(entries) == 1, (
         "the core's pool file has %d entries for the renderer %r of seed %d, and the persona read back is %r" % (
             len(entries), profile.gpu.renderer, SEED, persona))
+    # The launch writes the GPU as ONE pref (``zoom.stealth.webgl.persona``: the lines ``renderer=``, ``vendor=``, ``int_params=``), never the three.
     return {"profile": profile, "renderer": parse_webgl_persona(prefs[WEBGL_PERSONA_PREF])["renderer"], "renderer_out": entries[0].get("renderer_out"),
             "persona": persona}
 
