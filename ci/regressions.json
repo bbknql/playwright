@@ -4385,5 +4385,12 @@
   "fix": "oss-invisible/playwright@5b086533645d0678dbbb865fffce1403547e4952",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_dualstack_cells.py::test_ours_starts_on_a_profile_whose_database_of_roots_the_retail_function_prepared",
+  "defect": "the Retail doubles of trusting_fakes had no quit() after 47e2f646 put session.quit() in prepare_trust_model: four tests of tests/test_dualstack_cells.py (this one, test_ours_remote_starts_on_the_profile_that_ours_starts_on, test_the_pages_of_ours_stay_in_new_contexts_of_the_browser_that_owns_the_profile, test_a_model_the_retail_browser_did_not_write_is_a_failed_launch_with_the_words) were red with 'the retail session is not open' (unit 50803662350, job 156810863206); the double now has quit() as RetailSession.quit and this test asserts the model was made by a quit",
+  "fix": "oss-invisible/playwright@a42c0a23605ec900a911ac7044d5b0b34d07ea5a",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
