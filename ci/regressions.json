@@ -4035,5 +4035,104 @@
   "fix": "oss-invisible/playwright@6d85b702e5ef5302826547c576b85cb73025aaf6",
   "pr": "oss-invisible/playwright#720",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_voices_as_retail_e2e.py::test_the_first_read_of_a_new_content_process_is_empty_and_one_voiceschanged_brings_the_whole_list",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the declared speech voices were served by hooks in the content process, so the first read of a new content process gave the whole list where retail gives none and then one voiceschanged, and a read after speak() or a bare listener did not follow the retail order; they are now added to Mozilla's voice registry of the main process by a service of ours, and Mozilla's code says voiceschanged for them",
+  "fix": "oss-invisible/firefox_antidetect_patch@bdc3bd12af47a6881e3067bd1b997eff86b217dc",
+  "pr": "oss-invisible/firefox_antidetect_patch#146",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_voices_as_retail_e2e.py::test_a_second_document_in_the_same_content_process_has_the_whole_list_at_once_and_no_event",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the declared speech voices were served by hooks in the content process, so the first read of a new content process gave the whole list where retail gives none and then one voiceschanged, and a read after speak() or a bare listener did not follow the retail order; they are now added to Mozilla's voice registry of the main process by a service of ours, and Mozilla's code says voiceschanged for them",
+  "fix": "oss-invisible/firefox_antidetect_patch@bdc3bd12af47a6881e3067bd1b997eff86b217dc",
+  "pr": "oss-invisible/firefox_antidetect_patch#146",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_voices_as_retail_e2e.py::test_a_listener_alone_creates_nothing_and_a_read_after_it_gives_no_voices_and_then_the_event",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the declared speech voices were served by hooks in the content process, so the first read of a new content process gave the whole list where retail gives none and then one voiceschanged, and a read after speak() or a bare listener did not follow the retail order; they are now added to Mozilla's voice registry of the main process by a service of ours, and Mozilla's code says voiceschanged for them",
+  "fix": "oss-invisible/firefox_antidetect_patch@bdc3bd12af47a6881e3067bd1b997eff86b217dc",
+  "pr": "oss-invisible/firefox_antidetect_patch#146",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_voices_as_retail_e2e.py::test_reading_speaking_alone_creates_the_registry_and_the_event_comes_without_a_call_to_getvoices",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the declared speech voices were served by hooks in the content process, so the first read of a new content process gave the whole list where retail gives none and then one voiceschanged, and a read after speak() or a bare listener did not follow the retail order; they are now added to Mozilla's voice registry of the main process by a service of ours, and Mozilla's code says voiceschanged for them",
+  "fix": "oss-invisible/firefox_antidetect_patch@bdc3bd12af47a6881e3067bd1b997eff86b217dc",
+  "pr": "oss-invisible/firefox_antidetect_patch#146",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_voices_as_retail_e2e.py::test_pending_and_paused_alone_create_nothing_and_a_read_after_them_gives_no_voices_and_then_the_event",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the declared speech voices were served by hooks in the content process, so the first read of a new content process gave the whole list where retail gives none and then one voiceschanged, and a read after speak() or a bare listener did not follow the retail order; they are now added to Mozilla's voice registry of the main process by a service of ours, and Mozilla's code says voiceschanged for them",
+  "fix": "oss-invisible/firefox_antidetect_patch@bdc3bd12af47a6881e3067bd1b997eff86b217dc",
+  "pr": "oss-invisible/firefox_antidetect_patch#146",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_voices_as_retail_e2e.py::test_a_frame_of_another_site_reads_as_the_top_in_a_new_process_and_has_the_list_at_once_in_a_process_that_has_the_registry",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the declared speech voices were served by hooks in the content process, so the first read of a new content process gave the whole list where retail gives none and then one voiceschanged, and a read after speak() or a bare listener did not follow the retail order; they are now added to Mozilla's voice registry of the main process by a service of ours, and Mozilla's code says voiceschanged for them",
+  "fix": "oss-invisible/firefox_antidetect_patch@bdc3bd12af47a6881e3067bd1b997eff86b217dc",
+  "pr": "oss-invisible/firefox_antidetect_patch#146",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_sample_counts_of_a_webgl2_renderbuffer_are_the_retails_e2e.py::test_the_top_document_reads_the_retail_lists_and_cells_for_every_format",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a WebGL2 page read the multisample counts of a renderbuffer from the host (the list [8, 4] where retail gives [4, 2, 1] for the declared MAX_SAMPLES), in every way a page reads them (top document, OffscreenCanvas, worker, frame of another site); the counts are now the ones of the declared GPU (MAX_SAMPLES of the persona)",
+  "fix": "oss-invisible/firefox_antidetect_patch@f6b99858f828183023006ab12e19f73fcf637871",
+  "pr": "oss-invisible/firefox_antidetect_patch#146",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_sample_counts_of_a_webgl2_renderbuffer_are_the_retails_e2e.py::test_an_offscreencanvas_a_worker_and_a_document_of_another_site_read_the_same_counts_as_the_top_document",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a WebGL2 page read the multisample counts of a renderbuffer from the host (the list [8, 4] where retail gives [4, 2, 1] for the declared MAX_SAMPLES), in every way a page reads them (top document, OffscreenCanvas, worker, frame of another site); the counts are now the ones of the declared GPU (MAX_SAMPLES of the persona)",
+  "fix": "oss-invisible/firefox_antidetect_patch@f6b99858f828183023006ab12e19f73fcf637871",
+  "pr": "oss-invisible/firefox_antidetect_patch#146",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_sample_counts_of_a_webgl2_renderbuffer_are_the_retails_e2e.py::test_rgb_rgba_and_depth_stencil_read_the_retail_list_and_the_error_right_after_it_in_every_way",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "a WebGL2 page read the multisample counts of a renderbuffer from the host (the list [8, 4] where retail gives [4, 2, 1] for the declared MAX_SAMPLES), in every way a page reads them (top document, OffscreenCanvas, worker, frame of another site); the counts are now the ones of the declared GPU (MAX_SAMPLES of the persona)",
+  "fix": "oss-invisible/firefox_antidetect_patch@f6b99858f828183023006ab12e19f73fcf637871",
+  "pr": "oss-invisible/firefox_antidetect_patch#146",
+  "added": "2026-12-21"
  }
 ]

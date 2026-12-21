@@ -26,12 +26,25 @@ arm runs behind a proxy of the same class that does not demand them. The credent
 
 The verdict is the outcome. The control comes first: retail loads the page, or the lab is broken (``BrokenControl``, no finding about ours). Then ours must load it too, its exit must have been discovered through the proxy (the proxy tunnelled
 an echo name and the echo of the lab was asked), the proxy must have been sent the name of the page, and the only credentials the proxy was given must be the ones ours was given.
+
+The measure (``network/doh/FEATURE.md``, the open defect of a road that sends the name: «a lookup without an answer delays the CONNECT by the duration of the lookup, where the retail makes no lookup»). A page reads it: the navigation
+entry (``connectStart``, ``connectEnd``, ``requestStart``, ``responseStart``) and the time of the navigation. Each cell reads both arms and the proxy of each arm records, in the order they arrived, the CONNECTs it was sent, each
+with the class of its name: ``page`` (the name of the page), ``echo`` (a name the core asks where it leaves from) and ``other`` (any other name: the host of the DNS-over-HTTPS provider of ours). The numbers are MEASURED, and are
+no part of the verdict (a time is a verdict on the machine: ``tests/_e2e_clocks.py``, rule ``bound``): they go into the report of the test (``user_properties`` of the junit and the output of the run) for the person who decides what
+the difference is. The verdict of the difference is the ORDER of the CONNECTs ours sent: ahead of the first CONNECT to the page there is a CONNECT of its own lookup of the name (``other``), which retail does not send. The sentence of
+FEATURE.md is declared, so the day ours sends the CONNECT of the page ahead of every other, this expectation is red and the sentence and the expectation go together.
+
+Two environments for the lookup of ours. ``fast``: the host of the provider ends at a server that does not speak what the client says, so the lookup fails at once (a fast failure and one retry). ``mute``: its CONNECT is accepted and
+the tunnel is never answered, so the lookup ends only when the browser gives it up (the request timeout of the DNS-over-HTTPS client): the case of up to 30 s. The tunnel is held by a socket that the kernel accepts and no one reads.
 """
 from __future__ import annotations
 
 import contextlib
+import json
 import os
+import socket
 import ssl
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, Iterator, List, Optional, Sequence, Tuple
 from unittest import mock
@@ -63,6 +76,12 @@ FILES = ["/", "/app.js", "/pixel.png", "/style.css"]
 READ = "({status: performance.getEntriesByType('navigation')[0].responseStatus, text: document.body.innerText, script: document.documentElement.getAttribute('data-ran') === '1'})"
 #: The guard of a navigation of ours, in milliseconds: an anti-block guard and nothing else. A navigation that does not end within it is the declared red ``NavigationBlocked``, never an outcome of the comparison.
 NAVIGATION_GUARD_MS = 60000
+#: The same guard for the cells in which the tunnel of the lookup is held mute: the lookup ends at the request timeout of the DNS-over-HTTPS client (up to 30 s), and the guard is longer than that and than one retry of it.
+MUTE_NAVIGATION_GUARD_MS = 120000
+#: What a page reads of its own navigation, the same expression in both browsers.
+TIMING = ("(() => { const n = performance.getEntriesByType('navigation')[0]; const pick = {}; "
+          "for (const k of ['fetchStart', 'domainLookupStart', 'domainLookupEnd', 'connectStart', 'secureConnectionStart', 'connectEnd', 'requestStart', 'responseStart', 'responseEnd']) pick[k] = n ? Math.round(n[k]) : null; "
+          "return pick; })()")
 
 
 class NavigationBlocked(AssertionError):
@@ -75,16 +94,23 @@ def _read(sites: Sequence[dsp.PageSite], go: Callable[[], Any], evaluate: Callab
     marks = [len(site.requests) for site in sites]
     error: Optional[str] = None
     reading: Dict[str, Any] = {}
+    timing: Any = None
+    began = time.monotonic()
     try:
         go()
         reading = evaluate(READ) or {}
+        try:
+            timing = evaluate(TIMING)
+        except Exception as unread:      # the numbers are a measure and no part of the verdict: a browser that cannot say them leaves them out
+            timing = "not read: %s: %s" % (type(unread).__name__, str(unread).strip().splitlines()[0] if str(unread).strip() else "")
     except NavigationBlocked:      # the guard ended the wait: the declared red, never the words of a browser
         raise
     except Exception as failure:      # the words of a browser that could not load the page are the outcome
         text = str(failure).strip()
         error = "%s: %s" % (type(failure).__name__, text.splitlines()[0] if text else "")
     files = sorted({r["path"] for site, mark in zip(sites, marks) for r in site.requests[mark:] if r["host"].split(":")[0] == HOST})
-    return {"error": error, "status": reading.get("status"), "text": reading.get("text"), "script": reading.get("script"), "files": files}
+    return {"error": error, "status": reading.get("status"), "text": reading.get("text"), "script": reading.get("script"), "files": files,
+            "navigation_ms": round((time.monotonic() - began) * 1000), "timing": timing}
 
 
 def _loaded(arm: Dict[str, Any]) -> bool:
@@ -97,9 +123,39 @@ def _said(arm: Dict[str, Any]) -> str:
     return "status %s, marker %s, script %s, the sites served %s" % (arm["status"], "found" if MARKER in (arm["text"] or "") else "not found", arm["script"], arm["files"])
 
 
+class _TimedProxy(dsp.NameTunnelProxy):
+    """``NameTunnelProxy`` that keeps, for each CONNECT it was sent, the name, the port and the instant it arrived and the instant its tunnel ended (``arrivals`` and ``ends``, in the order they happened). The instants are a
+    measure for the report; the verdict reads only the order of ``arrivals``."""
+
+    def __init__(self, *arguments: Any, **keywords: Any) -> None:
+        super().__init__(*arguments, **keywords)
+        self.arrivals: List[Tuple[str, int, float]] = []
+        self.ends: List[Tuple[str, int, float]] = []
+
+    def _tunnel(self, conn: socket.socket, name: str, port: int, opened: bytes, failed: bytes, rest: bytes = b"", **record: Any) -> None:
+        self.arrivals.append((name, port, time.monotonic()))
+        try:
+            super()._tunnel(conn, name, port, opened, failed, rest, **record)
+        finally:
+            self.ends.append((name, port, time.monotonic()))
+
+
+class _MuteServer:
+    """A server of the lab that the kernel accepts connections for and that no one reads or writes: a tunnel that ends here is accepted (the proxy answers its 200 or its reply 0) and is never answered, as a provider's host that takes the CONNECT and says nothing."""
+
+    def __init__(self) -> None:
+        self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._socket.bind(("127.0.0.1", 0))
+        self._socket.listen(64)
+        self.port = self._socket.getsockname()[1]
+
+    def close(self) -> None:
+        self._socket.close()
+
+
 @contextlib.contextmanager
-def _proxy(kind: str, route: Callable[[str, int], Tuple[str, int]], demand_credentials: bool) -> Iterator[dsp.NameTunnelProxy]:
-    proxy = dsp.NameTunnelProxy(dsp.ProxyConfig(name="a-proxy-that-carries-names", kind=kind, host="127.0.0.1", udp=dsp.UDP_NONE), route, demand_credentials)
+def _proxy(kind: str, route: Callable[[str, int], Tuple[str, int]], demand_credentials: bool) -> Iterator[_TimedProxy]:
+    proxy = _TimedProxy(dsp.ProxyConfig(name="a-proxy-that-carries-names", kind=kind, host="127.0.0.1", udp=dsp.UDP_NONE), route, demand_credentials)
     proxy.start()
     try:
         yield proxy
@@ -146,7 +202,7 @@ def _retail_page(prefs: Dict[str, Any], trust_model: Optional[Path]) -> Iterator
 
 
 @contextlib.contextmanager
-def _ours_page(proxy: Dict[str, str], trust_model: Optional[Path], directory: Path, echoes: Echoes) -> Iterator[Tuple[Callable[[str], Any], Callable[[str], Any]]]:
+def _ours_page(proxy: Dict[str, str], trust_model: Optional[Path], directory: Path, echoes: Echoes, guard_ms: int = NAVIGATION_GUARD_MS) -> Iterator[Tuple[Callable[[str], Any], Callable[[str], Any]]]:
     """Ours launched as the product launches it, with the proxy given to the core and the road and the exit measured through it: ``(goto, evaluate)``. No zone and no language are given: the core asks where it leaves from
     through the proxy, and the authority of the echoes is the one it is given for that question (``REQUESTS_CA_BUNDLE``, as the dual-stack lab gives it), for the length of the session."""
     profile = cells.copy_trust_model(trust_model, directory / "profile-ours") if trust_model is not None else None
@@ -162,10 +218,10 @@ def _ours_page(proxy: Dict[str, str], trust_model: Optional[Path], directory: Pa
 
         def goto(url: str) -> None:
             try:
-                page.goto(url, wait_until="load", timeout=NAVIGATION_GUARD_MS)
+                page.goto(url, wait_until="load", timeout=guard_ms)
             except PlaywrightTimeout as expired:      # the only error of this goto that is the guard: any other is what the browser made of the navigation
-                raise NavigationBlocked("BLOCKED, no outcome of the comparison: the navigation of ours to %s did not end within the guard of %d ms (NAVIGATION_GUARD_MS, an anti-block guard): %s"
-                                        % (url, NAVIGATION_GUARD_MS, str(expired).strip().splitlines()[0] if str(expired).strip() else "no words")) from expired
+                raise NavigationBlocked("BLOCKED, no outcome of the comparison: the navigation of ours to %s did not end within the guard of %d ms (NAVIGATION_GUARD_MS or MUTE_NAVIGATION_GUARD_MS, an anti-block guard): %s"
+                                        % (url, guard_ms, str(expired).strip().splitlines()[0] if str(expired).strip() else "no words")) from expired
 
         yield goto, (lambda expression: page.evaluate("() => (%s)" % expression))
 
@@ -185,54 +241,145 @@ def _judge(road: str, retail_arm: Dict[str, Any], ours_arm: Dict[str, Any], prox
                                                           % (road, len(proxy.credentials), len(set(proxy.credentials)), (USER, PASSWORD) in proxy.credentials))
 
 
-def test_behind_a_socks5_proxy_that_takes_the_name_the_page_loads_when_the_lookup_of_the_name_gets_no_answer(tmp_path: Path) -> None:
-    """The page ``http://a-name-only-the-proxy-knows.example/`` behind the SOCKS5 proxy that carries names only: retail Firefox 159 loads it, and so must ours, whose own lookup of the name goes to a DNS-over-HTTPS host whose
-    CONNECT ends at a server that does not answer. Ours is given the username and password and the proxy offers it the method 2 only; retail runs behind a proxy of the same class that offers it the method 0."""
+def _class_of(name: str, echoes: Echoes) -> str:
+    return "page" if name == HOST else "echo" if name in echoes.hosts else "other"
+
+
+def _sequence(proxy: _TimedProxy, echoes: Echoes) -> List[str]:
+    """The CONNECTs a proxy was sent, in the order they arrived, as ``class:port``: ``page`` (the name of the page), ``echo`` (a name the core asks where it leaves from) or ``other`` (any other name)."""
+    return ["%s:%d" % (_class_of(name, echoes), port) for name, port, _instant in list(proxy.arrivals)]
+
+
+def _connects(proxy: _TimedProxy, echoes: Echoes) -> List[Dict[str, Any]]:
+    """The same, with the name and the instants of arrival and end of each tunnel, in milliseconds from the first CONNECT: the measure."""
+    ends: Dict[Tuple[str, int], List[float]] = {}
+    for name, port, instant in list(proxy.ends):
+        ends.setdefault((name, port), []).append(instant)
+    arrivals = list(proxy.arrivals)
+    zero = arrivals[0][2] if arrivals else 0.0
+    rows = []
+    for name, port, instant in arrivals:
+        closed = ends.get((name, port), [])
+        rows.append({"class": _class_of(name, echoes), "name": name, "port": port, "arrived_ms": round((instant - zero) * 1000), "ended_ms": round((closed.pop(0) - zero) * 1000) if closed else None})
+    return rows
+
+
+def _report(road: str, variant: str, retail_arm: Dict[str, Any], ours_arm: Dict[str, Any], reference: _TimedProxy, proxy: _TimedProxy, echoes: Echoes,
+            record_property: Callable[[str, Any], None], capsys: Any) -> None:
+    """The measure of the cell, for the person who decides what the difference is: for each arm the navigation entry, the time of the navigation and the CONNECTs its proxy was sent. It goes into the junit of the test and into
+    the output of the run; no assertion reads it."""
+    measured = {"road": road, "variant": variant,
+                "retail": {"navigation_ms": retail_arm["navigation_ms"], "timing": retail_arm["timing"], "connects": _connects(reference, echoes)},
+                "ours": {"navigation_ms": ours_arm["navigation_ms"], "timing": ours_arm["timing"], "connects": _connects(proxy, echoes)}}
+    text = json.dumps(measured, sort_keys=True)
+    record_property("doh_name_timing_measure", text)
+    with capsys.disabled():
+        print("\nDOH-NAME-TIMING-MEASURE %s" % text, flush=True)
+
+
+def _declared_difference(road: str, variant: str, ours_order: List[str], retail_order: List[str]) -> None:
+    """The difference FEATURE.md declares, as an order of events: ahead of the first CONNECT of ours to the page there is a CONNECT of its own lookup of the name (``other``), and ahead of the first CONNECT of retail to the page there
+    is none. Red if either is gone: the sentence of FEATURE.md goes with it."""
+    retail_pages = [index for index, kind in enumerate(retail_order) if kind.startswith("page:")]
+    assert retail_pages, "retail behind the %s proxy (%s) never sent the CONNECT of the page: the CONNECTs it sent, in order, are %s" % (road, variant, retail_order)
+    assert not any(kind.startswith("other:") for kind in retail_order[:retail_pages[0]]), (
+        "retail behind the %s proxy (%s) sent a CONNECT of a lookup ahead of the CONNECT of the page, so the difference that network/doh/FEATURE.md declares is not against retail. ours: %s; retail: %s." % (road, variant, ours_order, retail_order))
+    pages = [index for index, kind in enumerate(ours_order) if kind.startswith("page:")]
+    assert pages, "ours behind the %s proxy (%s) never sent the CONNECT of the page: the CONNECTs it sent, in order, are %s" % (road, variant, ours_order)
+    assert any(kind.startswith("other:") for kind in ours_order[:pages[0]]), (
+        "the difference that network/doh/FEATURE.md declares (a road that sends the name: the CONNECT of the page waits for the lookup of the name, which retail does not make) is gone: ours behind the %s proxy (%s) sent the CONNECT of "
+        "the page ahead of every CONNECT of its own lookup. ours: %s; retail: %s. If it is fixed, the sentence of FEATURE.md and this expectation go together." % (road, variant, ours_order, retail_order))
+
+
+def _routes(echoes: Echoes, sites: Dict[str, Any], mute: Optional[_MuteServer]) -> Callable[[str, int], Tuple[str, int]]:
+    """Where each CONNECT ends: an echo name at the echoes, the name of the page at its site, every other name (the provider of the lookup) at ``sites['other']``, or at the mute server when there is one."""
+    def route(name: str, port: int) -> Tuple[str, int]:
+        if name in echoes.hosts:
+            return "127.0.0.1", echoes.port
+        if name == HOST:
+            return "127.0.0.1", sites["page"].port
+        return "127.0.0.1", mute.port if mute is not None else sites["other"].port
+    return route
+
+
+def _run_socks5(tmp_path: Path, mute_lookup: bool, record_property: Callable[[str, Any], None], capsys: Any) -> None:
     site = dsp.PageSite(MARKER)
+    mute = _MuteServer() if mute_lookup else None
+    guard = MUTE_NAVIGATION_GUARD_MS if mute_lookup else NAVIGATION_GUARD_MS
     try:
         with _echoes(tmp_path) as echoes:
-            def route(name: str, port: int) -> Tuple[str, int]:
-                return "127.0.0.1", echoes.port if name in echoes.hosts else site.port
-
+            route = _routes(echoes, {"page": site, "other": site}, mute)
             url = "http://%s/" % HOST
             with _proxy(dsp.SOCKS5, route, demand_credentials=False) as reference:
                 prefs = {"network.proxy.type": 1, "network.proxy.socks": "127.0.0.1", "network.proxy.socks_port": reference.port, "network.proxy.socks_version": 5}
                 with _retail_page(prefs, None) as (goto, evaluate):
                     retail_arm = _read([site], lambda: goto(url), evaluate)
             with _proxy(dsp.SOCKS5, route, demand_credentials=True) as proxy:
-                with _ours_page({"server": "socks5://127.0.0.1:%d" % proxy.port, "username": USER, "password": PASSWORD}, None, tmp_path, echoes) as (goto, evaluate):
+                with _ours_page({"server": "socks5://127.0.0.1:%d" % proxy.port, "username": USER, "password": PASSWORD}, None, tmp_path, echoes, guard) as (goto, evaluate):
                     ours_arm = _read([site], lambda: goto(url), evaluate)
+            variant = "mute" if mute_lookup else "fast"
+            _report("socks5", variant, retail_arm, ours_arm, reference, proxy, echoes, record_property, capsys)
             _judge("socks5", retail_arm, ours_arm, proxy, echoes)
+            _declared_difference("socks5", variant, _sequence(proxy, echoes), _sequence(reference, echoes))
     finally:
         site.close()
+        if mute is not None:
+            mute.close()
 
 
-def test_behind_an_http_proxy_that_takes_the_name_the_page_loads_when_the_lookup_of_the_name_gets_no_answer(tmp_path: Path) -> None:
-    """The page ``https://a-name-only-the-proxy-knows.example/`` behind the HTTP proxy that carries names only and asks Basic credentials: retail Firefox 159 loads it, and so must ours, whose own lookup of the name goes to a
-    DNS-over-HTTPS host whose CONNECT ends at a server that does not speak TLS. The name of the page ends at a TLS server with a certificate of the lab's authority, which both browsers' profiles trust; every other name ends
-    at a server of plain HTTP. Ours is given the username and password; retail runs behind a proxy of the same class that does not demand them."""
+def _run_http(tmp_path: Path, mute_lookup: bool, record_property: Callable[[str, Any], None], capsys: Any) -> None:
     authority = _lab_pki.LabCa(tmp_path, "a CA of the lab")
     certificate, key = authority.leaf("page", [HOST], [], None)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(str(certificate), str(key))
     trust_model = cells.prepare_trust_model(retail.retail_executable(), str(authority.ca_pem), tmp_path / "trust-model")
     page_site, other_site = dsp.PageSite(MARKER, context), dsp.PageSite(MARKER)
+    mute = _MuteServer() if mute_lookup else None
+    guard = MUTE_NAVIGATION_GUARD_MS if mute_lookup else NAVIGATION_GUARD_MS
     try:
         with _echoes(tmp_path) as echoes:
-            def route(name: str, port: int) -> Tuple[str, int]:
-                if name in echoes.hosts:
-                    return "127.0.0.1", echoes.port
-                return "127.0.0.1", page_site.port if name == HOST else other_site.port
-
+            route = _routes(echoes, {"page": page_site, "other": other_site}, mute)
             url = "https://%s/" % HOST
             with _proxy(dsp.HTTP, route, demand_credentials=False) as reference:
                 prefs = {"network.proxy.type": 1, "network.proxy.http": "127.0.0.1", "network.proxy.http_port": reference.port, "network.proxy.ssl": "127.0.0.1", "network.proxy.ssl_port": reference.port}
                 with _retail_page(prefs, trust_model) as (goto, evaluate):
                     retail_arm = _read([page_site, other_site], lambda: goto(url), evaluate)
             with _proxy(dsp.HTTP, route, demand_credentials=True) as proxy:
-                with _ours_page({"server": "http://127.0.0.1:%d" % proxy.port, "username": USER, "password": PASSWORD}, trust_model, tmp_path, echoes) as (goto, evaluate):
+                with _ours_page({"server": "http://127.0.0.1:%d" % proxy.port, "username": USER, "password": PASSWORD}, trust_model, tmp_path, echoes, guard) as (goto, evaluate):
                     ours_arm = _read([page_site, other_site], lambda: goto(url), evaluate)
+            variant = "mute" if mute_lookup else "fast"
+            _report("http", variant, retail_arm, ours_arm, reference, proxy, echoes, record_property, capsys)
             _judge("http", retail_arm, ours_arm, proxy, echoes)
+            _declared_difference("http", variant, _sequence(proxy, echoes), _sequence(reference, echoes))
     finally:
         page_site.close()
         other_site.close()
+        if mute is not None:
+            mute.close()
+
+
+def test_behind_a_socks5_proxy_that_takes_the_name_the_page_loads_when_the_lookup_of_the_name_gets_no_answer(tmp_path: Path, record_property: Callable[[str, Any], None], capsys: Any) -> None:
+    """The page ``http://a-name-only-the-proxy-knows.example/`` behind the SOCKS5 proxy that carries names only: retail Firefox 159 loads it, and so must ours, whose own lookup of the name goes to a DNS-over-HTTPS host whose
+    CONNECT ends at a server that does not answer. Ours is given the username and password and the proxy offers it the method 2 only; retail runs behind a proxy of the same class that offers it the method 0. The cell reads the
+    timings of both arms and the order of the CONNECTs each proxy was sent (the module's docstring, «The measure»)."""
+    _run_socks5(tmp_path, False, record_property, capsys)
+
+
+def test_behind_an_http_proxy_that_takes_the_name_the_page_loads_when_the_lookup_of_the_name_gets_no_answer(tmp_path: Path, record_property: Callable[[str, Any], None], capsys: Any) -> None:
+    """The page ``https://a-name-only-the-proxy-knows.example/`` behind the HTTP proxy that carries names only and asks Basic credentials: retail Firefox 159 loads it, and so must ours, whose own lookup of the name goes to a
+    DNS-over-HTTPS host whose CONNECT ends at a server that does not speak TLS. The name of the page ends at a TLS server with a certificate of the lab's authority, which both browsers' profiles trust; every other name ends
+    at a server of plain HTTP. Ours is given the username and password; retail runs behind a proxy of the same class that does not demand them. The cell reads the timings of both arms and the order of the CONNECTs each proxy
+    was sent (the module's docstring, «The measure»)."""
+    _run_http(tmp_path, False, record_property, capsys)
+
+
+def test_behind_a_socks5_proxy_that_takes_the_name_the_page_loads_when_the_connect_of_the_lookup_is_accepted_and_never_answered(tmp_path: Path, record_property: Callable[[str, Any], None], capsys: Any) -> None:
+    """The cell of the SOCKS5 proxy again, with the CONNECT of the host of the DNS-over-HTTPS provider accepted and then held mute (``_MuteServer``): the lookup of ours ends only when its client gives it up. Retail makes no lookup
+    and loads the page; ours must load it too (within ``MUTE_NAVIGATION_GUARD_MS``, the declared red ``NavigationBlocked`` otherwise), and the order of its CONNECTs is the declared difference."""
+    _run_socks5(tmp_path, True, record_property, capsys)
+
+
+def test_behind_an_http_proxy_that_takes_the_name_the_page_loads_when_the_connect_of_the_lookup_is_accepted_and_never_answered(tmp_path: Path, record_property: Callable[[str, Any], None], capsys: Any) -> None:
+    """The cell of the HTTP proxy again, with the CONNECT of the host of the DNS-over-HTTPS provider accepted and then held mute (``_MuteServer``): the lookup of ours ends only when its client gives it up. Retail makes no lookup
+    and loads the page; ours must load it too (within ``MUTE_NAVIGATION_GUARD_MS``, the declared red ``NavigationBlocked`` otherwise), and the order of its CONNECTs is the declared difference."""
+    _run_http(tmp_path, True, record_property, capsys)
