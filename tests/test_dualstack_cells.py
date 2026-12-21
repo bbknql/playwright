@@ -1238,6 +1238,10 @@ def trusting_fakes(monkeypatch, tmp_path, seen: Dict[str, Any], write_databases:
     stack removes the directory afterwards), and the retail executable."""
     import invisible_playwright
 
+    # The fake is the retail browser that makes the model: this unit tests what the lab does with a model made that way (Windows, and a Linux that is not the one of the e2e);
+    # the model made by certutil on Linux, and that the choice follows the system, are tests of tests/test_the_browser_that_prepares_the_trust_model_ends_by_quit_and_not_by_kill.py.
+    monkeypatch.setattr(cells, "TRUST_MODEL_BY_CERTUTIL", False)
+
     class Page:
         def __init__(self, owner: str) -> None:
             self.owner = owner
