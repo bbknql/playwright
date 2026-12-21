@@ -4294,5 +4294,60 @@
   "fix": "oss-invisible/playwright@5db6374af677fb498bbab4b31ec4ba6cc3d66065",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_releases_its_answers_by_event_and_declares_the_order_it_kept.py::test_the_a_that_waits_for_the_aaaa_goes_out_when_the_aaaa_was_sent_though_the_lab_has_no_pace",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the hold of the dual-stack lab (the A after the AAAA, the AAAA after the accept, the answer held in a DoH connection) polled every 2 ms, which on Windows is the tick of 15.6 ms, so the A reached Happy Eyeballs 0-16 ms after the AAAA, inside the 25 ms timer: e2-plain-http read IPv4 where the lab declared IPv6 (windows.7, job 156705542031); a hold that a pace of 3600 s would have ended late now ends only on its event (the AAAA sent, the accept, the stop, the close), the one time left being the guard",
+  "fix": "oss-invisible/playwright@ca66bd51704c77c76f71c070623484d6a7648b89",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_releases_its_answers_by_event_and_declares_the_order_it_kept.py::test_the_log_of_a_run_says_the_order_was_kept_only_when_the_a_was_marked_and_sent_after_the_aaaa",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "declared_family took IPv6 from reference.aaaa_first, a condition that nobody checked on the run (the plain run of retail has no mozlog), so a retail that read IPv4 was called outside the conditions of the lab; the lab DNS log now says whether the A of the name went out marked after-aaaa, sent after the AAAA and with the guard not expired, and a run that read IPv4 where the lab did not keep that order is a lab error that says so",
+  "fix": "oss-invisible/playwright@ca66bd51704c77c76f71c070623484d6a7648b89",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_releases_its_answers_by_event_and_declares_the_order_it_kept.py::test_a_retail_that_read_ipv4_where_the_lab_did_not_keep_the_order_it_declared_is_a_lab_error_of_the_order[unmarked]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "declared_family took IPv6 from reference.aaaa_first, a condition that nobody checked on the run (the plain run of retail has no mozlog), so a retail that read IPv4 was called outside the conditions of the lab; the lab DNS log now says whether the A of the name went out marked after-aaaa, sent after the AAAA and with the guard not expired, and a run that read IPv4 where the lab did not keep that order is a lab error that says so",
+  "fix": "oss-invisible/playwright@ca66bd51704c77c76f71c070623484d6a7648b89",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_releases_its_answers_by_event_and_declares_the_order_it_kept.py::test_a_retail_that_read_ipv4_where_the_lab_did_not_keep_the_order_it_declared_is_a_lab_error_of_the_order[guard-expired]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "declared_family took IPv6 from reference.aaaa_first, a condition that nobody checked on the run (the plain run of retail has no mozlog), so a retail that read IPv4 was called outside the conditions of the lab; the lab DNS log now says whether the A of the name went out marked after-aaaa, sent after the AAAA and with the guard not expired, and a run that read IPv4 where the lab did not keep that order is a lab error that says so",
+  "fix": "oss-invisible/playwright@ca66bd51704c77c76f71c070623484d6a7648b89",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_dualstack_lab_releases_its_answers_by_event_and_declares_the_order_it_kept.py::test_a_retail_that_read_ipv4_where_the_lab_did_not_keep_the_order_it_declared_is_a_lab_error_of_the_order[aaaa-after-the-a]",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "declared_family took IPv6 from reference.aaaa_first, a condition that nobody checked on the run (the plain run of retail has no mozlog), so a retail that read IPv4 was called outside the conditions of the lab; the lab DNS log now says whether the A of the name went out marked after-aaaa, sent after the AAAA and with the guard not expired, and a run that read IPv4 where the lab did not keep that order is a lab error that says so",
+  "fix": "oss-invisible/playwright@ca66bd51704c77c76f71c070623484d6a7648b89",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
