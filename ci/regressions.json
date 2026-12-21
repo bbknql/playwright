@@ -4145,5 +4145,16 @@
   "fix": "oss-invisible/playwright@253d8e527d779c364a7ac1173bf9ed399ff272cf",
   "pr": "oss-invisible/playwright#707",
   "added": "2026-12-20"
+ },
+ {
+  "test": "tests/test_the_root_e2e_that_run_the_trap_go_through_the_private_resolver.py::test_every_run_of_the_trap_as_root_goes_through_the_private_resolver_and_the_steps_are_the_three",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "the resolver trap of the root e2e (tests/_leaks.py ResolverTrap) rewrote the machine's /etc/resolv.conf in place and put it back only in __exit__: a pytest stuck and killed by the timeout of its step left the file on the trap, the agent of the runner could not resolve GitHub (getaddrinfo EAI_AGAIN results-receiver.actions.githubusercontent.com, jobs 156356711370, 156361100973, 156361259018) and the job stayed open until the platform cancelled it at 45 minutes (job 156361259018: Complete job 20:14:35, cancelled 20:46:07; 5 of 25 part-3 jobs); the three root pytest runs of e2e.yml now go through scripts/ci_run_in_private_resolver.sh (a mount namespace with a private copy of the file). Red on the e2e.yml of e77/candidate-2: 3 lines that run the trap as root without the script and 2 steps without the watchdog",
+  "fix": "oss-invisible/playwright@ced76fdc3bd98f762637858c7cd706f6fb4e936a",
+  "pr": "oss-invisible/playwright#722",
+  "added": "2026-12-20"
  }
 ]
