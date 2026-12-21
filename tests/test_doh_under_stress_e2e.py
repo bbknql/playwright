@@ -157,8 +157,8 @@ def test_a_slow_doh_still_resolves_the_name_of_a_proxied_context(firefox_binary,
         "the form in which the browser named the page to the gateway is not the one of its road: %s" % ds.road_form_problems(gw, doh) + why)
     assert ds.page_target(gw, doh, "slow-a.test", pages.port) in gw.connects, (
         "the page was not reached, in the form of the road, through the gateway" + why)
-    assert _asked_outside(doh, "slow-a.test") == [], (
-        "the DoH was asked for a name that is not the proxied context's: %s" % _asked_outside(doh, "slow-a.test") + why)
+    assert _asked_outside(doh, "slow-a.test", gateways=[gw]) == [], (
+        "the DoH was asked for a name that is not the proxied context's: %s" % _asked_outside(doh, "slow-a.test", gateways=[gw]) + why)
     _only_the_doh_road_was_used(doh, gw, watcher)
 
 
@@ -217,6 +217,6 @@ def test_a_name_the_doh_refused_once_resolves_on_the_next_request(firefox_binary
     assert doh.vias_of("flaky-a.test", QTYPE_A) == {"gw"}, "flaky-a.test (A) was not asked by gw only" + why
     assert ds.road_form_problems(gw, doh) == [], (
         "the form in which the browser named the page to the gateway is not the one of its road: %s" % ds.road_form_problems(gw, doh) + why)
-    assert _asked_outside(doh, "flaky-a.test") == [], (
-        "the DoH was asked for a name that is not the proxied context's: %s" % _asked_outside(doh, "flaky-a.test") + why)
+    assert _asked_outside(doh, "flaky-a.test", gateways=[gw]) == [], (
+        "the DoH was asked for a name that is not the proxied context's: %s" % _asked_outside(doh, "flaky-a.test", gateways=[gw]) + why)
     _only_the_doh_road_was_used(doh, gw, watcher)

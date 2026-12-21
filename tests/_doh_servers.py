@@ -51,7 +51,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
+from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
 from urllib.parse import parse_qs, urlsplit
 
 from _lab_echo import NoRoute, connect, is_destination, route
@@ -83,7 +83,12 @@ DOH_PROVIDER_PREFS = {"network.trr.uri": "https://%s%s" % (DOH_HOST, DOH_PATH),
 #: Every CONNECT target the gateways hand to the FakeDoh.
 DOH_TARGETS = frozenset({(DOH_BOOTSTRAP, DOH_PORT), (DOH_HOST, DOH_PORT)})
 
-QTYPE_A, QTYPE_AAAA, QTYPE_HTTPS = 1, 28, 65
+QTYPE_A, QTYPE_NS, QTYPE_AAAA, QTYPE_HTTPS = 1, 2, 28, 65
+#: The pref that names the question a DoH is confirmed with, and the value Firefox gives it when nothing sets it (``pref("network.trr.confirmationNS", "example.com")``, modules/libpref/init/all.js:3274 of the
+#: engine's source; read by ``TRRService::OnTRRPrefChange``, TRRService.cpp:395-398). A test that sets the pref says so with the ``prefs`` it launches with, and the name is read from there.
+CONFIRMATION_NS_PREF, FIREFOX_CONFIRMATION_NS = "network.trr.confirmationNS", "example.com"
+#: How many confirmations a context may put to its DoH: the question and its second attempt (TRRService.cpp:875, the confirmation of Mozilla, which asks an NS question and tries again once; ordine-doh-confirm-2.md, decision 6).
+CONFIRMATION_ATTEMPTS = 2
 RCODE_OK, RCODE_SERVFAIL, RCODE_NXDOMAIN, RCODE_REFUSED = 0, 2, 3, 5
 DOH_TTL = 30
 #: How long the answer of a held name (``FakeDoh.held_names``) is kept: a day, the longest a test outlives. The hold ends with the connection, never with this time (the client resets the stream, or closes the connection, and ``cancelled`` says so).
@@ -184,6 +189,28 @@ def answer_for(names: Dict[str, Union[str, Sequence[str]]], query: Query) -> byt
     if query.qtype == QTYPE_AAAA:
         return build_response(query, RCODE_OK, tuple((QTYPE_AAAA, a.packed) for a in addresses if a.version == 6))
     return build_response(query, RCODE_OK)
+
+
+def confirmation_ns(prefs: Optional[Dict[str, object]] = None) -> str:
+    """The name of the confirmation question: the value of ``network.trr.confirmationNS`` in ``prefs`` (the prefs the session was launched with), else the value Firefox gives the pref (``FIREFOX_CONFIRMATION_NS``)."""
+    return str((prefs or {}).get(CONFIRMATION_NS_PREF, FIREFOX_CONFIRMATION_NS)).lower().rstrip(".")
+
+
+def asked_outside(queries: Iterable[DohQuery], zone_names: Sequence[str], gateways: Sequence[str] = (), prefs: Optional[Dict[str, object]] = None) -> List[DohQuery]:
+    """The ``queries`` whose name is none of ``zone_names`` nor a name under one of them (the question of the HTTPS record of a name is ``_<port>._https.<name>``, which ends with it): the questions of a context that is not the
+    test's own. The ONE question admitted besides is the confirmation of the DoH that a context behind a proxy puts to it when it is made (the same question as Mozilla's, TRRService.cpp:875): type NS, the name of
+    ``confirmation_ns(prefs)``, by a gateway of ``gateways`` (the gateways of the contexts of the test), at most ``CONFIRMATION_ATTEMPTS`` times for each gateway. Any other question, the confirmation by another road (``direct``,
+    a gateway that is not the test's) and the third confirmation of a gateway are listed."""
+    names = tuple(n.lower() for n in zone_names)
+    confirmation, admitted, outside = confirmation_ns(prefs), {}, []
+    for q in queries:
+        if any(q.name == n or q.name.endswith("." + n) for n in names):
+            continue
+        if q.qtype == QTYPE_NS and q.name == confirmation and q.via in gateways and admitted.get(q.via, 0) < CONFIRMATION_ATTEMPTS:
+            admitted[q.via] = admitted.get(q.via, 0) + 1
+            continue
+        outside.append(q)
+    return outside
 
 
 def wait_until(predicate: Callable[[], object], timeout: float, step: float = 0.05) -> bool:
@@ -1247,7 +1274,7 @@ def road_form_problems(double: object, doh: FakeDoh, zone: Optional[object] = No
 
 
 __all__ = [
-    "DOH_BOOTSTRAP", "DOH_HOST", "DOH_PATH", "DOH_PORT", "DOH_PROVIDER_PREFS", "DOH_TARGETS", "DOH_TTL", "H2_AVAILABLE", "QTYPE_A",
+    "DOH_BOOTSTRAP", "DOH_HOST", "DOH_PATH", "DOH_PORT", "DOH_PROVIDER_PREFS", "DOH_TARGETS", "DOH_TTL", "H2_AVAILABLE", "QTYPE_A", "QTYPE_NS", "CONFIRMATION_NS_PREF", "FIREFOX_CONFIRMATION_NS", "CONFIRMATION_ATTEMPTS", "confirmation_ns", "asked_outside",
     "QTYPE_AAAA", "QTYPE_HTTPS", "RCODE_NXDOMAIN", "RCODE_OK", "RCODE_REFUSED", "RCODE_SERVFAIL", "DohAnswer", "DohGateway", "DohQuery",
     "FAILURE_KINDS", "FakeDoh", "Query",
     "answer_for", "build_response", "encode_query", "is_loopback", "make_certificate", "parse_query", "pump",

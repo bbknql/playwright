@@ -85,9 +85,9 @@ def test_a_context_that_is_the_only_proxy_resolves_its_names_by_doh_through_it(f
 
     # The names the DoH was asked for are the names of THIS context and no other: a background name of the default context
     # (a mozilla.org or github.com name...) in the log is a lookup of a context without a proxy sent to the DoH.
-    assert _asked_outside(doh, "page-a.test") == [], (
+    assert _asked_outside(doh, "page-a.test", gateways=[gw]) == [], (
         "the DoH was asked for a name that is not the proxied context's: the default context, which has no proxy, must "
-        "resolve natively and never use the DoH: %s" % _asked_outside(doh, "page-a.test") + why)
+        "resolve natively and never use the DoH: %s" % _asked_outside(doh, "page-a.test", gateways=[gw]) + why)
     # A lookup of a context without `ignore_https_errors` (the default one) can only REFUSE the FakeDoh's certificate: a refusal
     # is a lookup of the wrong context that reached the DoH through this gateway (a dropped connection is not one).
     assert doh.certificate_refusals() == [], (

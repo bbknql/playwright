@@ -585,3 +585,24 @@ def test_a_held_name_and_every_name_under_it_is_held_for_the_whole_day_and_no_ot
     assert doh._delay_of("page-a.test") == 0.0
     assert doh._delay_of("notheld.test") == 0.0, "a name that only ends with the label's text is not under it"
     assert FakeDoh(NAMES, held_names={"Held.Test."}).held_names == {"held.test"}
+
+
+def test_the_confirmation_of_a_proxied_context_is_the_one_question_admitted_outside_its_zone():
+    """The questions of the DoH that no name of the test's zone explains are a leak, but the confirmation of the DoH that a context behind a proxy puts to it when it is made (the question of Mozilla, TRRService.cpp:875;
+    ordine-doh-confirm-2.md, decision 6) is admitted: type NS, the name of ``network.trr.confirmationNS``, by a gateway of the test, twice at most for each gateway. Anything else stays listed, and ``direct`` stays forbidden."""
+    q = ds.DohQuery
+    zone = ["page-a.test"]
+    ns = ds.confirmation_ns()
+    assert ns == "example.com" == ds.FIREFOX_CONFIRMATION_NS, "the name of the confirmation is the one Firefox gives the pref (all.js:3274)"
+    assert ds.confirmation_ns({ds.CONFIRMATION_NS_PREF: "Confirm.Example."}) == "confirm.example", "a test that sets the pref names its own confirmation, read from the prefs it launches with"
+    assert ds.asked_outside([q("page-a.test", QTYPE_A, "gw"), q("_443._https.page-a.test", QTYPE_HTTPS, "gw")], zone) == []
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "gw"), q(ns, ds.QTYPE_NS, "gw")], zone, gateways=["gw"]) == [], "the confirmation and its second attempt"
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "gw")] * 3, zone, gateways=["gw"]) == [q(ns, ds.QTYPE_NS, "gw")], "a third confirmation by the same gateway is listed"
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "gw-a"), q(ns, ds.QTYPE_NS, "gw-b")] * 2, zone, gateways=["gw-a", "gw-b"]) == [], "two for each gateway of the test"
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "direct")], zone, gateways=["gw"]) == [q(ns, ds.QTYPE_NS, "direct")], "by the road of no gateway it is a leak"
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "gw-other")], zone, gateways=["gw"]) == [q(ns, ds.QTYPE_NS, "gw-other")], "by a gateway that is not the test's it is a leak"
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "gw")], zone) == [q(ns, ds.QTYPE_NS, "gw")], "with no gateway named nothing is admitted"
+    others = [q(ns, QTYPE_A, "gw"), q(ns, QTYPE_HTTPS, "gw"), q("other.test", ds.QTYPE_NS, "gw"), q("background.test", QTYPE_A, "gw")]
+    assert ds.asked_outside(others, zone, gateways=["gw"]) == others, "the same name with another type, and another name with the type NS, are leaks"
+    assert ds.asked_outside([q("conf.test", ds.QTYPE_NS, "gw")], zone, gateways=["gw"], prefs={ds.CONFIRMATION_NS_PREF: "conf.test"}) == []
+    assert ds.asked_outside([q(ns, ds.QTYPE_NS, "gw")], zone, gateways=["gw"], prefs={ds.CONFIRMATION_NS_PREF: "conf.test"}) == [q(ns, ds.QTYPE_NS, "gw")], "the name is the pref's, not example.com written by hand"

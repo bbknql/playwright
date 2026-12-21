@@ -181,12 +181,16 @@ def _direct_to_the_doh(watcher):
             if c.remote.rsplit(":", 1)[0] in DOH_ADDRESSES or c.remote.endswith(":53")]
 
 
-def _asked_outside(doh, *zone_names):
+def _asked_outside(doh, *zone_names, gateways=(), prefs=None):
     """The FakeDoh queries whose name is none of `zone_names` nor a name under one of them (the question of the HTTPS
     record of a name is `_<port>._https.<name>`, which ends with it). Empty when only the names of the test's own
-    contexts were asked, i.e. when no background name of another context reached the DoH."""
-    names = tuple(n.lower() for n in zone_names)
-    return [q for q in doh.queries if not any(q.name == n or q.name.endswith("." + n) for n in names)]
+    contexts were asked, i.e. when no background name of another context reached the DoH.
+
+    The one question admitted besides is the confirmation of the DoH that a context behind a proxy puts to it when it is made, the same question as
+    Mozilla's (TRRService.cpp:875; ordine-doh-confirm-2.md, decision 6): type NS, the name of the pref `network.trr.confirmationNS` (`prefs` when the test sets it,
+    else the Firefox default, `_doh_servers.confirmation_ns`), by a gateway of `gateways` (the gateways of the test's contexts), at most twice for each gateway (the
+    question and its second attempt). Any other question, that one by `direct` or by another gateway, and a third one are listed (`_doh_servers.asked_outside`)."""
+    return ds.asked_outside(doh.queries, zone_names, gateways=[g if isinstance(g, str) else g.name for g in gateways], prefs=prefs)
 
 
 def _assert_every_connection_went_through_the_gateway(doh, *proxies):

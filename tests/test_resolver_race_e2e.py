@@ -144,9 +144,9 @@ def _back_to_back_contexts(mode, firefox_binary, doh, pages, gateway, trap, watc
         # No launch proxy: the default context is the machine's own network. It resolves natively and never uses the DoH:
         # no name but the rounds' in the DoH log, and no failed handshake (only the default context lacks the certificate
         # exception, so a failed handshake is a lookup of the default context that reached the DoH).
-        assert _asked_outside(doh, *names) == [], (
+        assert _asked_outside(doh, *names, gateways=gateways) == [], (
             "the DoH was asked for a name that is not one of the proxied contexts' (the default context has no proxy and "
-            "must resolve natively): %s" % _asked_outside(doh, *names) + why)
+            "must resolve natively): %s" % _asked_outside(doh, *names, gateways=gateways) + why)
         assert doh.certificate_refusals() == [], (
             "a context without the FakeDoh certificate exception used the DoH (it refused the certificate): %s (every failed "
             "handshake: %s)" % (doh.certificate_refusals(), doh.tls_failures) + why)
@@ -190,9 +190,9 @@ def _beside_a_proxied_context(firefox_binary, doh, pages, gateway, trap, watcher
         assert ("127.0.0.1", home_b.port) not in gw_a.connects, (
             "B's page went through A's gateway: B, which has no proxy, borrowed the proxy of A" + why)
         # B's lookups are the machine's own and never show up at the FakeDoh: only A's name was asked, by A's gateway.
-        assert _asked_outside(doh, name_a) == [], (
+        assert _asked_outside(doh, name_a, gateways=[gw_a]) == [], (
             "the FakeDoh was asked for a name that is not A's (B and the default context have no proxy and must not use the "
-            "DoH): %s" % _asked_outside(doh, name_a) + why)
+            "DoH): %s" % _asked_outside(doh, name_a, gateways=[gw_a]) + why)
         assert "direct" not in {q.via for q in doh.queries}, "something reached the DoH without A's proxy" + why
         assert doh.certificate_refusals() == [], (
             "a context without the FakeDoh certificate exception used the DoH (it refused the certificate): %s (every failed "
