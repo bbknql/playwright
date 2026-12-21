@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.65.0] - 2026-12-21
+## [0.65.0] - 2026-12-22
 
 ### Added
 - `InvisiblePlaywright(viewport={"width": 1280, "height": 720})`, sync and async, also with `profile_dir=`: the size of the pages the launch
@@ -161,9 +161,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Known difference.** Behind a proxy that receives names, two resolvers answer for one name: the session's own DNS-over-HTTPS lookup through the proxy and the proxy itself, which
   resolves the name to connect. The authoritative DNS server of the site can therefore see two resolvers. This is measured on the cells of a proxy that takes names only (`tests/test_dualstack_matrix_e2e.py`), and it is the choice described in the entry below.
   stock-test: tests/test_dualstack_matrix_e2e.py::test_every_cell_reads_what_retail_reads_or_its_difference_is_declared
-- **Open defect, not measured.** Behind a proxy that receives names, the proxy chooses the family of a name with both families, where a
-  user at home on a dual-stack line races the two; the proxy's answer chooses the server reached, and the connect time holds the proxy's
-  lookup. No test measures these yet: the cells of a proxy that takes names only have an exit with IPv4 only and no UDP.
+- **Not seen.** A proxy that takes names only and has an exit with IPv6 too. The proxy resolves the name to connect, as it does for a retail
+  Firefox behind it, so there the proxy would choose the family of a name with both families, and the server reached, where a user at home on
+  a dual-stack line races the two. The census of real proxies of 18 December 2026 (13 endpoints of five providers) has none: the 4 endpoints that
+  take names only are of one provider, and their exits have IPv4 only. The cells of a proxy that takes names only have that exit
+  (`tests/test_dualstack_matrix_e2e.py`).
 - Behind a proxy the session does its own DNS-over-HTTPS lookup of every name, through the proxy. When a road is born (the launch, or a
   context given a proxy of its own) the browser first asks the DNS server one question. On a road that carries the name to the proxy, if
   that question gets no answer (the proxy opens no tunnel to the DNS server, for example), the road does no lookup of its own: the proxy
@@ -177,13 +179,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   goes to the speech service of the host, as in Firefox, and with no speech engine there the utterance ends with `error` or with no event
   (`tests/test_speak_of_a_declared_voice_ends_as_retail_on_windows_and_as_error_on_linux_e2e.py`, which measures a host without
   speech-dispatcher).
-- **Open defect, not measured.** Behind a proxy that gives another exit to each connection (a proxy with no fixed session), the launch
-  goes on: the core marks the exit as not stable (`Exit.stable` is `False`) and the check of the exit during the session does not end
-  the session for a different address. A site then sees each connection come from a different address, which a home line does not do.
-  To be one home line, use the fixed (sticky) session of the proxy provider. The measurement and the check have their tests (core
+- Behind a proxy that gives another exit to each connection (a proxy with no fixed session), the launch goes on: the core marks the exit
+  as not stable (`Exit.stable` is `False`) and the check of the exit during the session does not end the session for a different address.
+  A site then sees each connection come from a different address, which a home line does not do, and it sees the same of a retail Firefox
+  behind that proxy: on Linux the page loads for both, with the same outcome (cells `exit-rotates-http`, `exit-rotates-https` and
+  `exit-rotates-socks5` of `tests/test_dualstack_matrix_e2e.py`). To be one home line, use the fixed (sticky) session of the proxy
+  provider. The measurement and the check have their tests (core
   `tests/test_an_exit_that_rotates_is_measured_once_and_is_not_refused.py`, wrapper
-  `tests/test_the_exit_check_compares_the_exit_the_core_measures.py`); no cell compares a retail Firefox behind the same rotating
-  proxy yet.
+  `tests/test_the_exit_check_compares_the_exit_the_core_measures.py`).
 - Behind a proxy whose exit was one at launch (`Exit.stable` is `True`, or was not measured), when the exit changes while the session
   is open, as when a sticky session expires, the session goes on and the time zone and the position follow the new exit: at most
   every 120 seconds the call that opens a context or a page measures the exit again, and the zone and the position the core decides for it
