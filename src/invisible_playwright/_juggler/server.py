@@ -6002,15 +6002,15 @@ class BrowserDispatcher(Dispatcher):
     launch_values: Dict[str, Any] = {}
 
     def op_set_session_road(self, params: Dict) -> Any:
-        """The road of the SESSION moved (its exit changed with the same families, `_session.road_to_follow`): `{"exit": <the wire form of an Exit>}`. A name of this
+        """The road of the SESSION moved (its exit changed with the same families, `_session.road_to_follow`): `{"exit": <the JSON string of `Exit.to_wire()`>}` (a string: the channel takes the `None`s out of a dict, `_pw/_impl/_connection.py:_filter_none`, and the exit would arrive other than it was). A name of this
         package alone (no Playwright client has it), sent by the client the way it sends `setSessionGeo`. It is the very first command of the session
         (`launch_proxy_command` of the core: `Browser.setBrowserProxy` with the proxy of the launch and the road of the exit) sent again with the new exit, which is
         what `Browser.setBrowserProxy` repeated means to the engine. The road of a context given a proxy of its own is another command (`Browser.setContextProxy`, `exit_follow.py`).
 
         The exit is the client's measurement, whole, and nothing is measured here. A command the engine refuses raises to the client, which keeps the road it had."""
         try:
-            command, body = launch_proxy_command(self.launch_proxy, exit=Exit.from_wire(params["exit"]))
-        except (KeyError, ValueError) as exc:
+            command, body = launch_proxy_command(self.launch_proxy, exit=Exit.from_wire(json.loads(params["exit"])))
+        except (KeyError, TypeError, ValueError) as exc:
             raise ProtocolException("setSessionRoad cannot be applied: %s" % exc)
         self.conn.send(command, body)
         return None
