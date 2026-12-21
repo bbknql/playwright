@@ -1278,6 +1278,13 @@ def trusting_fakes(monkeypatch, tmp_path, seen: Dict[str, Any], write_databases:
                     database.write(params["args"][0].encode("ascii") + b";")
             return {"value": "{}"}
 
+        def quit(self, seconds: float = 90.0) -> int:
+            """As the real session's (``RetailSession.quit``, tests/_retail_reference.py): an open session is ended the way a user's ends and its exit code is returned; one that is not open is a ``RuntimeError``."""
+            if self._profile is None:
+                raise RuntimeError("the retail session is not open")
+            seen["retail_quit"] = True
+            return 0
+
         def __exit__(self, *exc: Any) -> None:
             seen["retail_closed"] = True
 
@@ -1320,6 +1327,7 @@ def test_ours_starts_on_a_profile_whose_database_of_roots_the_retail_function_pr
     assert seen["cert9"] == b"roots:QUJD;REVG;", "the database ours starts with holds each root the retail function imported, in order"
     assert seen["profile_files"] == ["cert9.db", "key4.db"], "the databases and nothing else (pkcs11.txt names the directory of the profile it was made in)"
     assert seen["retail_closed_at_launch"] is True, "the retail browser that made the model is closed before ours starts"
+    assert seen["retail_quit"] is True, "the retail browser that made the model was ended the way a user's ends (quit) before its files were copied"
     assert seen["args"] == (7,), "the seed of the case is the seed of ours: the profile has no record of another"
     assert not seen["profile"].exists(), "the directory of the session is removed when the session ends"
     assert record["tls"] == cells.TLS_OURS_CA == "ignore_https_errors+trusted_ca"
