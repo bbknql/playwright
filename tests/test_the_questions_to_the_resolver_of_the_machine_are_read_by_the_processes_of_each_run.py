@@ -505,7 +505,7 @@ REAL_EVENT = ("<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/eve
 def test_the_events_as_wevtutil_writes_them_with_single_quotes_are_read_with_the_name_the_type_and_the_process():
     found = machine_resolver()
     text = REAL_EVENT % (3006, 17, 812, "Dual.Test.", 1) + "\r\n" + REAL_EVENT % (3006, 18, 4242, "aus5.mozilla.org", 28) + "\r\n" + REAL_EVENT % (3008, 19, 812, "dual.test", 1)
-    assert found.queries_of(found.parse_events(text)) == [{"name": "dual.test", "type": "A", "pid": 812, "record": 17}, {"name": "aus5.mozilla.org", "type": "AAAA", "pid": 4242, "record": 18}]
+    assert found.queries_of(found.parse_events(text)) == [{"name": "dual.test", "type": "A", "pid": 812, "record": 17, "options": 1073741824}, {"name": "aus5.mozilla.org", "type": "AAAA", "pid": 4242, "record": 18, "options": 1073741824}]
     assert [e["event"] for e in found.parse_events(text)] == [3006, 3006, 3008] and found.parse_events(text)[0]["data"] == {"QueryName": "Dual.Test.", "QueryType": "1", "QueryOptions": "1073741824"}
     assert found.count_raw_events(text) == 3
     both = found.parse_events(REAL_EVENT % (3006, 1, 5, "a.test", 1) + EVENT % (3006, 2, 6, "b.test", 28))

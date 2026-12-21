@@ -737,17 +737,14 @@ def _ttl_reading(record: Optional[Dict[str, Any]]) -> Optional[str]:
     return "; ".join(shown) if shown else "none"
 
 
-#: The groups whose processes are Firefox, which is the one that asks the TTL of an entry of its cache (the core is Python: no necko, no question of the TTL).
-TTL_GROUPS = ("browser", ROLE_PING, ROLE_GENERATOR)
-
-
 def _ttl_findings(record: Dict[str, Any], skip: FrozenSet[str] = frozenset()) -> List[str]:
     """What is wrong with the questions of the TTL of a record that carries them (``record["ttl"]``; none for one that does not), by pair and group, with nothing that varies from run to run in the text (the text is what the cells of the matrix match on): on Windows necko asks, for each entry of its cache and
     for each of A and AAAA, one question of the TTL (``nsHostResolver.cpp:1665-1681``, ``GetAddrInfo.cpp:418-441``), so
 
     * a question of the TTL with no resolution of its own is a reading that lost the resolution or a question that is no entry's;
-    * an event with the flag of a type that is not A or AAAA is neither a resolution nor a question of the TTL that is paired with one (the TTL is asked for those two);
-    * a resolution of a Firefox group (``TTL_GROUPS``) of A or AAAA that has no question of the TTL of its own is the declaration gone: necko no longer asks the TTL (the pref ``network.dns.get-ttl``, ``StaticPrefList.yaml:15822-15828``) or the reading no longer sees it.
+    * an event with the flag of a type that is not A or AAAA is neither a resolution nor a question of the TTL that is paired with one (the TTL is asked for those two).
+
+    The reverse (a resolution with no question of the TTL) is not judged: not every resolution of Firefox goes through the second lookup of the TTL (``ipv4only.arpa`` does not), retail does the same, and the questions of the TTL are Mozilla's behaviour on both sides, not a difference from retail; ``machine.questions.ttl`` only shows them.
     ``skip``: the names that are not judged (those of the background)."""
     found: List[str] = []
     ttl = record.get("ttl")
@@ -762,12 +759,6 @@ def _ttl_findings(record: Dict[str, Any], skip: FrozenSet[str] = frozenset()) ->
                 found.append("ttl %s of the %s: an event with the flag of the TTL that is neither a resolution nor a question of the TTL paired with one (the TTL is asked for A and AAAA)" % (pair, group))
             elif not counts.get(group, {}).get(pair, 0):
                 found.append("ttl %s of the %s: a question of the TTL with no resolution of its own" % (pair, group))
-    for group in TTL_GROUPS:
-        for pair, entries in sorted((counts.get(group) or {}).items()):
-            if _name_of(pair) in skip or _type_of(pair) not in LOOKUP_TYPES:
-                continue
-            if (ttl.get(group) or {}).get(pair, 0) < entries:
-                found.append("ttl %s of the %s: an entry of the cache with no question of the TTL (the declared group is gone)" % (pair, group))
     return found
 
 

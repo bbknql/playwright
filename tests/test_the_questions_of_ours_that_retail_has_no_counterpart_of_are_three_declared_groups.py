@@ -355,9 +355,10 @@ def test_a_question_of_the_ttl_with_no_entry_of_its_own_is_red_and_a_flag_with_n
     assert [d.signature for d in mr.check(unread, retail_with_ttl(), expectation())[0]][0].startswith("machine.questions ours=unmeasured")
 
 
-def test_an_entry_of_a_firefox_group_with_no_question_of_the_ttl_and_a_flag_on_a_type_that_is_not_a_lookup_are_red_and_a_record_with_no_options_says_nothing_of_the_ttl():
+def test_an_entry_with_no_question_of_the_ttl_is_not_red_because_not_every_resolution_of_firefox_asks_it_and_a_flag_on_a_type_that_is_not_a_lookup_is_red_and_a_record_with_no_options_says_nothing_of_the_ttl():
     no_question = run_of_ours(*entries(GATEWAY, BROWSER), event("dual.test", "A", BROWSER, 0), *entries(GATEWAY, PING_1, ("A",)), processes={mr.ROLE_PING: 1, mr.ROLE_GENERATOR: 0})
-    assert findings(no_question, retail_with_ttl(), expectation()) == ["machine.questions ttl dual.test/A of the browser: an entry of the cache with no question of the TTL (the declared group is gone)"]
+    assert findings(no_question, retail_with_ttl(), expectation()) == [], "ipv4only.arpa is resolved by Firefox with no second lookup of the TTL, on retail as on ours: the questions of the TTL are Mozilla's behaviour on both sides, and they are only shown"
+    assert mr.TTL_COLUMN in mr.check(no_question, retail_with_ttl(), expectation())[2]
     odd = run_of_ours(*BROWSER_ENTRIES, *entries("dual.test", BROWSER, ("HTTPS",)), processes={mr.ROLE_PING: 0, mr.ROLE_GENERATOR: 0})
     assert "machine.questions ttl dual.test/HTTPS of the browser: an event with the flag of the TTL that is neither a resolution nor a question of the TTL paired with one (the TTL is asked for A and AAAA)" in findings(odd, retail_with_ttl(), expectation())
     plain = windows(*both_types(GATEWAY, CORE), *both_types(GATEWAY, BROWSER), event("dual.test", "A", BROWSER), processes=COUNTS)
