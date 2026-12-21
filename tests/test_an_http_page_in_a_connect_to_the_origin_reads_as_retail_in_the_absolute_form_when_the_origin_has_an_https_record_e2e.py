@@ -22,7 +22,8 @@ One lab (``_proxy_lab.Lab``: a FakeDoh, the CA, the plain page, the TLS site, th
   (``_lab_echo.route``), so the core declares ``forms.port_80`` ``accepted``), with the page the first request it makes to the origin.
 
 The reading, per arm of the proxy: ``location.protocol``, the ``(scheme, port)`` of every request the plain page and the TLS site answered for ``/`` (``Lab.requests``) and the FORM the proxy of that arm saw for the origin: the ``(command, form)`` of its records
-whose target is the name (``form`` is ``connect`` for ``CONNECT <name>:<port>`` and ``absolute`` for ``GET http://<name>:<port>/``, ``_dualstack_proxies._serve_http``), at the port of the plain page and at the port of the TLS site. One proxy per arm, started and stopped by the arm (as ``stock_page`` does).
+at the port of the plain page and at the port of the TLS site (``form`` is ``connect`` for ``CONNECT <target>:<port>`` and ``absolute`` for ``GET http://<name>:<port>/``, ``_dualstack_proxies._serve_http``). The records are kept by port, not by target: ours names the ADDRESS the browser resolved in the CONNECT
+(``CONNECT 127.0.0.1:<port>``, where the road accepts addresses, core decision ``core-19``) and retail names the host in the absolute form. The control that ours tunnelled holds when every record at those two ports is a CONNECT and there is one: the tunnel is the one of the page or, if ours upgraded it, the one of the TLS site. One proxy per arm, started and stopped by the arm (as ``stock_page`` does).
 
 The control of the form. The two retail arms must have sent the page to the proxy in the absolute form, and ours in a tunnel: if ours did not tunnel, the lab did not make the core measure that the proxy accepts a CONNECT to port 80 (or the engine did not ask for the tunnel), and what ours reads says nothing about the tunnel;
 ``BrokenControl`` says it, with the CONNECTs to port 80 the proxy of ours recorded (the probe of the core). If a retail arm did not send the absolute form, ``BrokenControl`` too.
@@ -77,22 +78,31 @@ def _read(lab: Lab, goto: Any, evaluate: Any, name: str, record: bool) -> Dict[s
     return {"protocol": evaluate("location.protocol"), "served": served}
 
 
-def _forms(lab: Lab, proxy: LabProxy, mark: int, name: str) -> List[Tuple[str, str, int]]:
-    """What the proxy was asked for the origin after ``mark``: ``(command, form, port)`` of its records whose target is ``name``, at the port of the plain page and at the port of the TLS site, without repeats, in the order of the first."""
+def _forms(lab: Lab, proxy: LabProxy, mark: int) -> List[Tuple[str, str, int]]:
+    """What the proxy was asked for the origin after ``mark``: ``(command, form, port)`` of its records at the port of the plain page and at the port of the TLS site, without repeats, in the order of the first.
+    The records are kept by PORT and not by the target they name: behind a proxy whose road accepts addresses the engine makes the tunnel name the address the browser resolved (``CONNECT 127.0.0.1:<port>``, the first address of the DoH answer;
+    core decision ``core-19``, ``StealthConnectTarget.cpp``), while retail sends the name in the absolute form (``GET http://<name>:<port>/``), so a filter on the name would read the tunnel of ours as nothing. The two ports are the lab's own and
+    nothing else of the lab uses them (the DoH, the probes of the exit and the echoes are at other ports), and the proxy of an arm is started for that arm alone."""
     seen: List[Tuple[str, str, int]] = []
     for record in proxy.records[mark:]:
-        if record.get("target") == name and record.get("port") in (lab.page_port, lab.site_port):
+        if record.get("port") in (lab.page_port, lab.site_port):
             entry = (str(record.get("command")), str(record.get("form")), int(record["port"]))
             if entry not in seen:
                 seen.append(entry)
     return seen
 
 
+def _recorded(lab: Lab, proxy: LabProxy, mark: int) -> List[Tuple[str, Any, int, Any]]:
+    """The records of the proxy after ``mark`` at the two ports of the origin as ``(command, target, port, outcome)``: what a failure message shows of the origin's requests, whatever name or address they carry."""
+    return [(str(r.get("command")), r.get("target"), int(r["port"]), r.get("outcome")) for r in proxy.records[mark:] if r.get("port") in (lab.page_port, lab.site_port)]
+
+
 def _read_behind(lab: Lab, goto: Any, evaluate: Any, proxy: LabProxy, name: str) -> Dict[str, Any]:
-    """:func:`_read` with the HTTPS record, and the forms the proxy saw while it ran."""
+    """:func:`_read` with the HTTPS record, and the forms the proxy saw while it ran (``forms``) with the records they come from (``records``)."""
     mark = len(proxy.records)
     reading = _read(lab, goto, evaluate, name, True)
-    reading["forms"] = _forms(lab, proxy, mark, name)
+    reading["forms"] = _forms(lab, proxy, mark)
+    reading["records"] = _recorded(lab, proxy, mark)
     return reading
 
 
@@ -108,9 +118,9 @@ def _retail_behind_the_proxy(lab: Lab, native: bool) -> Iterator[Tuple[Any, Any,
         proxy.stop()
 
 
-def _only(reading: Dict[str, Any], form: str, lab: Lab) -> bool:
-    """True when the proxy saw the page of the origin (its port of the plain page) in ``form`` and in no other."""
-    return {f for _command, f, port in reading["forms"] if port == lab.page_port} == {form}
+def _only(reading: Dict[str, Any], form: str, ports: Tuple[int, ...]) -> bool:
+    """True when the proxy saw the origin at ``ports`` in ``form`` and in no other, and saw it at least once."""
+    return {f for _command, f, port in reading["forms"] if port in ports} == {form}
 
 
 def test_an_http_page_in_a_connect_to_its_origin_reads_as_retail_does_in_the_absolute_form_when_the_origin_has_an_https_record(tmp_path):
@@ -136,16 +146,17 @@ def test_an_http_page_in_a_connect_to_its_origin_reads_as_retail_does_in_the_abs
             with _retail_behind_the_proxy(lab, native) as (evaluate, goto, proxy):
                 readings[label] = _read_behind(lab, goto, evaluate, proxy, names[label])
         everything = "; ".join(_line(label, readings[label]) for label in labels[2:4])
-        wrong = [label for label in labels[2:4] if not _only(readings[label], ABSOLUTE, lab)]
+        wrong = [label for label in labels[2:4] if not _only(readings[label], ABSOLUTE, (lab.page_port,))]
         if wrong:
             raise BrokenControl("retail Firefox 159 behind the HTTP lab proxy did not send the page of the origin in the absolute form (%s), so the lab does not make retail send what a user at home sends and this says nothing about ours. %s" % (", ".join(wrong), everything))
         with ours_tab(lab, "http", lab.trust_model(), tmp_path) as (evaluate, _pause, goto, proxy):
             readings[labels[4]] = _read_behind(lab, goto, evaluate, proxy, names[labels[4]])
             port_80 = [(str(r.get("command")), str(r.get("target")), r.get("outcome")) for r in proxy.records if r.get("port") == 80]
         listing = "; ".join(_line(label, readings[label]) for label in labels[2:])
-        if not _only(readings[labels[4]], TUNNEL, lab):
+        if not _only(readings[labels[4]], TUNNEL, (lab.page_port, lab.site_port)):
             raise BrokenControl("ours behind the HTTP lab proxy did not send the page of the origin in a CONNECT, so the lab did not make the core measure that the proxy accepts a CONNECT to port 80 (or the engine did not ask for the tunnel) and what ours reads says "
-                                "nothing about the tunnel. The CONNECTs and requests to port 80 the proxy recorded (command, target, outcome): %s. %s" % (port_80 or "none", listing))
+                                "nothing about the tunnel. The CONNECTs and requests to port 80 the proxy recorded (command, target, outcome): %s. The records at the port of the plain page and at the port of the TLS site (command, target, port, outcome): %s. %s"
+                                % (port_80 or "none", readings[labels[4]]["records"] or "none", listing))
         ours_reading, native_reading, trr3_reading = readings[labels[4]], readings[labels[2]], readings[labels[3]]
         # The verdict is on the protocol and on the servers that answered; the forms are the control above.
         verdicts = [(r["protocol"], r["served"]) for r in (ours_reading, native_reading, trr3_reading)]
