@@ -742,7 +742,7 @@ TTL_GROUPS = ("browser", ROLE_PING, ROLE_GENERATOR)
 
 
 def _ttl_findings(record: Dict[str, Any], skip: FrozenSet[str] = frozenset()) -> List[str]:
-    """What is wrong with the questions of the TTL of a record that carries them (``record["ttl"]``; none for one that does not), by pair and group, with nothing that varies from run to run in the text (the declared differences match it): on Windows necko asks, for each entry of its cache and
+    """What is wrong with the questions of the TTL of a record that carries them (``record["ttl"]``; none for one that does not), by pair and group, with nothing that varies from run to run in the text (the text is what the cells of the matrix match on): on Windows necko asks, for each entry of its cache and
     for each of A and AAAA, one question of the TTL (``nsHostResolver.cpp:1665-1681``, ``GetAddrInfo.cpp:418-441``), so
 
     * a question of the TTL with no resolution of its own is a reading that lost the resolution or a question that is no entry's;

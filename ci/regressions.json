@@ -4413,5 +4413,19 @@
   "fix": "oss-invisible/playwright@aaeb443f372212dff0ef74ef5c9a9ad2b17b8457",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_questions_of_ours_that_retail_has_no_counterpart_of_are_three_declared_groups.py::test_the_ping_of_windows_1_nine_events_of_three_processes_three_of_them_with_the_flag_is_three_entries_and_no_difference",
+  "defect": "the machine resolver of the lab counted the events of the DNS client, and on Windows each entry of the cache of necko is three events for each type (a resolution, the second lookup for the TTL and a DnsQuery_A with DNS_QUERY_DONT_RESET_TTL_VALUES, nsHostResolver.cpp:1665-1681, GetAddrInfo.cpp:418-441) and each renewal adds two, so the rules judged the times and not the product: dualstack.windows.1, the ping read 9 events of 3 processes, 3 with the flag, against the rule of 1 for each type and process (run 50841789782); the reader keeps the QueryOptions and counts the entries (events with no flag minus events with the flag), the questions of the TTL are a declared group, and the case is red on the old reader",
+  "fix": "oss-invisible/playwright@9d9a6f6716a32dbd9be7d84ef5c59e6cd20bc637",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_the_questions_of_ours_that_retail_has_no_counterpart_of_are_three_declared_groups.py::test_the_browser_of_windows_7_eight_events_against_five_with_the_renewals_is_ours_not_more_than_retail_in_entries",
+  "defect": "the machine resolver of the lab counted the events of the DNS client, and on Windows each entry of the cache of necko is three events for each type (a resolution, the second lookup for the TTL and a DnsQuery_A with DNS_QUERY_DONT_RESET_TTL_VALUES, nsHostResolver.cpp:1665-1681, GetAddrInfo.cpp:418-441) and each renewal adds two, so the rules judged the times and not the product: dualstack.windows.7, the browser read 8 events against 5 of retail with the renewals of the TTL of 1 s of the lab (run 50841789782); the reader keeps the QueryOptions and counts the entries (events with no flag minus events with the flag), the questions of the TTL are a declared group, and the case is red on the old reader",
+  "fix": "oss-invisible/playwright@9d9a6f6716a32dbd9be7d84ef5c59e6cd20bc637",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
