@@ -383,3 +383,23 @@ def test_linux_reads_no_question_of_the_ttl():
     records = [{"client": "clipx", "name": PROBE, "type": "A"}, {"client": "clipx", "name": GATEWAY, "type": "A"}]
     linux = mr.linux_record(records, "clipx", PROBE, None)
     assert "ttl" not in linux and mr.TTL_COLUMN not in mr.check(linux, linux, expectation())[2]
+
+
+def _linux_lookups_gone(ours: Dict[str, int], measures: int) -> List[str]:
+    """The findings of the group of the measures on Linux, ours against a retail that asked the name twice with each type (one for each origin attribute)."""
+    return mr._lookups_gone_findings(GATEWAY, measures, {"all": ours}, {"all": {"A": 2, "AAAA": 2}})
+
+
+def test_on_linux_ours_that_asks_once_for_the_engine_and_once_for_the_measure_keeps_the_group_of_the_measures():
+    assert _linux_lookups_gone({"A": 2, "AAAA": 2}, 1) == [], "the engine asks once for each endpoint, retail once for each origin attribute, and no ping process asked at the close"
+
+
+@pytest.mark.parametrize("ours, measures, short", [
+    ({"A": 1, "AAAA": 1}, 1, ["A", "AAAA"]),
+    ({"A": 1, "AAAA": 2}, 1, ["A"]),
+    ({"A": 2, "AAAA": 2}, 2, ["A", "AAAA"]),
+], ids=["the-measure-is-gone", "the-measure-of-one-type-is-gone", "one-measure-of-two-is-gone"])
+def test_on_linux_a_measure_that_is_gone_is_a_difference_of_each_type_that_is_short(ours, measures, short):
+    text = "1 measure" if measures == 1 else "%d measures" % measures
+    assert _linux_lookups_gone(ours, measures) == [
+        "proxy name %s: the lookups of the measures of the exit are gone, %s: ours %d < the engine floor 1 + %s" % (GATEWAY, kind, ours[kind], text) for kind in short]

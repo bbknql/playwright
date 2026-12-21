@@ -666,6 +666,17 @@ def _engine_floor(kind: str, retail_asked: int) -> int:
     return min(retail_asked, 1) if kind in LOOKUP_TYPES else retail_asked
 
 
+def _name_floor(kind: str, retail_asked: int, measures: int) -> int:
+    """The least ours asks of a type for the name of the proxy when retail asks ``retail_asked``: ``_engine_floor`` plus, for a type retail asked, the lookups of the ``measures`` of the exit (A and AAAA: ``LOOKUPS_PER_MEASURE`` for each)."""
+    declared = measures * LOOKUPS_PER_MEASURE if retail_asked and kind in LOOKUP_TYPES else 0
+    return _engine_floor(kind, retail_asked) + declared
+
+
+def _name_floor_total(retail: Mapping[str, int], measures: int) -> int:
+    """The least ours asks for the name of the proxy over all the types: the engine floor of each type retail asked, plus one for each measure (a core that measures through the name asks it at least once for each, whatever the type)."""
+    return sum(_engine_floor(kind, asked) for kind, asked in retail.items()) + measures
+
+
 def name_question_judgement(ours: Mapping[str, int], retail: Mapping[str, int], declared: DeclaredNameQuestions, counted: bool = True) -> List[Tuple[bool, str]]:
     """``(excess, text)`` of each finding of ``name_question_findings``: ``excess`` is True for a question of ours beyond what retail and the declared groups ask (the count of the type above them, or a type that only a group-less ours put), the one direction in which a ping process that was
     not counted (``DeclaredNameQuestions.unread``) makes the finding no measure of ours; False for fewer than retail and for a declared group gone, which no uncounted process explains.
@@ -682,7 +693,7 @@ def name_question_judgement(ours: Mapping[str, int], retail: Mapping[str, int], 
         per_measure = LOOKUPS_PER_MEASURE if kind in LOOKUP_TYPES else 0
         pings = declared.pings if kind in LOOKUP_TYPES else 0
         allowed = declared.measures * per_measure + pings
-        floor = _engine_floor(kind, theirs) + (declared.measures * per_measure if theirs else 0)
+        floor = _name_floor(kind, theirs, declared.measures)
         if counted and asked < floor:
             found.append((False, "%s: ours %d < the engine floor %d + %s %d" % (kind, asked, _engine_floor(kind, theirs), GROUP_MEASURE, floor - _engine_floor(kind, theirs))))
         elif counted and asked > theirs + allowed:
@@ -691,9 +702,9 @@ def name_question_judgement(ours: Mapping[str, int], retail: Mapping[str, int], 
             found.append((False, "%s: ours did not put it and retail did" % kind))
         elif not counted and asked and not theirs and not allowed:
             found.append((True, "%s: ours put it, retail did not, and no declared group asks it" % kind))
-    floor_total = sum(_engine_floor(kind, retail.get(kind, 0)) for kind in retail)
-    if counted and declared.measures > 0 and sum(ours.values()) < floor_total + declared.measures:
-        found.append((False, "%s gone: ours %d < retail %d + %d measure%s" % (GROUP_MEASURE, sum(ours.values()), floor_total, declared.measures, "" if declared.measures == 1 else "s")))
+    total = _name_floor_total(retail, declared.measures)
+    if counted and declared.measures > 0 and sum(ours.values()) < total:
+        found.append((False, "%s gone: ours %d < retail %d + %d measure%s" % (GROUP_MEASURE, sum(ours.values()), total - declared.measures, declared.measures, "" if declared.measures == 1 else "s")))
     return found
 
 
@@ -830,12 +841,24 @@ def _proxy_name_findings(name: str, measures: int, mine: Dict[str, Dict[str, int
 
 def _lookups_gone_findings(name: str, measures: int, mine: Dict[str, Dict[str, int]], theirs: Dict[str, Dict[str, int]]) -> List[str]:
     """The group of the measures of the exit is declared, so it must be there: the core asks the resolver of the machine for the name of the proxy at least once for each measure (``measures``, whatever the type: a machine with no IPv6 asks for A alone). Windows: the questions of the core
-    alone; Linux (the group ``all``): ours in total against retail's in total plus the measures. Fewer is the declared group gone (the core measures no more, or no longer through the name), and the declaration is to be taken out with the change that did it."""
+    alone; Linux (the group ``all``): for each of A and AAAA that retail asked, ours against ``_name_floor``, and in total against ``_name_floor_total`` (the floors of ``name_question_judgement``: the engine of ours asks once for each endpoint where retail asks once for each origin
+    attribute). Fewer is the declared group gone (the core measures no more, or no longer through the name), and the declaration is to be taken out with the change that did it."""
     if measures <= 0:
         return []
     if "all" in mine or "all" in theirs:
-        ours_n, retail_n = sum(sum(group.values()) for group in mine.values()), sum(sum(group.values()) for group in theirs.values())
-        return ["%s %s: the lookups of the measures of the exit are gone, ours %d < retail %d + %s" % (CLASS_PROXY, name, ours_n, retail_n, _measures_text(measures))] if ours_n < retail_n + measures else []
+        ours: Dict[str, int] = {}
+        retail: Dict[str, int] = {}
+        for found, groups in ((ours, mine), (retail, theirs)):
+            for group in groups.values():
+                for kind, n in group.items():
+                    found[kind] = found.get(kind, 0) + n
+        gone = "%s %s: the lookups of the measures of the exit are gone, " % (CLASS_PROXY, name)
+        short = [gone + "%s: ours %d < the engine floor %d + %s" % (kind, ours.get(kind, 0), _engine_floor(kind, retail[kind]), _measures_text(measures))
+                 for kind in sorted(retail) if kind in LOOKUP_TYPES and ours.get(kind, 0) < _name_floor(kind, retail[kind], measures)]
+        total = _name_floor_total(retail, measures)
+        if not short and sum(ours.values()) < total:
+            short = [gone + "ours %d < the engine floor %d + %s" % (sum(ours.values()), total - measures, _measures_text(measures))]
+        return short
     core_n = sum(mine.get("core", {}).values())
     return ["%s %s of the core: the lookups of the measures of the exit are gone, ours %d < %s" % (CLASS_PROXY, name, core_n, _measures_text(measures))] if core_n < measures else []
 
