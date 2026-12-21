@@ -4360,5 +4360,16 @@
   "fix": "oss-invisible/playwright@93782aa983618886786981d3de5a5105c8f9b4f6",
   "pr": "oss-invisible/playwright#728",
   "added": "2026-12-21"
+ },
+ {
+  "test": "tests/test_ab_network.py::test_the_a_a_with_the_core_of_d31_and_all_its_measurements_is_green_and_says_which_defect",
+  "os": [
+   "linux",
+   "windows"
+  ],
+  "defect": "ci_ab_network.py called crash.exit_problems without measurements_complete and without notes (exit_lines), so the judge of known Mozilla defects never ran there: the core of the exit of the published engine (thread FSBroker of the backgroundtask, D31) kept the A/A red (run 50780337162, ab_network-linux, core.FSBroker14116.14043) while the page oracle already judged it; now the A/A passes the same arguments as the oracle, a core that is not exactly the signature of D31 stays red, and the A/B judges no core",
+  "fix": "oss-invisible/playwright@2ed0bbfa4f89b4e6d3d521275e6f10bf42656a3b",
+  "pr": "oss-invisible/playwright#728",
+  "added": "2026-12-21"
  }
 ]
