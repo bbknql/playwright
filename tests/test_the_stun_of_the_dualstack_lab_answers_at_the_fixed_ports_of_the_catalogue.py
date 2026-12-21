@@ -25,20 +25,6 @@ from test_dualstack_services import LOOP4, LOOP6, Running, _need_ipv6_loopback, 
 pytestmark = pytest.mark.unit
 
 
-def free_on_both() -> int:
-    """A UDP port number that is free on the IPv4 loopback and on the IPv6 one at the moment it is looked at."""
-    while True:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as first:
-            first.bind((LOOP4, 0))
-            number = first.getsockname()[1]
-            try:
-                with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as second:
-                    second.bind((LOOP6, number))
-            except OSError:
-                continue
-            return number
-
-
 def test_the_fixed_ports_are_the_ports_of_the_catalogue_entry():
     """``request.ports`` of ``classes/udp-carries-every-port.json``: 3478, 19302 and 443."""
     assert services.STUN_FIXED_PORTS == (3478, 19302, 443)
@@ -65,24 +51,21 @@ def test_an_address_and_port_the_measurement_of_the_core_names_is_bound_once(mon
 
 def test_the_services_bind_the_pairs_of_the_plan_publish_one_key_for_each_port_and_answer_on_each_with_the_address_the_request_came_from(tmp_path):
     _need_ipv6_loopback()
-    numbers: List[int] = []
-    while len(numbers) < len(services.STUN_FIXED_PORTS):
-        number = free_on_both()
-        if number not in numbers:
-            numbers.append(number)
-    plan = dataclasses.replace(services.loopback_plan(), stun_fixed=tuple((address, number) for number in numbers for address in (LOOP4, LOOP6)))
+    pairs = tuple((address, 0) for _port in services.STUN_FIXED_PORTS for address in (LOOP4, LOOP6))      # each pair asks the system for its number in the bind itself: a number chosen first and bound later can be taken in between
+    plan = dataclasses.replace(services.loopback_plan(), stun_fixed=pairs)
     group = services.Services(plan, tmp_path / "fixed", namespace="fixed")
     ports = group.start()
     try:
         seen: Running = Running(group, ports, group.ca_bundle)
-        assert {"stun_%d" % n: n for n in numbers}.items() <= ports.items(), "one key for each fixed port: %s" % ports
+        numbers = [(address, ports["stun_fixed_%d" % index]) for index, (address, _zero) in enumerate(pairs)]
+        assert len({number for _a, number in numbers}) == len(numbers), "a number of its own for each pair: %s" % numbers
+        assert {"stun_%d" % n: n for _a, n in numbers}.items() <= ports.items(), "one key for each port the bind took: %s" % ports
         before = len(seen.records())
-        for number in numbers:
-            for address in (LOOP4, LOOP6):
-                transaction, response, source = stun_request(address, number)
-                assert read_xor_mapped(response, transaction) == (address, source[1]), "the answer at %s:%d names the client" % (address, number)
+        for address, number in numbers:
+            transaction, response, source = stun_request(address, number)
+            assert read_xor_mapped(response, transaction) == (address, source[1]), "the answer at %s:%d names the client" % (address, number)
         records: List[Tuple[str, int]] = [(r["via"], r["family"]) for r in seen.records()[before:] if r["service"] == "stun"]
-        assert sorted(records) == sorted([("lit4", 4), ("lit6", 6)] * len(numbers)), "each request is recorded with the kind of ICE server of the address it reached"
+        assert sorted(records) == sorted([("lit4", 4), ("lit6", 6)] * len(services.STUN_FIXED_PORTS)), "each request is recorded with the kind of ICE server of the address it reached"
     finally:
         assert group.stop() == []
 

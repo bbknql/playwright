@@ -87,7 +87,7 @@ def test_the_plain_site_tells_each_connection_it_accepts_to_the_channel_of_the_n
         for address, family in ((LOOP4, 4), (LOOP6, 6)):
             with socket.create_connection((address, ports[name]), timeout=DEAD_MAN):
                 pass
-            assert wait_for(lambda: network.accepts.count(lab.client_of_source(address), family), 1) == 1, "the %s accept at %s is in the channel" % (name, address)
+            assert wait_for(lambda address=address, family=family: network.accepts.count(lab.client_of_source(address), family), 1) == 1, "the %s accept at %s is in the channel" % (name, address)
     finally:
         leftovers = group.stop()
         assert leftovers == [], "threads of the services outlived their close: %s" % leftovers
