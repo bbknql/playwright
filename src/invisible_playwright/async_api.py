@@ -238,7 +238,11 @@ class InvisiblePlaywright(_session.CommonLaunch):
             try:
                 await owner._impl_obj._channel.send("setSessionRoad", None, self._road_params(road))
                 self._road_exit = road
-            except Exception:                # noqa: BLE001 - same schema as above: a command that fails leaves the road as it was, and the page opens (no new refusal)
+            except TargetClosedError:
+                pass                         # the channel is gone: the road stays as it was, the page opens and the next check sends it again
+            except Error as error:
+                failure = failure or error   # a refusal (the server or the engine said no) is ours and repeating it changes nothing: it reaches the caller, the road stays as it was
+            except Exception:                # noqa: BLE001 - a fault that is not a refusal (the pipe, a timeout of the loop): the road stays as it was, the page opens and the next check sends it again
                 pass
         if failure is not None:
             raise failure
