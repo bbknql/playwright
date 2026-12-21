@@ -1951,3 +1951,25 @@ def test_the_dump_command_takes_a_machine_file_only_without_the_dpr_pinned_and_r
     path.write_text(json.dumps({"format": "old", "seeds": {}}), encoding="utf-8")
     with pytest.raises(SystemExit, match="is format 'old'"):
         gate.main(base + ["--no-pin"])
+
+
+def test_the_gpu_of_the_candidate_is_compared_with_the_gpu_of_a_published_core_by_the_three_prefs_its_engine_reads(monkeypatch):
+    """The candidate says the GPU a page reads in ONE pref (`zoom.stealth.webgl.persona`: renderer, vendor and int_params as three lines); the published cores say it in the three prefs
+    (`webgl.renderer`, `webgl.vendor`, `webgl.int_params`) and their engine reads those, not the persona pref. The machine the bridge compares is the same GPU, so the candidate is
+    written as the published side says it: without it, the check of the A/A of the published set stopped every run with "non è la stessa macchina" (the final 13) for a GPU that is
+    the same on both sides, and no pin or pref of the published core could have made it equal."""
+    machine = _machine()
+    p = machine.personas.P
+    gpu = {"renderer": "ANGLE (Intel, Intel(R) HD Graphics 400 Direct3D11 vs_5_0 ps_5_0, D3D11)", "vendor": "Google Inc. (Intel)", "int_params": "3379|16384,3408|4"}
+    candidate = {p + "webgl.persona": "renderer=%(renderer)s\nvendor=%(vendor)s\nint_params=%(int_params)s" % gpu, p + "webgl.extensions": "ANGLE_instanced_arrays", p + "audio.sample_rate": 48000}
+    published = {p + "webgl.renderer": gpu["renderer"], p + "webgl.vendor": gpu["vendor"], p + "webgl.int_params": gpu["int_params"], p + "webgl.extensions": "ANGLE_instanced_arrays",
+                 p + "audio.sample_rate": 48000}
+    side = {}
+    monkeypatch.setattr(machine, "_prefs_module", lambda: types.SimpleNamespace(translate_profile_to_prefs=lambda profile, **kw: side["emits"]))
+    side["emits"] = candidate
+    from_candidate = machine.machine_prefs(None)
+    side["emits"] = published
+    assert from_candidate == machine.machine_prefs(None), "the same GPU is the same pref of the machine whichever way the core says it"
+    assert machine.personas.WEBGL_PERSONA not in from_candidate and from_candidate[p + "webgl.renderer"] == gpu["renderer"] and from_candidate[p + "webgl.int_params"] == gpu["int_params"]
+    side["emits"] = dict(candidate, **{p + "webgl.persona": "renderer=" + gpu["renderer"] + "\nvendor=" + gpu["vendor"]})
+    assert machine.personas.WEBGL_PERSONA in machine.machine_prefs(None), "a persona that is not the three lines is left as it is: it differs, and the check says so"

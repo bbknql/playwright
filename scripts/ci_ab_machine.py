@@ -11,6 +11,7 @@ InvisiblePlaywright. The published core and wrapper are not touched, and neither
   bridge  (the published set's python)   fixes to the candidate's value every key that the seed decides in ONE of the two cores and that the published core can pin
                                      (`pin_keys()` when it has it, else `_PIN_GROUPS` and `_PIN_TOP`). A key that is a constant in both cores is not fixed: a release that changes a
                                      constant stays visible. A key the seed decides and the published core cannot pin goes by OVERLAY, a pref of extra_prefs, and only those two do.
+                                     The GPU the candidate says in ONE pref (webgl.persona) is compared as the three prefs the published cores say it in (webgl.renderer, webgl.vendor, webgl.int_params: `split_persona`).
                                      Before any browser it launches nothing, but it checks: every pref of the machine (persona_cover's DIMENSIONS, the webgl.* prefs, EXCLUDED and DERIVED) must
                                      be equal on both sides, or it exits 2, "non è la stessa macchina", with the prefs and the values. It writes machine.json.
 
@@ -119,9 +120,29 @@ def machine_pref_keys(prefs) -> set:
     return {k for k in prefs if k in named or k.startswith(personas.WEBGL)}
 
 
+#: The three prefs that the published cores emit for the GPU a page reads, in the order of the lines of the candidate's one pref (`zoom.stealth.webgl.persona`).
+PERSONA_LINES = ("renderer", "vendor", "int_params")
+
+
+def split_persona(emitted: dict) -> dict:
+    """`emitted` as the published cores say the GPU: the candidate's one pref `zoom.stealth.webgl.persona` ("renderer=..\nvendor=..\nint_params=..") is the same three values the
+    published cores emit as `webgl.renderer`, `webgl.vendor` and `webgl.int_params`, which is what their engine reads (it does not read the persona pref). The candidate's side is
+    written as the published one reads it, so the two sides are compared by what each engine reads and a pref that only one core names is not a difference of the machine. A value
+    that is not those three lines is left as it is: it differs, and the check says so."""
+    out = dict(emitted)
+    text = out.get(personas.WEBGL_PERSONA)
+    lines = text.split("\n") if isinstance(text, str) else []
+    if [line.partition("=")[0] for line in lines] != list(PERSONA_LINES) or not all(line.partition("=")[2] for line in lines):
+        return out
+    del out[personas.WEBGL_PERSONA]
+    for key, line in zip(PERSONA_LINES, lines):
+        out[personas.WEBGL + key] = line.partition("=")[2]
+    return out
+
+
 def machine_prefs(profile, extra_prefs=None) -> dict:
-    """The prefs of the machine that the core emits for `profile` (with the language and the zone of persona_cover)."""
-    emitted = _prefs_module().translate_profile_to_prefs(profile, locale=personas.LOCALE, timezone=personas.ZONE, extra_prefs=extra_prefs or None)
+    """The prefs of the machine that the core emits for `profile` (with the language and the zone of persona_cover), the GPU as the published cores say it (`split_persona`)."""
+    emitted = split_persona(_prefs_module().translate_profile_to_prefs(profile, locale=personas.LOCALE, timezone=personas.ZONE, extra_prefs=extra_prefs or None))
     return {k: _plain(emitted[k]) for k in sorted(machine_pref_keys(emitted))}
 
 
