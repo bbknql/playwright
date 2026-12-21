@@ -111,7 +111,8 @@ jobs:
   # THE UBUNTU PACKAGES OF THE LINUX JOBS, from Ubuntu's archive once per runner image and list (linux-deps.yml), never by a job: a run lost a green leg to its time
   # limit because a mirror served `playwright install-deps firefox` at 102 kB/s. One list for every Linux job of this file: xvfb (with xauth, its recommend, for
   # xvfb-run), strace (the fontconfig suite, the host oracle and its recorder), gdb and elfutils (the cores of a browser that did not end with 0), iproute2 and nftables
-  # (the namespaces, the NAT and the filters of the dual-stack lab), and what
+  # (the namespaces, the NAT and the filters of the dual-stack lab), libnss3-tools (certutil: on Linux the lab's trust model is made by NSS with no browser session, never by a retail
+  # browser that imports the roots and ends), and what
   # Playwright's install-deps names for Firefox. The jobs install its roots by name from that repository, with --no-download.
   linux-deps-e2e:
     name: linux-deps-e2e
@@ -120,7 +121,7 @@ jobs:
     uses: ./.github/workflows/linux-deps.yml
     with:
       name: e2e
-      packages: xvfb strace gdb elfutils iproute2 nftables
+      packages: xvfb strace gdb elfutils iproute2 nftables libnss3-tools
       playwright_wrapper_ref: ${{ github.sha }}
 
   # THE e2e ON LINUX, IN THREE PARTS. One job ran the whole Linux e2e in 24.6 minutes on a normal runner and 35.7 on a slow one (the same tests, every
@@ -2653,6 +2654,16 @@ jobs:
           sudo apt-get $APT update
           sudo cp /tmp/linux-deps/*.deb /var/cache/apt/archives/
           sudo apt-get $APT install -y --no-download --no-install-recommends $(cat /tmp/linux-deps/roots.txt)
+      # What a browser that did not end with 0 leaves is kept by the oracle (scripts/ci_crash_evidence.py), as in the network job: the kernel writes the core where its pattern says, so
+      # the pattern points at a folder of the job (INVPW_CORE_DIR, which `sudo -E` carries to the matrix run as root); the matrix raises the core limit itself (tests/_crash_cores.py).
+      # Nothing here reaches a launch that does not crash: no environment variable of the browser, no pref, no crash reporter option.
+      - name: Cores of a browser that did not end with 0 (gdb, elfutils, where the kernel writes them)
+        run: |
+          mkdir -p "$RUNNER_TEMP/cores"
+          chmod 1777 "$RUNNER_TEMP/cores"
+          sudo sysctl -w kernel.core_pattern="$RUNNER_TEMP/cores/core.%e.%p.%t"
+          echo "INVPW_CORE_DIR=$RUNNER_TEMP/cores" >> "$GITHUB_ENV"
+          cat /proc/sys/kernel/core_pattern
       - name: The security state (a fixed directory of the repository)
         shell: bash
         run: python scripts/ci_lab_security_state.py set --pin ci/security-state.pin.json
@@ -2912,6 +2923,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/dualstack-report"
           sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/dualstack-report"
+          if [ -d "$RUNNER_TEMP/invpw-evidence" ]; then sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/invpw-evidence"; fi
           for FILE in "$RUNNER_TEMP"/dualstack-e2e-*.xml "$RUNNER_TEMP"/geoip/geoip-used-*.json; do
             if [ -e "$FILE" ]; then sudo chown "$(id -u):$(id -g)" "$FILE"; fi
           done
@@ -2922,6 +2934,7 @@ jobs:
           name: dualstack-linux-${{ matrix.pair }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/dualstack-report
+            ${{ runner.temp }}/invpw-evidence
             ${{ runner.temp }}/dualstack-e2e-*.xml
             ${{ runner.temp }}/lookup-e2e.xml
             ${{ runner.temp }}/doh-warm-e2e.xml

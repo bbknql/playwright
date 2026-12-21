@@ -74,14 +74,18 @@ _FAILED = set()
 
 
 def lift_the_core_limit_of_the_session():
-    """Linux: the soft RLIMIT_CORE of this process raised to its hard limit, inherited by every child. Elsewhere, or if it is refused, nothing."""
+    """Linux: RLIMIT_CORE of this process raised, inherited by every child. As root (a Linux runner's limit is soft 0, hard 0, and root may lift the hard one) both the soft
+    and the hard limit become unlimited, so a browser that crashes leaves its core; as another user the soft one is raised to the hard one. Elsewhere, or if it is refused, nothing."""
     if not sys.platform.startswith("linux"):
         return
     try:
         import resource
 
         _soft, hard = resource.getrlimit(resource.RLIMIT_CORE)
-        resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
+        if os.geteuid() == 0:
+            resource.setrlimit(resource.RLIMIT_CORE, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
+        else:
+            resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))
     except (ImportError, OSError, ValueError):
         pass
 

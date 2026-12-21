@@ -1038,7 +1038,79 @@ def core_limit_words() -> str:
     return "RLIMIT_CORE soft %s hard %s, kernel.core_pattern %r" % (soft, hard, _crash_cores.core_pattern())
 
 
+#: True where the model of roots is made by NSS (``certutil``) and no browser starts: Linux. A retail Firefox that imported the roots and ended crashed at its end (-11) in about 1 run in 100 on the Linux runners
+#: (runs 50869653072 and 50877991670), and a crash of a browser that only makes a database is no finding about ours. Elsewhere (Windows) the model is made by the retail browser, ended by ``quit``.
+TRUST_MODEL_BY_CERTUTIL = sys.platform.startswith("linux")
+#: The trust of a root of the lab in the database: the same flags as ``TRUST_ROOT_JS`` gives (``addCertFromBase64(..., "C,,")``): a certificate authority trusted for TLS sites.
+CERTUTIL_TRUST = "C,,"
+#: How long one ``certutil`` command may take: a bound for a command that hangs, never a pace.
+CERTUTIL_SECONDS = 60.0
+
+
+def run_certutil(arguments: List[str]) -> str:
+    """One ``certutil`` command (NSS's tool, package ``libnss3-tools``), with no input, its standard output returned; a command that fails, or hangs, is a ``RuntimeError`` that says the command, its code and its error output."""
+    found = shutil.which("certutil")
+    if not found:
+        raise RuntimeError("certutil is not installed: the model of roots of the lab is made by NSS on Linux (package libnss3-tools, in the linux-deps-e2e list of .github/workflows/e2e.yml)")
+    try:
+        done = subprocess.run([found] + arguments, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=CERTUTIL_SECONDS, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("certutil %s did not end in %.0f s" % (" ".join(arguments), CERTUTIL_SECONDS)) from exc
+    if done.returncode != 0:
+        raise RuntimeError("certutil %s ended with code %s: %s" % (" ".join(arguments), done.returncode, (done.stderr or done.stdout).strip()))
+    return done.stdout
+
+
+def pem_of_body(body: str) -> str:
+    """The PEM text of one certificate from its base64 body on one line (``pem_bodies``): 64 characters a line, as the text of a PEM file is."""
+    lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+    return "-----BEGIN CERTIFICATE-----\n" + "\n".join(lines) + "\n-----END CERTIFICATE-----\n"
+
+
+def prepare_trust_model_by_certutil(bundle: str, model: Path) -> Path:
+    """The model of a profile that trusts the CA of the lab, made by NSS with no browser: in a new directory ``certutil -N --empty-password -d sql:<dir>`` makes ``cert9.db`` and ``key4.db`` (the empty password
+    a profile of Firefox has), and each certificate of ``bundle`` (one PEM per certificate: ``certutil -A`` reads the first certificate of a file) is added with trust ``CERTUTIL_TRUST``, the trust ``trust_roots``
+    gives from chrome. The listing of the database must show each root with that trust and SQLite must say ``ok`` for both files; then the files of ``TRUST_DATABASE_FILES`` (never ``pkcs11.txt``, which names
+    the directory it was made in) are copied into ``model``. A bundle with no certificate, a command that fails, or a database that is not complete is a ``RuntimeError``."""
+    bodies = pem_bodies(Path(bundle).read_text(encoding="ascii"))
+    if not bodies:
+        raise RuntimeError("%s holds no certificate: there is no root to put in the model" % Path(bundle).name)
+    model = Path(model)
+    model.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="invpw-nss-") as work:
+        database = Path(work) / "db"
+        database.mkdir()
+        directory = "sql:" + database.as_posix()
+        run_certutil(["-N", "--empty-password", "-d", directory])
+        names = []
+        for index, body in enumerate(bodies):
+            name = "lab-root-%d" % index
+            names.append(name)
+            pem = Path(work) / (name + ".pem")
+            pem.write_text(pem_of_body(body), encoding="ascii", newline="\n")
+            run_certutil(["-A", "-n", name, "-t", CERTUTIL_TRUST, "-a", "-i", str(pem), "-d", directory])
+        listing = run_certutil(["-L", "-d", directory])
+        for name in names:
+            row = [line for line in listing.splitlines() if line.split()[:1] == [name]]
+            if not row or row[0].split()[-1] != CERTUTIL_TRUST:
+                raise RuntimeError("certutil listed %s with no trust %s in the model of roots of %s: %s" % (name, CERTUTIL_TRUST, Path(bundle).name, listing.strip()))
+        after = trust_databases_after_the_end(database)
+        if after.count("integrity ok") != len(TRUST_DATABASE_FILES):
+            raise RuntimeError("the databases NSS made for the roots of %s are not complete: %s" % (Path(bundle).name, after))
+        for name in TRUST_DATABASE_FILES:
+            shutil.copyfile(database / name, model / name)
+    return model
+
+
 def prepare_trust_model(executable: str, bundle: str, model: Path) -> Path:
+    """The model of a profile that trusts the CA of the lab, in ``model``: the files of ``TRUST_DATABASE_FILES``. On Linux (``TRUST_MODEL_BY_CERTUTIL``) NSS makes them with no browser
+    (``prepare_trust_model_by_certutil``; ``executable`` is not used); elsewhere a retail Firefox makes them and is ended by ``quit`` (``prepare_trust_model_by_retail``)."""
+    if TRUST_MODEL_BY_CERTUTIL:
+        return prepare_trust_model_by_certutil(bundle, model)
+    return prepare_trust_model_by_retail(executable, bundle, model)
+
+
+def prepare_trust_model_by_retail(executable: str, bundle: str, model: Path) -> Path:
     """The model of a profile that trusts the CA of the lab: a retail Firefox is started on a new profile, ``trust_roots`` imports the certificates of ``bundle`` (the function the retail cells use), the files of
     ``TRUST_DATABASE_FILES`` are copied into ``model``. The browser is ended the way a user's ends (``RetailSession.quit``, as ``prepare_nimbus_model`` does) BEFORE the copy: the databases are then written and closed, and nothing is left for the
     ``kill`` of ``RetailSession.__exit__``, whose ``end_session_processes`` waits up to ``SESSION_END_DEADLINE_S`` (30 s) for the processes of a tree it killed: every run that prepared a model without a ``quit`` (the retail and ours cells on a new profile) spent
